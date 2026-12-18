@@ -14,10 +14,14 @@ name: "CodeQL"
 on:
   push:
     branches: ["master"]
-  pull_request:
-    branches: ["master"]
   schedule:
   - cron: '23 18 * * 5'
+
+# No pull_request trigger (CI-TRIM-1): CodeQL runs on master pushes and weekly.
+# It is not a required check (scripts/coord/ci_required.py).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   analyze:

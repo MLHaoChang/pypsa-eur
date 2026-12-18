@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant's `wait_for_job` and `solve_queue_list` now say how long a queued or running solve of the open project usually takes ("about 4 min left", "longer than usual"), with its basis, from the same source as the run status line; with fewer than two past runs they say there is no estimate yet.

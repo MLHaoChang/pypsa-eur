@@ -25,9 +25,17 @@ def evaluation_project(baseline, request):
         sys.path.insert(0, str(BACKEND / "project_templates"))
         import eh_templates as T
 
-        T.BUILDERS["eh_datacenter"]().export_to_netcdf(str(baseline[2] / "network.nc"))
+        site = T.BUILDERS["eh_datacenter"]()
+        # Stands for a solved network: the size a solve leaves on the extendable
+        # BESS (p_nom_opt only; no stated eh_ibr_mva, no architecture). The SCR gate
+        # derives the inverter capacity from the converters and withholds a Pass
+        # while one is unsized (DC walk 05; the fresh, unsized template is pinned in
+        # test_grid_readiness_converters).
+        site.storage_units.at["bess_new", "p_nom_opt"] = 10.0
+        site.storage_units.at["bess_smoothing_new", "p_nom_opt"] = 10.0
+        site.export_to_netcdf(str(baseline[2] / "network.nc"))
         T.write_sidecars(baseline[2], "eh_datacenter")
-    if case.profile == "copt-screening/1":
+    if case.profile == "copt-screening/2":
         n.remove("Generator", "G1")
         n.add("Carrier", ["gas", "wind"])
         n.add("Generator", "thermal1", bus="B1", carrier="gas", p_nom=60, outage_rate_value=0.5,
@@ -83,7 +91,7 @@ def evaluation_project(baseline, request):
         n.loads_t.p_set = pd.DataFrame({"L1": [5, 7]}, index=n.snapshots)
         n.snapshot_weightings.loc[:, "generators"] = [2, 3]
         n.snapshot_weightings.loc[:, "objective"] = [1, 2]
-    elif case.profile.endswith("-loading/1"):
+    elif case.profile.endswith(("-loading/1", "-loading/2")):
         n.set_snapshots(pd.date_range("2026-01-01", periods=3, freq="h"))
         n.loads_t.p_set = pd.DataFrame({"L1": [0, 0, 0]}, index=n.snapshots)
         n.add("Bus", "B2", v_nom=110)
@@ -204,7 +212,7 @@ def test_pilot_case(case, evaluation_project, pilot_harness, request):
         with chat_tools._acting() as (db, user):
             project = project_registry.resolve_project(db, user, evaluation_project.project_uuid)
         (project_registry.project_dir(project) / "network.nc").unlink()  # no saved project
-    elif case.fault == "missing" and case.profile == "copt-screening/1":
+    elif case.fault == "missing" and case.profile == "copt-screening/2":
         n.generators.at["thermal1", "outage_rate_value"] = 1.5  # no usable outage rate
     elif case.fault == "missing" and invested:
         report = evaluation_project.solver_state["investment_case_report"]
@@ -215,7 +223,7 @@ def test_pilot_case(case, evaluation_project, pilot_harness, request):
         n.buses_t.marginal_price.loc[:, "B1"] = float("nan")
     elif case.fault == "missing" and case.profile.startswith("lost-"):
         evaluation_project.solver_state["last_lost_load"]["lost_load_t"].iloc[1, 0] = float("nan")
-    elif case.fault == "missing" and case.profile.endswith("-loading/1"):
+    elif case.fault == "missing" and case.profile.endswith(("-loading/1", "-loading/2")):
         n.lines_t.p0.loc[:, "L12"] = float("nan")
     elif case.fault == "missing":
         table = n.storage_units_t.p_dispatch if storage else n.generators_t.p

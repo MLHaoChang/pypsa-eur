@@ -28,17 +28,39 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "adequacy/sweep.py": (3, "same occurrence formula as occurrence.py — a unit"),
     "adequacy/eh_stages.py": (1, "common-mode occurrence 8760·q/MTTR events/yr — the "
                                  "occurrence.py formula, a unit"),
+    "adequacy/bop.py": (4, "8760 h/yr in q = λr/(8760 + λr) and λ = 8760·q/((1−q)·MTTR), "
+                           "the docstrings naming the hour-year convention — a unit"),
+    "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
+                           "hours per year — a unit"),
+    "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
+                                  "per year, a unit); hour_of_year's 1 h step REFUSES a "
+                                  "non-hourly horizon (mw_horizon_not_hourly), never reads one"),
+    "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
     "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
                                 "weights in hours) — a unit"),
+    "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
+                                          "(documented in _PeriodView); a timestamped index keeps its own step"),
     "adequacy/levers.py": (2, "annualise to MWh/yr: Σ w·p × 8760 / Σ w and p_nom × 8760 — "
                               "8760 h/yr, weights in hours; a unit"),
     "solver/adequacy.py": (3, "EH import-energy cap: E MWh/yr × Σ w / 8760 per period "
                               "(formula, code, message) — a unit"),
     "solver_service.py": (1, "comment restating the solver/adequacy.py cap formula"),
+    "solver/co2_cap.py": (3, "DC review 02 CO2 limit goal: the cap's constant is "
+                             "limit t/yr × years × Σ w / 8760 per period (docstring, "
+                             "HOURS_PER_YEAR, year_fraction) — 8760 h/yr, a unit"),
+    "solver/envelope_floors.py": (4, "AS-03 genset run-hour cap: H h/yr × Σ w / 8760 per period "
+                                     "(docstring, code) and the cap's [0, 8760] h/yr range — a unit"),
     "asset_results/compute.py": (2, "prose explaining why Σweights/8760 is avoided"),
     "asset_schema/fields.py": (1, "MTTR help text restating the occurrence.py formula "
                                   "(8760 × rate / MTTR events/yr) — prose, a unit (S1a)"),
     "harness/loop.py": (1, "prompt text about CSV row counts"),
+    "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
+                                       "its artifact has at least 8760 rows at any resolution of hourly "
+                                       "or finer — hours per year as a lower bound, not a step"),
+    "study_chain/data_request.py": (2, "the h and h/yr range [0, 8760] in the request sheet's allowed ranges "
+                                       "(DC chain 41) — hours per year, a unit, not a step"),
+    "study_chain/basis.py": (1, "the availability criterion's LOLE range [0, 8760] h/yr "
+                                "(DC chain 40) — a unit, not a step"),
     "solver/periodized_costs.py": (3, "HOURS_PER_YEAR converts Σ objective weights to years "
                                       "(PyPSA's n.nyears) to scale annual FOM and capital cost "
                                       "to the modelled horizon — a unit, not a step (FOM merge, "
@@ -57,7 +79,13 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                     "operating time the snapshots represent (Σ weights / 8760) "
                                     "— a unit, not a step (IC WP1.4a)"),
     "chat_tools.py": (2, "prose / output-budget guidance"),
-    "harness/catalogue.py": (3, "tool descriptions (row counts, default hours)"),
+    "harness/catalogue.py": (2, "tool descriptions (row counts, default hours)"),
+    # get_asset_results' description, moved out of catalogue.py (RETRO-FRAG-1 S5)
+    "harness/catalogue_tools/asset_results.py": (1, "tool descriptions (row counts, default hours)"),
+    "harness/sensitivity_comparison.py": (1, "HOURS_PER_YEAR = 8760 h/yr annualises; not a snapshot step"),
+    "harness/system_cost_calculations.py": (2, "nyears = Σ objective weights / 8760 (docstring, "
+                                              "HOURS_PER_YEAR) scales annual costs; a unit, not a step"),
+    "harness/fact_identity.py": (1, "comment: capex per horizon, nyears = Σ objective weights / 8760"),
     "legacy_import.py": (1, "prose describing a legacy fixture"),
     "profile_gen/load_archetypes.py": (1, "an archetype is drawn on the source year's "
                                           "HOURS by design (load shapes are hourly only); "
@@ -76,12 +104,21 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                  "it onto the snapshots"),
     "profile_shapes.py": (2, "168 h week template used ONLY when there are no snapshots "
                              "to follow; with snapshots the template follows the axis"),
+    "process_heat.py": (1, "the two-level heat demo builds its OWN network on an hourly axis "
+                           "(`hours` snapshots); user snapshots are never assumed hourly, a "
+                           "flat demand on non-whole-hour snapshots is refused"),
     "results/finance_case.py": (2, "IC P4 C3: a period is a year when its represented hours "
                                    "(Σ snapshot weights, any resolution) are 8760 h (8784 in a leap "
                                    "year); `annualise` scales by 8760 / those hours — units"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
     "serialization.py": (1, "prose about payload size"),
+    "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
+                                    "= 3600 s is checked beside it), so windows one hour apart are adjacent "
+                                    "and the controller runs through the boundary"),
     "solver/myopic.py": (1, "prose: nyears = Σ hours / 8760"),
+    "solver/process_uc.py": (1, "YEAR_HOURS: the year time base is 8,760 hourly snapshots per period by "
+                                "construction (eh_site.stage_network); is_year_base counts snapshots, so a "
+                                "sub-hourly year is not taken for it and keeps linearised UC"),
     "solver/objective.py": (2, "prose: PyPSA's nyears = Σ weights / 8760"),
     "time_aggregation_service.py": (3, "prose about tsam's 8760-hour year; the period length "
                                        "is converted to STEPS via the axis step hours and weights "
@@ -124,6 +161,15 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "profile_gen/compare.py": (1, "FLH = generator-weighted mean CF times the calendar year's "
                                   "8760 or 8784 hours — an annual unit conversion, not a "
                                   "snapshot-step assumption"),
+    # SCU06 S1a: the ENTSO-E day-ahead series is published per hour of the
+    # UTC calendar year (PT15M/PT30M are averaged to hourly), so its axis is
+    # the market's own, checked before it is stored.
+    "market_prices.py": (3, "the fetched day-ahead series' own axis: every hour of one "
+                            "complete UTC calendar year (8760 or 8784), built to refuse "
+                            "a year with a missing hour, to trim to that year and to "
+                            "check a cached file's length — a "
+                            "declared hourly product, not an assumption about a "
+                            "network's resolution"),
 }
 
 
@@ -156,6 +202,21 @@ def test_the_inventory_is_pinned():
     # TS 01 B3: profile_gen/load_upload.py (1) added.
     # TS 01 B1: profile_gen/load_archetypes.py (1) added.
     # G-a: profile_gen/compare.py (1) annualises weighted CF in calendar-year hours.
-    assert sum(c for c, _ in ALLOWED.values()) == 86
-    assert len(ALLOWED) == 45
+    # LC-18: harness/sensitivity_comparison.py (1) annualises in h/yr.
+    # G2P-10: solver/process_uc.py (1) recognises the hourly year time base.
+    # AS-03: solver/envelope_floors.py (4) prorates the annual run-hour cap.
+    # AS-06: adequacy/sizing_loop_runner.py (1) reads a RangeIndex as hourly for tsam.
+    # G2P-15: process_heat.py (1), the two-level heat demo's own hourly snapshots.
+    # SCU06 S1a: market_prices.py (3), the ENTSO-E series' own UTC-year axis.
+    # DC review 02: solver/co2_cap.py (3) annualises the CO2 limit's constant.
+    # AA-10 R3: harness/system_cost_calculations.py (2) and harness/fact_identity.py (1), nyears.
+    # DC chain 14: adequacy/bop.py (4) names the hour-year convention.
+    # DC chain 43: adequacy/ram.py (2) and study_chain/availability.py (1), docstrings.
+    # DC chain 40: study_chain/basis.py (1), the LOLE criterion's [0, 8760] h/yr range.
+    # DC chain 07: solver/load_smoothing.py (1), adjacent one-hour high-res windows.
+    # DC chain 41: study_chain/data_request.py (2), the h and h/yr range [0, 8760] in the request sheets.
+    # AA 42 2b: harness/pending_readback.py (1), the year-hours lower bound on a generated artifact.
+    # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
+    assert sum(c for c, _ in ALLOWED.values()) == 117
+    assert len(ALLOWED) == 63
     assert all(reason for _, reason in ALLOWED.values())

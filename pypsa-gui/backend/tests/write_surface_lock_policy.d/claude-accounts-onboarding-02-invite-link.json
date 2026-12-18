@@ -1,0 +1,3 @@
+{
+ "routes": {"POST /api/admin/users/{user_id}/revoke-set-password": {"category": "not-project-data", "reason": "user administration: revokes an invited user's unused set-password links; no project is resolved at all"}}
+}

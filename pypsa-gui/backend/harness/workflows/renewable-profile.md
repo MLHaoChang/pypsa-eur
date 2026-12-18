@@ -61,6 +61,15 @@ ask which technology the site is for.
 
 ## Step: parameters
 
+Sites and technology are the user's own inputs: ask them, never default them.
+Everything after them has a default (preset, weather, weather year,
+resolution): ask those once, as one Assumptions card, not one question per
+step. A single `ask_user` whose `detail` lists each default in plain words
+with its reason, with the options "Keep all defaults" (recommended) and
+"Change some"; a change comes back as free text. Then run the steps below
+only for what the user changed. The weather and resolution steps describe
+what each choice means, for that card and for a changed answer.
+
 `list_profile_presets` for the chosen technology shows the parameter
 bundles; `get_profile_parameters` shows one preset's resolved knobs —
 turbine model and hub height for wind, panel and orientation for solar.
@@ -118,19 +127,26 @@ free.
 
 ## Step: generate
 
-Call `generate_renewable_profile` with the same arguments. It answers a
-queued job — generation runs in the one solve queue, behind any running
-solve, and does NOT complete inline. Poll `solve_queue_list`, and when the
-job is completed call `list_pending_profiles` and confirm the artifact is
-there (technology, weather year, resolution, points). A failed job carries
-its refusal — read it to the user and fix the cause (an ERA5 job without
-CDS credentials fails exactly the way the weather step describes).
+Put the generation in a plan (`start_task`, one step
+`generate_renewable_profile` with the same arguments, titled with the user's
+words). Generation runs in the one solve queue, behind any running solve, and
+does NOT complete inline: the plan waits on the queued job, so the
+conversation continues once, by itself, when it ends. Say that the profile was
+queued and that you will report when it is ready; do not poll. On completion
+the continuation carries the step's result, which holds the pending artifact:
+confirm it (technology, weather year, resolution, points). A failed job fails
+the step with the job's own refusal — read it to the user and fix the cause (an
+ERA5 job without CDS credentials fails exactly the way the weather step
+describes). Never report a profile for a failed job.
 
 ## Step: apply
 
 One pending profile feeds one generator per call: `apply_generated_profile`
-with the job id and the component name. The write is undoable and goes
-through a confirmation card — tell the user that before calling. The point
+with the job id and the component name. When several generators have a
+pending profile, propose all of the step's applies in one response, one
+call per generator: the user gets one card with a tick box per generator and
+applies the ticked ones together. Each write is undoable and goes through
+that confirmation card — tell the user that before calling. The point
 feeding the component defaults to the component's own name, which is why
 the scope step named points after generators. Report the summary: hours
 written, weather year, mean and peak capacity factor, whether Feb 29 was

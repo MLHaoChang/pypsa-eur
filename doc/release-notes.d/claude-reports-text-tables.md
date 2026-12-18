@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Reports: the PDF/Word tables size columns by content (no more mid-word wraps in the assumptions table), the network Headline results use plain labels, the report viewer right-aligns figure columns, and chapter caveat lines read as plain sentences.

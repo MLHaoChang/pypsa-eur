@@ -79,6 +79,8 @@ def test_a_validation_refusal_is_not_charged_as_a_solve(monkeypatch):
     monkeypatch.setattr("services.solver_service.run_simulation",
                         lambda *a, **k: ("error", "validation_failed"))
     n = _feeder_hub()
+    # template-e2e 22 S3: the duration lever acts on candidate storage only.
+    n.storage_units.loc["bat", ["p_nom_extendable", "p_nom_min", "p_nom_max"]] = [True, 20.0, 20.0]
     PyPSAService.set_network(n)
     table = L.compare_lever_scenarios(
         n, SolverConfig(voll=3000.0, ens_cap_permyriad=10.0),
@@ -184,4 +186,5 @@ def test_import_cap_rungs_above_the_rating_are_flagged():
         lock=PyPSAService.get_lock(), stop_event=threading.Event(),
         kind="import_cap", values=[25.0, 50.0])
     assert [o["exceeds_pack_cap"] for o in table["options"]] == [False, True]
-    assert "40 MW rating" in table["options"][1]["autonomy_note"]
+    assert table["options"][1]["autonomy_note"] == (
+        "above the connection's current 40 MW rating: the pack does not permit this plan")

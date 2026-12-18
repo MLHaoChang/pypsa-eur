@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
+import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
   FrontierPanel, curveIsFlat, kneeMessage,
   type FrontierPayload, type FrontierRow,
@@ -167,32 +168,17 @@ describe('FrontierPanel — aborting a sweep', () => {
     expect(note).toMatch(/not the whole frontier/i)
   })
 
-  // ★ Bite: render nothing for `base_restored === false`, or drop the word
-  // from the copy. A sweep whose closing re-solve did not put the plan back
-  // leaves the network on the last swept target while the chart describes
-  // another one — and WHICH failure it was is what tells the user whether to
-  // re-run or to change the config, so the solver's word has to be on screen.
-  //
-  // The panel does NOT decide what counts as restored. `base_restored` is the
-  // backend's judgement, made on the termination condition, because
-  // `SolverStatus.ok` also covers `time_limit` and `suboptimal` — a reading
-  // this panel used to re-derive for itself and get wrong (review finding S1).
-  it('warns, with the solver\'s word, when the plan was not put back', async () => {
-    vi.mocked(resultsApi.getFrontier).mockResolvedValue(DONE as never)
-    renderPanel()
-    await userEvent.setup().click(screen.getByRole('button', { name: /cost vs availability/i }))
-    await waitFor(() => expect(resultsApi.getFrontier).toHaveBeenCalled())
-    expect(screen.queryByTestId('frontier-not-restored')).toBeNull()
-    cleanup()
-
+  // template-e2e 59 (GK A (53) @15a43dfb ask 1): the sweep runs on a private
+  // copy and never touches the user's network, so no record — not even one
+  // written before the copy, with `base_restored: false` — may say the network
+  // "is on the last swept target".
+  it('never says the network was left on a swept target', async () => {
     vi.mocked(resultsApi.getFrontier).mockResolvedValue(
       { ...DONE, base_restored: false,
         base_restore_status: 'time_limit' } as never)
     await openPanel()
-    const note = (await screen.findByTestId('frontier-not-restored'))
-      .textContent ?? ''
-    expect(note).toMatch(/time_limit/)
-    expect(note).toMatch(/did not restore your plan/i)
+    expect(await screen.findByRole('button', { name: 'CSV' })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/last swept target/i)
   })
 })
 
@@ -216,5 +202,26 @@ describe('FrontierPanel — the applied goal (UX S4b)', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: /cost vs availability/i }))
     await waitFor(() => expect(container.querySelector('.recharts-line')).not.toBeNull())
     expect(container.querySelector('.recharts-reference-line')).toBeNull()
+  })
+})
+
+describe('FrontierPanel — edited since the study (LC-41)', () => {
+  afterEach(() => { cleanup() })
+
+  it.each([
+    [true, true],
+    [false, false],
+    [null, false],
+    [undefined, false],
+  ])('edited_since_study %s -> banner shown: %s', async (flag, shown) => {
+    vi.mocked(resultsApi.getFrontier).mockResolvedValue({ ...DONE, edited_since_study: flag } as never)
+    renderPanel()
+    await screen.findByTestId('frontier-panel')
+    await waitFor(() => expect(vi.mocked(resultsApi.getFrontier)).toHaveBeenCalled())
+    if (shown) {
+      expect((await screen.findByTestId('frontier-edited')).textContent).toBe(EDITED_TEXT)
+    } else {
+      expect(screen.queryByTestId('frontier-edited')).toBeNull()
+    }
   })
 })

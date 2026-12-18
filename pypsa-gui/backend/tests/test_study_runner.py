@@ -13,6 +13,7 @@ import threading
 import pandas as pd
 import pytest
 
+from services import dirty_state
 from services.adequacy import campaign
 from services.pypsa_service import PyPSAService
 from services.study import runner as R
@@ -132,8 +133,13 @@ def test_five_options_five_forks_five_solves_charged_on_the_base_context(
         assert not (project_storage_dir(row.name) / "studies").exists()
 
     # The campaign: charged on the BASE context, five solves, then closed.
+    # LC-40: the study reads the base project's edit counter before it starts,
+    # so the entry carries it (the snapshot was taken while the study ran, so
+    # its freshness reads None).
+    revision = dirty_state.revision(_base_ctx(registry_key_for, "run-five"))
     assert rec["campaign"]["entries"] == [
-        {"study": "decision_study", "solves_charged": 5, "at": rec["campaign"]["entries"][0]["at"]}]
+        {"study": "decision_study", "solves_charged": 5, "at": rec["campaign"]["entries"][0]["at"],
+         "network_revision": revision, "edited_since_study": None}]
     assert rec["campaign"]["active"] is False
     fg = session_ctx(client)
     assert fg is not _base_ctx(registry_key_for, "run-five")
@@ -309,7 +315,9 @@ def test_a_fork_that_will_not_go_away_does_not_sink_the_runs_record(
     def stuck(target):
         raise OSError(39, "Directory not empty", str(target))
 
-    monkeypatch.setattr(projects_router, "_force_rmtree", stuck)
+    # Since 07f-a a fork's tree is first moved aside, and only that move can
+    # keep the fork; the moved tree's own removal is logged, never raised.
+    monkeypatch.setattr(projects_router, "_retire_closed_dir", stuck)
     sid = _abort_after_the_first_solve(client, api_project, monkeypatch, registry_key_for,
                                        "rm-stuck")
     rec = wait_run(client, "rm-stuck", sid)
@@ -1012,15 +1020,121 @@ def test_a_reset_row_on_an_older_ledger_comes_back_in_its_own_money_year(
     for k in keys:
         want = next(r for r in pin.rows if r.key == k)
         assert (rows[k]["value"], rows[k]["currency_year"]) == (want.value, want.currency_year), k
-    # The study stays in 2020 (follow-up issue): its case is refused, and the
-    # refusal names the setting that fixes it (GK B, money-year 01).
+    # Money-year 02: the study year followed the 2020 ledger, so the re-seed
+    # moves it to the pin's 2025 and the case reads.
+    assert not any(n.startswith("study_currency_year_") for n in led["honesty_notes"])
+    got = client.get(f"/api/projects/reset-1005/studies/{sid}").json()
+    assert got["currency_year"] == 2025
     assert client.post(f"/api/projects/reset-1005/studies/{sid}/run", json={}).status_code == 202
     assert wait_run(client, "reset-1005", sid)["status"] == "done"
     case = client.get(f"/api/projects/reset-1005/studies/{sid}/options/bess_2h/case")
-    assert case.status_code == 422, case.text
-    detail = case.json()["detail"]
-    assert detail["error_kind"] == "currency_year_mixed"
-    assert "set the study's currency year to 2025 in its settings" in detail["message"]
+    assert case.status_code == 200, case.text
+
+
+def test_a_reseed_leaves_a_study_year_the_user_set_apart_from_the_ledger(
+        client, api_project, studies_on, fake, project_storage_dir):
+    """
+    Money-year issue 02: a study year that differed from the old ledger's
+    money rows was the user's choice; the re-seed leaves it, and the ledger
+    names the difference (BC-S2-4).
+    """
+    from services.study import library as L
+    from services.study import questions as Q
+    from services.study import store
+
+    sid = _setup(client, api_project, "reseed-kept")
+    base = project_storage_dir("reseed-kept")
+    study = store.load_study(base, sid)
+    old = L.seed_ledger(Q.get_question(study.question_id), study.intake,
+                        L.load_defaults(L.WP0_PACK_VERSION))
+    store.save_study(base, study.model_copy(update={
+        "ledger": old, "ledger_version": old.ledger_version, "currency_year": 2023}))
+    r = client.put(f"/api/projects/reseed-kept/studies/{sid}/ledger", json={"reseed": True})
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/projects/reseed-kept/studies/{sid}").json()["currency_year"] == 2023
+    assert any(n.startswith("study_currency_year_2023_differs")
+               for n in r.json()["ledger"]["honesty_notes"])
+
+
+def _old_ledger_study(client, api_project, project_storage_dir, name, year, mixed=False):
+    from services.study import library as L
+    from services.study import questions as Q
+    from services.study import store
+
+    sid = _setup(client, api_project, name)
+    base = project_storage_dir(name)
+    study = store.load_study(base, sid)
+    old = L.seed_ledger(Q.get_question(study.question_id), study.intake,
+                        L.load_defaults(L.WP0_PACK_VERSION))
+    if mixed:  # one money row in another year: the ledger no longer has one money year
+        i = next(i for i, r in enumerate(old.rows)
+                 if r.currency_year == year and r.unit.startswith("EUR"))
+        rows = list(old.rows)
+        rows[i] = rows[i].model_copy(update={"currency_year": year + 1})
+        old = old.model_copy(update={"rows": rows})
+    store.save_study(base, study.model_copy(update={
+        "ledger": old, "ledger_version": old.ledger_version, "currency_year": year}))
+    return sid, study
+
+
+def test_a_tariff_patch_moves_the_study_year_that_followed_an_older_ledger(
+        client, api_project, studies_on, fake, project_storage_dir):
+    """Money-year issue 03: the tariff re-seed moves the year as the ledger PUT does."""
+    name = "tariff-year"
+    sid, study = _old_ledger_study(client, api_project, project_storage_dir, name, 2020)
+    tariff = dict(study.intake.get("tariff") or {})
+    r = client.patch(f"/api/projects/{name}/studies/{sid}", json={"intake": {"tariff": tariff}})
+    assert r.status_code == 200, r.text
+    assert r.json()["currency_year"] == 2025
+    assert not any(n.startswith("study_currency_year_")
+                   for n in r.json()["ledger"]["honesty_notes"])
+    assert client.post(f"/api/projects/{name}/studies/{sid}/run", json={}).status_code == 202
+    assert wait_run(client, name, sid)["status"] == "done"
+    case = client.get(f"/api/projects/{name}/studies/{sid}/options/bess_2h/case")
+    assert case.status_code == 200, case.text
+
+
+def test_a_tariff_patch_with_settings_but_no_year_still_moves_the_followed_year(
+        client, api_project, studies_on, fake, project_storage_dir):
+    name = "tariff-year-settings"
+    sid, study = _old_ledger_study(client, api_project, project_storage_dir, name, 2020)
+    r = client.patch(f"/api/projects/{name}/studies/{sid}", json={
+        "intake": {"tariff": dict(study.intake.get("tariff") or {})},
+        "settings": {"perspective": study.perspective.value}})
+    assert r.status_code == 200, r.text
+    assert r.json()["currency_year"] == 2025
+
+
+def test_a_tariff_patch_leaves_a_year_the_user_set_or_the_patch_sets(
+        client, api_project, studies_on, fake, project_storage_dir):
+    name = "tariff-year-kept"
+    sid, study = _old_ledger_study(client, api_project, project_storage_dir, name, 2023)
+    tariff = dict(study.intake.get("tariff") or {})
+    url = f"/api/projects/{name}/studies/{sid}"
+    r = client.patch(url, json={"intake": {"tariff": tariff}})
+    assert r.status_code == 200, r.text
+    assert r.json()["currency_year"] == 2023
+    sid2, study2 = _old_ledger_study(client, api_project, project_storage_dir,
+                                     name + "-b", 2020)
+    r = client.patch(f"/api/projects/{name}-b/studies/{sid2}", json={
+        "intake": {"tariff": dict(study2.intake.get("tariff") or {})},
+        "settings": {"currency_year": 2022}})
+    assert r.status_code == 200, r.text
+    assert r.json()["currency_year"] == 2022
+    # A PATCH that sets the year the study already has still wins over the follow.
+    for suffix, year, extra, mixed in (("-c", 2020, {"currency_year": 2020}, False),
+                                       ("-d", 2020, {}, True),
+                                       ("-e", 2020, {"currency_year": None}, False)):
+        sid_x, study_x = _old_ledger_study(client, api_project, project_storage_dir,
+                                           name + suffix, year, mixed=mixed)
+        body = {"intake": {"tariff": dict(study_x.intake.get("tariff") or {})}}
+        if extra:
+            body["settings"] = extra
+        r = client.patch(f"/api/projects/{name}{suffix}/studies/{sid_x}", json=body)
+        if suffix == "-e" and r.status_code == 422:
+            continue  # unsetting the year is refused: nothing to follow
+        assert r.status_code == 200, (suffix, r.text)
+        assert r.json()["currency_year"] == (None if suffix == "-e" else 2020), suffix
 
 
 def test_a_ledger_naming_an_unshipped_pack_is_refused_never_read_on_the_pin(

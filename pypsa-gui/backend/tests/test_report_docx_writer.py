@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from docx import Document
+from docx.shared import Inches
 
 from models.energy_hub import REPORT_SECTIONS
 from services.reports import formatting as F
@@ -535,3 +536,169 @@ def test_a_categorised_document_has_four_category_headings_with_sections_one_lev
         ("Heading 1", "Operation")]
     assert ("Heading 1", "Grid plan") not in heads              # no section, no heading
     assert heads[-1] == ("Heading 1", "Study pipeline") or ("Heading 1", "Study pipeline") in heads
+
+
+def test_the_cover_line_dates_the_report_in_plain_words():
+    """Walkthrough finding: the cover printed the raw ISO stamp with microseconds
+    ("2026-12-08T23:05:25.853771+00:00") and wrapped it mid-number."""
+    doc = _document()
+    doc.created_at = "2026-12-08T23:05:25.853771+00:00"
+    d = Document(io.BytesIO(render_document_docx(doc, figure_bytes={})))
+    line = next(p.text for p in d.paragraphs if p.text.startswith("Version "))
+    assert "generated 2026-12-08 23:05 UTC" in line
+    assert "853771" not in line
+
+
+def test_plain_stamp_converts_to_utc_and_leaves_odd_input_alone():
+    from services.reports.docx_writer import _plain_stamp
+
+    assert _plain_stamp("2026-12-08T23:05:25+02:00") == "2026-12-08 21:05 UTC"
+    assert _plain_stamp("2026-12-08T23:05:25") == "2026-12-08 23:05"
+    assert _plain_stamp("not a date") == "not a date"
+
+
+def _widths(data: bytes, table_index: int) -> list[int]:
+    table = Document(io.BytesIO(data)).tables[table_index]
+    return [table.rows[1].cells[c].width for c in range(len(table.columns))]
+
+
+def _usable(d) -> int:
+    sec = d.sections[-1]
+    return int(sec.page_width - sec.left_margin - sec.right_margin)
+
+
+def test_rendered_table_columns_follow_cell_length_not_equal_shares():
+    """Reports issue 06, through the public writer: a long last column is wide, a short one narrow."""
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=["Rank", "Name", "Source"],
+                                   rows=[["1", "backup", "long source text " * 4]])
+    data = render_document_docx(doc, figure_bytes={})
+    w = _widths(data, 1)
+    assert w[2] > 4 * w[0] and w[0] <= w[1] < w[2]
+    assert Document(io.BytesIO(data)).tables[1].autofit is False
+
+
+def test_column_width_has_a_floor_and_a_cap():
+    from services.reports.docx_writer import _fit_columns
+
+    d = Document()
+    t = d.add_table(rows=2, cols=3)
+    for c, text in enumerate(["x", "y " * 250, "z " * 35]):
+        t.rows[1].cells[c].text = text
+    _fit_columns(d, t)
+    w = [t.rows[1].cells[c].width for c in range(3)]
+    assert abs(w[0] - _usable(d) * 12 / (12 + 70 + 70)) < 1000   # floor 12 (widths are stored in twips)
+    assert abs(w[1] - w[2]) < 1000                                # 500 chars capped at 70
+
+
+def test_a_column_is_never_narrower_than_its_longest_word():
+    from services.reports.docx_writer import _fit_columns
+
+    d = Document()
+    t = d.add_table(rows=2, cols=2)
+    for c, text in enumerate(["Photovoltaikanlagen-Einspeisung", "z " * 35]):
+        t.rows[1].cells[c].text = text
+    _fit_columns(d, t)
+    assert abs(t.rows[1].cells[0].width - _usable(d) * 34 / (34 + 70)) < 1000     # 31-char word + 3
+    assert t.columns[0].width == t.rows[1].cells[0].width                           # the grid LibreOffice reads
+
+
+def test_a_table_with_an_all_empty_column_renders_at_the_floor_width():
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=["", "Name", "Note"],
+                                   rows=[["", "backup", "a note " * 4], ["", "import", "another note " * 3]])
+    data = render_document_docx(doc, figure_bytes={})
+    d = Document(io.BytesIO(data))
+    w = _widths(data, 1)
+    assert abs(w[0] - _usable(d) * 12 / (12 + 12 + 39)) < 1000        # the empty column keeps the floor
+
+
+def test_a_short_figure_cell_keeps_its_phrase_on_one_line():
+    """Reports issue 20: the grid-readiness 'After battery/UPS' cell is not squeezed by a long Source."""
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
+
+    cell = "3.2 MW/min, Pass"
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top",
+        columns=["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"],
+        rows=[["Load ramp rate at the PoC", "5 MW/min", "9 MW/min", "Fail", cell,
+               "assumed", "template ledger (assumed)"]],
+        right_columns=[1, 2, 4])
+    w = _widths(render_document_docx(doc, figure_bytes={}), 1)
+    assert w[4] >= int(Inches(_CHAR_INCHES * _WIDE_TABLE_PT / 11 * len(cell) + _PAD_INCHES)) - 1000   # set at 8 pt
+
+
+def test_a_cell_of_exactly_the_one_line_limit_is_protected_and_one_longer_is_not():
+    """Reports issue 20: the boundary of the short-cell rule (26 characters)."""
+    from services.reports.docx_writer import _CHAR_INCHES, _ONE_LINE_CHARS, _PAD_INCHES, _fit_columns
+
+    def narrow_width(cell: str) -> int:
+        d = Document()
+        t = d.add_table(rows=2, cols=2)
+        t.rows[1].cells[0].text = cell
+        t.rows[1].cells[1].text = "long source text " * 12
+        _fit_columns(d, t, (0,))
+        return t.rows[1].cells[0].width
+
+    need = int(Inches(_CHAR_INCHES * _ONE_LINE_CHARS + _PAD_INCHES))
+    assert narrow_width("x" * _ONE_LINE_CHARS) >= need - 1000
+    assert narrow_width("x" * (_ONE_LINE_CHARS + 1)) < need
+
+
+def test_a_wide_table_keeps_every_word_whole():
+    """Reports issue 20: in the seven-column grid-readiness table no header or verdict word breaks."""
+    doc = _document().model_copy(deep=True)
+    columns = ["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"]
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top", columns=columns, right_columns=[1, 2, 4],
+        rows=[["Load ramp rate at the PoC", "4 MW/min", "1404 MW/min", "Unknown", "3.2 MW/min, Pass",
+               "assumed", "template ledger (assumed)"]])
+    table = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
+
+    scaled = _CHAR_INCHES * _WIDE_TABLE_PT / 11
+    for col, text in ((0, "Requirement"), (3, "Unknown"), (5, "assumed"), (6, "(assumed)")):
+        need = int(Inches(scaled * (len(text) + 1) + _PAD_INCHES))      # the longest word, one char spare
+        assert table.rows[1].cells[col].width >= need - 15000, text
+    assert sum(c.width for c in table.rows[1].cells) <= 5486400 + 7000       # within the page text width
+
+
+def _fitted(columns: list[str], cells: list[str], figure_columns: tuple[int, ...]):
+    from services.reports.docx_writer import _fit_columns
+
+    d = Document()
+    t = d.add_table(rows=2, cols=len(columns))
+    for c, (head, cell) in enumerate(zip(columns, cells)):
+        t.rows[0].cells[c].text, t.rows[1].cells[c].text = head, cell
+    _fit_columns(d, t, figure_columns)
+    return [t.rows[1].cells[c].width for c in range(len(columns))], _usable(d)
+
+
+def test_no_column_is_squeezed_to_nothing_and_the_table_fits_the_page():
+    """GK B (89) D1: five columns that all want their phrase; the text column is never 0 wide."""
+    widths, usable = _fitted(["h"] * 5, ["Requirement text long"] + ["12,345.6 MW/min, Pass"] * 4, (1, 2, 3, 4))
+    assert min(widths) >= int(Inches(0.3)) - 10
+    assert sum(widths) <= usable + 10
+
+
+def test_a_small_shortfall_takes_only_what_it_needs_from_the_long_columns():
+    """The wide short columns are raised to their phrase and the long column keeps the rest of the page."""
+    widths, usable = _fitted(["Requirement", "Limit", "Source"],
+                             ["short", "4 MW/min", "long source text " * 4], (1,))
+    assert abs(sum(widths) - usable) < 10        # nothing is lost or invented
+    assert widths[1] >= int(Inches(0.09 * 8 + 0.18)) - 10
+
+
+def test_only_tables_of_six_or_more_columns_are_set_small():
+    from docx.shared import Pt
+
+    def sizes(n: int) -> set:
+        doc = _document().model_copy(deep=True)
+        doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=[f"c{i}" for i in range(n)],
+                                       rows=[["x"] * n])
+        t = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
+        return {r.font.size for row in t.rows for cell in row.cells for r in cell.paragraphs[0].runs}
+
+    assert sizes(6) == {Pt(8)}
+    assert sizes(5) == {None}

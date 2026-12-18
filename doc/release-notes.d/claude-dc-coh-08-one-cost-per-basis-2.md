@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A battery on the canvas and in the 3D view states its rated power with its energy ('10 MWh · 40 MW'), and the Capacity bounds MAX field reads 'no limit' in the same words as the Results Allowed range.

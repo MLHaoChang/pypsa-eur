@@ -3,10 +3,14 @@
 // It edits the project's island sidecar (`island_config.json`) and shows the
 // island report. Thin like the rest of the panel:
 // - the form edits a few requirements in place (scenarios, the ride-through
-//   numbers with their source tags, N+k, linearised UC) and each unit's
-//   control mode; the JSON editor holds the whole sidecar, so nothing the
-//   form leaves out is lost;
-// - Save sends the sidecar, and the backend validates it (422 names the field);
+//   numbers, N+k, linearised UC); each unit's control mode is shown read-only
+//   with a link to its asset form, where the Controls block edits it
+//   (control-strategy 02, design DC-04);
+// - once a sidecar exists, the JSON editor holds its requirements only and
+//   Save sends a PATCH of the values that changed, as plain values: the
+//   server sets each source (GK B3 K4, K19). A project without one pastes the
+//   whole sidecar, which Save sends whole; the backend validates either
+//   (422 names the field);
 // - Run solves the islanding variants on the saved project;
 // - the report's tables are READ from `GET /island/report`, each with the
 //   model behind it, the screening caveat, and its assumed rows tagged.
@@ -15,28 +19,31 @@
 //   results of I4–I6) as the report orders them.
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { networkApi } from '../api/network'
+import { nk } from '../utils/queryKeys'
+import { openAssetControls, unitClass } from './islandControlsNav'
+import { requirementsDiff } from './islandRequirementsDiff'
+import { controlModeLabel, islandScenarioLabel } from '../plainNames'
+import { displayName } from '../utils/displayName'
 import { Play, Save } from 'lucide-react'
 import {
-  campusApi, errorText, ISLAND_SCENARIOS,
+  campusApi, errorText, isIslandConfigChanged, ISLAND_SCENARIOS,
   type IslandConfig, type IslandGroup, type IslandReport, type IslandScenario, type IslandSource, type IslandTable,
 } from '../api/campusElectrical'
+import type { IslandControlsState, UnitControl } from '../api/islandControls'
 import { Btn, PageSection, Tag } from '../components/PageKit'
 import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSection'
-import { showResultsTab } from '../layout/flowNavigation'
+import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
+import { useUIStore } from '../store/uiStore'
+import { money } from '../utils/money'
+import { ISLAND_REQUIREMENT_LABELS } from './islandWords'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
 export const ISLAND_REPORT_KEY = (name: string) => ['campusElectrical', 'islandReport', name] as const
 
 const INPUT = 'px-2 py-1 text-sm border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20'
-const SOURCES: IslandSource[] = ['measured', 'datasheet', 'assumed']
-const CONTROLS = ['gfl_pq', 'gfl_qu', 'gfl_pf', 'gfl_fw', 'gfm_droop', 'gfm_vsm']
 /** The requirements the form edits, each a tagged number. */
-const NUMBERS: [string, string][] = [
-  ['sustained_h', 'Sustained ride-through (h)'],
-  ['bridge_s', 'UPS bridge (s)'],
-  ['fuel_autonomy_h', 'Fuel autonomy (h)'],
-  ['genset_redundancy_n', 'Genset redundancy (N+k)'],
-]
+export const NUMBERS: [string, string][] = Object.entries(ISLAND_REQUIREMENT_LABELS)
 
 type Tagged = { value: number; source: IslandSource }
 
@@ -51,9 +58,9 @@ const GROUP_TITLES: Record<IslandGroup, string> = {
 /** Column headers in the user's words. The report's columns are the engine's contract
  *  (kept as they are in the data); a column not listed reads as its name with spaces. */
 const COLUMN_WORDS: Record<string, string> = {
-  field: 'Setting', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability',
-  'hours binding': 'Hours reached', 'sum of duals': 'Cost of the limit',
-  status: 'Status', objective: 'Objective', period: 'Period', hour: 'Hour', event: 'Event', case: 'Case',
+  field: 'Setting', value: 'Value', source: 'Source', unit: 'Unit', kind: 'Kind', scenario: 'Scenario', row: 'Limit', 'cost of island capability': 'Cost of island capability (per year)',
+  'hours binding': 'Hours reached', 'sum of duals': 'Cost of the limit (per year)',
+  status: 'Status', objective: 'Objective (per year)', period: 'Period', hour: 'Hour', event: 'Event', case: 'Case',
   viable: 'Viable', reason: 'Reason', assumed: 'Assumed inputs', ok: 'Passes', verdict: 'Verdict', detail: 'Detail',
   df_hz: 'Frequency shift (Hz)', delta_p_ac_mw: 'Power step (MW)', sync_df_hz: 'Sync frequency gap (Hz)',
   sync_dv_pu: 'Sync voltage gap (pu)', gate_ok: 'Gate passes', gate_problems: 'Gate problems',
@@ -107,8 +114,30 @@ const fieldWords = (f: string) => {
   return `${head.replace(/_/g, ' ')}: ${(FIELD_WORDS[field] ?? field.replace(/_/g, ' ')).replace(/^./, c => c.toLowerCase())}`.replace(/^./, c => c.toUpperCase())
 }
 
+/** The campus file's home, Grid connection. In Guided it replaces the drawer's content (the user
+ *  stays over the card, with one way back); in Expert it opens the panel. */
+export function openCampusFile(): void {
+  const ui = useUIStore.getState()
+  if (ui.uiMode === 'guided') {
+    openFlowTargetInPlace({ section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: null })
+  } else {
+    withReturnFrom(() => useUIStore.getState().setSlidePanel('campusElectrical'))
+  }
+}
+
 const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
-const intFmt = (v: number) => Math.round(v).toLocaleString('en-US')
+
+/** An island limit's engine name in words: `Island-n1-down-bess_new` is "Island N-1: loss of
+ *  BESS, downward reserve". A name that matches none stays as the old sentence form. */
+const LIMIT_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^island-n1-(up|down)-(.+)$/i, m => `Island N-1: loss of ${displayName(m[2])}, ${m[1].toLowerCase() === 'up' ? 'upward' : 'downward'} reserve`],
+  [/^island-e2-up(?:-(.+))?$/i, m => `Island: largest load step, upward reserve${m[1] ? ` (${displayName(m[1])})` : ''}`],
+  [/^island-e5-up$/i, () => 'Island: loss of the PV output, upward reserve'],
+]
+export function limitWords(raw: string): string {
+  for (const [re, f] of LIMIT_PATTERNS) { const m = raw.match(re); if (m) return f(m) }
+  return sentence(raw.replace(/_/g, ' '))
+}
 
 /** A cell longer than this stays on one line, its full text on hover. */
 const LONG = 48
@@ -128,6 +157,11 @@ function ReportTable({ table }: { table: IslandTable }) {
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
       <p className="text-[11px] text-muted" data-testid="island-model">Model: {table.model}</p>
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
+      {table.id === 'binding' && (
+        <p className="text-[11px] text-muted mb-1" data-testid="island-binding-note">
+          Each limit's cost is its marginal value, so the costs do not add up to the cost of island capability.
+        </p>
+      )}
       {/* A table scrolls in its own box, and a long cell (a list of assumed
           inputs, a ledger reason) stays on one line with the full text on
           hover, so an island-hours table of many rows keeps its height. */}
@@ -144,8 +178,8 @@ function ReportTable({ table }: { table: IslandTable }) {
                   const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
                     : col === 'scenario' && typeof v === 'string' ? scenarioWords(v)
                     : col === 'status' && v === 'ok' ? 'OK'
-                    : col === 'row' && typeof v === 'string' ? sentence(v.replace(/_/g, ' '))
-                    : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? intFmt(v)
+                    : col === 'row' && typeof v === 'string' ? limitWords(v)
+                    : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
@@ -168,23 +202,38 @@ export default function CampusIslandSection({ name }: { name: string }) {
   const [text, setText] = useState('')
   const [textError, setTextError] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
+  // The sidecar changed since it was read (chat, the Guided card): the save is
+  // refused (409) rather than dropping that change; Reload shows the new file.
+  const [stale, setStale] = useState(false)
   const saved = island.data?.config ?? null
+  // The raw editor shows what Save can send: the requirements once a sidecar exists, else the whole file.
+  const rawOf = (c: IslandConfig | null) => (c ? JSON.stringify(saved ? c.requirements : c, null, 2) : '')
+  const project = useUIStore(s => s.currentProject)
+  const lists = {
+    StorageUnit: useQuery({ queryKey: nk(project, 'storage_units'), queryFn: networkApi.getStorageUnits }).data,
+    Generator: useQuery({ queryKey: nk(project, 'generators'), queryFn: networkApi.getGenerators }).data,
+    Store: useQuery({ queryKey: nk(project, 'stores'), queryFn: networkApi.getStores }).data,
+    Link: useQuery({ queryKey: nk(project, 'links'), queryFn: networkApi.getLinks }).data,
+  }
 
   useEffect(() => {
     setConfig(saved)
-    setText(saved ? JSON.stringify(saved, null, 2) : '')
+    setText(rawOf(saved))
   }, [JSON.stringify(saved)])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const edit = (next: IslandConfig) => { setConfig(next); setText(JSON.stringify(next, null, 2)); setTextError(null) }
+  const edit = (next: IslandConfig) => { setConfig(next); setText(rawOf(next)); setTextError(null) }
+  const diff = saved && config ? requirementsDiff(saved.requirements, config.requirements) : null
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ISLAND_KEY(name) })
     qc.invalidateQueries({ queryKey: ISLAND_REPORT_KEY(name) })
   }
   const save = useMutation({
-    mutationFn: () => campusApi.saveIsland(name, config as IslandConfig),
-    onMutate: () => setRefusal(null),
+    mutationFn: () => (saved
+      ? campusApi.patchIsland(name, { requirements: diff!.patch }, island.data?.revision)
+      : campusApi.saveIsland(name, config as IslandConfig, island.data?.revision)),
+    onMutate: () => { setRefusal(null); setStale(false) },
     onSuccess: d => { qc.setQueryData(ISLAND_KEY(name), d); refresh() },
-    onError: e => setRefusal(errorText(e)),
+    onError: e => (isIslandConfigChanged(e) ? setStale(true) : setRefusal(errorText(e))),
   })
   const run = useMutation({
     mutationFn: () => campusApi.runIslandStudy(name),
@@ -194,7 +243,9 @@ export default function CampusIslandSection({ name }: { name: string }) {
   })
 
   const req = config?.requirements
-  const dirty = config !== null && JSON.stringify(config) !== JSON.stringify(saved)
+  const dirty = saved ? !!diff && Object.keys(diff.patch).length > 0
+    : config !== null && JSON.stringify(config) !== JSON.stringify(saved)
+  const refused = diff?.refusals ?? []
   const setReq = (field: string, value: unknown) =>
     config && edit({ ...config, requirements: { ...config.requirements, [field]: value } })
   const toggleScenario = (sc: IslandScenario) => {
@@ -202,14 +253,18 @@ export default function CampusIslandSection({ name }: { name: string }) {
     const has = req.scenarios.includes(sc)
     setReq('scenarios', has ? req.scenarios.filter(s => s !== sc) : [...req.scenarios, sc])
   }
-  const setUnitControl = (unit: string, control: string) =>
-    config && edit({ ...config, units: { ...config.units, [unit]: { ...config.units[unit], control } } })
 
   return (
-    <div data-testid="island-section">
+    <div data-testid="island-section" data-panel-section="island">
       <PageSection title="Island" hint="Ride-through, the instant of islanding, and the cost of island capability">
         {island.isError && <p className="text-[12px] text-danger mb-2">{errorText(island.error)}</p>}
         {refusal && <p className="text-[12px] text-danger mb-2" data-testid="island-refusal">{refusal}</p>}
+        {stale && (
+          <p role="alert" className="text-[12px] text-danger mb-2 flex gap-2 items-center" data-testid="island-stale">
+            The island settings changed since you opened them. Reload and try again.
+            <Btn onClick={() => { setStale(false); refresh() }}>Reload</Btn>
+          </p>
+        )}
         {island.isSuccess && !saved && (
           <p className="text-[12px] text-muted mb-2">
             This project has no island requirements yet. Paste an island config below and save it.
@@ -223,7 +278,7 @@ export default function CampusIslandSection({ name }: { name: string }) {
               {ISLAND_SCENARIOS.map(sc => (
                 <label key={sc} className="flex gap-1 items-center">
                   <input type="checkbox" checked={req.scenarios.includes(sc)} onChange={() => toggleScenario(sc)} />
-                  {sc}
+                  {islandScenarioLabel(sc)}
                 </label>
               ))}
             </fieldset>
@@ -231,38 +286,26 @@ export default function CampusIslandSection({ name }: { name: string }) {
               const tagged = req[field] as Tagged | undefined
               return (
                 <div key={field} className="flex gap-2 items-center text-[12px]">
-                  <label htmlFor={`island-${field}`} className="w-56">{label}</label>
-                  <input
-                    id={`island-${field}`} type="number" className={`${INPUT} w-28`}
-                    value={tagged?.value ?? ''}
-                    onChange={e => setReq(field, e.target.value === '' ? undefined
-                      : { value: Number(e.target.value), source: tagged?.source ?? 'assumed' })}
-                  />
-                  <select
-                    aria-label={`${label} source`} className={INPUT} disabled={!tagged}
-                    value={tagged?.source ?? 'assumed'}
-                    onChange={e => tagged && setReq(field, { ...tagged, source: e.target.value as IslandSource })}
-                  >
-                    {SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                  {tagged?.source === 'assumed' && <Tag tone="warn">assumed</Tag>}
+                  <span className="w-56">{label}</span>
+                  <span id={`island-${field}`} data-testid={`island-${field}-value`} className="w-28 font-mono">
+                    {tagged?.value ?? 'not set'}
+                  </span>
+                  {tagged?.source === 'assumed' ? <Tag tone="warn">assumed</Tag>
+                    : tagged && <span className="text-muted" data-testid={`island-${field}-source`}>{tagged.source}</span>}
                 </div>
               )
             })}
+            <p className="text-[11px] text-muted" data-testid="island-backup-home">
+              The backup numbers are edited in Assets &amp; sizing.{' '}
+              <button type="button" className="text-link underline underline-offset-2" data-testid="island-backup-open"
+                onClick={() => openBackupInputs('Grid study')}>Edit them there ›</button>
+            </p>
             <label className="flex gap-2 items-center text-[12px]">
               <input type="checkbox" checked={!!req.linearised_uc}
                      onChange={e => setReq('linearised_uc', e.target.checked)} />
               Linearised unit commitment for the fixed-size gensets (u may be fractional)
             </label>
-            {Object.entries(config!.units).filter(([, u]) => u.control !== undefined).map(([unit, u]) => (
-              <div key={unit} className="flex gap-2 items-center text-[12px]">
-                <label htmlFor={`island-control-${unit}`} className="w-56">Control mode of {unit}</label>
-                <select id={`island-control-${unit}`} className={INPUT} value={u.control}
-                        onChange={e => setUnitControl(unit, e.target.value)}>
-                  {CONTROLS.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-            ))}
+            <UnitControlRows units={(island.data as IslandControlsState | undefined)?.unit_controls ?? null} lists={lists} />
           </div>
         )}
 
@@ -273,13 +316,20 @@ export default function CampusIslandSection({ name }: { name: string }) {
           value={text}
           onChange={e => {
             setText(e.target.value)
-            try { setConfig(JSON.parse(e.target.value)); setTextError(null) }
-            catch { setTextError('not valid JSON yet') }
+            try {
+              const parsed = JSON.parse(e.target.value)
+              setConfig(saved && config ? { ...config, requirements: parsed } : parsed); setTextError(null)
+            } catch { setTextError('not valid JSON yet') }
           }}
         />
         {textError && <p className="text-[11px] text-danger">{textError}</p>}
+        {refused.length > 0 && (
+          <ul role="alert" className="text-[11px] text-danger" data-testid="island-raw-refusals">
+            {refused.map(r => <li key={r}>{r}</li>)}
+          </ul>
+        )}
         <div className="flex justify-end gap-2 mt-2">
-          <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config}>
+          <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config || refused.length > 0}>
             <Save size={13} /> Save island config
           </Btn>
           <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty}>
@@ -291,11 +341,38 @@ export default function CampusIslandSection({ name }: { name: string }) {
             live in Results › Control (W10 R3). The cuts' loop is started here. */}
         <p className="text-[12px] text-muted mt-3" data-testid="island-results-link">
           The island report, the frequency cuts and the grid-forming settings are in Results › Control.{' '}
-          <button type="button" className="text-accent hover:underline" data-testid="island-results-open"
+          <button type="button" className="text-link underline underline-offset-2" data-testid="island-results-open"
             onClick={() => showResultsTab('island')}>Open Island & ride-through ›</button>
         </p>
         {saved && <CampusIslandCutsSection name={name} mode="actions" />}
       </PageSection>
+    </div>
+  )
+}
+
+/** Each converter's and UPS's control mode, read-only: the asset form's Controls block edits it
+ *  (design DC-04). The unit name is the user's own asset name; the mode is in words. */
+function UnitControlRows({ units, lists }: {
+  units: Record<string, UnitControl> | null
+  lists: Parameters<typeof unitClass>[1]
+}) {
+  if (!units) return null
+  return (
+    <div className="grid gap-1" data-testid="island-unit-controls">
+      <p className="text-[12px] font-medium">Unit control modes</p>
+      {Object.entries(units).map(([unit, u]) => {
+        const type = unitClass(unit, lists)
+        const mode = u.kind === 'ups' ? 'UPS ride-through settings' : controlModeLabel(u.control ?? '')
+        return (
+          <p key={unit} className="text-[12px]" data-testid={`island-unit-control-${unit}`}>
+            {displayName(unit)}: {mode}
+            {type
+              ? <> · <button type="button" className="text-link underline underline-offset-2" data-testid={`island-unit-edit-${unit}`}
+                  onClick={() => openAssetControls(type, unit)}>Edit in asset ›</button></>
+              : <span className="text-muted"> · no asset of this name in the network, so there is no form to open</span>}
+          </p>
+        )
+      })}
     </div>
   )
 }
@@ -309,7 +386,13 @@ export function IslandReportView({ report }: { report: IslandReport | undefined 
     <div className="mt-4" data-testid="island-report">
       {report.missing.length > 0 && (
         <p className="text-[12px] text-muted mb-2" data-testid="island-missing">
-          Not yet available: {report.missing.join(', ')}.
+          {tables.length > 0 && <>Ran: {tables.map(t => inSentence(t.title)).join('; ')}. </>}
+          Not run yet: {report.missing.join(', ')}.{' '}
+          They need the campus file (drafted in Grid connection) and a grid study run.{' '}
+          <button type="button" className="text-link underline" data-testid="island-missing-link"
+            onClick={openCampusFile}>
+            Open Grid connection ›
+          </button>
         </p>
       )}
       {empty.length > 0 && (

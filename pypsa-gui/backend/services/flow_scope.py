@@ -29,6 +29,7 @@ Pure data plus the sidecar's read and write; ``flow_service`` reads it.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import threading
 from collections.abc import Callable
@@ -104,7 +105,7 @@ _NEEDS_TEMPLATE = "Needs an Energy Hub site: a project made from an example or y
 # A generation-only template whose network has no Load (the IPP plant, #485's
 # rule in `flow_service`): the study has nothing to make adequate, so the Run
 # never requests it and Reliability is not offered (UX gate).
-_NO_LOAD = "Nothing to make adequate: this site only generates and has no load."
+_NO_LOAD = "No reliability verdict for this site type: it only generates and has no load. Check instead: net revenue, NPV and IRR."
 
 # (card, option) → (status, reason). modular-cards §1, last column; "per W0"
 # reads not yet available until W0 classifies it supported.
@@ -200,13 +201,23 @@ _OWN_SITE: Preset = {
 _HOSPITAL: Preset = {**_OWN_SITE, "reliability": ("goal_study", "stress")}
 BLANK_PRESET: Final[Preset] = {
     "capacity": _CAPACITY, "commercial": ("tariffs",), "handoff": ("reports",)}
+# The grid templates (study harness 51): a grid study, so the grid card with
+# its load flow, which grid_only@1's setup switches on (SH15-PF-1); no EH
+# reliability study or investment case.
+_GRID: Preset = {**BLANK_PRESET, "grid": ("load_flow",)}
+#: The grid templates. They ship no marker, so a project made from one reads
+#: its preset from the template id its creation records (``preset_template``).
+GRID_TEMPLATES: Final = ("3bus", "ieee14", "belgium", "ieee39")
 
 TEMPLATE_PRESETS: Final[dict[str, Preset]] = {
     "eh_datacenter": _DATACENTER, "eh_datacenter_staged": _DATACENTER,
     "eh_microgrid": _MICROGRID, "eh_microgrid_staged": _MICROGRID,
     "eh_h2_hub": _H2_HUB, "eh_h2_hub_staged": _H2_HUB,
     "eh_ammonia_staged": _AMMONIA,
+    # The concentrator (grid-to-process ticket 10): a process plant as the ammonia hub.
+    "eh_concentrator_staged": _AMMONIA,
     "eh_ipp_hybrid": _IPP,
+    **dict.fromkeys(GRID_TEMPLATES, _GRID),
 }
 # `eh_site` by its `site_type` (`project_templates/eh_site.SITE_TYPES`).
 SITE_TYPE_PRESETS: Final[dict[str, Preset]] = {
@@ -234,6 +245,38 @@ def preset_for(template: dict | None) -> tuple[str, Preset]:
         st = str(template.get("site_type") or "industrial")
         return f"eh_site:{st}", SITE_TYPE_PRESETS.get(st, _OWN_SITE)
     return (tid, TEMPLATE_PRESETS[tid]) if tid in TEMPLATE_PRESETS else ("eh_generic", _OWN_SITE)
+
+
+def _recorded_grid_template(project_dir) -> dict | None:
+    """``{"id": <grid template>}`` from the template id the project's
+    ``metadata.json`` records (``routers.projects._finish_created_project``);
+    None for any other id, none recorded (a project made before it was), or a
+    file that cannot be read. Only the preset reads it: the project has no
+    marker, so ``has_template`` stays False (issue 51)."""
+    try:
+        meta = json.loads((pathlib.Path(project_dir) / "metadata.json").read_text("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    tid = meta.get("template_id") if isinstance(meta, dict) else None
+    if tid not in GRID_TEMPLATES:
+        return None
+    from routers.projects import _TEMPLATE_DEFAULT_NAMES  # its "Reset to <name>" label
+    return {"id": tid, "name": _TEMPLATE_DEFAULT_NAMES.get(tid, tid)}
+
+
+def _preset_source(project_dir, template: dict | None) -> dict | None:
+    if template is not None or project_dir is None:
+        return template
+    return _recorded_grid_template(project_dir)
+
+
+def preset_template(project_dir) -> dict | None:
+    """The template metadata a project's preset reads (``preset_for``): its
+    marker (``template_marker.read_marker``), else a grid template's
+    recorded id."""
+    from services.template_marker import read_marker
+
+    return _preset_source(project_dir, read_marker(project_dir))
 
 
 def _storable(card: str, option: str, *, has_template: bool, no_load: bool = False) -> bool:
@@ -421,7 +464,7 @@ def read_scope(project_dir: pathlib.Path, template: dict | None,
     ``source`` is ``project`` (the stored file) or ``preset`` (none stored).
     ``settings``: the solver config, for the settings-driven sub-options."""
     has_template = template is not None
-    preset_id, preset = preset_for(template)
+    preset_id, preset = preset_for(_preset_source(project_dir, template))
     raw = _read_raw(project_dir)
     if raw is None:
         scope = effective_preset(preset, has_template=has_template, no_load=no_load)
@@ -459,11 +502,13 @@ def selected(scope: dict, card: str, option: str | None = None) -> bool:
 
 
 def registry(template: dict | None, settings: dict | None = None, *,
-             no_load: bool = False) -> dict:
+             no_load: bool = False, project_dir: pathlib.Path | None = None) -> dict:
     """The cards as the scope component draws them, with this project's
-    availability, the effective preset and what the preset intends."""
+    availability, the effective preset and what the preset intends.
+    ``project_dir``: where a grid template's recorded id is read."""
     has_template = template is not None
-    preset_id, preset = preset_for(template)
+    source = _preset_source(project_dir, template)
+    preset_id, preset = preset_for(source)
     cards = []
     for card in CARDS:
         opts = []
@@ -475,8 +520,11 @@ def registry(template: dict | None, settings: dict | None = None, *,
                       "locked_reason": locked, "sections": list(card.sections),
                       "chip": card.chip,
                       "intended": list(preset.get(card.id, ()))})
-    return {"cards": cards, "preset_id": preset_id, "preset_label": preset_label(template),
-            "preset": effective_preset(preset, has_template=has_template, no_load=no_load)}
+    # ``no_load``: the generation-only plant's fact (template-e2e 27), so a reader
+    # never infers it from an option's reason.
+    return {"cards": cards, "preset_id": preset_id, "preset_label": preset_label(source),
+            "preset": effective_preset(preset, has_template=has_template, no_load=no_load),
+            "no_load": no_load}
 
 
 def needed_sections(scope: dict) -> set[str]:
@@ -489,3 +537,37 @@ def no_load_plant(template: dict | None, loads: int | None) -> bool:
     """#485's generation-only rule: the template says it only generates and
     the network has no Load (``loads`` None, not read: the template decides)."""
     return bool(template and template.get("generation_only")) and not loads
+
+
+# template-e2e 11 (TE2E-11-PLAIN-1): the process hubs with no reliability
+# verdict, the keys of `frontend/src/pages/hubDesign/noVerdict.tsx`
+# CHECK_INSTEAD but the IPP plant, whose rule is the no-load one above
+# (TE2E-27: a Load added brings its reliability back). Pinned by
+# tests/test_report_no_verdict.py.
+NO_VERDICT_TEMPLATES: Final[frozenset[str]] = frozenset(
+    {"eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged"})
+
+
+def no_verdict_site(template: dict | None) -> bool:
+    """True for a site type with no reliability verdict (`NO_VERDICT_TEMPLATES`)."""
+    return bool(template) and str(template.get("id") or "") in NO_VERDICT_TEMPLATES
+
+
+def project_no_load(project_dir: str | os.PathLike, template: dict | None) -> bool:
+    """#485's generation-only rule, as the flow and the report apply it: the
+    template only generates and the network has no Load. The loaded network
+    when the project is open, else the template alone (a created plant has no
+    Load)."""
+    from services import network_lengths
+    from services.pypsa_service import PyPSAService
+
+    if not (template and template.get("generation_only")):
+        return False
+    loads = None
+    active = network_lengths.active_project_dir()
+    if active is not None and os.path.realpath(active) == os.path.realpath(project_dir):
+        try:
+            loads = len(PyPSAService.get_network().loads)
+        except Exception:                                # noqa: BLE001 — the template decides
+            loads = None
+    return no_load_plant(template, loads)

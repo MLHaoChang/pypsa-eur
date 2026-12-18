@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Guided chat lines now name the campus "start joint optimisation" and "start a blank grid-code draft" tools in plain words; a new test checks every lock-gated chat tool is refused under another user's edit lock.

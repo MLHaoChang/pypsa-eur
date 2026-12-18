@@ -1,0 +1,430 @@
+{
+ "answer_id": "3a406900-5124-40e5-94b0-08cb1ca8d55f",
+ "owner_id": "58ecaa1d-7113-4f14-ae1f-8805a3201660",
+ "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+ "records": {
+  "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc": {
+   "adapter_version": "branch-loading/1",
+   "definition_hash": "sha256:09c874120097ec0ae4c10a4d1f24aeb1ae5df745bb263b775b5ae1111825d710",
+   "evidence_id": "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc",
+   "expires_at": 1796546755.3061223,
+   "facts": [
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-peak-utilisation/1",
+     "metric": "peak_branch_utilisation",
+     "path": "/peak_branch_utilisation",
+     "unit": "%",
+     "value": 100.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-weighted-hours-above-rating/1",
+     "metric": "hours_above_rating",
+     "path": "/hours_above_rating",
+     "unit": "h",
+     "value": 0.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-peak-active-flow/1",
+     "metric": "peak_branch_flow",
+     "path": "/peak_branch_flow",
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-rating/1",
+     "metric": "branch_rating",
+     "path": "/branch_rating",
+     "unit": "MVA",
+     "value": 8.0
+    }
+   ],
+   "org_id": "96c5f873-d051-45c2-b57f-5ff933355bd3",
+   "owner_id": "58ecaa1d-7113-4f14-ae1f-8805a3201660",
+   "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+   "raw": {
+    "branches": {
+     "Line:L12": {
+      "class": "Line",
+      "name": "L12",
+      "p0": [
+       4.0,
+       8.0,
+       4.0
+      ],
+      "p1": [
+       -4.0,
+       -8.0,
+       -4.0
+      ],
+      "rating": 8.0,
+      "rating_field": "s_nom",
+      "s_max_pu": [
+       1.0,
+       1.0,
+       0.5
+      ]
+     }
+    },
+    "energy_weight": [
+     2.0,
+     1.0,
+     3.0
+    ],
+    "entity_id": "L12",
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00",
+     "2026-01-01T02:00:00"
+    ],
+    "links_excluded": 1,
+    "profile": "branch-loading/1",
+    "shadowed_branch_classes": [],
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 460.0,
+     "optimal": true
+    },
+    "valid_solve": true,
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "entity_id": "L12",
+    "profile": "branch-loading/1",
+    "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+    "retain": false,
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "L12",
+    "kind": "current_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "peak_branch_utilisation",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "hours_above_rating",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "peak_branch_flow",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "branch_rating",
+     "requested_snapshots": 3
+    }
+   ],
+   "solve_stamp": {
+    "exact": "7f30bb067321fa7602c618967f50bbcaf254d912b933b714feae1d4f0ebb5750",
+    "input": "ab0e6cf7c5f2a6275e94d476ea94e83143d06347fc351715be06938ed5e33110"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "a60972d3168f746dec74009974324cd8b601f980a33d4acb44065a457c6435ba",
+   "validity": {
+    "as_of": 1796460355.306119,
+    "coverage": "requested_population",
+    "warnings": [
+     "Active power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating times s_max_pu per snapshot. Hours use generator snapshot weights. Lines and Transformers only; Links are excluded. A branch with any missing flow or zero limit in the window is unavailable."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T02:00:00",
+    "snapshots": 3,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "branch_rating": "none",
+     "hours_above_rating": "generators",
+     "peak_branch_flow": "none",
+     "peak_branch_utilisation": "none"
+    }
+   }
+  },
+  "3a406900-5124-40e5-94b0-08cb1ca8d55f": {
+   "answer_id": "3a406900-5124-40e5-94b0-08cb1ca8d55f",
+   "blocks": [
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-peak-utilisation/1",
+     "id": "peak_branch_utilisation",
+     "kind": "computed",
+     "metric": "peak_branch_utilisation",
+     "path": "/peak_branch_utilisation",
+     "source": {
+      "evidence_id": "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc",
+      "path": "/peak_branch_utilisation"
+     },
+     "unit": "%",
+     "value": 100.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-weighted-hours-above-rating/1",
+     "id": "hours_above_rating",
+     "kind": "computed",
+     "metric": "hours_above_rating",
+     "path": "/hours_above_rating",
+     "source": {
+      "evidence_id": "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc",
+      "path": "/hours_above_rating"
+     },
+     "unit": "h",
+     "value": 0.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-peak-active-flow/1",
+     "id": "peak_branch_flow",
+     "kind": "computed",
+     "metric": "peak_branch_flow",
+     "path": "/peak_branch_flow",
+     "source": {
+      "evidence_id": "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc",
+      "path": "/peak_branch_flow"
+     },
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-rating/1",
+     "id": "branch_rating",
+     "kind": "computed",
+     "metric": "branch_rating",
+     "path": "/branch_rating",
+     "source": {
+      "evidence_id": "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc",
+      "path": "/branch_rating"
+     },
+     "unit": "MVA",
+     "value": 8.0
+    }
+   ],
+   "definition_hash": "sha256:09c874120097ec0ae4c10a4d1f24aeb1ae5df745bb263b775b5ae1111825d710",
+   "expires_at": 1796546755.416757,
+   "interpretations": [],
+   "owner_id": "58ecaa1d-7113-4f14-ae1f-8805a3201660",
+   "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+   "receipt": {
+    "checked_block_ids": [
+     "peak_branch_utilisation",
+     "hours_above_rating",
+     "peak_branch_flow",
+     "branch_rating"
+    ],
+    "content_sha256": "4702bad3abe8826a5f60a8afae7132284e92d46ca5697cd1edd56c01a978fc47",
+    "evidence_ids": [
+     "15d9758e-abe9-4eee-9f0f-83ecb26c5bfc"
+    ],
+    "limitations": [],
+    "policy_version": "1",
+    "request_complete": true,
+    "request_scope": {
+     "entity_id": "L12",
+     "profile": "branch-loading/1",
+     "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+     "retain": false,
+     "version": 1
+    },
+    "result_slots": [
+     {
+      "disposition": "answered",
+      "metric": "peak_branch_utilisation",
+      "requested_snapshots": 3
+     },
+     {
+      "disposition": "answered",
+      "metric": "hours_above_rating",
+      "requested_snapshots": 3
+     },
+     {
+      "disposition": "answered",
+      "metric": "peak_branch_flow",
+      "requested_snapshots": 3
+     },
+     {
+      "disposition": "answered",
+      "metric": "branch_rating",
+      "requested_snapshots": 3
+     }
+    ],
+    "reviewed_claim_ids": [],
+    "reviewer_status": "not_required"
+   },
+   "record_kind": "answer",
+   "text": "Branch L12. Requested snapshots (1 Jan 2026, 00:00\u201302:00).\n1 Lines and 0 Transformers; 1 Links excluded.\nPeak loading against the rating: 100 %.\nWeighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\nRating (s_nom_opt if extendable, else s_nom): 8 MVA.\nActive power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating times s_max_pu per snapshot. Hours use generator snapshot weights. Lines and Transformers only; Links are excluded. A branch with any missing flow or zero limit in the window is unavailable.",
+   "turn_id": "d267fdc8-6b3f-4b52-bc98-12eda61a14f8",
+   "verdict": "passed",
+   "version": 1
+  },
+  "7eb858be-3484-4f0d-94e0-ebdfd2137a04": {
+   "adapter_version": "branch-loading/1",
+   "definition_hash": "sha256:09c874120097ec0ae4c10a4d1f24aeb1ae5df745bb263b775b5ae1111825d710",
+   "evidence_id": "7eb858be-3484-4f0d-94e0-ebdfd2137a04",
+   "expires_at": 1796546755.3061223,
+   "facts": [
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-peak-utilisation/1",
+     "metric": "peak_branch_utilisation",
+     "path": "/peak_branch_utilisation",
+     "unit": "%",
+     "value": 100.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-weighted-hours-above-rating/1",
+     "metric": "hours_above_rating",
+     "path": "/hours_above_rating",
+     "unit": "h",
+     "value": 0.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-peak-active-flow/1",
+     "metric": "peak_branch_flow",
+     "path": "/peak_branch_flow",
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "branch-rating/1",
+     "metric": "branch_rating",
+     "path": "/branch_rating",
+     "unit": "MVA",
+     "value": 8.0
+    }
+   ],
+   "org_id": "96c5f873-d051-45c2-b57f-5ff933355bd3",
+   "owner_id": "58ecaa1d-7113-4f14-ae1f-8805a3201660",
+   "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+   "raw": {
+    "branches": {
+     "Line:L12": {
+      "class": "Line",
+      "name": "L12",
+      "p0": [
+       4.0,
+       8.0,
+       4.0
+      ],
+      "p1": [
+       -4.0,
+       -8.0,
+       -4.0
+      ],
+      "rating": 8.0,
+      "rating_field": "s_nom",
+      "s_max_pu": [
+       1.0,
+       1.0,
+       0.5
+      ]
+     }
+    },
+    "energy_weight": [
+     2.0,
+     1.0,
+     3.0
+    ],
+    "entity_id": "L12",
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00",
+     "2026-01-01T02:00:00"
+    ],
+    "links_excluded": 1,
+    "profile": "branch-loading/1",
+    "shadowed_branch_classes": [],
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 460.0,
+     "optimal": true
+    },
+    "valid_solve": true,
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "L12",
+    "profile": "branch-loading/1",
+    "project_id": "3fedd27f-d8fa-41e7-a635-2761cf113e3a",
+    "retain": true,
+    "start": "2026-01-01T00:00:00",
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "L12",
+    "kind": "retained_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "peak_branch_utilisation",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "hours_above_rating",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "peak_branch_flow",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "branch_rating",
+     "requested_snapshots": 3
+    }
+   ],
+   "solve_stamp": {
+    "exact": "7f30bb067321fa7602c618967f50bbcaf254d912b933b714feae1d4f0ebb5750",
+    "input": "ab0e6cf7c5f2a6275e94d476ea94e83143d06347fc351715be06938ed5e33110"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "a60972d3168f746dec74009974324cd8b601f980a33d4acb44065a457c6435ba",
+   "validity": {
+    "as_of": 1796460355.306119,
+    "coverage": "requested_population",
+    "warnings": [
+     "Active power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating times s_max_pu per snapshot. Hours use generator snapshot weights. Lines and Transformers only; Links are excluded. A branch with any missing flow or zero limit in the window is unavailable."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T02:00:00",
+    "snapshots": 3,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "branch_rating": "none",
+     "hours_above_rating": "generators",
+     "peak_branch_flow": "none",
+     "peak_branch_utilisation": "none"
+    }
+   }
+  }
+ }
+}

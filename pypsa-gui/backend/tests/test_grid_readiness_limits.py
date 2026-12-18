@@ -119,10 +119,10 @@ def test_the_scorecard_shows_the_users_limit_live_and_says_whose_it_is(client, h
 
 def test_the_fault_levels_source_reaches_the_scr_row(client, hub):
     name, _d = hub
-    assert "fault level assumed" in _row(client, name, "scr")["note"]
+    assert "fault level assumed" in _row(client, name, "scr")["note"].lower()
     assert _put(client, name, "fault_level", {"source": "measured"}).status_code == 200
     row = _row(client, name, "scr")
-    assert "fault level as entered" in row["note"]
+    assert "fault level as entered" in row["note"].lower()
     assert row["setting"]["user"]["source"] == "measured"
 
 

@@ -3,22 +3,25 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts'
-import { resultsApi } from '../../api/simulation'
 import { networkApi } from '../../api/network'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import type { StorageUnit } from '../../api/types'
 import {
   type TSPayload, WindowCapBanner, useWeightCtx, snapshotWeightAt,
   CHART_GRID, CHART_AXIS, CHART_TOOLTIP, yAxisLabel,
+  ChartFrame, CHART_HEIGHT, carrierColour,
+  ChartZero,
 } from './shared'
 import { resolveRange, useResultsFilter } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import ResultState from '../../components/ResultState'
 import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableTable'
+import ReserveCommitments from './ReserveCommitments'
 
 // ── Storage cycling result tab ──────────────────────────────────────────────
-// Per-storage-unit cycle count (Σ |p| × Δt ÷ (2 × p_nom_opt × max_hours))
+// Per-storage-unit cycle count (Σ |p| × Δt ÷ (2 × p_nom_opt × duration))
 // computed directly from `storage_units_t.p` so the result is correct
 // regardless of whether `vintage_results` is populated. Aggregates per
 // carrier (battery / hydrogen / heat / pumped hydro) for the headline view
@@ -92,11 +95,13 @@ export default function StorageCycling() {
   // SNAPSHOT INDEX (not a results payload) — same hook Dispatch uses so the
   // storage-dispatch query below can be windowed before any payload exists.
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
-  const { data: storPowerTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'storage_dispatch', win.from, win.to),
-    queryFn: () => resultsApi.getStorageDispatchResults(undefined, fetchRange),
+  // A5.2: the dispatch as a bound view, so a chat navigation can prove the figures shown.
+  const { data: displayed, isFetched: dispatchFetched, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'storage', win.from, win.to),
+    queryFn: () => displayedResultsApi.storage(fetchRange),
     enabled: winValid,
   })
+  const storPowerTS = displayed?.data
   const { data: storageUnits = [], isSuccess: unitsLoaded } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits })
   const { data: vintageResults } = useQuery({ queryKey: nk(currentProject, 'vintage_results'), queryFn: networkApi.listVintageResults })
 
@@ -291,12 +296,24 @@ export default function StorageCycling() {
       </div>
     )
   }
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !storPowerTS) {
+    return (
+      <div className="p-6" data-testid="storage-error">
+        <ResultState state="unavailable" reason="The storage dispatch could not be read. Try again in a moment." />
+      </div>
+    )
+  }
   if (!storPowerTS || units.length === 0) {
     if (!unitsLoaded) return null
     return (
-      <div className="p-6">
+      <div className="p-6 flex flex-col gap-4">
         <ResultState state="not_run"
           reason="Cycles come from the solved storage dispatch. Run a solve to count them." />
+        {/* Reserve products on the backup storage (DC 06): their products and
+            "not solved" lines are known before a solve. While the dispatch
+            still loads this view is replaced, so a scroll request waits. */}
+        <ReserveCommitments settled={dispatchFetched || !winValid} />
       </div>
     )
   }
@@ -304,31 +321,34 @@ export default function StorageCycling() {
   const periodLabel = filter.selectedPeriod != null ? `period ${filter.selectedPeriod}` : 'horizon'
 
   return (
-    <div className="flex flex-col h-full overflow-auto p-4 gap-4">
+    // [&>*]:shrink-0: the cards keep their height and the column scrolls (DC 06
+    // adds a tall reserve card; a shrinking card would clip its content).
+    <div data-testid="results-view-storage" className="flex flex-col h-full overflow-auto p-4 gap-4 results-scroll-clear [&>*]:shrink-0"
+      data-result-tab="storage" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
       {/* Truncated-window banner — see FIX 1 secondary in the
           results-tabs-window final review: a narrow-but-wide window can
           still hit the server's MAX_RESPONSE_VALUES cap. */}
       <WindowCapBanner payloads={[storPowerTS as TSPayload | null]} />
       <header>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+        <h3 className="text-h3 font-semibold text-text">
           Storage cycling
           <span className="ml-2 text-[10px] font-normal text-muted">{periodLabel}</span>
         </h3>
         <p className="text-[11px] text-muted mt-1">
-          Equivalent full cycles per storage unit. Cycle = Σ |p| × Δt ÷ (2 × p_nom_opt × max_hours)
+          Equivalent full cycles per storage unit. Cycle = Σ |p| × Δt ÷ (2 × optimised capacity × duration)
           — counts charge AND discharge throughput so a battery doing one full discharge + one
           full recharge reads as exactly 1 cycle.
         </p>
       </header>
 
       {/* Carrier-level cycle counts as a bar chart */}
-      <section className="rounded-[10px] border border-border bg-bg overflow-hidden">
-        <header className="px-4 py-2.5 border-b border-border bg-bg-2">
-          <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">By carrier</span>
-          <span className="ml-2 text-[10px] text-muted">capacity-weighted</span>
-        </header>
-        <div className="p-3">
-          <ResponsiveContainer width="100%" height={220}>
+      <ChartFrame title="Equivalent full cycles by carrier" hint="capacity-weighted"
+        figure={carrierStats.some(c => c.cycles > 0)
+          ? `${Math.max(...carrierStats.map(c => c.cycles)).toFixed(1)} cycles highest` : undefined}>
+        {!carrierStats.some(c => c.cycles > 0) ? (
+          <ChartZero>No storage completed a cycle in this window.</ChartZero>
+        ) : (
+          <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
             <BarChart
               data={carrierStats.map(c => ({ ...c, label: storageCarrierLabel(c.carrier) }))}
               margin={{ top: 18, right: 12, left: 0, bottom: 4 }}
@@ -338,13 +358,16 @@ export default function StorageCycling() {
               <YAxis {...CHART_AXIS} label={yAxisLabel('Cycles')} />
               <Tooltip {...CHART_TOOLTIP}
                 formatter={(v: number) => [`${v.toFixed(2)} cycles`, 'cycles']} />
-              <Bar dataKey="cycles" fill="#7c3aed" />
+              <Bar dataKey="cycles" fill={carrierColour('storage')} maxBarSize={72} />
             </BarChart>
           </ResponsiveContainer>
-        </div>
-      </section>
+        )}
+      </ChartFrame>
 
       <PerUnitCyclingSection units={units} />
+
+      {/* Reserve products on the backup storage (DC 06); nothing without them. */}
+      <ReserveCommitments />
 
     </div>
   )
@@ -360,7 +383,7 @@ function PerUnitCyclingSection({ units }: { units: UnitRow[] }) {
     getValue: (r, k) => (k === 'name' || k === 'carrier') ? r[k] : r[k] as number,
   })
   return (
-    <section className="rounded-[10px] border border-border bg-bg overflow-hidden">
+    <section className="rounded-card border border-border bg-bg overflow-hidden">
       <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex items-center gap-2 flex-wrap">
         <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Per-unit detail</span>
         <span className="text-[10px] text-muted">click headers to sort</span>
@@ -373,7 +396,7 @@ function PerUnitCyclingSection({ units }: { units: UnitRow[] }) {
             <tr className="border-b border-border text-muted">
               <SortHeader columnKey="name"       label="Unit"               sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('name')} />
               <SortHeader columnKey="carrier"    label="Carrier"            sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('carrier')}    align="right" />
-              <SortHeader columnKey="pNom"       label="p_nom (MW)"         sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('pNom')}       align="right" />
+              <SortHeader columnKey="pNom"       label="Power (MW)"         sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('pNom')}       align="right" />
               <SortHeader columnKey="energyCap"  label="Energy (MWh)"       sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('energyCap')}  align="right" />
               <SortHeader columnKey="throughput" label="Throughput (MWh)"   sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('throughput')} align="right" />
               <SortHeader columnKey="cycles"     label="Cycles"             sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('cycles')}     align="right" />

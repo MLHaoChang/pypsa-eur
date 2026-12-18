@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Adequacy common-cause groups (beta factor: gas supply, shared switchgear, shared cooling) in the reliability-block diagram closed form and in the sequential Monte Carlo, opt-in by component name.

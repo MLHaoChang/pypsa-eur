@@ -31,7 +31,7 @@ from services.solver.diagnostics import (
     _log_cost_decomposition_post_solve,
     _log_sclopf_post_solve,
 )
-from services.solver.objective import _rescale_results_for_objective
+from services.solver.objective import _no_solution_is_a_failure, _rescale_results_for_objective
 from services.solver.process_uc import sclopf_model_kwargs
 from services.solver.runtime import _check_stop, ValidationRefused
 from services.validation_service import _check_nonfinite_bounds
@@ -109,6 +109,11 @@ def _build_iteration_snapshots(n, current_period, all_periods, cfg):
     # per-(period, cfg-fingerprint) so subsequent rolling iterations don't
     # re-run the same clustering work.
     from services.time_aggregation_service import aggregate_period_snapshots
+    if str(getattr(cfg, "lf_time_base", "clustered")) == "monthly_linked":
+        # The linked days chain storage within one single-period solve (DC-CHAIN-D5); a future period's tail
+        # here has no SOC chain, so it would silently be twelve unlinked days.
+        raise ValueError("lf_time_base 'monthly_linked' is for single-period solves (the sizing loop's reduced "
+                         "rounds); the myopic future tail uses the clustered time base")
     future_periods = [p for p in all_periods if p > current_period]
     if not future_periods:
         return current_slice, None
@@ -959,6 +964,8 @@ def _run_myopic_foresight(
                     assign_all_duals=True,
                     **uc_kwargs,
                 )
+            # A limit stop with no incumbent fails the iteration (the check below).
+            status, condition = _no_solution_is_a_failure(network, status, condition, phase)
             # Rescale n.objective + LP duals back to user-facing € BEFORE
             # the next myopic iteration starts (each iteration sets the
             # scale fresh via the extra_functionality wrapper).

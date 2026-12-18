@@ -1,0 +1,1 @@
+* Docs(agents): Split the chat-harness README (feature reference moves to `pypsa-gui/backend/harness/docs/`) and the gatekeeper rules (area rulings move to `docs/agents/review-gk-a.md` and `review-gk-b.md`), and cap their size in the Guards job, so sessions carry less context on every turn.

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import text, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base
@@ -103,6 +103,10 @@ class ProjectMembership(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     assigned_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # 'editor' or 'viewer' (project-viewer-role 01). Read only through
+    # `project_acl.project_role`, which treats anything else, NULL included, as
+    # view-only: an unreadable role must never grant edit rights.
+    role: Mapped[str | None] = mapped_column(String(16), nullable=True, server_default="editor")
 
 
 class ChatRestriction(Base):
@@ -116,6 +120,23 @@ class ChatRestriction(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True)
     revision: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     mode: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class AssuranceRecordSeq(Base):
+    """High-water mark of a mutable assistant-assurance record (issue 02, REPLAY).
+
+    Kept in the DB, outside the record store, so restoring an older sealed
+    record file, or the whole store, cannot pass for the current version.
+    `epoch` starts a fresh chain when a pruned record id is written again.
+    """
+
+    __tablename__ = 'assurance_record_seq'
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    record_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    epoch: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    expires_at: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 class ProjectLock(Base):
@@ -215,6 +236,9 @@ class SolveJobRow(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     solver_config: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # HH-10 (study harness 05): the captured input of an envelope-admitted
+    # solve, as JSON (`services/solve_capture.py`); NULL for every other job.
+    capture: Mapped[str | None] = mapped_column(Text, nullable=True)
     objective: Mapped[float | None] = mapped_column(Float, nullable=True)
     solve_time: Mapped[float | None] = mapped_column(Float, nullable=True)
     condition: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -256,3 +280,189 @@ class LibraryItem(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AssistantJobHold(Base):
+    """An assistant job call whose outcome is unknown (assistant-assurance
+    issue 16; `harness/job_hold_store.py`).
+
+    Written when the in-chat hold opens and deleted on the evidence that clears
+    it, so a new chat, another tab, a second replica or a restart can read it.
+    `owner_replica_id` is the process that holds the call's evidence (the
+    worker future or solve thread); `lease_until` is that owner's liveness
+    lease (wall time; NULL until the owner renews it).
+    """
+
+    __tablename__ = 'assistant_job_holds'
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), index=True)
+    tool: Mapped[str] = mapped_column(String(64), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    opened: Mapped[str] = mapped_column(String(32), nullable=False)
+    opened_at: Mapped[float] = mapped_column(Float, nullable=False)
+    opened_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    owner_replica_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    lease_until: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class MemoryItem(Base):
+    """One assistant-memory item (assistant-memory plan §1; `services/memory_store.py`).
+
+    Spans projects, so it lives here and not in a project directory. The body
+    lives in `MemoryItemVersion`; `current_version` names the live one. A
+    confirmed or retired item is never deleted, so a `memory:<id>@v<n>`
+    provenance stamp always resolves. `kind`, `status` and `origin` are plain
+    strings; the store is the validating edge.
+    """
+
+    __tablename__ = "memory_items"
+    __table_args__ = (
+        Index("ix_memory_items_user_status", "user_id", "status"),
+        Index("ix_memory_items_org_scope_status", "org_id", "owner_scope", "status"),
+        Index("ix_memory_items_org_kind", "org_id", "project_kind"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(32))
+    owner_scope: Mapped[str] = mapped_column(String(8))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
+    project_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    concept_keys: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    current_version: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String(16))
+    promoted_from: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # A user's nomination to their org (§5): NULL, 'pending' or 'declined'.
+    nomination: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    recall_count: Mapped[int] = mapped_column(Integer, default=0)
+    apply_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dismissed_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MemoryItemVersion(Base):
+    """One immutable version of a memory item's body (plan §1)."""
+
+    __tablename__ = "memory_item_versions"
+    __table_args__ = (UniqueConstraint("item_id", "version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+    version: Mapped[int] = mapped_column(Integer)
+    body_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str] = mapped_column(String(160))
+    evidence_json: Mapped[str] = mapped_column(Text)
+    edited_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MemoryRevision(Base):
+    """Per-owner memory revision (plan §3.1, §9 M5): bumped on every write
+    that changes what a prompt block shows, never on a counter update.
+    `scope_key` is ``user:<uuid>`` or ``org:<uuid>``."""
+
+    __tablename__ = "memory_revisions"
+
+    scope_key: Mapped[str] = mapped_column(String(48), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# The one-live-job-per-user guarantee (GK B D4): a partial unique index, so two
+# concurrent starts cannot both insert a queued/running row.
+_DREAM_LIVE = text("status IN ('queued', 'running')")
+
+
+class MemoryDreamJob(Base):
+    """One dream job (assistant-memory plan §6, issue 04; `harness/dream.py`).
+
+    Reviews the user's past chats and runs and writes `proposed` memory items
+    only. `lease_owner`/`lease_until` (wall time) guard every write after a
+    take-over (§9 M7, GK B D1). `cursor_json` is where the next job starts;
+    `candidates_json` holds the analyzer output awaiting the organizer.
+    """
+
+    __tablename__ = "memory_dream_jobs"
+    __table_args__ = (
+        Index(
+            "ux_memory_dream_jobs_live_user",
+            "user_id",
+            unique=True,
+            sqlite_where=_DREAM_LIVE,
+            postgresql_where=_DREAM_LIVE,
+        ),
+        Index("ix_memory_dream_jobs_user_created", "user_id", "created_at"),
+        Index("ix_memory_dream_jobs_status", "status"),
+        # One job per trigger occasion (GK B T1): a night or a run of ten new
+        # chats starts at most one job, whatever two scans race.
+        Index(
+            "ux_memory_dream_jobs_trigger_key",
+            "user_id",
+            "trigger_key",
+            unique=True,
+            sqlite_where=text("trigger_key IS NOT NULL"),
+            postgresql_where=text("trigger_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    trigger: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    cursor_json: Mapped[str] = mapped_column(Text)
+    candidates_json: Mapped[str] = mapped_column(Text)
+    budget_json: Mapped[str] = mapped_column(Text)
+    spent_json: Mapped[str] = mapped_column(Text)
+    counts_json: Mapped[str] = mapped_column(Text)
+    lease_owner: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_until: Mapped[float | None] = mapped_column(Float, nullable=True)
+    restarts: Mapped[int] = mapped_column(Integer, default=0)
+    restart_times_json: Mapped[str] = mapped_column(Text)
+    error_kind: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set by a trigger (04b): `nightly:<Berlin date>` or `sessions:<mark>`.
+    trigger_key: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    # The org the job reads and writes for (GK B T3); NULL on 04a manual jobs.
+    org_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # The model the analyzer and organizer ran on (GK B T7).
+    analyzer: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class MemoryDreamSettings(Base):
+    """A user's opt-in for automatic dream jobs (assistant-memory plan §6).
+
+    Both triggers are off until the user turns them on in Memory settings: a
+    job sends past transcripts to the configured provider. No row means both
+    off.
+    """
+
+    __tablename__ = "memory_dream_settings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    nightly: Mapped[bool] = mapped_column(Boolean, default=False)
+    after_sessions: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The org the opt-in was made in (GK B T3): a trigger runs only while the
+    # user is still a member of exactly this org, never another one.
+    org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True
+    )
+    # When `after_sessions` was last turned on: with no job yet, only chats
+    # after it count, so turning it on never fires on old chats.
+    after_sessions_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

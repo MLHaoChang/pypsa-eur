@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine,
@@ -9,13 +9,16 @@ import { projectsApi } from '../api/projects'
 import { useUIStore } from '../store/uiStore'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import type {
-  CompareState, ProjectInfo, ResultsSummary, CarrierPeriodValue,
+  CompareState, CompareStudy, ProjectInfo, ResultsSummary, CarrierPeriodValue,
   LineLoadingEntry, CarrierEconomics, StorageUnitCycles, LostLoadBus,
   AssetLCOHEntry, CarrierPriceStats, LostLoadByCarrier,
 } from '../api/types'
 import { canonicaliseCarrier, carrierDisplayName, type ComponentClass } from './results/carrierAliases'
 import { useCarrierFilter, CarrierFilter, bindCarrierFilter } from './results/CarrierFilter'
 import { COST_UNAVAILABLE, UnavailableBlock, UnavailableCell } from './results/shared'
+import { signFirstEuro } from '../utils/format'
+import { withheldCell } from './results/sectionWords'
+import { figureBasis, figureName } from '../utils/figureWords'
 
 // ── Compare view ─────────────────────────────────────────────────────────────
 // Tabbed A/B comparison across two saved projects. Each tab loads its own
@@ -39,7 +42,7 @@ export type Tab =
 
 const TABS: { id: Tab; label: string; description?: string }[] = [
   { id: 'overview',        label: 'Overview',           description: 'Network counts, solver state, capacity at a glance' },
-  { id: 'capacity',        label: 'Capacity expansion', description: 'p_nom_opt + new CAPEX per carrier, per investment period' },
+  { id: 'capacity',        label: 'Capacity expansion', description: 'Optimised capacity and new capital cost per carrier, per investment period' },
   { id: 'dispatch',        label: 'Dispatch',           description: 'Energy mix per carrier + OPEX, per period' },
   { id: 'loading',         label: 'Line loading',       description: 'Per-branch peak / mean loading and binding hours' },
   { id: 'prices',          label: 'Prices',             description: 'Marginal-price duration curve and per-period statistics' },
@@ -221,11 +224,22 @@ function ScenarioPicker({ label, value, exclude, projects, onChange }: PickerPro
 }
 
 function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  // A tab opened from chat can sit past the rail's edge: scroll the row (only
+  // the row, never the rail) so the active tab shows (LC-18, UX).
+  const row = useRef<HTMLDivElement>(null)
+  const active = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const r = row.current, b = active.current
+    if (!r || !b) return
+    if (b.offsetLeft < r.scrollLeft) r.scrollLeft = b.offsetLeft
+    else if (b.offsetLeft + b.offsetWidth > r.scrollLeft + r.clientWidth) r.scrollLeft = b.offsetLeft + b.offsetWidth - r.clientWidth
+  }, [tab])
   return (
-    <div className="flex gap-1 border-b border-border -mb-px">
+    <div ref={row} className="relative flex gap-1 overflow-x-auto border-b border-border -mb-px">
       {TABS.map(t => (
         <button
           key={t.id}
+          ref={tab === t.id ? active : undefined}
           onClick={() => onChange(t.id)}
           title={t.description}
           className={
@@ -326,6 +340,7 @@ export function OverviewTab({ a, b }: { a: string; b: string }) {
   return (
     <div className="space-y-4">
       <CountsTable a={sa} b={sb} />
+      <StudyTable a={sa} b={sb} />
       <SolverTable a={sa} b={sb} />
       <OverviewCapacityTable
         a={sa} b={sb}
@@ -443,7 +458,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Total operational capacity by carrier (MW)"
-        subtitle={periodLabel(period) + ' — p_nom_opt (brownfield + new build). A row showing equal values in both scenarios with Δ=0 (e.g. heat-dump 500/500) reflects FIXED capacity, not anything this scenario built. See "New (built) capacity" below for what each scenario actually expanded.'}
+        subtitle={periodLabel(period) + ' — optimised capacity (existing + new build). A row showing equal values in both scenarios with Δ=0 (e.g. heat-dump 500/500) reflects FIXED capacity, not anything this scenario built. See "New (built) capacity" below for what each scenario actually expanded.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -472,7 +487,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="New (built) capacity by carrier (MW)"
-        subtitle={periodLabel(period) + ' — max(0, p_nom_opt − p_nom) for plain assets + vintage p_nom_opt for multi-period builds. Brownfield (non-extendable) capacity is excluded — only the actual scenario investments appear here.'}
+        subtitle={periodLabel(period) + ' — optimised capacity minus installed capacity (never below zero) for plain assets, plus the optimised capacity of each vintage for multi-period builds. Existing (non-extendable) capacity is excluded — only the actual scenario investments appear here.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -502,7 +517,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Total annuitised CAPEX by carrier (M€)"
-        subtitle={periodLabel(period) + ' — Σ p_nom_opt × annuitised_capital_cost × ipw.years[P]. Matches the live Results panel.'}
+        subtitle={periodLabel(period) + ' — optimised capacity × yearly capital cost × years in the period. Matches the live Results panel.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -532,7 +547,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="New (incremental) CAPEX by carrier (M€)"
-        subtitle={periodLabel(period) + ' — max(0, p_nom_opt − p_nom) × annuitised_capital_cost. Only the additional spend over the existing fleet.'}
+        subtitle={periodLabel(period) + ' — new capacity (optimised minus installed, never below zero) × yearly capital cost. Only the additional spend over the existing fleet.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -648,7 +663,7 @@ function DispatchTab({ a, b }: { a: string; b: string }) {
         />
       </Section>
 
-      <Section title="Operational expenditure (M€)" subtitle={periodLabel(period) + ' — Σ marginal_cost × dispatch'}>
+      <Section title="Operational expenditure (M€)" subtitle={periodLabel(period) + ' — running cost × dispatch, summed'}>
         <ABKpiPair
           aName={sa.project}
           bName={sb.project}
@@ -763,7 +778,7 @@ export function LoadingTab({ a, b }: { a: string; b: string }) {
         <>
           <Section
             title={`Peak loading — top ${topLines.length} most congested AC branches`}
-            subtitle={periodLabel(period) + ' — bars at 100 % indicate the line is hitting its s_nom limit'}
+            subtitle={periodLabel(period) + ' — bars at 100 % indicate the line is hitting its rating'}
           >
             <LoadingBarChart aName={sa.project} bName={sb.project} rows={topLines} kind="peak" availableA={availableA} availableB={availableB} />
             <LoadingTable aName={sa.project} bName={sb.project} rows={lineRows} availableA={availableA} availableB={availableB} />
@@ -781,7 +796,7 @@ export function LoadingTab({ a, b }: { a: string; b: string }) {
       {linkRows.length > 0 && (
         <Section
           title={`Link loading — top ${topLinks.length} (electrolysers / heat pumps / H₂ pipelines / DC links)`}
-          subtitle={periodLabel(period) + ' — Links report |p0| ÷ p_nom_opt; 100 % means the link is dispatching at its full sized capacity. Carrier shown alongside name.'}
+          subtitle={periodLabel(period) + ' — Links report dispatch ÷ optimised capacity; 100 % means the link is dispatching at its full sized capacity. Carrier shown alongside name.'}
         >
           <LoadingBarChart aName={sa.project} bName={sb.project} rows={topLinks} kind="peak" availableA={availableA} availableB={availableB} />
           <LoadingTable aName={sa.project} bName={sb.project} rows={linkRows} availableA={availableA} availableB={availableB} />
@@ -816,8 +831,9 @@ interface MergedLoadingRow {
   peak_b: number
   mean_a: number
   mean_b: number
-  binding_a: number
-  binding_b: number
+  // null: the rating is assumed, so binding hours were not evaluated (never 0)
+  binding_a: number | null
+  binding_b: number | null
 }
 
 function mergeLoadingByName(
@@ -845,8 +861,8 @@ function mergeLoadingByName(
       peak_b: readPV(B?.peak_loading, period),
       mean_a: readPV(A?.mean_loading, period),
       mean_b: readPV(B?.mean_loading, period),
-      binding_a: readPV(A?.binding_hours, period),
-      binding_b: readPV(B?.binding_hours, period),
+      binding_a: A?.binding_hours == null ? null : readPV(A.binding_hours, period),
+      binding_b: B?.binding_hours == null ? null : readPV(B.binding_hours, period),
     })
   }
   // Rank by worst peak side so the chart top-N is the most informative.
@@ -890,20 +906,20 @@ function LoadingBarChart({
     <div className="w-full h-72 mb-2">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 8, left: 100, bottom: 16 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.2)" />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
           <XAxis type="number" tick={{ fontSize: 11 }} domain={[0, 100]}
-                 label={{ value: kind === 'peak' ? 'Peak loading %' : 'Mean loading %', position: 'insideBottom', offset: -2, style: { fontSize: 10, fill: '#888' } }} />
+                 label={{ value: kind === 'peak' ? 'Peak loading %' : 'Mean loading %', position: 'insideBottom', offset: -2, style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
           <YAxis dataKey="name" type="category" tick={{ fontSize: 10 }} width={100} />
           <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number) => `${v.toFixed(1)} %`} />
           {/* Top-aligned legend keeps clear of the X-axis label below. */}
           <Legend verticalAlign="top" align="right" height={20} wrapperStyle={{ fontSize: 11, paddingBottom: 4 }} />
           {/* Reference line at the s_nom limit so 100 % bars visually pop. */}
-          {kind === 'peak' && <ReferenceLine x={100} stroke="#dc2626" strokeDasharray="4 4" />}
+          {kind === 'peak' && <ReferenceLine x={100} stroke="var(--color-danger)" strokeDasharray="4 4" />}
           {/* An unavailable side plots NO bar at all — a zero-height bar
               reads as a measured zero, which is exactly the defect
               ADR-0001 forbids (same comment as ABBarChart). */}
-          {availableA && <Bar dataKey={aName} fill="#3b82f6" />}
-          {availableB && <Bar dataKey={bName} fill="#f59e0b" />}
+          {availableA && <Bar dataKey={aName} fill="var(--color-chart-2)" />}
+          {availableB && <Bar dataKey={bName} fill="var(--color-chart-key)" />}
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -928,6 +944,7 @@ function LoadingTable({
 }) {
   if (rows.length === 0) return null
   const fmtPct = (v: number) => `${(v * 100).toFixed(1)} %`
+  const notEvaluated = <span title="The rating is assumed, not stated in the file, so binding hours are not evaluated">not evaluated</span>
   const fmtHr  = (v: number) => v >= 1 ? `${v.toFixed(0)} h` : (v > 0 ? `${v.toFixed(1)} h` : '—')
   const dash = <span className="text-muted" title="Branch not present in this scenario">—</span>
   const unavailable = <UnavailableCell />
@@ -965,8 +982,8 @@ function LoadingTable({
             </td>
             <td className="py-1 text-right font-mono text-text">{!availableA ? unavailable : r.hasA ? fmtPct(r.mean_a) : dash}</td>
             <td className="py-1 text-right font-mono text-text">{!availableB ? unavailable : r.hasB ? fmtPct(r.mean_b) : dash}</td>
-            <td className="py-1 text-right font-mono text-text">{!availableA ? unavailable : r.hasA ? fmtHr(r.binding_a) : dash}</td>
-            <td className="py-1 text-right font-mono text-text">{!availableB ? unavailable : r.hasB ? fmtHr(r.binding_b) : dash}</td>
+            <td className="py-1 text-right font-mono text-text">{!availableA ? unavailable : r.hasA ? (r.binding_a == null ? notEvaluated : fmtHr(r.binding_a)) : dash}</td>
+            <td className="py-1 text-right font-mono text-text">{!availableB ? unavailable : r.hasB ? (r.binding_b == null ? notEvaluated : fmtHr(r.binding_b)) : dash}</td>
           </tr>
         ))}
       </tbody>
@@ -1261,14 +1278,14 @@ function DurationCurveChart({
       <div className="w-full h-72">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 4, right: 16, left: 8, bottom: 24 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.2)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
             <XAxis dataKey="pct" type="number" tick={{ fontSize: 11 }} domain={[0, 100]}
-                   label={{ value: 'Percentile of (bus × snapshot) observations', position: 'insideBottom', offset: -8, style: { fontSize: 10, fill: '#888' } }} />
+                   label={{ value: 'Percentile of (bus × snapshot) observations', position: 'insideBottom', offset: -8, style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
             <YAxis tick={{ fontSize: 11 }}
                    domain={yDomain}
                    allowDataOverflow={isClipped}
                    tickFormatter={yTickFmt}
-                   label={{ value: '€/MWh', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: '#888' } }} />
+                   label={{ value: '€/MWh', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
             <Tooltip
               contentStyle={{ fontSize: 11 }}
               labelFormatter={(v: number) => `${v.toFixed(1)} %`}
@@ -1279,9 +1296,9 @@ function DurationCurveChart({
             <Legend verticalAlign="top" align="right" height={20} wrapperStyle={{ fontSize: 11, paddingBottom: 4 }} />
             {/* Horizontal reference at 0 €/MWh — negative prices below the line
                 jump out visually (oversupply / curtailment regime). */}
-            <ReferenceLine y={0} stroke="#dc2626" strokeDasharray="4 4" />
-            <Line dataKey={aName} stroke="#3b82f6" strokeWidth={2} dot={false} />
-            <Line dataKey={bName} stroke="#f59e0b" strokeWidth={2} dot={false} />
+            <ReferenceLine y={0} stroke="var(--color-danger)" strokeDasharray="4 4" />
+            <Line dataKey={aName} stroke="var(--color-chart-2)" strokeWidth={2} dot={false} />
+            <Line dataKey={bName} stroke="var(--color-chart-key)" strokeWidth={2} dot={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -1297,11 +1314,11 @@ function DurationCurveChart({
             </span>
           )}
           <span>
-            <span className="text-[#3b82f6] font-medium">{aName}</span>:
+            <span className="text-[var(--color-chart-2)] font-medium">{aName}</span>:
             {' '}max {fmtSide(maxA, availableA)} · min {fmtSide(minA, availableA)}
           </span>
           <span>
-            <span className="text-[#f59e0b] font-medium">{bName}</span>:
+            <span className="text-[var(--color-chart-key)] font-medium">{bName}</span>:
             {' '}max {fmtSide(maxB, availableB)} · min {fmtSide(minB, availableB)}
           </span>
         </div>
@@ -1445,7 +1462,7 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
   const emA = sa.emissions
   const emB = sb.emissions
   if (!emA || !emB) {
-    return <p className="text-[11px] text-muted py-2">No emissions data — neither project has carriers with co2_emissions set.</p>
+    return <p className="text-[11px] text-muted py-2">No emissions data. Neither project has a carrier with CO₂ emissions set.</p>
   }
   // Whether this side's emissions block resolved at all — see CapacityTab's
   // matching computation for the full ADR-0001 rationale.
@@ -1490,7 +1507,7 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
         />
       </Section>
 
-      <Section title="By emitter carrier (kt)" subtitle={periodLabel(period) + ' — only carriers with non-zero co2_emissions appear'}>
+      <Section title="By emitter carrier (kt)" subtitle={periodLabel(period) + ' — only carriers with non-zero CO₂ emissions appear'}>
         <ABBarChart
           aName={sa.project}
           bName={sb.project}
@@ -1553,24 +1570,28 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
       // ?? guards keep canon total when a scenario omits one.
       const clonePV = (pv?: CarrierPeriodValue): CarrierPeriodValue =>
         ({ total: pv?.total ?? 0, by_period: { ...(pv?.by_period ?? {}) } })
+      // A price-based bucket the backend withheld (null on an integer solve)
+      // stays null — never cloned into a zero.
+      const cloneNullablePV = (pv?: CarrierPeriodValue | null): CarrierPeriodValue | null =>
+        pv === null ? null : clonePV(pv)
       const out: Record<string, CarrierEconomics> = {}
       for (const [c, e] of Object.entries(side)) {
         const key = canonicaliseCarrier('Generator', c)
         const existing = out[key]
         if (!existing) {
           out[key] = {
-            revenue_meur: clonePV(e.revenue_meur),
-            opex_meur:    clonePV(e.opex_meur),
+            revenue_meur: cloneNullablePV(e.revenue_meur),
+            opex_meur:    cloneNullablePV(e.opex_meur),
             // Carry the OPEX split buckets through the merge — the table renders
             // them as sub-rows AND the LCOE re-derivation below needs the
             // curtailment / lost-load penalties to subtract them out.
             gen_cost_meur:            clonePV(e.gen_cost_meur),
-            storage_charge_cost_meur: clonePV(e.storage_charge_cost_meur),
+            storage_charge_cost_meur: cloneNullablePV(e.storage_charge_cost_meur),
             curtailment_cost_meur:    clonePV(e.curtailment_cost_meur),
             lost_load_cost_meur:      clonePV(e.lost_load_cost_meur),
             capex_meur:   clonePV(e.capex_meur),
             dispatch_gwh: clonePV(e.dispatch_gwh),
-            lcoe_eur_per_mwh: clonePV(e.lcoe_eur_per_mwh),
+            lcoe_eur_per_mwh: cloneNullablePV(e.lcoe_eur_per_mwh),
           }
         } else {
           const sum = (acc?: CarrierPeriodValue, add?: CarrierPeriodValue) => {
@@ -1580,10 +1601,19 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
               acc.by_period[p] = (acc.by_period[p] ?? 0) + v
             }
           }
-          sum(existing.revenue_meur, e.revenue_meur)
-          sum(existing.opex_meur, e.opex_meur)
+          // A withheld (null) part withholds the merged bucket: no silent
+          // partial sum of a price-based figure.
+          const sumNullable = (
+            acc: CarrierPeriodValue | null | undefined, add: CarrierPeriodValue | null | undefined,
+          ): CarrierPeriodValue | null => {
+            if (acc == null || add === null) return null
+            sum(acc, add)
+            return acc
+          }
+          existing.revenue_meur = sumNullable(existing.revenue_meur, e.revenue_meur)
+          existing.opex_meur = sumNullable(existing.opex_meur, e.opex_meur)
           sum(existing.gen_cost_meur, e.gen_cost_meur)
-          sum(existing.storage_charge_cost_meur, e.storage_charge_cost_meur)
+          existing.storage_charge_cost_meur = sumNullable(existing.storage_charge_cost_meur, e.storage_charge_cost_meur)
           sum(existing.curtailment_cost_meur, e.curtailment_cost_meur)
           sum(existing.lost_load_cost_meur, e.lost_load_cost_meur)
           sum(existing.capex_meur, e.capex_meur)
@@ -1599,6 +1629,12 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
       // both tabs. The penalties remain visible in the OPEX (total) row + their
       // own split sub-rows — just not inside the LCOE ratio.
       for (const e of Object.values(out)) {
+        // OPEX withheld (it holds a storage charge cost priced at no prices):
+        // the LCOE built on it is withheld too.
+        if (e.opex_meur === null || e.lcoe_eur_per_mwh === null) {
+          e.lcoe_eur_per_mwh = null
+          continue
+        }
         const cashOpexTotal =
           e.opex_meur.total - (e.curtailment_cost_meur?.total ?? 0) - (e.lost_load_cost_meur?.total ?? 0)
         const denomTotal = e.dispatch_gwh.total * 1000  // GWh → MWh
@@ -1665,8 +1701,8 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
   const projectMetric = (
     side: Record<string, CarrierEconomics>,
     metric: keyof CarrierEconomics,
-  ): Record<string, CarrierPeriodValue> =>
-    Object.fromEntries(Object.entries(side).map(([c, e]) => [c, e[metric] as CarrierPeriodValue]))
+  ): Record<string, CarrierPeriodValue | null> =>
+    Object.fromEntries(Object.entries(side).map(([c, e]) => [c, e[metric] as CarrierPeriodValue | null]))
 
   const lcoeA = projectMetric(ecA, 'lcoe_eur_per_mwh')
   const lcoeB = projectMetric(ecB, 'lcoe_eur_per_mwh')
@@ -1699,6 +1735,8 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
           selectedCarrier={filter.selectedCarrier}
           availableA={availableA}
           availableB={availableB}
+          withheldA={sa.economics?.unavailable_reason}
+          withheldB={sb.economics?.unavailable_reason}
         />
       </Section>
 
@@ -1717,10 +1755,13 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
           fmtEurMwh={fmtEurMwh}
           availableA={availableA}
           availableB={availableB}
+          reasonA={sa.economics?.unavailable_reason}
+          reasonB={sb.economics?.unavailable_reason}
         />
       </Section>
 
-      {(lcohA.length > 0 || lcohB.length > 0) && (
+      {(lcohA.length > 0 || lcohB.length > 0 || sa.economics?.unavailable_reason
+        || sb.economics?.unavailable_reason) && (
         <Section
           title="Per-asset levelised cost (LCOH / LCOE)"
           subtitle={periodLabel(period) + ' — extendable Links (electrolysers, heat pumps, P2X) with non-trivial dispatch. LCOH unit = €/MWh of the Link’s output, regardless of carrier label.'}
@@ -1730,6 +1771,8 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
             bName={sb.project}
             rowsA={lcohA}
             rowsB={lcohB}
+            reasonA={sa.economics?.unavailable_reason}
+            reasonB={sb.economics?.unavailable_reason}
             period={period}
             fmtMEur={fmtMEur}
             fmtEurMwh={fmtEurMwh}
@@ -1746,7 +1789,7 @@ export function EconomicsTab({ a, b }: { a: string; b: string }) {
 // dimensions, not the same metric across carriers.
 function EconomicsTable({
   aName, bName, carriers, ecA, ecB, period, fmtMEur, fmtEurMwh,
-  availableA = true, availableB = true,
+  availableA = true, availableB = true, reasonA, reasonB,
 }: {
   aName: string
   bName: string
@@ -1765,6 +1808,10 @@ function EconomicsTable({
   // compiling.
   availableA?: boolean
   availableB?: boolean
+  // Why a side's price-based figures are null ("mip_duals_not_marginal");
+  // a null cell reads withheldCell(reason), never 0.
+  reasonA?: string
+  reasonB?: string
 }) {
   return (
     <table className="w-full text-xs">
@@ -1791,38 +1838,49 @@ function EconomicsTable({
           // lost-load cost). Sub-rows render only when ANY scenario has a
           // non-trivial value for that bucket — keeps the table compact
           // on carriers without storage / curtailment / lost-load.
-          type Row = { label: string; va: number; vb: number; fmt: (n: number) => string; invert: boolean; sub?: boolean }
+          // va/vb null = withheld for a price limit (an integer solve).
+          type Row = { label: string; hint?: string; va: number | null; vb: number | null; fmt: (n: number) => string; invert: boolean; sub?: boolean }
           const splitRows: Row[] = [
             { label: 'Gen cost',           va: readPV(A?.gen_cost_meur, period),            vb: readPV(B?.gen_cost_meur, period),            fmt: fmtMEur, invert: true, sub: true },
-            { label: 'Storage charge cost', va: readPV(A?.storage_charge_cost_meur, period), vb: readPV(B?.storage_charge_cost_meur, period), fmt: fmtMEur, invert: true, sub: true },
+            { label: 'Storage charge cost', va: readNullablePV(A?.storage_charge_cost_meur, period), vb: readNullablePV(B?.storage_charge_cost_meur, period), fmt: fmtMEur, invert: true, sub: true },
             { label: 'Curtailment cost',   va: readPV(A?.curtailment_cost_meur, period),    vb: readPV(B?.curtailment_cost_meur, period),    fmt: fmtMEur, invert: true, sub: true },
             { label: 'Lost-load cost',     va: readPV(A?.lost_load_cost_meur, period),      vb: readPV(B?.lost_load_cost_meur, period),      fmt: fmtMEur, invert: true, sub: true },
           ]
-          const visibleSplits = splitRows.filter(r => Math.abs(r.va) > 1e-6 || Math.abs(r.vb) > 1e-6)
+          // A withheld split shows when that side's OPEX is withheld too (the
+          // carrier holds a charge cost) — a MIP nulls the bucket on every
+          // carrier, and most of them have none.
+          const nonTrivial = (v: number | null, opex: CarrierPeriodValue | null | undefined) =>
+            v === null ? opex === null : Math.abs(v) > 1e-6
+          const visibleSplits = splitRows.filter(r => nonTrivial(r.va, A?.opex_meur) || nonTrivial(r.vb, B?.opex_meur))
           const rows: Row[] = [
-            { label: 'Revenue',  va: readPV(A?.revenue_meur, period), vb: readPV(B?.revenue_meur, period), fmt: fmtMEur,    invert: false },
-            { label: 'OPEX (total)', va: readPV(A?.opex_meur, period), vb: readPV(B?.opex_meur, period), fmt: fmtMEur, invert: true },
+            { label: 'Revenue',  va: readNullablePV(A?.revenue_meur, period), vb: readNullablePV(B?.revenue_meur, period), fmt: fmtMEur,    invert: false },
+            { label: 'OPEX (total)', va: readNullablePV(A?.opex_meur, period), vb: readNullablePV(B?.opex_meur, period), fmt: fmtMEur, invert: true },
             ...visibleSplits,
             { label: 'CAPEX',    va: readPV(A?.capex_meur,   period), vb: readPV(B?.capex_meur,   period), fmt: fmtMEur,    invert: true  },
             { label: 'Dispatch', va: readPV(A?.dispatch_gwh, period), vb: readPV(B?.dispatch_gwh, period), fmt: v => `${v.toFixed(1)} GWh`, invert: false },
-            { label: 'LCOE',     va: readPV(A?.lcoe_eur_per_mwh, period), vb: readPV(B?.lcoe_eur_per_mwh, period), fmt: fmtEurMwh, invert: true  },
+            // Not the investment case's LCOE (guided-results 04, UX (32)): the carrier's cost per MWh.
+            { label: figureName('carrier_lcoe'), hint: figureBasis('carrier_lcoe'), va: readNullablePV(A?.lcoe_eur_per_mwh, period), vb: readNullablePV(B?.lcoe_eur_per_mwh, period), fmt: fmtEurMwh, invert: true  },
           ]
           return rows.map((r, i) => (
             <tr key={`${c}-${r.label}`} className="border-b border-border/40">
               {i === 0 && (
                 <td rowSpan={rows.length} className="py-1 text-text align-top font-medium">{carrierDisplayName(c)}</td>
               )}
-              <td className={`py-1 text-right ${r.sub ? 'text-muted/70 pr-1 pl-3 italic' : 'text-muted'}`}>{r.label}</td>
+              <td className={`py-1 text-right ${r.sub ? 'text-muted/70 pr-1 pl-3 italic' : 'text-muted'}`} title={r.hint}>{r.label}</td>
               <td className={`py-1 text-right font-mono ${r.sub ? 'text-text/80' : 'text-text'}`}>
-                {availableA ? r.fmt(r.va) : <UnavailableCell />}
+                {!availableA ? <UnavailableCell />
+                  : r.va === null ? <span className="text-muted">{withheldCell(reasonA)}</span> : r.fmt(r.va)}
               </td>
               <td className={`py-1 text-right font-mono ${r.sub ? 'text-text/80' : 'text-text'}`}>
-                {availableB ? r.fmt(r.vb) : <UnavailableCell />}
+                {!availableB ? <UnavailableCell />
+                  : r.vb === null ? <span className="text-muted">{withheldCell(reasonB)}</span> : r.fmt(r.vb)}
               </td>
               <td className="py-1 text-right font-mono">
-                {(availableA && availableB)
-                  ? <Delta v={r.vb - r.va} fmt={r.fmt} invert={r.invert} />
-                  : <span className="text-muted" title="Δ undefined — a scenario is unresolved">—</span>}
+                {!(availableA && availableB)
+                  ? <span className="text-muted" title="Δ undefined — a scenario is unresolved">—</span>
+                  : (r.va === null || r.vb === null)
+                    ? <span className="text-muted">{withheldCell(r.va === null ? reasonA : reasonB)}</span>
+                    : <Delta v={r.vb - r.va} fmt={r.fmt} invert={r.invert} />}
               </td>
             </tr>
           ))
@@ -1839,12 +1897,16 @@ function EconomicsTable({
 // side-by-side; orphans (asset in A but not B, or vice-versa) still
 // render with — placeholders.
 function AssetLCOHTable({
-  aName, bName, rowsA, rowsB, period, fmtMEur, fmtEurMwh, selectedCarrier,
+  aName, bName, rowsA, rowsB, reasonA, reasonB, period, fmtMEur, fmtEurMwh, selectedCarrier,
 }: {
   aName: string
   bName: string
   rowsA: AssetLCOHEntry[]
   rowsB: AssetLCOHEntry[]
+  // A side's integer (MIP) solve withholds its LCOH (input electricity priced at
+  // the bus duals): its cells read withheldCell, never a dash or 0.
+  reasonA?: string
+  reasonB?: string
   period: PeriodChoice
   fmtMEur: (n: number) => string
   fmtEurMwh: (n: number) => string
@@ -1889,6 +1951,10 @@ function AssetLCOHTable({
     return merged.filter(r => canonicaliseCarrier('Link', r.carrier) === selectedCarrier)
   }, [merged, selectedCarrier])
 
+  if (merged.length === 0 && (reasonA || reasonB)) {
+    // Both sides withheld (or one withheld, one with no Link rows): say why, not "no assets".
+    return <p className="text-[11px] text-muted py-2">{withheldCell(reasonA || reasonB)}</p>
+  }
   if (filtered.length === 0) {
     return <p className="text-[11px] text-muted py-2">No assets match the selected carrier.</p>
   }
@@ -1914,20 +1980,24 @@ function AssetLCOHTable({
           const lA = readPV(r.A?.lcoh_eur_per_mwh, period)
           const lB = readPV(r.B?.lcoh_eur_per_mwh, period)
           const dash = '—'
+          const wA = reasonA ? <span className="text-muted">{withheldCell(reasonA)}</span> : dash
+          const wB = reasonB ? <span className="text-muted">{withheldCell(reasonB)}</span> : dash
           return (
             <tr key={r.name} className="border-b border-border/40"
               title={`Asset CAPEX (A): ${fmtMEur(readPV(r.A?.capex_meur, period))}\nAsset OPEX  (A): ${fmtMEur(readPV(r.A?.opex_meur, period))}\nInput cost  (A): ${fmtMEur(readPV(r.A?.input_cost_meur, period))}\n— vs —\nAsset CAPEX (B): ${fmtMEur(readPV(r.B?.capex_meur, period))}\nAsset OPEX  (B): ${fmtMEur(readPV(r.B?.opex_meur, period))}\nInput cost  (B): ${fmtMEur(readPV(r.B?.input_cost_meur, period))}`}
             >
               <td className="py-1 text-text font-mono">{r.name}</td>
               <td className="py-1 text-muted">{r.carrier ? carrierDisplayName(canonicaliseCarrier('Link', r.carrier)) : dash}</td>
-              <td className="py-1 text-right font-mono text-text">{r.A ? fmtGwh(oA) : dash}</td>
-              <td className="py-1 text-right font-mono text-text">{r.B ? fmtGwh(oB) : dash}</td>
-              <td className="py-1 text-right font-mono text-text">{r.A && lA > 0 ? fmtEurMwh(lA) : dash}</td>
-              <td className="py-1 text-right font-mono text-text">{r.B && lB > 0 ? fmtEurMwh(lB) : dash}</td>
+              <td className="py-1 text-right font-mono text-text">{r.A ? fmtGwh(oA) : wA}</td>
+              <td className="py-1 text-right font-mono text-text">{r.B ? fmtGwh(oB) : wB}</td>
+              <td className="py-1 text-right font-mono text-text">{r.A && lA > 0 ? fmtEurMwh(lA) : wA}</td>
+              <td className="py-1 text-right font-mono text-text">{r.B && lB > 0 ? fmtEurMwh(lB) : wB}</td>
               <td className="py-1 text-right font-mono">
                 {r.A && r.B && lA > 0 && lB > 0
                   ? <Delta v={lB - lA} fmt={fmtEurMwh} invert />
-                  : <span className="text-muted">{dash}</span>}
+                  : (reasonA || reasonB)
+                    ? <span className="text-muted">{withheldCell(reasonA || reasonB)}</span>
+                    : <span className="text-muted">{dash}</span>}
               </td>
             </tr>
           )
@@ -1981,7 +2051,7 @@ export function CurtailmentTab({ a, b }: { a: string; b: string }) {
   const hasAnyA = cA && Object.keys(cA.by_carrier_gwh).length > 0
   const hasAnyB = cB && Object.keys(cB.by_carrier_gwh).length > 0
   if (!hasAnyA && !hasAnyB) {
-    return <p className="text-[11px] text-muted py-2">No curtailment data — neither project has renewable generators with a time-varying p_max_pu profile.</p>
+    return <p className="text-[11px] text-muted py-2">No curtailment data. Neither project has a renewable generator with an availability profile that varies over time.</p>
   }
   // A ONE-SIDED absence is not zero. `readPV` maps a null payload to 0, so a
   // project that never reported curtailment rendered identically to one that
@@ -2529,7 +2599,7 @@ export function StorageCyclingTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Equivalent full cycles by carrier"
-        subtitle={periodLabel(period) + ' — Σ |p| × Δt ÷ (2 × Σ p_nom_opt × max_hours). One cycle = a full charge + discharge.'}
+        subtitle={periodLabel(period) + ' — total throughput ÷ (2 × optimised capacity × duration). One cycle = a full charge + discharge.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -2632,8 +2702,8 @@ function StorageUnitTable({
         <tr className="border-b border-border text-muted">
           <th className="text-left  py-1 font-medium">Unit</th>
           <th className="text-right py-1 font-medium">Carrier</th>
-          <th className="text-right py-1 font-medium">{aName} p_nom</th>
-          <th className="text-right py-1 font-medium">{bName} p_nom</th>
+          <th className="text-right py-1 font-medium">{aName} capacity</th>
+          <th className="text-right py-1 font-medium">{bName} capacity</th>
           <th className="text-right py-1 font-medium">{aName} energy</th>
           <th className="text-right py-1 font-medium">{bName} energy</th>
           <th className="text-right py-1 font-medium">{aName} cycles</th>
@@ -2682,11 +2752,14 @@ function StorageUnitTable({
 
 function ABBarChart({
   aName, bName, mapA, mapB, period, unit, selectedCarrier, availableA = true, availableB = true,
+  withheldA, withheldB,
 }: {
   aName: string
   bName: string
-  mapA: Record<string, CarrierPeriodValue>
-  mapB: Record<string, CarrierPeriodValue>
+  // A null entry is a figure withheld for a price limit: no bar, and the
+  // tooltip reads withheldCell(withheldA/B) instead of a zero.
+  mapA: Record<string, CarrierPeriodValue | null>
+  mapB: Record<string, CarrierPeriodValue | null>
   period: PeriodChoice
   unit: string
   // When set to a specific canonical carrier, only that bar pair renders.
@@ -2700,14 +2773,16 @@ function ABBarChart({
   // (LoadingTab/PricesTab/LostLoadTab/OverviewTab) use ABBarChart at all.
   availableA?: boolean
   availableB?: boolean
+  withheldA?: string
+  withheldB?: string
 }) {
   const data = useMemo(() => {
     const carriers = unionCarriers(mapA, mapB)
       .filter(c => selectedCarrier == null || c === selectedCarrier)
     return carriers.map(c => ({
       carrier: carrierDisplayName(c),
-      [aName]: readPV(mapA[c], period),
-      [bName]: readPV(mapB[c], period),
+      [aName]: readNullablePV(mapA[c], period),
+      [bName]: readNullablePV(mapB[c], period),
     }))
   }, [aName, bName, mapA, mapB, period, selectedCarrier])
 
@@ -2724,17 +2799,20 @@ function ABBarChart({
     <div className="w-full h-64 mb-2">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 4, right: 8, left: 8, bottom: 8 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.2)" />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
           <XAxis dataKey="carrier" tick={{ fontSize: 11 }} />
-          <YAxis tick={{ fontSize: 11 }} label={{ value: unit, angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: '#888' } }} />
-          <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number) => `${(v ?? 0).toFixed(2)} ${unit}`} />
+          <YAxis tick={{ fontSize: 11 }} label={{ value: unit, angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
+          <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number, name: string) =>
+            v == null && (withheldA || withheldB)
+              ? withheldCell(name === aName ? withheldA : withheldB)
+              : `${(v ?? 0).toFixed(2)} ${unit}`} />
           {/* Legend at the top so it never collides with an axis label below. */}
           <Legend verticalAlign="top" align="right" height={20} wrapperStyle={{ fontSize: 11, paddingBottom: 4 }} />
           {/* An unavailable side plots NO bar at all — a zero-height bar
               reads as a measured zero, which is exactly the defect
               ADR-0001 forbids. */}
-          {availableA && <Bar dataKey={aName} fill="#3b82f6" />}
-          {availableB && <Bar dataKey={bName} fill="#f59e0b" />}
+          {availableA && <Bar dataKey={aName} fill="var(--color-chart-2)" />}
+          {availableB && <Bar dataKey={bName} fill="var(--color-chart-key)" />}
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -2940,6 +3018,91 @@ function CountsTable({ a, b }: { a: CompareState; b: CompareState }) {
   )
 }
 
+// ── Guided study headline (issue 23) ─────────────────────────────────────────
+
+function fmtPermyriad(v: number): string { return `${v.toFixed(2)} ‱` }
+function fmtHours(v: number): string { return `${v.toFixed(1)} h per year` }
+
+function reliabilityWord(s: CompareStudy): string {
+  if (s.certified === true) return 'Pass'
+  if (s.certified === false) return 'Fail'
+  return 'No goal set'
+}
+
+// The saved Guided study of each side. Both sides: their headline side by
+// side; deltas only while both studies are current. One side: a muted line
+// naming it. Neither: nothing, as for a pair of plain networks.
+function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
+  const sa = a.eh_study ?? null
+  const sb = b.eh_study ?? null
+  if (!sa && !sb) return null
+  if (!sa || !sb) {
+    return (
+      <p className="text-xs text-muted">
+        Study: only {(sa ? a : b).name} has results
+      </p>
+    )
+  }
+  const comparable = sa.state === 'current' && sb.state === 'current'
+  const npv = (s: CompareStudy) => s.period_basis === 'npv_multi_period'
+  // A per-year cost and a multi-period NPV are not one quantity: no delta.
+  const sameBasis = npv(sa) === npv(sb)
+  const costLabel = !sameBasis ? 'Cost at target (€, per year vs NPV)'
+    : npv(sa) ? 'Cost at target (€, NPV)' : 'Cost at target (€ per year)'
+  const rows: {
+    label: string; v: (s: CompareStudy) => number | null; fmt: (n: number) => string; delta?: boolean
+  }[] = [
+    { label: costLabel, v: s => s.cost_at_target_eur, fmt: n => fmtCurrency(n), delta: sameBasis },
+    { label: 'Unserved energy', v: s => s.achieved_ens_permyriad, fmt: fmtPermyriad },
+    { label: 'Expected loss of load', v: s => s.mc_lole_h, fmt: fmtHours },
+  ]
+  const cell = (s: CompareStudy, v: number | null, fmt: (n: number) => string) => (
+    <td className={`py-1 text-right font-mono ${s.state === 'current' ? 'text-text' : 'text-muted'}`}>
+      {v != null ? fmt(v) : '—'}
+    </td>
+  )
+  const stateWord = (s: CompareStudy) => (s.state === 'current' ? 'Current' : 'Out of date')
+  return (
+    <Section
+      title="Guided study"
+      subtitle="Saved with each project. The optimisation solve below is separate and may not have run."
+    >
+      <table className="w-full text-xs">
+        <tbody>
+          <tr className="border-b border-border/40">
+            <td className="py-1 text-text">Study</td>
+            <td className="py-1 text-right text-muted">{stateWord(sa)}</td>
+            <td className="py-1 text-right text-muted">{stateWord(sb)}</td>
+            <td className="py-1" />
+          </tr>
+          {rows.map(r => {
+            const va = r.v(sa)
+            const vb = r.v(sb)
+            return (
+              <tr key={r.label} className="border-b border-border/40">
+                <td className="py-1 text-text">{r.label}</td>
+                {cell(sa, va, r.fmt)}
+                {cell(sb, vb, r.fmt)}
+                <td className="py-1 text-right font-mono">
+                  {comparable && r.delta !== false && va != null && vb != null
+                    ? <Delta v={vb - va} fmt={r.fmt} invert />
+                    : <span className="text-muted">—</span>}
+                </td>
+              </tr>
+            )
+          })}
+          <tr className="border-b border-border/40">
+            <td className="py-1 text-text">Reliability goal</td>
+            <td className="py-1 text-right text-text">{reliabilityWord(sa)}</td>
+            <td className="py-1 text-right text-text">{reliabilityWord(sb)}</td>
+            <td className="py-1" />
+          </tr>
+        </tbody>
+      </table>
+    </Section>
+  )
+}
+
 function SolverTable({ a, b }: { a: CompareState; b: CompareState }) {
   return (
     <Section title="Solver state">
@@ -3039,7 +3202,7 @@ function OverviewStorageTable({
     ? <Delta v={v} fmt={fmt} neutral />
     : <span className="text-muted" title="Δ undefined — a scenario is unresolved">—</span>
   return (
-    <Section title="Storage capacity by carrier" subtitle="Optimised — power (p_nom_opt) and energy (p_nom_opt × max_hours, plus stores' e_nom_opt). 'built' = increment over brownfield p_nom / e_nom.">
+    <Section title="Storage capacity by carrier" subtitle="Optimised — power capacity, and energy capacity (power × duration, plus stores' optimised energy capacity). 'built' = increment over existing capacity.">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-border text-muted">
@@ -3127,7 +3290,7 @@ function OverviewLinksTable({
   if (carriers.length === 0) return null
   const unavailable = <UnavailableCell />
   return (
-    <Section title="Link capacity by carrier (total p_nom_opt = brownfield + built)" subtitle="Heat-pumps / electrolyzers / datacenters / P2X — MW on the link's p0 (input) side.">
+    <Section title="Link capacity by carrier (optimised capacity = existing + built)" subtitle="Heat-pumps / electrolyzers / datacenters / P2X — MW on the link's input side.">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-border text-muted">
@@ -3223,7 +3386,7 @@ function OverviewCapacityTable({
     )
   }
   const title = `Generator capacity by carrier ${
-    useOpt ? '(total p_nom_opt = brownfield + built)' : '(installed p_nom — brownfield only)'
+    useOpt ? '(optimised capacity = existing + built)' : '(existing capacity only)'
   }`
   const unavailable = <UnavailableCell />
   return (
@@ -3278,7 +3441,12 @@ function readPV(pv: CarrierPeriodValue | undefined, period: PeriodChoice): numbe
   return pv.by_period[period] ?? 0
 }
 
-function unionCarriers(a: Record<string, CarrierPeriodValue>, b: Record<string, CarrierPeriodValue>): string[] {
+// readPV for a price-based figure the backend may withhold: null stays null.
+function readNullablePV(pv: CarrierPeriodValue | null | undefined, period: PeriodChoice): number | null {
+  return pv === null ? null : readPV(pv, period)
+}
+
+function unionCarriers(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()
 }
 
@@ -3371,7 +3539,7 @@ function UnsolvedBanner({ unsolved }: { unsolved: string[] }) {
       <AlertTriangle size={14} />
       <span>
         {unsolved.length === 1
-          ? `Scenario '${unsolved[0]}' has no fresh solve — load it and re-run before comparing.`
+          ? `Scenario “${unsolved[0]}” has no fresh solve — load it and re-run before comparing.`
           : `Neither scenario has a fresh solve — re-run both before comparing.`}
       </span>
     </div>
@@ -3406,10 +3574,10 @@ function DispatchBadge({ status }: { status: 'none' | 'fresh' | 'stale' }) {
 function fmtCurrency(v: number | null): string {
   if (v == null || !Number.isFinite(v)) return '—'
   const abs = Math.abs(v)
-  if (abs >= 1e9) return `€${(v / 1e9).toFixed(2)}B`
-  if (abs >= 1e6) return `€${(v / 1e6).toFixed(2)}M`
-  if (abs >= 1e3) return `€${(v / 1e3).toFixed(2)}k`
-  return `€${v.toFixed(0)}`
+  if (abs >= 1e9) return signFirstEuro(v, `${(abs / 1e9).toFixed(2)}B`)
+  if (abs >= 1e6) return signFirstEuro(v, `${(abs / 1e6).toFixed(2)}M`)
+  if (abs >= 1e3) return signFirstEuro(v, `${(abs / 1e3).toFixed(2)}k`)
+  return signFirstEuro(v, abs.toFixed(0))
 }
 function fmtMW(v: number): string {
   if (!Number.isFinite(v)) return '—'

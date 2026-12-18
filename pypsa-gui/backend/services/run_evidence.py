@@ -41,6 +41,7 @@ from __future__ import annotations
 import contextvars
 import copy
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -54,10 +55,17 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from services.not_kept import NOT_KEPT, OVER_SECTION_CAP, SECTION_CAP_KB, why as _not_kept_why
 from services.pypsa_service import PyPSAService
 
 MANIFEST_VERSION = 1
 MAX_SECTION_BYTES = 16 * 1024
+# LC-03 slice 2: a section that could not be kept is stored as a typed stub,
+# {'status': NOT_KEPT, 'reason': ..., 'bytes': ...}. It verifies like any
+# section, and every read treats it as absent with its reason, never as data.
+assert MAX_SECTION_BYTES == SECTION_CAP_KB * 1024
+_STUB_KEYS = frozenset({'status', 'reason', 'bytes'})
+_STUB_MAX_BYTES = 256
 MAX_RUNS_WITH_ARTIFACTS = 20
 MAX_MANIFESTS = 200
 DEFAULT_LIMIT = 10
@@ -81,15 +89,31 @@ def _refuse(kind: str, message: str, status: int = 409, **extra: Any) -> None:
     raise HTTPException(status, detail)
 
 
+# LC03-ACCESS-1: a run-evidence read with no project bound. Access loss clears
+# the session's project pointer, so the server cannot tell lost access from a
+# project never opened; the words cover both without claiming either.
+NO_PROJECT_OPEN = ("No project is open for you now, so this run's kept results are not shown. "
+                   "If the project was closed elsewhere or your access was removed, open it "
+                   "again from Projects.")
+
+
 def _authority() -> tuple[Path, str, str]:
     from services import chat_tools, project_registry
 
     ctx = PyPSAService.get_active_context()
     if not ctx.loaded_project or not ctx.project_uuid:
-        _refuse('run_project_required',
-                'Create, save and activate a project before reading run evidence.')
+        _refuse('run_project_required', NO_PROJECT_OPEN)
     with chat_tools._acting() as (db, user):
-        project = project_registry.resolve_project(db, user, ctx.project_uuid)
+        try:
+            project = project_registry.resolve_project(db, user, ctx.project_uuid)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            # Rechecked on every read, navigation and download: access lost since
+            # the run refuses here. Deleted and revoked read the same, as the 404 does.
+            _refuse('project_unavailable',
+                    'This project is not available to you: your access was removed or the '
+                    'project was deleted. Its runs and their kept results are not shown.', 404)
         return project_registry.project_dir(project), str(project.id), str(user.id)
 
 
@@ -103,6 +127,26 @@ def _json_bytes(value: Any) -> bytes:
     except (TypeError, ValueError):
         _refuse('invalid_run_evidence', 'Run evidence must be finite, JSON-serialisable values.', 422)
     raise AssertionError  # pragma: no cover
+
+
+def not_kept_stub(reason: str, size: int | None = None) -> dict:
+    """The stub stored for a section that was not kept: why, and its size when
+    that was the reason (OVER_SECTION_CAP)."""
+    return {'status': NOT_KEPT, 'reason': reason, 'bytes': size}
+
+
+def _stub(blob: bytes | None) -> dict | None:
+    """The not_kept stub a verified section holds, else None (it holds data)."""
+    if blob is None or len(blob) > _STUB_MAX_BYTES:
+        return None
+    try:
+        data = json.loads(blob)
+    except ValueError:
+        return None
+    if (isinstance(data, dict) and set(data) == _STUB_KEYS and data['status'] == NOT_KEPT
+            and isinstance(data['reason'], str)):
+        return data
+    return None
 
 
 def _valid_run_id(run_id: Any) -> bool:
@@ -266,11 +310,46 @@ def publish_run(root: Path, project_id: str, *, run_id: str, kind: str, status: 
             manifest['started_at'] = marker.get('started_at', manifest['started_at'])
         for name, blob in blobs.items():
             _atomic_write(section_paths[name], blob)
-        _atomic_write(manifest_path, _json_bytes(manifest))
+        _atomic_write(manifest_path, _json_bytes(_sealed(manifest)))
         marker_path.unlink(missing_ok=True)
         _LIVE.discard(_live_key(root, run_id))
         _enforce_retention(root)
     return copy.deepcopy(manifest)
+
+
+RUN_MAC_DOMAIN = b'pypsa-gui run-manifest/1'
+
+
+def _manifest_mac(manifest: dict) -> str:
+    """HMAC under the server key (SECRET_KEY and the install key, the run
+    domain), bound to the run's project and id, so a manifest written without
+    the key, or copied to another run or project, never verifies."""
+    from services import assurance_records as records
+
+    body = {k: v for k, v in manifest.items() if k != 'mac'}
+    message = records._canonical({'domain': RUN_MAC_DOMAIN.decode(),
+                                  'project_id': body.get('project_id'),
+                                  'run_id': body.get('run_id'), 'manifest': body})
+    return hmac.new(records.server_key(RUN_MAC_DOMAIN), message, hashlib.sha256).hexdigest()
+
+
+def _sealed(manifest: dict) -> dict:
+    """The manifest as written: with its MAC, or without one (never checkable,
+    still history) when the server key cannot be read."""
+    try:
+        return {**manifest, 'mac': _manifest_mac(manifest)}
+    except (OSError, ValueError):
+        import logging
+        logging.getLogger(__name__).exception('run manifest %s published unsealed',
+                                              manifest.get('run_id'))
+        return manifest
+
+
+def _seal_verifies(manifest: dict, mac: Any) -> bool:
+    try:
+        return isinstance(mac, str) and hmac.compare_digest(_manifest_mac(manifest), mac)
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def _same_completion(existing: dict, new: dict, started_at: str | None,
@@ -292,11 +371,16 @@ def _read_json(path: Path) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
-def _read_manifest_file(path: Path) -> dict | None:
-    return _read_json(path)
+def _read_manifest_file(path: Path, sealed: bool = False) -> dict | None:
+    """A manifest as every reader has always seen it; its MAC only when
+    ``sealed`` (checked_run_manifest alone verifies it)."""
+    record = _read_json(path)
+    if record is not None and not sealed:
+        record.pop('mac', None)
+    return record
 
 
-def _load_run(root: Path, project_id: str, run_id: str) -> dict | None:
+def _load_run(root: Path, project_id: str, run_id: str, sealed: bool = False) -> dict | None:
     """Manifest (terminal) or running marker for THIS project; None otherwise."""
     if not _valid_run_id(run_id):
         return None
@@ -305,7 +389,7 @@ def _load_run(root: Path, project_id: str, run_id: str) -> dict | None:
         marker = _evidence_path(root, run_id, 'running.json')
     except (HTTPException, OSError, RuntimeError):
         return None
-    record = _read_manifest_file(manifest) or _read_json(marker)
+    record = _read_manifest_file(manifest, sealed) or _read_json(marker)
     if record is None or record.get('project_id') != project_id or record.get('run_id') != run_id:
         return None
     if record.get('status') == 'running' and _live_key(root, run_id) not in _LIVE:
@@ -344,7 +428,18 @@ def _section_state(root: Path, record: dict, name: str) -> tuple[bytes | None, s
     return blob, None
 
 
+def _section_entry(root: Path, record: dict, name: str) -> dict:
+    """One section as a run's listing names it; a stub is unavailable with its reason."""
+    blob, reason = _section_state(root, record, name)
+    stub = _stub(blob)
+    if stub is not None:
+        return {'name': name, 'available': False, 'status': NOT_KEPT, 'reason': stub['reason']}
+    return {'name': name, 'available': reason is None}
+
+
 def _evidence_available(root: Path, record: dict) -> bool:
+    # Integrity: every recorded section verifies. A stub verifies (it is absent
+    # by design, not missing or corrupt), so it does not make a run unavailable.
     names = list((record.get('sections') or {}))
     return bool(names) and all(_section_state(root, record, n)[1] is None for n in names)
 
@@ -447,24 +542,280 @@ def get_run_evidence(run_id: str, section: str | None = None) -> dict:
         out['error'] = copy.deepcopy(record.get('error'))
         declared = list((record.get('sections') or {}))
         if section is None:
-            out['sections'] = [
-                {'name': n, 'available': _section_state(root, record, n)[1] is None}
-                for n in declared
-            ]
+            out['sections'] = [_section_entry(root, record, n) for n in declared]
             return out
         if record['status'] == 'running':
             _refuse('evidence_unavailable', 'This run has not finished.', run_id=run_id,
                     section=section, reason='run_not_finished', run_status='running')
         blob, reason = _section_state(root, record, section)
-        if reason is not None:
-            _refuse('evidence_unavailable',
-                    'The requested evidence is not available for this run.',
-                    run_id=run_id, section=section, reason=reason, run_status=record['status'],
+        stub = _stub(blob)
+        if reason is not None or stub is not None:
+            extra = ({} if stub is None else
+                     {'section_status': NOT_KEPT, 'section_bytes': stub['bytes']})
+            message = ('The requested evidence is not available for this run.' if stub is None
+                       else f'This run kept no {section}: {_not_kept_why(stub["reason"])}.')
+            _refuse('evidence_unavailable', message,
+                    run_id=run_id, section=section,
+                    reason=reason if stub is None else stub['reason'],
+                    run_status=record['status'], **extra,
                     available_sections=[n for n in declared
-                                        if _section_state(root, record, n)[1] is None])
+                                        if _section_entry(root, record, n)['available']])
         out['section'] = section
         out['data'] = json.loads(blob)
         return out
+
+
+EXPORT_MEDIA_TYPE = 'application/json'
+
+
+def export_bytes(run_id: str, section: str | None = None) -> tuple[bytes, str]:
+    """One run's kept evidence as the exported file: (bytes, file name).
+
+    The one serialiser behind both downloads of a past run, the assistant's
+    `export_run_evidence` and the Exports chooser's
+    `GET /api/results/run-evidence.json`, so the two files are byte-equal
+    (LC-03 past-run parity). Reads, and refuses, exactly as `get_run_evidence`.
+    """
+    evidence = get_run_evidence(run_id, section=section)
+    filename = f'run_{run_id}_{section}.json' if section else f'run_{run_id}.json'
+    return json.dumps(evidence, allow_nan=False, sort_keys=True, indent=2).encode('utf-8'), filename
+
+
+def checked_run_manifest(run_id: Any) -> tuple[str, dict | None, str]:
+    """(project id, manifest, status) for a checked answer about one run.
+
+    The manifest is returned only for a well-formed completed run of the
+    active project whose recorded sections all verify and whose manifest
+    carries this server's MAC; otherwise None with the run's status
+    ('not_found' when there is no such run, 'corrupt' when its manifest is
+    malformed, 'unverified' when a section or the MAC fails to verify).
+    The manifest comes back without its MAC, as every other read shows it.
+    Raises like every run read when there is no active project.
+    """
+    root, project_id, _owner = _authority()
+    with _LOCK:
+        return (project_id, *_checked_manifest(root, project_id, run_id))
+
+
+_PF_COUNTS = ('ac_pf_converged_count', 'ac_pf_total_snapshots')
+# The outcome a run recording fewer converged snapshots than it ran is named
+# by; a run's key results warn with it as their reason code (AA-25).
+PARTLY_CONVERGED = 'partly_converged'
+
+
+def _pf_counts(record: dict) -> list[Any]:
+    """[converged, total] as recorded in snapshots; None where not."""
+    entries = [record['metrics'].get(key) for key in _PF_COUNTS]
+    return [
+        e.get('value') if isinstance(e, dict) and e.get('unit') == 'snapshots' else None
+        for e in entries
+    ]
+
+
+def _convergence(record: dict) -> str | None:
+    """Why a completed run's numbers cannot be checked for convergence, else None.
+
+    An AC power flow is sealed "completed" even when only some snapshots
+    converged: a run recording fewer converged snapshots than it ran is
+    'partly_converged (k of n snapshots converged)'. An AC power-flow run must
+    record both counts as integers in snapshots with 0 < converged == total;
+    otherwise it is 'not_known_to_have_converged', as is any run recording one
+    count or a malformed pair. Missing validity is never read as converged.
+    """
+    entries = [record['metrics'].get(key) for key in _PF_COUNTS]
+    values = _pf_counts(record)
+    known = all(type(v) is int for v in values)
+    if known and 0 <= values[0] < values[1]:
+        return f'{PARTLY_CONVERGED} ({values[0]} of {values[1]} snapshots converged)'
+    if known and 0 < values[0] == values[1]:
+        return None
+    if record.get('kind') == 'ac_pf' or any(e is not None for e in entries):
+        return 'not_known_to_have_converged'
+    return None
+
+
+def _checked_manifest(root: Path, project_id: str, run_id: Any) -> tuple[dict | None, str]:
+    """(manifest, status) as checked_run_manifest gives them; call under _LOCK."""
+    record, status = _verified_manifest(root, project_id, run_id)
+    if record is None:
+        return None, status
+    # After the MAC, so the reason a user reads comes only from a sealed run.
+    convergence = _convergence(record)
+    if convergence is not None:
+        return None, convergence
+    return record, 'completed'
+
+
+def _verified_manifest(root: Path, project_id: str, run_id: Any) -> tuple[dict | None, str]:
+    """(manifest, 'completed') for a well-formed completed run whose sections
+    and MAC verify, whatever its convergence; else (None, status)."""
+    record = _load_run(root, project_id, run_id, sealed=True)
+    if record is None:
+        return None, 'not_found'
+    mac = record.pop('mac', None)
+    status = record.get('status')
+    if status != 'completed':
+        known = isinstance(status, str) and status in STATUSES
+        return None, status if known else 'corrupt'
+    if (not isinstance(record.get('metrics'), dict)
+            or not isinstance(record.get('sections') or {}, dict)
+            or not isinstance(record.get('finished_at'), str)):
+        return None, 'corrupt'
+    if any(_section_state(root, record, name)[1] is not None
+           for name in list(record.get('sections') or {})):
+        return None, 'unverified'
+    # Last, so a malformed or unfinished run keeps naming its status.
+    if not _seal_verifies(record, mac):
+        return None, 'unverified'
+    return copy.deepcopy(record), 'completed'
+
+
+# AA-25: the snapshots a partly converged AC power flow left out, sealed as a
+# section beside the counts, so a checked answer can name them (AA-13's
+# required warning slot).
+AC_PF_CONVERGENCE_SECTION = 'ac_pf_convergence'
+# The widest label written: a timestep's ISO form with its UTC offset
+# (`ac_pf_service._iso`); a wider one is not sealed.
+LABEL_WIDTH = len('2030-01-01T00:00:00+00:00')
+# The labels one section holds within MAX_SECTION_BYTES (the binding budget:
+# the evidence and answer records hold them once each, well inside save()'s
+# 128 KiB), at LABEL_WIDTH plus quotes and the ", " separator. A run leaving
+# out more is not sealed with them, and its checked read is refused as
+# TOO_MANY_EXCLUDED, never truncated.
+_SECTION_OVERHEAD = len(_json_bytes({'converged': 10 ** 12, 'excluded': [], 'total': 10 ** 12}))
+EXCLUDED_LABELS_PER_SECTION = (MAX_SECTION_BYTES - _SECTION_OVERHEAD) // (LABEL_WIDTH + 4)
+TOO_MANY_EXCLUDED = 'too_many_excluded_snapshots'
+
+
+def _valid_excluded(converged: Any, total: Any, excluded: Any) -> list[str] | None:
+    """The excluded labels when they name exactly total - converged distinct
+    snapshots of a partly converged run, else None."""
+    if (type(converged) is not int or type(total) is not int
+            or not 0 <= converged < total or not isinstance(excluded, list)
+            or len(excluded) != total - converged
+            or len(excluded) > EXCLUDED_LABELS_PER_SECTION
+            or not all(isinstance(s, str) and 0 < len(s) <= LABEL_WIDTH for s in excluded)
+            or len(set(excluded)) != len(excluded)):
+        return None
+    return list(excluded)
+
+
+def ac_pf_convergence_section(state: dict, snapshots: Any) -> dict | None:
+    """The `ac_pf_convergence` section for a partly converged AC power flow:
+    its counts and the labels (timestep ISO, as AC branch loading names them)
+    of the snapshots that did not converge, in run order. `state` is one read
+    of the solver state, so the counts and rows come from the same flow;
+    `snapshots` are the run's snapshot labels. None when every snapshot
+    converged, a count is missing, the rows do not give exactly the snapshots
+    the counts leave out (n rows, k converged), or a label is not one of the
+    run's snapshots."""
+    converged = state.get('ac_pf_converged_count')
+    total = state.get('ac_pf_total_snapshots')
+    rows = state.get('ac_pf_convergence_list')
+    # Only converged (True) or not (False): a run with an unknown row is not
+    # known to have converged, and its warning would misname it (AA-12).
+    if (not isinstance(rows, list) or len(rows) != total
+            or not all(isinstance(r, dict) and type(r.get('ok')) is bool for r in rows)
+            or sum(1 for r in rows if r['ok']) != converged):
+        return None
+    excluded = _valid_excluded(converged, total,
+                               [r.get('snapshot') for r in rows if not r['ok']])
+    if excluded is None or not set(excluded) <= set(snapshots):
+        return None
+    return {'converged': converged, 'total': total, 'excluded': excluded}
+
+
+def _snapshot_labels(ctx: Any) -> list[str]:
+    """The run's snapshot labels as `ac_pf_service._iso` writes them (the
+    timestep of a multi-period snapshot); [] when they cannot be read."""
+    try:
+        index = ctx.network.snapshots
+        steps = index.get_level_values(-1) if getattr(index, 'nlevels', 1) > 1 else index
+        return [v.isoformat() if hasattr(v, 'isoformat') else str(v) for v in steps]
+    except (AttributeError, TypeError, ValueError):
+        return []
+
+
+def _excluded_snapshots(root: Path, record: dict) -> list[str] | None:
+    """The sealed excluded labels of a partly converged run whose section
+    matches its recorded counts; None otherwise. Call under _LOCK."""
+    values = _pf_counts(record)
+    blob, reason = _section_state(root, record, AC_PF_CONVERGENCE_SECTION)
+    if reason is not None:
+        return None
+    try:
+        data = json.loads(blob)
+    except ValueError:
+        return None
+    if (not isinstance(data, dict) or set(data) != {'converged', 'total', 'excluded'}
+            or [data['converged'], data['total']] != values
+            or any(type(v) is not int for v in (data['converged'], data['total']))):
+        return None
+    return _valid_excluded(*values, data['excluded'])
+
+
+def checked_run_metrics(run_id: Any) -> tuple[str, dict | None, list[str] | None, str]:
+    """(project id, manifest, excluded labels, status) for a checked answer
+    about one run's key results (AA-25). As checked_run_manifest, except that a
+    partly converged run whose sealed `ac_pf_convergence` section matches its
+    counts is returned too, with the labels of the snapshots it left out; a
+    fully converged run gives None labels. Every other read stays strict."""
+    root, project_id, _owner = _authority()
+    with _LOCK:
+        manifest, status = _verified_manifest(root, project_id, run_id)
+        convergence = manifest and _convergence(manifest)
+        if not convergence:
+            return project_id, manifest, None, status
+        converged, total = _pf_counts(manifest)
+        if convergence.startswith(PARTLY_CONVERGED):
+            if total - converged > EXCLUDED_LABELS_PER_SECTION:
+                return project_id, None, None, TOO_MANY_EXCLUDED
+            excluded = _excluded_snapshots(root, manifest)
+            if excluded is not None:
+                return project_id, manifest, excluded, 'completed'
+    return project_id, None, None, convergence
+
+
+def checked_run_section(run_id: Any, section: Any) -> tuple[str, dict | None, Any, str]:
+    """(project id, manifest, section data, status) for a checked answer about
+    one recorded section of one run: the manifest and data only when the run
+    checks as in checked_run_manifest and records that section ('not_recorded'
+    when it does not, NOT_KEPT when it records a not_kept stub)."""
+    root, project_id, _owner = _authority()
+    with _LOCK:
+        manifest, status = _checked_manifest(root, project_id, run_id)
+        if manifest is None:
+            return project_id, None, None, status
+        if not isinstance(section, str) or section not in manifest['sections']:
+            return project_id, None, None, 'not_recorded'
+        blob, reason = _section_state(root, manifest, section)
+        if reason is not None:
+            return project_id, None, None, 'unverified'
+        if _stub(blob) is not None:
+            return project_id, None, None, NOT_KEPT
+        return project_id, manifest, json.loads(blob), 'completed'
+
+
+def checked_run_comparison(run_id: Any, baseline_run_id: Any,
+                           metrics: list[str] | None = None) -> tuple[str, dict | None, str]:
+    """(project id, sources, status) for a checked answer about the deltas
+    compare_project_runs gives without allow_input_changes. ``sources`` holds
+    both checked manifests and the comparison computed from them, only when
+    both runs check and are comparable; otherwise the status names the run
+    that does not check ('run <status>' or 'baseline <status>') or the
+    reasons the two are not comparable."""
+    root, project_id, _owner = _authority()
+    with _LOCK:
+        run, run_status = _checked_manifest(root, project_id, run_id)
+        base, base_status = _checked_manifest(root, project_id, baseline_run_id)
+        if run is None or base is None:
+            role, status = ('run', run_status) if run is None else ('baseline', base_status)
+            return project_id, None, f'{role} {status}'
+        out = _comparison(root, run, base, metrics, False)
+        if not out['comparable']:
+            reasons = ', '.join(r['reason'] for r in out['incomparable_reasons'])
+            return project_id, None, f'not comparable ({reasons})'
+        return project_id, {'run': run, 'baseline': base, 'comparison': out}, 'completed'
 
 
 MAX_COMPARE_METRICS = 20
@@ -512,68 +863,74 @@ def compare_project_runs(run_id: str, baseline_run_id: str, metrics: list[str] |
     with _LOCK:
         run = _require_run(root, project_id, run_id, 'run_id')
         base = _require_run(root, project_id, baseline_run_id, 'baseline_run_id')
-        reasons: list[dict] = []
-        for role, record in (('run', run), ('baseline', base)):
-            if record['status'] != 'completed':
-                reasons.append({'reason': 'run_not_completed', 'role': role,
-                                'run_id': record['run_id'], 'status': record['status']})
-        if not reasons:
-            _require_verified_evidence(root, run)
-            _require_verified_evidence(root, base)
-        mode_run, mode_base = run.get('mode'), base.get('mode')
-        if not mode_run or not mode_base:
-            reasons.append({'reason': 'mode_unknown', 'run': mode_run, 'baseline': mode_base})
-        elif mode_run != mode_base:
-            reasons.append({'reason': 'mode_mismatch', 'run': mode_run, 'baseline': mode_base})
-        fp_run, fp_base = run.get('fingerprint'), base.get('fingerprint')
-        fingerprints_match = fp_run is not None and fp_run == fp_base
-        if not fingerprints_match and not allow_input_changes:
-            reasons.append({'reason': 'fingerprint_mismatch' if fp_run and fp_base
-                            else 'fingerprint_unknown',
-                            'run': fp_run, 'baseline': fp_base})
-        out: dict[str, Any] = {
-            'run': _summary(root, run),
-            'baseline': _summary(root, base),
-            'comparable': not reasons,
-            'incomparable_reasons': reasons,
-            'mode': mode_run if mode_run == mode_base else None,
-            'fingerprints_match': fingerprints_match,
-            'inputs_differ': bool(fp_run and fp_base and fp_run != fp_base),
-            'warnings': {'run': list(run.get('warnings') or []),
-                         'baseline': list(base.get('warnings') or [])},
-            'deltas': {},
-            'unmatched_metrics': [],
-        }
-        if reasons:
-            out['note'] = ('No deltas are computed for incomparable runs. Inspect each run with '
-                           'get_run_evidence instead.')
-            return out
-        run_metrics = run.get('metrics') or {}
-        base_metrics = base.get('metrics') or {}
-        names = list(metrics) if metrics is not None else sorted(set(run_metrics) | set(base_metrics))
-        for name in names:
-            a, b = run_metrics.get(name), base_metrics.get(name)
-            if a is None or b is None:
-                out['unmatched_metrics'].append({
-                    'metric': name,
-                    'reason': 'not_recorded_in_both',
-                    'recorded_in': [r for r, m in (('run', a), ('baseline', b)) if m is not None]})
-                continue
-            if a['unit'] != b['unit']:
-                out['unmatched_metrics'].append({
-                    'metric': name, 'reason': 'units_differ',
-                    'run_unit': a['unit'], 'baseline_unit': b['unit']})
-                continue
-            delta = a['value'] - b['value']
-            out['deltas'][name] = {
-                'run': {'value': a['value'], 'unit': a['unit']},
-                'baseline': {'value': b['value'], 'unit': b['unit']},
-                'delta': {'value': delta, 'unit': a['unit']},
-                'delta_pct': (delta / b['value'] * 100.0) if b['value'] else None,
-            }
-        out['note'] = ('delta = run - baseline, computed from recorded metrics only; '
-                       'delta_pct is null when the baseline value is zero.')
+        return _comparison(root, run, base, metrics, allow_input_changes)
+
+
+def _comparison(root: Path, run: dict, base: dict, metrics: list[str] | None,
+                allow_input_changes: bool) -> dict:
+    """compare_project_runs' result for two loaded runs; call under _LOCK."""
+    reasons: list[dict] = []
+    for role, record in (('run', run), ('baseline', base)):
+        if record['status'] != 'completed':
+            reasons.append({'reason': 'run_not_completed', 'role': role,
+                            'run_id': record['run_id'], 'status': record['status']})
+    if not reasons:
+        _require_verified_evidence(root, run)
+        _require_verified_evidence(root, base)
+    mode_run, mode_base = run.get('mode'), base.get('mode')
+    if not mode_run or not mode_base:
+        reasons.append({'reason': 'mode_unknown', 'run': mode_run, 'baseline': mode_base})
+    elif mode_run != mode_base:
+        reasons.append({'reason': 'mode_mismatch', 'run': mode_run, 'baseline': mode_base})
+    fp_run, fp_base = run.get('fingerprint'), base.get('fingerprint')
+    fingerprints_match = fp_run is not None and fp_run == fp_base
+    if not fingerprints_match and not allow_input_changes:
+        reasons.append({'reason': 'fingerprint_mismatch' if fp_run and fp_base
+                        else 'fingerprint_unknown',
+                        'run': fp_run, 'baseline': fp_base})
+    out: dict[str, Any] = {
+        'run': _summary(root, run),
+        'baseline': _summary(root, base),
+        'comparable': not reasons,
+        'incomparable_reasons': reasons,
+        'mode': mode_run if mode_run == mode_base else None,
+        'fingerprints_match': fingerprints_match,
+        'inputs_differ': bool(fp_run and fp_base and fp_run != fp_base),
+        'warnings': {'run': list(run.get('warnings') or []),
+                     'baseline': list(base.get('warnings') or [])},
+        'deltas': {},
+        'unmatched_metrics': [],
+    }
+    if reasons:
+        out['note'] = ('No deltas are computed for incomparable runs. Inspect each run with '
+                       'get_run_evidence instead.')
         return out
+    run_metrics = run.get('metrics') or {}
+    base_metrics = base.get('metrics') or {}
+    names = list(metrics) if metrics is not None else sorted(set(run_metrics) | set(base_metrics))
+    for name in names:
+        a, b = run_metrics.get(name), base_metrics.get(name)
+        if a is None or b is None:
+            out['unmatched_metrics'].append({
+                'metric': name,
+                'reason': 'not_recorded_in_both',
+                'recorded_in': [r for r, m in (('run', a), ('baseline', b)) if m is not None]})
+            continue
+        if a['unit'] != b['unit']:
+            out['unmatched_metrics'].append({
+                'metric': name, 'reason': 'units_differ',
+                'run_unit': a['unit'], 'baseline_unit': b['unit']})
+            continue
+        delta = a['value'] - b['value']
+        out['deltas'][name] = {
+            'run': {'value': a['value'], 'unit': a['unit']},
+            'baseline': {'value': b['value'], 'unit': b['unit']},
+            'delta': {'value': delta, 'unit': a['unit']},
+            'delta_pct': (delta / b['value'] * 100.0) if b['value'] else None,
+        }
+    out['note'] = ('delta = run - baseline, computed from recorded metrics only; '
+                   'delta_pct is null when the baseline value is zero.')
+    return out
 
 
 _FOREGROUND_KINDS = {'lopf': 'simulation', 'ac_pf': 'ac_pf'}
@@ -625,18 +982,48 @@ def start_foreground_run(ctx: Any, *, job_id: str, tool_name: str,
         return None
 
 
-def _input_fingerprint(ctx: Any) -> str | None:
-    try:
-        from services.workflow_tools import _network_input_fingerprint
-        return _network_input_fingerprint(ctx)
-    except Exception:  # noqa: BLE001 — unknown beats a wrong fingerprint
-        return None
+def _input_fingerprint(ctx: Any, recorded: str | None = None) -> str | None:
+    """None when unreadable: unknown beats a wrong fingerprint (`provenance_graph.runs`). Matched against
+    `recorded` under every recipe (FP-OLD-1)."""
+    from services.provenance_graph.runs import input_fingerprint
+    return input_fingerprint(ctx, recorded=recorded)
+
+
+def _capture_retained(ctx: Any, token: dict) -> tuple[dict[str, dict], str | None, list[str]]:
+    """A completed solve's retained sections, its solved-inputs fingerprint and warnings.
+
+    Shared by every runner that solves a project's network (a chat-started
+    solve, a solve-queue job). The fingerprint is the solved inputs': the one
+    the solve recorded under its lock. An edit queued on that lock applies as
+    the solve releases it, before this publish; then the live inputs are not
+    the solved ones, and the sections would describe other inputs.
+    """
+    from services import retained_results
+
+    solved = (getattr(ctx.network, 'meta', None) or {}).get('assistant_solve_input_fingerprint')
+    live = _input_fingerprint(ctx, solved)
+    fingerprint = solved or live
+    warnings: list[str] = []
+    kept: dict[str, dict] = {}
+    # LC-03: each family's retained section (retained_results), read while
+    # this run's results are the current ones. An edit landing before or
+    # during the capture drops them all.
+    missed = [a.section for a in retained_results.ADAPTERS]
+    if solved is not None and live != solved:
+        warnings.append('inputs_changed_before_publish')
+    else:
+        captured, not_kept = retained_results.capture(ctx, token)
+        # A current None never matches a recorded None (PG-04a V2): unreadable inputs keep nothing.
+        current = _input_fingerprint(ctx, fingerprint)
+        if current is not None and current == fingerprint:
+            kept = captured
+            missed = not_kept
+    warnings.extend(f'{name}_not_captured' for name in missed)
+    return kept, fingerprint, warnings
 
 
 def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
     """Publish the terminal manifest once the solver state is terminal; else do nothing."""
-    from services import retained_results
-
     if not token:
         return None
     with ctx.solver_state_lock:
@@ -670,25 +1057,11 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
     warnings: list[str] = []
     if run_status == 'completed':
         sections = {'summary': summary}
-        # The fingerprint is the solved inputs': the one the solve recorded
-        # under its lock. An edit queued on that lock applies as the solve
-        # releases it, before this publish; then the live inputs are not the
-        # solved ones, and the section would describe other inputs.
-        live = _input_fingerprint(ctx)
-        solved = (getattr(ctx.network, 'meta', None) or {}).get('assistant_solve_input_fingerprint')
-        fingerprint = solved or live
-        # LC-03: each family's retained section (retained_results), read
-        # while this run's results are the current ones. An edit landing
-        # before or during the capture drops them all.
-        missed = [a.section for a in retained_results.ADAPTERS]
-        if solved is not None and live != solved:
-            warnings.append('inputs_changed_before_publish')
-        else:
-            kept, not_kept = retained_results.capture(ctx, token)
-            if _input_fingerprint(ctx) == fingerprint:
-                sections.update(kept)
-                missed = not_kept
-        warnings.extend(f'{name}_not_captured' for name in missed)
+        convergence = ac_pf_convergence_section(state, _snapshot_labels(ctx))
+        if convergence is not None:
+            sections[AC_PF_CONVERGENCE_SECTION] = convergence
+        kept, fingerprint, warnings = _capture_retained(ctx, token)
+        sections.update(kept)
     try:
         return publish_run(
             token['root'], token['project_id'], run_id=token['run_id'], kind=token['kind'],
@@ -731,11 +1104,14 @@ _STUDY_KIND = {
     'margin_loop': 'margin_loop',
     'eh_study': 'eh_study',
     'investment_case': 'investment_case',
+    'front': 'front',
 }
 
 _WORKER_COMPLETED = frozenset({'completed', 'done', 'met'})
 _WORKER_FAILED = frozenset({
     'failed', 'budget_exhausted', 'refused', 'unreachable',
+    # Adequacy loops 04 (D3): a loop that ended not confident never met.
+    'not_confident',
 })
 _WORKER_INTERRUPTED = frozenset({'aborted', 'interrupted', 'idle'})
 
@@ -832,13 +1208,14 @@ def start_queue_run(job: Any) -> dict | None:
         return None
 
 
-def publish_queue_run(job: Any, status: str | None = None) -> dict | None:
+def publish_queue_run(job: Any, status: str | None = None, ctx: Any = None) -> dict | None:
     """Publish a terminal solve-queue / GridSpine run from the job record.
 
     ``status`` is the terminal status the job is about to take. The queue
     publishes before it flips ``job.status``, so a caller that sees the
     terminal status can always read the evidence; without it ``job.status``
-    is used.
+    is used. ``ctx`` is the context the job solved in: a completed job keeps
+    its retained sections from it (LC-03), as a chat-started solve does.
     """
     try:
         token = getattr(job, 'run_evidence_token', None)
@@ -862,6 +1239,10 @@ def publish_queue_run(job: Any, status: str | None = None) -> dict | None:
             'queue_kind': getattr(job, 'kind', None),
             'condition': getattr(job, 'condition', None),
         }
+        capture = getattr(job, 'capture', None)
+        if capture is not None:  # HH-10 (study harness 05): what was solved, and whether it was applied
+            from services import solve_capture
+            summary['capture'] = solve_capture.public(capture)
         error = None
         if status == 'completed':
             objective = getattr(job, 'objective', None)
@@ -877,14 +1258,21 @@ def publish_queue_run(job: Any, status: str | None = None) -> dict | None:
                 'error_kind': 'solver_failed',
                 'message': str(err or 'The queued job failed.')[:500],
             }
+        actor_id = (token or {}).get('actor_id') or (
+            str(job.enqueued_by_user_id) if getattr(job, 'enqueued_by_user_id', None) is not None else None)
+        sections = {'summary': summary} if status == 'completed' else None
+        fingerprint = None
+        warnings: list[str] = []
+        if status == 'completed' and ctx is not None:
+            kept, fingerprint, warnings = _capture_retained(
+                ctx, {**(token or {}), 'run_id': run_id, 'actor_id': actor_id})
+            sections.update(kept)
         return publish_run(
             root, project_id, run_id=run_id, kind=kind, status=status,
             started_at=(token or {}).get('started_at'),
-            mode=kind, job_id=job_id,
-            actor_id=(token or {}).get('actor_id') or (
-                str(job.enqueued_by_user_id) if getattr(job, 'enqueued_by_user_id', None) is not None else None),
-            metrics=metrics, error=error,
-            sections={'summary': summary} if status == 'completed' else None,
+            mode=kind, job_id=job_id, actor_id=actor_id,
+            fingerprint=fingerprint, warnings=warnings or None,
+            metrics=metrics, error=error, sections=sections,
         )
     except HTTPException:
         return None
@@ -892,6 +1280,114 @@ def publish_queue_run(job: Any, status: str | None = None) -> dict | None:
         import logging
         logging.getLogger(__name__).exception('queue run evidence publish failed')
         return None
+
+
+# Keys on a study or report worker record that are process state, not the
+# record: the worker thread, its stop event, and this module's run token
+# (which holds the server's evidence root path).
+_PROCESS_KEYS = frozenset({'thread', 'stop_event', '_run_evidence'})
+
+
+def wire_record(record: dict | None) -> dict | None:
+    """A study or report record as a route may serve it: without process keys.
+
+    The record itself is not changed; the publisher reads `_run_evidence` there.
+    """
+    if not record:
+        return None
+    return {k: v for k, v in record.items() if k not in _PROCESS_KEYS}
+
+
+# LC-03 slice 2: a study or report run keeps its own section. A study keeps
+# what its status route served when it finished, verbatim (no derived field);
+# a report run keeps ids and counts only.
+STUDY_SECTION = 'study_result'
+REPORT_SECTION = 'report_output'
+_STUDY_ROUTE = {
+    'fmea_sweep': 'get_fmea_sweep', 'frontier': 'get_frontier', 'mc': 'get_mc',
+    'coupling_loop': 'get_coupling_loop', 'margin_loop': 'get_margin_loop',
+    'eh_study': 'get_eh_study', 'investment_case': 'get_investment_case',
+    'front': 'get_front',
+}
+
+
+def _bounded(section: str, payload: dict | None, run_id: str) -> tuple[dict, list[str]]:
+    """({section: payload}, []) when it fits the store's cap. Over the cap, a
+    not_kept stub (OVER_SECTION_CAP, its size) and a warning; with no payload
+    (none read, or a newer study replaced the record), nothing and a warning."""
+    warning = [f'{section}_not_captured']
+    if payload is None:
+        return {}, warning
+    size = len(_json_bytes(payload))
+    if size <= MAX_SECTION_BYTES:
+        return {section: payload}, []
+    import logging
+    logging.getLogger(__name__).warning('%s for %s exceeds the section cap; not kept',
+                                        section, run_id)
+    return {section: not_kept_stub(OVER_SECTION_CAP, size)}, warning
+
+
+def _study_result(study_key: str, record: dict) -> dict | None:
+    """The study's status route payload, as the route serializes it.
+
+    Only while `record` is still the study's live record: a study of the same
+    key started after this one finished replaces it, and its payload is not
+    this run's. Held under the solver-state lock (reentrant; the route takes
+    it too), where a new study installs its record, so it cannot swap mid-read.
+    """
+    from fastapi import Response
+    from fastapi.encoders import jsonable_encoder
+
+    import routers.results as results_routes
+    from routers.simulation import _state
+
+    name = _STUDY_ROUTE.get(study_key)
+    if name is None:
+        return None
+    try:
+        with PyPSAService.get_solver_state_lock():
+            if _state.get(study_key) is not record:
+                return None
+            out = getattr(results_routes, name)()
+    except Exception:  # noqa: BLE001 — a capture failure never breaks the publish
+        import logging
+        logging.getLogger(__name__).exception('study_result capture failed for %s', study_key)
+        return None
+    if isinstance(out, Response) or not isinstance(out, dict):
+        return None
+    return jsonable_encoder(out)
+
+
+def _report_output(record: dict) -> dict:
+    progress = record.get('progress') if isinstance(record.get('progress'), dict) else {}
+    failures = record.get('prose_failures')
+    return {
+        'report_id': record.get('report_id'),
+        'version': record.get('version'),
+        'mode': record.get('mode'),
+        'section': record.get('section'),
+        'sections_total': progress.get('total'),
+        'sections_done': progress.get('done'),
+        'repairs': record.get('repairs'),
+        'prose_failures': len(failures) if isinstance(failures, list) else None,
+    }
+
+
+def own_section(run_id: str) -> tuple[str, str] | None:
+    """(run kind, its own section) for a study or report run; None for any other.
+
+    Those runs solve no network, so no results family applies to them.
+    """
+    try:
+        record = get_run_evidence(run_id)
+    except HTTPException:
+        return None
+    kind = record.get('kind')
+    if kind == 'report':
+        return kind, REPORT_SECTION
+    if kind in _STUDY_KIND.values():
+        return kind, STUDY_SECTION
+    return None
 
 
 def start_study_run(study_key: str, record: dict) -> dict | None:
@@ -943,18 +1439,28 @@ def publish_study_run(study_key: str, record: dict) -> dict | None:
                 message = (
                     'The study finished and no plan meets the target (unreachable).'
                 )
+            elif raw == 'not_confident':
+                message = (
+                    'The study finished without a confident plan: the nearest '
+                    'estimate is at or below the target, but one more sampled '
+                    'draw as heavy as the heaviest seen would put it above.'
+                )
             else:
                 message = str(record.get('error') or 'The study failed.')[:500]
             error = {
                 'error_kind': 'study_failed',
                 'message': message,
             }
+        sections = None
+        warnings: list[str] = []
+        if status == 'completed':
+            kept, warnings = _bounded(STUDY_SECTION, _study_result(study_key, record), token['run_id'])
+            sections = {'summary': summary, **kept}
         return publish_run(
             token['root'], token['project_id'], run_id=token['run_id'],
             kind=token['kind'], status=status, started_at=token.get('started_at'),
             mode=study_key, job_id=token['run_id'], actor_id=token.get('actor_id'),
-            error=error,
-            sections={'summary': summary} if status == 'completed' else None,
+            error=error, sections=sections, warnings=warnings or None,
         )
     except HTTPException:
         return None
@@ -1042,12 +1548,17 @@ def publish_report_run(record: dict) -> dict | None:
                 'error_kind': 'report_failed',
                 'message': str(record.get('error') or 'The report job failed.')[:500],
             }
+        sections = None
+        warnings: list[str] = []
+        if status == 'completed':
+            kept, warnings = _bounded(REPORT_SECTION, _report_output(record), token['run_id'])
+            sections = {'summary': summary, **kept}
         return publish_run(
             token['root'], token['project_id'], run_id=token['run_id'],
             kind='report', status=status, started_at=token.get('started_at'),
             mode=summary.get('mode') or 'report', job_id=token['run_id'],
             actor_id=token.get('actor_id'), error=error,
-            sections={'summary': summary} if status == 'completed' else None,
+            sections=sections, warnings=warnings or None,
         )
     except HTTPException:
         return None

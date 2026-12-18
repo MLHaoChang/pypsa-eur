@@ -815,14 +815,19 @@ def test_the_milp_receipt_reads_the_new_job_and_its_recorded_settings(hub, monke
     assert "Design margin: 20%" in receipt["says"] and "Transformer N-1: yes" in receipt["says"]
 
 
-@pytest.mark.parametrize("fake", ["other_settings", "no_new_job"])
+@pytest.mark.parametrize("fake", ["other_settings", "no_new_job", "other_profile"])
 def test_a_milp_start_whose_job_or_settings_differ_is_uncertain(hub, monkeypatch, fake):
     monkeypatch.setattr(ce, "_MILP_JOBS", {})
+    args = {"k": 4}
     if fake == "other_settings":
         monkeypatch.setattr(ce, "start_milp_job", _fake_milp_start({"k": 9}))
+    elif fake == "other_profile":
+        # GRID-04: a grid code the card names is compared; the job recorded another
+        args["profile"] = "eu_rfg_dcc_ce"
+        monkeypatch.setattr(ce, "start_milp_job", _fake_milp_start({"profile": "us_ieee2800_nerc"}))
     else:
         monkeypatch.setattr(ce, "start_milp_job", lambda project, settings: {"state": "running"})
-    kind, receipt = _through_the_loop("campus_start_milp", {"k": 4})
+    kind, receipt = _through_the_loop("campus_start_milp", args)
     assert kind is None and receipt["outcome"] == "uncertain"
 
 

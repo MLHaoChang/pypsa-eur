@@ -392,3 +392,27 @@ def test_system_prompt_carries_the_fidelity_caveats():
     for fragment in ("lp_proxy", "screening", "horizon-basis hours",
                      "get_adequacy_results"):
         assert fragment.lower() in lowered, f"missing prompt guidance: {fragment}"
+
+
+# ── AA 21: a cost that was not established reaches chat as null, never 0 ───
+
+
+def test_a_cost_that_was_not_established_reaches_chat_as_null_with_its_reason(
+        install_network):
+    """The report of a solve with no finite objective, through the chat tool:
+    the cost is null with its reason (never 0), and the result is wire-safe
+    JSON (`allow_nan=False`: a NaN must never reach a provider, only None)."""
+    from services.adequacy.report import build_adequacy_report
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n = build_network()
+    install_network(n)
+    n._objective = float("nan")
+    PyPSAService.get_solver_state()["adequacy_report"] = build_adequacy_report(
+        n, SolverConfig(), {}, {})
+    out = T.get_adequacy_results("adequacy")
+    assert out["cost"]["total_system_cost_eur"] is None
+    assert out["cost"]["total_system_cost_reason"] == "objective_not_finite"
+    body = json.dumps(out, allow_nan=False)
+    assert '"total_system_cost_eur": null' in body

@@ -10,6 +10,8 @@ import { useCatalog } from '../../hooks/useCatalog'
 import { useGuideField } from '../../components/GuidedTour'
 import { editScope, loadExtras, saveExtras } from '../../utils/extrasStore'
 import type { SolveMode } from '../../utils/attributeCatalog'
+import { BESS_ROLES, bessRoleLabel, ehRoleLabel } from '../../plainNames'
+import { plainNameOf } from '../../catalogue/displayPlainNames'
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   X, Plus, Zap, Battery, Database, GitBranch,
@@ -137,7 +139,7 @@ export function InfoTip({ text, children }: { text?: string; children: React.Rea
         <span
           ref={tipRef}
           role="tooltip"
-          className="fixed z-[1000] max-w-[14rem] rounded-md bg-text px-2 py-1.5 text-[10px] leading-snug text-white shadow-lg whitespace-normal pointer-events-none"
+          className="fixed z-[1000] max-w-[14rem] rounded-md bg-text px-2 py-1.5 text-[10px] leading-snug text-bg shadow-lg whitespace-normal pointer-events-none"
           style={{ top: pos.top, left: pos.left }}
         >
           {text}
@@ -149,18 +151,24 @@ export function InfoTip({ text, children }: { text?: string; children: React.Rea
 }
 
 // ── Read-only row ──────────────────────────────────────────────────────────────
-export function Row({ label, value, unit, tip, badge }: {
+export function Row({ label, value, unit, tip, badge, note, action }: {
   label: string; value: unknown; unit?: string; tip?: string; badge?: React.ReactNode
+  /** A muted line under the row: what a chip in the label means (e.g. why a cost is out of date). */
+  note?: string
+  /** A row control after the label, e.g. Save for reuse (shown on row hover / focus-within). */
+  action?: React.ReactNode
 }) {
   if (value == null || value === '' || value === false) return null
   const display = typeof value === 'boolean' ? '✓' : typeof value === 'number' ? (value as number).toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(value)
   return (
-    <div className="flex justify-between items-baseline py-0.5 border-b border-border/50 last:border-0">
-      <span className="text-xs text-muted shrink-0 mr-2">
+    <div className="group flex flex-wrap justify-between items-baseline py-0.5 border-b border-border/50 last:border-0">
+      <span className="text-xs text-muted min-w-0 flex-1 basis-0 mr-2" data-testid="row-label">
         <InfoTip text={tip}>{label}</InfoTip>
         {badge}
+        {action}
       </span>
-      <span className="text-xs font-mono text-text text-right">{display}{unit ? <span className="text-muted ml-0.5">{unit}</span> : null}</span>
+      <span className="text-xs font-mono text-text text-right shrink-0">{display}{unit ? <span className="text-muted ml-0.5">{unit}</span> : null}</span>
+      {note && <p className="basis-full text-[9px] leading-snug text-muted" data-testid="row-note">{note}</p>}
     </div>
   )
 }
@@ -168,7 +176,7 @@ export function Row({ label, value, unit, tip, badge }: {
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-3">
-      <p className="text-[10px] font-bold text-accent uppercase tracking-wider mb-1">{title}</p>
+      <p className="text-[10px] font-bold text-eyebrow uppercase tracking-wider mb-1">{title}</p>
       {children}
     </div>
   )
@@ -178,8 +186,16 @@ export function Section({ title, children }: { title: string; children: React.Re
 // Used by every asset card (Generator / StorageUnit / Store / Load / Link) so
 // that each card shows its full parameter list expanded by default — the user
 // can hover for descriptions and click the Edit pencil to mutate values.
-export type ExpandedItem = { label: string; value: unknown; unit?: string; tip?: string; badge?: React.ReactNode }
-export function ExpandedProps({ items }: { items: ExpandedItem[] }) {
+export type ExpandedItem = {
+  label: string; value: unknown; unit?: string; tip?: string; badge?: React.ReactNode; note?: string
+  /** The schema field the row reads, when it reads one. */
+  field?: string
+}
+export function ExpandedProps({ items, action }: {
+  items: ExpandedItem[]
+  /** A per-row control (e.g. `useSaveAction`): rendered after the row's label. */
+  action?: (field: string | undefined, label: string) => React.ReactNode
+}) {
   // Filter out empty / false / null values so the layout stays tight when an
   // attribute isn't set on this asset.
   const visible = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
@@ -187,7 +203,8 @@ export function ExpandedProps({ items }: { items: ExpandedItem[] }) {
   return (
     <div className="mt-1.5 pt-1.5 border-t border-border/40">
       {visible.map(i => (
-        <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+        <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+          action={action?.(i.field, i.label)} />
       ))}
     </div>
   )
@@ -274,7 +291,7 @@ export function VintageCloneButton({
         assetName, defaultYear, defaultCost, onSubmit: onClone,
       })}
       className="w-full mt-2 py-1.5 border border-border rounded text-[11px] text-muted hover:border-accent hover:text-accent transition-colors flex items-center justify-center gap-1.5"
-      title="Create a future-vintage copy with its own build_year + overnight_cost"
+      title="Create a future-vintage copy with its own build year and overnight cost"
     >
       <Plus size={11} /> Clone for vintage
     </button>
@@ -496,7 +513,7 @@ export function LifetimeInherit({ fs, set }: { fs: FS; set: SetFS }) {
         <>
           <span>{years ? `${years}, project default` : 'Project default'}</span>
           <button type="button" className="underline" data-testid="asset-lifetime-change" onClick={openEconomicAssumptions}
-            title="Opens Solver Settings in Expert">
+            title="Opens Solver settings in Expert">
             Change in Scenarios &amp; optimisation ›
           </button>
         </>
@@ -532,12 +549,14 @@ export function discountRatePct(rate: number | null | undefined): string {
   return (rate * 100).toString()
 }
 
-export function TxtInput({ label, k, fs, set, tip }: { label: string; k: string; fs: FS; set: SetFS; tip?: string }) {
+export function TxtInput({ label, k, fs, set, tip, badge }: {
+  label: string; k: string; fs: FS; set: SetFS; tip?: string; badge?: React.ReactNode
+}) {
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
-      </span>
+      </FieldLabel>
       <input type="text" value={fs[k] ?? ''}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-accent" />
@@ -646,7 +665,7 @@ export function autofillNomMin(nomKey: string, minKey: string) {
   }
 }
 
-export function SelInput({ label, k, fs, set, options, tip }: { label: string; k: string; fs: FS; set: SetFS; options: string[]; tip?: string }) {
+export function SelInput({ label, k, fs, set, options, tip, optionLabel }: { label: string; k: string; fs: FS; set: SetFS; options: string[]; tip?: string; optionLabel?: (id: string) => string }) {
   const current = fs[k] ?? ''
   const allOpts = current && !options.includes(current) ? [current, ...options] : options
   return (
@@ -659,7 +678,7 @@ export function SelInput({ label, k, fs, set, options, tip }: { label: string; k
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] focus:outline-none focus:border-accent w-full"
       >
-        {allOpts.map(o => <option key={o} value={o}>{o}</option>)}
+        {allOpts.map(o => <option key={o} value={o}>{optionLabel && o ? optionLabel(o) : o}</option>)}
       </select>
     </label>
   )
@@ -701,14 +720,16 @@ export function categorizeCarriers(carriers: Carrier[], currentValue: string): {
 // InfoTip + 9px label style that CarrierSelect's default label doesn't
 // match. Migrating to one source requires extending CarrierSelect's
 // label/tip props first.
-export function CarrierGroupSelect({ k, fs, set, carriers, tip }: { k: string; fs: FS; set: SetFS; carriers: Carrier[]; tip?: string }) {
+export function CarrierGroupSelect({ k, fs, set, carriers, tip, label = 'Carrier', badge }: {
+  k: string; fs: FS; set: SetFS; carriers: Carrier[]; tip?: string; label?: string; badge?: React.ReactNode
+}) {
   const current = fs[k] ?? ''
   const groups = categorizeCarriers(carriers, current)
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
-        <InfoTip text={tip}>Carrier</InfoTip>
-      </span>
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
+        <InfoTip text={tip}>{label}</InfoTip>
+      </FieldLabel>
       <select
         value={current}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
@@ -726,7 +747,7 @@ export function CarrierGroupSelect({ k, fs, set, carriers, tip }: { k: string; f
 }
 
 export function SectionHdr({ title }: { title: string }) {
-  return <p className="text-[9px] font-bold text-accent/70 uppercase tracking-wider pt-2 pb-0.5 col-span-2 border-t border-border/40 mt-1">{title}</p>
+  return <p className="text-[9px] font-bold text-eyebrow/70 uppercase tracking-wider pt-2 pb-0.5 col-span-2 border-t border-border/40 mt-1">{title}</p>
 }
 
 // Bus selector — same shape as CarrierGroupSelect. Used by Load / Generator /
@@ -735,16 +756,16 @@ export function SectionHdr({ title }: { title: string }) {
 // option when the asset's bus isn't in the current list (e.g. the bus was
 // renamed or deleted), so the user sees what's set rather than a silent
 // empty selector.
-export function BusSelect({ k, fs, set, buses, tip, label = 'Bus' }: {
-  k: string; fs: FS; set: SetFS; buses: Bus[]; tip?: string; label?: string
+export function BusSelect({ k, fs, set, buses, tip, label = 'Bus', badge }: {
+  k: string; fs: FS; set: SetFS; buses: Bus[]; tip?: string; label?: string; badge?: React.ReactNode
 }) {
   const current = (fs[k] as string | undefined) ?? ''
   const known = (buses ?? []).some(b => b.name === current)
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
-      </span>
+      </FieldLabel>
       <select
         value={current}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
@@ -798,11 +819,11 @@ export function MiniProfileChart({ component, attribute, name, unit = 'MW' }: {
           <AreaChart data={chartData} margin={{ top: 2, right: 2, bottom: 0, left: 2 }}>
             <defs>
               <linearGradient id="mpg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#2f81f7" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#2f81f7" stopOpacity={0.02} />
+                <stop offset="5%" stopColor="var(--color-chart-key)" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="var(--color-chart-key)" stopOpacity={0.02} />
               </linearGradient>
             </defs>
-            <Area type="monotone" dataKey="v" stroke="#2f81f7" strokeWidth={1.2} fill="url(#mpg)" dot={false} isAnimationActive={false} />
+            <Area type="monotone" dataKey="v" stroke="var(--color-chart-key)" strokeWidth={1.2} fill="url(#mpg)" dot={false} isAnimationActive={false} />
             <Tooltip
               contentStyle={{ fontSize: 10, padding: '2px 6px', background: 'var(--color-panel)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
               formatter={(v: number) => [fmt(v), '']}
@@ -867,8 +888,10 @@ export function CardShell({ title, badge, meta, onEdit, onDelete, delPending, ch
 }
 
 // ── Edit form shell ────────────────────────────────────────────────────────────
-export function EditShell({ title, onSave, onCancel, saving, children }: {
+export function EditShell({ title, onSave, onCancel, saving, saveDisabled, children }: {
   title: string; onSave: () => void; onCancel: () => void; saving: boolean;
+  /** True while the card's fields are not loaded: a save would silently drop what was typed (05d). */
+  saveDisabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -881,8 +904,9 @@ export function EditShell({ title, onSave, onCancel, saving, children }: {
         {children}
       </div>
       <div className="flex gap-2 mt-3">
-        <button onClick={onSave} disabled={saving}
-          className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+        <button onClick={onSave} disabled={saving || saveDisabled}
+        title={saveDisabled ? 'The fields are loading' : undefined}
+          className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
           {saving ? 'Saving…' : 'Save'}
         </button>
         <button onClick={onCancel}
@@ -953,7 +977,7 @@ export function ExtrasSection({ componentClass, fs, set, curated }: {
               value={fs[k] ?? ''}
               onChange={e => set(prev => ({ ...prev, [k]: e.target.value }))}
               placeholder={attr?.default_text ?? ''}
-              className="flex-1 bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent"
+              className="flex-1 min-w-0 bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent"
             />
             <button type="button" onClick={() => drop(k)} aria-label={`Remove ${k}`}
                     className="text-muted hover:text-danger">
@@ -979,7 +1003,7 @@ export function ExtrasSection({ componentClass, fs, set, curated }: {
         </select>
       ) : (
         <button type="button" onClick={() => setPicking(true)}
-                className="text-[9px] text-accent hover:underline">+ Add parameter</button>
+                className="text-[9px] text-link underline underline-offset-2">+ Add parameter</button>
       )}
     </div>
   )
@@ -1059,26 +1083,44 @@ export function EhBusInputs({ fs, set, poc = false }: { fs: FS; set: SetFS; poc?
       {poc ? (
         // One editor per value: a PoC bus's fault level is set in Connection & grid, beside its source.
         <div data-testid="eh-sk-readonly" className="flex flex-col gap-0.5">
-          <span className="text-[9px] text-muted truncate"><InfoTip text={tip.sk}>Short-circuit level (MVA)</InfoTip></span>
+          <span className="text-[9px] text-muted truncate"><InfoTip text={tip.sk}>Fault level at the connection point (MVA)</InfoTip></span>
           <span className="text-[10px] font-mono">{fs.eh_sk_mva ? fs.eh_sk_mva : 'not set'}</span>
           <button type="button" onClick={openFaultLevelEditor} className="self-start whitespace-nowrap text-[10px] text-accent underline">
             Edit in Connection &amp; grid ›
           </button>
         </div>
       ) : (
-        <NumInput label="Short-circuit level" k="eh_sk_mva" fs={fs} set={set} unit="MVA" tip={tip.sk} />
+        <NumInput label="Fault level at the connection point" k="eh_sk_mva" fs={fs} set={set} unit="MVA" tip={tip.sk} />
       )}
       <NumInput label="IBR capacity" k="eh_ibr_mva" fs={fs} set={set} unit="MVA" tip={tip.ibr} />
     </div>
   )
 }
 
+/** The battery-role part of a StorageUnit PUT (DC chain 04): sent only when changed; '' clears it. */
+export function ehStoragePayload(fs: FS, current: object): Record<string, unknown> {
+  const role = (fs.eh_bess_role ?? '').trim()
+  const cur = current as Record<string, unknown>
+  if (String(cur.eh_bess_role ?? '') === role) return {}
+  return { eh_bess_role: role }
+}
+
+export function EhStorageInputs({ fs, set }: { fs: FS; set: SetFS }) {
+  const tip = useGuideField('eh_bess_role', "What each battery is for. A load side battery smooths the site's demand and carries it through a grid failure. A generation side battery moves cheap energy to dear hours and keeps spare power in reserve. Both sides does both.")
+  return (
+    <div data-testid="eh-storage-role" className="col-span-2">
+      <SelInput label={plainNameOf('StorageUnit', 'eh_bess_role') ?? 'Battery role'} k="eh_bess_role" fs={fs} set={set}
+        options={[...BESS_ROLES]} tip={tip} optionLabel={bessRoleLabel} />
+    </div>
+  )
+}
+
 export function EhLinkInputs({ fs, set }: { fs: FS; set: SetFS }) {
-  const tip = useGuideField('eh_role', 'grid_import marks the Link the archetype packs cap or island (spec §6 rule 1). Conversion roles identify electrolysers / fuel cells for redundancy scenarios.')
+  const tip = useGuideField('eh_role', 'Grid import marks the Link the archetype packs cap or island. Conversion roles identify electrolysers / fuel cells for redundancy scenarios.')
   return (
     <div data-testid="eh-link-role" className="col-span-2">
       <SelInput label="Energy Hub role" k="eh_role" fs={fs} set={set}
-        options={[...EH_LINK_ROLES]} tip={tip} />
+        options={[...EH_LINK_ROLES]} tip={tip} optionLabel={ehRoleLabel} />
     </div>
   )
 }

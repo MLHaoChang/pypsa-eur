@@ -152,7 +152,8 @@ def compute_curtailment(n, from_, to_):
 
     Lifted from `routers.results.get_curtailment`, which keeps the network
     lookup, the `_dispatch_ready` gate and the `_state` reads. Returns the
-    payload dict, or `None` where the handler returns 204.
+    payload dict, or `None` where there is nothing to show; an internal
+    exception is logged and raised (the route answers 204).
     """
     try:
         curtailment = curtailment_frame(n)
@@ -163,8 +164,8 @@ def compute_curtailment(n, from_, to_):
             curtailment, range_meta = _slice_ts(curtailment, from_, to_)
         return _ts_payload(curtailment, range_meta=range_meta)
     except Exception:
-        logger.exception("results endpoint failed; returning 204 (see traceback)")
-        return None
+        logger.exception("results endpoint failed (see traceback)")
+        raise
 
 
 #: The causes, in display order. `other` is curtailment at neither cause (a full
@@ -233,6 +234,10 @@ def curtailment_by_cause(n, commercial):
     from services.adequacy.energization import capped_mw
 
     limit = capped_mw(n, link, cap * pu)
+    if link not in n.links_t.p0.columns:
+        # A project saved before its link flows were kept reloads with them emptied
+        # (study harness 50, PF-SAVE-1): no LP flow to compare with the limit.
+        return not_established("export_flow_missing")
     flow = n.links_t.p0[link].reindex(frame.index).fillna(0.0).to_numpy(dtype=float)
     at_limit = flow >= limit * (1.0 - _AT_LIMIT_REL) - 1e-9
     negative = price < 0.0

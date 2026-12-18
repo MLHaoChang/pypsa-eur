@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session as DBSession
 from models.schemas import (
     BUS_LAZY_COLUMNS,
+    GENERATOR_LAZY_COLUMNS,
     LINK_LAZY_COLUMNS,
+    LOAD_LAZY_COLUMNS,
     BusCreate,
     CarrierCreate,
     GeneratorCreate,
@@ -22,10 +26,9 @@ from models.schemas import (
 )
 from db.models import Session as SessionRow
 from db.session import get_db
-from deps import current_session
-from services import active_project, attribute_catalog
+from deps import current_session, optional_user
+from services import active_project, attribute_catalog, provenance_graph
 from services.asset_schema import fields as asset_fields
-from services.asset_schema import provenance as asset_provenance
 from services.asset_schema.schema import CLASS_ATTR
 from services.transient_rows import filter_transient_names
 # Phase 12f's write-path guards live in `services/user_timeseries.py` beside
@@ -36,6 +39,7 @@ from services.transient_rows import filter_transient_names
 from services.user_timeseries import (  # noqa: F401
     _attribute_default_is_finite,
     _reject_nonfinite_timeseries,
+    _reject_out_of_range_timeseries,
 )
 from services.pypsa_service import PyPSAService
 
@@ -203,6 +207,11 @@ from routers.network_library_reference import (  # noqa: E402,F401
 from routers.network_library_reference import router as _library_reference_router
 
 router.include_router(_library_reference_router)
+
+# Apply a saved parameter from assistant memory (slice 03): an edit-card write.
+from routers.network_memory_parameter import router as _memory_parameter_router  # noqa: E402
+
+router.include_router(_memory_parameter_router)
 
 # Apply a mapped equipment table to several assets (data-to-model slice 1): an edit-card write.
 from routers.network_equipment_table import apply_equipment_mapping  # noqa: E402,F401
@@ -385,15 +394,20 @@ def get_links():
     return _get_component("Link", "links")
 
 
+
+# 05d: the basis a client scaled its typed costs under (tonne | energy). Annotated, so a direct call of the route
+# function (tests, in-process callers) gets None rather than a FieldInfo default.
+CostBasisHeader = Annotated[str | None, Header(alias="X-Cost-Basis")]
+
 @router.post("/links", status_code=201)
-def create_link(link: LinkCreate):
+def create_link(link: LinkCreate, cost_basis: CostBasisHeader = None):
     unset_lazy = LINK_LAZY_COLUMNS - link.model_fields_set
-    return _create_component("Link", "links", link.name, link.model_dump(exclude={"name"} | unset_lazy))
+    return _create_component("Link", "links", link.name, link.model_dump(exclude={"name"} | unset_lazy), cost_basis)
 
 
 @router.put("/links/{name}")
-def update_link(name: str, link: LinkCreate):
-    return _update_component("Link", "links", name, link.model_dump(exclude_unset=True))
+def update_link(name: str, link: LinkCreate, cost_basis: CostBasisHeader = None):
+    return _update_component("Link", "links", name, link.model_dump(exclude_unset=True), cost_basis)
 
 
 @router.delete("/links/{name}", status_code=204)
@@ -409,13 +423,14 @@ def get_generators():
 
 
 @router.post("/generators", status_code=201)
-def create_generator(gen: GeneratorCreate):
-    return _create_component("Generator", "generators", gen.name, gen.model_dump(exclude={"name"}))
+def create_generator(gen: GeneratorCreate, cost_basis: CostBasisHeader = None):
+    unset_lazy = GENERATOR_LAZY_COLUMNS - gen.model_fields_set
+    return _create_component("Generator", "generators", gen.name, gen.model_dump(exclude={"name"} | unset_lazy), cost_basis)
 
 
 @router.put("/generators/{name}")
-def update_generator(name: str, gen: GeneratorCreate):
-    return _update_component("Generator", "generators", name, gen.model_dump(exclude_unset=True))
+def update_generator(name: str, gen: GeneratorCreate, cost_basis: CostBasisHeader = None):
+    return _update_component("Generator", "generators", name, gen.model_dump(exclude_unset=True), cost_basis)
 
 
 @router.delete("/generators/{name}", status_code=204)
@@ -431,13 +446,13 @@ def get_storage_units():
 
 
 @router.post("/storage_units", status_code=201)
-def create_storage_unit(su: StorageUnitCreate):
-    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"}))
+def create_storage_unit(su: StorageUnitCreate, cost_basis: CostBasisHeader = None):
+    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"}), cost_basis)
 
 
 @router.put("/storage_units/{name}")
-def update_storage_unit(name: str, su: StorageUnitCreate):
-    return _update_component("StorageUnit", "storage_units", name, su.model_dump(exclude_unset=True))
+def update_storage_unit(name: str, su: StorageUnitCreate, cost_basis: CostBasisHeader = None):
+    return _update_component("StorageUnit", "storage_units", name, su.model_dump(exclude_unset=True), cost_basis)
 
 
 @router.delete("/storage_units/{name}", status_code=204)
@@ -453,13 +468,13 @@ def get_stores():
 
 
 @router.post("/stores", status_code=201)
-def create_store(store: StoreCreate):
-    return _create_component("Store", "stores", store.name, store.model_dump(exclude={"name"}))
+def create_store(store: StoreCreate, cost_basis: CostBasisHeader = None):
+    return _create_component("Store", "stores", store.name, store.model_dump(exclude={"name"}), cost_basis)
 
 
 @router.put("/stores/{name}")
-def update_store(name: str, store: StoreCreate):
-    return _update_component("Store", "stores", name, store.model_dump(exclude_unset=True))
+def update_store(name: str, store: StoreCreate, cost_basis: CostBasisHeader = None):
+    return _update_component("Store", "stores", name, store.model_dump(exclude_unset=True), cost_basis)
 
 
 @router.delete("/stores/{name}", status_code=204)
@@ -476,7 +491,8 @@ def get_loads():
 
 @router.post("/loads", status_code=201)
 def create_load(load: LoadCreate):
-    return _create_component("Load", "loads", load.name, load.model_dump(exclude={"name"}))
+    unset_lazy = LOAD_LAZY_COLUMNS - load.model_fields_set
+    return _create_component("Load", "loads", load.name, load.model_dump(exclude={"name"} | unset_lazy))
 
 
 @router.put("/loads/{name}")
@@ -641,7 +657,37 @@ def delete_global_constraint(name: str):
 @router.get("/meta")
 def get_meta():
     n = PyPSAService.get_network()
-    return _meta_payload(n, PyPSAService.get_loaded_project())
+    return _meta_payload(n, PyPSAService.get_loaded_project(),
+                         PyPSAService.get_active_context().storage_dir)
+
+
+def _range_flags_payload(ctx) -> dict:
+    """``{revision, flags}`` for ``ctx``'s network: every range flag
+    (``ranges.flags``, uncapped). The revision is read BEFORE the sweep, so
+    the flags reflect at least that revision. Reads only, and takes no lock:
+    an edit during the sweep shows as a newer ``dirty_state.revision``.
+
+    With no lock, an edit can also remove a row mid-sweep. A sweep that
+    raises is logged and gives ``flags: None``, meaning "read again"; the
+    read never becomes a 500."""
+    import logging
+
+    from services import dirty_state
+    from services.asset_schema import ranges
+
+    revision = dirty_state.revision(ctx)
+    try:
+        flags = ranges.flags(ctx.network)
+    except Exception:  # noqa: BLE001 - a racing edit or a sweep bug; logged
+        logging.getLogger(__name__).exception("range_flags sweep failed")
+        flags = None
+    return {"revision": revision, "flags": flags}
+
+
+@router.get("/range_flags")
+def get_range_flags():
+    """The open network's range flags (01a-3b); see `_range_flags_payload`."""
+    return _range_flags_payload(PyPSAService.get_active_context())
 
 
 @router.put("/meta")
@@ -785,6 +831,35 @@ def get_asset_schema(component: str) -> dict:
         )
 
 
+@router.get("/asset_schema/{component}/units/{name}")
+def get_asset_units(component: str, name: str, bus: str | None = None) -> dict:
+    """The fields whose unit follows this asset's bus (t/h, t and per-tonne costs on a tonne bus); the rest keep
+    the class-level unit from `asset_schema/{component}`. With `bus` the asset need not exist: the creation form
+    asks what a new asset attached to that bus would read (`name` is then only a label)."""
+    if component not in CLASS_ATTR:
+        raise HTTPException(400, f"No asset schema for '{component}'.")
+    n = PyPSAService.get_network()
+    if bus is None and name not in getattr(n, CLASS_ATTR[component]).index:
+        raise HTTPException(404, f"{component} '{name}' not found")
+    if bus is not None:
+        if not bus.strip():
+            raise HTTPException(400, "bus must not be empty.")
+        if bus not in n.buses.index:
+            raise HTTPException(404, f"Bus '{bus}' not found")
+    return {"component": component, "name": name, "units": asset_fields.size_units(n, component, name, bus),
+            "costs": asset_fields.cost_units(n, component, name, bus)}
+
+
+@router.get("/asset_schema/{component}/table_units")
+def get_table_units(component: str) -> dict:
+    """For a table of one class: each asset on a tonne bus with its cost units (the card's unit and scale), and the
+    assets whose bus is unreadable (no per-unit claim). Read-only; an energy-bus asset is in neither list."""
+    if component not in CLASS_ATTR:
+        raise HTTPException(400, f"No asset schema for '{component}'.")
+    return {"component": component,
+            **asset_fields.table_cost_units(PyPSAService.get_network(), component, keep=filter_transient_names)}
+
+
 @router.get("/asset_costs")
 def get_asset_costs() -> dict:
     """Every investable asset's upfront parts and annual costs, for the Economics panel's Asset costs tab
@@ -797,20 +872,45 @@ def get_asset_costs() -> dict:
     rate = _global_discount_rate()
     rows = asset_cost_rows(n, discount_rate=rate, keep=filter_transient_names)
     for row in rows:
-        row["provenance"] = asset_provenance.get(n, row["component"], row["name"])
+        # The provenance graph's verdict on each money field (provenance-graph 02), not a comparison of our own.
+        row["provenance"] = provenance_graph.stale_entries(n, row["component"], row["name"])
     return {"discount_rate": rate, "assets": rows}
 
 
 @router.get("/asset_schema/{component}/provenance/{name}")
 def get_asset_provenance(component: str, name: str) -> dict:
-    """Per-field provenance of one asset (`n.meta["asset_params"]`); fields never recorded are absent."""
+    """Per-field provenance of one asset (`n.meta["asset_params"]`); fields never recorded are absent. A cost
+    priced through a scale input that has since changed carries `stale` (TCU-05; the provenance graph's verdict)."""
     attr = CLASS_ATTR.get(component)
     if attr is None:
         raise HTTPException(400, f"No asset schema for '{component}'.")
     n = PyPSAService.get_network()
     if name not in getattr(n, attr).index:
         raise HTTPException(404, f"{component} '{name}' not found")
-    return {"component": component, "name": name, "fields": asset_provenance.get(n, component, name)}
+    return {"component": component, "name": name,
+            "fields": provenance_graph.stale_entries(n, component, name)}
+
+
+@router.get("/asset_schema/{component}/provenance/{name}/why/{field}")
+def get_asset_provenance_why(
+    component: str,
+    name: str,
+    field: str,
+    db: DBSession = Depends(get_db),
+    user=Depends(optional_user),
+) -> dict:
+    """Why one asset field has its value (provenance-graph 03): the provenance graph's walk from the field to
+    what priced it, outcome first, then each step's value, unit, stamp, the edge that reached it and whether it is
+    current. `field` = `capital_cost` is the Economics row's annualised cost. Reads only (COPILOT-1). A target
+    the graph cannot answer for is `why_target_unknown` (422 an unknown class, else 404)."""
+    from services.provenance_graph.explain import TargetUnknown, explain
+
+    from services.provenance_graph.memory import reader_for
+
+    try:
+        return explain(PyPSAService.get_network(), component, name, field, reader_for(db, user))
+    except TargetUnknown as exc:
+        raise HTTPException(exc.status, {"error_kind": "why_target_unknown", "message": str(exc)}) from exc
 
 
 # ── Time Series ───────────────────────────────────────────────────────────────
@@ -829,3 +929,14 @@ def get_asset_provenance(component: str, name: str) -> dict:
 
 
 
+# ── Assumed values, network-wide (exp-cat 04c) ───────────────────────────────
+
+
+@router.get("/assumed_fields")
+def get_assumed_fields() -> dict:
+    """The assets holding Assumed values (a "default" provenance stamp), `{class: {name: [field, …]}}`, so the
+    SLD, map and 3D mark them as the panel's Assumed chip does. Read-only. Not under `/asset_schema/`, where
+    `/asset_schema/{component}` would capture it."""
+    from services.asset_schema.provenance import assumed_fields
+
+    return {"assets": assumed_fields(PyPSAService.get_network())}

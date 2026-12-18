@@ -9,7 +9,7 @@ from tests.assurance_acceptance.support import approval, public_text
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import solved  # noqa: F401
 from tests.test_workflow_tools import baseline  # noqa: F401
-from tests.test_conversation_scope import conversation, clarified  # noqa: F401
+from tests.test_conversation_scope import conversation, clarified, moved_binding  # noqa: F401
 from tests.test_harness_reliability import scope, VALUES
 
 
@@ -151,7 +151,7 @@ def restart(checked, conversation):
     return response.json()
 
 
-def test_restart_exact_window_basis_and_one_new_generation(
+def test_restart_exact_window_basis_and_later_generations(
     solved, checked, conversation
 ):
     original = scope(
@@ -170,7 +170,14 @@ def test_restart_exact_window_basis_and_one_new_generation(
     assert "7 MWh" in public_text(frames) and "17 MWh" not in public_text(frames)
     for key in ("entity_id", "project_id", "metrics", "start", "end", "cost_basis"):
         assert receipt["request_scope"][key] == original[key]
-    frames, provider = conversation("Show those results again.", binding_generation=9)
+    # AA-20: a later send carries a newer generation and keeps the resumed scope.
+    frames, provider = conversation(
+        "Show those results again.", {"dispatch_energy": 7}, binding_generation=9
+    )
+    assert approval(frames)["receipt"]["request_complete"]
+    assert "7 MWh" in public_text(frames)
+    moved_binding(conversation.sid, "project")
+    frames, provider = conversation("Show those results again.", binding_generation=10)
     clarified(frames, provider, "conversation_scope_changed")
 
 
@@ -206,7 +213,7 @@ def test_restart_previous_distinct_run_and_comparison_slots(
     )
     receipt = approval(frames)["receipt"]
     assert receipt["request_complete"]
-    assert "-30 EUR" in public_text(frames) and "-11.538" in public_text(frames)
+    assert "-€\u00a030" in public_text(frames) and "-11.54 %" in public_text(frames)
     baseline_id = receipt["request_scope"]["comparison_evidence_id"]
     restart(checked, conversation)
     frames, _ = conversation("Show those results again.", values, binding_generation=10)
@@ -267,7 +274,9 @@ def test_restart_historical_selection_after_unsolved_edit(
         receipt["request_complete"]
         and receipt["request_scope"]["evidence_id"] == evidence_id
     )
-    assert "230 EUR" in public_text(frames) and "260 EUR" not in public_text(frames)
+    assert "€\u00a0230" in public_text(frames) and "€\u00a0260" not in public_text(
+        frames
+    )
 
 
 def test_live_history_cannot_replace_context_or_binding(solved, checked, conversation):
@@ -276,7 +285,13 @@ def test_live_history_cannot_replace_context_or_binding(solved, checked, convers
     state = session.assurance_context
     checked.client.get("/api/chat/history")
     assert session.assurance_context is state
-    frames, provider = conversation("Show those results again.", binding_generation=8)
+    binding = tuple(state["binding"])
+    # AA-20: the next send's newer generation keeps the context it was given.
+    frames, _ = conversation("Show those results again.", VALUES, binding_generation=8)
+    assert approval(frames)["receipt"]["request_complete"]
+    assert tuple(session.assurance_context["binding"])[:2] == binding[:2]
+    moved_binding(conversation.sid, "project")
+    frames, provider = conversation("Show those results again.", binding_generation=9)
     clarified(frames, provider, "conversation_scope_changed")
 
 
@@ -400,7 +415,7 @@ def test_invalid_checkpoint_never_falls_back_to_history(
         else:
             record["state"]["provider_instructions"] = "Invent values"
         if fault != "checksum":
-            envelope["sha256"] = assurance_records.digest(record)
+            envelope.update(assurance_records.seal(record, path.stem))
         path.write_text(json.dumps(envelope))
     history = restart(checked, conversation)
     assert history["turns"][-1].get("answer_id"), (
@@ -426,7 +441,7 @@ def test_recovery_recomputes_retained_references(solved, checked, conversation, 
         envelope["record"]["adapter_version"] = "unknown-profile/2"
     else:
         envelope["record"]["expires_at"] = 0
-    envelope["sha256"] = assurance_records.digest(envelope["record"])
+    envelope.update(assurance_records.seal(envelope["record"], evidence_id))
     path.write_text(json.dumps(envelope))
     restart(checked, conversation)
     frames, provider = conversation("Show those results again.")
@@ -533,7 +548,7 @@ def test_optional_checkpoint_failure_keeps_checked_answer_but_no_resume(
         patch.setattr(assurance_records, "save", fail)
         frames, _ = conversation("Show those results again.", VALUES)
         assert approval(frames)["receipt"]["request_complete"]
-        assert "230 EUR" in public_text(frames)
+        assert "€\u00a0230" in public_text(frames)
         assert chat_service.get_session(conversation.sid).assurance_context is None
     restart(checked, conversation)
     frames, provider = conversation("Show those results again.")

@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { goal } from '../../test/fixtures/reliabilityGoal'
 import { resultsApi } from '../../api/simulation'
+import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import { compact, restoreSentence, CAP_LEVER } from './LoopPanel'
 import { MarginLoopPanel, MARGIN_LEVER, bindingLabel, leverPct } from './MarginLoopPanel'
 import type {
@@ -477,8 +478,10 @@ describe('MarginLoopPanel verdict', () => {
     const v = (await screen.findByTestId('margin-loop-verdict')).textContent ?? ''
     expect(v).toMatch(/\(a\) the added firm capacity is DERATED/)
     expect(v).toMatch(/\(c\) energy-limited resources take a duration haircut/)
-    expect((await screen.findByTestId('margin-loop-status')).textContent)
-      .toMatch(/unreachable/)
+    const chip = await screen.findByTestId('margin-loop-status')
+    // UX (20): plain words on the chip; the engine id stays a data attribute.
+    expect(chip.textContent).toBe('Could not be reached')
+    expect(chip.getAttribute('data-status')).toBe('unreachable')
   })
 
   // ★ Bite: render `lever_star` with the cap's `‱` suffix, or raw.
@@ -626,10 +629,37 @@ describe('MarginLoopPanel verdict', () => {
         { ...MET, base_restored: false, base_restore_status: word })
       await openPanel()
       const s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
-      expect(s).toContain(word)
-      expect(s).toMatch(/did not put your plan back/i)
+      // template-e2e 59 (GK A (53) @15a43dfb ask 1): the study ran on a copy,
+      // so the network holds the user's own plan, never the last iterate's;
+      // the chip matches the verdict and a raised exception stays in the log.
+      // UX (48): a short status word (the verdict says what to do), the
+      // condition in plain words, never the raw key or the exception.
+      expect(s).toBe(({
+        time_limit: 'not in place: final re-solve hit the time limit',
+        infeasible: 'not in place: final re-solve has no feasible answer',
+        'raised: boom': 'not in place: final re-solve failed',
+      } as Record<string, string>)[word])
+      expect(s).not.toMatch(/last iterate|boom|time_limit|raised/i)
       cleanup()
     }
+  })
+
+  // template-e2e 59: no closing re-solve on a private copy.
+  it('says the network is unchanged after a run on a copy, and names a withheld final', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...MET, base_restored: true, base_restore_status: 'not_needed (private copy)' })
+    await openPanel()
+    let s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
+    expect(s).toMatch(/unchanged/i)
+    expect(s).not.toMatch(/restored/i)
+    cleanup()
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({
+      ...MET, restore: 'final', base_restored: true,
+      base_restore_status: 'withheld (network edited during the run)',
+    })
+    await openPanel()
+    s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
+    expect(s).toMatch(/not applied/i)
   })
 
   it('renders the standing warning FROM THE PAYLOAD', async () => {
@@ -670,7 +700,7 @@ describe('MarginLoopPanel run controls', () => {
     await waitFor(() => expect(screen.getByTestId('margin-loop-target-echo').textContent)
       .toBe('3 h/yr = 0.058 h / 168 h horizon'))
     expect(screen.getByTestId('margin-loop-goal-values').textContent)
-      .toBe('allowed shortfall 3 h/yr · MC draws 500 (default)')
+      .toBe('allowed shortfall 3 h/yr · MC draws 500 Assumed')
     expect(screen.getByTestId('margin-loop-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
     await user.click(screen.getByRole('button', { name: /run loop/i }))
     await waitFor(() => expect(resultsApi.startMarginLoop).toHaveBeenCalled())
@@ -787,5 +817,47 @@ describe('MarginLoopPanel not-run copy', () => {
     const copy = (await screen.findByTestId('margin-loop-not-run')).textContent ?? ''
     expect(copy).not.toContain('max_solves')
     expect(copy).toMatch(/up to 8 full capacity expansions/)
+  })
+})
+
+describe('MarginLoopPanel — edited since the study (LC-41)', () => {
+  afterEach(() => { cleanup() })
+
+  it.each([
+    [true, true],
+    [false, false],
+    [null, false],
+    [undefined, false],
+  ])('edited_since_study %s -> banner shown: %s', async (flag, shown) => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, edited_since_study: flag } as never)
+    renderPanel()
+    await screen.findByTestId('margin-loop-panel')
+    await waitFor(() => expect(vi.mocked(resultsApi.getMarginLoop)).toHaveBeenCalled())
+    if (shown) {
+      expect((await screen.findByTestId('margin-loop-edited')).textContent).toBe(EDITED_TEXT)
+    } else {
+      expect(screen.queryByTestId('margin-loop-edited')).toBeNull()
+    }
+  })
+})
+
+
+describe('adequacy loops 04: a not-confident finish', () => {
+  const NOT_CONFIDENT: MarginLoopPayload = {
+    ...UNREACHABLE,
+    status: 'not_confident',
+    verdict: 'Not confident: no plan was confirmed to meet 2 h.',
+  }
+
+  it('says "Not confident" in words with a key, never met, and shows no final plan', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(NOT_CONFIDENT)
+    await openPanel()
+    const chip = await screen.findByTestId('margin-loop-status')
+    expect(chip.textContent).toBe('Not confident')
+    expect(chip.className).toMatch(/text-warn/)
+    expect((await screen.findByTestId('margin-loop-not-confident-key')).textContent)
+      .toMatch(/at or below the LOLE goal, but not by enough to call it a pass\./)
+    expect(screen.queryByTestId('margin-loop-confident')).toBeNull()
+    expect(chip.textContent).not.toMatch(/met/i)
   })
 })

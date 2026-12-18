@@ -10,6 +10,12 @@ _BACKEND = pathlib.Path(__file__).resolve().parent.parent
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
+# Like `main.py`: backend/.env, user.env and the SECRET_KEY rule (live-voice
+# 18) apply before anything reads settings.
+from services import app_secrets  # noqa: E402
+
+app_secrets.bootstrap_environment(backend_env=_BACKEND / ".env")
+
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 

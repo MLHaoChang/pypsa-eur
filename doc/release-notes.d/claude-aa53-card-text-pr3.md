@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The checked-answer card text for the storage, storage-cycles, store-dispatch, link-flow, capacity, site-import, grid-readiness, time-to-power and solve-validity profiles now reads as plain sentences, with the header saying "time steps" and no raw engine terms.

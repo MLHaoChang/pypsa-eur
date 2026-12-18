@@ -27,11 +27,11 @@ export const FLOW_STATE_WORDS: Record<FlowSectionState, string> = {
 }
 
 /** Section 10's own vocabulary (`results.freshness`). */
-export type FlowFreshness = 'not_run' | 'running' | 'fresh' | 'stale'
+export type FlowFreshness = 'not_run' | 'running' | 'fresh' | 'stale' | 'uncompared'
 
 export type FlowItemSource =
   | 'validation' | 'eh_study' | 'eh_readiness' | 'commercial' | 'library' | 'template' | 'flow'
-  | 'loadflow'
+  | 'loadflow' | 'run_defaults' | 'study_chain'
 
 /** Where an item's fix lives. `panel` is a `SlidePanel` id, or null for the
  *  component's own Properties (`component` + `entity`); unknowns are null. */
@@ -41,6 +41,8 @@ export interface FlowTarget {
   component: string | null
   entity: string | null
   field: string | null
+  /** Display words for the entity where the row has them (a recipe's "Haber-Bosch recipe", gap 03). */
+  entityLabel?: string
 }
 
 export interface FlowItem {
@@ -64,6 +66,65 @@ export interface FlowItem {
   in_scope: boolean
 }
 
+/** One thing a section holds (carriers, loads, assets, time series): raw
+ *  values for Guided's list, never a state. `value` is null when it is missing;
+ *  an extendable asset carries the size as entered. A time-series entry names
+ *  the attribute in `field` and has no value. `unit` is null where the bus's
+ *  unit is not known; `series` says a load's value is the peak of its series. */
+export interface FlowHeld {
+  component: string
+  entity: string
+  /** Section 5 asset rows: the size an extendable asset's two equal, finite bounds pin
+   *  (`flow_service._pin_sizes`); null or absent when the study sizes it. */
+  fixed_size?: number | null
+  carrier: string | null
+  field: string | null
+  value: number | null
+  unit: string | null
+  extendable: boolean
+  series: boolean
+  /** Asset rows only: a Generator the model adds (slack, buy-in, shortfall).
+   *  Display only; a missing or non-boolean value reads as not a helper. */
+  helper?: boolean
+  /** Section 2's recipe rows only (gap 03): the inputs per unit of product. */
+  recipe?: FlowRecipe
+}
+
+/** A process's recipe, read from its Link's efficiencies (`services/recipes.py`). */
+export interface FlowRecipe {
+  /** The row's name in plain words, never the Link's id. */
+  label: string
+  product: { carrier: string; label: string }
+  /** What the recipe counts per: a tonne of product, or a MWh of it. */
+  per: 't' | 'MWh'
+  /** Units of the product bus per recipe unit (MWh per t on an energy bus counted in tonnes). */
+  product_per: number
+  electricity: { value: number; unit: 'kWh' | 'MWh' }
+  inputs: { port: number; carrier: string; label: string; value: number; unit: string }[]
+}
+
+export interface FlowConnectionLimit {
+  /** The limit a person reads: each import link's p_nom × its largest p_max_pu, summed (template-e2e 51). */
+  mw: number | null
+  /** The links' summed p_nom: what a weak-grid study takes as its import cap and writes back as p_nom. */
+  rating_mw?: number | null
+  refusal: string | null
+  /** `flow_service.CAP_OFF_GRID` where the tie carries no power (`mw` 0). */
+  note?: string
+  /** Why a weak-grid study can't run on that tie (`CAP_OFF_GRID_STUDY`), in the server's words. */
+  study_refusal?: string
+  /** The grid import links the limit is read from, as the study selects them. */
+  links: string[]
+}
+
+/** One scheduled link's energized limit per period (template-e2e 02b): a number is flat in that period
+ *  (editable), `{min, max}` varies inside it (read-only), null has no value. Keys are the periods in
+ *  the schedule's order, or `"all"` on a single-period network. */
+export interface FlowEnergization {
+  link: string
+  by_period: Record<string, number | { min: number; max: number } | null>
+}
+
 export interface FlowSection {
   section: FlowSectionId
   label: string
@@ -71,8 +132,18 @@ export interface FlowSection {
   state: FlowSectionState | null
   required: boolean
   items: FlowItem[]
-  /** One line for the rail ("grid_import, 40 MW"); `readiness`: "n to do, m to check". */
+  /** One line for the rail ("Grid import, 40 MW"); `readiness`: "n to do, m to check". */
   summary: string | null
+  /** `connection` only: the connection limit as the study takes it
+   *  (`flow_service.import_capacity`), the import links' summed capacity in MW,
+   *  or why the network fixes none (`refusal`, `mw` null). */
+  connection_limit?: FlowConnectionLimit
+  /** `connection` only, on a staged site: each scheduled link's energized limit per period. */
+  energization?: FlowEnergization[]
+  /** Sections 2, 4, 5 and 6: what the section holds, for display only. */
+  holds?: FlowHeld[]
+  /** How many the section holds in all; `holds` stops at the server's cap. */
+  holds_total?: number
   /** `results` only. */
   freshness?: FlowFreshness
   /** `results` only: one freshness per run kind (W4b); `study` is null for a
@@ -181,6 +252,20 @@ export function ackFlowItem(project: string, code: string, entity: string | null
     .then(r => r.data.ack)
 }
 
+/** Acknowledge several standing warnings in one write (all or none). */
+export function ackFlowItems(project: string, items: { code: string, entity: string | null }[]): Promise<FlowAck[]> {
+  return client.post<{ acks: FlowAck[] }>(`${flowPath(project)}/ack-many`, { items })
+    .then(r => r.data.acks)
+}
+
+/** Set one period of a link's energized limit, flat across the period (template-e2e 02b). 422 with
+ *  `energization_invalid_request` / `energization_invalid_mw` / `energization_no_schedule` /
+ *  `energization_unknown_period` / `energization_period_not_flat`; the row shows it, so no toast. */
+export function putFlowEnergization(project: string, body: { link: string; period: string; mw: number }):
+  Promise<{ link: string; period: string; mw: number; note: string | null; message: string }> {
+  return client.put(`${flowPath(project)}/energization`, body, { skipErrorToast: true }).then(r => r.data)
+}
+
 // ── The scope (W4a): six work cards, each with at most three sub-options ──────
 
 export const SCOPE_CARDS = [
@@ -230,6 +315,8 @@ export interface FlowScopeRegistry {
   preset: FlowScopeValue
   /** The solver config's size source: 'off' (sizing on), 'capacity_run' or 'nameplate'. */
   fixed_sizes?: 'off' | 'capacity_run' | 'nameplate'
+  /** A generation-only plant with no load (the IPP, template-e2e 27): no reliability to study. */
+  no_load?: boolean
 }
 
 export function getFlowScope(project: string): Promise<FlowScopeRegistry> {
@@ -263,7 +350,10 @@ export interface GoalValue<T> { value: T; source: GoalSource }
 /** The project's one reliability goal (W3b-R) as every study resolves it.
  *  A `default` target or ENS of null is "the site type's own value". */
 export interface ReliabilityGoal {
-  target_lole_h: GoalValue<number | null>
+  /** On a `default` source, `assumed` is the site type's own goal (h/yr),
+   *  the one the reliability study certifies against; null when it has none.
+   *  `value` stays null: nobody set it (walkthrough asset-investment 01). */
+  target_lole_h: GoalValue<number | null> & { assumed?: number | null }
   ens_cap_permyriad: GoalValue<number | null>
   mc_draws: GoalValue<number>
   site_archetype: GoalValue<'strong_grid' | 'weak_flexible' | 'off_grid'>
@@ -272,5 +362,39 @@ export interface ReliabilityGoal {
 /** Read the goal. Written through `PUT /simulation/solver_config` (partial). */
 export function getReliabilityGoal(project: string): Promise<ReliabilityGoal> {
   return client.get<ReliabilityGoal>(`${flowPath(project)}/reliability_goal`, { skipErrorToast: true })
+    .then(r => r.data)
+}
+
+// ── Demand against energization over time (DC template review 06) ─────────────
+
+export interface EnergizationTimelinePeriod {
+  period: string
+  start: string | null
+  end: string | null
+  demand_mw: number
+  grid_mw: number
+  grid_set: boolean
+  onsite: { kind: 'genset' | 'battery'; mw: number; units: string[] }[]
+  onsite_mw: number
+  shortfall_mw: number
+  run?: { served_mwh: number; shed_mwh: number; curtailed_mwh: number } | null
+}
+
+export interface EnergizationTimeline {
+  unit: 'MW'
+  basis: 'inputs' | 'run'
+  run_state?: 'fresh' | 'out_of_date' | null
+  basis_note: string
+  periods: EnergizationTimelinePeriod[]
+  time_to_power:
+    | { status: 'available'; months: number; first_power: string; stage: string | null }
+    | { status: 'not_available'; words: string }
+  stage_reason: { reason: string; detail: string | null } | null
+}
+
+/** Read from the open network: redraws after any saved edit, no solve. 422
+ *  `energization_timeline_unavailable` where the project has no data-centre load. */
+export function getEnergizationTimeline(project: string): Promise<EnergizationTimeline> {
+  return client.get<EnergizationTimeline>(`${flowPath(project)}/energization_timeline`, { skipErrorToast: true })
     .then(r => r.data)
 }

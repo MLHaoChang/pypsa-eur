@@ -12,8 +12,9 @@ component) names it in `needs`; the model resolves that before reading.
 
 `verification` is the strongest proof the browser can give today:
 `displayed_data` means a source-bound (v2) ACK of the exact data shown;
-`mounted_view` means the tab mounted, not which data it rendered. Only load
-flow has a displayed-data adapter; the words say "showing" only with that.
+`mounted_view` means the tab mounted, not which data it rendered. A view is
+`displayed_data` exactly when `harness/displayed_adapters.py` has an adapter
+for its tab (`check_registry` is the guard); the words say "showing" only then.
 
 `historical_section` names the run-evidence section that keeps this view for
 past runs. None means past runs refuse it; current results never stand in.
@@ -124,18 +125,22 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                                  "carrier-energy/1")),
     ResultView("overview", _RESULTS, "overview", "Overview",
                "the mix and build per investment period", "results",
-               (_r("get_vintage_results"),),
+               (_r("get_vintage_results"),
+                _r("get_results", result_kind="generators"),
+                _r("get_results", result_kind="cost_breakdown")),
                multi_period_only=True,
                units="MW, MWh, EUR per period",
                checked_gap="unsupported_snapshot_scope",
+               verification="displayed_data",
                card="capacity", sub_option="sizing", card_tab="build"),
-    ResultView("capex", _RESULTS, "capex", "Capacity Expansion",
+    ResultView("capex", _RESULTS, "capex", "Capacity expansion",
                "sized assets and their capital cost", "results",
                (_r("get_results", result_kind="cost_breakdown"),
                 _r("get_results", result_kind="economics_by_carrier")),
                historical_section="results_capacity",
                units="MW, MWh, EUR/a",
                checked_profiles=("generator-cost/1", "storage-unit-cost/1", "capacity/1"),
+               verification="displayed_data",
                card="capacity", sub_option="sizing", card_tab="build"),
     ResultView("dispatch", _RESULTS, "dispatch", "Dispatch",
                "hourly generation and storage operation", "results",
@@ -145,6 +150,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                units="MW per snapshot, MWh",
                checked_profiles=("generator-dispatch/1", "storage-unit-dispatch/1",
                                  "carrier-energy/1"),
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="operation"),
     # Gated: the copilot read for energy flows lands with the catalogue work
     # (site commercial UX A1); the tab itself is navigable now.
@@ -157,6 +163,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                             "energy is unavailable, not zero.",
                checked_profiles=("energy-balance/1",),
                units="MWh",
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="operation"),
     # Gated like flows: the copilot read lands with the catalogue work.
     ResultView("loadshape", _RESULTS, "loadshape", "Load shape",
@@ -168,12 +175,14 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                claim_limits="Energy carriers only; a group the network does not model, or the run "
                             "cannot establish, is named, not shown as zero.",
                units="MW, MWh",
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="operation"),
     ResultView("loadflow", _RESULTS, "loadflow", "Load Flow",
                "line and transformer loading against their ratings", "results",
                (_r("get_loadflow_summary"),),
                verification="displayed_data", claim_limits=_PROXY,
-               checked_profiles=("branch-loading/1", "network-loading/1"),
+               checked_profiles=("branch-loading/1", "branch-loading/2", "network-loading/1", "ac-branch-loading/1",
+                               "ac-branch-loading/2"),
                historical_section="loadflow",
                units="%, MW (active-power proxy) or MVA, weighted hours",
                card="grid", sub_option="load_flow", card_tab="load_flow"),
@@ -227,7 +236,9 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "bus prices and what sets them", "results",
                (_r("get_results", result_kind="prices"),
                 _r("get_results", result_kind="price_drivers")),
+               historical_section="results_prices",
                units="EUR/MWh", checked_profiles=("bus-price/1",),
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="costs_prices"),
     ResultView("economics", _RESULTS, "economics", "Economics",
                "per-asset revenue, cost and LCOE", "results",
@@ -237,6 +248,8 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
     ResultView("emissions", _RESULTS, "emissions", "Emissions",
                "CO2 totals and any cap's shadow price", "results",
                (_r("get_results", result_kind="emissions"),),
+               historical_section="results_emissions",
+               verification="displayed_data",
                units="t CO2, EUR/t",
                checked_profiles=("generator-emissions/1", "network-emissions/1"),
                card="capacity", sub_option="dispatch", card_tab="operation"),
@@ -244,6 +257,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "renewable energy available but not used", "results",
                (_r("get_results", result_kind="curtailment"),),
                units="MWh, %", checked_profiles=("curtailment/1",),
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="curtailment"),
     ResultView("lostload", _RESULTS, "lostload", "Lost load",
                "demand that could not be served", "results",
@@ -254,14 +268,16 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "loss-of-load expectation against the reliability target", "adequacy",
                (_r("get_adequacy_results", kind="adequacy"),),
                guided_label="Adequacy",
-               checked_profiles=("copt-screening/1",),
+               checked_profiles=("copt-screening/1", "copt-screening/2"),
                units="h (LOLE), MWh (EUE) over the modelled horizon",
                card="reliability", sub_option="goal_study", card_tab="adequacy"),
     ResultView("storage", _RESULTS, "storage", "Storage cycling",
                "storage cycles and state of charge", "results",
-               (_r("get_results", result_kind="storage"),),
+               (_r("get_results", result_kind="storage"),
+                _r("get_results", result_kind="storage_dispatch")),
                units="cycles, MWh",
                checked_profiles=("storage-unit-dispatch/1", "storage-cycles/1"),
+               verification="displayed_data",
                card="capacity", sub_option="dispatch", card_tab="operation"),
     ResultView("fmea", _RESULTS, "fmea", "FMEA",
                "failure modes ranked by their effect on supply", "adequacy",
@@ -269,10 +285,51 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                guided_label="FMEA",
                units="MW, h/a",
                card="reliability", sub_option="stress", card_tab="stress_fmea"),
+    # Grid-to-process ticket 13: each grid risk in t/yr, then EUR/yr; the total an upper bound.
+    ResultView("grid_risk", _RESULTS, "grid_risk", "Grid risk to production",
+               "each grid risk (ride-through, island, N-1, connection curtailment) as lost tonnes, "
+               "then EUR, per year, with the result file each comes from", "results",
+               (_rp("get_grid_risk_production", "lines"),),
+               guided_label="Grid risk to production",
+               verification="displayed_data",
+               claim_limits="Expected values per year, not a forecast. The total is an upper bound: the "
+                            "lines may overlap. A missing input is unknown, never zero; EUR is Unavailable "
+                            "without a lost-production value. Campus lines are from the last campus run "
+                            "and are out of date when it is stale.",
+               units="t/yr, EUR/yr",
+               card="reliability", sub_option="goal_study", card_tab="grid_risk"),
+    # Guided-results 09 (R8): what the site makes, in the product's own unit, with the hydrogen cost per kg
+    # the report quotes. Read from the process view and the LCOH result; nothing is priced here.
+    ResultView("products", _RESULTS, "products", "Products",
+               "what the site makes in the product's own unit, how long its process units ran and, for "
+               "hydrogen, the cost per kg",
+               "results",
+               (Read("get_process_view", MappingProxyType({}), empty_key="products"),
+                _r("get_results", result_kind="lcoh")),
+               guided_label="Products",
+               claim_limits="Output is what the solve made; the hydrogen cost is the electrolysers' "
+                            "levelised cost, as in Economics and the report. No cost per tonne is "
+                            "calculated for ammonia or other products: it is not shown, never zero.",
+               units="kg/h, t/d, %, EUR/kg",
+               card="capacity", sub_option="dispatch", card_tab="costs_prices"),
+    # Guided-results 08: the bill and the contract settlement of the last run. Read from the existing
+    # billing and CFE reads; the investment case takes its electricity cost from the same bill.
+    ResultView("bill", _RESULTS, "bill", "Bill",
+               "the site's energy bill of the last run by tariff component, per year",
+               "results",
+               (_r("get_results", result_kind="billing"),),
+               units="EUR", guided_label="Bill",
+               card="commercial", sub_option="tariffs", card_tab="bill"),
+    ResultView("contracts_revenue", _RESULTS, "contracts_revenue", "Contracts & revenue",
+               "each contract of the last run: volume, settled price and amount, and the CFE score",
+               "results",
+               (_r("get_results", result_kind="billing"), _r("get_results", result_kind="cfe_score")),
+               units="MWh, EUR, EUR/MWh, %", guided_label="Contracts & revenue",
+               card="commercial", sub_option="contracts", card_tab="contracts_revenue"),
     ResultView("investment", _RESULTS, "investment", "Investment case",
                "the investment case verdict and its cash flows", "investment",
                (_r("get_investment_case"),),
-               checked_profiles=("investment-case/1", "investment-lcoe/1"),
+               checked_profiles=("investment-case/1", "investment-lcoe/1", "investment-case/2", "investment-lcoe/2", "investment-case/3"),
                units="EUR, %",
                card="commercial", sub_option="investment_case", card_tab="investment_case"),
     ResultView("asset", _RESULTS, "asset", "Asset Detail",
@@ -450,8 +507,9 @@ def list_result_views(exclude_shown: bool = False, card: str | None = None) -> d
             row["read"] = [r.call() for r in v.reads]
             if data == "available" and v.tab not in shown:
                 row["shows"] = v.shows
-        if v.verification == "displayed_data":
-            row["verification"] = v.verification
+            # With the reads: what an opened tab can prove it showed (A5.2).
+            if v.verification == "displayed_data":
+                row["verification"] = v.verification
         if reason:
             row["reason"] = reason
         out.append(row)

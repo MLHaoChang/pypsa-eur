@@ -13,11 +13,13 @@ from services.commercial import settlement_inputs as _ic_settlement_inputs  # no
 
 from services.project_context import (
     RESULT_STATE_KEYS,
+    SOLVE_COPY_KEYS,
     STUDY_KEYS,
     ProjectContext,
     record_is_running,
     running_study_key,
     study_swap_refusal,
+    study_write_refusal,
 )
 from services.undo_service import _UndoState
 
@@ -257,6 +259,23 @@ class PyPSAService:
     def bind_request_scratch(cls, key: str | None):
         return cls._request_scratch.set(key)
 
+    @classmethod
+    def bind_request_scope(cls, ctx: ProjectContext | None, slot: str | None, scratch: str | None) -> tuple:
+        """The four request bindings together: context, P33b box, registry
+        slot and scratch slot. The request middleware and the harness runner
+        (`harness/runner.py`) both bind through here, so a step that swaps
+        context lands in the right slot either way."""
+        return (cls.bind_request_context(ctx), cls.bind_request_box([ctx]),
+                cls.bind_request_slot(slot), cls.bind_request_scratch(scratch))
+
+    @classmethod
+    def reset_request_scope(cls, tokens: tuple) -> None:
+        ctx, box, slot, scratch = tokens
+        cls._request_scratch.reset(scratch)
+        cls._request_slot.reset(slot)
+        cls._request_ctx_box.reset(box)
+        cls._request_ctx.reset(ctx)
+
     # A chat turn's binding CELL — a one-element list shared by reference.
     #
     # `_request_ctx` is a ContextVar, and a `set()` only reaches code running
@@ -485,7 +504,8 @@ class PyPSAService:
 
     @classmethod
     def refuse_if_study_running(cls, action: str = "replace the network",
-                                *, ctx=None) -> None:
+                                *, ctx=None, swap: bool = True,
+                                where: str = "this project") -> None:
         """Raise 409 if a study is live — WITHOUT swapping anything.
 
         ★ Phase 11 put this check inside `reset_network` and asserted the 409
@@ -499,11 +519,16 @@ class PyPSAService:
 
         A route that mutates anything before swapping must call THIS first.
         The check is pure: it reads the state and raises, and touches nothing.
+
+        ``swap=False`` is for a write or a delete that replaces nothing: its
+        sentence names the study and the remedy, on ``where``
+        (`study_write_refusal`).
         """
         prev = ctx if ctx is not None else (cls._scoped() or cls._active)
         if prev is None:
             return
-        detail = study_swap_refusal(prev.solver_state, action)
+        detail = (study_swap_refusal(prev.solver_state, action) if swap else
+                  study_write_refusal(prev.solver_state, action, where))
         if detail:
             from fastapi import HTTPException
 
@@ -512,7 +537,8 @@ class PyPSAService:
     @classmethod
     def reset_network(cls, *, allow_during_study: bool = False,
                       action: str = "replace the network",
-                      carry: str = "fresh") -> None:
+                      carry: str = "fresh",
+                      network: pypsa.Network | None = None) -> None:
         # Swap in a fresh, UNBOUND context — no on-disk project owns it yet.
         # reset_network runs at the START of every load/import/restore (which
         # then re-bind via set_loaded_project at the end), and on explicit
@@ -570,15 +596,22 @@ class PyPSAService:
         # the 409 with no handler to register.
         if not allow_during_study:
             cls.refuse_if_study_running(action, ctx=prev)
-        n = pypsa.Network()
-        n.name = "Untitled Project"
+        # `network` — an already-parsed replacement (a raw import, LC-43c): the
+        # routes parse the file into it BEFORE calling here, so a file that does
+        # not parse never reaches the swap and the open project stays as it was.
+        if network is None:
+            n = pypsa.Network()
+            n.name = "Untitled Project"
+        else:
+            n = network
         # Carry the solver-state object (+ its lock) AND the undo stack forward so
         # the simulation `_state` proxy and undo_service are byte-identical to the
         # pre-split module globals, which survived every network swap. load_project
         # re-hydrates state explicitly right after (solver_config from disk-or-
-        # default, results from the pkl) and calls undo_service.clear(); "New"/reset
-        # intentionally keeps the prior lifecycle + undo, as before. B2's registry
-        # replaces this carry-forward with per-project selection.
+        # default, results from the pkl) and calls undo_service.clear(). A "fresh"
+        # swap (New/reset included) starts from the DEFAULT solver_config; only
+        # "same"/"copy" keep the outgoing one. B2's registry replaces this
+        # carry-forward with per-project selection.
         if prev is not None:
             # ★ A finished STUDY must not outlive the network it measured.
             #
@@ -620,12 +653,30 @@ class PyPSAService:
             for key in STUDY_KEYS:
                 if not record_is_running(state.get(key)):
                     state[key] = None
+            if carry != "same":
+                # SCU06B-PIN-1: an unsaved market-pack apply belongs to the project
+                # it was made in; a new or copied context never inherits its pin.
+                state.pop("pending_market_pack", None)
             if carry == "fresh":
                 # The project being left keeps its results; the new one starts
                 # without them (load / import / restore re-read their own from
                 # results_state.pkl; a template project has none).
                 for key in RESULT_STATE_KEYS:
                     state[key] = None
+                for key in SOLVE_COPY_KEYS:  # the left project's solve
+                    state[key] = None
+                # The left project's finished-solve status goes with its results: a new blank project
+                # said "completed · optimal · 3.37 s" above "No results yet" (results walk 2026-12-09).
+                # A solve still running keeps its lifecycle: its worker owns those fields.
+                if state.get("status") != "running":
+                    state.update(status="idle", condition=None, objective=None, solve_time=None,
+                                 last_failure=None)
+                # ★ A different project or blank draft starts from the DEFAULT
+                # solver config (template-e2e issue 32). Carrying the outgoing
+                # one leaked its tariff, finance and periods into the new
+                # project's first save. Loads re-hydrate their own from disk.
+                from services.solver_service import SolverConfig  # noqa: PLC0415
+                state["solver_config"] = SolverConfig()
             if carry == "same":
                 undo_state = prev.undo
             elif carry == "copy":
@@ -649,9 +700,9 @@ class PyPSAService:
                 # dict's IDENTITY surviving a swap: `simulation._state` is
                 # `_ActiveStateProxy`, which resolves through
                 # `PyPSAService.get_solver_state()` on every access. The
-                # carry-forward's actual purpose — the user's solver_config
-                # and lifecycle surviving "New" — is preserved by the copy's
-                # VALUES. The lock stays shared: it guards both dicts, which
+                # carry-forward's actual purpose — the lifecycle, and for
+                # carry="same"/"copy" the solver_config, surviving the swap — is
+                # preserved by the copy's VALUES. The lock stays shared: it guards both dicts, which
                 # is coarser than necessary and never wrong.
                 solver_state=state,
                 solver_state_lock=prev.solver_state_lock,
@@ -664,6 +715,7 @@ class PyPSAService:
                 # background ctx built via build_context() gets a FRESH lock, so
                 # it runs concurrently with the foreground.
                 mutation_lock=prev.mutation_lock,
+                write_epoch=prev.write_epoch,  # AA 39: travels with the lock
                 # Carry chat_state forward (chatbot integration v6 Phase 0).
                 # Same-project network swap (reset is a no-op on identity for
                 # New/Reset; load_project rebinds at the end) must preserve the
@@ -756,6 +808,7 @@ class PyPSAService:
             solver_state_lock=prev.solver_state_lock,
             undo=prev.undo,
             mutation_lock=prev.mutation_lock,  # carry forward (B4 Inc 2) — same project
+            write_epoch=prev.write_epoch,  # AA 39: travels with the lock
             # Chatbot v6 Phase 0 — same project, same chat session. Clustering
             # is an explicit user op the chat may have just triggered; killing
             # its session here would lose the very conversation that drove it.

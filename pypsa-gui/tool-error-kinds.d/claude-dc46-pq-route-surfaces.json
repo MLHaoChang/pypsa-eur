@@ -1,0 +1,6 @@
+{"kinds": {
+ "pq_not_dc": {"surface": "inline", "why": "GET study-chain/power-quality on a project without a data-centre load: there is no emission set, so the app hides the power-quality card; the assistant says the check applies to data-centre projects only."},
+ "pq_settings_unreadable": {"surface": "inline", "why": "GET study-chain/power-quality when the stored load-profile settings no longer validate; the assistant points at the load-profile settings under Load smoothing."},
+ "cooling_plant_unreadable": {"surface": "inline", "why": "GET study-chain/power-quality when the cooling plant cannot be read to size the emission set; the assistant points at the cooling plant inputs."},
+ "pq_check_refused": {"surface": "inline", "why": "GET study-chain/power-quality when the check refuses its inputs (an emission row without a source, an empty set); the message names the input."}
+}}

@@ -7,8 +7,11 @@ import {
   HelpCircle, ExternalLink,
 } from 'lucide-react'
 import { H2Icon } from '../components/AssetIcons'
+import { SkeletonLines } from '../components/Skeleton'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
 import LoadSeriesEditor from '../components/series/LoadSeriesEditor'
+import { DcLoadCard } from '../pages/hubDesign/cards/DcLoadCard'
+import { DcLayoutFields } from '../pages/hubDesign/cards/DcLayoutFields'
 import AvailabilityEditor from '../components/series/AvailabilityEditor'
 import { generatorSeriesEditors, useSeriesFields } from '../components/series/useSeriesFields'
 import SeriesEditor from '../components/series/SeriesEditor'
@@ -18,13 +21,16 @@ import { useUIStore } from '../store/uiStore'
 import { editScope, loadExtras } from '../utils/extrasStore'
 import { nk } from '../utils/queryKeys'
 import { updateAsset } from '../utils/assetWrite'
+import { useEditBase } from '../hooks/useEditBase'
 // A1-FE: a refused edit (`study_in_flight`, quiet in the interceptor) toasts
 // the backend's sentence, not axios' "Request failed with status code 409".
 import { blockerMessage } from '../utils/blockerMessage'
 import { isRenewableCarrier } from '../utils/carriers'
+import FieldsPending from './properties/FieldsPending'
 import { ingestRescale } from '../utils/rescaleActions'
 import type { RescalePreview } from '../utils/rescale'
 import { networkApi } from '../api/network'
+import ControlsBlock from './properties/ControlsBlock'
 import { simulationApi } from '../api/simulation'
 import type { Bus, Carrier, Generator, Line, Link, LinkProfileMeta, Load, StorageUnit, Store, Transformer, LoadProfileMeta, GeneratorProfileMeta } from '../api/types'
 import { safeMax } from '../utils/numeric'
@@ -33,16 +39,19 @@ import toast from 'react-hot-toast'
 import CreationForm from './CreationForm'
 import { tip as docTip } from '../utils/propertyDocs'
 import { CARRIER_CATALOG_NAMES } from '../utils/carrierCatalog'
-import { vintageCloneToast } from '../utils/toasts'
+import { vintageCloneToast, saveFailedToast } from '../utils/toasts'
 import VintagePeriodBoundsModal from '../components/VintagePeriodBoundsModal'
 import { useAssetSchema } from '../hooks/useAssetSchema'
 import { useAssetProvenance } from '../hooks/useAssetProvenance'
-import { buildPatch, seedForm } from '../utils/assetForm'
-import { AssetFieldsEdit, assetReadoutItems, fieldHelp, schemaFields } from './properties/AssetFields'
+import { buildPatch, cardCostClaim, omitDerived, seedForm } from '../utils/assetForm'
+import { AssetFieldsEdit, assetReadoutItems, fieldHelp, fieldUnit, schemaFields } from './properties/AssetFields'
+import { useSaveAction } from '../components/memory/ParameterMemory'
 import { GuideButton } from '../components/GuidedTour'
+import RecipeCard from './properties/RecipeCard'
 import CarrierPanel from './properties/CarrierPanel'
 import ShuntPanel from './properties/ShuntPanel'
 import AssetFootprintEditor from '../components/AssetFootprintEditor'
+import { useConnectionLimit } from '../pages/hubDesign/useHubData'
 
 import {
   TOOLTIP_VIEWPORT_MARGIN,
@@ -59,9 +68,11 @@ import {
   NumInput,
   EhBusInputs,
   EhLinkInputs,
+  EhStorageInputs,
   ehBusFS,
   ehBusPayload,
   ehLinkPayload,
+  ehStoragePayload,
   useGlobalDiscountRate,
   useBuildYearOptions,
   defaultLifetime,
@@ -100,7 +111,7 @@ function showDeleteUndoToast(label: string, qc: QueryClient) {
               toast.success('Undone')
             }).catch((e: Error) => toast.error(blockerMessage(e)))
           }}
-          className="ml-1 text-accent font-semibold text-xs hover:underline whitespace-nowrap"
+          className="ml-1 text-link font-semibold text-xs underline underline-offset-2 whitespace-nowrap"
         >
           Undo
         </button>
@@ -145,21 +156,34 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   // S1b: the fields come from the asset schema (services/asset_schema/fields.py).
   // Investment is typed as the overnight cost; the annualised capital cost is
   // derived (overnight × annuity + fixed O&M) and shown read-only.
-  const { data: schema } = useAssetSchema('Generator')
+  const { data: schema, unitsFailed, retryUnits } = useAssetSchema('Generator', gen.name)
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Generator', gen.name)
   const editors = generatorSeriesEditors(profilesRead ? genMeta?.category ?? 'other' : undefined)
   const series = useSeriesFields(currentProject, 'generators', gen.name, editors?.fields ?? {})
   const specs = schemaFields(schema)
   const asset = gen as unknown as Record<string, unknown>
-  // Curtailment cost prices spilled wind and solar; a thermal unit has none to spill.
-  const hidden: ReadonlySet<string> = isRenewableCarrier((form.carrier || gen.carrier) ?? '')
-    ? new Set() : new Set(['curtailment_cost'])
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('Generator', gen.name, asset)
 
   const delMut = useMutation({
     mutationFn: () => networkApi.deleteGenerator(gen.name),
     onSuccess: () => { qc.invalidateQueries({ queryKey: nk(useUIStore.getState().currentProject, 'generators') }); showDeleteUndoToast(gen.name, qc) },
     onError: (e: Error) => toast.error(blockerMessage(e)),
+  })
+
+  const edit = useEditBase<Generator, { schema: typeof schema; specs: typeof specs }>(open, gen as Generator, { schema, specs }, !!schema)
+  const build = edit.remember((current: Generator) => {
+      const claim = cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus')
+      const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<Generator>
+      payload.name = form.name?.trim() || gen.name
+      payload.bus = (form.bus as string | undefined)?.trim() || gen.bus
+      payload.carrier = form.carrier || current.carrier
+      // Extras last: a value the user just typed in the extras picker wins.
+      Object.assign(payload, extrasPatch(form, loadExtras(editScope('Generator'))))
+      // 05d U1: a bus move that leaves the costs as seeded keeps them as stored and sends no claim.
+      for (const key of claim.dropCosts) delete (payload as Record<string, unknown>)[key]
+      return payload
   })
 
   const saveMut = useMutation({
@@ -168,16 +192,8 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
     // `current` arrives from the chokepoint — fresh-fetched on a cold cache
     // (ruling 3), so the old `?? gen` stale-prop fallback is gone.
     mutationFn: () => updateAsset<Generator>(
-      qc, useUIStore.getState().currentProject, 'generators', gen.name,
-      (current) => {
-      const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<Generator>
-      payload.name = form.name?.trim() || gen.name
-      payload.bus = (form.bus as string | undefined)?.trim() || gen.bus
-      payload.carrier = form.carrier || current.carrier
-      // Extras last: a value the user just typed in the extras picker wins.
-      Object.assign(payload, extrasPatch(form, loadExtras(editScope('Generator'))))
-      return payload
-    }),
+      qc, useUIStore.getState().currentProject, 'generators', gen.name, build,
+      { costBasis: cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus').costBasis, initial: edit.initial() }),
     onSuccess: () => {
       // Invalidation is the chokepoint's job now.
       setOpen(false)
@@ -185,7 +201,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
       const newName = form.name?.trim() || gen.name
       if (newName !== gen.name) onRename?.(newName)
     },
-    onError: (e: Error) => toast.error(`Save failed: ${blockerMessage(e)}`),
+    onError: (e: Error) => saveFailedToast(blockerMessage(e)),
   })
 
   const startEdit = () => {
@@ -203,12 +219,14 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Generator' || editRequest.name !== gen.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, gen.name])
+  }, [editRequest, mode, gen.name, schema])
 
-  const items: ExpandedItem[] = assetReadoutItems(schema, asset, hidden, provenance, series)
+  const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
 
   if (!open && mode === 'detail') {
@@ -217,7 +235,8 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
         <Section title={title ?? 'Generator Properties'}>
           <Row label="Carrier" value={gen.carrier} tip={fieldHelp(schema, 'carrier')} />
           {visibleItems.map(i => (
-            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
           ))}
         </Section>
         {showChart && hasProfile && (
@@ -255,7 +274,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={gen.name} badge={gen.carrier}
-        meta={`${gen.p_nom?.toFixed(0) ?? '—'} MW${gen.marginal_cost > 0 ? ` · MC ${gen.marginal_cost} €/MWh` : ''}${gen.p_nom_extendable ? ' · extendable' : ''}`}
+        meta={`${gen.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')}${gen.marginal_cost > 0 ? ` · Marginal cost ${gen.marginal_cost} €/MWh` : ''}${gen.p_nom_extendable ? ' · extendable' : ''}`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}
@@ -267,7 +286,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
             : <span className="text-[9px] px-1.5 py-0.5 rounded bg-border/40 text-muted">static</span>
         }
       >
-        <ExpandedProps items={items} />
+        <ExpandedProps items={items} action={saveAction} />
         {showChart && hasProfile && (
           <MiniProfileChart component="generators" attribute="p_max_pu" name={gen.name} unit="pu" />
         )}
@@ -276,17 +295,17 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   }
 
   return (
-    <EditShell title={gen.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending}>
+    <EditShell title={gen.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema}>
       {schema ? (
-        <AssetFieldsEdit
+        <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset}
-          carriers={carriers as Carrier[]} buses={buses as Bus[]} hidden={hidden} provenance={provenance} series={series}
+          carriers={carriers as Carrier[]} buses={buses as Bus[]} provenance={provenance} series={series}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             p_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -294,7 +313,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
             ),
           }}
         />
-      ) : <p className="col-span-2 text-[10px] text-muted">Loading fields…</p>}
+      ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
       {vintageOpen && (
         <VintagePeriodBoundsModal componentClass="Generator" name={gen.name} onClose={() => setVintageOpen(false)} />
       )}
@@ -326,7 +345,7 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   // S1b: the fields come from the asset schema (services/asset_schema/fields.py).
   // A battery is typed as its two overnight parts; capital cost, lifetime and
   // fixed O&M are derived from them and shown read-only.
-  const { data: schema } = useAssetSchema('StorageUnit')
+  const { data: schema, unitsFailed, retryUnits } = useAssetSchema('StorageUnit', su.name)
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('StorageUnit', su.name)
   // Same query as the panel's Inflow section: a battery has no inflow editor, so no "Constant inflow" row.
@@ -338,6 +357,8 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   const series = useSeriesFields(currentProject, 'storage_units', su.name, inflow?.applicable ? { inflow: 'Inflow' } : {})
   const specs = schemaFields(schema)
   const asset = su as unknown as Record<string, unknown>
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('StorageUnit', su.name, asset)
 
   const delMut = useMutation({
     mutationFn: () => networkApi.deleteStorageUnit(su.name),
@@ -345,31 +366,41 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
     onError: (e: Error) => toast.error(blockerMessage(e)),
   })
 
-  const saveMut = useMutation({
-    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate;
-    // the schema's descriptors own the form→patch mapping.
-    mutationFn: () => updateAsset<StorageUnit>(
-      qc, useUIStore.getState().currentProject, 'storage_units', su.name,
-      (current) => {
-      const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<StorageUnit>
+  const edit = useEditBase<StorageUnit, { schema: typeof schema; specs: typeof specs }>(open, su as StorageUnit, { schema, specs }, !!schema)
+  const build = edit.remember((current: StorageUnit) => {
+      const claim = cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus')
+      const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<StorageUnit>
+      // TCU 09: the derived costs stay out of the PUT; the parts own them.
+      omitDerived(edit.atOpen().specs, payload)
       payload.name = form.name?.trim() || su.name
       payload.bus = (form.bus as string | undefined)?.trim() || su.bus
       payload.carrier = form.carrier || current.carrier
       // Extras last: a value the user just typed in the extras picker wins.
+      Object.assign(payload, ehStoragePayload(form, current))
       Object.assign(payload, extrasPatch(form, loadExtras(editScope('StorageUnit'))))
+      // 05d U1: a bus move that leaves the costs as seeded keeps them as stored and sends no claim.
+      for (const key of claim.dropCosts) delete (payload as Record<string, unknown>)[key]
       return payload
-    }),
+  })
+
+  const saveMut = useMutation({
+    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate;
+    // the schema's descriptors own the form→patch mapping.
+    mutationFn: () => updateAsset<StorageUnit>(
+      qc, useUIStore.getState().currentProject, 'storage_units', su.name, build,
+      { costBasis: cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus').costBasis, initial: edit.initial() }),
     onSuccess: () => {
       setOpen(false)
       toast.success('Storage unit saved')
       const newName = form.name?.trim() || su.name
       if (newName !== su.name) onRename?.(newName)
     },
-    onError: (e: Error) => toast.error(`Save failed: ${blockerMessage(e)}`),
+    onError: (e: Error) => saveFailedToast(blockerMessage(e)),
   })
 
   const startEdit = () => {
-    setForm(seedExtras(su, seedForm(specs, asset), loadExtras(editScope('StorageUnit'))))
+    setForm(seedExtras(su, { ...seedForm(specs, asset), eh_bess_role: su.eh_bess_role ?? '' },
+      loadExtras(editScope('StorageUnit'))))
     setOpen(true)
   }
 
@@ -377,10 +408,12 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'StorageUnit' || editRequest.name !== su.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, su.name])
+  }, [editRequest, mode, su.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   // A unit priced the old way (one overnight cost, no parts) still has that
@@ -395,7 +428,8 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
         <Section title={title ?? 'Storage Properties'}>
           <Row label="Carrier" value={su.carrier} tip={fieldHelp(schema, 'carrier')} />
           {visibleItems.map(i => (
-            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
           ))}
         </Section>
         <DetailFooter
@@ -429,20 +463,20 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={su.name} badge={su.carrier}
-        meta={`${su.p_nom?.toFixed(0) ?? '—'} MW · ${su.max_hours}h · η ${((su.efficiency_dispatch ?? 1) * 100).toFixed(0)}%`}
+        meta={`${su.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')} · ${su.max_hours}h · η ${((su.efficiency_dispatch ?? 1) * 100).toFixed(0)}%`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}
       >
-        <ExpandedProps items={items} />
+        <ExpandedProps items={items} action={saveAction} />
       </CardShell>
     )
   }
 
   return (
-    <EditShell title={su.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending}>
+    <EditShell title={su.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema}>
       {schema ? (
-        <AssetFieldsEdit
+        <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset}
           carriers={carriers as Carrier[]} buses={buses as Bus[]} provenance={provenance} series={series}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
@@ -450,7 +484,7 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
             p_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -464,10 +498,12 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
             ) : undefined,
           }}
         />
-      ) : <p className="col-span-2 text-[10px] text-muted">Loading fields…</p>}
+      ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
       {vintageOpen && (
         <VintagePeriodBoundsModal componentClass="StorageUnit" name={su.name} onClose={() => setVintageOpen(false)} />
       )}
+      <SectionHdr title="Energy Hub" />
+      <EhStorageInputs fs={form} set={setForm} />
       <ExtrasSection
         componentClass="StorageUnit"
         fs={form}
@@ -496,11 +532,13 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
   // S1c: the fields come from the asset schema (services/asset_schema/fields.py).
   // Investment is typed as the overnight cost per kWh; the annualised capital
   // cost is derived and shown read-only.
-  const { data: schema } = useAssetSchema('Store')
+  const { data: schema, unitsFailed, retryUnits } = useAssetSchema('Store', store.name)
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Store', store.name)
   const specs = schemaFields(schema)
   const asset = store as unknown as Record<string, unknown>
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('Store', store.name, asset)
 
   const delMut = useMutation({
     mutationFn: () => networkApi.deleteStore(store.name),
@@ -508,27 +546,33 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
     onError: (e: Error) => toast.error(blockerMessage(e)),
   })
 
-  const saveMut = useMutation({
-    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate;
-    // the schema's descriptors own the form→patch mapping.
-    mutationFn: () => updateAsset<Store>(
-      qc, useUIStore.getState().currentProject, 'stores', store.name,
-      (current) => {
-      const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<Store>
+  const edit = useEditBase<Store, { schema: typeof schema; specs: typeof specs }>(open, store as Store, { schema, specs }, !!schema)
+  const build = edit.remember((current: Store) => {
+      const claim = cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus')
+      const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<Store>
       payload.name = form.name?.trim() || store.name
       payload.bus = (form.bus as string | undefined)?.trim() || store.bus
       payload.carrier = form.carrier || current.carrier
       // Extras last: a value the user just typed in the extras picker wins.
       Object.assign(payload, extrasPatch(form, loadExtras(editScope('Store'))))
+      // 05d U1: a bus move that leaves the costs as seeded keeps them as stored and sends no claim.
+      for (const key of claim.dropCosts) delete (payload as Record<string, unknown>)[key]
       return payload
-    }),
+  })
+
+  const saveMut = useMutation({
+    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate;
+    // the schema's descriptors own the form→patch mapping.
+    mutationFn: () => updateAsset<Store>(
+      qc, useUIStore.getState().currentProject, 'stores', store.name, build,
+      { costBasis: cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus').costBasis, initial: edit.initial() }),
     onSuccess: () => {
       setOpen(false)
       toast.success('Store saved')
       const newName = form.name?.trim() || store.name
       if (newName !== store.name) onRename?.(newName)
     },
-    onError: (e: Error) => toast.error(`Save failed: ${blockerMessage(e)}`),
+    onError: (e: Error) => saveFailedToast(blockerMessage(e)),
   })
 
   const startEdit = () => {
@@ -543,10 +587,12 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Store' || editRequest.name !== store.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, store.name])
+  }, [editRequest, mode, store.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
@@ -557,7 +603,8 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
         <Section title={title ?? 'Store Properties'}>
           <Row label="Carrier" value={store.carrier} tip={fieldHelp(schema, 'carrier')} />
           {visibleItems.map(i => (
-            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
           ))}
         </Section>
         <DetailFooter
@@ -575,25 +622,25 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={store.name} badge={store.carrier}
-        meta={`${store.e_nom?.toFixed(0) ?? '—'} MWh${store.e_nom_extendable ? ' · extendable' : ''}${isH2Store ? ` ≈ ${((store.e_nom ?? 0) / 0.0336).toFixed(0)} kg H₂` : ''}`}
+        meta={`${store.e_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'e_nom', 'MWh')}${store.e_nom_extendable ? ' · extendable' : ''}${isH2Store && fieldUnit(schema, 'e_nom', 'MWh') === 'MWh' ? ` ≈ ${((store.e_nom ?? 0) / 0.0336).toFixed(0)} kg H₂` : ''}`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}
       >
-        <ExpandedProps items={items} />
+        <ExpandedProps items={items} action={saveAction} />
       </CardShell>
     )
   }
 
   return (
-    <EditShell title={store.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending}>
+    <EditShell title={store.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema}>
       <div className="col-span-2 text-[9px] text-muted bg-border/20 rounded px-2 py-1.5 leading-tight">
-        {isH2Store
+        {isH2Store && fieldUnit(schema, 'e_nom', 'MWh') === 'MWh'
           ? <>A <strong>Store</strong> is a pure energy vessel — power throughput is unlimited and bounded only by connected Links (electrolyzers/fuel cells). Set the energy capacity for the tank. 1 MWh ≈ 29.8 kg H₂ (LHV).</>
           : <>A <strong>Store</strong> has no intrinsic power limit — charge/discharge rate is set by connected components. Only the energy capacity constrains storage.</>}
       </div>
       {schema ? (
-        <AssetFieldsEdit
+        <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
           onCheck={{ e_nom_extendable: autofillNomMin('e_nom', 'e_nom_min') }}
@@ -601,7 +648,7 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
             e_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -609,7 +656,7 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
             ),
           }}
         />
-      ) : <p className="col-span-2 text-[10px] text-muted">Loading fields…</p>}
+      ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
       {vintageOpen && (
         <VintagePeriodBoundsModal componentClass="Store" name={store.name} onClose={() => setVintageOpen(false)} />
       )}
@@ -624,6 +671,33 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
 }
 
 // ── Load card ──────────────────────────────────────────────────────────────────
+/** A loaded profile overrides the static p_set, so the readout shows the
+ *  profile's own peak and mean (matching the Guided card) instead of the stale
+ *  constant; `sign` is PyPSA's own word, so Guided hides it and Expert says it
+ *  in words. */
+/** The words the load readout uses, in one place so the drawer, its tests and
+ *  any card showing the same facts say them alike. */
+export const LOAD_READOUT_WORDS = {
+  profileSuffix: '(from the profile)',
+  sign: { '-1': 'consumes power', '1': 'supplies power' },
+} as const
+
+export function loadReadoutItems(items: ExpandedItem[], profile: { peak: number; mean: number } | null,
+  mode: string): ExpandedItem[] {
+  const fmt1 = (v: number) => Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 1 })
+  return items.flatMap((i): ExpandedItem[] => {
+    if (i.field === 'p_set' && profile) {
+      return [{ ...i, value: `${fmt1(profile.peak)} MW peak · ${fmt1(profile.mean)} MW mean ${LOAD_READOUT_WORDS.profileSuffix}`, unit: undefined }]
+    }
+    if (i.field === 'sign') {
+      if (mode !== 'expert') return []
+      const v = Number(i.value)
+      return [{ ...i, value: LOAD_READOUT_WORDS.sign[v === 1 ? '1' : '-1'], unit: undefined }]
+    }
+    return [i]
+  })
+}
+
 export function LoadCard({ load, onRename, mode = 'card', title }: {
   load: Load
   onRename?: (newName: string) => void
@@ -635,6 +709,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   const [showChart, setShowChart] = useState(false)
   const [form, setForm] = useState<FS>({})
 
+  const uiMode = useUIStore(s => s.uiMode)
   const currentProject = useUIStore(s => s.currentProject)
   const { data: profiles = {} } = useQuery({
     queryKey: nk(currentProject, 'load_profiles'),
@@ -656,33 +731,38 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   })
 
   // S1c: the fields come from the asset schema (services/asset_schema/fields.py).
-  const { data: schema } = useAssetSchema('Load')
+  const { data: schema, unitsFailed, retryUnits } = useAssetSchema('Load', load.name)
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Load', load.name)
   const series = useSeriesFields(currentProject, 'loads', load.name, { p_set: 'Profile' })
   const specs = schemaFields(schema)
   const asset = load as unknown as Record<string, unknown>
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('Load', load.name, asset)
 
-  const saveMut = useMutation({
-    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate;
-    // the schema's descriptors own the form→patch mapping.
-    mutationFn: () => updateAsset<Load>(
-      qc, useUIStore.getState().currentProject, 'loads', load.name,
-      (current) => {
-        const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<Load>
+  const edit = useEditBase<Load, { schema: typeof schema; specs: typeof specs }>(open, load as Load, { schema, specs }, !!schema)
+  const build = edit.remember((current: Load) => {
+        const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<Load>
         payload.name = form.name?.trim() || load.name
         payload.bus = (form.bus as string | undefined)?.trim() || load.bus
         payload.carrier = form.carrier || current.carrier
         Object.assign(payload, extrasPatch(form, loadExtras(editScope('Load'))))
         return payload
-      }),
+  })
+
+  const saveMut = useMutation({
+    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate;
+    // the schema's descriptors own the form→patch mapping.
+    mutationFn: () => updateAsset<Load>(
+      qc, useUIStore.getState().currentProject, 'loads', load.name, build,
+      { initial: edit.initial() }),
     onSuccess: () => {
       setOpen(false)
       toast.success('Load saved')
       const newName = form.name?.trim() || load.name
       if (newName !== load.name) onRename?.(newName)
     },
-    onError: (e: Error) => toast.error(`Save failed: ${blockerMessage(e)}`),
+    onError: (e: Error) => saveFailedToast(blockerMessage(e)),
   })
 
   const startEdit = () => {
@@ -694,12 +774,16 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Load' || editRequest.name !== load.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, load.name])
+  }, [editRequest, mode, load.name, schema])
 
-  const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
+  const items: ExpandedItem[] = loadReadoutItems(
+    assetReadoutItems(schema, asset, undefined, provenance, series),
+    hasProfile && profileMeta?.has_profile ? profileMeta : null, uiMode)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
 
   if (!open && mode === 'detail') {
@@ -708,11 +792,12 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
         <Section title={title ?? 'Load Properties'}>
           <Row label="Carrier" value={load.carrier} tip={fieldHelp(schema, 'carrier')} />
           {visibleItems.map(i => (
-            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
           ))}
           <Row
             label="Profile"
-            value={hasProfile ? `Loaded · ${profileMeta.has_profile ? profileMeta.rows : 0} pts` : 'Static p_set'}
+            value={hasProfile ? `Loaded · ${profileMeta.has_profile ? profileMeta.rows : 0} pts` : 'Fixed demand (no profile)'}
           />
         </Section>
         {showChart && hasProfile && (
@@ -736,7 +821,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={load.name} badge={load.carrier}
-        meta={`P = ${load.p_set?.toFixed(1) ?? '—'} MW${load.q_set ? ` · Q = ${load.q_set.toFixed(1)} MVAr` : ''}`}
+        meta={`P = ${load.p_set?.toFixed(1) ?? '—'} ${fieldUnit(schema, 'p_set', 'MW')}${load.q_set ? ` · Q = ${load.q_set.toFixed(1)} MVAr` : ''}`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}
@@ -748,7 +833,7 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
             : <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-muted/10 text-muted border border-border">static</span>
         }
       >
-        <ExpandedProps items={items} />
+        <ExpandedProps items={items} action={saveAction} />
         {showChart && hasProfile && (
           <MiniProfileChart component="loads" attribute="p_set" name={load.name} unit="MW" />
         )}
@@ -757,22 +842,22 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   }
 
   return (
-    <EditShell title={load.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending}>
+    <EditShell title={load.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema}>
       {schema ? (
-        <AssetFieldsEdit
+        <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
         />
-      ) : <p className="col-span-2 text-[10px] text-muted">Loading fields…</p>}
+      ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
       <SectionHdr title="Time Series" />
       <div className="flex items-center gap-2 py-1">
-        <div className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${hasProfile ? 'bg-success border-success' : 'bg-bg border-border'}`}>
-          {hasProfile && <span className="text-white text-[8px] leading-none">✓</span>}
+        <div className={`w-3 h-3 rounded-sm border flex items-center justify-center shrink-0 ${hasProfile ? 'bg-success border-success text-on-status' : 'bg-bg border-border'}`}>
+          {hasProfile && <span className="text-[8px] leading-none">✓</span>}
         </div>
         <span className="text-xs text-muted">
           {hasProfile && profileMeta.has_profile
-            ? `Profile loaded · ${profileMeta.rows} pts · peak ${profileMeta.peak?.toFixed(1)} MW`
-            : 'No profile — static p_set used'}
+            ? `Profile loaded · ${profileMeta.rows} pts · peak ${profileMeta.peak?.toFixed(1)} ${fieldUnit(schema, 'p_set', 'MW')}`
+            : 'No profile: the fixed demand is used'}
         </span>
       </div>
       <ExtrasSection
@@ -811,10 +896,10 @@ const H2_CAT_ICONS: Partial<Record<AssetCategory, React.FC<{ size: number; style
   Load:    ({ size, style }) => <H2Icon size={size} style={style} />,
 }
 const CAT_COLORS: Record<AssetCategory, string> = {
-  Thermal: '#dc2626', Renewables: '#16a34a', Storage: '#7c3aed', Load: '#d97706', Links: '#0891b2',
+  Thermal: 'var(--color-carrier-gas)', Renewables: 'var(--color-carrier-solar)', Storage: 'var(--color-carrier-storage)', Load: 'var(--color-carrier-load)', Links: 'var(--color-carrier-grid)',
 }
 const H2_CAT_COLORS: Partial<Record<AssetCategory, string>> = {
-  Storage: '#7c3aed', Load: '#6d28d9',
+  Storage: 'var(--color-carrier-h2)', Load: 'var(--color-carrier-h2)',
 }
 const CAT_DISPLAY_LABELS: Record<AssetCategory, string> = {
   Thermal: 'Conventional', Renewables: 'Renewables', Storage: 'Storage', Load: 'Load', Links: 'Links',
@@ -850,10 +935,12 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
 
   const { data: carriers = [] } = useQuery({ queryKey: nk(currentProject, 'carriers'), queryFn: networkApi.getCarriers, staleTime: 60_000 })
   const { data: buses = [] }    = useQuery({ queryKey: nk(currentProject, 'buses'),    queryFn: networkApi.getBuses,    staleTime: 30_000 })
+  // template-e2e 02: the import links as the server selects them for the connection limit (any rule).
+  const importLinkNames = new Set(useConnectionLimit()?.links ?? [])
   // S1c: the fields come from the asset schema (services/asset_schema/fields.py).
   // Investment is typed as the overnight cost per kW of input; the annualised
   // capital cost is derived and shown read-only.
-  const { data: schema } = useAssetSchema('Link')
+  const { data: schema, unitsFailed, retryUnits } = useAssetSchema('Link', link.name)
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Link', link.name)
   const series = useSeriesFields(currentProject, 'links', link.name, {
@@ -862,11 +949,29 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
   })
   const specs = schemaFields(schema)
   const asset = link as unknown as Record<string, unknown>
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('Link', link.name, asset)
 
   const delMut = useMutation({
     mutationFn: () => networkApi.deleteLink(link.name),
     onSuccess: () => { qc.invalidateQueries({ queryKey: nk(useUIStore.getState().currentProject, 'links') }); showDeleteUndoToast(link.name, qc) },
     onError: (e: Error) => toast.error(blockerMessage(e)),
+  })
+
+  const edit = useEditBase<Link, { schema: typeof schema; specs: typeof specs }>(open, link as Link, { schema, specs }, !!schema)
+  const build = edit.remember((current: Link) => {
+      const claim = cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus0')
+      const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<Link>
+      payload.name = form.name?.trim() || link.name
+      payload.bus0 = form.bus0 || current.bus0
+      payload.bus1 = form.bus1 || current.bus1
+      payload.carrier = form.carrier || current.carrier
+      Object.assign(payload, ehLinkPayload(form, current))
+      // Extras last: a value the user just typed in the extras picker wins.
+      Object.assign(payload, extrasPatch(form, loadExtras(editScope('Link'))))
+      // 05d U1: a bus move that leaves the costs as seeded keeps them as stored and sends no claim.
+      for (const key of claim.dropCosts) delete (payload as Record<string, unknown>)[key]
+      return payload
   })
 
   const saveMut = useMutation({
@@ -875,25 +980,15 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
     // `bus2..bus4`, `committable`, `terrain_factor`, …) alive through the
     // backend's remove+add cycle. This builder is only the form→patch map.
     mutationFn: () => updateAsset<Link>(
-      qc, useUIStore.getState().currentProject, 'links', link.name,
-      (current) => {
-      const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<Link>
-      payload.name = form.name?.trim() || link.name
-      payload.bus0 = form.bus0 || current.bus0
-      payload.bus1 = form.bus1 || current.bus1
-      payload.carrier = form.carrier || current.carrier
-      Object.assign(payload, ehLinkPayload(form, current))
-      // Extras last: a value the user just typed in the extras picker wins.
-      Object.assign(payload, extrasPatch(form, loadExtras(editScope('Link'))))
-      return payload
-    }),
+      qc, useUIStore.getState().currentProject, 'links', link.name, build,
+      { costBasis: cardCostClaim(edit.atOpen().schema, edit.atOpen().specs, form, asset, 'bus0').costBasis, initial: edit.initial() }),
     onSuccess: () => {
       setOpen(false)
       toast.success('Link saved')
       const newName = form.name?.trim() || link.name
       if (newName !== link.name) onRename?.(newName)
     },
-    onError: (e: Error) => toast.error(`Save failed: ${blockerMessage(e)}`),
+    onError: (e: Error) => saveFailedToast(blockerMessage(e)),
   })
 
   const startEdit = () => {
@@ -905,13 +1000,18 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
 
   // Same request as the Bus card; only the selected Link's detail view takes
   // it (card mode stacks several Links in one asset group).
+  const [focusField, setFocusField] = useState<string | null>(null)
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Link' || editRequest.name !== link.name || mode !== 'detail') return
+    // A drawer opened from a flow item mounts this card cold: seeding before the schema
+    // arrives leaves every field blank (template-e2e 02), so wait for it.
+    if (!schema) return
     if (!open) startEdit()
+    if (editRequest.field) setFocusField(editRequest.field)
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, link.name])
+  }, [editRequest, mode, link.name, schema])
 
   const bus0Obj = (buses as Bus[]).find(b => b.name === link.bus0)
   const bus1Obj = (buses as Bus[]).find(b => b.name === link.bus1)
@@ -929,14 +1029,22 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
   ]
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
 
+  // An edit asked for before the schema arrived (a drawer opened from a flow item): busy, never blank fields.
+  if (!open && mode === 'detail' && !schema && editRequest?.type === 'Link' && editRequest.name === link.name) {
+    return <div className="p-3"><SkeletonLines what="the link's fields" rows={4} testId="link-edit-loading" /></div>
+  }
+
   if (!open && mode === 'detail') {
     return (
       <>
+        {/* Gap 03: a process's recipe, the same card as Guided section 2's drawer, above the Port N efficiencies. */}
+        <RecipeCard name={link.name} />
         <Section title={title ?? 'Link Properties'}>
           <Row label="Carrier" value={link.carrier} tip={fieldHelp(schema, 'carrier')} />
           {categoryLabel && <Row label="Category" value={categoryLabel} />}
           {visibleItems.map(i => (
-            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
           ))}
         </Section>
         {showChart && hasProfile && (
@@ -975,7 +1083,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
     return (
       <CardShell
         title={link.name} badge={link.carrier}
-        meta={`${link.p_nom?.toFixed(0) ?? '—'} MW · η ${((link.efficiency ?? 1) * 100).toFixed(0)}% · ${flowLabel}`}
+        meta={`${link.p_nom?.toFixed(0) ?? '—'} ${fieldUnit(schema, 'p_nom', 'MW')} · η ${((link.efficiency ?? 1) * 100).toFixed(0)}% · ${flowLabel}`}
         onEdit={startEdit}
         onDelete={() => delMut.mutate()}
         delPending={delMut.isPending}
@@ -985,8 +1093,8 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
           <span className="flex items-center gap-1">
             {categoryLabel && (
               <span className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
-                category === 'electrolyzer' ? 'bg-violet-100 text-violet-700' :
-                category === 'fuel_cell'    ? 'bg-blue-100 text-blue-700' :
+                category === 'electrolyzer' ? 'bg-border/40 text-muted' :
+                category === 'fuel_cell'    ? 'bg-info/15 text-info' :
                 'bg-border/40 text-muted'
               }`}>{categoryLabel}</span>
             )}
@@ -997,7 +1105,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
           </span>
         }
       >
-        <ExpandedProps items={items} />
+        <ExpandedProps items={items} action={saveAction} />
         {showChart && hasProfile && (
           <MiniProfileChart component="links" attribute="p_max_pu" name={link.name} unit="pu" />
         )}
@@ -1006,7 +1114,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
   }
 
   return (
-    <EditShell title={link.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending}>
+    <EditShell title={link.name} onSave={() => saveMut.mutate()} onCancel={() => setOpen(false)} saving={saveMut.isPending} saveDisabled={!schema}>
       {(category === 'electrolyzer' || category === 'fuel_cell') && (
         <div className="col-span-2 text-[9px] text-muted bg-border/20 rounded px-2 py-1.5 leading-tight">
           {category === 'electrolyzer'
@@ -1015,15 +1123,21 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
         </div>
       )}
       {schema ? (
-        <AssetFieldsEdit
+        <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
+          focusField={focusField}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
+            // template-e2e 02: one value, two views.
+            ...(importLinkNames.has(link.name) ? { p_nom: (
+              <p className="col-span-2 -mt-0.5 text-[10px] text-muted" data-testid="link-capacity-connection-limit">
+                Same value as Connection limit under Connection &amp; grid.
+              </p>) } : {}),
             p_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1031,7 +1145,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
             ),
           }}
         />
-      ) : <p className="col-span-2 text-[10px] text-muted">Loading fields…</p>}
+      ) : <FieldsPending failed={unitsFailed} onRetry={retryUnits} />}
       {vintageOpen && (
         <VintagePeriodBoundsModal componentClass="Link" name={link.name} onClose={() => setVintageOpen(false)} />
       )}
@@ -1228,12 +1342,12 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
           {allCarrierOpts.map(o => <option key={o} value={o}>{o}</option>)}
         </select>
       </label>
-      {(type === 'Generator' || type === 'StorageUnit') && inp('p_nom (MW)', 'p_nom', '0', 'number')}
-      {type === 'Generator' && inp('Marginal cost (€/MWh)', 'mc', '0', 'number')}
-      {type === 'Generator' && inp('Capital cost (€/MW/yr)', 'cc', '0', 'number')}
-      {type === 'Load' && inp('p_set (MW)', 'p_set', '0', 'number')}
+      {(type === 'Generator' || type === 'StorageUnit') && inp('Capacity (MW)', 'p_nom', '0', 'number')}
+      {type === 'Generator' && inp('Running cost (€/MWh)', 'mc', '0', 'number')}
+      {type === 'Generator' && inp('Yearly capital cost (€/MW/yr)', 'cc', '0', 'number')}
+      {type === 'Load' && inp('Demand (MW)', 'p_set', '0', 'number')}
       {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', '6', 'number')}
-      {type === 'Store' && inp('e_nom (MWh)', 'e_nom', '0', 'number')}
+      {type === 'Store' && inp('Energy capacity (MWh)', 'e_nom', '0', 'number')}
       {type === 'Line' && (
         <>
           <label className="flex flex-col gap-0.5 mb-1.5">
@@ -1243,14 +1357,14 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
               {(buses as Bus[]).filter((b: Bus) => b.name !== bus).map((b: Bus) => <option key={b.name} value={b.name}>{b.name}</option>)}
             </select>
           </label>
-          {inp('s_nom (MW)', 's_nom', '100', 'number')}
+          {inp('Rating (MW)', 's_nom', '100', 'number')}
           {inp('Length (km)', 'length', '1', 'number')}
           {inp('R (pu)', 'r', '0.01', 'number')}
           {inp('X (pu)', 'x', '0.1', 'number')}
         </>
       )}
       <button onClick={() => mut.mutate()} disabled={mut.isPending}
-        className="w-full mt-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+        className="w-full mt-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
         {mut.isPending ? 'Adding…' : 'Add'}
       </button>
     </div>
@@ -1309,10 +1423,11 @@ function BusPanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Bus' || !bus || editRequest.name !== bus.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, bus])
+  }, [editRequest, bus, schema])
 
   const updateMut = useMutation({
     // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate.
@@ -1381,7 +1496,7 @@ function BusPanel({ name }: { name: string }) {
         <Section title="Bus Properties">
           {/* The schema's non-identity fields (the nominal voltage), with their provenance chips. */}
           {assetReadoutItems(schema, bus as unknown as Record<string, unknown>, undefined, provenance).map(i => (
-            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+            <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note} />
           ))}
           <Row label="Carrier"     value={bus.carrier}  tip={fieldHelp(schema, 'carrier')} />
           <Row label="Control"     value={bus.control}  tip={fieldHelp(schema, 'control')} />
@@ -1498,26 +1613,31 @@ export function LinePanel({ name }: { name: string }) {
   // capital cost and fixed O&M from it times the length. The topology stays
   // read-only here, and r/x/b keep their own per-km block (they scale with
   // the length too, but are stored as totals).
-  const { data: schema } = useAssetSchema('Line')
+  const { data: fullSchema } = useAssetSchema('Line')
+  // r/x/b are entered per km in the block below and saved as totals, so the
+  // catalogue's total-Ohm/Siemens rows stay out of this form (they would be
+  // ignored on save).
+  const schema = useMemo(() => fullSchema && ({
+    ...fullSchema,
+    groups: fullSchema.groups.map(g => ({ ...g, fields: g.fields.filter(f => !['r', 'x', 'b'].includes(f.key)) })),
+  }), [fullSchema])
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Line', name)
   const specs = schemaFields(schema)
   const asset = (line ?? {}) as unknown as Record<string, unknown>
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('Line', line?.name ?? null, asset)
 
   const numField = (key: string, fallback: number | null | undefined): number => {
     const v = parseFloat(form[key]); return isNaN(v) ? (fallback ?? 0) : v
   }
 
-  const updateMut = useMutation({
-    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate —
-    // the spread keeps un-surfaced fields (`terrain_factor`, `num_parallel`,
-    // `v_ang_min/max`, `committable`, …) alive through remove+add; the
-    // schema's descriptors own the form→patch mapping.
-    mutationFn: () => updateAsset<Line>(
-      qc, useUIStore.getState().currentProject, 'lines', name,
-      (current) => {
+  const edit = useEditBase<Line, { schema: typeof schema; specs: typeof specs }>(editing, line as Line, { schema, specs }, !!schema)
+  const build = edit.remember((current: Line) => {
       if (!line) throw new Error('Line not found')
-      const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<Line>
+      const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<Line>
+      // TCU 09: the derived costs stay out of the PUT; the parts own them.
+      omitDerived(edit.atOpen().specs, payload)
       payload.name = form.name?.trim() || name
       // r/x/b are entered per km; PyPSA stores absolute Ohm / Siemens.
       // Multiply by the length being saved. Per-km 0 (or empty) ⇒ absolute 0.
@@ -1528,7 +1648,16 @@ export function LinePanel({ name }: { name: string }) {
       // Extras last: a value the user just typed in the extras picker wins.
       Object.assign(payload, extrasPatch(form, loadExtras(editScope('Line'))))
       return payload
-    }),
+  })
+
+  const updateMut = useMutation({
+    // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate —
+    // the spread keeps un-surfaced fields (`terrain_factor`, `num_parallel`,
+    // `v_ang_min/max`, `committable`, …) alive through remove+add; the
+    // schema's descriptors own the form→patch mapping.
+    mutationFn: () => updateAsset<Line>(
+      qc, useUIStore.getState().currentProject, 'lines', name, build,
+      { initial: edit.initial() }),
     onSuccess: () => {
       setEditing(false)
       toast.success('Line updated')
@@ -1541,10 +1670,11 @@ export function LinePanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Line' || !line || editRequest.name !== line.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, line])
+  }, [editRequest, line, schema])
 
   if (!line) return <p className="p-3 text-xs text-muted">Loading…</p>
 
@@ -1592,9 +1722,9 @@ export function LinePanel({ name }: { name: string }) {
     )
     return (
       <>
-        {row('r_per_km', 'Resistance r', 'Ω', 'Ω', docTip('line.r'))}
-        {row('x_per_km', 'Reactance x', 'Ω', 'Ω', docTip('line.x'))}
-        {row('b_per_km', 'Susceptance b', 'S', 'S', docTip('line.b'))}
+        {row('r_per_km', 'Resistance r', 'Ω', 'Ω', docTip('line.r_per_km'))}
+        {row('x_per_km', 'Reactance x', 'Ω', 'Ω', docTip('line.x_per_km'))}
+        {row('b_per_km', 'Susceptance b', 'S', 'S', docTip('line.b_per_km'))}
       </>
     )
   }
@@ -1604,24 +1734,23 @@ export function LinePanel({ name }: { name: string }) {
   return (
     <div className="p-3">
       <Section title="Topology">
-        <Row label="From bus" value={line.bus0} tip={fieldHelp(schema, 'bus0')} />
-        <Row label="To bus"   value={line.bus1} tip={fieldHelp(schema, 'bus1')} />
+        <Row label="From"     value={line.bus0} tip={fieldHelp(schema, 'bus0')} />
+        <Row label="To"       value={line.bus1} tip={fieldHelp(schema, 'bus1')} />
         <Row label="Carrier"  value={line.carrier} tip={fieldHelp(schema, 'carrier')} />
       </Section>
       {editing ? (
         <Section title="Edit Parameters">
           <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 mb-2">
             {schema ? (
-              <AssetFieldsEdit
+              <AssetFieldsEdit suggestions
                 schema={schema} fs={form} set={setForm} current={asset} carriers={[]} buses={[]} provenance={provenance}
-                hidden={LINE_TOPOLOGY}
                 onCheck={{ s_nom_extendable: autofillNomMin('s_nom', 's_nom_min') }}
                 after={{
                   length: impedanceInputs(),
                   s_nom_max: (
                     <div className="col-span-2 -mt-0.5">
                       <button type="button" onClick={() => setVintageOpen(true)}
-                        className="text-[11px] text-accent hover:underline">
+                        className="text-[11px] text-link underline underline-offset-2">
                         Per-period bounds…
                       </button>
                       <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1642,7 +1771,7 @@ export function LinePanel({ name }: { name: string }) {
           )}
           <div className="flex gap-2 mt-2">
             <button onClick={() => updateMut.mutate()} disabled={updateMut.isPending}
-              className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+              className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
               {updateMut.isPending ? 'Saving…' : 'Save'}
             </button>
             <button onClick={() => setEditing(false)}
@@ -1661,16 +1790,17 @@ export function LinePanel({ name }: { name: string }) {
         <>
           <Section title="Parameters">
             {items.map(i => (
-              <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+              <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
             ))}
             {/* Per-km + total pairs. PyPSA stores absolute Ohm / Siemens, but
                 the natural physical quantity is per-km — show both so the user
                 can sanity-check what's actually in the LP. */}
-            <Row label="r (per km)"   value={perKm(line.r)} unit=" Ω/km" tip={docTip('line.r')} />
+            <Row label="r (per km)"   value={perKm(line.r)} unit=" Ω/km" tip={docTip('line.r_per_km')} />
             <Row label="r (total)"    value={line.r ?? null} unit=" Ω" />
-            <Row label="x (per km)"   value={perKm(line.x)} unit=" Ω/km" tip={docTip('line.x')} />
+            <Row label="x (per km)"   value={perKm(line.x)} unit=" Ω/km" tip={docTip('line.x_per_km')} />
             <Row label="x (total)"    value={line.x ?? null} unit=" Ω" />
-            <Row label="b (per km)"   value={perKm(line.b)} unit=" S/km" tip={docTip('line.b')} />
+            <Row label="b (per km)"   value={perKm(line.b)} unit=" S/km" tip={docTip('line.b_per_km')} />
             <Row label="b (total)"    value={line.b ?? null} unit=" S" />
           </Section>
           <button onClick={startEdit}
@@ -1683,8 +1813,6 @@ export function LinePanel({ name }: { name: string }) {
   )
 }
 
-// The Line panel shows its ends and carrier read-only in "Topology".
-const LINE_TOPOLOGY: ReadonlySet<string> = new Set(['bus0', 'bus1', 'carrier'])
 
 // ── Transformer panel ──────────────────────────────────────────────────────────
 export function TransformerPanel({ name }: { name: string }) {
@@ -1706,6 +1834,18 @@ export function TransformerPanel({ name }: { name: string }) {
   const provenance = useAssetProvenance('Transformer', name)
   const specs = schemaFields(schema)
   const asset = (tr ?? {}) as unknown as Record<string, unknown>
+  // Save for reuse in the read-out rows (slice 03b; Expert only).
+  const saveAction = useSaveAction('Transformer', tr?.name ?? null, asset)
+
+  const edit = useEditBase<Transformer, { schema: typeof schema; specs: typeof specs }>(editing, tr as Transformer, { schema, specs }, !!schema)
+  const build = edit.remember((current: Transformer) => {
+      if (!tr) throw new Error('Transformer not found')
+      const payload = buildPatch(edit.atOpen().specs, form, current as unknown as Record<string, unknown>) as Partial<Transformer>
+      payload.name = form.name?.trim() || name
+      // Extras last: a value the user just typed in the extras picker wins.
+      Object.assign(payload, extrasPatch(form, loadExtras(editScope('Transformer'))))
+      return payload
+  })
 
   const updateMut = useMutation({
     // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate —
@@ -1715,15 +1855,8 @@ export function TransformerPanel({ name }: { name: string }) {
     // own the form→patch mapping. v_nom_0 / v_nom_1 always go back, so the
     // backend re-validates them against the connected buses on every save.
     mutationFn: () => updateAsset<Transformer>(
-      qc, useUIStore.getState().currentProject, 'transformers', name,
-      (current) => {
-      if (!tr) throw new Error('Transformer not found')
-      const payload = buildPatch(specs, form, current as unknown as Record<string, unknown>) as Partial<Transformer>
-      payload.name = form.name?.trim() || name
-      // Extras last: a value the user just typed in the extras picker wins.
-      Object.assign(payload, extrasPatch(form, loadExtras(editScope('Transformer'))))
-      return payload
-    }),
+      qc, useUIStore.getState().currentProject, 'transformers', name, build,
+      { initial: edit.initial() }),
     onSuccess: () => {
       setEditing(false)
       toast.success('Transformer updated')
@@ -1736,10 +1869,11 @@ export function TransformerPanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Transformer' || !tr || editRequest.name !== tr.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, tr])
+  }, [editRequest, tr, schema])
 
   if (!tr) return <p className="p-3 text-xs text-muted">Loading…</p>
 
@@ -1755,27 +1889,26 @@ export function TransformerPanel({ name }: { name: string }) {
   return (
     <div className="p-3">
       <Section title="Topology">
-        <Row label="HV bus (bus0)" value={tr.bus0} />
-        <Row label="LV bus (bus1)" value={tr.bus1} />
+        <Row label="High-voltage side" value={tr.bus0} />
+        <Row label="Low-voltage side" value={tr.bus1} />
         {tr.type && <Row label="Type" value={tr.type} />}
       </Section>
       <Section title="Voltage step">
-        <Row label="v_nom₀ (HV)" value={tr.v_nom_0 ?? null} unit=" kV" />
-        <Row label="v_nom₁ (LV)" value={tr.v_nom_1 ?? null} unit=" kV" />
+        <Row label="Voltage, HV side" value={tr.v_nom_0 ?? null} unit=" kV" />
+        <Row label="Voltage, LV side" value={tr.v_nom_1 ?? null} unit=" kV" />
       </Section>
       {editing ? (
         <Section title="Edit Parameters">
           <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 mb-2">
             {schema ? (
-              <AssetFieldsEdit
+              <AssetFieldsEdit suggestions
                 schema={schema} fs={form} set={setForm} current={asset} carriers={[]} buses={[]} provenance={provenance}
-                hidden={TRANSFORMER_TOPOLOGY}
                 onCheck={{ s_nom_extendable: autofillNomMin('s_nom', 's_nom_min') }}
                 after={{
                   s_nom_max: (
                     <div className="col-span-2 -mt-0.5">
                       <button type="button" onClick={() => setVintageOpen(true)}
-                        className="text-[11px] text-accent hover:underline">
+                        className="text-[11px] text-link underline underline-offset-2">
                         Per-period bounds…
                       </button>
                       <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1790,7 +1923,7 @@ export function TransformerPanel({ name }: { name: string }) {
           )}
           <div className="flex gap-2 mt-2">
             <button onClick={() => updateMut.mutate()} disabled={updateMut.isPending}
-              className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+              className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
               {updateMut.isPending ? 'Saving…' : 'Save'}
             </button>
             <button onClick={() => setEditing(false)}
@@ -1809,7 +1942,8 @@ export function TransformerPanel({ name }: { name: string }) {
         <>
           <Section title="Parameters">
             {items.map(i => (
-              <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+              <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note}
+              action={saveAction(i.field, i.label)} />
             ))}
           </Section>
           <button onClick={startEdit}
@@ -1822,27 +1956,23 @@ export function TransformerPanel({ name }: { name: string }) {
   )
 }
 
-// The Transformer panel shows its windings' buses read-only in "Topology",
-// and their declared voltages in "Voltage step" (the read-out skips them).
-const TRANSFORMER_TOPOLOGY: ReadonlySet<string> = new Set(['bus0', 'bus1'])
+// The Transformer panel shows its windings' declared voltages in "Voltage step" (the read-out skips them).
 const TRANSFORMER_VOLTAGES: ReadonlySet<string> = new Set(['v_nom_0', 'v_nom_1'])
 
 // ── Link panel ─────────────────────────────────────────────────────────────────
-function LinkPanel({ name }: { name: string }) {
+export function LinkPanel({ name }: { name: string }) {
   const { setSelectedComponent } = useUIStore()
   const currentProject = useUIStore(s => s.currentProject)
   const uiMode = useUIStore(s => s.uiMode)
   const { data: links = [] } = useQuery({ queryKey: nk(currentProject, 'links'), queryFn: networkApi.getLinks })
   const link = (links as Link[]).find((l: Link) => l.name === name)
-  const { data: schema } = useAssetSchema('Link')
   if (!link) return <p className="p-3 text-xs text-muted">Loading…</p>
   return (
     <div className="p-3">
-      <Section title="Topology">
-        <Row label="From bus" value={link.bus0} tip={fieldHelp(schema, 'bus0')} />
-        <Row label="To bus"   value={link.bus1} tip={fieldHelp(schema, 'bus1')} />
-      </Section>
+      {/* From and To bus lead LinkCard's own read-out: not repeated here. */}
       <LinkCard key={link.name} link={link} mode="detail" onRename={n => setSelectedComponent({ type: 'Link', name: n })} />
+      {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <ControlsBlock key={`controls:${link.name}`} name={link.name} />
       {currentProject && (
         <Section title="Availability">
           <AvailabilityEditor key={link.name} project={currentProject} component={link.name} componentType="links" mode={uiMode} />
@@ -1884,6 +2014,8 @@ function GeneratorPanel({ name }: { name: string }) {
         <Row label="Bus" value={gen.bus} tip={fieldHelp(schema, 'bus')} />
       </Section>
       <GeneratorCard key={gen.name} gen={gen} mode="detail" onRename={n => setSelectedComponent({ type: 'Generator', name: n })} />
+      {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <ControlsBlock key={`controls:${gen.name}`} name={gen.name} />
       {currentProject && editors && !editors.availability && (
         <Section title="Profile">
           <SeriesStateLink project={currentProject} componentType="generators" attribute="p_max_pu" component={gen.name} />
@@ -1925,6 +2057,8 @@ function StorageUnitPanel({ name }: { name: string }) {
         <Row label="Bus" value={su.bus} tip={fieldHelp(schema, 'bus')} />
       </Section>
       <StorageUnitCard key={su.name} su={su} mode="detail" onRename={n => setSelectedComponent({ type: 'StorageUnit', name: n })} />
+      {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <ControlsBlock key={`controls:${su.name}`} name={su.name} />
       {currentProject && inflow?.applicable && (
         <Section title="Inflow">
           <SeriesEditor key={su.name} project={currentProject} component={su.name} kind="inflow" mode={uiMode} />
@@ -1951,6 +2085,8 @@ function StorePanel({ name }: { name: string }) {
         <Row label="Bus" value={store.bus} tip={fieldHelp(schema, 'bus')} />
       </Section>
       <StoreCard key={store.name} store={store} mode="detail" onRename={n => setSelectedComponent({ type: 'Store', name: n })} />
+      {/* Sizing, then Controls: the unit's island control settings (control-strategy 02). */}
+      <ControlsBlock key={`controls:${store.name}`} name={store.name} />
     </div>
   )
 }
@@ -1976,6 +2112,14 @@ function LoadPanel({ name }: { name: string }) {
           <LoadSeriesEditor key={load.name} project={currentProject} component={load.name} mode={uiMode} />
         </Section>
       )}
+      {currentProject && load.name === 'it_load' && (
+        <div data-anchor="dc-setup-block">
+          <Section title="Data-centre set-up">
+            <DcLoadCard embedded />
+            <DcLayoutFields />
+          </Section>
+        </div>
+      )}
     </div>
   )
 }
@@ -1984,6 +2128,8 @@ function LoadPanel({ name }: { name: string }) {
 export default function PropertiesPanel({ showFootprintEditor = true }: { showFootprintEditor?: boolean }) {
   const { selectedComponent, setSelectedComponent, creationItem, rightPanelOpen, toggleRightPanel } = useUIStore()
   const qc = useQueryClient()
+  // A Guided drawer shows the card only: the drawer's own header already names the field.
+  const inGuidedDrawer = useUIStore(s => s.uiMode === 'guided' && s.fieldDrawer !== null)
 
   const deleteMut = useMutation({
     mutationFn: async () => {
@@ -2097,6 +2243,7 @@ export default function PropertiesPanel({ showFootprintEditor = true }: { showFo
 
   return (
     <aside className="max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-20 max-sm:max-w-full shrink-0 bg-bg border-l border-border flex flex-col overflow-hidden shadow-lg" style={{ width: 300 }}>
+      {!inGuidedDrawer && (<>
       <div className="flex items-center justify-between px-3 h-10 border-b border-border bg-panel shrink-0">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-accent" />
@@ -2131,6 +2278,7 @@ export default function PropertiesPanel({ showFootprintEditor = true }: { showFo
           ><ExternalLink size={11} /> View results</button>
         )}
       </div>
+      </>)}
       <div className="flex-1 overflow-y-auto">
         {/* `key={...}` forces a remount when switching between two assets of the
             same type, resetting any in-flight edit/form state to a clean view. */}

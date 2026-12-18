@@ -222,14 +222,15 @@ def _recover(record, ledger, proof):
             if str(child.parent_project_id) != record['project_id'] or child.name != engine._name(record):
                 raise ValueError()
             saved = wt._load_context(child)
-            exact = wt._network_input_fingerprint(saved, exact=True)
+            # One walk: a recorded exact digest under any vouching recipe matches (FP-OLD-1).
+            _newest, exact = wt.input_digest_set(saved, exact=True)
             if proof['phase'] == 'child_created':
-                if exact != record['preflight']['exact_input_fingerprint']:
+                if record['preflight']['exact_input_fingerprint'] not in exact:
                     raise ValueError()
             else:
                 spec = ex._read_json(project_registry.project_dir(child) / 'sensitivity_case.json')
                 expected = record['preflight']['case_checks'][0]
-                if (exact != expected['exact_input_fingerprint']
+                if (expected['exact_input_fingerprint'] not in exact
                         or spec.get('baseline_id') != record['project_id']
                         or spec.get('baseline_fingerprint') != record['preflight']['input_fingerprint']
                         or spec.get('input_fingerprint') != expected['input_fingerprint']

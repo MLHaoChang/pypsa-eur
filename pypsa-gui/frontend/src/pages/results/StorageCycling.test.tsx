@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
@@ -12,6 +12,17 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   return { ...actual, resultsApi: { ...actual.resultsApi, getStorageDispatchResults: vi.fn() } }
 })
 
+// The tab reads the storage dispatch as a bound view (A5.2 S3b); it carries
+// what the mocked route returns.
+vi.mock('../../api/displayedResults', async () => {
+  const { resultsApi } = await import('../../api/simulation')
+  return {
+    displayedResultsApi: {
+      storage: (range?: { from: number; to: number }) => resultsApi.getStorageDispatchResults(undefined, range)
+        .then(data => data && { status: 'ok', data, binding: { version: 1, project_id: 'p', scope: 'current', view: 'storage', data_sha256: 'a'.repeat(64) } }),
+    },
+  }
+})
 vi.mock('../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/network')>()
   return {
@@ -29,10 +40,18 @@ vi.mock('../../api/network', async (importOriginal) => {
   }
 })
 
+// DC 06: the reserve section asks `/results/reserves`; 204 (null) by default.
+const reserves = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('../../api/reserves', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/reserves')>()
+  return { ...actual, reservesApi: reserves }
+})
+
 afterEach(() => cleanup())
 
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo' })
+  reserves.get.mockReset().mockResolvedValue(null)
   // pNom is rendered as u.pNom.toFixed(1) — a direct passthrough of the
   // mocked network row's own p_nom field, no aggregation involved.
   vi.mocked(resultsApi.getStorageDispatchResults).mockReset().mockResolvedValue({
@@ -371,6 +390,52 @@ describe('StorageCycling: says why there is nothing to cycle', () => {
     })
     renderPage()
     expect(await screen.findByText('not built')).toBeTruthy()
+    // No cycle anywhere: the carrier chart says so, with no "0.0 cycles highest" over empty axes.
+    expect(screen.getAllByTestId('chart-zero').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/cycles highest/)).toBeNull()
     expect(screen.queryByText('0.00')).toBeNull()
   })
+})
+
+describe('StorageCycling: reserve products (DC 06)', () => {
+  it('is unchanged without reserve products (204): no reserve section', async () => {
+    renderPage()
+    await screen.findByText('424.2')
+    await waitFor(() => expect(reserves.get).toHaveBeenCalled())
+    expect(screen.queryByText('Reserve products')).toBeNull()
+    expect(screen.queryByTestId('reserve-section')).toBeNull()
+  })
+
+  it('shows the reserve section when the project has reserve products', async () => {
+    reserves.get.mockResolvedValue({
+      products: [{ id: 'fcr', kind: 'fast_symmetric', direction: 'symmetric', sustain_h: 0.5, counterparty: 'tso', price_source: 'user' }],
+      snapshots: ['2026-01-01T00:00:00'],
+      storages: [{ name: 'Battery1', string: true, floor_mwh: 100, e_cap_mwh: 1696.96, soc_mwh: [400],
+        committed: { fcr: [10] } }],
+      lines: [{ period: null, contract_id: 'reserve:fcr', payer: 'tso', payee: 'site', value_stream: 'reserve_capacity',
+        quantity_mwh: null, amount: 500, flags: [] }],
+      flags: [], headroom_h_per_string: 0.5, currency: 'EUR', money_year: 2030, not_modelled: 'x',
+    })
+    renderPage()
+    expect(await screen.findByTestId('reserve-section')).toBeTruthy()
+    expect(screen.getByTestId('reserve-row-fcr')).toBeTruthy()
+    // A symmetric product carries no directional note.
+    expect(screen.queryByTestId('reserve-not-modelled')).toBeNull()
+  })
+})
+
+it('reads the storage dispatch as a bound view and marks its root with it (A5.2)', async () => {
+  const { container } = renderPage()
+  await waitFor(() => expect(container.querySelector('[data-result-tab="storage"]')).toBeTruthy())
+  const root = container.querySelector('[data-result-tab="storage"]')!
+  expect(JSON.parse(root.getAttribute('data-result-binding')!).view).toBe('storage')
+  expect(resultsApi.getStorageDispatchResults).toHaveBeenCalledWith(undefined, undefined)
+})
+
+it('a failed read says the storage dispatch could not be read, never "run a solve" (UX 31)', async () => {
+  vi.mocked(resultsApi.getStorageDispatchResults).mockRejectedValue(new Error('500'))
+  renderPage()
+  expect(await screen.findByTestId('storage-error')).toBeTruthy()
+  expect(screen.getByText(/The storage dispatch could not be read/)).toBeTruthy()
+  expect(screen.queryByText(/Run a solve to count them/)).toBeNull()
 })

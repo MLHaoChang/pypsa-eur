@@ -222,7 +222,8 @@ _GENERATOR_METRICS: tuple[Metric, ...] = (
     # ── emissions ────────────────────────────────────────────────────────
     Metric(id="co2_rate", label="CO₂ rate", unit="t/h", kind="series",
            category="emissions", classes=("Generator",), origin="derived",
-           formula="p ÷ efficiency × carrier.co2_emissions",
+           formula="p ÷ efficiency × carrier.co2_emissions; with a fuel curve, "
+                   "(slope × p + no-load fuel × p_nom × on) × carrier.co2_emissions",
            compute=C.gen_co2_rate, requires=(REQ_DISPATCH, REQ_CO2)),
     Metric(id="co2_total_t", label="CO₂ emitted", unit="t", kind="scalar",
            category="emissions", classes=("Generator",), origin="derived",
@@ -717,6 +718,13 @@ _STORAGE_UNIT_METRICS: tuple[Metric, ...] = (
     Metric(id="spill", label="Spillage", unit="MW", kind="series",
            category="dispatch", classes=("StorageUnit",), origin="output",
            compute=C.raw("spill"), requires=(REQ_DISPATCH,)),
+    Metric(id="inflow", label="Inflow", unit="MW", kind="series",
+           category="dispatch", classes=("StorageUnit",), origin="input",
+           compute=C.su_inflow, requires=(REQ_DISPATCH,)),
+    Metric(id="inflow_mwh", label="Energy inflow", unit="MWh", kind="scalar",
+           category="dispatch", classes=("StorageUnit",), origin="derived",
+           formula="Σ inflow × weighting", compute=C.su_inflow_mwh,
+           requires=(REQ_DISPATCH,)),
     Metric(id="energy_discharged_mwh", label="Energy discharged", unit="MWh",
            kind="scalar", category="dispatch", classes=("StorageUnit",),
            origin="derived", formula="Σ p_dispatch × weighting",

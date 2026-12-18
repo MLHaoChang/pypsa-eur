@@ -22,7 +22,9 @@ buy. Here it is:
 
 - applied (``apply_settings``): the recommended droop, τ_f or H_v (and
   i_max when the search could raise it) written into the island sidecar and
-  the campus file, tagged ``assumed``. The island study goes with the old
+  the campus file, tagged ``assumed``; an element a DC 14 layout splits
+  over several units gets it in every unit's block and its one sidecar
+  entry, the units agreeing or the apply refused. The island study goes with the old
   inputs; the campus results go stale by their hash of the campus file; the
   hub must be re-solved, since droop, τ_f and H_v change its island rows
   (I2b): the applied record (``APPLIED_FILE``, beside the campus file, so a
@@ -348,6 +350,8 @@ def _plan_apply(project) -> dict:
     from services.adequacy.island_config import validate
 
     state = get_settings(project)
+    if state["state"] == "stale":  # a recommendation exists; say why it no longer holds (ticket 28)
+        raise HTTPException(status_code=409, detail=state["reason"])
     if state["state"] != "ready":
         raise HTTPException(status_code=409, detail="no recommendation for the last campus run; "
                                                     "recommend GFM settings again")
@@ -368,31 +372,61 @@ def _plan_apply(project) -> dict:
     if config is None:
         raise HTTPException(status_code=422, detail="the project has no island sidecar to write into")
     changes = []
+    # A DC 14 layout splits one element over several units, all with its one sidecar
+    # entry: a setting is written to every split unit, and they must agree on it.
+    try:
+        split = ce.cs.units_by_pypsa_name(units)
+    except ce.ContractError as exc:
+        raise ce._unprocessable(exc)
+    planned = {}
     for uid, s in sorted((rec.get("settings") or {}).items()):
         unit = units.get(uid)
         name = (unit or {}).get("pypsa_name")
-        block, side = (unit or {}).get("island"), config["units"].get(name)
-        if block is None or side is None:
+        side = config["units"].get(name)
+        targets = [x for x, _ in split[name]] if name in split else [uid]
+        blocks = {t: (units.get(t) or {}).get("island") for t in targets}
+        if blocks.get(uid) is None or side is None:
             raise HTTPException(status_code=422, detail=f"unit {uid!r} has no island block in the campus "
                                                         "file and the sidecar; draft the campus again")
         model = s.get("model")
-        if block.get("control") != model or side.get("control") != model:
-            raise HTTPException(status_code=422, detail=(
-                f"unit {uid!r} is {side.get('control')!r} in the island data and {block.get('control')!r} "
-                f"in the campus file, but the settings were recommended for {model!r}; recommend again"))
+        for t, block in blocks.items():
+            if block is None or block.get("control") != model or side.get("control") != model:
+                raise HTTPException(status_code=422, detail=(
+                    f"unit {t} is {side.get('control')} in the island data and "
+                    f"{(block or {}).get('control')} in the campus file, but the settings were "
+                    f"recommended for {model}; recommend again"))
+        for field in WRITTEN:                # split units are one element: one value for each setting
+            held = [(b.get(field) or {}).get("value") for b in blocks.values()]
+            if any(not (v == held[0] or _same(v, held[0])) for v in held):
+                raise HTTPException(status_code=422, detail=(
+                    f"the units of {name} ({', '.join(sorted(blocks))}) hold different {field} in the campus "
+                    "file; draft the campus again"))
+        writes = {}
         for field in WRITTEN:
             if field == "i_max_pu" and not rec.get("allow_i_max"):
                 continue                     # i_max is hardware: written only when the search could raise it
             new, old = s["recommended"].get(field), s["current"].get(field)
             if new is None or _same(new, old):
                 continue
-            if field not in side or field not in block:
+            if field not in side or any(field not in b for b in blocks.values()):
                 raise HTTPException(status_code=422, detail=(
                     f"unit {uid!r} has no {field} in the island data or the campus file; the droop and "
                     "inertia were verified together, so neither is written; recommend again"))
-            tagged = {"value": float(new), "source": "assumed"}
-            block[field], side[field] = dict(tagged), dict(tagged)
-            changes.append({"unit": uid, "pypsa_name": name, "field": field, "from": old, "to": float(new)})
+            writes[field] = (old, float(new))
+        if name in planned:
+            if planned[name][2] != writes:
+                raise HTTPException(status_code=422, detail=(
+                    f"the units of {name} share one island entry, but the settings recommended "
+                    "for them differ; recommend again"))
+            continue                         # one write covers every unit of the element
+        planned[name] = (side, blocks, writes)
+    for name, (side, blocks, writes) in planned.items():   # every check made: now write
+        for field, (old, new) in writes.items():
+            tagged = {"value": new, "source": "assumed"}
+            side[field] = dict(tagged)
+            for t, block in blocks.items():
+                block[field] = dict(tagged)
+                changes.append({"unit": t, "pypsa_name": name, "field": field, "from": old, "to": new})
     if not changes:
         raise HTTPException(status_code=422, detail="the recommendation changes no setting the files carry")
     campus_text = yaml.safe_dump(spec, sort_keys=False)
@@ -441,15 +475,25 @@ def apply_settings(project) -> dict:
     The record (``APPLIED_FILE``) says the hub must be re-solved only when its
     solve reads the island rows (``island_constraints``); an apply before an
     earlier one was re-solved merges its changes in."""
-    from services.atomic_io import atomic_write_text
-
     busy = _project_busy(project)
     if busy:
         raise HTTPException(status_code=409, detail=f"{busy}; wait for it before applying GFM settings")
     plan = _plan_apply(project)
-    rec_path, campus_path, sidecar_path = plan["rec_path"], plan["campus_path"], plan["sidecar_path"]
-    study_path, old_sidecar, changes = plan["study_path"], plan["old_sidecar"], plan["changes"]
-    campus_text, sidecar_text = plan["campus_text"], plan["sidecar_text"]
+    write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
+                       plan["sidecar_text"], plan["campus_text"])
+    record = record_applied(project, plan["changes"], from_basis="the recommendation's current value",
+                            recommendation_mtime=plan["rec_path"].stat().st_mtime)
+    return {"changes": plan["changes"], "hub_resolve_needed": record["hub_resolve_needed"]}
+
+
+def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, old_sidecar: str | None,
+                       sidecar_text: str, campus_text: str) -> None:
+    """Both files or neither: the sidecar is written atomically, then the campus file (temp and
+    rename), and the old sidecar is put back if that fails; the island study made with the old
+    inputs goes only after both are written. Shared by every apply into the island data
+    (``apply_settings``, ``services.control_strategy.apply``)."""
+    from services.atomic_io import atomic_write_text
+
     atomic_write_text(sidecar_path, sidecar_text)
     try:
         atomic_write_text(campus_path, campus_text)
@@ -461,15 +505,29 @@ def apply_settings(project) -> dict:
                              "not be restored; the two files may disagree")
         raise
     study_path.unlink(missing_ok=True)                        # made with the old inputs
+
+
+def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:
+    """Write the applied record (``APPLIED_FILE``) and return it: the hub must be re-solved only
+    when its solve reads the island rows (``island_constraints``); an apply before an earlier one
+    was re-solved merges its changes in (``_merge_changes``) and keeps every ledger line of both,
+    in order. ``fields`` are the apply's own keys (``from_basis``, ``recommendation_mtime``)."""
+    from services.atomic_io import atomic_write_text
+
     island_rows = _island_rows_on(project)
     prior = applied_record(project)                           # an earlier apply not yet re-solved
-    record = {"at": time.time(), "changes": _merge_changes((prior or {}).get("changes"), changes),
+    # the prior apply's own keys stay unless this apply gives them (an apply of another kind
+    # keeps the GFM settings' recommendation_mtime, which its "already applied" check reads)
+    kept = {k: v for k, v in (prior or {}).items()
+            if k not in ("at", "changes", "hub_resolve_needed", "island_rows", "ledger")}
+    record = {**kept, "at": time.time(), "changes": _merge_changes((prior or {}).get("changes"), changes),
               # with island constraints off the hub solve does not read these settings
-              "hub_resolve_needed": island_rows, "island_rows": island_rows,
-              "from_basis": "the recommendation's current value",
-              "recommendation_mtime": rec_path.stat().st_mtime}
+              "hub_resolve_needed": island_rows, "island_rows": island_rows, **fields}
+    lines = list(dict.fromkeys([*((prior or {}).get("ledger") or []), *ledger]))
+    if lines:
+        record["ledger"] = lines
     atomic_write_text(_applied_path(project), json.dumps(record, indent=2))
-    return {"changes": changes, "hub_resolve_needed": island_rows}
+    return record
 
 
 def _merge_changes(prior: list | None, new: list) -> list:
@@ -495,7 +553,11 @@ def _round_for_reading(value):
 
 def _card_refusal(exc: HTTPException) -> HTTPException:
     """The apply's own refusal as the card's: a stale or missing recommendation (409) is
-    ``edit_preview_stale``, nothing to change ``nothing_to_change``, any other 422 ``invalid_edit_value``."""
+    ``edit_preview_stale``, nothing to change ``nothing_to_change``, any other 422 ``invalid_edit_value``.
+    A refusal that already names its kind (a ``{"error_kind", "message"}`` detail) keeps it."""
+    if isinstance(exc.detail, dict) and "error_kind" in exc.detail:
+        return HTTPException(exc.status_code, {"error_kind": exc.detail["error_kind"],
+                                               "message": str(exc.detail.get("message", ""))})
     text = str(exc.detail)
     if exc.status_code == 409:
         kind = "edit_preview_stale"

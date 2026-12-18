@@ -1,5 +1,6 @@
 import { navigationChanged } from '../utils/navigationEpoch'
 import { create } from 'zustand'
+import type { AccessFields } from '../utils/viewerAccess'
 import { effectiveLockState, type LockState, type ReadOnlyReason } from '../utils/lockState'
 import { readActiveSite } from '../site3d/activeSite'
 import { readActiveSection, writeActiveSection } from './activeSection'
@@ -10,16 +11,28 @@ import type { SizingMode } from '../site3d/sizing'
 // Results.tsx enforcing the same number independently is how they can drift.
 import type { FlowSectionId, FlowTarget, SitePart } from '../api/flow'
 import type { FlowReturn } from '../layout/flowNavigation'
+import type { LibraryItemRef } from '../api/types'
 import { PANEL_SECTION, SECTION_OPEN, sectionForComponent } from '../layout/flowSections'
 import { RAIL_MIN_W } from '../pages/results/railWidth'
 import { appLog } from './simulationStore'
 import type { ProjectMismatch } from '../utils/projectMismatch'
 
+/** AA 33: the view a chat navigation opens Energy flow or Load shape on. */
+export interface ResultsViewRequest {
+  tab: 'flows' | 'loadshape'
+  /** The investment period; null leaves the tab on its first period. */
+  period: number | null
+  /** Positions inside the period's snapshots; null is the whole period. */
+  window: [number, number] | null
+  /** Load shape's week index (0 by default, as the tab opens). */
+  week: number
+}
+
 interface SelectedComponent { type: string; name: string }
 // The classes whose Properties card can be asked to open its editor: the
 // tagging tour (Bus, Link) and the schematic's asset-node double-click
 // (plan 1 A2: Generator, StorageUnit, Store, Load, Link).
-export interface PropertiesEditRequest { type: 'Bus' | 'Line' | 'Transformer' | 'Link' | 'Generator' | 'StorageUnit' | 'Store' | 'Load'; name: string }
+export interface PropertiesEditRequest { type: 'Bus' | 'Line' | 'Transformer' | 'Link' | 'Generator' | 'StorageUnit' | 'Store' | 'Load'; name: string; field?: string }
 // CreationRequest is set when the user wants to add a new asset to the network.
 // Two entry points:
 //   • Click in AssetPalette → setCreationItem({id, label}) → renders as
@@ -66,6 +79,8 @@ export type SlidePanel = 'timeseries' | 'simparams' | 'horizon' | 'results' | 's
 // Command-palette open mode. `null` = closed. `'all'` = full surface (⌘K).
 // `'projects'` = focused project switcher (⌘P).
 export type PaletteMode = 'all' | 'projects' | null
+/** A tab of the Economics panel: section 7's five blocks (K1) and the asset-cost summary. */
+export type EconomicsTab = 'prices' | 'contracts' | 'markets' | 'finance' | 'parties' | 'assets'
 export type SidebarMode = 'expanded' | 'icon' | 'hidden'
 // Four canvas views:
 //   blank      — current React Flow grid (full edit, drag-to-move)
@@ -94,6 +109,12 @@ const RESULTS_OVERLAY_KEY = 'network-diagram:results-overlay'
 const LAST_SAVED_KEY = 'network-diagram:last-saved'
 const RECENTS_KEY = 'network-diagram:recents'
 const THEME_KEY = 'network-diagram:theme'
+// Set <html data-theme> in the same tick as the store change, so canvas hex
+// pairs (utils/themeColour.ts) read the NEW theme in the render the change
+// triggers; App.tsx's effect still mirrors it (idempotent).
+function applyThemeAttr(t: string): void {
+  if (typeof document !== 'undefined') document.documentElement.dataset.theme = t
+}
 // Generation marker for the persisted theme preference. The store predates
 // zustand's `persist` middleware (every preference is written to its own
 // localStorage key by hand), so there is no `version`/`migrate` pair to bump —
@@ -103,9 +124,14 @@ const THEME_KEY = 'network-diagram:theme'
 // on the old default pick up the new one instead of being pinned forever.
 // Generation 2 = the dark identity that matches the sign-in page (retuned
 // from mint to red without changing the DEFAULT, so no bump was needed).
+// THEME-LIGHT-1 moved the default to OS-preference-then-light without a bump:
+// since generation 2 only setTheme/toggleTheme write THEME_KEY, so a stored
+// value is an explicit choice and is kept.
 const THEME_SCHEMA_KEY = 'network-diagram:theme-schema'
 const THEME_SCHEMA = '2'
 const DENSITY_KEY = 'network-diagram:density'
+// Browser notifications when a run of mine ends (run progress slice 3).
+const BROWSER_NOTIFY_KEY = 'network-diagram:run-browser-notify'
 const COMPARE_RAIL_KEY = 'network-diagram:compare-rail'
 const COMPARE_RAIL_WIDTH_KEY = 'network-diagram:compare-rail-width'
 const ASSISTANT_DOCK_KEY = 'network-diagram:assistant-dock'
@@ -265,10 +291,18 @@ function storedTheme(): Theme {
     const v = localStorage.getItem(THEME_KEY)
     if (v === 'light' || v === 'dark') return v
   } catch { /* noop */ }
-  // Dark is the product identity — it is what the sign-in page hands off to,
-  // so the workbench opens in it regardless of the OS preference. The toggle
-  // (and its localStorage write) still lets anyone stay in light.
-  return 'dark'
+  // No explicit choice (THEME_KEY is only written by setTheme/toggleTheme):
+  // follow the OS, else light (THEME-LIGHT-1). The boot scripts in spa.html
+  // and index.html make the same decision before first paint;
+  // uiStore.theme.test.ts runs all three against the same cases.
+  try {
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark'
+  } catch { /* noop */ }
+  return 'light'
+}
+
+function storedBrowserNotify(): boolean {
+  try { return localStorage.getItem(BROWSER_NOTIFY_KEY) === 'true' } catch { return false }
 }
 
 function storedDensity(): Density {
@@ -410,6 +444,13 @@ export interface TimeSeriesFocus {
   openEditor?: boolean
 }
 
+/** One-shot: a Library contract the Contracts editor adds as an unsaved copy
+ *  ("Use as a starting point", SCU06 S2b). */
+export interface ContractStart {
+  ref: LibraryItemRef
+  payload: Record<string, unknown>
+}
+
 /** The Commercial library item to open once: its kind, id and the version a gap names. */
 export interface LibraryFocus {
   kind: string
@@ -514,12 +555,18 @@ interface UIStore {
   bottomTabRequest: string | null
   // Chat / agent navigation: Results sub-tab id (capex, dispatch, …).
   resultsTabRequest: string | null
+  /** The Guided stepper asked for the Control chapter; the chapter scrolls to itself once mounted. */
+  controlChapterRequest: boolean
+  requestControlChapter: (on: boolean) => void
   /** A section within the requested Results tab (the Investment tab's
    *  `SECTIONS` ids, e.g. 'case'); consumed and cleared by that tab. */
   resultsSectionRequest: string | null
   /** One-shot: the Results Horizon filter opens on this window (a checked chart's
    *  "Open in Results"), as snapshot labels. Consumed and cleared by the Results shell. */
   resultsWindowRequest: { start: string; end: string } | { fromIndex: number; toIndex: number } | null
+  /** AA 33: one-shot, Energy flow or Load shape opens on this period, window
+   *  (positions inside the period) and week. Consumed and cleared by that tab. */
+  resultsViewRequest: ResultsViewRequest | null
   /** Live-voice 07: the branch the assistant pointed at in Load flow's Branch
    *  loading table. Cleared by the next navigation, a tab, source or project
    *  change, or a row click in that table. */
@@ -528,10 +575,22 @@ interface UIStore {
    *  sweep's new cases. Cleared by the next navigation, a project change or the
    *  user's next click in the Scenarios panel. */
   scenariosHighlight: string[] | null
-  // Economics opens on this tab once (the commercial library's "Open Tariffs & contracts").
-  economicsTabRequest: 'basis' | 'assets' | 'tariffs' | null
+  // Economics opens on this tab once (the commercial library's "Open Prices & tariffs").
+  economicsTabRequest: EconomicsTab | null
   // Solver Settings opens on this block once (the lifetime and CO₂ links in Assets and Economics).
-  solverBlockRequest: 'economic' | 'sclopf' | 'goal' | null
+  solverBlockRequest: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis' | null
+  /** Request-then-scroll to the Grid codes section of the Grid connection part (AS-10). */
+  gridCodeScrollRequest: boolean
+  /** "Terminal value ›" asks the finance inputs to scroll to the terminal-value field. */
+  terminalValueScrollRequest: boolean
+  requestTerminalValueScroll: () => void
+  clearTerminalValueScrollRequest: () => void
+  requestGridCodeScroll: () => void
+  clearGridCodeScrollRequest: () => void
+  /** "Go to Readiness and run ›" asks section 9 to scroll to its Run block (UX 35 on te2e 27). */
+  runBlockScrollRequest: boolean
+  requestRunBlockScroll: () => void
+  clearRunBlockScrollRequest: () => void
   /** Set by showGridReadiness: Issues scrolls to the Grid readiness group once it is mounted. */
   gridReadinessRequest: boolean
   /** One-shot: Time Series opens on this component's tab with it selected
@@ -539,16 +598,31 @@ interface UIStore {
   timeSeriesFocus: TimeSeriesFocus | null
   /** One-shot: the Commercial library opens this item at this version ("Update it there ›"). */
   libraryFocus: LibraryFocus | null
+  /** One-shot: the Contracts editor appends a copy of this Library contract. */
+  contractStart: ContractStart | null
   /** One-shot: bumped by a "Run the solve" outside the header (a result tab's
    *  empty state, UX template audit H2). The header runs its own run path when
    *  it changes, so there is one way to queue a solve. */
   runSolveRequest: number
   requestRunSolve: () => void
+  /** Whether the latest request asks for the dispatch solve itself, even where the header's Run is the
+   *  study (template-e2e 18: the Summary's and the out-of-date banner's "Run the solve" mean the LOPF). */
+  runSolveDispatch: boolean
+  requestDispatchSolve: () => void
+  /** Whether the latest request asks for the project's one run (DC coherence 04, owner decision
+   *  DC-STUDY-RUN-1): in Guided on a project with a study, the study, whose run the investment case
+   *  and the grid checks read; otherwise the dispatch solve. */
+  runSolveProject: boolean
+  requestProjectRun: () => void
   // Deep-link into a Settings section (e.g. 'assistant-model'). The
   // settings SlidePanel subtree remounts on every panel switch, so this
   // anchor has to live outside it — a set(SlidePanel) parameter cannot
   // survive that remount. Consumed then cleared by the section itself.
   settingsSectionRequest: string | null
+  /** LC-14: scroll a panel to one named section (chat's ui_open_panel panel_section); the panel clears it. */
+  panelSectionRequest: { panel: SlidePanel; section: string } | null
+  requestPanelSection: (panel: SlidePanel, section: string) => void
+  clearPanelSectionRequest: () => void
   // WP7b: "generation pre-armed" — the Adequacy tab's Reports button opens
   // the Reports panel WITH the Generate dialog. Same shape as the settings
   // deep link: the panel subtree remounts on every switch, so the flag lives
@@ -573,6 +647,19 @@ interface UIStore {
   compareNavRequest: { a?: string; b?: string; tab?: string } | null
   // Chat / agent: open Import/Export modal ('import' | 'export').
   ioModalRequest: 'import' | 'export' | null
+  // The export format to preselect with that request (the discussed-run
+  // row's Export… picks the results workbook); consumed with it.
+  ioModalFormat: 'workbook' | null
+  // The Excel input workbook import dialog (one per page): open, with the file
+  // to preview when the caller already has it. Cleared when the dialog closes.
+  workbookImportRequest: { file: File | null; id: number } | null
+  /** A model file (or files) waiting in the model-import preview dialog. */
+  modelImportRequest: { files: File[]; id: number } | null
+  /** project-io 05 S3: the sha of the model-import preview the assistant is asked
+   *  about, while that dialog is open; it rides in ui_context and raises the dock. */
+  modelImportAskSha: string | null
+  /** A raw .nc/.xlsx/.m import replaced the loaded network and it belongs to no saved project yet: its file name. */
+  unsavedNetwork: string | null
   // Multi-user edit lock (Task 14). `readOnly` is true when another user holds
   // the active project's lock (or acquisition failed) — every destructive /
   // mutating affordance is gated on it. `lockHolderEmail` names the current
@@ -588,6 +675,20 @@ interface UIStore {
   // solving project editable, and vice versa.
   lockReadOnly: boolean
   solvingReadOnly: boolean
+  // The caller's access to the active project (viewer role): a viewer is
+  // read-only whatever the lock says. `canManageMembers` shows Share.
+  viewerReadOnly: boolean
+  ownerEmail: string | null
+  canManageMembers: boolean
+  // Name/id of the project a switch is in flight for (null = none). Drives the
+  // "Opening …" progress bar; a cold open can take a minute on a big template.
+  openingProject: string | null
+  setOpeningProject: (target: string | null) => void
+  // A deep-link open that failed: the target and why, shown with a Retry.
+  // `study`: the running study's label when a study refused the switch, so
+  // the strip offers "Abort and switch" (template-e2e 59 item 3).
+  openFailure: { target: string; message: string; study?: string } | null
+  setOpenFailure: (f: { target: string; message: string; study?: string } | null) => void
   currentProject: string | null
   // Resume target for auth / projects-home flows. Prefer a stable UUID when a
   // caller knows it, but keep the project name as a compatible fallback so
@@ -612,6 +713,8 @@ interface UIStore {
   // attributes which the CSS-var overrides in index.css key off.
   theme: Theme
   density: Density
+  /** Browser notifications when a run of mine ends while the tab is hidden; off until chosen. */
+  browserNotify: boolean
   // Guided / Expert (spec §3.1). `uiModeExplicit` is true once the user chose
   // a mode themselves; the new-project rule never overrides that choice.
   uiMode: UiMode
@@ -629,6 +732,7 @@ interface UIStore {
   releaseGuidedTour: () => void
   setTheme: (t: Theme) => void
   setDensity: (d: Density) => void
+  setBrowserNotify: (on: boolean) => void
   toggleTheme: () => void
   toggleDensity: () => void
   toggleSidebar: () => void
@@ -662,6 +766,10 @@ interface UIStore {
   setSitePartSelection: (s: SitePartSelection | null) => void
   /** Request-then-scroll to the site coordinate field; its home clears it once shown. */
   siteAnchorRequest: boolean
+  /** AS-18: a link asked for the PoC X/R field in Project info → Settings; the field focuses and scrolls itself. */
+  pocXrRequest: boolean
+  requestPocXr: () => void
+  clearPocXrRequest: () => void
   requestSiteAnchor: () => void
   clearSiteAnchorRequest: () => void
   /** Start the Satellite map's "New site" boundary tool; the map clears it once started. */
@@ -676,6 +784,9 @@ interface UIStore {
   // (site3d/sizing.ts effectiveSizing). A view setting, not a mutation.
   siteSizing: SizingMode
   setSiteSizing: (m: SizingMode) => void
+  /** The 3D site's period slider: show what is built by this year (0 = existing); null = every period. A view setting. */
+  sitePeriod: number | null
+  setSitePeriod: (y: number | null) => void
   setSlidePanel: (p: SlidePanel | null) => void
   setAssistantDockOpen: (open: boolean) => void
   // Open/close WITHOUT persisting — the auto-collapse must not overwrite the
@@ -703,9 +814,11 @@ interface UIStore {
   setResultsHighlight: (highlight: { component: string; name: string } | null) => void
   setScenariosHighlight: (ids: string[] | null) => void
   clearResultsWindowRequest: () => void
-  requestEconomicsTab: (tab: 'basis' | 'assets' | 'tariffs') => void
+  requestResultsView: (request: ResultsViewRequest) => void
+  clearResultsViewRequest: () => void
+  requestEconomicsTab: (tab: EconomicsTab) => void
   clearEconomicsTabRequest: () => void
-  requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal') => void
+  requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis') => void
   clearSolverBlockRequest: () => void
   requestGridReadiness: () => void
   clearGridReadinessRequest: () => void
@@ -713,6 +826,8 @@ interface UIStore {
   clearTimeSeriesFocus: () => void
   focusLibraryItem: (focus: LibraryFocus) => void
   clearLibraryFocus: () => void
+  startContractFrom: (start: ContractStart) => void
+  clearContractStart: () => void
   requestSettingsSection: (section: string) => void
   clearSettingsSectionRequest: () => void
   requestReportGenerate: () => void
@@ -731,10 +846,17 @@ interface UIStore {
   clearDiscussedRun: () => void
   requestCompareNav: (nav: { a?: string; b?: string; tab?: string }) => void
   clearCompareNavRequest: () => void
-  requestIoModal: (tab: 'import' | 'export') => void
+  requestIoModal: (tab: 'import' | 'export', format?: 'workbook') => void
   clearIoModalRequest: () => void
+  requestWorkbookImport: (file?: File) => void
+  requestModelImport: (files: File[]) => void
+  setUnsavedNetwork: (name: string | null) => void
+  clearModelImportRequest: () => void
+  setModelImportAskSha: (sha: string | null) => void
+  clearWorkbookImportRequest: () => void
   // Apply a derived lock state (from utils/lockState.lockStateFromAcquire).
   setLockState: (s: LockState) => void
+  setProjectAccess: (a: AccessFields) => void
   // A queue job is (or is no longer) solving the project the user is viewing.
   setSolvingReadOnly: (solving: boolean) => void
   setCurrentProject: (name: string | null, preferredId?: string | null) => void
@@ -779,6 +901,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   siteDraft: [],
   activeSiteId: readActiveSite(storedCurrentProject()),
   siteSizing: 'installed',
+  sitePeriod: null,
   activeSlidePanel: null,
   fieldDrawer: null,
   flowReturn: null,
@@ -797,17 +920,27 @@ export const useUIStore = create<UIStore>((set, get) => ({
   compareRailWidth: storedCompareRailWidth(),
   bottomTabRequest: null,
   resultsTabRequest: null,
+  controlChapterRequest: false,
+  requestControlChapter: on => set({ controlChapterRequest: on }),
   resultsSectionRequest: null,
   resultsWindowRequest: null,
+  resultsViewRequest: null,
   resultsHighlight: null,
   scenariosHighlight: null,
   economicsTabRequest: null,
   solverBlockRequest: null,
+  gridCodeScrollRequest: false,
+  runBlockScrollRequest: false,
+  terminalValueScrollRequest: false,
   gridReadinessRequest: false,
   timeSeriesFocus: null,
   libraryFocus: null,
+  contractStart: null,
   runSolveRequest: 0,
+  runSolveDispatch: false,
+  runSolveProject: false,
   settingsSectionRequest: null,
+  panelSectionRequest: null,
   reportGenerateRequest: false,
   propertiesEditRequest: null,
   ehReportRequest: false,
@@ -815,11 +948,23 @@ export const useUIStore = create<UIStore>((set, get) => ({
   discussedRun: null,
   compareNavRequest: null,
   ioModalRequest: null,
+  ioModalFormat: null,
+  workbookImportRequest: null,
+  modelImportRequest: null,
+  modelImportAskSha: null,
+  unsavedNetwork: null,
   readOnly: false,
   lockHolderEmail: null,
   readOnlyReason: 'writable',
   lockReadOnly: false,
   solvingReadOnly: false,
+  viewerReadOnly: false,
+  ownerEmail: null,
+  canManageMembers: false,
+  openingProject: null,
+  setOpeningProject: (target) => set({ openingProject: target }),
+  openFailure: null,
+  setOpenFailure: (f) => set({ openFailure: f }),
   currentProject: storedCurrentProject(),
   lastProjectId: storedLastProjectId(),
   autosaveEnabled: storedAutosave(INITIAL_UI_MODE.mode),
@@ -842,6 +987,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   paletteMode: null,
   theme: storedTheme(),
   density: storedDensity(),
+  browserNotify: storedBrowserNotify(),
   uiMode: INITIAL_UI_MODE.mode,
   uiModeExplicit: INITIAL_UI_MODE.explicit,
   setUiMode: (mode, opts) => {
@@ -907,7 +1053,12 @@ export const useUIStore = create<UIStore>((set, get) => ({
   releaseGuidedTour: () => set(s => ({ guidedTourHolds: Math.max(0, s.guidedTourHolds - 1) })),
   setTheme: (t) => {
     try { localStorage.setItem(THEME_KEY, t) } catch { /* noop */ }
+    applyThemeAttr(t)
     set({ theme: t })
+  },
+  setBrowserNotify: (on) => {
+    try { localStorage.setItem(BROWSER_NOTIFY_KEY, String(on)) } catch { /* noop */ }
+    set({ browserNotify: on })
   },
   setDensity: (d) => {
     try { localStorage.setItem(DENSITY_KEY, d) } catch { /* noop */ }
@@ -916,6 +1067,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   toggleTheme: () => set(s => {
     const next: Theme = s.theme === 'light' ? 'dark' : 'light'
     try { localStorage.setItem(THEME_KEY, next) } catch { /* noop */ }
+    applyThemeAttr(next)
     return { theme: next }
   }),
   toggleDensity: () => set(s => {
@@ -982,6 +1134,9 @@ export const useUIStore = create<UIStore>((set, get) => ({
   sitePartSelection: null,
   setSitePartSelection: (sel) => set({ sitePartSelection: sel }),
   siteAnchorRequest: false,
+  pocXrRequest: false,
+  requestPocXr: () => set({ pocXrRequest: true }),
+  clearPocXrRequest: () => set({ pocXrRequest: false }),
   requestSiteAnchor: () => set({ siteAnchorRequest: true }),
   clearSiteAnchorRequest: () => set({ siteAnchorRequest: false }),
   siteDrawRequest: false,
@@ -990,6 +1145,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearSiteDrawRequest: () => set({ siteDrawRequest: false }),
   clearSiteDrawCenter: () => set({ siteDrawCenter: null }),
   setSiteSizing: (m) => set({ siteSizing: m }),
+  setSitePeriod: (y) => set({ sitePeriod: y }),
   setSlidePanel: (requested) => {
     navigationChanged()
     // Profile Studio is Expert-only (RP-Q4). Guided has no full-screen Time
@@ -998,6 +1154,11 @@ export const useUIStore = create<UIStore>((set, get) => ({
     if (requested === 'profiles' && get().uiMode !== 'expert') {
       set({ activeSlidePanel: 'hubDesign', activeSection: 'profiles',
         fieldDrawer: { section: 'profiles', panel: 'timeseries', component: null, entity: null, field: null } })
+      return
+    }
+    // Reports live in Results › Hand-off › Reports (R6): there is no separate Reports panel.
+    if (requested === 'reports') {
+      set({ activeSlidePanel: 'results', activeSection: PANEL_SECTION.results, resultsTabRequest: 'reports', resultsSectionRequest: null })
       return
     }
     const p = requested
@@ -1070,12 +1231,20 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearResultsSectionRequest: () => set({ resultsSectionRequest: null }),
   requestResultsWindow: (window) => set({ resultsWindowRequest: window }),
   clearResultsWindowRequest: () => set({ resultsWindowRequest: null }),
+  requestResultsView: (request) => set({ resultsViewRequest: request }),
+  clearResultsViewRequest: () => set({ resultsViewRequest: null }),
   setResultsHighlight: (highlight) => set({ resultsHighlight: highlight }),
   setScenariosHighlight: (ids) => set({ scenariosHighlight: ids }),
   requestEconomicsTab: (tab) => set({ economicsTabRequest: tab }),
   clearEconomicsTabRequest: () => set({ economicsTabRequest: null }),
   requestSolverBlock: (block) => set({ solverBlockRequest: block }),
   clearSolverBlockRequest: () => set({ solverBlockRequest: null }),
+  requestGridCodeScroll: () => set({ gridCodeScrollRequest: true }),
+  requestTerminalValueScroll: () => set({ terminalValueScrollRequest: true }),
+  clearTerminalValueScrollRequest: () => set({ terminalValueScrollRequest: false }),
+  clearGridCodeScrollRequest: () => set({ gridCodeScrollRequest: false }),
+  requestRunBlockScroll: () => set({ runBlockScrollRequest: true }),
+  clearRunBlockScrollRequest: () => set({ runBlockScrollRequest: false }),
   requestGridReadiness: () => set({ gridReadinessRequest: true }),
   clearGridReadinessRequest: () => set({ gridReadinessRequest: false }),
   focusTimeSeries: (type, name, opts) => set({
@@ -1084,9 +1253,15 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearTimeSeriesFocus: () => set({ timeSeriesFocus: null }),
   focusLibraryItem: (focus) => set({ libraryFocus: focus }),
   clearLibraryFocus: () => set({ libraryFocus: null }),
-  requestRunSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1 })),
+  startContractFrom: (start) => set({ contractStart: start }),
+  clearContractStart: () => set({ contractStart: null }),
+  requestRunSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: false, runSolveProject: false })),
+  requestDispatchSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: true, runSolveProject: false })),
+  requestProjectRun: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: false, runSolveProject: true })),
   requestSettingsSection: (section) => set({ settingsSectionRequest: section }),
   clearSettingsSectionRequest: () => set({ settingsSectionRequest: null }),
+  requestPanelSection: (panel, section) => set({ panelSectionRequest: { panel, section } }),
+  clearPanelSectionRequest: () => set({ panelSectionRequest: null }),
   requestReportGenerate: () => set({ reportGenerateRequest: true }),
   clearReportGenerateRequest: () => set({ reportGenerateRequest: false }),
   requestPropertiesEdit: (c) => set({ propertiesEditRequest: c }),
@@ -1104,16 +1279,24 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearAssetDetailRequest: () => set({ assetDetailRequest: null }),
   requestRunResult: (req) => { navigationChanged(); set({
     discussedRun: req,
+    // AA 33: a pending Energy flow / Load shape view belongs to the old run.
+    resultsViewRequest: null,
     activeSlidePanel: 'results',
     ...(req.resultsTab ? { resultsTabRequest: req.resultsTab } : {}),
   }) },
-  clearDiscussedRun: () => { navigationChanged(); set({ discussedRun: null }) },
+  clearDiscussedRun: () => { navigationChanged(); set({ discussedRun: null, resultsViewRequest: null }) },
   requestCompareNav: (nav) => { navigationChanged(); set({ compareNavRequest: nav }) },
   clearCompareNavRequest: () => set({ compareNavRequest: null }),
-  requestIoModal: (tab) => set({ ioModalRequest: tab }),
-  clearIoModalRequest: () => set({ ioModalRequest: null }),
+  requestIoModal: (tab, format) => set({ ioModalRequest: tab, ioModalFormat: format ?? null }),
+  clearIoModalRequest: () => set({ ioModalRequest: null, ioModalFormat: null }),
+  requestWorkbookImport: (file) => set(s => ({ workbookImportRequest: { file: file ?? null, id: (s.workbookImportRequest?.id ?? 0) + 1 } })),
+  clearWorkbookImportRequest: () => set({ workbookImportRequest: null }),
+  requestModelImport: (files) => set(s => ({ modelImportRequest: { files, id: (s.modelImportRequest?.id ?? 0) + 1 } })),
+  clearModelImportRequest: () => set({ modelImportRequest: null, modelImportAskSha: null }),
+  setModelImportAskSha: (sha) => set({ modelImportAskSha: sha }),
+  setUnsavedNetwork: (name) => set({ unsavedNetwork: name }),
   setLockState: (s) => set((state) => {
-    const { readOnly, reason } = effectiveLockState(s.readOnly, state.solvingReadOnly)
+    const { readOnly, reason } = effectiveLockState(s.readOnly, state.solvingReadOnly, state.viewerReadOnly)
     return {
       lockReadOnly: s.readOnly,
       lockHolderEmail: s.holderEmail,
@@ -1121,8 +1304,19 @@ export const useUIStore = create<UIStore>((set, get) => ({
       readOnlyReason: reason,
     }
   }),
+  setProjectAccess: (a) => set((state) => {
+    const viewer = a.my_access === 'view'
+    const { readOnly, reason } = effectiveLockState(state.lockReadOnly, state.solvingReadOnly, viewer)
+    return {
+      viewerReadOnly: viewer,
+      ownerEmail: a.owner_email ?? null,
+      canManageMembers: a.can_manage_members === true,
+      readOnly,
+      readOnlyReason: reason,
+    }
+  }),
   setSolvingReadOnly: (solving) => set((state) => {
-    const { readOnly, reason } = effectiveLockState(state.lockReadOnly, solving)
+    const { readOnly, reason } = effectiveLockState(state.lockReadOnly, solving, state.viewerReadOnly)
     return { solvingReadOnly: solving, readOnly, readOnlyReason: reason }
   }),
   setCurrentProject: (name, preferredId) => {
@@ -1150,6 +1344,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
       // same-named asset in project B.
       const patch: Partial<UIStore> = {
         currentProject: name,
+        // A project is open: the imported network was saved into one, or replaced by it.
+        ...(name ? { unsavedNetwork: null } : {}),
         // The section this project was left in (design §7), else none.
         activeSection: readActiveSection(name),
         fieldDrawer: null,
@@ -1158,6 +1354,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
         assetDetailRequest: null,
         // Issue 06 — discussed run ids are project-scoped; drop on switch.
         discussedRun: null,
+        // AA 33: a pending Energy flow / Load shape view is the old project's.
+        resultsViewRequest: null,
         resultsHighlight: null,
         scenariosHighlight: null,
         // P30 gate S-2: the same hazard for a pending Edit request — it must
@@ -1175,6 +1373,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
         siteDraft: [],
         // Optimised sizes are opted into per project, not carried over.
         siteSizing: 'installed',
+        sitePeriod: null,
       }
       if (name) patch.lastProjectId = preferredId ?? name
       if (name && !s.openTabs.some(t => t.name === name)) {

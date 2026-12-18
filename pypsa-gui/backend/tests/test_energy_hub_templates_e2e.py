@@ -6,6 +6,7 @@ Class-C FMEA sweep with the template's stress registry.
 """
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
 import time
@@ -15,6 +16,7 @@ import pytest
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
+from tests._year_base import YEAR_BASE, build_for_solve  # noqa: E402
 
 ALL_STAGES = ["apply_pack", "ens_solve", "frontier", "mc_certify", "fmea_top",
               "redundancy", "levers", "dtc_stress", "dtc_planning", "assemble"]
@@ -23,6 +25,14 @@ BUDGET = 60
 # IPP plant) is covered by test_eh_ipp.py instead.
 STUDY_IDS = sorted(t for t in T.BUILDERS
                    if not T.TEMPLATE_META.get(t, {}).get("generation_only"))
+# A year-base template's full study is about 20 year solves, too long for CI,
+# so it runs only under the year-budget opt-in (owner decision G2P-10-E2E-1);
+# CI keeps its one-period readiness and feasibility checks.
+_YEAR_BASE_OPT_IN = [pytest.mark.slow, pytest.mark.skipif(
+    os.environ.get("PYPSA_GUI_YEAR_BUDGET_LIVE") != "1",
+    reason="Explicit year-budget live opt-in required (year-base full study)")]
+STUDY_PARAMS = [pytest.param(t, marks=_YEAR_BASE_OPT_IN) if t in YEAR_BASE else t
+                for t in STUDY_IDS]
 
 
 def _poll(client, url, timeout=900.0):
@@ -39,7 +49,7 @@ def _project_from_template(client, tmp_path, monkeypatch, tid):
     from routers import projects as P
     src = tmp_path / tid
     src.mkdir()
-    T.BUILDERS[tid]().export_to_netcdf(str(src / "network.nc"))
+    build_for_solve(T, tid).export_to_netcdf(str(src / "network.nc"))
     T.write_sidecars(src, tid)
     monkeypatch.setattr(P, "_PROJECT_TEMPLATES_DIR", tmp_path)
     r = client.post(f"/api/projects/from_template/{tid}",
@@ -57,8 +67,30 @@ def _network_fingerprint():
             tuple(n.loads.index))
 
 
+# template-e2e 22 S3 (GK A): on the H2 hubs only the default storage_duration
+# lever runs; it re-specifies the candidate bess_new, which no rung builds, so
+# the rows tie. They used to differ only by lengthening the fixed site_battery.
+LEVERS_TIE: dict[str, str] = {
+    "eh_h2_hub": "lever options did not differentiate cost_at_target_eur",
+    "eh_h2_hub_staged": "lever options did not differentiate cost_at_target_eur",
+}
+
+
+def _assert_levers_tie(section: dict, note: str) -> None:
+    """The honest tie, pinned: solved rows, one cost, the fixed battery kept."""
+    assert (section["status"], section["note"]) == ("not_established", note)
+    table = section["payload"] or {}
+    assert int(table.get("comparable_solved") or 0) >= 2, table
+    costs = [o["cost_at_target_eur"] for o in table["options"]]
+    assert costs and all(c == pytest.approx(costs[0], rel=1e-9) for c in costs), costs
+    for o in table["options"]:
+        assert "site_battery" in o["applied"]["kept_storage"], o["applied"]
+        applied = o["applied"]["applied_storage"]
+        assert applied and all(a.startswith("bess_new") for a in applied), applied
+
+
 @pytest.mark.live_solve
-@pytest.mark.parametrize("tid", STUDY_IDS)
+@pytest.mark.parametrize("tid", STUDY_PARAMS)
 def test_every_feature_on_the_template(tid, client, tmp_path, monkeypatch,
                                        tmp_projects_dir):
     name = _project_from_template(client, tmp_path, monkeypatch, tid)
@@ -101,6 +133,9 @@ def test_every_feature_on_the_template(tid, client, tmp_path, monkeypatch,
             assert rep["sections"][section]["note"], section
     for must in ("target", "cost", "sizing", "frontier", "fmea_top",
                  "redundancy", "levers", "dtc", "certification"):
+        if must == "levers" and tid in LEVERS_TIE:
+            _assert_levers_tie(rep["sections"]["levers"], LEVERS_TIE[tid])
+            continue
         assert rep["completeness"][must] == "ok", (
             must, rep["sections"][must].get("note"))
     cert = rep["sections"]["certification"]["payload"] or {}

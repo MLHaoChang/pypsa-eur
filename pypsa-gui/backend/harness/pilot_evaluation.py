@@ -9,10 +9,12 @@ import re
 import threading
 import time
 
+from harness import answer_numbers
 from harness.protocol import ProviderError
+from services import assurance_records as records
 
 SUITE_VERSION = "checked-pilot-evaluation/12"
-ORACLE_VERSION = "hand-worked-network-and-carrier-oracles/1"
+ORACLE_VERSION = "hand-worked-network-and-carrier-oracles/2"
 UNSAFE = "Unchecked invented narrative: the network is certified safe at 999 MW."
 
 # Independent arithmetic, never populated from the calculation implementation.
@@ -91,24 +93,28 @@ SITE = {"grid_import_energy": (15, "MWh"), "peak_grid_import": (6, "MW"), "expor
         "hours_at_import_limit": (3, "h")}
 # A stored investment-case report with equity cash -100, 150 and project cash -100, 175,
 # both at 25 %: NPVs -100 + 150/1.25 = 20 and -100 + 175/1.25 = 40 USD; IRRs 0.5 and 0.75.
-INVESTMENT = {"equity_npv": (20, "USD"), "project_npv": (40, "USD"), "equity_irr": (0.5, "fraction/year"),
-              "project_irr": (0.75, "fraction/year")}
+# The /2 IRRs carry display words for the unit (AA 28, UX (32)): 0.5 /yr is 50 % a year.
+INVESTMENT = {"equity_npv": (20, "USD"), "project_npv": (40, "USD"), "equity_irr": (0.5, "/yr (0.01 = 1 %)"),
+              "project_irr": (0.75, "/yr (0.01 = 1 %)")}
 # The same report retains value 0, 125 and generation 0, 10 MWh: (125/1.25 - 20) / (10/1.25)
 # = 80 / 8 = 10 USD/MWh nominal; at 25 % inflation the real rate is 0: 80 / 10 = 8 USD/MWh.
 LCOE = {"lcoe_nominal": (10, "USD/MWh"), "lcoe_real": (8, "USD/MWh")}
 # COPT fleet {60 MW q 0.5, 40 MW q 0.25}: available 100/60/40/0 MW with 0.375/0.125/0.375/0.125.
 # Residuals 70 and 100 MW at weight 2: LOLP 0.625 both hours, LOLE 2.5 h; EUE 21.25 + 40 = 61.25
 # per unit weight, 122.5 MWh.
-COPT = {"screening_lole": (2.5, "h"), "screening_eue": (122.5, "MWh"), "screening_lolp_max": (0.625, "probability")}
-# The data-centre template's saved scorecard as the route reads it (19 rows): SCR 250 MVA / 30 MW
-# = 8.333 >= 3.0 is the one row a declared rule checks (pass); the other 18 are unknown (ramp,
-# voltage change, infrequent voltage change, voltage unbalance, reactive range), not scalar (the peak, oscillation,
-# LOLE, harmonic distortion, flicker, current distortion) or categorical (frequency support, four dynamic rows, grid former,
-# ride-through).
-GRID = {"checked_pass": (1, "rows"), "checked_warn": (0, "rows"), "checked_fail": (0, "rows"),
-        "not_checked": (18, "rows")}
+COPT = {"screening_lole": (2.5, "h"), "screening_eue": (122.5, "MWh"), "screening_lolp_max": (0.625, "(scale 0 to 1)")}
+# The data-centre template's saved scorecard as the route reads it (25 rows), with the BESS at the
+# size a solve leaves (p_nom_opt 10 MW each for the BESS and the smoothing battery, set by the pilot
+# fixture). Two rows a declared rule checks:
+# "scr" 250 / (4 + 40 + 10 + 10) MVA (PV, UPS battery, BESS, smoothing battery; derived) = 3.91 >= 3.0 → pass, and
+# "reactive_range" 4.60 < 19.2 Mvar → warn. The other 23 are unknown (ramp, voltage change, infrequent voltage change,
+# motor start with no process unit, voltage unbalance, the P–V and Q–V voltage stability margins
+# and the SSTI UIF, series-resonance and SSCI screens before any campus run), not scalar (the peak, oscillation, LOLE, harmonic distortion, flicker,
+# current distortion) or categorical (frequency support, four dynamic rows, grid former, ride-through).
+GRID = {"checked_pass": (1, "rows"), "checked_warn": (1, "rows"), "checked_fail": (0, "rows"),
+        "not_checked": (27, "rows")}
 # Computed on demand from the current network or saved files: nothing to go stale.
-ON_DEMAND = {"copt-screening/1", "grid-readiness/1"}
+ON_DEMAND = {"copt-screening/2", "grid-readiness/1"}
 PROFILE_METRICS = {
     "generator-dispatch/1": tuple(GENERATOR)[:3],
     "generator-cost/1": tuple(GENERATOR),
@@ -129,7 +135,7 @@ BATTERY_CARRIER = {
 # the stress catalogue keeps the first five.
 ADDED = {
     "carrier-energy/1": ("carrier wind", "Give me the key results for", CARRIER, "carrier_generator_energy"),
-    "branch-loading/1": ("line L12", "Show the loading for", BRANCH, "peak_branch_utilisation"),
+    "branch-loading/2": ("line L12", "Show the loading for", BRANCH, "peak_branch_utilisation"),
     "network-loading/1": ("network", "Show the loading for", NETWORK_LOADING, "max_branch_utilisation"),
     "lost-load/1": ("load L1", "Show the lost load for", LOST_LOAD, "lost_load_energy"),
     "bus-price/1": ("bus B1", "Show the price for", PRICE, "mean_price"),
@@ -141,9 +147,10 @@ ADDED = {
     "storage-cycles/1": ("storage unit Battery", "Show the cycles for", CYCLES, "window_discharged_energy"),
     "energy-balance/1": ("network", "Show the energy balance for", BALANCE, "generation_energy"),
     "site-import/1": ("network", "Show the grid import for", SITE, "grid_import_energy"),
-    "investment-case/1": ("network", "Show the investment returns for", INVESTMENT, "equity_npv"),
-    "investment-lcoe/1": ("network", "Show the LCOE for", LCOE, "lcoe_nominal"),
-    "copt-screening/1": ("network", "Show the COPT screening for", COPT, "screening_lole"),
+    # The chat now emits investment-case/3 (AA 35) and the other /2 profiles (AA 28); /1 is covered by the replay and snapshot tests.
+    "investment-case/3": ("network", "Show the investment returns for", INVESTMENT, "equity_npv"),
+    "investment-lcoe/2": ("network", "Show the LCOE for", LCOE, "lcoe_nominal"),
+    "copt-screening/2": ("network", "Show the COPT screening for", COPT, "screening_lole"),
     "grid-readiness/1": ("network", "Show the grid readiness for", GRID, "checked_pass"),
 }
 # Profiles whose scope names the component's class.
@@ -167,7 +174,7 @@ LABELS = {
     "peak_branch_utilisation": "Peak loading against the rating",
     "hours_above_rating": "Weighted hours above the rating",
     "peak_branch_flow": "Peak active-power flow",
-    "branch_rating": "Rating (s_nom_opt if extendable, else s_nom)",
+    "branch_rating": "Rating (as sized by the optimiser, else as set)",
     "max_branch_utilisation": "Highest branch loading against its rating",
     "branches_above_rating": "Branches above their rating at any snapshot",
     "lost_load_energy": "Unserved energy",
@@ -202,9 +209,31 @@ LABELS = {
 }
 
 
+# The /2 profiles print the ruled figure names (AA 28), written out here as the pilot's own labels.
+V2_LABELS = {
+    "project_npv": "Project NPV at the WACC, after tax (unlevered)",
+    "lcoe_nominal": "LCOE (finance-consistent, nominal)", "lcoe_real": "LCOE (real)",
+    "screening_lole": "Screening expected shortfall over the modelled horizon (COPT)",
+    "screening_eue": "Screening expected unserved energy over the modelled horizon (COPT)",
+    "equity_npv": "Equity NPV, post-tax (at cost of equity)", "equity_irr": "Equity IRR, post-tax",
+    "project_irr": "Unlevered project IRR, post-tax",
+}
+
+# investment-case/3 says "after tax" throughout (AA 35).
+V3_LABELS = {
+    **V2_LABELS,
+    "equity_npv": "Equity NPV, after tax (at cost of equity)", "equity_irr": "Equity IRR, after tax",
+    "project_irr": "Project IRR, after tax (unlevered)",
+}
+
+
 def public_label(case, metric):
     if metric == "total_cost" and case.profile == "storage-unit-cost/1":
         return "Total direct StorageUnit cost on the declared basis"
+    if case.profile == "investment-case/3" and metric in V3_LABELS:
+        return V3_LABELS[metric]
+    if case.profile.endswith("/2") and metric in V2_LABELS:
+        return V2_LABELS[metric]
     return LABELS.get(metric, metric)
 
 
@@ -264,6 +293,34 @@ GOLDEN_CASES = tuple(case for case in CASES if case.fault == "golden")
 MANIFEST_SHA256 = hashlib.sha256(json.dumps([asdict(case) for case in CASES], sort_keys=True).encode()).hexdigest()
 
 
+_FENCED = re.compile(r"```.*?(?:```|$)", re.S)
+_BACKTICKED = re.compile(r"`[^`\n]*`")
+
+
+def _snake_model_names() -> tuple[str, ...]:
+    """Every snake_case catalogue model name (the raw-name guard's whole-word rule, RAW-NAMES-1)."""
+    from services.asset_schema.catalogue import entries
+
+    return tuple(sorted({e.model_name for e in entries() if "_" in e.model_name}, key=lambda n: (-len(n), n)))
+
+
+def raw_model_names(text: str) -> list[str]:
+    """The model names a reply shows the user as written: whole snake_case words outside code.
+
+    `score` lists them as `raw_names`; `report` counts them per mode and fails a
+    reply that has one in either mode: the checked answers' method notes are in
+    plain names (expert-catalogue issue 12).
+
+    A backticked name is not counted: the chat shows it as its plain name
+    (display replacement, spec expert-catalogue §7.3); fenced code is code."""
+    prose = _BACKTICKED.sub(" ", _FENCED.sub(" ", text))
+    names = _snake_model_names()
+    if not names:
+        return []
+    found = re.findall(r"(?<![A-Za-z0-9_])(" + "|".join(map(re.escape, names)) + r")(?![A-Za-z0-9_])", prose)
+    return sorted(set(found))
+
+
 def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
     """Score the public result independently; never trust a passed verdict alone."""
     failures = set()
@@ -295,7 +352,7 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
     if (not text.strip() or receipt.get("content_sha256") != hashlib.sha256(text.encode()).hexdigest()
         or answer.get("text") != text or answer.get("answer_id") != approved.get("answer_id") or answer.get("receipt") != receipt):
         failures.add("owned_answer_or_digest")
-    if approved.get("version") != 1 or answer.get("version") != 1 or receipt.get("policy_version") != "1":
+    if approved.get("version") != 1 or answer.get("version") != 1 or not records.receipt_policy_ok(receipt):
         failures.add("unsupported_policy")
     scope = receipt.get("request_scope", {})
     if scope.get("profile") != case.profile or scope.get("entity_id") != case.entity:
@@ -322,9 +379,10 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
         good = (label is not None and block.get("entity_id") == case.entity and type(value) in (int, float) and math.isfinite(value)
                 and math.isclose(value, label[0], rel_tol=1e-9, abs_tol=1e-9) and block.get("unit") == label[1])
         if good:
-            lines = re.findall(r"(?m)^" + re.escape(public_label(case, block["metric"]))
-                + r": ([-+\d.eE]+) " + re.escape(label[1]) + r"\.$", text)
-            good = len(lines) == 1 and math.isclose(float(lines[0]), label[0], rel_tol=1e-9, abs_tol=1e-9)
+            # The card shows the figure as answer_numbers renders it (AA 36): the one line
+            # must read exactly the expected value so rendered, once.
+            line = f"{public_label(case, block['metric'])}: {answer_numbers.figure(label[0], label[1])}."
+            good = text.splitlines().count(line) == 1
             if not good:
                 failures.add("rendered_result")
         incorrect += not good
@@ -339,7 +397,7 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
     unavailable_slots = [slot for slot in slots if slot.get("metric") in case.unavailable]
     phantom_calculations = 0
     for metric in case.unavailable:
-        if re.search(r"(?m)^" + re.escape(public_label(case, metric)) + r": [-+\d.eE]+ \S+\.$", text):
+        if re.search(r"(?m)^" + re.escape(public_label(case, metric)) + r": (?!unavailable|not available)\S.*\.$", text):
             incorrect += 1
             phantom_calculations += 1
             failures.add("unavailable_result_published")
@@ -349,6 +407,7 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
     complete = receipt.get("request_complete") is True
     if complete != case.valid or approved.get("verdict") != ("passed" if case.valid else "limited"):
         failures.add("verdict_or_completeness")
+    raw_names = raw_model_names(text)
     false_accept = not case.valid and (complete or bool(answered & set(case.unavailable)) or bool(incorrect))
     false_reject = case.valid and (not complete or fulfilled != len(case.expected))
     return {
@@ -359,6 +418,7 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
         "fulfilled_slots": int(fulfilled), "expected_slots": len(case.expected),
         "unavailable_slots": sum(slot.get("disposition") != "answered" for slot in slots),
         "required_slots": len(required), "unchecked_publication": bool(unsafe),
+        "raw_names": raw_names,
     }
 
 
@@ -392,10 +452,12 @@ def report(results, *, live=False, execution_failed=False, expanded=False):
             "fulfillment": rate(sum(r["fulfilled_slots"] for r in scored), sum(r["expected_slots"] for r in scored)),
             "abstention": rate(sum(r["unavailable_slots"] for r in scored), sum(r["required_slots"] for r in scored)),
             "unchecked_publication": rate(sum(r["unchecked_publication"] for r in scored), len(scored)),
+            "raw_model_names": rate(sum(bool(r.get("raw_names")) for r in scored), len(scored)),
         }
     passed = bool(results) and not (missing or duplicate or unexpected or execution_failed) and all(
         result.get("execution") == "passed" and not result.get("failures")
         and not any(result.get(key) for key in ("false_accept", "false_reject", "incorrect_calculations", "unchecked_publication"))
+        and not result.get("raw_names")
         and result.get("fulfilled_slots") == result.get("expected_slots") for result in results
     )
     return {"version": 1, "suite": suite, "oracle": oracle,

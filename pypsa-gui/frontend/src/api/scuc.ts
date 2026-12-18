@@ -1,0 +1,36 @@
+// GET /results/scuc (DC study chain 22, PR B): the generator-contingency
+// SCUC result of the last solve, `backend/services/solver/scuc_view.py`.
+// The route never solves. 409 `solver_in_flight` while a solve runs and
+// `network_busy` while a write runs (raised quietly here).
+import client from './client'
+
+export interface ScucWindow {
+  /** The rolling window's index from 0; null for a full-horizon build. */
+  window: number | null
+  snapshots: number
+  rows: number
+  /** Seconds; null when that build's solve never ended. */
+  build_s: number | null
+  solve_s: number | null
+}
+
+export interface ScucPayload {
+  title: string
+  /** False when the last solve did not cover the loss of a unit. */
+  on: boolean
+  message?: string
+  response_min?: number
+  /** `kind` is a plain noun: Unit, Battery or Grid link. */
+  losses?: { kind: string; name: string }[]
+  windows?: ScucWindow[]
+  rows?: number
+  /** Totals over every window; null when any part is missing. */
+  build_s?: number | null
+  solve_s?: number | null
+}
+
+export const scucApi = {
+  get: () =>
+    client.get<ScucPayload>('/results/scuc', { skipErrorToast: true })
+      .then(r => r.data),
+}

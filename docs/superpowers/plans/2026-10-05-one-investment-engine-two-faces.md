@@ -248,6 +248,43 @@ only when it is set, so a case without a campus study reports as before.
 purchase so none becomes an asset of its own), `service_to: float | None = None` and `existing_renewal: bool = False`
 (the first entry is an existing asset's first renewal, a P5 stage that `staged_cod_not_active_period` exempts). With
 the defaults an extra asset behaves as before.
+**Additions (2026-10-29, grid-to-process 11):** `FinanceCase` gains the trailing field
+`product_shortfall: tuple[ProductShortfall, ...] = ()` (after `asset_cod`): each shortfall slack's lost product per
+period, on the project solve and on the site-today baseline, per year of the period in the product bus's unit. It is a
+quantity for the report (`counterfactual.lost_product`), never a cash line. Empty without a baseline or a shortfall
+slack, and then left out of the case hash, so other cases keep their hash.
+**Changes (2026-11-06, gridspine-library-eu 01, owner Q-GS-1):** `commercial.binding.bind_commercial` and
+`bind_commercial_on_context` gain the trailing optional keyword `currency: str | None = None` (the project's stated
+finance currency). With it, a Library tariff ref resolved in another currency is refused (409 `currency_mismatch`);
+omitting it binds as before.
+**Changes (2026-11-06, DC-06 flex revenue):** `commercial.binding.bind_commercial` gains the trailing optional keyword
+`series_meta: Callable[[object], dict] | None = None` (a Library series ref's meta, read for each reserve product's
+price-series currency); `CommercialConfig` gains `reserve_products`. Omitting both binds as before.
+**Changes (2026-11-17, project-io 03, `.scratch/project-io/issues/03-self-contained-folder.md`):**
+`library.items.resolve` and `library.series_store.resolve` gain the trailing keyword-only `project_dir: Path | None = None`:
+they read the project's own copy under `library/` first, when it hashes to the ref. Omitting it resolves from the org's
+Library as before.
+**Additions (2026-11-22, investment walk 03 case B, `.scratch/walkthroughs/investment-business-case-2026-11-17/issues/03-not-established-reasons-wrong-or-raw.md`):**
+`AssetFinance` gains the trailing field `terminal_lifetime_years: float | None = None` (after `parts`): the life the
+`remaining_life_annuity` terminal values an asset over when it is not its replacement life (a business-case capex
+line's depreciation life). Refused on more than one part and on an asset whose lifetime is not infinite. None reads
+as before and is left out of the case hash, so other cases keep their hash.
+**Additions (2026-11-23, SCU06 K8b, `.scratch/site-commercial-ux/issues/06-market-data-and-ppa-defaults.md`):**
+`CommercialConfig` gains `reserve_no_backup_storages: list[str]` (storage the user attests carries no backup
+obligation, so it may earn reserve products on a backup floor of 0; owner SCU06-K8-1). Empty is dropped from the dump
+and left out of the hash, so every existing config dumps and hashes as before.
+**Changes (2026-12-03, DC chain 45, `.scratch/dc-template-study-chain/issues/45-bess-degradation-and-cycling-into-lifecycle-cost.md`, owner DC45-DEGR-ON-1):**
+`results.finance_case.build_finance_case` gains the trailing keyword `degradation: DegradationParams | None` whose
+default is the assumed generic LFP placeholder curve (`finance.degradation.DegradationParams`, `assumed=True`), so BESS
+degradation is ON by default; `degradation=None` builds the case without it (the guided decision study passes None,
+issue 58). `FinanceCase` gains the trailing field `degradation: tuple = ()` (after `product_shortfall`): each cycling
+storage asset's fade by year and the life it set. Cases without cycling storage keep their hash.
+
+**Changes (2026-12-09, study harness 53, `.scratch/study-harness/issues/53-ic-report-stores-network-fingerprint.md`):**
+`finance.report.assemble_finance_sections` gains the trailing keyword `network_fingerprint: str | None = None`, and
+`InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
+(`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
+builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
 
 ## 7. Coordination protocol
 

@@ -96,7 +96,7 @@ stems from the directories above; “UI” means the ChatPanel acceptance file.
 | A0.1 | Passed: p0 admission, exact 20/21-block, 64/65-char ID and 64 KiB/+1 bounds, duplicate IDs, forged trust fields (top/block/source), non-observed kinds refused; p2 malformed draft | Computed/action/proposal block schemas need the reviewed additive schema (tickets 09–11) |
 | A0.2 | Passed: inventory maps 341 tools/21 tabs/23 panels/9 output channels to `harness/assurance_coverage.py` adapters; unknown adapter, unmapped tier/channel, checked label off the strict gate and stale map fail `--check` | Per-family behavioral fixtures (`behavioral_fixture: pending`) belong to P1–P5 adapters |
 | A0.3 | Passed: disabled/shadow/pilot unchecked turns send `session_init.assurance` `{version 1, mode legacy, state unvalidated}`; old clients on strict still get the gate; history marks legacy turns unvalidated and drops imported receipt/requires_checked | Summary/compaction channels stay `pending_channel` (P6); the frontend does not yet render `assurance_state` |
-| A0.4 | Partial: schema/route/toolset drift and an unmapped tool surface fail the inventory check; bounded request-scope slices (see below) | Reviewed request/profile/metric/computed/guard schemas and spoofed intent/ownership cases wait on tickets 09–11 |
+| A0.4 | Passed: schema/route/toolset drift and an unmapped tool surface fail the inventory check; `test_assurance_contracts` freezes the request-scope/profile/metric/draft/effect-guard/checked-tool contracts and fails on drift or a non-additive update; `p0_server_owned_contracts` refuses spoofed project, trust fields, profile versions, unregistered metrics and effect guards | Owner calls on the compatibility rule and the review of record (2026-11-04); contracts named in the snapshot's `pending` list (09–11, 02) |
 | A1.1 | Partial: p1 project/entity/unit, cross-org; p2 entity mismatch | Run/section/metric/window identity, forged pointers and traversal, same-org ACL denial |
 | A1.2 | Partial: p1 anonymous; p5 missing CSRF | Post-collection/review/cache revocation, disabled identity, publish/read races, invalid CSRF and cross-owner ACK |
 | A1.3 | None | Real immutable historical run fixture, failed/newer run choice, current input invalidation |
@@ -114,6 +114,8 @@ stems from the directories above; “UI” means the ChatPanel acceptance file.
 | A3.2 | Existing provider/confirmation/task regression controls only | Assurance-specific denial/expiry/locks/checkpoint/ambiguous timeout and no replay |
 | A3.3 | UI cancel_requested display | Real selected-project/run cancellation and terminal job identity |
 | A3.4 | None | Real write/undo/import/export partial effects and typed postcondition comparisons |
+| A3.5 | Partial (issue 11 S1): p3 required guards (missing/raising guard, full schema, altered confirmed args, stale revision, no-progress stop; `test_p3_required_guards.py`), courtesy validators cannot override a denial (`test_p3_effect_map.py`) | Unauthorized changed paths are caught only after the effect for ordinary writes (partial/extra_edits); the pre-effect check is [issue 39](issues/39-pre-effect-authorized-path-check.md) |
+| A3.6 | Passed (issue 11 S2–S4): no read-back reads `unverified` (`test_p3_unverified_outcomes.py`); write holds, duplicate/conflicting args and late results served once without replay (`test_p3_write_holds.py`, `test_p3_job_holds.py`); a step resolves only from effect evidence, never a model claim, and a tasked write with extra edits or a partial read-back stays uncertain (`test_p3_resolution_evidence.py`); its late return or a re-read completes it only when its own read-back allows (issue 45, `test_p3_late_write_reconcile.py`) | A second chat on the same project is not held (S3 gap, [issue 46](issues/46-second-chat-write-hold.md)) |
 | A4.1 | Partial: p4 known static input chart | Time series, historical/current solved-result scope and all chart types |
 | A4.2 | Partial: p4 legacy sidecar corruption and byte hashes; UI gated link | Actual manifest/data/render/bytes tampering, axes/captions, mixed runs and expired/unapproved downloads |
 | A4.3 | Existing finite-data regression controls only | Assurance aggregation/window/filter/clipping/missing cases and render races |
@@ -938,3 +940,71 @@ calibration remain pending external judgments and representative observations.
 ### 2026-10-19 — recovered source and reviewer usage gate
 
 Published plans, phased tests and implementations were recovered from master, rather than recreated. Three new public-boundary cases reproduced reviewer approval with missing input/output or cache-only usage. The bounded fix requires explicit input/output counts, charges known usage and withholds interpretations while retaining facts. Fresh local validation: 65 harness tests, 54 phased acceptance cases, 133 expanded evaluation cases, 204 related regressions/four opt-in skips, and 62 frontend cases passed; production build and touched-file Ruff passed. Selections are not added as unique coverage. See `docs/superpowers/qa/2026-10-19-assurance-reviewer-usage.md` and `.scratch/assistant-assurance/reviewer-usage-validation.json` for commands/source hashes/limits. No paid calls or independent domain approval; whole-phase requirements remain open.
+
+### 2026-11-26 — AA-10 R3: system-cost-breakdown/1
+
+Four verified rows in `pypsa-gui/backend/tests/assurance_acceptance/metric_ledger.d/system-cost-breakdown-1.json`
+(capex, opex, system cost, objective residual), answer and route surfaces. GK B's plan GO
+(option a) names two S3 items that R3 does not build; they stay pending here:
+- pending: the objective-vs-cost clarification card (S3, G3: clarification choices pinned by exact list equality). Not built.
+- pending: objective-scale reversal under auto and user scale ≠ 1 (S3, G3). R3 refuses a scaled objective (`objective_scaled`, read from the recorded solver config, since the solver deletes its live sentinel) instead of reversing it.
+
+### 2026-11-26 — AA-10 R4: renewable-share/1
+
+Three verified rows in `pypsa-gui/backend/tests/assurance_acceptance/metric_ledger.d/renewable-share-1.json`
+(renewable share in percent, non-renewable energy, electricity used), answer and route surfaces.
+The classification is `services/solver/renewable_fraction.py:classify` (renewable test
+`services/results/carrier_kpis.py:_is_renewable_carrier`), named and pinned by exact sets; the
+hand oracle uses generator weights 1, 0.5, 2. Percent versus percentage points is tested both ways.
+A blank or NaN Generator carrier withholds every figure (`carrier_missing`); load met with no
+generation (storage alone) withholds the share (`no_generation`).
+- pending: the populations R4 withholds (`unsupported_supply_path`: source and conversion Links,
+  net clusters, injecting or unattributed sources, slack Generators) and runs with a removed slack
+  (`unserved_energy_not_modelled`). The route answers these; the checked profile does not.
+- pending: multi-period networks (`unsupported_snapshot_scope`).
+
+### 2026-11-27 — AA-10 R5: per-metric domain review and close-out
+
+Every ledger row now carries `domain_review`: either `pending` or `gk-b:<sha of the PR GK B OK'd>`. The field feeds no tally and no gate, and `independent_domain_approval` stays False.
+- **Reviewed:**
+  - from their own PRs: R1 branch-losses (4 rows), R2 (10 rows), R3 system-cost-breakdown (4 rows) and R4 renewable-share (3 rows);
+  - from the R5 table, `.scratch/assistant-assurance/10-r5-domain-review.md`: 41 rows.
+- **Tolerance pin:** a row can hold a `gk-b:` sha only if its oracle test module names the tolerance constant the row cites (`unpinned_reviews`).
+- **Pending:** 38 verified rows, each with a `domain_review_note`, tracked in issue 29. Among them is `investment-case/1 project_irr`, which held R2's OK and whose tolerance is not pinned.
+- **Pending metrics with no checked profile:** 10 rows in `metric_ledger_pending.json`.
+
+### 2026-11-27 — AA-09 S4: link-flow/1
+
+Five verified rows, all with `domain_review` "pending", in
+`pypsa-gui/backend/tests/assurance_acceptance/metric_ledger.d/link-flow-1.json`: energy in at bus0, energy
+out at bus1, conversion loss, peak flow and peak loading of `p_nom_opt`. The answer surface is
+verified for every row. The hand oracle uses generator weights 1, 3 and 0.5 (objective 2, 1, 1), a
+time-varying efficiency, `p_nom` ≠ `p_nom_opt`, and a reverse snapshot on a lossless Link.
+- route: `peak_link_flow` is verified against `/results/links` (p0).
+- pending: the energy, loss and loading routes. The route serves the raw p0 series, unweighted and without p1, so there is nothing to compare them with.
+- pending: multi-port Links (`unsupported_link_ports`) and multi-period networks (`unsupported_snapshot_scope`).
+
+### 2026-11-27 — AA-09 S5: store-dispatch/1
+
+Eight verified rows, all with `domain_review` "pending", in
+`pypsa-gui/backend/tests/assurance_acceptance/metric_ledger.d/store-dispatch-1.json`: charged,
+discharged and net energy, standing loss, peak charging and discharging power, final energy and peak
+fill of `e_nom_opt`. The answer surface is verified for every row. The hand oracle uses store weights
+2, 0.5 and 1 (generator 1, 3, 0.5; objective 3, 1, 2), a time-varying standing loss and e_max_pu,
+`e_nom` ≠ `e_nom_opt`, one non-cyclic Store (no loss on `e_initial`, as PyPSA 1.1.2 has it) and one
+cyclic Store whose `e_initial` is ignored.
+- route: the two peaks, the final energy and the fill are verified against `/results/store_dispatch` (p) and `/results/store_energy` (e).
+- pending: the energy and loss routes. Both routes serve the raw series, unweighted, so there is nothing to compare them with.
+- pending: multi-period networks (`unsupported_snapshot_scope`).
+
+### 2026-11-27 — issue 09 closed
+
+The AA 09 packages shipped S1 summary clarification (#2066), S3 conversational carryover (#2073), S2
+comparison guards (#2098), S4 `link-flow/1` (#2108) and S5 `store-dispatch/1` (this PR). Each
+released domain profile has a ledger fragment under `metric_ledger.d/`, and every requested slot
+carries a disposition in the receipt. Scope stays the bounded grammar; independent domain review of
+the new rows stays pending (issue 29).
+
+### 2026-12-11 — AA 37: multi-period Stores and store route parity
+
+`store-dispatch/1` answers multi-period Stores (owner decision AA37-MULTIPERIOD-1): an optional `period` on the request scope picks one investment period, snapshots are labelled `<period>|<timestep>`, and the start state follows PyPSA's `define_store_constraints` (per-period cyclic, per-period initial energy, global cyclic, `e_initial`), counting only the periods the Store is active. Energies stay on the store weights, not scaled by period years. Route: the energy figures are verified against `/api/results/asset/Store/<name>` (equal weight columns), the loss against the route's net absorbed energy on a whole cyclic horizon. The route weights by the generators column times period years; two tests pin the gap. `StorageUnit` profiles still refuse multi-period networks.

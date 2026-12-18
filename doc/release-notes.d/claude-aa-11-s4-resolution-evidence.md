@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A plan step that edits the model no longer reads done when the edit also changed something it was not asked to, or missed part of the change. The step now stops for review, and it completes only from evidence the app reads itself, never from the assistant's own claim.

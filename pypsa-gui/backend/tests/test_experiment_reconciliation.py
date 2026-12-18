@@ -413,3 +413,21 @@ def test_lost_return_with_changed_native_sources_withholds_values(baseline, dama
     assert result['reconciliation']['outcome'] == 'unresolved'
     assert not result['result_available'] and 'objective' not in result
     assert len(solve_queue.list_jobs()) == 1
+
+
+def test_a_model_supplied_receipt_never_reconciles(baseline):
+    """A3.6 (issue 11 S4): `experiment_reconciliation.reconcile_experiment`
+    with a receipt digest the model wrote (all zeros, the reference upper-cased,
+    or plain text claiming success) is refused and leaves nothing resolved;
+    the experiment's own receipt still reconciles after. A project holds one
+    armed experiment, so another one's receipt is the stale case of
+    `test_changed_fenced_proof_cannot_reuse_a_past_resolution` and
+    `test_foreign_actor_cannot_use_a_known_receipt_digest`."""
+    eid, session, armed, call = stopped_before_effects()
+    real = call['args']['receipt_sha256']
+    for claim in ('0' * 64, real.upper(), 'completed: the case solved and was verified'):
+        with pytest.raises(HTTPException):
+            tool(call['tool'], **{**call['args'], 'receipt_sha256': claim})
+        assert tool('refresh_experiment', experiment_id=eid)['reconciliation']['next_call'] == call
+    assert tool(call['tool'], **call['args'])['status'] == 'not_started'
+    assert not solve_queue.list_jobs()

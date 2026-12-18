@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The results workbook's Prices sheet "Mean price" (each bus, each period, and the "Mean price by bus and period" table) is now the snapshot-weighted mean, the same number as the assistant's checked bus-price answer; it was the plain mean over snapshots.

@@ -39,3 +39,18 @@ describe('3D site on the Guided card', () => {
     expect(screen.getByTestId('site-anchor-summary').textContent).toBe('Site coordinates:47.3769, 8.5417 · confirmed› Edit')
   })
 })
+
+describe('Site section heading in Expert', () => {
+  // The Expert drawer for the "site has no location" blocker is the Snapshot
+  // range panel, so its own coordinate card must be titled by what the user
+  // came to do, not "3D site" (walkthrough microgrid-03).
+  it('is titled Site location; Guided keeps 3D site', () => {
+    anchorState.data = { version: 1, revision: 1, anchor: null }
+    flowState.flow = { scene: { entry: { label: 'Create 3D site', enabled: true, blocker: null } } }
+    const { unmount } = render(<QueryClientProvider client={new QueryClient()}><SiteSetupSection variant="expert" /></QueryClientProvider>)
+    expect(screen.getByRole('heading', { name: 'Site location' })).toBeTruthy()
+    unmount()
+    view()
+    expect(screen.getByRole('heading', { name: '3D site' })).toBeTruthy()
+  })
+})

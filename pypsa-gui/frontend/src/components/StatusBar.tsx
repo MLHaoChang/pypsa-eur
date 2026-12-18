@@ -4,9 +4,14 @@ import toast from 'react-hot-toast'
 import { networkApi } from '../api/network'
 import { simulationApi } from '../api/simulation'
 import { useSimulationStore } from '../store/simulationStore'
+import { solveProgressLabel } from '../utils/solveProgress'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { formatRelativeTime } from '../utils/projectActions'
+import { objectiveBasis, objectiveFigure, objectiveName } from '../pages/results/costBasis'
+
+/** The dot's title when the project is unsaved with no undoable edit (finance-2 walkthrough 04). */
+export const UNSAVED_UNCOUNTED = 'Changes not yet saved, including ones the app made itself, such as a solve'
 
 const STATUS_COLORS: Record<string, string> = {
   idle: 'text-muted', running: 'text-warn', completed: 'text-success',
@@ -21,7 +26,7 @@ function fmtElapsed(ms: number): string {
 }
 
 export default function StatusBar() {
-  const { status, objective, solveTime, runStartedAt } = useSimulationStore()
+  const { status, objective, solveTime, runStartedAt, logLines } = useSimulationStore()
   const clearResults = useSimulationStore(s => s.clearResults)
   const projectName = useUIStore(s => s.projectName)
   const currentProject = useUIStore(s => s.currentProject)
@@ -65,7 +70,9 @@ export default function StatusBar() {
   const { data: liveStatus, dataUpdatedAt: liveAt } = useQuery({
     queryKey: nk(currentProject, 'simulationStatus'),
     queryFn: simulationApi.getStatus,
-    enabled: !!currentProject && watchDispatch,
+    // Fetched once on mount even when idle, so the objective survives a reload
+    // (control-strategy 07); polling stays limited to the watched states.
+    enabled: !!currentProject,
     refetchInterval: watchDispatch ? 3000 : false,
   })
   const prevDispatchRef = useRef<string | null>(null)
@@ -116,7 +123,19 @@ export default function StatusBar() {
     : null
 
   const color = STATUS_COLORS[status] ?? 'text-muted'
-  const objStr = objective != null ? `${(objective / 1e9).toFixed(3)} B€` : '—'
+  // The last solve's objective, read from /simulation/status (set after every
+  // solve and after a reload); the store's value covers a reconnect. In the one
+  // money notation (utils/money.ts). Only a fresh dispatch has a figure: an
+  // edit clears the solve (the backend drops the objective and the app toasts
+  // "Results cleared"), so the bar reads "—" as Results reads "Not run yet"
+  // (control-strategy 07).
+  const solvedObjective = liveStatus
+    ? (liveStatus.dispatch === 'fresh' ? liveStatus.objective ?? null : null)
+    : objective
+  const objStr = objectiveFigure(solvedObjective) ?? '—'
+  // Before the status is read its basis is not known: a plain name, never "LP objective" for what may be a
+  // myopic run's system cost (GK B3 on #2140).
+  const figureName = liveStatus ? objectiveName(liveStatus) : 'Objective'
 
   // Prefer the UI store's project name (set on import/load/save) over PyPSA's
   // internal n.name, which defaults to "Unnamed Network" when not explicitly
@@ -126,8 +145,11 @@ export default function StatusBar() {
   const relative = formatRelativeTime(lastSavedIso)
   // Status text for the project saved-state: dirty wins over saved (a save 5m
   // ago is irrelevant once the user has made new edits).
+  // Depth 0 and unsaved: a write the undo stack does not count (a solve, a
+  // re-derived cost) is unsaved, so no count: "0 unsaved changes" read as clean.
   const savedLine = dirty
-    ? (dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
+    ? (dirtyCount === 0 ? 'Unsaved changes'
+      : dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
     : relative ? `Saved ${relative}`
     : null
 
@@ -140,13 +162,14 @@ export default function StatusBar() {
       <span
         aria-hidden
         className="absolute inset-x-0 top-0 h-px pointer-events-none"
-        style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.5) 50%, transparent)' }}
+        style={{ background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-on-accent) 50%, transparent) 50%, transparent)' }}
       />
       {/* Solver status */}
       <span className={`flex items-center gap-1 ${color}`}>
-        <span className={`inline-block w-1.5 h-1.5 rounded-full bg-current ${status === 'running' ? 'animate-pulse' : ''}`} />
+        <span className={`inline-block w-1.5 h-1.5 rounded-full bg-current ${status === 'running' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
         {status.charAt(0).toUpperCase() + status.slice(1)}
-        {elapsedStr && <span className="tabular-nums" title="Elapsed solve time">· {elapsedStr}</span>}
+        {status === 'running' && <span role="status" data-testid="solve-stage">· {solveProgressLabel(logLines)}</span>}
+        {elapsedStr && <span className="tabular-nums" aria-hidden="true" title="Elapsed solve time">· {elapsedStr}</span>}
       </span>
       <span className="text-border">|</span>
 
@@ -155,10 +178,11 @@ export default function StatusBar() {
         <span
           aria-hidden
           className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-          style={{ background: dirtyUnknown ? '#94a3b8' : dirty ? '#d97706' : '#16a34a' }}
+          style={{ background: dirtyUnknown ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
           title={dirtyUnknown
             ? 'Unknown save state — could not reach the backend to check for unsaved edits'
-            : dirty ? `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}` : 'Project is up-to-date'}
+            : dirty ? (dirtyCount === 0 ? UNSAVED_UNCOUNTED
+              : `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}`) : 'Project is up-to-date'}
         />
         <span className="text-muted">{displayName}</span>
       </span>
@@ -178,7 +202,13 @@ export default function StatusBar() {
       <span className="text-border">|</span>
       <span className="text-muted">{snaps?.count ?? 0} snapshots</span>
 
-      <span className="ml-auto text-muted">Obj: {objStr}</span>
+      {/* Template-e2e 18: the figure names its basis (the LP objective, discounted or not, or under
+          myopic/rolling the horizon system cost), as the Results Summary does. */}
+      <span className="ml-auto text-muted" data-testid="statusbar-objective"
+        title={solvedObjective != null && liveStatus ? `${figureName}: ${objectiveBasis(liveStatus)}. Results › Summary says how it relates to the total system cost.` : undefined}>
+        {figureName}: {objStr}
+        {solvedObjective != null && liveStatus?.objective_discounted_to != null && ` (discounted to ${liveStatus.objective_discounted_to})`}
+      </span>
       {solveTime != null && <span className="text-muted">{solveTime}s</span>}
     </div>
   )

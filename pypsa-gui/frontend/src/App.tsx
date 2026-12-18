@@ -6,11 +6,16 @@ import AppHeader from './layout/AppHeader'
 import ProjectTabs from './layout/ProjectTabs'
 import Sidebar from './layout/Sidebar'
 import PropertiesPanel from './layout/PropertiesPanel'
+import RecipeCard from './layout/properties/RecipeCard'
+import { RECIPE_FIELD } from './pages/hubDesign/holdWords'
+import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
+import ScenarioBundleManager from './pages/scenarioBundle/ScenarioBundleManager'
 import BottomPanel from './layout/BottomPanel'
 import StatusBar from './components/StatusBar'
 import MapModeSwitcher from './components/MapModeSwitcher'
 import SnapshotPicker from './components/SnapshotPicker'
-import TopologyCanvas from './pages/TopologyCanvas'
+import TopologyCanvas, { MINIMAP_MIN_CANVAS_PX } from './pages/TopologyCanvas'
+import { useElementWidth } from './hooks/useElementWidth'
 import MapCanvas from './pages/MapCanvas'
 // The 3D site view is the only lazily-loaded canvas: three.js and its React
 // bindings are ~300 kB gzipped that a user who never opens it should never
@@ -24,7 +29,7 @@ import CapacityBoundsEditor from './pages/CapacityBoundsEditor'
 import Results from './pages/Results'
 import SnapshotsPanel from './pages/SnapshotsPanel'
 import IssuesPanel from './pages/IssuesPanel'
-import OverviewPanel from './pages/OverviewPanel'
+import OverviewPanel, { PocXrDrawerField } from './pages/OverviewPanel'
 import ScenariosPanel from './pages/ScenariosPanel'
 import WorkspacePanel from './pages/WorkspacePanel'
 import CompareView from './pages/CompareView'
@@ -43,30 +48,39 @@ import HubDesignPanel from './pages/hubDesign/HubDesignPanel'
 import { FieldDrawer } from './components/FieldDrawer'
 import { FlowReturnButton } from './layout/FlowReturnButton'
 import { ConnectionLimits } from './components/gridReadiness/ConnectionLimits'
+import { DispatchLimitsEditor, isDispatchLimitTarget } from './pages/hubDesign/cards/IslandRequirementsCard'
 import CommandPalette from './components/CommandPalette'
 import ShortcutsHelp from './components/ShortcutsHelp'
 import RescaleDialogHost from './components/RescaleDialogHost'
+import { WorkbookImportHost } from './components/workbook/WorkbookImportDialog'
+import { ModelImportHost } from './components/workbook/ModelImportDialog'
 import { GuidedTourHost } from './components/GuidedTour'
 import CrashRecoveryBanner from './components/CrashRecoveryBanner'
 import LockBanner from './components/LockBanner'
+import RunStrip from './components/runStatus/RunStrip'
+import RunNotices from './components/runStatus/RunNotices'
 import ProjectMismatchBanner from './components/ProjectMismatchBanner'
-import { useProjectMismatchDetection } from './hooks/useProjectMismatchDetection'
+import { ProjectMismatchWatcher } from './hooks/useProjectMismatchDetection'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import AssistantDock from './components/AssistantDock'
+import GuideDrawer from './catalogue/GuideDrawer'
 import { useDockAutoCollapse } from './layout/dockAutoCollapse'
 import { useUIStore, type SlidePanel } from './store/uiStore'
 import { authEnabled } from './auth/config'
 import AuthMismatchGate from './auth/AuthMismatchGate'
 import { networkApi } from './api/network'
 import { projectsApi } from './api/projects'
+import { useProjectDeepLink } from './hooks/useProjectDeepLink'
+import ProjectOpeningBanner from './components/ProjectOpeningBanner'
 import { simulationApi, createLogStream } from './api/simulation'
 import { acquireProjectLock, invalidateNetworkQueries, stopLockHeartbeat, switchToProject } from './utils/projectActions'
 import { nk } from './utils/queryKeys'
 import { appLog, useSimulationStore } from './store/simulationStore'
-import { PanelChromeContext, type PanelChrome } from './components/PageKit'
+import { PanelChromeContext, PanelHeaderRow, type PanelChrome } from './components/PageKit'
 import { NextSectionButton } from './components/NextSectionButton'
 import { PANEL_SECTION } from './layout/flowSections'
-import { SITE_ANCHOR_TARGET, openSectionInExpert } from './layout/flowNavigation'
+import { PANEL_META } from './layout/panelMeta'
+import { POC_XR_TARGET, SITE_ANCHOR_TARGET, openSectionInExpert } from './layout/flowNavigation'
 import BackToHubResults from './components/BackToHubResults'
 import SiteAnchorField from './site3d/SiteAnchorField'
 
@@ -124,36 +138,12 @@ class AppErrorBoundary extends React.Component<
 // Properties + Bottom panels hide while a tab panel is active. A slim
 // breadcrumb header carries a Close affordance; Esc also closes (handled in
 // App's global key handler).
-// The eyebrow names the sidebar step the panel opens from (M2: BUILD, TIME,
-// ECONOMICS, RUN, RESULTS, STUDIES, REPORTS; the project's own panels say PROJECT).
-const PANEL_META: Record<SlidePanel, { eyebrow: string; title: string }> = {
-  overview:   { eyebrow: 'PROJECT',    title: 'Project info' },
-  snapshots:  { eyebrow: 'REPORTS',    title: 'Network snapshots' },
-  scenarios:  { eyebrow: 'REPORTS',    title: 'Scenarios' },
-  compare:    { eyebrow: 'REPORTS',    title: 'Compare scenarios' },
-  timeseries: { eyebrow: 'TIME',       title: 'Time series' },
-  simparams:  { eyebrow: 'RUN',        title: 'Solver settings' },
-  horizon:    { eyebrow: 'TIME',       title: 'Model horizon' },
-  economics:  { eyebrow: 'ECONOMICS',  title: 'Economics' },
-  capacityBounds: { eyebrow: 'BUILD',  title: 'Capacity bounds' },
-  issues:     { eyebrow: 'RUN',        title: 'Issues' },
-  results:    { eyebrow: 'RESULTS',    title: 'Results' },
-  solveQueue: { eyebrow: 'RUN',        title: 'Solve queue' },
-  gridspine:  { eyebrow: 'STUDIES',    title: 'Planning → dynamics' },
-  reports:    { eyebrow: 'REPORTS',    title: 'Reports' },
-  campusElectrical: { eyebrow: 'CONNECTION & GRID', title: 'Grid connection' },
-  campusStudy: { eyebrow: 'SCENARIOS & OPTIMISATION', title: 'Grid study' },
-  campusResults: { eyebrow: 'RESULTS', title: 'Grid study results' },
-  profiles:   { eyebrow: 'BUILD',     title: 'Profile studio' },
-  decision:   { eyebrow: 'STUDIES',    title: 'Decision study' },
-  workspace:  { eyebrow: 'PROJECT',    title: 'Workspace' },
-  library:    { eyebrow: 'PROJECT',    title: 'Commercial library' },
-  settings:   { eyebrow: 'APPLICATION', title: 'Settings' },
-  hubDesign:  { eyebrow: 'GUIDED',     title: 'Hub design' },
-}
+// The eyebrow is the flow section name (layout/panelMeta.ts).
 
 /** The flow items whose Guided drawer shows a grid-readiness limit line: item field → row kind. */
-const LIMIT_FIELDS: Record<string, string[]> = { connection_ramp: ['ramp_rate'], oscillation: ['oscillation'], eh_sk_mva: ['scr'] }
+const LIMIT_FIELDS: Record<string, string[]> = { connection_ramp: ['ramp_rate'], oscillation: ['oscillation'], eh_sk_mva: ['scr'],
+  connection_limit: ['connection_limit'], background_harmonics: ['background_harmonics'],
+  contingency_list: ['contingency_list'] }
 
 // Tabs that take the whole main area (canvas hidden) rather than opening as a
 // half-width panel beside the canvas — their charts, tables, and two-column
@@ -194,10 +184,12 @@ function fullPageContent(panel: SlidePanel): React.ReactNode {
 
 export function FullPageTab({ panel, onClose }: { panel: SlidePanel; onClose: () => void }) {
   const uiMode = useUIStore(s => s.uiMode)
+  // A jump that set its own "Back to <origin>" (FlowReturnButton) is the one way back.
+  const hasFlowReturn = useUIStore(s => !!s.flowReturn)
   // Guided reaches the grid checks from the hub design's Results step, so the
   // header names that step and offers the way back (UX template audit N5).
   const fromHub = uiMode === 'guided' && (panel === 'campusElectrical' || panel === 'campusStudy' || panel === 'campusResults')
-  const meta = fromHub ? { ...PANEL_META[panel], eyebrow: 'HUB DESIGN · GRID PLAN' } : PANEL_META[panel]
+  const meta = fromHub ? { ...PANEL_META[panel], eyebrow: 'Hub design · grid plan' } : PANEL_META[panel]
   // A page that draws its own PageHeader claims the header row: it renders
   // ONE compact row with the Close button, and this breadcrumb steps aside
   // (UX assessment Q12; see PanelChromeContext in PageKit).
@@ -221,24 +213,15 @@ export function FullPageTab({ panel, onClose }: { panel: SlidePanel; onClose: ()
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-bg">
       {/* Slim breadcrumb header — eyebrow / title + Close. */}
-      {!headerClaimed && <div className="flex items-center gap-2 px-5 h-9 border-b border-border bg-bg-2 shrink-0">
-        <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-accent">
-          {meta.eyebrow}
-        </span>
-        <span className="text-border-3">/</span>
-        <span className="text-[12px] font-semibold text-text tracking-[-0.005em]">{meta.title}</span>
-        <span className="flex-1" />
-        {fromHub && <BackToHubResults />}
-        {next}
-        <button
-          onClick={onClose}
-          title="Close (Esc)"
-          className="flex items-center gap-1.5 text-[11px] text-muted hover:text-text px-2 py-1 rounded hover:bg-panel transition-colors"
-        >
-          Close
-          <span className="text-[15px] leading-none">×</span>
-        </button>
-      </div>}
+      {!headerClaimed && (
+        <PanelHeaderRow
+          eyebrow={meta.eyebrow}
+          title={meta.title}
+          leading={fromHub && !hasFlowReturn ? <BackToHubResults /> : undefined}
+          next={next}
+          onClose={onClose}
+        />
+      )}
       <div className="flex-1 min-h-0 overflow-hidden">
         <PanelChromeContext.Provider value={chrome}>
           {fullPageContent(panel)}
@@ -249,6 +232,8 @@ export function FullPageTab({ panel, onClose }: { panel: SlidePanel; onClose: ()
 }
 
 export default function App() {
+  const [companionAnchorEl, setCompanionAnchorEl] = useState<HTMLDivElement | null>(null)
+  const companionAnchorWidth = useElementWidth(companionAnchorEl)
   // The assistant dock steps aside over Results and when no key is set,
   // unless pinned (UX overhaul S5, owner decision Q5a).
   useDockAutoCollapse()
@@ -285,13 +270,15 @@ export default function App() {
     if (uiMode !== 'guided' || !currentProject) return
     if (hubDesignAutoOpenedFor.current === currentProject) return
     if (guidedTourHolds > 0) return
-    if (activeSlidePanel != null) {
+    // Site 3D with no panel is a place the user chose (also what "Back to
+    // Site 3D" restores from Expert): the hub design does not cover it.
+    if (canvasView === 'site' || activeSlidePanel != null) {
       hubDesignAutoOpenedFor.current = currentProject
       return
     }
     hubDesignAutoOpenedFor.current = currentProject
     setSlidePanel('hubDesign')
-  }, [uiMode, currentProject, activeSlidePanel, guidedTourHolds, setSlidePanel])
+  }, [uiMode, currentProject, activeSlidePanel, canvasView, guidedTourHolds, setSlidePanel])
 
   // Apply theme + density to <html> so CSS-var overrides in index.css kick in.
   // Done on <html> (not <body>) because the @theme block lives at :root scope —
@@ -306,7 +293,6 @@ export default function App() {
   const qc = useQueryClient()
   const [recoveryAttempted, setRecoveryAttempted] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
-  const resumeProjectRef = useRef<string | null>(null)
 
   // Backend project list — used in two places: (1) prune recents of names that
   // no longer exist on disk (after a delete from another tab), (2) seed
@@ -325,7 +311,6 @@ export default function App() {
   // still loading we cannot tell, so the check waits for it.
   const tabIsStudy = projectsPending || (!!currentProject && !!backendProjects
     && recoveryFor(backendProjects, currentProject) === 'study')
-  useProjectMismatchDetection(tabIsStudy)
 
   useEffect(() => {
     if (!backendProjects) return
@@ -381,32 +366,8 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Post-login resume: when auth routes bounce the user back to `/app` with a
-  // `?project=` query, activate that project once and strip the query param so
-  // refreshes don't keep replaying the handoff.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const resumeProject = params.get('project')
-    if (!resumeProject) return
-    if (resumeProjectRef.current === resumeProject) return
-    resumeProjectRef.current = resumeProject
-
-    const stripProjectParam = () => {
-      const nextParams = new URLSearchParams(window.location.search)
-      if (nextParams.get('project') !== resumeProject) return
-      nextParams.delete('project')
-      const query = nextParams.toString()
-      const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
-      window.history.replaceState({}, '', nextUrl)
-    }
-
-    if (resumeProject === currentProject) {
-      stripProjectParam()
-      return
-    }
-
-    void switchToProject(resumeProject, qc).finally(stripProjectParam)
-  }, [currentProject, qc])
+  // Post-login resume: activate the `?project=` link once (see the hook).
+  useProjectDeepLink(currentProject, qc)
 
   // Edit-lock acquisition on mount (auth mode). Covers the plain-reload path
   // where `currentProject` is restored from localStorage but NO switch/resume
@@ -422,6 +383,19 @@ export default function App() {
     if (proj) void acquireProjectLock(proj)
     return () => { stopLockHeartbeat() }
   }, [])
+
+  // A reload keeps the server-side active project, so nothing re-activates it
+  // and the viewer role would go unnoticed: read the caller's access from the
+  // project list whenever the current project changes.
+  useEffect(() => {
+    if (!authEnabled || !currentProject) return
+    let cancelled = false
+    projectsApi.list().then(ps => {
+      const p = ps.find(x => x.id === currentProject || x.name === currentProject)
+      if (p && !cancelled) useUIStore.getState().setProjectAccess(p)
+    }).catch(() => { /* the activate/load response also reports it */ })
+    return () => { cancelled = true }
+  }, [currentProject])
 
   // Simulation reconnect: on mount, ask the backend whether a solve is in
   // flight. If yes, restore the in-memory store to `status='running'` and
@@ -493,6 +467,7 @@ export default function App() {
             const proj = useUIStore.getState().currentProject
             qc.invalidateQueries({ queryKey: nk(proj, 'results') })
             qc.invalidateQueries({ queryKey: nk(proj, 'simulationStatus') })
+            qc.invalidateQueries({ queryKey: nk(proj, 'flow') })
           },
           (reason) => {
             useSimulationStore.getState().setStatus('failed')
@@ -684,6 +659,16 @@ export default function App() {
     <AuthMismatchGate>
       <AppErrorBoundary>
       <div className="flex flex-col h-screen overflow-hidden bg-bg">
+        {/* First Tab stop: jump past the header and sidebar to the work area. */}
+        <a
+          href="#main-content"
+          data-testid="skip-to-main"
+          onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}
+          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:rounded focus:bg-panel focus:px-3 focus:py-1.5 focus:text-[11px] focus:text-text focus:outline focus:outline-2 focus:outline-accent"
+        >
+          Skip to main content
+        </a>
+        <ProjectMismatchWatcher isStudy={tabIsStudy} />
         {/* ── Crash recovery banner ──────────────────────────────────── */}
         {/* Renders only when a project has an orphaned `.tmp` sibling — a
             tell-tale of a save killed before the atomic rename. Hidden
@@ -696,10 +681,20 @@ export default function App() {
             (auth mode). Hidden otherwise so it takes no vertical space. */}
         <LockBanner />
 
+        {/* ── Run strip (run progress) ───────────────────────────────── */}
+        {/* While this project's run is queued or going on: what runs, how
+            far, the estimate, and the read-only line while it is solved. */}
+        <RunStrip />
+        {/* Finish/fail notices for my runs (slice 3); they render in the toaster. */}
+        <RunNotices />
+
         {/* ── Tab / backend project mismatch (A2) ───────────────────── */}
         {/* Renders only while this tab's project and the backend's binding
             disagree; the tab's writes are paused until Reload or Switch. */}
         <ProjectMismatchBanner />
+
+        {/* ── Project opening progress ───────────────────────────────── */}
+        <ProjectOpeningBanner />
 
         {/* ── App header ─────────────────────────────────────────────── */}
         <AppHeader />
@@ -716,7 +711,8 @@ export default function App() {
           {/* Zone 2 — Centre: the canvas (+ bottom panel). Most sidebar tabs
               open alongside it as a HALF-WIDTH panel (the canvas stays visible,
               shrunk to the other half); Results takes the whole area. */}
-          <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
+          <main id="main-content" tabIndex={-1} className="flex flex-1 min-w-0 min-h-0 overflow-hidden outline-none">
+            {!activeSlidePanel && <h1 className="sr-only text-h2">{canvasView === 'site' ? '3D site' : canvasView === 'blank' ? 'Network canvas' : 'Map'}</h1>}
 
             {/* Canvas column — full width normally, the rest beside a tab panel,
                 hidden while a full-screen tab (Results) occupies the area. Kept
@@ -746,11 +742,13 @@ export default function App() {
                 {/* L2 (LC-04): the assistant's floating launcher lands here
                     (AssistantDock portals it), over the canvas only: above the
                     bottom panel and left of the Properties / slide panel. */}
-                <div id="companion-anchor" data-testid="companion-anchor"
+                <div id="companion-anchor" data-testid="companion-anchor" ref={setCompanionAnchorEl}
                   className={`absolute inset-x-0 top-0 z-40 pointer-events-none [&>*]:pointer-events-auto ${
-                    // Above the schematic's minimap (bottom-right); clear of
-                    // the snapshot bar (bottom-centre) on the other views.
-                    canvasView === 'blank' ? 'bottom-[176px]' : 'bottom-14'}`} />
+                    // Above the schematic's minimap (bottom-right) while it shows
+                    // (it folds away on a narrow canvas); clear of the snapshot
+                    // bar (bottom-centre) on the other views.
+                    canvasView === 'blank' && (companionAnchorWidth == null || companionAnchorWidth >= MINIMAP_MIN_CANVAS_PX)
+                      ? 'bottom-[176px]' : 'bottom-14'}`} />
                 <div className="absolute inset-0 z-10 pointer-events-none [&>*]:pointer-events-auto">
                   <MapModeSwitcher />
                   {/* Snapshot picker / playback bar for the results overlay —
@@ -789,7 +787,7 @@ export default function App() {
                 </ErrorBoundary>
               </div>
             )}
-          </div>
+          </main>
 
           {/* Zone 3 — Right properties panel. Only renders alongside the
               Topology Canvas — hidden while a tab panel occupies the right half. */}
@@ -811,15 +809,29 @@ export default function App() {
               dock and collapsed companion use this body as their positioned
               container while the chat stays mounted. */}
           <AssistantDock />
+          <GuideDrawer />
           {uiMode === 'guided' && (
             <FieldDrawer>
               {t => t.field === SITE_ANCHOR_TARGET.field
                 // Site 3D rule 4: the coordinate field's Guided home.
                 ? <div className="px-3 py-2"><SiteAnchorField /></div>
+                : t.field === POC_XR_TARGET.field
+                // AS-18: the PoC X/R field's Guided home, the field alone over the Project card.
+                ? <PocXrDrawerField />
                 : LIMIT_FIELDS[t.field ?? '']
                 // The grid-readiness limits' one editor (DC 03 slice 6): a to-check ramp or oscillation
                 // limit opens its line; the fault level's value and source are one line too.
                 ? <div className="px-3"><ConnectionLimits only={LIMIT_FIELDS[t.field ?? '']} /></div>
+                : isDispatchLimitTarget(t)
+                // Control-strategy 03: an off-grid site's reserve or renewable-fraction row opens the
+                // Island requirements card's dispatch-limits editor.
+                ? <div className="px-3 py-2"><DispatchLimitsEditor onDone={() => useUIStore.getState().setFieldDrawer(null)} /></div>
+                : t.field === SCENARIO_BUNDLE_FIELD && currentProject
+                // DC chain 31: "Three futures", compact, from the Improve card.
+                ? <div className="px-3 py-2"><ScenarioBundleManager project={currentProject} compact /></div>
+                : t.field === RECIPE_FIELD && t.entity
+                // Gap 03: a section 2 recipe row's Guided home, the recipe card alone over the card.
+                ? <div className="px-3 py-2"><RecipeCard name={t.entity} /></div>
                 : t.component && t.entity
                 ? <PropertiesPanel />
                 : <FullPageTab panel={t.panel as SlidePanel} onClose={() => useUIStore.getState().setFieldDrawer(null)} />}
@@ -839,6 +851,9 @@ export default function App() {
             asks about it. See store/rescaleStore.ts for why this moved out of
             MapCanvasInner. */}
         <RescaleDialogHost />
+        {/* The Excel input workbook import (Start tile, wizard From file, Import redirect). */}
+        <WorkbookImportHost />
+        <ModelImportHost />
         {/* Tours launched with a `prepare` step (the EH tagging tour closes
             the Results panel its button lives in, so the button cannot host
             it). Renders nothing until such a tour starts. */}

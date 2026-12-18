@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
+import { CURTAILMENT_RATE } from './headlineWords'
 import { useQuery } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
 import ResultState from '../../components/ResultState'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts'
-import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { networkApi } from '../../api/network'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -13,8 +14,10 @@ import type { Generator } from '../../api/types'
 import {
   type TSPayload, type WeightCtx, weightedSum, aggregateTS,
   isRenewableCarrier, shortStamp, useWeightCtx, WindowCapBanner,
-  CHART_GRID, CHART_AXIS, CHART_TOOLTIP, yAxisLabel,
+  CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_TOOLTIP, yAxisLabel, chartFigure, ChartFrame, ChartZero, CHART_HEIGHT,
 } from './shared'
+import HourDayHeatmap from './HourDayHeatmap'
+import { heatScale, hourDayGrid, spansPeriods, PICK_ONE_PERIOD } from './hourDay'
 import { resolveRange, useResultsFilter } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import NotSolved from './NotSolved'
@@ -27,7 +30,7 @@ import CurtailmentByCause from './CurtailmentByCause'
 // time series the Dispatch tab uses as an overlay, but here we surface it
 // as a dedicated panel with per-carrier breakdown + time-series chart.
 
-const ACCENT = '#d97706'    // amber — matches the curtailment toggle in Dispatch
+const ACCENT = 'var(--color-warn)'    // amber — matches the curtailment toggle in Dispatch
 
 export default function Curtailment() {
   const currentProject = useUIStore(s => s.currentProject)
@@ -36,17 +39,24 @@ export default function Curtailment() {
   // SNAPSHOT INDEX (not a results payload) — same hook Dispatch uses so the
   // per-snapshot queries below can be windowed before any payload exists.
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
-  const { data: curtailTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'curtailment', win.from, win.to),
-    queryFn: () => resultsApi.getCurtailment(fetchRange),
+  // A5.2: curtailment and its plants' dispatch as one bound view (one solve, one
+  // binding), so a chat navigation can prove the figures shown.
+  const { data: displayed, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'curtailment', win.from, win.to),
+    queryFn: () => displayedResultsApi.curtailment(fetchRange),
     enabled: winValid,
   })
+  const curtailTS = displayed?.data.curtailment
+  const gensTS = displayed?.data.generators
   const { data: generators = [], isSuccess: generatorsLoaded } = useQuery({ queryKey: nk(currentProject, 'generators'), queryFn: networkApi.getGenerators })
   // WeightCtx + timeline assembled by the shared hook (fetches /snapshots +
   // /investmentPeriods) — same recipe as the Dispatch tab so the per-period ×
   // snapshot-weight scaling of the curtailment KPI matches.
   const { weightCtx, refIndex, refPeriods } = useWeightCtx(curtailTS as TSPayload | null)
-  const range = resolveRange(refIndex, filter, refPeriods)
+  const { from, to } = resolveRange(refIndex, filter, refPeriods)
+  // One object per window, not per render: the memos below key on it, and the
+  // app re-renders this tab every few seconds while it polls.
+  const range = useMemo(() => ({ from, to }), [from, to])
 
   // Per-carrier curtailment energy: each renewable generator's curtailment
   // column is summed by carrier so multi-carrier networks (e.g. solar + wind)
@@ -80,15 +90,40 @@ export default function Curtailment() {
   const aggSeries = useMemo(() => aggregateTS(
     curtailTS as TSPayload | null, renewableNames, range,
   ), [curtailTS, renewableNames, range])
+  // The same curtailed power by calendar day and hour of day: which hours of
+  // the day, and which days, the renewables were turned down.
+  const curtailMap = useMemo(() => {
+    if (!aggSeries) return null
+    const grid = hourDayGrid(aggSeries.map(r => r.snapshot), aggSeries.map(r => r.value))
+    return { grid, scale: heatScale([grid], true) }
+  }, [aggSeries])
+
+  // The chart element is kept while the series is the same: a full year is
+  // 8760 x-axis ticks, and Recharts measures every one of them on each render.
+  const overTime = useMemo(() => aggSeries && (
+    <ResponsiveContainer width="100%" height={CHART_HEIGHT.lg}>
+      <AreaChart data={thinRows(aggSeries)} margin={{ top: 18, right: 40, left: 0, bottom: 0 }}>
+        <defs>
+          <linearGradient id="curtGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={ACCENT} stopOpacity={0.4} />
+            <stop offset="95%" stopColor={ACCENT} stopOpacity={0.05} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid {...CHART_GRID} />
+        <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(aggSeries).length)} />
+        <YAxis {...CHART_AXIS} label={yAxisLabel('Curtailment (MW)')} />
+        <Tooltip {...CHART_TOOLTIP}
+          labelFormatter={shortStamp}
+          formatter={(v: number) => [`${v.toFixed(1)} MW`, 'curtailed']} />
+        <Area type="monotone" dataKey="value"
+          stroke={ACCENT} fill="url(#curtGrad)" strokeWidth={1.6} dot={false} />
+      </AreaChart>
+    </ResponsiveContainer>
+  ), [aggSeries])
 
   // Totals: curtailment energy + percent vs (curtailed + delivered) using
   // the renewable generators' supply for the denominator. Comes from the
   // Dispatch tab's same formula so the two views stay reconciled.
-  const { data: gensTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'generators', win.from, win.to),
-    queryFn: () => resultsApi.getGeneratorResults(undefined, fetchRange),
-    enabled: winValid,
-  })
   const totals = useMemo(() => {
     const curt = weightedSum(curtailTS as TSPayload | null, renewableNames, weightCtx, range, 'generators') ?? 0
     const delivered = weightedSum(gensTS as TSPayload | null, renewableNames, weightCtx, range, 'generators') ?? 0
@@ -97,6 +132,14 @@ export default function Curtailment() {
     return { curt, delivered, pct }
   }, [curtailTS, gensTS, renewableNames, weightCtx, range])
 
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !curtailTS) {
+    return (
+      <div className="p-6" data-testid="curtailment-error">
+        <ResultState state="unavailable" reason="The curtailment could not be read. Try again in a moment." />
+      </div>
+    )
+  }
   if (!curtailTS) {
     return (
       <NotSolved what="Curtailment" />
@@ -116,18 +159,19 @@ export default function Curtailment() {
     : {}
 
   return (
-    <div className="flex flex-col h-full overflow-auto p-4 gap-4">
+    <div data-testid="results-view-curtailment" className="flex flex-col h-full overflow-auto p-4 gap-4 results-scroll-clear [&>*]:shrink-0"
+      data-result-tab="curtailment" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
       {/* Truncated-window banner — see FIX 1 secondary in the
           results-tabs-window final review: a narrow-but-wide window can
           still hit the server's MAX_RESPONSE_VALUES cap. */}
       <WindowCapBanner payloads={[curtailTS as TSPayload | null, gensTS as TSPayload | null]} />
       <header>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+        <h3 className="text-h3 font-semibold text-text">
           Renewable curtailment
           <span className="ml-2 text-[10px] font-normal text-muted">{periodLabel}</span>
         </h3>
         <p className="text-[11px] text-muted mt-1">
-          Σ max(p_max_pu × p_nom_opt − p, 0) — energy the LP rejected over the renewable
+          Σ max(availability × optimised capacity − output, 0) — energy the LP rejected over the renewable
           generation envelope.
         </p>
       </header>
@@ -142,13 +186,13 @@ export default function Curtailment() {
              {...tileState} />
         <Kpi label="Delivered renewable" value={fmtEnergy(totals.delivered)}
              hint="Σ renewable dispatch over the same range, for context." />
-        <Kpi label="Curtailment rate" value={`${totals.pct.toFixed(2)} %`}
+        <Kpi label={CURTAILMENT_RATE} value={`${totals.pct.toFixed(2)} %`}
              hint="curtailed ÷ (curtailed + delivered)."
              {...tileState} />
       </div>
 
       {/* Per-carrier table */}
-      <section className="rounded-[10px] border border-border bg-bg overflow-hidden">
+      <section className="rounded-card border border-border bg-bg overflow-hidden">
         <header className="px-4 py-2.5 border-b border-border bg-bg-2">
           <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">By carrier</span>
         </header>
@@ -186,42 +230,28 @@ export default function Curtailment() {
       <CurtailmentByCause />
 
       {/* Time series — aggregated curtailment over renewables */}
-      <section className="rounded-[10px] border border-border bg-bg overflow-hidden">
-        <header className="px-4 py-2.5 border-b border-border bg-bg-2">
-          <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
-            Curtailment over time
-          </span>
-          <span className="ml-2 text-[10px] text-muted">aggregated MW · {periodLabel}</span>
-        </header>
-        <div className="p-3">
-          {nothingCurtailed ? (
-            <p className="text-[12px] text-muted py-2">
-              No curtailment in this range: all available renewable energy was used.
-            </p>
-          ) : aggSeries && aggSeries.length > 0 ? (
-            <ResponsiveContainer width="100%" height={280}>
-              <AreaChart data={aggSeries} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="curtGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={ACCENT} stopOpacity={0.4} />
-                    <stop offset="95%" stopColor={ACCENT} stopOpacity={0.05} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid {...CHART_GRID} />
-                <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
-                <YAxis {...CHART_AXIS} label={yAxisLabel('Curtailment (MW)')} />
-                <Tooltip {...CHART_TOOLTIP}
-                  labelFormatter={shortStamp}
-                  formatter={(v: number) => [`${v.toFixed(1)} MW`, 'curtailed']} />
-                <Area type="monotone" dataKey="value"
-                  stroke={ACCENT} fill="url(#curtGrad)" strokeWidth={1.6} dot={false} />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <p className="text-[11px] text-muted py-2">No curtailment time series for the selected range.</p>
-          )}
-        </div>
-      </section>
+      <ChartFrame testId="curtailment-over-time-frame" title="Curtailment over time" hint={`aggregated MW · ${periodLabel}`}>
+        {nothingCurtailed ? (
+          <ChartZero>No curtailment in this range: all available renewable energy was used.</ChartZero>
+        ) : aggSeries && aggSeries.length > 0 ? (
+          <>{overTime}<ThinNote rows={aggSeries} /></>
+        ) : (
+          <ChartZero>No curtailment time series for the selected range.</ChartZero>
+        )}
+      </ChartFrame>
+
+      {curtailMap && (
+        <HourDayHeatmap
+          title="Curtailment by hour and day"
+          figure={curtailMap.scale && curtailMap.scale.max > 0
+            ? chartFigure(`${curtailMap.scale.max.toFixed(1)} MW`, 'highest hour') : undefined}
+          hint="curtailed renewable power in each hour"
+          grid={curtailMap.grid} scale={curtailMap.scale}
+          colour="var(--color-warn)"
+          format={v => `${v.toFixed(1)} MW`}
+          csv="curtailment_MW" filename="curtailment_hour_by_day"
+          unavailable={spansPeriods(refPeriods, range.from, range.to) ? PICK_ONE_PERIOD : null} />
+      )}
       </>)}
     </div>
   )

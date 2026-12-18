@@ -100,7 +100,8 @@ facts; it does not cover unexpressed user goals.
 
 To replay history, supply `evidence_id` with the exact original retained scope
 and `retain: true`. Retained raw evidence is recalculated without reading
-foreground outputs; ownership/ACLs and checksum validation still apply.
+foreground outputs; ownership/ACLs and the record MAC (a server key outside
+the record store, `assurance_records.seal`) still apply.
 For signed comparisons, request `cost_delta` and/or `cost_change_percent` and
 supply `comparison_evidence_id` from a compatible retained baseline. Profile,
 project, entity, snapshot window and cost basis must match. Delta is candidate
@@ -435,3 +436,30 @@ remain unavailable. Same-basis retained comparisons, bounded follow-ups,
 native restart recovery, JSON/ZIP exports and profile rollback use shared guards.
 The [bounded plan and independent arithmetic](storage-economics-plan.md) define
 the acceptance boundary; full-domain review and release calibration remain open.
+
+## Frozen version-1 contracts (A0.4, 2026-11-04)
+
+`pypsa-gui/backend/harness/assurance_contracts.v1.json` is the reviewed snapshot
+of every server-owned v1 contract: `request_scope`, `observed_draft`,
+`computed_draft`, `effect_guard`, `profiles` (metrics and definitions per
+profile), `checked_tools` (input-schema SHA-256) and, from issue 02 (FILL-11-6),
+the returned shapes in `harness/assurance_shapes.py`: `evidence_identity` (the
+public evidence record per adapter version, plus `scoped_result` and
+`calculated_result`), `answer_receipt` (per receipt policy version) and
+`checked_tool_results` (each checked tool's model-visible result, `_assurance`
+included). An autouse fixture in `tests/conftest.py` validates every public
+evidence record, built receipt and checked tool result the suite produces
+against these models, so a returned field added in code fails CI until the
+contract is reviewed. `tests/test_assurance_contracts.py`
+fails when the live contracts differ. To change a contract, review it, then run
+`python -m harness.assurance_contracts --write` from `pypsa-gui/backend`. Each
+contract declares a direction in `directions`. The server validates an `accepts`
+contract (`request_scope`, the drafts, `effect_guard`). There, an optional field,
+enum value or wider bound is additive. Removal, narrowing or a new required field
+breaks. A consumer reads a `returns` contract (`profiles`, `checked_tools`). There,
+every existing entry is frozen and only a new entry is additive. A break needs a
+new profile, adapter or receipt policy version beside the old one, or a protocol
+version bump. A contract with
+no direction fails the build. `pending` lists contracts not yet
+frozen, with their owning tickets. The compatibility rule is owner decision
+AA-V1-CHANGE-1.

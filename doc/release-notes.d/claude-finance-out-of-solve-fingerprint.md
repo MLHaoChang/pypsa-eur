@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Editing a finance input other than the currency no longer marks the optimisation "Out of date"; only the investment case goes stale, and one investment-case run clears it. Projects solved before this change still read current (a new fingerprint recipe, v2, that accepts the old one).

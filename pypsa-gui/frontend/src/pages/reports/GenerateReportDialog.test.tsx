@@ -7,8 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import userEvent from '@testing-library/user-event'
-import { ReportsError } from '../../api/reports'
+import { ReportsError, type ChartSnapshot } from '../../api/reports'
+import { resetReportCharts } from '../results/reportCharts'
 import { DEFAULT_SECTION_CHOICES, GenerateReportDialog } from './GenerateReportDialog'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -18,6 +20,20 @@ const uploads = vi.hoisted(() => ({ listUploads: vi.fn() }))
 vi.mock('../../api/uploads', async () => {
   const real = await vi.importActual<typeof import('../../api/uploads')>('../../api/uploads')
   return { ...real, ...uploads }
+})
+
+const charts = vi.hoisted(() => ({
+  listReportCharts: vi.fn(), removeReportChart: vi.fn(), getReportVariants: vi.fn(),
+}))
+vi.mock('../../api/reports', async () => {
+  const real = await vi.importActual<typeof import('../../api/reports')>('../../api/reports')
+  return { ...real, ...charts }
+})
+
+const SNAP = (over: Partial<ChartSnapshot>): ChartSnapshot => ({
+  id: 'chart-0123456789abcdef', view: 'v', title: 'Dispatch stack', figure: 'f', unit: null,
+  source_line: 'Latest solve · solved', period: null, out_of_date_when_added: false, created_at: 't',
+  earlier_solve: false, rows_total: 1, ...over,
 })
 
 const TEMPLATE_UPLOAD = {
@@ -34,9 +50,17 @@ function renderDialog(over: Partial<React.ComponentProps<typeof GenerateReportDi
   return { onGenerate, onClose }
 }
 
+/** A toast argument as text: a string, or the JSX of a refusal with its link. */
+const toastText = (arg: unknown): string =>
+  typeof arg === 'string' ? arg : renderToStaticMarkup(arg as React.ReactElement).replace(/<[^>]*>/g, '')
+
 beforeEach(() => {
   toast.success.mockReset()
   toast.error.mockReset()
+  resetReportCharts()
+  charts.listReportCharts.mockReset().mockResolvedValue({ charts: [], limit: 12 })
+  charts.removeReportChart.mockReset().mockResolvedValue(undefined)
+  charts.getReportVariants.mockReset().mockResolvedValue(null)
   uploads.listUploads.mockReset().mockResolvedValue([TEMPLATE_UPLOAD])
 })
 
@@ -75,6 +99,16 @@ describe('GenerateReportDialog', () => {
     expect(toast.success).toHaveBeenCalled()
   })
 
+  it('says a plain report was created, not that generation started, when no LLM profile is set', async () => {
+    const user = userEvent.setup()
+    const onGenerate = vi.fn().mockResolvedValue({ status: 'done', report_id: 'a1b2c3d4e5f60718', mode: 'plain' })
+    const { onClose } = renderDialog({ onGenerate })
+    await user.click(screen.getByTestId('generate-submit'))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(String(toast.success.mock.calls[0][0])).toMatch(/stored results/i)
+    expect(String(toast.success.mock.calls[0][0])).not.toMatch(/started/i)
+  })
+
   it('submits title, a free-form language, the picked sections and the instruction', async () => {
     const user = userEvent.setup()
     const { onGenerate } = renderDialog()
@@ -103,8 +137,8 @@ describe('GenerateReportDialog', () => {
   it.each([
     ['report_job_in_flight', 409, /already being written/i],
     ['no_evidence', 400, /run a study first/i],
-    ['missing_api_key', 400, /configure an LLM profile in Settings/i],
-    ['sdk_not_installed', 400, /configure an LLM profile in Settings/i],
+    ['missing_api_key', 400, /needs an LLM profile with a key/i],
+    ['sdk_not_installed', 400, /needs an LLM profile with a key/i],
     ['project_locked', 409, /being edited by another user/i],
   ])('toasts the copy for %s and stays open', async (kind, status, copy) => {
     const user = userEvent.setup()
@@ -114,7 +148,7 @@ describe('GenerateReportDialog', () => {
     ))
     await user.click(screen.getByTestId('generate-submit'))
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
-    expect(String(toast.error.mock.calls[0][0])).toMatch(copy)
+    expect(toastText(toast.error.mock.calls[0][0])).toMatch(copy)
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
@@ -177,5 +211,61 @@ describe('GenerateReportDialog — template (WP11)', () => {
     expect(select.options).toHaveLength(1)
     await user.click(screen.getByTestId('generate-submit'))
     await waitFor(() => expect(onGenerate).toHaveBeenCalledWith({ language: 'en' }))
+  })
+
+  it('lists the charts added from results with notes and removes one', async () => {
+    charts.listReportCharts.mockResolvedValue({
+      charts: [SNAP({ out_of_date_when_added: true }), SNAP({ id: 'chart-1123456789abcdef', title: 'Prices', earlier_solve: true })],
+      limit: 12,
+    })
+    const user = userEvent.setup()
+    renderDialog({ project: 'demo' })
+    const list = await screen.findByTestId('report-charts-list')
+    await within(list).findByText('Dispatch stack')
+    expect(within(list).getByText('Out of date when added')).toBeTruthy()
+    expect(within(list).getByText('From an earlier solve')).toBeTruthy()
+    expect(list.textContent).not.toMatch(/stale/i)
+    await user.click(within(list).getByRole('button', { name: 'Remove Dispatch stack from report' }))
+    await waitFor(() => expect(charts.removeReportChart).toHaveBeenCalledWith('demo', 'chart-0123456789abcdef'))
+    await waitFor(() => expect(within(list).queryByText('Dispatch stack')).toBeNull())
+  })
+
+  it('says in words that no chart was added yet', async () => {
+    renderDialog({ project: 'demo' })
+    expect((await screen.findByTestId('report-charts-list')).textContent).toMatch(/No charts added yet/)
+  })
+  describe('report variants (business-case 19)', () => {
+    const INFO = { study_id: 's1', rankable_npv: 4, rankable_irr: 3, stale: false, stale_reasons: [] }
+    beforeEach(() => {
+      charts.listReportCharts.mockResolvedValue({ charts: [], limit: 12 })
+    })
+
+    it('offers Standard, Top 3 by NPV and Greatest IRR, states the rule and sends the choice', async () => {
+      charts.getReportVariants.mockResolvedValue(INFO)
+      const user = userEvent.setup()
+      const { onGenerate } = renderDialog({ project: 'demo' })
+      const group = await screen.findByRole('group', { name: 'Report variant' })
+      expect((within(group).getByLabelText('Standard') as HTMLInputElement).checked).toBe(true)
+      await user.click(within(group).getByLabelText('Top 3 by NPV'))
+      expect(screen.getByTestId('report-variant-rule').textContent)
+        .toBe('Ranks the options by NPV, highest first. The report shows the top 3.')
+      await user.click(screen.getByRole('button', { name: /generate/i }))
+      await waitFor(() => expect(onGenerate).toHaveBeenCalledWith(expect.objectContaining({ variant: 'top_npv' })))
+    })
+
+    it('is hidden with fewer than two options to rank', async () => {
+      charts.getReportVariants.mockResolvedValue({ ...INFO, rankable_npv: 1, rankable_irr: 0 })
+      renderDialog({ project: 'demo' })
+      await waitFor(() => expect(charts.getReportVariants).toHaveBeenCalled())
+      expect(screen.queryByTestId('report-variants')).toBeNull()
+    })
+
+    it('says the compare is out of date and offers no variant', async () => {
+      charts.getReportVariants.mockResolvedValue({ ...INFO, stale: true, stale_reasons: ['ledger changed'] })
+      renderDialog({ project: 'demo' })
+      const group = await screen.findByTestId('report-variants')
+      expect(group.textContent).toMatch(/Out of date: the inputs changed after the last option compare/)
+      expect(within(group).queryByRole('radio')).toBeNull()
+    })
   })
 })

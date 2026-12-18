@@ -275,7 +275,7 @@ def _bound_project_kind(turn_ctx) -> str | None:
         return None
 
 
-def _tools_payload(turn_ctx=None) -> list[dict[str, Any]]:
+def _tools_payload(turn_ctx=None, *, stage_only: bool = False) -> list[dict[str, Any]]:
     """The `tools` field of the neutral `LLMRequest`: chat_tools_schema.TOOLS,
     minus the project-scoped gridspine tools unless the bound project is a
     planning → dynamics one.
@@ -287,8 +287,11 @@ def _tools_payload(turn_ctx=None) -> list[dict[str, Any]]:
     capacity-expansion tools simply find no network to act on, which they
     already report. Only the gridspine tools are gated, because on any other
     project every one of them would 409 before doing anything.
+
+    Tools offered only in a harness run's own turns (`STAGE_ONLY_TOOLS`) are
+    left out unless `stage_only`, which a run's stage allowlist passes.
     """
-    tools = list(TOOLS)
+    tools = [t for t in TOOLS if stage_only or t["name"] not in STAGE_ONLY_TOOLS]
     if _bound_project_kind(turn_ctx) != "planning_dynamics":
         tools = [
             t for t in tools
@@ -298,7 +301,7 @@ def _tools_payload(turn_ctx=None) -> list[dict[str, Any]]:
 
 
 _OPENAI_TOOL_LIMIT = 128
-from harness.toolsets import CONTROL_TOOLS as _HARNESS_TOOL_NAMES, filter_tools
+from harness.toolsets import CONTROL_TOOLS as _HARNESS_TOOL_NAMES, STAGE_ONLY_TOOLS, filter_tools
 _SELECTION_STOP_WORDS = frozenset({"the", "and", "for", "with", "this", "that", "from", "then", "once", "using", "call", "please", "tool", "tools"})
 # Curated (trigger words, read tools) pairs. A query word in the triggers offers
 # the tools ahead of description matches, so words other tools' descriptions
@@ -307,6 +310,9 @@ _SELECTION_INTENTS = (
     # Result plausibility (VS2 "do these results make sense?").
     (frozenset({"sense", "plausible", "plausibility", "realistic", "reasonable", "sanity", "believable"}),
      ("project_readiness", "validate_network", "diagnose_network")),
+    # A component's own values ("show L_hot's parameters").
+    (frozenset({"parameter", "parameters", "attribute", "attributes", "properties"}),
+     ("get_component", "list_components")),
     # LC-19: following, retrying and triaging runs (OJ-33, OJ-34).
     (frozenset({"queue", "queued", "retry", "rerun", "failed", "failure", "infeasible", "crashed"}),
      ("solve_queue_list", "solve_queue_job_log", "get_simulation_log_history", "diagnose_network",
@@ -331,7 +337,10 @@ def _bounded_tools(tools: list[dict[str, Any]], query: str = "", history=None) -
     if len(tools) <= _OPENAI_TOOL_LIMIT:
         return tools
     query = query.lower()[:8000]
-    words = {w for w in re.findall(r"[a-z0-9]+", query) if len(w) > 2} - _SELECTION_STOP_WORDS
+    tokens = re.findall(r"[a-z0-9]+", query)
+    words = {w for w in tokens if len(w) > 2} - _SELECTION_STOP_WORDS
+    # A name may join two spelled-out words ("load flow" -> get_loadflow_summary).
+    compounds = {a + b for a, b in zip(tokens, tokens[1:])}
     intent = {name for triggers, names in _SELECTION_INTENTS if words & triggers for name in names}
     recent = []
     for message in list(history or [])[-32:]:
@@ -356,7 +365,7 @@ def _bounded_tools(tools: list[dict[str, Any]], query: str = "", history=None) -
         explicit = bool(re.search(r"(?<![a-z0-9_])" + re.escape(name) + r"(?![a-z0-9_])", query))
         name_words, description_words = _tool_vocabulary(name, tool.get("description", ""))
         return (int(name in _HARNESS_TOOL_NAMES), int(name in task_tools), int(name in discovered), int(explicit), int(name in intent), int(name in recent),
-                4 * len(words & name_words) + len(words & description_words), -index)
+                4 * len((words | compounds) & name_words) + len(words & description_words), -index)
     chosen = {i for i, _ in sorted(enumerate(tools), key=rank, reverse=True)[:_OPENAI_TOOL_LIMIT]}
     return [tool for i, tool in enumerate(tools) if i in chosen]
 
@@ -374,9 +383,20 @@ def _tools_payload_for_profile(profile: Any, query: str = "", history=None) -> l
     """
     if not profile.tools:
         return []
-    tools = _tools_payload()
     from services import chat_tools
     session = chat_tools.chat_session()
+    stage_tools = getattr(session, "stage_tools", None)
+    tools = _tools_payload(stage_only=stage_tools is not None)
+    if stage_tools is not None:
+        # A harness run's agent turn (study harness issue 04, §6.3): its stage's
+        # allowlist only, in catalogue order; no toolset, no external tools.
+        return [t for t in tools if t.get("name") in stage_tools]
+    if getattr(session, "task_id", None) is not None:
+        # Assistant memory §9 M3: a runner's turn works from its frozen grant;
+        # memory would steer it outside its digest, so its tools are not offered.
+        from harness.memory_recall import TOOLS as _MEMORY_TOOLS
+
+        tools = [t for t in tools if t.get("name") not in _MEMORY_TOOLS]
     toolset = getattr(session, "toolset", "all")
     tools = filter_tools(tools, toolset)
     if toolset in (None, "all"):

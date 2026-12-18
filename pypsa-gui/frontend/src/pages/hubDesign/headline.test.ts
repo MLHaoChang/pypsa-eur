@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EhReferenceDesignReport, EhReview } from '../../api/simulation'
 import { headline, riskName } from './headline'
+import verdictLines from '../../../../backend/tests/data/verdict_line_cases.json'
 
 type OkReview = Extract<EhReview, { status: 'ok' }>
 
@@ -31,18 +32,18 @@ describe('headline (§5.5)', () => {
       },
     })
     expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 12.38, target_lole_h: 3 }), r))
-      .toBe('Not certified: about 12.4 h/yr of shortfall vs a 3 h/yr goal — driven by Grid import')
+      .toBe('Not certified: about 12.4 h/yr of shortfall vs a 3 h/yr goal, driven by Grid import')
   })
 
   it('fail without ranked risks: driven by the plan\'s energy limit', () => {
     expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 7.6, target_lole_h: 2.5 }), report()))
-      .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal — driven by the plan\'s energy limit')
+      .toBe('Not certified: about 7.6 h/yr of shortfall vs a 2.5 h/yr goal, driven by the plan\'s energy limit')
   })
 
   it('fail: a row with no name falls back to its mode id', () => {
     const r = report({ sections: { fmea_top: { status: 'ok', payload: { rows: [{ mode_id: 'B:tie' }] } } } })
     expect(headline(review({ verdict: 'fail', mc_lole_h_per_year: 4, target_lole_h: 3 }), r))
-      .toMatch(/— driven by B:tie$/)
+      .toMatch(/, driven by B:tie$/)
   })
 
   it('inconclusive: the per-year interval straddles the goal', () => {
@@ -52,7 +53,7 @@ describe('headline (§5.5)', () => {
       id: 'certification_inconclusive', severity: 'medium', title: 't', recommendation: 'r', actions: [],
       evidence: { verdict: 'inconclusive', lole_ci_per_horizon: [4.4, 7.8] } }])
     expect(headline(rv, r)).toBe(
-      'Not decided: the shortfall estimate (2.2–3.9 h/yr) straddles the 3 h/yr goal — more simulation runs would settle it.')
+      'Not decided: the shortfall estimate (2.2–3.9 h/yr) straddles the 3 h/yr goal: more simulation runs would settle it.')
   })
 
   it('inconclusive without a horizon: the evidence interval is read as is', () => {
@@ -60,7 +61,123 @@ describe('headline (§5.5)', () => {
       id: 'certification_inconclusive', severity: 'medium', title: 't', recommendation: 'r', actions: [],
       evidence: { lole_ci_per_horizon: [1.6, 4.2] } }])
     expect(headline(rv, report())).toBe(
-      'Not decided: the shortfall estimate (1.6–4.2 h/yr) straddles the 3 h/yr goal — more simulation runs would settle it.')
+      'Not decided: the shortfall estimate (1.6–4.2 h/yr) straddles the 3 h/yr goal: more simulation runs would settle it.')
+  })
+
+  // template-e2e 21: a goal under the resolution floor is not a straddle; the
+  // sentence names the floor and the fewest runs that resolve the goal.
+  it('inconclusive below the resolution floor: names the floor and the minimum runs', () => {
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
+      horizon_years: 2, target_lole_h: 3, resolution_floor_h: 104.2, n_samples: 1,
+      below_floor: true, min_draws: 18 }) })
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3 })
+    expect(headline(rv, r)).toBe(
+      'Not decided: with 1 simulation run, the smallest shortfall it can show is 52.1 h/yr, more than your 3 h/yr goal. Set at least 18 runs per check (section 8, Scenarios & optimisation) to decide it.')
+  })
+
+  // GK A ask 1: past the 2000-run cap the sentence names no run count.
+  it('below the floor past the 2000-run cap: no run count, allow more shortfall', () => {
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
+      horizon_years: 1, target_lole_h: 0.01, resolution_floor_h: 168, n_samples: 1,
+      below_floor: true, min_draws: 16800 }) })
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 0.01 })
+    expect(headline(rv, r)).toBe(
+      'Not decided: with 1 simulation run, the smallest shortfall it can show is 168 h/yr, more than your 0.01 h/yr goal, and even 2000 runs (the most allowed) could not decide it. Allow more shortfall (section 8, Scenarios & optimisation) to decide it.')
+    const at = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
+      horizon_years: 1, target_lole_h: 0.01, resolution_floor_h: 20, n_samples: 1,
+      below_floor: true, min_draws: 2000 }) })
+    expect(headline(rv, at)).toMatch(/Set at least 2000 runs per check/)
+  })
+
+  it('below the floor with a zero goal: no run count settles it', () => {
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 0, lole_ci: [0, 0],
+      horizon_years: 1, target_lole_h: 0, resolution_floor_h: 0.104, n_samples: 500,
+      below_floor: true, min_draws: null }) })
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 0 })
+    expect(headline(rv, r)).toBe(
+      'Not decided: with 500 simulation runs, the smallest shortfall it can show is 0.104 h/yr, and a 0 h/yr goal allows none. Allow some shortfall (section 8, Scenarios & optimisation) to decide it.')
+  })
+
+  it('inconclusive held by a feeder bound names the feeder, not more runs (GK A F6\')', () => {
+    // The interval (≈ 10–21 h/yr) sits under the 25 h/yr goal: it does not straddle.
+    const r = report({ ...cert({ verdict: 'inconclusive', lole_h_per_year: 15,
+      lole_ci: [10, 21], horizon_years: 1, target_lole_h: 25 }) })
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 15, target_lole_h: 25,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
+        bound_h_per_year: 43.8 }], chained: [] } })
+    const text = headline(rv, r)
+    // DC COH 03: the sentence leads with the tile's measure (expected over the
+    // year); the feeder bound follows as hours the study did not resolve (GK A 51).
+    expect(text).toBe('Not decided: about 15.0 h/yr of shortfall expected, under the 25 h/yr goal. '
+      + 'The IT bus, behind the Site transformer, could add up to 43.8 h/yr that the study did not resolve, '
+      + 'not counting its own backup. A second feeder, or a more reliable one, would settle it.')
+    expect(text).not.toMatch(/straddles|simulation runs|it_bus/)
+  })
+
+  it('a feeder-held verdict with no expected shortfall says so before the bound (DC COH 03)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.01, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['a', 'b'], bound_h_per_year: 2 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(
+      /^Not decided: no shortfall expected, under the 3 h\/yr goal\. The IT bus, behind the A and the B, could add up to 2\.0 h\/yr that the study did not resolve/)
+  })
+
+  it('a feeder-held verdict without an expected figure opens with the bound alone', () => {
+    const rv = review({ verdict: 'inconclusive', target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided\. The IT bus, behind the F, could add up to 5\.0 h\/yr that the study did not resolve/)
+  })
+
+  it('two feeders without data: one plural sentence, never a split possessive', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['fa', 'fb'], no_data: ['fa', 'fb'],
+        bound_h_per_year: 8760 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/\. The outage rates of the Fa and the Fb are not known, so they are taken as always out\. Outage data for them, /)
+  })
+
+  it('a pocket without a recorded bound gives no number, never "up to 0.0 h/yr" (GK A 52 N1)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.6, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 },
+        { buses: ['b2'], feeders: ['g'] }], chained: [] } } as never)
+    const text = headline(rv, report())
+    expect(text).toMatch(/The IT bus and the B2, behind the F and the G, could add hours that the study did not resolve/)
+    expect(text).not.toMatch(/0\.0 h\/yr|up to/)
+  })
+
+  it('two pockets with their bounds: "their own backup" (GK B 94)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.6, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 2 },
+        { buses: ['b2'], feeders: ['g'], bound_h_per_year: 3 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/could add up to 5\.0 h\/yr that the study did not resolve, not counting their own backup\. A second feeder/)
+  })
+
+  it('under or over is read on the figure as shown', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.04, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided: about 3\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. /)
+  })
+
+  it('an expected figure over the goal says over, not under', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 4, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided: about 4\.0 h\/yr of shortfall expected, over the 3 h\/yr goal\. /)
+  })
+
+  it('a bound held by a feeder without outage data asks for its data (GK R2)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'], no_data: ['crit_feeder'],
+        bound_h_per_year: 8760 }], chained: [] } })
+    const text = headline(rv, report())
+    // UX 2 (4): cause first, no bracket, three sentences.
+    expect(text).toBe('Not decided: no shortfall expected, under the 3 h/yr goal. '
+      + 'The Crit, behind the Crit feeder, could add up to 8760.0 h/yr that the study did not resolve. '
+      + 'The Crit feeder\'s outage rate is not known, so it is taken as always out. '
+      + 'Outage data for the Crit feeder, a second feeder, or a more reliable one would settle it.')
+  })
+
+  it('inconclusive held by a chained feeder says it cannot be bounded', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: ['crit_feeder'] } })
+    expect(headline(rv, report())).toMatch(/^Not decided: about 1\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. The Crit feeder reaches .* cannot bound\. A feeder straight from a supplied bus would settle it\.$/)
   })
 
   it('pass: one decimal, under the goal', () => {
@@ -74,12 +191,12 @@ describe('headline (§5.5)', () => {
     expect(headline(review({ verdict: 'pass', mc_lole_h_per_year: 0.04, target_lole_h: 3 }), report()))
       .toBe('Certified: no shortfall expected, under the 3 h/yr goal.')
     expect(headline(review({ verdict: null, mc_lole_h_per_year: 0, target_lole_h: null }), report()))
-      .toBe('No reliability goal was set — the study expects no shortfall. Set a goal to certify.')
+      .toBe('No reliability goal was set: the study expects no shortfall. Set a goal to certify.')
   })
 
   it('no target: the study reports the shortfall and asks for a goal', () => {
     expect(headline(review({ verdict: null, mc_lole_h_per_year: 1.25, target_lole_h: null }), report()))
-      .toBe('No reliability goal was set — the study reports 1.3 h/yr of shortfall. Set a goal to certify.')
+      .toBe('No reliability goal was set: the study reports 1.3 h/yr of shortfall. Set a goal to certify.')
   })
 
   it('not established: the certification note, verbatim', () => {
@@ -98,7 +215,7 @@ describe('headline (§5.5)', () => {
     const r = report({ completeness: { certification: 'skipped' },
       sections: { certification: { status: 'skipped', note: 'no LOLE target — certification not requested' } } })
     expect(headline(review({ verdict: null, mc_lole_h_per_year: null, target_lole_h: null }), r))
-      .toBe('No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in step 3 (Goal) to get a verdict.')
+      .toBe('No reliability goal is set for this site, so the study did not certify it: set an allowed shortfall in section 8, Scenarios & optimisation, to get a verdict.')
   })
 
   it('reads the report when the review summary lacks the shortfall (mc_lole_h)', () => {
@@ -118,5 +235,23 @@ describe('riskName (UX S6, G1)', () => {
   })
   it('a name a person typed is kept', () => {
     expect(riskName('Main feeder')).toBe('Main feeder')
+  })
+})
+
+describe('headline and Expert share one set of verdict words (EXPERT-GUIDED-1)', () => {
+  it.each([['pass', 'Certified:'], ['fail', 'Not certified:'], ['inconclusive', 'Not decided:']])(
+    '%s opens with "%s"', (verdict, words) => {
+      const r = report({ ...cert({ verdict, target_lole_h: 3, lole_h_per_year: 4, lole_ci: [2, 6] }),
+        mc_lole_h: 4 })
+      expect(headline(review({ verdict, mc_lole_h_per_year: 4, target_lole_h: 3 }), r)
+        .startsWith(words)).toBe(true)
+    })
+})
+
+// The workbook's About "Verdict" row is the lead of this sentence (backend verdict_line.py); both
+// tests read the same cases, so the two cannot drift (template-e2e 46).
+describe('headline opens with the workbook verdict line', () => {
+  it.each(verdictLines)('$lead', ({ summary, lead }) => {
+    expect(headline(review(summary as OkReview['summary']), report()).startsWith(lead)).toBe(true)
   })
 })

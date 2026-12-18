@@ -1,0 +1,16 @@
+{
+ "kinds": {
+  "cc_member_repeated": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: one group names the same member twice; nothing was written. The model names each member once."
+  },
+  "cc_lock_unsafe": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the groups' lock file in the project folder is a link that points outside it, so nothing was written. The model says the link must be removed from the project folder before the groups can be saved."
+  },
+  "cc_diagram_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the network's reliability-block diagram has data the engine refuses (an unavailability outside 0 to 1, a non-positive repair time, a component twice), so no group can be checked and nothing was written. The model names the component and asks to fix its data first."
+  }
+ }
+}

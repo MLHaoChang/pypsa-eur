@@ -341,10 +341,9 @@ def _rank(net, bus, b, planned_mw, rows, st) -> tuple:
         return rows.iloc[0:0], {cid: NOTE_COLLAPSE for cid in rows["contingency_id"]}
     gm = gridmodel_for(work)
     v0 = work._ppc["internal"]["V"]
-    nl = len(work.line)
     outcomes = {}
-    outcomes.update(_branch_outcomes(work, gm, v0, rows[rows["kind"] == "branch"], nl))
-    outcomes.update(_unit_outcomes(work, gm, v0, rows[rows["kind"] == "unit"], nl))
+    outcomes.update(_branch_outcomes(work, gm, v0, rows[rows["kind"] == "branch"]))
+    outcomes.update(_unit_outcomes(work, gm, v0, rows[rows["kind"] == "unit"]))
     pos = work.bus.index.get_loc(b)
     v, failed = {}, {}
     for cid in rows["contingency_id"]:

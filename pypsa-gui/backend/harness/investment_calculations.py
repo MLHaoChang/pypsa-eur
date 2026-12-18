@@ -13,11 +13,18 @@ cover ratios, the solved PPA price and the counterfactual are not checkable yet.
 import math
 import re
 
+from harness import answer_numbers
 from harness import profile_common as common
+from services import figure_words as FW
 
 PROFILE = "investment-case/1"
 LCOE_PROFILE = "investment-lcoe/1"
-PROFILES = (PROFILE, LCOE_PROFILE)
+# /2 profiles carry the ruled figure names (AA 28); /1 stays as it was (AA-V1-CHANGE-1).
+PROFILE_V2 = "investment-case/2"
+LCOE_PROFILE_V2 = "investment-lcoe/2"
+PROFILE_V3 = "investment-case/3"
+LCOE_PROFILES = (LCOE_PROFILE, LCOE_PROFILE_V2)
+PROFILES = (PROFILE, LCOE_PROFILE, PROFILE_V2, LCOE_PROFILE_V2, PROFILE_V3)
 LCOE_TOLERANCE = 1e-9  # relative, against the report's headline
 REL_TOLERANCE = 1e-6  # of the sum of |cash|
 IRR_TOLERANCE = 1e-8  # absolute, against the report's headline
@@ -65,17 +72,44 @@ LCOE_METRICS = {
         "label": "LCOE, real (engine definition)",
     },
 }
+# metric -> the ruled figure (figure_words.json) (/2 only).
+RULED_FIGURES = {"project_npv": "project_npv", "lcoe_nominal": "lcoe_nominal", "lcoe_real": "lcoe_real"}
+# The other /2 labels are the Investment tab's of the time (/2 keeps them as shipped; /3 reads figure_words.json,
+# pinned by financeModel.contractLabels.test.ts); the card prints the unit as is, so IRRs carry display
+# words within answerAssurance.ts's 16 characters (UX (32)).
+TAB_LABELS = {
+    "equity_npv": "Equity NPV, post-tax (at cost of equity)",
+    "equity_irr": "Equity IRR, post-tax",
+    "project_irr": "Unlevered project IRR, post-tax",
+}
+IRR_UNIT = "/yr (0.01 = 1 %)"
+METRICS_V2 = {
+    m: {
+        **d,
+        "label": FW.name(RULED_FIGURES[m]) if m in RULED_FIGURES else TAB_LABELS[m],
+        **({"unit": IRR_UNIT} if m.endswith("_irr") else {}),
+    }
+    for m, d in METRICS.items()
+}
+# /3 (AA 35): one word for the tax basis, every label read from figure_words.json.
+RULED_FIGURES_V3 = {**RULED_FIGURES, "equity_npv": "equity_npv", "equity_irr": "equity_irr", "project_irr": "project_irr"}
+METRICS_V3 = {m: {**d, "label": FW.name(RULED_FIGURES_V3[m])} for m, d in METRICS_V2.items()}
+LCOE_METRICS_V2 = {
+    m: ({**d, "label": FW.name(RULED_FIGURES[m])} if m in RULED_FIGURES else d) for m, d in LCOE_METRICS.items()
+}
+
+
 LCOE_DISCLOSURE = (
     "The investment case's LCOE as its engine defines it (SAM, generalised): the present value of the "
     "investment's value less that of the post-tax equity cash, divided by the present value of its "
     "generation, all at the cost of equity, rebuilt from the report's retained per-year series. The real "
-    "LCOE discounts the generation at (1 + r) / (1 + inflation) - 1; on a real price basis it equals the "
+    "LCOE discounts the generation at (1 + r) / (1 + inflation) - 1. On a real price basis it equals the "
     "nominal one."
 )
 DISCLOSURE = (
-    "Rebuilt from the stored investment-case report's cash rows: end-of-year discounting with the "
-    "financial-close year undiscounted, at the rates the report records; an IRR only when the cash "
-    "changes sign once. LCOE, payback, DSCR, LLCR, PLCR, the solved PPA price and the counterfactual "
+    "Rebuilt from the stored investment-case report's cash rows. Discounting is end-of-year, with the "
+    "financial-close year undiscounted, at the rates the report records. An IRR is given only when the "
+    "cash changes sign once. LCOE, payback, DSCR, LLCR, PLCR, the solved PPA price and the counterfactual "
     "are not checkable yet."
 )
 
@@ -129,7 +163,7 @@ def source(ctx, entity, state, profile=PROFILE):
         "basis_statement": str(payload.get("basis_statement") or ""),
         "price_basis": str(payload.get("price_basis") or ""),
     }
-    if profile == LCOE_PROFILE:
+    if profile in LCOE_PROFILES:
         inputs = payload.get("lcoe_inputs")  # absent from reports stored before S8b
 
         def series(key):
@@ -241,7 +275,8 @@ def _lcoe(raw, scope, currency):
                     reasons[metric] = "headline_mismatch"
                 else:
                     available[metric] = value
-    definitions = {m: {**d, "unit": currency + "/MWh"} for m, d in LCOE_METRICS.items()}
+    lcoe_metrics = LCOE_METRICS_V2 if raw["profile"] == LCOE_PROFILE_V2 else LCOE_METRICS
+    definitions = {m: {**d, "unit": currency + "/MWh"} for m, d in lcoe_metrics.items()}
     return common.facts_and_slots(scope, definitions, available, reasons, n)
 
 
@@ -251,7 +286,7 @@ def calculate(raw, scope):
         raise ValueError("investment_source_identity")
     if "start" in scope:
         raise ValueError("unsupported_snapshot_scope")
-    if raw["profile"] == LCOE_PROFILE:
+    if raw["profile"] in LCOE_PROFILES:
         code = raw["currency"] if re.fullmatch(r"[A-Z]{3}", raw["currency"]) else "currency"
         return _lcoe(raw, scope, code)
     available, reasons = {}, {}
@@ -285,7 +320,8 @@ def calculate(raw, scope):
             available[metric] = value
     # The currency is a user string: only an ISO-style code becomes a unit.
     currency = raw["currency"] if re.fullmatch(r"[A-Z]{3}", raw["currency"]) else "report currency"
-    definitions = {m: ({**d, "unit": currency} if m.endswith("_npv") else d) for m, d in METRICS.items()}
+    metrics = {PROFILE_V3: METRICS_V3, PROFILE_V2: METRICS_V2}.get(raw["profile"], METRICS)
+    definitions = {m: ({**d, "unit": currency} if m.endswith("_npv") else d) for m, d in metrics.items()}
     return common.facts_and_slots(scope, definitions, available, reasons, len(raw["index"]))
 
 
@@ -293,18 +329,18 @@ def notes(raw, label):
     rates = raw["rates"]
 
     def pct(v):
-        return "not recorded" if v is None else f"{v:.4%}"
+        return "not recorded" if v is None else answer_numbers.percent(v)
 
-    first = raw["index"][0] if raw["index"] else "the first year"
+    first = str(raw["index"][0]) if raw["index"] else "The first year"
     # The report's own statement of its money basis (nominal cash is in each
     # year's money; costs may be real money of the base year).
     return [
         "Money basis, as the report states it: " + label(raw["basis_statement"] or "not stated") + ".",
-        f"Equity at the cost of equity {pct(rates['cost_of_equity'])}; project at the WACC "
-        f"{pct(rates['wacc_nominal'])}, as the report records them. End-of-year discounting; {first} "
-        "(financial close) is undiscounted.",
+        f"Cost of equity, for the equity: {pct(rates['cost_of_equity'])}. WACC, for the project: "
+        f"{pct(rates['wacc_nominal'])}. Both as the report records them.",
+        f"Discounting is end-of-year. {first}, the financial close, is undiscounted.",
     ] + ([
         "The LCOE is on the incremental value against the counterfactual, as the engine computes it."
-    ] if raw["profile"] == LCOE_PROFILE and raw.get("has_counterfactual") else []) + ([] if raw["profile"] == LCOE_PROFILE else [
-        "The LCOE is checked separately (investment-lcoe/1), from the series the report retains.",
+    ] if raw["profile"] in LCOE_PROFILES and raw.get("has_counterfactual") else []) + ([] if raw["profile"] in LCOE_PROFILES else [
+        "The LCOE is checked as a question of its own, from the series the report retains.",
     ])

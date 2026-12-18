@@ -1,12 +1,18 @@
 """
 Grid-to-process custom network columns: the process-unit columns on Link and the tonne factor on a product Bus
-(ticket 02); the product value on a product Bus and the role of a Generator on one (ticket 04).
+(ticket 02); the product value on a product Bus and the role of a Generator on one (ticket 04); an inventory Store's delivery
+interval (ticket 09: hours between shipments out of it, absent or 0 = continuous, read by the time-base validator rule).
 
 Not PyPSA attributes and not Energy Hub tags, so they have their own registry beside `EH_CUSTOM_COLUMNS`. They ride
 the same lazy-column machinery (`services/adequacy/eh_columns.py`): a project that never writes one never gets the
 column. Kinds are those of `eh_columns`: "bool", "float_nonneg", "tier" (one of CRITICALITY_TIERS or ""),
 "process_role" (one of PROCESS_GENERATOR_ROLES or ""), "text", "harmonic_source" (one of HARMONIC_SOURCES or "")
-"harmonic_spectrum" (order:% pairs, checked by gridspine's harmonic screen) and "fraction" (0..1).
+"harmonic_spectrum" (order:% pairs, checked by gridspine's harmonic screen), "fraction" (0..1), "start_method"
+(one of START_METHODS or ""), "ride_through_curve" (pairs of dip depth % and duration s, written
+depth:duration, checked by gridspine's ride-through screen), "float_signed" (finite, any sign) and "dc_ac_ratio"
+(a PV generator's DC module rating / its AC `p_nom`, within (0, DC_AC_RATIO_MAX]; typed-cost-units issue 02). Heat and steam levels (issue 15): a Bus's `temperature_c`
+or `pressure_bar` (barg) and a Link's reach, `max_supply_temp_c` or `max_pressure_bar`; validation and display
+only, the LP never reads them.
 """
 from __future__ import annotations
 
@@ -25,16 +31,35 @@ PROCESS_GENERATOR_ROLES: tuple[str, ...] = ("buy_in", "shortfall")
 HARMONIC_SOURCES: tuple[str, ...] = ("linear", "6-pulse", "12-pulse", "18-pulse", "active-front-end", "phase-angle",
                                      "burst", "thyristor-stack")
 
+# How a unit's motor is started, for the motor-start screen (grid-to-process issue 18): direct on line, soft
+# starter or variable-speed drive. The empty string is "not set" (no input). Equal to
+# `gridspine.static.motor_start.START_METHODS`.
+START_METHODS: tuple[str, ...] = ("dol", "soft", "vfd")
+
+# A Generator's `p_nom` is its AC rating; `dc_ac_ratio` declares its DC module rating as a multiple of it, so a
+# cost row priced per MW of DC (`output_electric_dc`) prices onto `p_nom` (gatekeeper, TC-02). Not declared
+# (NaN) is never assumed 1. Above the bound reads as a typed percentage (125 % is 1.25).
+DC_AC_RATIO_MAX = 3.0
+
 PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
     "Bus": {"mwh_per_t": "float_nonneg", "product_value": "float_nonneg",
-            "lost_production_value": "float_nonneg"},
-    "Generator": {"process_role": "process_role"},
+            "lost_production_value": "float_nonneg", "temperature_c": "float_signed", "pressure_bar": "float_nonneg"},
+    "Generator": {"process_role": "process_role", "dc_ac_ratio": "dc_ac_ratio",
+                  # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's external-grid strength.
+                  "rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
+                  "harmonic_spectrum": "harmonic_spectrum", "sk_max_mva": "float_nonneg",
+                  "sk_min_mva": "float_nonneg", "rx_max": "float_nonneg", "rx_min": "float_nonneg"},
+    "Load": {"rated_mva": "float_nonneg", "harmonic_source": "harmonic_source",
+             "harmonic_spectrum": "harmonic_spectrum"},
+    "Store": {"delivery_interval_h": "float_nonneg"},
     "Link": {"eh_process": "bool", "criticality_tier": "tier", "throughput_unit": "text",
              "specific_energy_kwh_per_t": "float_nonneg", "rated_mva": "float_nonneg",
              "harmonic_source": "harmonic_source", "harmonic_spectrum": "harmonic_spectrum",
              "spectrum_post_filter": "bool", "flicker_step_mva": "float_nonneg",
              "flicker_changes_per_min": "float_nonneg",
-             "single_phase_share": "fraction"},
+             "single_phase_share": "fraction", "motor_kw": "float_nonneg", "start_method": "start_method",
+             "i_start_pu": "float_nonneg", "ride_through_curve": "ride_through_curve",
+             "restart_time_h": "float_nonneg", "max_supply_temp_c": "float_signed", "max_pressure_bar": "float_nonneg"},
 }
 
 

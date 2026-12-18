@@ -257,7 +257,8 @@ def _install_ac(n, converged=(True, True, True, True)):
         ac_pf_results=snapshot,
         ac_pf_convergence={str(s): ok for s, ok in zip(SNAPSHOTS, converged)},
         ac_pf_convergence_list=[{'snapshot': str(s), 'ok': ok} for s, ok in zip(SNAPSHOTS, converged)],
-        ac_pf_converged_count=sum(converged), ac_pf_total_snapshots=4)
+        ac_pf_converged_count=None if None in converged else sum(converged),
+        ac_pf_unknown_count=sum(ok is None for ok in converged), ac_pf_total_snapshots=4)
 
 
 def test_ac_pf_uses_apparent_power_where_reactive_flows_exist(solved):
@@ -323,6 +324,36 @@ def test_string_false_is_not_a_converged_snapshot(solved):
     for entry in PyPSAService.get_solver_state()['ac_pf_convergence_list']:
         entry['ok'] = 'false'
     assert lf.get_loadflow_summary(source='ac_pf')['unavailable_kind'] == 'ac_pf_not_converged'
+
+
+def test_unknown_convergence_is_excluded_but_not_counted_as_unconverged(solved):
+    """AA-12: a null `ok` is unknown: excluded from the loading, never called failed."""
+    _install_ac(solved['network'], converged=(None, False, True, True))
+    out = lf.get_loadflow_summary(source='ac_pf', limit=25)
+    assert out['ac_pf']['unconverged_snapshots_excluded'] == 2
+    assert out['ac_pf']['unconverged_in_window'] == 1
+    assert out['ac_pf']['unknown_in_window'] == 1
+
+
+def test_window_of_only_unknown_convergence_refuses_as_convergence_unknown(solved):
+    """FILL-11-6: unreported convergence is its own refusal kind, not 'not converged'."""
+    _install_ac(solved['network'], converged=(None, False, True, True))
+    out = lf.get_loadflow_summary(source='ac_pf', window_from=0, window_to=0)
+    assert out['status'] == 'unavailable'
+    assert out['unavailable_kind'] == 'ac_pf_convergence_unknown'
+    assert out['ac_pf']['unknown_in_window'] == 1
+
+
+def test_unknown_wins_over_false_when_nothing_in_window_is_proven(solved):
+    _install_ac(solved['network'], converged=(None, False, True, True))
+    out = lf.get_loadflow_summary(source='ac_pf', window_from=0, window_to=1)
+    assert out['unavailable_kind'] == 'ac_pf_convergence_unknown'
+
+
+def test_reported_false_window_stays_not_converged(solved):
+    _install_ac(solved['network'], converged=(False, False, True, True))
+    out = lf.get_loadflow_summary(source='ac_pf', window_from=0, window_to=1)
+    assert out['unavailable_kind'] == 'ac_pf_not_converged'
 
 
 def test_invalid_weights_refuse_instead_of_inventing_weighted_means(solved):
@@ -547,3 +578,39 @@ def test_tool_is_offered_in_the_results_toolset_and_all():
         assert 'get_loadflow_summary' in names
     names = {t['name'] for t in toolsets.filter_tools(catalogue.TOOLS, 'network')}
     assert 'get_loadflow_summary' not in names
+
+
+# ── an assumed rating is not a stated one (psse-import 05) ──────────────
+
+def test_assumed_rating_row_is_labelled_and_left_out_of_the_limit_counts(solved):
+    n = solved['network']
+    n.lines_t.p0.loc[SNAPSHOTS[0], 'L_hot'] = 400.0  # 400 % of the assumed 100 MVA
+    n.lines_t.p1.loc[SNAPSHOTS[0], 'L_hot'] = -390.0
+    stated = lf.get_loadflow_summary(limit=25)['counts']
+    assert stated['over_limit'] == 1  # the same row, with a stated rating, is over
+    n.lines['s_nom_source'] = 'file'
+    n.lines.loc['L_hot', 's_nom_source'] = 'assumed'
+    out = lf.get_loadflow_summary(limit=25)
+    rows = _by_name(out)
+    assert rows['L_hot']['rating_assumed'] is True
+    assert rows['L_hot']['rating_label'] == 'rating assumed'
+    assert rows['L_hot']['util_pct'] == pytest.approx(400.0)  # the loading % stays
+    assert rows['L_hot']['h_over_limit'] == 0 and rows['L_hot']['h_at_limit'] == 0
+    assert 'rating_assumed' not in rows['L_p1']
+    assert out['counts']['over_limit'] == stated['over_limit'] - 1
+    assert out['counts']['at_limit'] == stated['at_limit'] - 1
+
+
+@pytest.mark.parametrize('marker', ['', None, 'file'])
+def test_a_marker_other_than_assumed_reads_as_stated(solved, marker):
+    n = solved['network']
+    n.lines['s_nom_source'] = marker
+    n.lines_t.p0.loc[SNAPSHOTS[0], 'L_hot'] = 400.0
+    row = _by_name(lf.get_loadflow_summary(limit=25))['L_hot']
+    assert 'rating_assumed' not in row and row['h_over_limit'] > 0
+
+
+def test_a_network_without_the_marker_column_is_unchanged(solved):
+    assert 's_nom_source' not in solved['network'].lines.columns
+    out = lf.get_loadflow_summary(limit=25)
+    assert all('rating_assumed' not in r for r in out['top'])

@@ -39,3 +39,132 @@ def readback_status(run_dir) -> dict:
 
 def result_figure(run_dir, hour: int, name: str) -> dict:
     return readback_figure(_bundle_for(run_dir, hour), name)
+
+
+#: Where a pack judgment lands in the run directory (GC-07 part 5).
+COMPLIANCE_DIR = "compliance"
+JUDGMENT_JSON = "judgment.json"
+JUDGMENT_CSV = "judgment.csv"
+JUDGMENT_COLUMNS = (
+    "case_id", "kind", "case_status", "check", "role", "status", "measured", "limit",
+    "margin", "at_s", "unit", "quantity", "clause", "source", "detail", "data_hash",
+    "contract_version",
+)
+#: Where the rated active power comes from when the caller gives none.
+RATED_MW_SOURCE = "connection capacity p_connection_mw (campus file)"
+
+
+def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source=""):
+    """
+    The plant ratings for a pack judgment.
+
+    ``rated_mw`` from the campus run (``pcc.p_connection_mw``) unless given
+    with its source; ``rated_mva`` only when given with its source.
+    """
+    import yaml
+
+    from gridspine.drivers.campus_study import CAMPUS_YAML
+    from gridspine.readback.pack import Ratings
+
+    if rated_mw is None:
+        path = Path(run_dir) / CAMPUS_YAML
+        if path.is_file():
+            pcc = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("pcc") or {}
+            if pcc.get("p_connection_mw") is not None:
+                rated_mw, mw_source = pcc["p_connection_mw"], RATED_MW_SOURCE
+    return Ratings(rated_mw, mw_source, rated_mva, mva_source)
+
+
+def run_data_hash(run_dir) -> str:
+    """
+    The campus data hash of a prepared run (GC-13): ``schema.model_set.model_hash``
+    of its stored campus description, the value a pack built from this run
+    carries as ``campus_data_hash``.
+    """
+    import yaml
+
+    from gridspine.drivers.campus_study import CAMPUS_YAML
+    from gridspine.schema.model_set import model_hash
+
+    path = Path(run_dir) / CAMPUS_YAML
+    try:
+        spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(spec, dict):
+            raise ContractError(f"{CAMPUS_YAML} is not a mapping")
+        return model_hash(spec)
+    except (ContractError, OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise ContractError(f"{run_dir}: cannot read this run's campus ({exc})") from exc
+
+
+def judge_pack_results(run_dir, pack_dir, profile: dict, ratings=None) -> dict:
+    """
+    Judge a pack's results (``readback.pack.judge_pack``) into the run directory.
+
+    A pack written with ratings (GC-13) is judged on them and only for the
+    run it was built from: one whose ``campus_data_hash`` is not this run's
+    (``run_data_hash``) is refused, naming both, and nothing is written.
+    Its ratings must be the run's declared plant ratings (GC-28,
+    ``test_battery.check_plant_ratings``), or it is refused naming both;
+    the header's ``plant_ratings`` says whether they matched a declared
+    plant or were not checked because the campus declares none.
+
+    Writes ``<run_dir>/compliance/judgment.json`` and ``judgment.csv``, each
+    atomically; a re-run replaces both. Returns the judgment.
+    """
+    import csv
+    import io
+    import json
+
+    from gridspine.drivers.campus_study import _write_text_atomic
+    from gridspine.readback.pack import judge_pack, pack_ratings, read_manifest
+
+    own = pack_ratings(pack_dir, read_manifest(pack_dir))
+    if own is not None:
+        run_hash = run_data_hash(run_dir)
+        if own.campus_data_hash != run_hash:
+            raise ContractError(
+                f"pack {pack_dir} was built from campus data {own.campus_data_hash}, "
+                f"not this run's {run_hash} ({run_dir}): a pack is never judged on "
+                "another run's ratings"
+            )
+        from gridspine.drivers.campus_study import CAMPUS_YAML
+        from gridspine.handoff.test_battery import check_plant_ratings
+        from gridspine.ingest.campus import load_campus
+
+        try:
+            campus = load_campus(Path(run_dir) / CAMPUS_YAML)
+        except (ContractError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+            raise ContractError(
+                "This run's campus description no longer builds, so the pack's ratings "
+                "cannot be checked against its plant. Run the campus study again."
+            ) from exc
+        plant = check_plant_ratings(own, campus)
+    judgment = judge_pack(pack_dir, profile, ratings)
+    if own is not None:
+        judgment["header"]["plant_ratings"] = (
+            f"match campus plant {plant}"
+            if plant is not None
+            else "not checked: this campus does not declare its plant"
+        )
+    out = Path(run_dir) / COMPLIANCE_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, JUDGMENT_COLUMNS, extrasaction="ignore", lineterminator="\n")
+    w.writeheader()
+    for case in judgment["cases"]:
+        base = {
+            "case_id": case["case_id"],
+            "kind": case["kind"],
+            "case_status": case["status"],
+            "data_hash": case["data_hash"],
+            "contract_version": case["contract_version"],
+        }
+        if not case["rows"]:
+            w.writerow({**base, "status": case["status"], "detail": case["detail"]})
+        for row in case["rows"]:
+            w.writerow({**row, **base})
+    _write_text_atomic(out / JUDGMENT_CSV, buf.getvalue())
+    _write_text_atomic(
+        out / JUDGMENT_JSON, json.dumps(judgment, indent=1, sort_keys=True, allow_nan=False) + "\n"
+    )
+    return judgment

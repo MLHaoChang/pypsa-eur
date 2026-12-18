@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The expert catalogue now offers the load-flow inputs of Line and Transformer (impedances, shunts, type, taps, usable rating share, parallel circuits) and the Bus voltage band; a storage unit's total overnight cost stays per-part.

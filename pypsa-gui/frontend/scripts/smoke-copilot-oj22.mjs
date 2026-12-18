@@ -88,6 +88,10 @@ try {
   assert(imported.ok(), `NetCDF import failed: ${imported.status()}`)
   const saved = await context.request.post(base + '/api/projects/oj-grid', { headers })
   assert(saved.ok(), `Native project creation failed: ${saved.status()}`)
+  // A missing site location blocks Run (template-e2e 01): confirm the fixture's site coordinates.
+  const anchored = await context.request.put(base + '/api/projects/oj-grid/site-anchor', { headers,
+    data: { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: 0 } })
+  assert(anchored.ok(), `Site anchor failed: ${anchored.status()}`)
   await context.route(url => ['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1', route => route.abort())
   await page.addInitScript(() => {
     localStorage.setItem('network-diagram:current-project', 'oj-grid')
@@ -154,7 +158,7 @@ try {
     assert.match(words, guided
       ? /^Every Generator with carrier Solar · 3 assets, 1 inactive · Capacity × 1\.2 \(\+20 %\)\. Read back from the project/
       : /3 assets, 1 inactive · p_nom × 1\.2 \(\+20 %\)\. Read back from the project/)
-    assert.match(words, /Results are now stale/)
+    assert.match(words, /Results are now out of date/)
     shots[`receipt-${mode}`] = `oj22-receipt-${mode}.png`
     await receipt.screenshot({ path: path.join(artifacts, shots[`receipt-${mode}`]) })
 

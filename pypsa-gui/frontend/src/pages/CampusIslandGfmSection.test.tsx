@@ -237,6 +237,22 @@ describe('CampusIslandGfmSection', () => {
     expect(screen.queryByTestId('gfm-card')).toBeNull()
   })
 
+  it('an apply, and a refused one, re-read the control-strategy proposal too', async () => {
+    for (const fails of [false, true]) {
+      api.gfmSettings.mockResolvedValue(ready())
+      api.gfmApplyCard.mockResolvedValue(card)
+      if (fails) api.applyGfmSettings.mockRejectedValue({ response: { status: 409, data: { detail: 'busy' } } })
+      else api.applyGfmSettings.mockResolvedValue({ changes: [], hub_resolve_needed: true, receipt })
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const spy = vi.spyOn(qc, 'invalidateQueries')
+      render(<QueryClientProvider client={qc}><CampusIslandGfmSection name="Hub" /></QueryClientProvider>)
+      await userEvent.click(await screen.findByTestId('gfm-review'))
+      await userEvent.click(await screen.findByRole('button', { name: /Apply to the island data/ }))
+      await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['campusElectrical', 'controlStrategy', 'Hub'] }))
+      cleanup()
+    }
+  })
+
   it('Cancel closes the card and writes nothing', async () => {
     api.gfmSettings.mockResolvedValue(ready())
     api.gfmApplyCard.mockResolvedValue(card)

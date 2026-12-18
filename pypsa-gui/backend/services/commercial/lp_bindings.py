@@ -355,13 +355,19 @@ def _require_link(n, name: str | None, what: str) -> None:
         raise CommercialBindingError(f"commercial.{what} {name!r} is not a Link in this network")
 
 
+_ONE_WAY_WHAT = {"poc_link": "grid connection link", "export_link": "export link",
+                 "group_members": "group member link"}
+
+
 def _require_one_way(n, name: str, what: str) -> None:
     static = float(n.links.at[name, "p_min_pu"])
     dyn = n.links_t.p_min_pu[name] if name in n.links_t.p_min_pu.columns else None
     if static < 0 or (dyn is not None and (dyn < 0).any()):
+        # Plain words with the fix (GK B2, WALK-IMPROVE-1 b): templates ship a commercial block.
         raise CommercialBindingError(
-            f"commercial.{what} {name!r} allows reverse flow (p_min_pu < 0); the PoC Links "
-            "must be one-way (model export with a separate export_link)")
+            f"The {_ONE_WAY_WHAT.get(what, what)} {name} allows reverse flow (power both "
+            "ways), so the tariff and prices cannot be applied to it. Make it one-way (set "
+            "its minimum power, p_min_pu, to 0) and model any export on a separate export link.")
 
 
 def _frame(n, attr: str) -> pd.DataFrame:
@@ -757,7 +763,7 @@ def contract_problems(n, cfg: CommercialConfig) -> list[tuple[str, str, bool]]:
     (review 2.2c #4)."""
     out: list[tuple[str, str, bool]] = []
     for c in cfg.contracts:
-        dispatch = c.type == "ppa" and bool(getattr(c, "changes_dispatch", False))
+        dispatch = is_dispatch_ppa(c)
         allowed = _CONTRACT_ASSET_CLASSES.get(c.type)
         if allowed is not None:
             missing = [a for a in c.asset_ids
@@ -2031,8 +2037,15 @@ def circulation_risk_snapshots(n, cfg: CommercialConfig, adders: dict[str, np.nd
 # ── changes_dispatch PPAs (P2 WP2.2d) ──────────────────────────────────────
 
 
+def is_dispatch_ppa(contract) -> bool:
+    """Whether the LP binds `contract`: a PPA with `changes_dispatch`. Every
+    other contract settles after the solve. Section 7's field tags classify
+    contracts with this same predicate (`field_tags.contract_class`)."""
+    return contract.type == "ppa" and bool(getattr(contract, "changes_dispatch", False))
+
+
 def dispatch_ppas(cfg: CommercialConfig) -> list:
-    return [c for c in cfg.contracts if c.type == "ppa" and c.changes_dispatch]
+    return [c for c in cfg.contracts if is_dispatch_ppa(c)]
 
 
 def ppa_dispatch_hash(cfg: CommercialConfig, version: int = _H.HASH_VERSION) -> str | None:

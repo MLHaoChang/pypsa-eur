@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
+import { plainNameOf } from '../catalogue/displayPlainNames'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Terminal, Trash2, History, Columns3, X, Search, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -11,9 +12,10 @@ import { coerceForColumn } from '../utils/coerce'
 import { useSimulationStore } from '../store/simulationStore'
 import { useCatalog } from '../hooks/useCatalog'
 import { useAssetSchema } from '../hooks/useAssetSchema'
-import { SCHEMA_CLASSES } from '../api/assetSchema'
+import { SCHEMA_CLASSES, assetSchemaApi } from '../api/assetSchema'
+import { unitLabel } from '../utils/assetForm'
 import {
-  CLOSED_SETS, buildSeriesIndex, columnHeaderLabel, columnHeaderTooltip,
+  CLOSED_SETS, buildSeriesIndex, closedSetLabel, columnHeaderLabel, columnHeaderTooltip,
   isBooleanDtype, readOnlyReason, resolveEditability, resolveEditor,
   toCatalogMap, type CatalogMap,
 } from '../utils/attributeCatalog'
@@ -50,7 +52,7 @@ const TAB_COLUMNS: Record<Tab, string[]> = {
   Lines:        ['name', 'bus0', 'bus1', 'r', 'x', 's_nom', 'length', 'carrier'],
   Transformers: ['name', 'bus0', 'bus1', 'v_nom_0', 'v_nom_1', 's_nom', 'x', 'tap_ratio', 'type'],
   Generators:   ['name', 'bus', 'carrier', 'p_nom', 'p_nom_extendable', 'marginal_cost', 'capital_cost'],
-  Storage:      ['name', 'bus', 'carrier', 'p_nom', 'max_hours', 'efficiency_store', 'efficiency_dispatch'],
+  Storage:      ['name', 'bus', 'carrier', 'eh_bess_role', 'p_nom', 'max_hours', 'efficiency_store', 'efficiency_dispatch'],
   // Stores are pure energy reservoirs (no power-rating concept). Default
   // visible columns mirror the LOPF-relevant fields a user typically tunes.
   Stores:       ['name', 'bus', 'carrier', 'e_nom', 'e_nom_extendable', 'e_initial', 'e_cyclic', 'standing_loss', 'capital_cost'],
@@ -68,7 +70,13 @@ const TAB_COLUMNS: Record<Tab, string[]> = {
 // unit, everything else its name and the catalog's unit (`columnHeaderLabel`,
 // S1d). M5 described the Bus and Carrier tables too, so the short-name list
 // (COL_LABELS) that covered them is gone.
-const NO_SHORT_NAMES: Record<string, string> = {}
+/** The classes whose size is measured on a bus, so a row can sit on a tonne bus (the backend's `_SIZE_BUS`). */
+const SIZED_ON_A_BUS: ReadonlySet<string> = new Set(['Generator', 'StorageUnit', 'Store', 'Load', 'Link'])
+// The class schema's cost units that follow the asset's bus (EUR/kW, EUR/kWh, EUR/MWh on an energy bus).
+const BUS_FOLLOWING_COST_UNIT = /^EUR\/(kW|kWh|MWh)(\/|$)/
+// Energy Hub tags are catalogue settings, not asset-schema fields, so their header is the catalogue's plain
+// name (DC chain 04: the battery role).
+const TAG_HEADERS: Record<string, string> = { eh_bess_role: plainNameOf('StorageUnit', 'eh_bess_role') ?? 'Battery role' }
 
 const TAB_TYPES: Record<Tab, string | null> = {
   Log: null, History: null, Buses: 'Bus', Lines: 'Line', Transformers: 'Transformer',
@@ -259,7 +267,7 @@ function CellEditor({
         onKeyDown={onKey}
         className={inputCls}
       >
-        {options.map(o => <option key={o} value={o}>{o}</option>)}
+        {options.map(o => <option key={o} value={o}>{closedSetLabel(componentClass, column, o)}</option>)}
       </select>
     )
   }
@@ -390,7 +398,59 @@ function AssetTable({
   // S1d: a described class's headers come from its asset schema (label +
   // stored unit), the words its Expert card uses.
   const { data: schema } = useAssetSchema(SCHEMA_CLASSES.has(componentClass) ? componentClass : null)
-  const headerOf = (col: string) => columnHeaderLabel(col, catalog, NO_SHORT_NAMES, schema)
+  // 05f: one table spans many assets, so a cost header cannot name one bus. It keeps the stored unit and adds the
+  // per-tonne unit when a tonne-bus asset is among the filtered rows, or says the unit is unknown when a bus is
+  // unreadable; those rows' cost cells say it too. Keyed on the network revision like `useAssetSchema`'s units, so any
+  // write, undo or restore re-reads it.
+  const revision = useQuery({
+    queryKey: nk(currentProject, 'undoInfo'),
+    queryFn: () => networkApi.undoInfo(),
+    enabled: SIZED_ON_A_BUS.has(componentClass) && !!currentProject,
+    staleTime: 2000,
+  }).data?.network_revision
+  const unitsWanted = SIZED_ON_A_BUS.has(componentClass) && !!currentProject
+  const { data: tableUnits, isError: unitsFailed } = useQuery({
+    queryKey: nk(currentProject, 'assetUnits', componentClass, 'tableUnits', revision ?? ''),
+    queryFn: () => assetSchemaApi.tableUnits(componentClass),
+    enabled: unitsWanted,
+    staleTime: 30_000,
+    retry: false,
+  })
+  // Until the read has answered, or when it failed, nothing is known about which rows sit on a tonne bus: the cost
+  // columns (the class schema's bus-following ones) say so rather than silently reading as energy (GK B4).
+  const unitsUnread = unitsWanted && !tableUnits
+  const unreadNote = unitsFailed ? 'unit unknown: the units could not be read' : 'unit not read yet'
+  const costColumns = useMemo(() => new Set(
+    (schema?.groups ?? []).flatMap(g => g.fields)
+      .filter(f => BUS_FOLLOWING_COST_UNIT.test((f.unit_display ?? '').replace('€', 'EUR'))).map(f => f.key),
+  ), [schema])
+  const headerOf = (col: string) => {
+    const base = columnHeaderLabel(col, catalog, TAG_HEADERS, schema)
+    if (unitsUnread) return costColumns.has(col) ? `${base} · ${unreadNote}` : base
+    if (!tableUnits?.cost_fields.includes(col)) return base
+    const tonneUnits = new Set<string>()
+    let unknown = false
+    let rescaled = false
+    for (const r of filtered) {
+      const c = tableUnits.rows[String(r.name)]?.[col]
+      // A scale other than 1 would need the cell rescaled as the card does; the table makes no claim then.
+      if (c && c.scale === 1) tonneUnits.add(c.unit)
+      else if (c) rescaled = true
+      else if (tableUnits.unreadable.includes(String(r.name))) unknown = true
+    }
+    const notes = [...tonneUnits].map(u => `${unitLabel(u)} on tonne buses`)
+    if (unknown) notes.push('unit unknown where the bus is unreadable')
+    if (rescaled) notes.push('unit not shown on rows that need rescaling')
+    return notes.length ? `${base} · ${notes.join(' · ')}` : base
+  }
+  const costCellNote = (name: string, col: string): string | undefined => {
+    if (unitsUnread) return costColumns.has(col) ? `Unit ${unreadNote.replace(/^unit /, '')}` : undefined
+    const c = tableUnits?.rows[name]?.[col]
+    if (c && c.scale === 1) return `On a tonne bus: ${unitLabel(c.unit)}`
+    if (c) return 'Unit not shown: it needs rescaling'
+    return tableUnits?.cost_fields.includes(col) && tableUnits.unreadable.includes(name)
+      ? 'Unit unknown: the bus cannot be read' : undefined
+  }
   const { data: tsList = [] } = useQuery({
     queryKey: nk(currentProject, 'timeseries'),
     queryFn: networkApi.listTimeseries,
@@ -523,10 +583,10 @@ function AssetTable({
   }
 
   const fmt = (v: unknown): string => {
-    if (v == null) return '–'
-    if (typeof v === 'boolean') return v ? '✓' : '–'
+    if (v == null) return '—'
+    if (typeof v === 'boolean') return v ? '✓' : '—'
     if (typeof v === 'number') {
-      if (!isFinite(v)) return '–'
+      if (!isFinite(v)) return '—'
       return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/\.?0+$/, '')
     }
     return String(v)
@@ -710,6 +770,8 @@ function AssetTable({
       qc.invalidateQueries({ queryKey: nk(projectId, 'undoInfo') })
       qc.invalidateQueries({ queryKey: ['changelog'] })
       qc.invalidateQueries({ queryKey: nk(projectId, 'results') })
+      // The header's "(n out of date)" and the Results states read the flow's freshness (pg 13).
+      qc.invalidateQueries({ queryKey: nk(projectId, 'flow') })
       toast.success(`Updated ${r.updated} ${componentClass.toLowerCase()}(s)`)
     },
   })
@@ -1205,7 +1267,7 @@ function AssetTable({
                         if (!draggingRef.current) return
                         setDrag(prev => (prev ? { ...prev, focus: { name, col } } : prev))
                       }}
-                      title={readOnlyReason(editabilityOf(name, col))}
+                      title={readOnlyReason(editabilityOf(name, col)) || costCellNote(name, col)}
                       // Double-click edits; a single click only selects. Both
                       // halves are load-bearing: onCopy/onPaste bail while an
                       // editor is open, so if a single click opened one the
@@ -1261,6 +1323,8 @@ function AssetTable({
                             className="px-1 rounded bg-border/40 text-[8px] uppercase tracking-wide"
                           >series</span>
                         </span>
+                      ) : CLOSED_SETS[`${componentClass}.${col}`] ? (
+                        closedSetLabel(componentClass, col, String(row[col] ?? ''))
                       ) : (
                         fmt(row[col])
                       )}
@@ -1301,17 +1365,17 @@ function lineClass(line: string): string {
     const body = line.slice(7).toLowerCase()  // drop the "[PHASE]" prefix
     if (/(^|\s)(failed|aborted|error)/.test(body)) return 'text-danger font-semibold'
     if (/(solve complete|passed|summary|optimal|completed)/.test(body)) return 'text-success font-semibold'
-    return 'text-[#58a6ff] font-semibold'
+    return 'text-info font-semibold'
   }
   if (line.startsWith('[VALIDATION]')) {
     if (line.includes('ERROR')) return 'text-danger'
     if (line.includes('WARN'))  return 'text-warn'
-    return 'text-[#58a6ff]'
+    return 'text-info'
   }
   // Numerical-conditioning diagnostics ([NUMERICS] …): amber when the objective
   // is flagged ill-conditioned, neutral blue for the informational report.
   if (line.startsWith('[NUMERICS]')) {
-    return line.includes('WARN') ? 'text-warn' : 'text-[#58a6ff]'
+    return line.includes('WARN') ? 'text-warn' : 'text-info'
   }
   // Infeasibility "why" diagnostics — red, they explain a failed solve.
   if (line.startsWith('[INFEASIBLE]')) return 'text-danger'
@@ -1320,7 +1384,7 @@ function lineClass(line: string): string {
   // App-level entries: "[HH:MM:SS] ERROR …" / "[HH:MM:SS] WARN …" / "[HH:MM:SS] INFO …"
   if (/^\[\d{2}:\d{2}:\d{2}\] ERROR/.test(line)) return 'text-danger'
   if (/^\[\d{2}:\d{2}:\d{2}\] WARN/.test(line))  return 'text-warn'
-  if (/^\[\d{2}:\d{2}:\d{2}\] INFO/.test(line))  return 'text-[#58a6ff]'
+  if (/^\[\d{2}:\d{2}:\d{2}\] INFO/.test(line))  return 'text-info'
   // Solver / library log lines (pass-through from SSE)
   if (line.startsWith('ERROR') || line.includes(':ERROR:') || line.includes(' ERROR ')) return 'text-danger'
   if (line.startsWith('WARNING') || line.includes(':WARNING:') || line.includes(' WARN ')) return 'text-warn'
@@ -1361,7 +1425,7 @@ function SolverLog() {
         {userScrolledRef.current && (
           <button
             onClick={scrollToBottom}
-            className="text-[10px] text-accent hover:underline"
+            className="text-[10px] text-link underline underline-offset-2"
           >↓ scroll to bottom</button>
         )}
         <button
@@ -1398,28 +1462,25 @@ function SolverLog() {
 
 // ── ChangeHistory ─────────────────────────────────────────────────────────────
 
+// Tone per verb, on the status tokens (THEME-LIGHT-1): a pill reads in both themes.
 const ACTION_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  add:                  { bg: 'bg-green-100',   text: 'text-green-700',   label: 'ADD' },
-  update:               { bg: 'bg-blue-100',    text: 'text-blue-700',    label: 'EDIT' },
-  delete:               { bg: 'bg-red-100',     text: 'text-red-700',     label: 'DEL' },
-  undo:                 { bg: 'bg-amber-100',   text: 'text-amber-700',   label: 'UNDO' },
-  import:               { bg: 'bg-purple-100',  text: 'text-purple-700',  label: 'IMP' },
-  export:               { bg: 'bg-violet-100',  text: 'text-violet-700',  label: 'EXP' },
-  save:                 { bg: 'bg-teal-100',    text: 'text-teal-700',    label: 'SAVE' },
-  load:                 { bg: 'bg-cyan-100',    text: 'text-cyan-700',    label: 'LOAD' },
-  timeseries:           { bg: 'bg-indigo-100',  text: 'text-indigo-700',  label: 'TS' },
-  // Phase 8 scenario-tree verbs.
-  scenario_create:      { bg: 'bg-fuchsia-100', text: 'text-fuchsia-700', label: 'SCEN' },
-  delete_project:       { bg: 'bg-red-100',     text: 'text-red-800',     label: 'DEL-PROJ' },
-  // Phase 6 dispatch invalidation + Phase 2 snapshot ops were already emitted
-  // by the backend; styling them here so they don't fall through to the grey
-  // catch-all pill.
-  dispatch_invalidated: { bg: 'bg-yellow-100',  text: 'text-yellow-700',  label: 'INVAL' },
-  snapshot:             { bg: 'bg-sky-100',     text: 'text-sky-700',     label: 'SNAP' },
-  restore:              { bg: 'bg-emerald-100', text: 'text-emerald-700', label: 'REST' },
-  delete_snapshot:      { bg: 'bg-rose-100',    text: 'text-rose-700',    label: 'SNAP-DEL' },
-  cluster:              { bg: 'bg-orange-100',  text: 'text-orange-700',  label: 'CLST' },
-  warn:                 { bg: 'bg-yellow-100',  text: 'text-yellow-800',  label: 'WARN' },
+  add: { bg: 'bg-success/15', text: 'text-success', label: 'ADD' },
+  update: { bg: 'bg-info/15', text: 'text-info', label: 'EDIT' },
+  delete: { bg: 'bg-danger/15', text: 'text-danger', label: 'DEL' },
+  undo: { bg: 'bg-warn/15', text: 'text-warn', label: 'UNDO' },
+  import: { bg: 'bg-border/40', text: 'text-muted', label: 'IMP' },
+  export: { bg: 'bg-border/40', text: 'text-muted', label: 'EXP' },
+  save: { bg: 'bg-success/15', text: 'text-success', label: 'SAVE' },
+  load: { bg: 'bg-info/15', text: 'text-info', label: 'LOAD' },
+  timeseries: { bg: 'bg-border/40', text: 'text-muted', label: 'TS' },
+  scenario_create: { bg: 'bg-border/40', text: 'text-muted', label: 'SCEN' },
+  delete_project: { bg: 'bg-danger/15', text: 'text-danger', label: 'DEL-PROJ' },
+  dispatch_invalidated: { bg: 'bg-warn/15', text: 'text-warn', label: 'INVAL' },
+  snapshot: { bg: 'bg-info/15', text: 'text-info', label: 'SNAP' },
+  restore: { bg: 'bg-success/15', text: 'text-success', label: 'REST' },
+  delete_snapshot: { bg: 'bg-danger/15', text: 'text-danger', label: 'SNAP-DEL' },
+  cluster: { bg: 'bg-warn/15', text: 'text-warn', label: 'CLST' },
+  warn: { bg: 'bg-warn/15', text: 'text-warn', label: 'WARN' },
 }
 
 function ChangeHistory() {
@@ -1467,7 +1528,7 @@ function ChangeHistory() {
             </thead>
             <tbody>
               {(entries as ChangeLogEntry[]).map((entry, i) => {
-                const s = ACTION_STYLES[entry.action] ?? { bg: 'bg-gray-100', text: 'text-gray-600', label: entry.action.toUpperCase() }
+                const s = ACTION_STYLES[entry.action] ?? { bg: 'bg-border/40', text: 'text-muted', label: entry.action.toUpperCase() }
                 const ts = new Date(entry.timestamp)
                 const isToday = ts.toDateString() === new Date().toDateString()
                 const localTime = ts.toLocaleTimeString([], {
@@ -1679,8 +1740,8 @@ export default function BottomPanel() {
                 // of that component the shared grid has no place for (D16).
                 <p className="text-[10px] text-muted px-2 py-1.5 border-t border-border bg-bg-2/50">
                   CO₂ values are per MWh of <em>primary</em> energy — output-MWh
-                  intensity is computed in the Emissions tab as
-                  <code> co2_emissions / efficiency</code>.
+                  intensity is computed in the Emissions tab as the CO₂
+                  emissions divided by the efficiency.
                 </p>
               )}
             </>

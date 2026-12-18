@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Data-request workbook: export the assumptions ledger as an .xlsx with one sheet per asset class (required/optional fields, units, allowed ranges), read the filled workbook back with provenance and status, and show supplied values in the data-gap table.

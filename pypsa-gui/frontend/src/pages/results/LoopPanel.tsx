@@ -7,12 +7,17 @@ import type {
   CouplingMcBlock, McStatus,
 } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
+import { loopStatusWord, NOT_CONFIDENT_KEY } from '../../components/activityWords'
 import { useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
+import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
+import { signFirstEuro } from '../../utils/format'
+import { figureHint, figureName } from '../../utils/figureWords'
+import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
 //
@@ -41,9 +46,10 @@ import { blockerMessage, ciRange, trim } from './McPanel'
  *  two different numbers on one tab. */
 export function eur(v: number): string {
   if (!isFinite(v)) return '—'
-  return v >= 1e9 ? `€${(v / 1e9).toFixed(2)}bn`
-    : v >= 1e6 ? `€${(v / 1e6).toFixed(1)}m`
-      : `€${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+  const a = Math.abs(v)
+  return a >= 1e9 ? signFirstEuro(v, `${(a / 1e9).toFixed(2)}bn`)
+    : a >= 1e6 ? signFirstEuro(v, `${(a / 1e6).toFixed(1)}m`)
+      : signFirstEuro(v, a.toLocaleString(undefined, { maximumFractionDigits: 0 }))
 }
 
 /**
@@ -246,20 +252,57 @@ export function restoreSentence(
     ? lever.format(leverStar) : lever.symbol
   if (mode === 'final') {
     return `Keep the certified plan: ${lever.symbol} is written into your `
-      + `solver settings (${lever.field} = ${v}) and the closing re-solve `
-      + 'runs at that value, so the network you are left holding IS the plan '
-      + 'the verdict is about. Applied only on a met verdict — anything else '
-      + 'falls back.'
+      + `solver settings (${lever.field} = ${v}) and your network is re-solved `
+      + 'at that value, so the network you are left holding IS the plan '
+      + 'the verdict is about. Applied only on a met verdict, and only if the '
+      + 'network was not edited during the run. Anything else leaves your '
+      + 'network unchanged.'
   }
-  return 'Leave your settings alone: the closing re-solve uses your original '
-    + 'config, so the network you are left holding is NOT the certified plan '
-    + `— to keep that plan, set ${lever.field} = ${v} and re-solve.`
+  return 'Leave your settings alone: the study runs on a copy, so your original '
+    + 'network is left unchanged and does not hold the certified plan. '
+    + `To keep that plan, set ${lever.field} = ${v} and re-solve.`
+}
+
+/**
+ * The restore chip's text when `base_restored` is true (template-e2e 59): the
+ * loops solve a private copy, so there is usually nothing to restore
+ * (`not_needed (private copy)`), and a `restore="final"` apply is withheld
+ * when the network was edited during the run (`withheld (…)`). Any other word
+ * is a closing re-solve that ran.
+ */
+export function restoredWord(
+  payload: { restore: 'base' | 'final', base_restore_status?: string | null },
+): string {
+  const word = payload.base_restore_status ?? ''
+  if (word.startsWith('not_needed')) {
+    return 'Your network is unchanged: the study ran on a copy.'
+  }
+  if (word.startsWith('withheld')) {
+    return 'Final not applied: your network was edited during the run, so '
+      + 'nothing was written or re-solved.'
+  }
+  return `restored (${payload.restore})`
+}
+
+/** The chip when the final re-solve did not put the held plan in place
+ *  (`base_restored === false`, only on `restore: 'final'`). The study ran on
+ *  a copy, so the user's network holds their own plan, not the last
+ *  iterate's (GK A (53) @15a43dfb ask 1). A short status word: the verdict
+ *  below says what to do (UX (48), #1463). A known solver condition is put in
+ *  plain words, since it says whether to re-run or raise the limit; any other
+ *  word, a raised exception included, gets the generic text, never the raw
+ *  key. */
+export function notHeldWord(payload: { base_restore_status?: string | null }): string {
+  const plain = REFERENCE_CONDITION_WORDS[payload.base_restore_status ?? '']
+  return `not in place: final re-solve ${plain ?? 'failed'}`
 }
 
 /** Status chip colouring — a verdict is not a mood, but it is a signal. */
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
+  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
   aborted: 'bg-panel border border-border text-muted',
@@ -360,6 +403,7 @@ export function LoopPanel() {
       >
         <Repeat size={11} /> Reliability-targeted planning loop {open ? '▾' : '▸'}
       </button>
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -368,7 +412,7 @@ export function LoopPanel() {
             plan meets your target on the <strong>MC's own LOLE</strong> rather
             than on the LP proxy's shed energy. Each iterate is a full capacity
             expansion plus a sampling run, so a study is minutes to tens of
-            minutes; it holds the network for its whole run.
+            minutes; it runs on a copy, so you can keep editing the network.
           </p>
 
           {/* ── the goal (h/yr; the backend puts it on the horizon basis) ── */}
@@ -390,7 +434,7 @@ export function LoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes, and the closing restore still runs."
+                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>
@@ -451,7 +495,7 @@ export function LoopPanel() {
               No coupling loop has been run in this session. Nothing below is a
               result of zero: there is no result. A run costs up to{' '}
               {MAX_LOOP_SOLVES} full capacity expansions plus one sampling study
-              each, and it holds the network for its whole duration.
+              each, and it runs on a copy of the network.
             </p>
           )}
 
@@ -464,8 +508,9 @@ export function LoopPanel() {
                     + (STATUS_CLASS[payload.status]
                       ?? 'bg-panel border border-border')}
                   data-testid="loop-status"
+                  data-status={payload.status}
                 >
-                  {payload.status}
+                  {loopStatusWord(payload.status)}
                 </span>
                 {/* The target the study was actually RUN against, in the
                     study's own basis — the same conversion the entry field
@@ -505,33 +550,31 @@ export function LoopPanel() {
                 >
                   {payload.solves_used} solve{payload.solves_used === 1 ? '' : 's'}
                 </span>
-                {/* The closing re-solve is wrapped in try/finally precisely
-                    because it CAN fail, and a false here means the network on
-                    screen is the LAST ITERATE's plan rather than the one the
-                    verdict describes — the single most misleading state this
-                    study has, and invisible unless it is said. */}
+                {/* A false here means the final re-solve did not put the
+                    verified plan in place: invisible unless it is said. */}
                 <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
                   data-testid="loop-restored"
                 >
                   {payload.base_restored
-                    ? `restored (${payload.restore})`
-                    : `NOT restored${payload.base_restore_status
-                        ? ` (${payload.base_restore_status})` : ''} — the closing re-solve `
-                      + 'did not put your plan back, so the '
-                      + 'network you are holding is the last iterate\'s plan, '
-                      + 'not the plan this verdict is about'}
+                    ? restoredWord(payload)
+                    : notHeldWord(payload)}
                 </span>
               </div>
+              {payload.status === 'not_confident' && (
+                <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
+                  {NOT_CONFIDENT_KEY}
+                </p>
+              )}
               {payload.verdict && (
                 <p className="text-[11px] text-text" data-testid="loop-verdict">
                   {payload.verdict}
                 </p>
               )}
               {payload.final && (
-                <span className="text-[10px] text-muted font-mono">
-                  final MC-LOLE{' '}
+                <span className="text-[10px] text-muted font-mono" title={figureHint('expected_shortfall')}>
+                  Final {figureName('expected_shortfall').toLowerCase()}{' '}
                   <span data-testid="loop-final-lole">
                     {loleCell(payload.final.mc, unit, floor)}
                   </span>
@@ -560,7 +603,7 @@ export function LoopPanel() {
                     <th className="text-left  font-medium py-1 pr-3">Solve</th>
                     <th className="text-left  font-medium py-1 pr-3">Bound by</th>
                     <th className="text-right font-medium py-1 pr-3">Cost</th>
-                    <th className="text-left  font-medium py-1 pr-3">MC-LOLE (95% CI)</th>
+                    <th className="text-left  font-medium py-1 pr-3" title={figureHint('expected_shortfall')}>{figureName('expected_shortfall')} (95% CI)</th>
                     <th className="text-left  font-medium py-1">Note</th>
                   </tr>
                 </thead>

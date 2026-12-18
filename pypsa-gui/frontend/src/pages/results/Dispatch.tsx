@@ -6,29 +6,46 @@ import {
 } from 'recharts'
 import { Download, Flame, Wind, BatteryCharging, Zap, ChevronDown, ChevronRight, Plug, Database, Scissors } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
+import { errorKind } from '../../api/profiles'
 import { networkApi } from '../../api/network'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import type { Generator, Load, StorageUnit, Store, Link as LinkT } from '../../api/types'
 import {
   type TSPayload, type WeightCtx, type ResultsViewMode, type Season,
-  generatorGroup, aggregateTS, isRenewableCarrier, durationCurvePoints, useWeightCtx,
+  generatorGroup, aggregateTS, isRenewableCarrier, useWeightCtx,
   weightedSum, weightedSumSplit, effectiveWeightAt, snapshotWeightAt, averageScaling, hasScaling,
   fmtEnergy, fmtCurrency, fmtPower, shortStamp, downloadCSV, downloadSVG, KPI, Seg,
-  ChartCard, ChartActions, WindowCapBanner,
-  CHART_GRID, CHART_AXIS, CHART_LEGEND, CHART_TOOLTIP, yAxisLabel,
+  ChartFrame, ChartSourceLine, CHART_HEIGHT, chartFigure, carrierColour, seriesDash,
+  WindowCapBanner,
+  CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_LEGEND, CHART_TOOLTIP, yAxisLabel,
   SEASONS, SEASON_OF_MONTH, SEASON_ACCENT,
   WEEKLY_MIN_DAYS, MONTHLY_MIN_DAYS, WEEKDAYS,
   parseSeasonStamp, useSeasonalViewMode, colourForCarrier, isAllZero, ChartZero,
 } from './shared'
+import { type LostLoadMeta, vollOf } from './summary'
+import {
+  NOT_RECORDED_KPI, NotRecordedDash, NotRecordedNote, NotRecordedSectionNote, useNotRecordedScope,
+} from './NotRecorded'
 import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import DispatchStack from './DispatchStack'
+import DurationCurve, { durationRows, type DurationSeries } from './DurationCurve'
+import HourDayHeatmap from './HourDayHeatmap'
+import { hourDayGrid, spansPeriods, PICK_ONE_PERIOD, type HeatScale } from './hourDay'
 import StorageHeatmap from './StorageHeatmap'
 import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableTable'
 import { storageCarrierKey, storageCarrierLabel } from './carrierAliases'
 import NotSolved from './NotSolved'
+import ResultState from '../../components/ResultState'
+import { withheldCell } from './sectionWords'
+
+// The load duration curve's two series: total load, then load minus renewables.
+const LOAD_SERIES: DurationSeries = { key: 'load', name: 'Load', colour: carrierColour('load'), csv: 'load_MW' }
+// Every state-of-charge map shares this scale: empty to full.
+const SOC_SCALE: HeatScale = { min: 0, max: 100 }
+const RESIDUAL_SERIES: DurationSeries = { key: 'residual', name: 'Residual load', colour: 'var(--color-series-2)', csv: 'residual_load_MW' }
 
 // Module-level constant so we don't allocate a fresh Set on every parent
 // render. Passed to <DispatchStack> for non-electrical stacks where the
@@ -61,25 +78,21 @@ const STORAGE_GROUP_MAX = 8     // top N storages in stacked breakdown
 // energy view from the power view at a glance.
 const GROUP_STYLE: Record<GroupKey,
   { color: string; Icon: typeof Flame; unit: string }> = {
-  Thermal:        { color: '#dc2626', Icon: Flame,           unit: 'MW' },
-  Renewables:     { color: '#16a34a', Icon: Wind,            unit: 'MW' },
-  Storage:        { color: '#7c3aed', Icon: BatteryCharging, unit: 'MW' },
-  'Storage SoC':  { color: '#5b21b6', Icon: BatteryCharging, unit: 'MWh' },
-  Load:           { color: '#d97706', Icon: Zap,             unit: 'MW' },
-  Links:          { color: '#0ea5e9', Icon: Plug,            unit: 'MW' },
-  Stores:         { color: '#a855f7', Icon: Database,        unit: 'MW' },
-  'Stores Energy':{ color: '#7e22ce', Icon: Database,        unit: 'MWh' },
+  Thermal:        { color: 'var(--color-chart-1)', Icon: Flame,           unit: 'MW' },
+  Renewables:     { color: 'var(--color-chart-3)', Icon: Wind,            unit: 'MW' },
+  Storage:        { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MW' },
+  'Storage SoC':  { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MWh' },
+  Load:           { color: 'var(--color-chart-key)', Icon: Zap,             unit: 'MW' },
+  Links:          { color: 'var(--color-chart-4)', Icon: Plug,            unit: 'MW' },
+  Stores:         { color: 'var(--color-chart-3)', Icon: Database,        unit: 'MW' },
+  'Stores Energy':{ color: 'var(--color-chart-3)', Icon: Database,        unit: 'MWh' },
   // Electrolyzer reuses the Links palette so the user can connect the H2
   // production band visually to the Links section below the seasonal view.
-  Electrolyzer:   { color: '#0ea5e9', Icon: Plug,            unit: 'MW' },
+  Electrolyzer:   { color: 'var(--color-chart-4)', Icon: Plug,            unit: 'MW' },
 }
 
 // Light palette for per-asset traces. Repeats if more traces than colours.
-const TRACE_COLORS = [
-  '#0ea5e9', '#16a34a', '#dc2626', '#d97706', '#7c3aed',
-  '#a855f7', '#0891b2', '#65a30d', '#e11d48', '#f59e0b',
-  '#9333ea', '#06b6d4',
-]
+const TRACE_COLORS = [1, 2, 3, 4].map(n => `var(--color-chart-${n})`)  // greys; seriesDash tells repeats apart
 
 type GroupKey = 'Thermal' | 'Renewables' | 'Storage' | 'Storage SoC'
               | 'Load' | 'Links' | 'Stores' | 'Stores Energy' | 'Electrolyzer'
@@ -112,12 +125,12 @@ const CARRIER_SPLIT_GROUPS: CarrierGroupKey[] = ['Storage', 'Stores', 'Conversio
 // Same logic the horizon-view DispatchStack fix applied. Keys are listed in
 // CarrierSeasonalSection (POS_NON_GEN_KEYS / NEG_NON_GEN_KEYS).
 const CARRIER_GROUP_STYLE: Record<CarrierGroupKey, { color: string }> = {
-  Generation:        { color: '#16a34a' },
-  Storage:           { color: '#7c3aed' },
-  Stores:            { color: '#a855f7' },
-  'Conversion in':   { color: '#0ea5e9' },
-  'Conversion out':  { color: '#0284c7' },
-  Load:              { color: '#d97706' },
+  Generation:        { color: 'var(--color-chart-3)' },
+  Storage:           { color: 'var(--color-chart-2)' },
+  Stores:            { color: 'var(--color-chart-3)' },
+  'Conversion in':   { color: 'var(--color-chart-4)' },
+  'Conversion out':  { color: 'var(--color-chart-1)' },
+  Load:              { color: 'var(--color-chart-key)' },
 }
 function carrierBaseGroup(k: string): CarrierGroupKey {
   return k.replace(/ [▲▼]$/, '') as CarrierGroupKey
@@ -234,6 +247,7 @@ function isElectrolyzerCarrier(c: string | undefined | null): boolean {
 }
 
 export default function Dispatch() {
+  const notRecorded = useNotRecordedScope()
   // Result source (LOPF vs AC PF) — the same global toggle LoadFlow exposes.
   // Put it in EVERY dispatch query key AND pass it to the getter so flipping
   // the source on Load Flow also re-fetches the Dispatch tab against the
@@ -249,78 +263,42 @@ export default function Dispatch() {
   // further down, which resolves against the fetched payload's own index to
   // re-slice client-side — see the comment at that call site.
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
-  // Cost breakdown: used by the OPEX KPI strip + per-class table below. Same
-  // endpoint Capacity Expansion uses, cached under the shared queryKey so we
-  // don't double-fetch when both tabs are mounted. (LP-only — no source, and
-  // an aggregate with no snapshot axis — not windowed.)
-  const { data: cost } = useQuery({ queryKey: nk(currentProject, 'results', 'cost_breakdown'), queryFn: resultsApi.getCostBreakdown })
-  const { data: gensTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'generators', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getGeneratorResults(resultSource, fetchRange),
+  // A5.2: every results part this tab renders, read as one bound view (one
+  // solve, one binding) for the chosen source and window, so a chat navigation
+  // can prove the figures shown. The parts keep their old routes' meaning:
+  //  - cost breakdown: the OPEX KPI strip + per-class table below. Same
+  //    payload Capacity Expansion uses. (LP-only — no source, and an
+  //    aggregate with no snapshot axis — not windowed.)
+  //  - curtailment = max(p_max_pu * p_nom_opt − p, 0), computed server-side:
+  //    the renewables KPI + the toggleable per-section plot below. (LP-only —
+  //    AC PF doesn't produce curtailment.) Windowed like the series.
+  //  - storage gets BOTH SoC (MWh) AND signed power (MW). The power view is
+  //    what the user means by "production / consumption" — positive =
+  //    discharging, negative = charging. SoC is the energy reservoir level.
+  //  - links: per-link p0 (signed MW; positive = bus0→bus1), rendered as one
+  //    section per link carrier (HVDC interconnect vs electrolyser dispatch).
+  //  - lost load: VOLL slack dispatch, non-null only when the last solve ran
+  //    with voll > 0 — the Lost Load KPI + chart below. Windowed.
+  //  - economics by carrier (live network): the per-carrier KPI strip above
+  //    each DispatchStack, mirroring the Compare View's by_carrier split
+  //    (gen/charge/curtailment/lost-load). Not windowed.
+  const { data: displayed, isSuccess: lostLoadRead, isError, error: readError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'dispatch', resultSource, win.from, win.to),
+    queryFn: () => displayedResultsApi.dispatch(resultSource, fetchRange),
     enabled: winValid,
   })
-  // Curtailment = max(p_max_pu * p_nom_opt − p, 0). Computed server-side.
-  // Used for the renewables KPI + the toggleable per-section plot below.
-  // (LP-only — AC PF doesn't produce curtailment.) `getCurtailment` now
-  // carries an optional range (widened alongside Task 4's five tabs) —
-  // windowed the same as its seven siblings above.
-  const { data: curtailTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'curtailment', win.from, win.to),
-    queryFn: () => resultsApi.getCurtailment(fetchRange),
-    enabled: winValid,
-  })
-  // Storage gets BOTH SoC (MWh) AND signed power (MW). The power view is what
-  // the user means by "production / consumption" — positive = discharging,
-  // negative = charging. SoC is the energy reservoir level.
-  const { data: storTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'storage', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getStorageResults(resultSource, fetchRange),
-    enabled: winValid,
-  })
-  const { data: storPowerTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'storage_dispatch', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getStorageDispatchResults(resultSource, fetchRange),
-    enabled: winValid,
-  })
-  const { data: storeTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'store_dispatch', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getStoreDispatchResults(resultSource, fetchRange),
-    enabled: winValid,
-  })
-  const { data: storeETS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'store_energy', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getStoreEnergyResults(resultSource, fetchRange),
-    enabled: winValid,
-  })
-  const { data: loadTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'loads', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getLoadResults(resultSource, fetchRange),
-    enabled: winValid,
-  })
-  // Per-link p0 (signed MW; positive = bus0→bus1). Rendered as one section
-  // per link carrier so the user can compare e.g. HVDC interconnect vs
-  // electrolyser dispatch separately.
-  const { data: linkTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'links', resultSource, win.from, win.to),
-    queryFn: () => resultsApi.getLinkResults(resultSource, fetchRange),
-    enabled: winValid,
-  })
-  // VOLL slack dispatch — non-null only when last solve ran with voll > 0
-  // and the LP actually shed load. Drives the Lost Load KPI + chart below.
-  // `getLostLoad` now carries an optional range — windowed like the rest.
-  const { data: lostLoad, isSuccess: lostLoadRead } = useQuery({
-    queryKey: nk(currentProject, 'results', 'lost_load', win.from, win.to),
-    queryFn: () => resultsApi.getLostLoad(fetchRange),
-    enabled: winValid,
-  })
-  // Per-carrier economics (live network) — drives the per-carrier KPI strip
-  // above each DispatchStack. Mirrors the Compare View's by_carrier split
-  // (gen/charge/curtailment/lost-load) so the single-project view shows
-  // the same comprehensive OPEX picture without depending on autosave.
-  const { data: econByCarrier } = useQuery({
-    queryKey: nk(currentProject, 'results', 'economics_by_carrier'),
-    queryFn: resultsApi.getEconomicsByCarrier,
-  })
+  const parts = displayed?.data
+  const cost = parts?.cost_breakdown
+  const gensTS = parts?.generators
+  const curtailTS = parts?.curtailment
+  const storTS = parts?.storage
+  const storPowerTS = parts?.storage_dispatch
+  const storeTS = parts?.store_dispatch
+  const storeETS = parts?.store_energy
+  const loadTS = parts?.loads
+  const linkTS = parts?.links
+  const lostLoad = parts?.lost_load
+  const econByCarrier = parts?.economics_by_carrier
 
   const { data: buses = [] }        = useQuery({ queryKey: nk(currentProject, 'buses'),         queryFn: networkApi.getBuses })
   const { data: generators = [] }   = useQuery({ queryKey: nk(currentProject, 'generators'),    queryFn: networkApi.getGenerators })
@@ -545,9 +523,11 @@ export default function Dispatch() {
               ?? (storTS as TSPayload | null)
   const refIndex = refTs?.index ?? []
   const refPeriods = refTs?.periods
-  const range = resolveRange(refIndex, filter, refPeriods)
+  const { from: rangeFrom, to: rangeTo } = resolveRange(refIndex, filter, refPeriods)
+  // One object per window, not per render: the memos below key on it, and the
+  // app re-renders this tab every few seconds while it polls (ui-modern 06).
+  const range = useMemo(() => ({ from: rangeFrom, to: rangeTo }), [rangeFrom, rangeTo])
 
-  const durationChartRef = useRef<HTMLDivElement | null>(null)
   // Load- and residual-load-duration curves. Total load and residual load
   // (load − variable-renewable generation) are each sorted descending over the
   // (range-sliced) horizon. The residual curve is the net demand the
@@ -566,15 +546,8 @@ export default function Dispatch() {
       loadArr[i] = l
       resArr[i] = l - (vre ? (vre[i]?.value ?? 0) : 0)
     }
-    const loadPts = durationCurvePoints(loadArr)
-    const resPts = durationCurvePoints(resArr)
     const hasVre = !!vre && vre.some(v => Math.abs(v.value) > 1e-9)
-    return {
-      hasVre,
-      rows: loadPts.map((p, i) => ({
-        pct: p.pct, load: p.value, residual: resPts[i].value,
-      })),
-    }
+    return { hasVre, rows: durationRows({ load: loadArr, residual: resArr }) }
   }, [loadTS, gensTS, loadNames, groupCols.renew, range])
 
   // Weight context — assembled once and shared across every weightedSum call.
@@ -673,6 +646,30 @@ export default function Dispatch() {
     aggSoC: aggregateTS(storTS as TSPayload | null, g.nameSet, range),
   })), [storageGroups, storPowerTS, storTS, range.from, range.to])
 
+  // State of charge by calendar day and hour of day, one map per storage
+  // carrier, all on one 0–100 % scale so a small battery reads as clearly as a
+  // large store. 100 % is the carrier's energy capacity (Σ p_nom_opt ×
+  // max_hours); a carrier with no capacity on record falls back to the highest
+  // state of charge in the window, and its key says so.
+  const socMaps = useMemo(() => storageSeriesByCarrier.map(g => {
+    const rows = g.aggSoC ?? []
+    const capacity = g.assets.reduce((s, a) => {
+      const cap = (a.p_nom_opt ?? a.p_nom ?? 0) * (a.max_hours ?? 0)
+      return s + (Number.isFinite(cap) ? cap : 0)
+    }, 0)
+    const peak = rows.reduce((m, r) => Math.max(m, r.value), 0)
+    const full = capacity > 0 ? capacity : peak
+    const stamps = rows.map(r => r.snapshot)
+    return {
+      carrier: g.carrier,
+      byCapacity: capacity > 0,
+      pct: hourDayGrid(stamps, rows.map(r => (full > 0 ? (r.value / full) * 100 : null))),
+      mwh: hourDayGrid(stamps, rows.map(r => r.value)),
+    }
+  // A carrier with no state-of-charge series (nothing built) gets no map; the
+  // section above it already says so.
+  }).filter(m => m.pct.days.length > 0), [storageSeriesByCarrier])
+
 
   // Renewable curtailment time-series — same filter range as everything else.
   // Aggregated over renewable generators only so we don't lump in unused
@@ -704,18 +701,17 @@ export default function Dispatch() {
     if (!ts || ts.data.length === 0) {
       // No filter movement, no series — fall back to whatever the backend
       // reported (it's already an annualised number when present).
-      const ll = lostLoad as unknown as { total_mwh?: number; total_cost_eur?: number }
-      return ll ? { mwh: ll.total_mwh ?? 0, cost: ll.total_cost_eur ?? 0 } : null
+      // A null total is unknown ('—'), never 0.
+      const ll = lostLoad as unknown as LostLoadMeta
+      return ll ? { mwh: ll.total_mwh ?? null, cost: ll.total_cost_eur ?? null } : null
     }
     // Σ max(p,0) × weight — slack generators only inject so values are ≥ 0,
     // but clip defensively in case PyPSA writes a small negative.
     const cols = new Set(ts.columns)
     const split = weightedSumSplit(ts, cols, weightCtx, range, 'generators')
     const mwh = split.positive ?? 0
-    const llMeta = lostLoad as unknown as { total_mwh?: number; total_cost_eur?: number }
-    const voll = (llMeta.total_mwh && llMeta.total_mwh > 0)
-      ? ((llMeta.total_cost_eur ?? 0) / llMeta.total_mwh) : 0
-    return { mwh, cost: mwh * voll }
+    const voll = vollOf(lostLoad as unknown as LostLoadMeta)
+    return { mwh, cost: voll != null ? mwh * voll : null }
   }, [lostLoad, weightCtx, range.from, range.to])
   // UX overhaul S2b: null lost load inside a solved results tab means the
   // solve had no VOLL — not modelled, never "—"; a VOLL solve that shed
@@ -745,14 +741,12 @@ export default function Dispatch() {
       bucket.add(col)
       groups.set(carrier, bucket)
     }
-    const llMeta = lostLoad as unknown as { total_mwh?: number; total_cost_eur?: number }
-    const voll = (llMeta.total_mwh && llMeta.total_mwh > 0)
-      ? ((llMeta.total_cost_eur ?? 0) / llMeta.total_mwh) : 0
-    const out: Array<{ carrier: string; mwh: number; cost: number }> = []
+    const voll = vollOf(lostLoad as unknown as LostLoadMeta)
+    const out: Array<{ carrier: string; mwh: number; cost: number | null }> = []
     for (const [carrier, cols] of groups) {
       const split = weightedSumSplit(ts, cols, weightCtx, range, 'generators')
       const mwh = split.positive ?? 0
-      if (mwh > 0) out.push({ carrier, mwh, cost: mwh * voll })
+      if (mwh > 0) out.push({ carrier, mwh, cost: voll != null ? mwh * voll : null })
     }
     out.sort((a, b) => loadCarrierSortKey(a.carrier).localeCompare(loadCarrierSortKey(b.carrier)))
     return out
@@ -1233,6 +1227,26 @@ export default function Dispatch() {
   // because React Query holds the underlying data anyway.
   const [view, setView] = useState<'dispatch' | 'flh'>('dispatch')
 
+  // No AC power flow on record for `?source=ac_pf` is a missing precondition,
+  // not a failed read: no toast (the client keeps it quiet), "not run yet",
+  // and the way back to the LP dispatch.
+  if (isError && !displayed && errorKind(readError) === 'source_not_available') {
+    return (
+      <div className="p-6" data-testid="dispatch-ac-pf-not-run">
+        <ResultState state="not_run"
+          reason="The AC power flow has not run yet. Run it, or show the LP dispatch."
+          action={{ label: 'Show the LP dispatch', onClick: () => useUIStore.getState().setResultSource('lopf') }} />
+      </div>
+    )
+  }
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !displayed) {
+    return (
+      <div className="p-6" data-testid="dispatch-error">
+        <ResultState state="unavailable" reason="The dispatch could not be read. Try again in a moment." />
+      </div>
+    )
+  }
   if (!hasResults) {
     return (
       <NotSolved what="Dispatch" />
@@ -1243,7 +1257,12 @@ export default function Dispatch() {
   // it, flexbox compresses each child section to fit the viewport; sections
   // with `overflow-hidden` then clip their charts to a thin sliver.
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+    <notRecorded.Provider value={notRecorded.report}>
+    <div data-testid="results-view-dispatch" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm results-scroll-clear [&>*]:shrink-0"
+      data-result-tab="dispatch" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
+
+      {/* One "—" note for the whole page; the sections below report theirs. */}
+      <NotRecordedNote show={notRecorded.show} />
 
       {/* ── Truncated-window banner (FIX 1 secondary, results-tabs-window
           final review) — a genuinely narrow-but-wide window can still hit
@@ -1304,7 +1323,7 @@ export default function Dispatch() {
           system total see /api/results/cost_breakdown. The Top-profit chart
           and per-asset table further down handle cross-carrier asset views. */}
       <section style={{display: 'none'}}>
-        <h3 className="text-[12.5px] font-semibold text-text mb-2.5 flex items-center gap-2 tracking-[-0.005em]">
+        <h3 className="text-h3 font-semibold text-text mb-2.5 flex items-center gap-2">
           System dispatch
           {scaled && (
             <span className="text-[10px] font-normal text-accent bg-accent/10 px-1.5 py-0.5 rounded font-mono"
@@ -1372,7 +1391,7 @@ export default function Dispatch() {
               key={`lostload-${b.carrier}`}
               label={`Lost load · ${loadCarrierLabel(b.carrier)}`}
               value={fmtEnergy(b.mwh)}
-              hint={`VOLL slack dispatched at ${loadCarrierLabel(b.carrier).toLowerCase()} buses — ${fmtCurrency(b.cost)} at the configured VOLL price.` + scaleHint}
+              hint={`VOLL slack dispatched at ${loadCarrierLabel(b.carrier).toLowerCase()} buses: ${b.cost != null ? `${fmtCurrency(b.cost)} at the configured VOLL price` : 'cost not recorded by this solve'}.` + scaleHint}
             />
           ))}
         </div>
@@ -1393,7 +1412,7 @@ export default function Dispatch() {
         return (
         <section style={{display: 'none'}}>
           <div className="flex items-center justify-between mb-2.5">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+            <h3 className="text-h3 font-semibold text-text">
               Operational expenditure (OPEX)
               <span className="ml-2 text-[10px] font-normal text-muted">{scopeLabel}</span>
             </h3>
@@ -1559,61 +1578,22 @@ export default function Dispatch() {
 
       {/* ── Load- & residual-load duration curves ─────────────────── */}
       {durationCurves && durationCurves.rows.length > 1 && (
-        <ChartCard
+        <DurationCurve
           title="Load duration curve"
+          figure={chartFigure(fmtPower(durationCurves.rows[0]?.load ?? 0), 'peak')}
           hint={durationCurves.hasVre ? 'total load vs residual (load − renewables), each sorted descending'
                                        : 'total load, sorted descending'}
-          right={
-            <ChartActions
-              chartRef={durationChartRef}
-              onExportCSV={() => {
-                downloadCSV('load_duration_curve.csv',
-                  ['pct_of_hours', 'load_MW', 'residual_load_MW'],
-                  durationCurves.rows.map(r => [r.pct, r.load, r.residual]))
-                toast.success('Exported')
-              }}
-              filename="load_duration_curve" />
-          }
-          bodyClassName="p-3"
-        >
-          <p className="text-[11px] text-muted mb-2">
+          note={<>
             Total system load sorted high-to-low (x = % of hours). {durationCurves.hasVre && (
               <>The <span className="font-medium text-text">residual</span> curve subtracts variable-renewable
-              generation — the net demand the dispatchable + storage fleet must meet (its peak sizes firm
+              generation: the net demand the dispatchable + storage fleet must meet (its peak sizes firm
               capacity; a dip below zero flags renewable-surplus hours).</>
             )}
-          </p>
-          <div ref={durationChartRef}>
-            <ResponsiveContainer width="100%" height={200}>
-              <AreaChart data={durationCurves.rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="ldc-load-grad" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#6b7280" stopOpacity={0.22} />
-                    <stop offset="100%" stopColor="#6b7280" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="ldc-res-grad" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#0369a1" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#0369a1" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid {...CHART_GRID} />
-                <XAxis dataKey="pct" type="number" domain={[0, 100]}
-                  tickFormatter={(v: number) => `${v.toFixed(0)} %`} {...CHART_AXIS} />
-                <YAxis {...CHART_AXIS} width={64} tickFormatter={(v: number) => fmtPower(v, 1)} label={yAxisLabel('MW')} />
-                <RTooltip {...CHART_TOOLTIP}
-                  labelFormatter={(v: number) => `${Number(v).toFixed(1)} % of hours`}
-                  formatter={(v: number, n: string) => [fmtPower(v), n === 'residual' ? 'Residual load' : 'Load']} />
-                {durationCurves.hasVre && <Legend {...CHART_LEGEND} />}
-                <Area type="monotone" dataKey="load" name="Load" stroke="#6b7280"
-                      fill="url(#ldc-load-grad)" strokeWidth={1.4} isAnimationActive={false} />
-                {durationCurves.hasVre && (
-                  <Area type="monotone" dataKey="residual" name="Residual load" stroke="#0369a1"
-                        fill="url(#ldc-res-grad)" strokeWidth={1.6} isAnimationActive={false} />
-                )}
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </ChartCard>
+          </>}
+          rows={durationCurves.rows}
+          series={durationCurves.hasVre ? [LOAD_SERIES, RESIDUAL_SERIES] : [LOAD_SERIES]}
+          unit="MW" format={v => fmtPower(v)} tickFormat={v => fmtPower(v, 1)} yWidth={64}
+          filename="load_duration_curve" />
       )}
 
       {effectiveMode !== 'timeframe' && seasonalViewByCarrier ? (
@@ -1670,6 +1650,7 @@ export default function Dispatch() {
                       range={range}
                       lostLoadByCarrier={lostLoadByCarrier}
                       econByCarrier={econByCarrier?.by_carrier ?? null}
+                      econWithheld={econByCarrier?.unavailable_reason}
                       lostLoadNotModelled={lostLoadNotModelled}
                       scaled={scaled}
                       avgScale={avgScale}
@@ -1758,6 +1739,7 @@ export default function Dispatch() {
                   range={range}
                   lostLoadByCarrier={lostLoadByCarrier}
                   econByCarrier={econByCarrier?.by_carrier ?? null}
+                  econWithheld={econByCarrier?.unavailable_reason}
                   lostLoadNotModelled={lostLoadNotModelled}
                   scaled={scaled}
                   avgScale={avgScale}
@@ -1931,6 +1913,24 @@ export default function Dispatch() {
             snapshotPeriods={(storTS as TSPayload | null)?.periods}
             rowRange={range}
           />
+          {socMaps.filter(m => m.carrier === group.carrier).map(m => (
+            <HourDayHeatmap
+              key={`soc-map-${m.carrier}`}
+              title={`Storage SoC by hour and day · ${storageCarrierLabel(m.carrier)}`}
+              hint={m.byCapacity ? '% of energy capacity' : '% of highest state of charge in this window'}
+              grid={m.pct} scale={SOC_SCALE}
+              scaleNote={[
+                m.byCapacity ? '% of energy capacity' : '% of highest state of charge in this window',
+                socMaps.length > 1 ? 'same scale as the other storage carriers' : '',
+              ].filter(Boolean).join(' · ')}
+              colour={carrierColour('storage')}
+              format={(v, cell) => {
+                const e = cell ? m.mwh.cells[cell.day]?.[cell.hour] : null
+                return e == null ? `${v.toFixed(0)} %` : `${v.toFixed(0)} % · ${fmtEnergy(e)}`
+              }}
+              csv="state_of_charge_pct" filename={`storage_soc_hour_by_day_${m.carrier}`}
+              unavailable={spansPeriods((storTS as TSPayload | null)?.periods, range.from, range.to) ? PICK_ONE_PERIOD : null} />
+          ))}
         </Fragment>
       ))}
       {/* Stores power flow (signed MW): same convention as Storage. */}
@@ -1983,6 +1983,7 @@ export default function Dispatch() {
       </>
       )}
     </div>
+    </notRecorded.Provider>
   )
 }
 
@@ -2080,11 +2081,16 @@ function CarrierSeasonalSection({ carrier, mode, data, season }: {
     )
     return (
       <div key={sn}
-        className="rounded-[10px] border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
+        className="rounded-card border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
         <header className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-bg-2">
           <span className="w-2 h-2 rounded-full shrink-0"
             style={{ background: SEASON_ACCENT[sn] }} />
           <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">{sn}</span>
+          {hasLoadTotal && (
+            <span className="font-mono text-[12px] font-semibold text-text tabular-nums" data-chart-figure="">
+              {chartFigure(fmtPower(rows.reduce((a, r) => Math.max(a, r.LoadTotal ?? 0), 0)), 'peak demand')}
+            </span>
+          )}
           <span className="text-[10px] text-muted">
             averaged {mode === 'weekly' ? 'week' : 'month'} · MW
           </span>
@@ -2095,7 +2101,7 @@ function CarrierSeasonalSection({ carrier, mode, data, season }: {
               No dispatch data at {carrierDisplayLabel(carrier)} buses in {sn.toLowerCase()}.
             </div>
           ) : (
-            <ResponsiveContainer width="100%" height={full ? 320 : 190}>
+            <ResponsiveContainer width="100%" height={full ? CHART_HEIGHT.lg : CHART_HEIGHT.md}>
               <ComposedChart data={rows} stackOffset="sign"
                 margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
@@ -2153,7 +2159,7 @@ function CarrierSeasonalSection({ carrier, mode, data, season }: {
   return (
     <section>
       <header className="flex items-center gap-2 mb-2">
-        <span className="text-[12px] font-semibold text-text">{carrierDisplayLabel(carrier)} — averaged {mode === 'weekly' ? 'week' : 'month'}</span>
+        <span className="text-[12px] font-semibold text-text">{carrierDisplayLabel(carrier)} · averaged {mode === 'weekly' ? 'week' : 'month'}</span>
         <span className="text-[10px] text-muted">
           renewables → storage → thermal (above zero); charge below; load dashed
         </span>
@@ -2167,6 +2173,7 @@ function CarrierSeasonalSection({ carrier, mode, data, season }: {
           {renderSeason(season, true)}
         </div>
       )}
+      <ChartSourceLine className="pt-2" />
     </section>
   )
 }
@@ -2243,7 +2250,7 @@ export function CarrierKpiPanel({
   gensTS, loadTS, storPowerTS, storeTS, curtailTS, linkTS,
   generators, loads, storageUnits, stores, links,
   weightCtx, range,
-  lostLoadByCarrier, econByCarrier,
+  lostLoadByCarrier, econByCarrier, econWithheld,
   scaled, avgScale, isElectrical,
   selectedPeriod, lostLoadNotModelled = false,
 }: {
@@ -2266,18 +2273,21 @@ export function CarrierKpiPanel({
   // memo — already weighted by snapshot × ipw.years and keyed by canonical
   // load carrier (electrical / hydrogen / heat / …). Single source of truth
   // avoids the panel re-computing with different (unweighted) semantics.
-  lostLoadByCarrier: Array<{ carrier: string; mwh: number; cost: number }> | null
+  lostLoadByCarrier: Array<{ carrier: string; mwh: number; cost: number | null }> | null
+  // revenue / storage charge cost (and opex + LCOE of a carrier holding one)
+  // are null on an integer (MIP) solve; econWithheld says why.
   econByCarrier: Record<string, {
-    revenue_meur: { total: number; by_period: Record<string, number> }
-    opex_meur:    { total: number; by_period: Record<string, number> }
+    revenue_meur: { total: number; by_period: Record<string, number> } | null
+    opex_meur:    { total: number; by_period: Record<string, number> } | null
     gen_cost_meur?: { total: number; by_period: Record<string, number> }
-    storage_charge_cost_meur?: { total: number; by_period: Record<string, number> }
+    storage_charge_cost_meur?: { total: number; by_period: Record<string, number> } | null
     curtailment_cost_meur?:    { total: number; by_period: Record<string, number> }
     lost_load_cost_meur?:      { total: number; by_period: Record<string, number> }
     capex_meur:   { total: number; by_period: Record<string, number> }
     dispatch_gwh: { total: number; by_period: Record<string, number> }
-    lcoe_eur_per_mwh: { total: number; by_period: Record<string, number> }
+    lcoe_eur_per_mwh: { total: number; by_period: Record<string, number> } | null
   }> | null
+  econWithheld?: string
   scaled: boolean
   avgScale: number
   isElectrical: boolean
@@ -2450,6 +2460,8 @@ export function CarrierKpiPanel({
   }, [lostLoadByCarrier, carrier])
   const lostLoadEnergy = lostLoadRow?.mwh ?? 0
   const lostLoadCostFromCarrier = lostLoadRow?.cost ?? 0
+  // Shed energy with no known cost (VOLL unknown): show "—", never €0.
+  const lostLoadCostUnknown = lostLoadRow != null && lostLoadRow.cost == null && lostLoadEnergy > 0
 
   // Economic KPIs — aggregate `econByCarrier` (keyed by COMPONENT carrier,
   // e.g., "gas", "solar", "heat-pump-waste") across all component carriers
@@ -2501,23 +2513,28 @@ export function CarrierKpiPanel({
       }
       return bucket.total ?? 0
     }
-    let revenue = 0, opex = 0, gen_cost = 0, charge = 0, curt = 0, lost = 0, capex = 0, dispatch = 0
+    // revenue / opex / charge are null when any part is withheld (an integer
+    // solve) — no silent partial sum of a price-based figure.
+    let revenue: number | null = 0, opex: number | null = 0, charge: number | null = 0
+    let gen_cost = 0, curt = 0, lost = 0, capex = 0, dispatch = 0
+    const addNullable = (acc: number | null, bucket: { total: number; by_period: Record<string, number> } | null | undefined) =>
+      acc === null || bucket === null ? null : acc + pickValue(bucket)
     let hit = false
     for (const cc of componentCarriers) {
       const e = econByCarrier[cc]
       if (!e) continue
       hit = true
-      revenue  += pickValue(e.revenue_meur)
-      opex     += pickValue(e.opex_meur)
+      revenue  = addNullable(revenue, e.revenue_meur)
+      opex     = addNullable(opex, e.opex_meur)
       gen_cost += pickValue(e.gen_cost_meur)
-      charge   += pickValue(e.storage_charge_cost_meur)
+      charge   = addNullable(charge, e.storage_charge_cost_meur)
       curt     += pickValue(e.curtailment_cost_meur)
       lost     += pickValue(e.lost_load_cost_meur)
       capex    += pickValue(e.capex_meur)
       dispatch += pickValue(e.dispatch_gwh)
     }
     if (!hit) return null
-    const lcoe = dispatch > 1e-9 ? ((capex + opex) / dispatch) * 1000 : 0
+    const lcoe = opex === null ? null : dispatch > 1e-9 ? ((capex + opex) / dispatch) * 1000 : 0
     return { revenue, opex, gen_cost, charge, curt, lost, capex, dispatch, lcoe }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [econByCarrier, generators, storageUnits, links, group, selectedPeriod])
@@ -2541,7 +2558,7 @@ export function CarrierKpiPanel({
     : 'all periods (horizon total)'
 
   return (
-    <section className="rounded-[10px] border border-border bg-bg-2 p-3.5">
+    <section className="rounded-card border border-border bg-bg-2 p-3.5">
       <header className="flex items-center justify-between mb-2.5">
         <h3 className="text-[13px] font-semibold text-text tracking-[-0.005em] flex items-center gap-2">
           {carrierDisplayLabel(carrier)}
@@ -2617,37 +2634,46 @@ export function CarrierKpiPanel({
               energy KPIs shown above. */}
           {(() => {
             const genCostEur = econ.gen_cost * 1e6
-            const opexEur = econ.opex * 1e6
+            const opexEur = econ.opex === null ? null : econ.opex * 1e6
             const dispatchTotal = dispatch.totalGen + (dispatch.storageDischarge ?? 0)
-            const lcoe = dispatchTotal > 1e-6 ? (opexEur + econ.capex * 1e6) / dispatchTotal : 0
+            const lcoe = opexEur === null ? null : dispatchTotal > 1e-6 ? (opexEur + econ.capex * 1e6) / dispatchTotal : 0
+            // A figure priced at bus prices that are not prices (integer solve).
+            const withheld = { state: 'unavailable' as const, reason: withheldCell(econWithheld) }
             return (
               <>
-                <KPI accent label="OPEX (total)" value={fmtCurrency(opexEur)}
-                     hint="Broader than Capacity Expansion's OPEX (horizon): Σ gen/link marginal cost + storage charge at bus price + curtailment + lost-load (economics_by_carrier). For this run, gen cost alone matches Capacity Expansion; the extra is mainly Storage charge cost." />
+                <KPI accent label="OPEX (total)" value={opexEur === null ? '' : fmtCurrency(opexEur)}
+                     {...(opexEur === null ? withheld : {})}
+                     hint="Broader than Capacity expansion's OPEX (horizon): Σ gen/link marginal cost + storage charge at bus price + curtailment + lost-load (economics_by_carrier). For this run, gen cost alone matches Capacity expansion; the extra is mainly Storage charge cost." />
                 <KPI label="Gen cost" value={fmtCurrency(genCostEur)}
-                     hint={`Σ marginal_cost × |dispatch| × weights over gens / links producing on this carrier — this is what Capacity Expansion labels OPEX (horizon). Link costs (e.g. electrolyzer / P2H marginal_cost × |p0|) are already included by the backend.${scaleHint}`} />
-                <KPI label="Storage charge cost" value={fmtCurrency(econ.charge * 1e6)}
-                     {...(hasStorage ? zeroOr(econ.charge) : noStorage)}
-                     hint="What storage paid (or earned, if negative) to charge — bus_price × |charge| × weights. Included in OPEX (total) here, but NOT in Capacity Expansion OPEX (horizon)." />
+                     hint={`Σ marginal_cost × |dispatch| × weights over gens / links producing on this carrier. This is what Capacity expansion labels OPEX (horizon). Link costs (e.g. electrolyzer / P2H marginal_cost × |p0|) are already included by the backend.${scaleHint}`} />
+                <KPI label="Storage charge cost" value={econ.charge === null ? '' : fmtCurrency(econ.charge * 1e6)}
+                     {...(!hasStorage ? noStorage : econ.charge === null ? withheld : zeroOr(econ.charge))}
+                     hint="What storage paid (or earned, if negative) to charge: bus_price × |charge| × weights. Included in OPEX (total) here, but NOT in Capacity expansion OPEX (horizon)." />
                 <KPI label="Curtailment cost" value={fmtCurrency(econ.curt * 1e6)}
                      {...(!dispatch.hasRenewables ? noRenewables
                        : !dispatch.hasCurtailmentCost
                          ? { state: 'not_modelled' as const, reason: `No renewable on ${where} buses has a curtailment cost set.` }
                          : zeroOr(econ.curt))}
                      hint="Σ curtailment_cost × curtailed-energy × weights" />
-                <KPI label="Lost-load cost" value={fmtCurrency(Math.max(econ.lost * 1e6, lostLoadCostFromCarrier))}
-                     {...(lostLoadNotModelled ? lostLoadOff : zeroOr(Math.max(econ.lost, lostLoadCostFromCarrier / 1e6)))}
+                <KPI label="Lost-load cost"
+                     {...(lostLoadCostUnknown && !(econ.lost > 0) ? NOT_RECORDED_KPI
+                       : { value: fmtCurrency(Math.max(econ.lost * 1e6, lostLoadCostFromCarrier)) })}
+                     {...(lostLoadNotModelled ? lostLoadOff
+                       : lostLoadCostUnknown && !(econ.lost > 0) ? {}
+                       : zeroOr(Math.max(econ.lost, lostLoadCostFromCarrier / 1e6)))}
                      hint="VOLL × unserved demand on this carrier's buses" />
                 <KPI label="CAPEX (annuitised)" value={fmtCurrency(econ.capex * 1e6)}
                      hint="Σ ((overnight × annuity, or capital_cost) + fom_cost) × p_nom_opt × years_in_horizon — annuitised CAPEX plus fixed O&M, the fixed cost the LP objective paid; same gens/storage basis as Economics Fixed cost (excludes line CAPEX)." />
-                <KPI label="LCOE" value={`${lcoe.toFixed(1)} €/MWh`}
-                     {...(dispatchTotal > 1e-6 ? {} : notApplicable(`Nothing was dispatched on ${where} buses.`))}
+                <KPI label="LCOE" value={lcoe === null ? '' : `${lcoe.toFixed(1)} €/MWh`}
+                     {...(dispatchTotal <= 1e-6 ? notApplicable(`Nothing was dispatched on ${where} buses.`)
+                       : lcoe === null ? withheld : {})}
                      hint="(CAPEX + OPEX) ÷ (gen + link gen + storage discharge) — aggregated across this carrier's component-carriers" />
               </>
             )
           })()}
         </div>
       )}
+      <NotRecordedSectionNote show={econ !== null && lostLoadCostUnknown && !(econ.lost > 0)} />
     </section>
   )
 }
@@ -2687,7 +2713,7 @@ interface GroupSectionProps<T> {
   // totals (MWh + €) come from `lostLoadTotals` so a single header line
   // shows Σ over the horizon at a glance.
   lostLoadSeries?: ReturnType<typeof aggregateTS>
-  lostLoadTotals?: { mwh: number; cost: number } | null
+  lostLoadTotals?: { mwh: number | null; cost: number | null } | null
   // Vintage results + per-snapshot period array — only needed for the
   // energy-reservoir SoC % view in multi-period runs, so the denominator
   // shrinks to the period-active capacity instead of the cumulative final
@@ -2736,7 +2762,7 @@ interface CarrierTabbedSectionProps<T extends { name: string }> {
   unitOverride?: string
   extraPropsForCarrier?: (carrierId: string) => Partial<{
     lostLoadSeries: ReturnType<typeof aggregateTS>
-    lostLoadTotals: { mwh: number; cost: number } | null
+    lostLoadTotals: { mwh: number | null; cost: number | null } | null
     curtailmentSeries: ReturnType<typeof aggregateTS>
   }>
 }
@@ -2760,7 +2786,7 @@ function CarrierTabbedSection<T extends { name: string; carrier?: string }>(prop
   const Icon = style.Icon
 
   return (
-    <section className="rounded-[10px] border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
+    <section className="rounded-card border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
       {/* Tab strip — slim chip row above the actual chart. Chips inherit the
           same colour-coded icon as the group so the visual identity carries
           across the per-carrier views. */}
@@ -3019,6 +3045,13 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
       return { ...r, value: (r.value / denom) * 100 }
     })
   }, [agg, showPct, capacity.total, capacityByPeriod.total, periodByStamp])
+  // The header's number (chart theme, ui-modern 02): the largest value plotted.
+  const groupPeak = useMemo(() => {
+    const rows = aggView ?? agg
+    if (!rows || rows.length === 0) return null
+    const m = rows.reduce((a, r) => Math.max(a, Math.abs(Number(r.value) || 0)), 0)
+    return Number.isFinite(m) ? m : null
+  }, [aggView, agg])
   const perAssetView = useMemo(() => {
     if (!perAssetData) return null
     if (!showPct) return perAssetData
@@ -3039,6 +3072,52 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
       }),
     }
   }, [perAssetData, showPct, capacity.byName, capacityByPeriod.byNameByPeriod, periodByStamp])
+
+  const isStorage = groupKey === 'Storage' || groupKey === 'Storage SoC'
+                  || groupKey === 'Stores' || groupKey === 'Stores Energy'
+  // The main chart element is kept while its series is the same: a full year
+  // is 8760 points, and Recharts redraws them on every render (ui-modern 06).
+  const mainChart = useMemo(() => (
+      perAsset && perAssetView ? (
+        <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
+          <LineChart data={thinRows(perAssetView.rows)} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
+            <CartesianGrid {...CHART_GRID} />
+            <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(perAssetView.rows).length)} />
+            <YAxis {...CHART_AXIS}
+              domain={showPct ? [0, 100] : undefined}
+              label={yAxisLabel(yUnit)} />
+            <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} ${yUnit}`} />
+            <Legend {...CHART_LEGEND} />
+            {perAssetView.cols.map((c, i) => (
+              <Line key={c} type="monotone" dataKey={c} stroke={TRACE_COLORS[i % TRACE_COLORS.length]}
+                    strokeDasharray={seriesDash(i)} strokeWidth={1.4} dot={false}  isAnimationActive={false} />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      ) : (
+        <ResponsiveContainer width="100%" height={CHART_HEIGHT.sm}>
+          {isStorage ? (
+            <LineChart data={thinRows(aggView ?? agg ?? [])} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
+              <CartesianGrid {...CHART_GRID} />
+              <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(aggView ?? agg ?? []).length)} />
+              <YAxis {...CHART_AXIS}
+                domain={showPct ? [0, 100] : undefined}
+                label={yAxisLabel(yUnit)} />
+              <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} ${yUnit}`} />
+              <Line type="monotone" dataKey="value" stroke={style.color} strokeWidth={1.6} dot={false}  isAnimationActive={false} />
+            </LineChart>
+          ) : (
+            <AreaChart data={thinRows(aggView ?? agg ?? [])} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
+              <CartesianGrid {...CHART_GRID} />
+              <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(aggView ?? agg ?? []).length)} />
+              <YAxis {...CHART_AXIS} label={yAxisLabel(yUnit)} />
+              <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} ${yUnit}`} />
+              <Area type="monotone" dataKey="value" stroke={style.color} fill={style.color} fillOpacity={0.18} strokeWidth={1.6}  isAnimationActive={false} />
+            </AreaChart>
+          )}
+        </ResponsiveContainer>
+      )
+  ), [perAsset, perAssetView, isStorage, aggView, agg, style.color, yUnit, showPct])
 
   const exportCSV = () => {
     if (perAsset && perAssetData) {
@@ -3065,8 +3144,6 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
   // values (charging) which AreaChart can't shade well, and SoC/Energy values
   // are best shown as a continuous line. AreaChart stays for generation/load
   // groups where the value is always non-negative.
-  const isStorage = groupKey === 'Storage' || groupKey === 'Storage SoC'
-                  || groupKey === 'Stores' || groupKey === 'Stores Energy'
 
   // Refs for SVG export. Three potential charts per section: main, curtailment
   // overlay (Renewables), lost-load overlay (Load). Each is in its own div so
@@ -3091,12 +3168,17 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
   }
 
   return (
-    <section className="rounded-[10px] border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
+    <section className="rounded-card border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
       <header className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-bg-2 cursor-pointer select-none"
         onClick={() => setOpen(o => !o)}>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <Icon size={14} color={style.color} />
         <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">{titleOverride ?? groupKey}</span>
+        {groupPeak != null && (
+          <span className="font-mono text-[12px] font-semibold text-text tabular-nums" data-chart-figure="">
+            {chartFigure(`${groupPeak} ${yUnit.split(' ')[0]}`, isStorage ? 'max' : 'peak')}
+          </span>
+        )}
         <span className="text-[10px] text-muted">{assets.length} asset{assets.length !== 1 ? 's' : ''}</span>
         <span className="flex-1" />
         {agg != null && (
@@ -3159,45 +3241,8 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
             </div>
           ) : (
           <div ref={mainChartRef}>
-            {perAsset && perAssetView ? (
-              <ResponsiveContainer width="100%" height={180}>
-                <LineChart data={perAssetView.rows} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
-                  <CartesianGrid {...CHART_GRID} />
-                  <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
-                  <YAxis {...CHART_AXIS}
-                    domain={showPct ? [0, 100] : undefined}
-                    label={yAxisLabel(yUnit)} />
-                  <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} ${yUnit}`} />
-                  <Legend {...CHART_LEGEND} />
-                  {perAssetView.cols.map((c, i) => (
-                    <Line key={c} type="monotone" dataKey={c} stroke={TRACE_COLORS[i % TRACE_COLORS.length]}
-                          strokeWidth={1.4} dot={false} />
-                  ))}
-                </LineChart>
-              </ResponsiveContainer>
-            ) : (
-              <ResponsiveContainer width="100%" height={140}>
-                {isStorage ? (
-                  <LineChart data={aggView ?? agg} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
-                    <CartesianGrid {...CHART_GRID} />
-                    <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
-                    <YAxis {...CHART_AXIS}
-                      domain={showPct ? [0, 100] : undefined}
-                      label={yAxisLabel(yUnit)} />
-                    <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} ${yUnit}`} />
-                    <Line type="monotone" dataKey="value" stroke={style.color} strokeWidth={1.6} dot={false} />
-                  </LineChart>
-                ) : (
-                  <AreaChart data={aggView ?? agg} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
-                    <CartesianGrid {...CHART_GRID} />
-                    <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
-                    <YAxis {...CHART_AXIS} label={yAxisLabel(yUnit)} />
-                    <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} ${yUnit}`} />
-                    <Area type="monotone" dataKey="value" stroke={style.color} fill={style.color} fillOpacity={0.18} strokeWidth={1.6} />
-                  </AreaChart>
-                )}
-              </ResponsiveContainer>
-            )}
+            {mainChart}
+            <ThinNote rows={perAsset && perAssetView ? perAssetView.rows : (aggView ?? agg ?? [])} />
           </div>
           )}
 
@@ -3232,15 +3277,16 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
                 <ChartZero>No renewable energy was curtailed in this window.</ChartZero>
               ) : (
               <div ref={curtailChartRef}>
-                <ResponsiveContainer width="100%" height={120}>
-                  <AreaChart data={curtailmentSeries} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
+                <ResponsiveContainer width="100%" height={CHART_HEIGHT.sm}>
+                  <AreaChart data={thinRows(curtailmentSeries)} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
                     <CartesianGrid {...CHART_GRID} />
-                    <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
+                    <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(curtailmentSeries).length)} />
                     <YAxis {...CHART_AXIS} label={yAxisLabel('MW')} />
                     <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} MW`} />
-                    <Area type="monotone" dataKey="value" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.22} strokeWidth={1.6} />
+                    <Area type="monotone" dataKey="value" stroke="var(--color-warn)" fill="var(--color-warn)" fillOpacity={0.22} strokeWidth={1.6}  isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
+                <ThinNote rows={curtailmentSeries} />
               </div>
               )}
             </div>
@@ -3258,8 +3304,14 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
                 <span className="font-medium text-danger">Lost load</span>
                 <span>
                   MW unmet per snapshot
-                  {lostLoadTotals && ` · Σ ${fmtEnergy(lostLoadTotals.mwh)} · ${fmtCurrency(lostLoadTotals.cost)}`}
+                  {lostLoadTotals && (
+                    <>
+                      {' · Σ '}{lostLoadTotals.mwh != null ? fmtEnergy(lostLoadTotals.mwh) : <NotRecordedDash />}
+                      {' · '}{lostLoadTotals.cost != null ? fmtCurrency(lostLoadTotals.cost) : <NotRecordedDash />}
+                    </>
+                  )}
                 </span>
+                <NotRecordedSectionNote show={lostLoadTotals != null && (lostLoadTotals.mwh == null || lostLoadTotals.cost == null)} />
                 <span className="ml-auto flex items-center gap-2">
                   <button onClick={() => {
                       const ok = downloadSVG(lostLoadChartRef.current, `${fileBase}_lost_load.svg`)
@@ -3276,18 +3328,20 @@ function GroupSection<T extends { name: string }>(props: GroupSectionProps<T>) {
                 </span>
               </div>
               <div ref={lostLoadChartRef}>
-                <ResponsiveContainer width="100%" height={120}>
-                  <AreaChart data={lostLoadSeries} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
+                <ResponsiveContainer width="100%" height={CHART_HEIGHT.sm}>
+                  <AreaChart data={thinRows(lostLoadSeries)} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
                     <CartesianGrid {...CHART_GRID} />
-                    <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
+                    <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(lostLoadSeries).length)} />
                     <YAxis {...CHART_AXIS} label={yAxisLabel('MW')} />
                     <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} MW`} />
-                    <Area type="monotone" dataKey="value" stroke="#dc2626" fill="#dc2626" fillOpacity={0.22} strokeWidth={1.6} />
+                    <Area type="monotone" dataKey="value" stroke="var(--color-danger)" fill="var(--color-danger)" fillOpacity={0.22} strokeWidth={1.6}  isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
+                <ThinNote rows={lostLoadSeries} />
               </div>
             </div>
           )}
+          <ChartSourceLine className="px-1 pt-2" />
         </div>
       )}
     </section>
@@ -3615,7 +3669,7 @@ function FullLoadHoursSection(props: {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] flex items-center gap-2">
+        <h3 className="text-h3 font-semibold text-text flex items-center gap-2">
           Full load hours
           <span className="text-[10px] font-normal text-muted">{scopeLabel}</span>
           {scaled && (
@@ -3632,20 +3686,20 @@ function FullLoadHoursSection(props: {
             : 'Aggregated view shows the arithmetic mean of FLH across all periods where the asset had non-zero capacity (so vintages that aren’t built yet don’t drag the average to zero).'}
           {' '}Generator FLH uses dispatch p (≥ 0); storage FLH counts discharge only (positive p);
           link FLH counts |p0| in both directions. Capacity per period comes from vintage results
-          (cumulative built by that period) and falls back to the final p_nom_opt.
+          (cumulative built by that period) and falls back to the final optimised capacity.
         </p>
       </header>
 
       {/* ── Per-category bar chart ───────────────────────────────── */}
-      <section className="rounded-[10px] border border-border bg-bg overflow-hidden">
-        <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex items-center gap-2">
-          <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">By category</span>
-          <span className="text-[10px] text-muted">
-            {selectedPeriod != null
-              ? 'capacity-weighted FLH for the selected period'
-              : 'capacity-weighted FLH (per-asset averages across periods then summed)'}
-          </span>
-          <span className="flex-1" />
+      <ChartFrame
+        title="Full load hours by category"
+        figure={categoryStats.length > 0
+          ? `${Math.max(...categoryStats.map(c => c.flh)).toFixed(0)} h/yr highest` : undefined}
+        hint={selectedPeriod != null
+          ? 'capacity-weighted FLH for the selected period'
+          : 'capacity-weighted FLH (per-asset averages across periods then summed)'}
+        basis={scaled ? `each hour weighted × ${avgScale.toFixed(2)}` : undefined}
+        right={
           <button
             onClick={() => {
               downloadCSV('results_flh_by_category.csv',
@@ -3656,9 +3710,9 @@ function FullLoadHoursSection(props: {
             }}
             className="flex items-center gap-1 text-[11px] text-muted hover:text-accent"
           ><Download size={11} /> CSV</button>
-        </header>
-        <div className="p-3">
-          <ResponsiveContainer width="100%" height={220}>
+        }
+      >
+          <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
             <ComposedChart data={categoryStats} margin={{ top: 18, right: 12, left: 0, bottom: 4 }}>
               <CartesianGrid {...CHART_GRID} />
               <XAxis dataKey="category" {...CHART_AXIS} interval={0}
@@ -3671,11 +3725,10 @@ function FullLoadHoursSection(props: {
                   if (n === 'flh') return [`${v.toFixed(0)} h/year`, 'FLH']
                   return [v.toFixed(0), n]
                 }} />
-              <Area type="monotone" dataKey="flh" fill="#0ea5e9" stroke="#0ea5e9" fillOpacity={0.5} />
+              <Area type="monotone" dataKey="flh" fill="var(--color-series-2)" stroke="var(--color-series-2)" fillOpacity={0.5} />
             </ComposedChart>
           </ResponsiveContainer>
-        </div>
-      </section>
+      </ChartFrame>
 
       {/* ── Per-asset filterable table ────────────────────────────── */}
       <PerAssetFlhTable rows={rows} scopeLabel={scopeLabel} />
@@ -3696,7 +3749,7 @@ function PerAssetFlhTable({ rows, scopeLabel }: { rows: FlhRow[]; scopeLabel: st
         : r[k] as number,
   })
   return (
-    <section className="rounded-[10px] border border-border bg-bg overflow-hidden">
+    <section className="rounded-card border border-border bg-bg overflow-hidden">
       <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex items-center gap-2 flex-wrap">
         <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Per-asset detail</span>
         <span className="text-[10px] text-muted">{scopeLabel} · click headers to sort</span>
@@ -3721,7 +3774,7 @@ function PerAssetFlhTable({ rows, scopeLabel }: { rows: FlhRow[]; scopeLabel: st
               <SortHeader columnKey="kind"     label="Kind"         sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('kind')} />
               <SortHeader columnKey="category" label="Category"     sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('category')} />
               <SortHeader columnKey="carrier"  label="Carrier"      sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('carrier')} />
-              <SortHeader columnKey="pNom"     label="p_nom (MW)"     sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('pNom')}   align="right" />
+              <SortHeader columnKey="pNom"     label="Capacity (MW)"  sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('pNom')}   align="right" />
               <SortHeader columnKey="energy"   label="Energy (MWh/y)" sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('energy')} align="right" />
               <SortHeader columnKey="flh"      label="FLH (h/y)"      sortKey={ft.sortKey} sortDir={ft.sortDir} onClick={ft.onSortClick('flh')}    align="right" />
             </tr>

@@ -1,0 +1,1 @@
+{"limitations": [{"method": "GET", "path": "/api/campus-electrical/{name}/dc-cooling-plant", "reason": "ui-pointer", "decision": "DC20-POINTER-1"}]}

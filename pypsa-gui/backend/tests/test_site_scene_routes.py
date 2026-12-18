@@ -66,10 +66,15 @@ def test_a_saved_project_has_no_anchor_yet(client, geo):
     assert r.json() == {"version": 1, "revision": 0, "anchor": None}
 
 
-def test_anchor_put_is_compare_and_swap(client, geo):
+def test_anchor_put_is_compare_and_swap(client, geo, monkeypatch):
+    from services import site_timezone
+
+    monkeypatch.setattr(site_timezone, "zone_for", lambda lat, lng: "Europe/Berlin")
     r = client.put("/api/projects/geo/site-anchor", json={"anchor": ANCHOR, "expected_revision": 0})
     assert r.status_code == 200, r.text
-    assert r.json() == {"version": 1, "revision": 1, "anchor": {**ANCHOR, "lat": 48.14, "lng": 11.58}}
+    body = r.json()
+    assert body.pop("site_location")["anchor"] == "saved"
+    assert body == {"version": 1, "revision": 1, "anchor": {**ANCHOR, "lat": 48.14, "lng": 11.58, "timezone": "Europe/Berlin"}}
     stale = client.put("/api/projects/geo/site-anchor", json={"anchor": ANCHOR, "expected_revision": 0})
     assert stale.status_code == 409
     assert stale.json()["detail"]["error_kind"] == "revision_conflict"
@@ -264,6 +269,16 @@ def test_resource_limits_are_413_with_the_numbers(client, geo):
         {"limit": "buildings", "max": 2000, "actual": 2001}
 
 
+def test_a_deeply_nested_json_body_is_invalid_input_not_500(client, geo):
+    body = _adopted(client, geo)
+    nested = b"[" * 600_000
+    r = client.post("/api/projects/geo/sites/campus/scene/proposals", content=nested,
+                    headers={"content-type": "application/json"})
+    assert _kind(r) == "invalid_input" and r.status_code < 500, r.text
+    after = client.get("/api/projects/geo/sites/campus/scene").json()
+    assert after["revision"] == body["revision"]
+
+
 def test_invalid_geometry_is_422(client, geo):
     _adopted(client, geo)
     r = _propose(client, 1, [{**BOX, "height": -1}])
@@ -366,6 +381,30 @@ def test_every_write_route_409s_under_a_foreign_lock_before_any_effect(client, g
         with session_local() as db:
             project_locks.release_lock(db, project_row("geo").id, second_identity["user_id"])
 
+
+
+def test_the_contract_lock_column_is_what_each_route_enforces(client, geo, _auth_db, seeded_identity,
+                                                              second_identity, project_row):
+    # Issue 06 (b): proposal create and cancel check the lock; the contract said they did not.
+    import uuid as _uuid
+
+    from services import project_locks
+    from services.site_scene import contract
+    _adopted(client, geo)
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        project_locks.release_lock(db, project_row("geo").id, seeded_identity["user_id"])
+        assert project_locks.acquire_lock(db, project_row("geo").id, second_identity["user_id"]) is not None
+    fill = {"name": "geo", "site_id": "campus", "proposal_id": "p-x", "artifact_id": str(_uuid.uuid4())}
+    try:
+        for route in contract.ROUTES:
+            path = route["path"].format(**fill)
+            r = client.request(route["method"], path, json={} if route["method"] != "GET" else None)
+            locked = r.status_code == 409 and _kind(r) == "project_locked"
+            assert locked == route["lock"], (route["method"], route["path"], r.status_code)
+    finally:
+        with session_local() as db:
+            project_locks.release_lock(db, project_row("geo").id, second_identity["user_id"])
 
 # ── (2) no scene or anchor field reaches a network input ────────────────────
 

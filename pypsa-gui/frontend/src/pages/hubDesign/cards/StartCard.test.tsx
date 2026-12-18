@@ -16,6 +16,7 @@ import { DC_TEMPLATE } from '../testFixtures'
 import { useDecisionStore } from '../../decision/decisionStore'
 import { ERROR_COPY } from '../../../utils/decisionVocabulary'
 import { StartCard } from './StartCard'
+import { OWN_SITE_TILE } from './GenericSiteForm'
 
 const authMode = vi.hoisted(() => ({ authEnabled: false }))
 vi.mock('../../../auth/AuthModeProvider', () => ({ useAuthMode: () => authMode }))
@@ -59,9 +60,10 @@ describe('StartCard', () => {
     mount()
     const ids = TEMPLATES.filter(t => t.id.startsWith('eh_')).map(t => t.id)
     expect(ids).toEqual(['eh_datacenter', 'eh_h2_hub', 'eh_microgrid', 'eh_datacenter_staged',
-      'eh_h2_hub_staged', 'eh_ammonia_staged', 'eh_ipp_hybrid', 'eh_microgrid_staged'])
+      'eh_h2_hub_staged', 'eh_ammonia_staged', 'eh_concentrator_staged', 'eh_ipp_hybrid',
+      'eh_microgrid_staged'])
     const list = screen.getByTestId('hub-start-templates')
-    expect(list.querySelectorAll('[data-testid^="hub-start-template-"]').length).toBe(8)
+    expect(list.querySelectorAll('[data-testid^="hub-start-template-"]').length).toBe(9)
     for (const t of TEMPLATES.filter(t => t.id.startsWith('eh_'))) {
       const el = screen.getByTestId(`hub-start-template-${t.id}`)
       expect(el.textContent).toContain(t.name)
@@ -90,6 +92,16 @@ describe('StartCard', () => {
     expect(create.mutate).toHaveBeenCalledWith('eh_microgrid')
   })
 
+  it('a data-centre tile opens its form under it instead of creating (DC 22)', async () => {
+    const user = mount()
+    create.mutate.mockClear()
+    await user.click(screen.getByTestId('hub-start-template-eh_datacenter'))
+    expect(create.mutate).not.toHaveBeenCalled()
+    expect(screen.getByTestId('dc-load-form')).toBeTruthy()
+    await user.click(screen.getByTestId('dc-form-create'))
+    expect(create.mutate.mock.calls[0][0]).toMatchObject({ templateId: 'eh_datacenter' })
+  })
+
   it('shows the open template project\'s provenance and first note', async () => {
     mount()
     const p = await screen.findByTestId('hub-start-provenance')
@@ -114,7 +126,26 @@ describe('StartCard', () => {
     const b = screen.getByTestId('hub-start-template-eh_h2_hub') as HTMLButtonElement
     await vi.waitFor(() => expect(b.disabled).toBe(true))
     expect(b.getAttribute('title')).toBe(
-      'A study is still running — wait for it to finish or abort it before switching project.')
+      'A study is still running: wait for it to finish or abort it before switching project.')
+  })
+
+  it('"From a filled workbook" opens the workbook import dialog, with no file yet', async () => {
+    useUIStore.setState({ workbookImportRequest: null })
+    const user = mount()
+    const tile = screen.getByTestId('hub-start-workbook')
+    expect(tile.textContent).toContain('From a filled workbook')
+    expect(screen.queryByTestId('hub-start-workbook-why')).toBeNull()
+    await user.click(tile)
+    expect(useUIStore.getState().workbookImportRequest).toMatchObject({ file: null })
+  })
+
+  it('while a study runs the workbook tile is disabled and says why in visible text', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'running' })
+    mount()
+    const tile = screen.getByTestId('hub-start-workbook') as HTMLButtonElement
+    await vi.waitFor(() => expect(tile.disabled).toBe(true))
+    expect(screen.getByTestId('hub-start-workbook-why').textContent).toBe(
+      'A study is still running: wait for it to finish or abort it before switching project.')
   })
 
   it('"Use my network" moves the rail to Site', async () => {
@@ -173,22 +204,19 @@ describe('StartCard', () => {
   })
 })
 
-describe('StartCard — your own site (G2)', () => {
-  it("the tile opens the generic site form; the wizard's request opens it too, once", async () => {
+describe('StartCard — set up your own site (G2)', () => {
+  it('the tile opens the generic site form', async () => {
     const { projectsApi } = await import('../../../api/projects')
     const formJson = (await import('../siteFormFixture.json')).default
     vi.spyOn(projectsApi, 'getSiteTemplateForm').mockResolvedValue(formJson as never)
     const user = mount()
     expect(screen.queryByTestId('site-form')).toBeNull()
+    // One name with the New project wizard's tile (te 20, UX).
+    expect(screen.getByTestId('hub-start-own-site').textContent).toContain(OWN_SITE_TILE)
     await user.click(screen.getByTestId('hub-start-own-site'))
     expect(await screen.findByTestId('site-form')).toBeTruthy()
     // the tile is not one of the example templates
     expect(screen.getByTestId('hub-start-templates')
-      .querySelectorAll('[data-testid^="hub-start-template-"]').length).toBe(8)
-    cleanup()
-    useHubDesignStore.setState({ siteFormRequested: true })
-    mount()
-    expect(await screen.findByTestId('site-form')).toBeTruthy()
-    expect(useHubDesignStore.getState().siteFormRequested).toBe(false)
+      .querySelectorAll('[data-testid^="hub-start-template-"]').length).toBe(9)
   })
 })

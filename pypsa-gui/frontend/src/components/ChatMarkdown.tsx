@@ -14,12 +14,19 @@ import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components, Options } from 'react-markdown'
 import { extractCopyText } from '../utils/chatUi'
+import { guideLinkId } from '../catalogue/guideLink'
+import { approvedChatHref } from '../utils/chatLinks'
+import { openGuide } from '../catalogue/guideStore'
+import { displayPlainNames } from '../catalogue/displayPlainNames'
 
 // Models occasionally include this label inside a Markdown destination rather
 // than outside the link. Repair only a complete authenticated artifact route;
 // all other destinations retain react-markdown's normal URL safety checks.
+// A Parameter guide link (`guide:<id>`, exactly the shared pattern) is kept for
+// the link renderer below, which opens it in the guide drawer.
 function artifactUrlTransform(url: string, key: string): string {
   if (key === 'href') {
+    if (guideLinkId(url)) return url
     try {
       const match = /^authenticated download link:\s*(\/api\/projects\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/uploads\/[0-9a-f]{16}\/blob)$/i.exec(decodeURI(url))
       if (match) return defaultUrlTransform(match[1])
@@ -62,6 +69,19 @@ function CodeBlockPre({ children, ...rest }: { children?: ReactNode } & Record<s
   )
 }
 
+// Assistant-assurance 06 (A5.3): a link in assistant prose is followed only when it
+// stays in the app: a guide link (a button below) or one of the app's own download
+// and evidence routes (`approvedChatHref`, the one link seam). Any other
+// destination (another site, mail, a script or data URL, a protocol-relative URL,
+// another in-app path) is
+// shown as plain, selectable text in the sentence colour, with the address beside
+// any differing link text, so injected link text cannot hide where it points (UX 31).
+function urlAsText(href: unknown, children: ReactNode) {
+  const text = extractCopyText(children)
+  const shown = typeof href === 'string' && href !== '' && href !== text ? ` (${href})` : ''
+  return <span className="text-text select-text" data-testid="chat-link-as-text">{children}{shown}</span>
+}
+
 const components: Components = {
   h1: ({ node, ...p }) => <h1 className="text-[15px] font-semibold text-text mt-3 mb-1.5 first:mt-0" {...p} />,
   h2: ({ node, ...p }) => <h2 className="text-[14px] font-semibold text-text mt-3 mb-1.5 first:mt-0" {...p} />,
@@ -73,7 +93,18 @@ const components: Components = {
   ul: ({ node, ...p }) => <ul className="my-1.5 ml-4 list-disc space-y-0.5 marker:text-muted" {...p} />,
   ol: ({ node, ...p }) => <ol className="my-1.5 ml-4 list-decimal space-y-0.5 marker:text-muted" {...p} />,
   li: ({ node, ...p }) => <li className="leading-relaxed" {...p} />,
-  a:  ({ node, ...p }) => <a className="text-accent underline hover:no-underline" target="_blank" rel="noreferrer" {...p} />,
+  a:  ({ node, ...p }) => (guideLinkId(p.href)
+    // In-app: a button, not a link; the click re-checks the id with the same pattern.
+    ? <button type="button" className="text-accent underline hover:no-underline"
+        onClick={e => { const id = guideLinkId(p.href); if (id) openGuide(id, e.currentTarget) }}>{p.children}</button>
+    : (() => {
+      const href = approvedChatHref(p.href)
+      return href
+        ? <a className="text-accent underline hover:no-underline" target="_blank" rel="noreferrer" href={href}>{p.children}</a>
+        : urlAsText(p.href, p.children)
+    })()),
+  // An image is never fetched from assistant text: its alt text stands in.
+  img: ({ node, alt }) => <span className="text-muted" data-testid="chat-image-as-text">{alt ? `[image: ${alt}]` : '[image]'}</span>,
   hr: ({ node, ...p }) => <hr className="my-2 border-border" {...p} />,
   blockquote: ({ node, ...p }) => <blockquote className="my-1.5 border-l-2 border-border pl-2 text-muted" {...p} />,
   // v10 dropped the `inline` prop — inline code has no `language-*` class, fenced
@@ -94,16 +125,50 @@ const components: Components = {
   td: ({ node, ...p }) => <td className="border border-border px-2 py-1 align-top" {...p} />,
 }
 
+// The report viewer keeps its earlier link and image rendering (its prose is a
+// report the user exports, not a chat reply).
+const { img: _chatImg, ...shared } = components
+const reportComponents: Components = {
+  ...shared,
+  a: ({ node, ...p }) => (guideLinkId(p.href)
+    ? <button type="button" className="text-accent underline hover:no-underline"
+        onClick={e => { const id = guideLinkId(p.href); if (id) openGuide(id, e.currentTarget) }}>{p.children}</button>
+    : <a className="text-accent underline hover:no-underline" target="_blank" rel="noreferrer" {...p} />),
+}
+
+// A checked answer is one sentence group per line, joined with "\n" (hashed as
+// built). Markdown folds a lone newline into a space; this plugin turns it into
+// a line break at render time, so the approved text and its hash stay as stored.
+type MdNode = { type: string; value?: string; children?: MdNode[] }
+function remarkLineBreaks() {
+  const walk = (node: MdNode) => {
+    if (!node.children) return
+    const out: MdNode[] = []
+    for (const child of node.children) {
+      if (child.type !== 'text' || !child.value?.includes('\n')) { walk(child); out.push(child); continue }
+      child.value.split('\n').forEach((part, i) => {
+        if (i > 0) out.push({ type: 'break' })
+        if (part) out.push({ type: 'text', value: part })
+      })
+    }
+    node.children = out
+  }
+  return (tree: MdNode) => walk(tree)
+}
+
 // `rehypePlugins` is optional and off by default: the report viewer passes
 // `rehypeMarkUnverified` so audited numbers get their `<mark>` inside the
 // rendered prose (pages/reports/highlightUnverified.ts); chat passes nothing.
+// `plainNames`: the text is an assistant reply; its backticked model names are
+// shown as plain names (expert-catalogue spec §7.3), except one the user's
+// message (`userText`) named. Display only: `children` is not changed.
 export default function ChatMarkdown({
-  children, rehypePlugins,
-}: { children: string; rehypePlugins?: Options['rehypePlugins'] }) {
+  children, rehypePlugins, externalLinks = 'text', plainNames, lineBreaks = false,
+}: { children: string; lineBreaks?: boolean; rehypePlugins?: Options['rehypePlugins']; externalLinks?: 'text' | 'link'; plainNames?: { userText?: string } }) {
   return (
     <div className="chat-markdown break-words">
-      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins ?? undefined} components={components} urlTransform={artifactUrlTransform}>
-        {children}
+      <Markdown remarkPlugins={lineBreaks ? [remarkGfm, remarkLineBreaks] : [remarkGfm]} rehypePlugins={rehypePlugins ?? undefined} components={externalLinks === 'link' ? reportComponents : components} urlTransform={artifactUrlTransform}>
+        {plainNames ? displayPlainNames(children, plainNames) : children}
       </Markdown>
     </div>
   )

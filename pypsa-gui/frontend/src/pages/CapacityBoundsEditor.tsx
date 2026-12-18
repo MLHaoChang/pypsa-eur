@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { BackupAndPowerCard } from './hubDesign/cards/BackupAndPowerCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Layers, Settings2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -7,6 +8,11 @@ import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import type { Generator, Line, Link, StorageUnit, Store, Transformer } from '../api/types'
 import VintagePeriodBoundsModal from '../components/VintagePeriodBoundsModal'
+import { FIELD_MAP } from '../layout/CreationForm'
+
+/** The Properties panel's word for "let the optimiser size it": its create
+ *  form's word map, which the edit form's schema label matches (tested). */
+export const EXTENDABLE_LABEL = FIELD_MAP.thermal.find(f => f.key === 'p_nom_extendable')!.label
 
 // ── Capacity bounds editor ────────────────────────────────────────────────────
 // Single page where every extendable asset across the network can have its
@@ -51,6 +57,8 @@ interface AssetRow {
 export default function CapacityBoundsEditor() {
   const qc = useQueryClient()
   const currentProject = useUIStore(s => s.currentProject)
+  // Read-only while a run holds the project (template-e2e 25): a disabled fieldset disables every input below.
+  const readOnly = useUIStore(s => s.readOnly)
   // Per-component-class queries. Each fetches the static rows from the
   // existing network endpoints; we filter to extendable-only client-side.
   const { data: generators = [] }   = useQuery({ queryKey: nk(currentProject, 'generators'),    queryFn: networkApi.getGenerators })
@@ -166,15 +174,20 @@ export default function CapacityBoundsEditor() {
 
   if (totalCount === 0) {
     return (
-      <div className="p-6 text-center text-xs text-muted">
-        No extendable assets in this network. Mark assets <code>p_nom_extendable=True</code>{' '}
-        (or <code>s_nom</code>/<code>e_nom</code>) in the Properties panel first.
+      <div className="flex flex-col gap-4 p-5">
+        <div className="p-6 text-center text-xs text-muted" data-testid="capacity-bounds-empty">
+          No asset in this network is sized by the optimiser. Tick “{EXTENDABLE_LABEL}” on an asset to list it
+          here.
+        </div>
+        <BackupAndPowerCard />
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm">
+    <fieldset disabled={readOnly} data-testid="bounds-fieldset"
+      className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm min-w-0 border-0 m-0 disabled:opacity-60">
+      <BackupAndPowerCard />
       <div className="text-[11.5px] text-muted -mt-2 leading-relaxed">
         Every extendable asset is listed here. Each can use a <span className="font-medium">single</span>{' '}
         min/max pair across the whole horizon, or <span className="font-medium">per-period</span> bounds
@@ -205,7 +218,7 @@ export default function CapacityBoundsEditor() {
           <button
             onClick={() => cleanupMut.mutate()}
             disabled={cleanupMut.isPending}
-            className="self-center px-3 py-1 text-[11.5px] bg-warn text-white rounded font-medium hover:opacity-90 disabled:opacity-40"
+            className="self-center px-3 py-1 text-[11.5px] bg-warn text-on-status rounded font-medium hover:opacity-90 disabled:opacity-40"
           >
             {cleanupMut.isPending ? 'Cleaning…' : 'Clean up'}
           </button>
@@ -233,7 +246,7 @@ export default function CapacityBoundsEditor() {
           onClose={() => setModalFor(null)}
         />
       )}
-    </div>
+    </fieldset>
   )
 }
 
@@ -247,7 +260,7 @@ function ClassSection({
 }) {
   return (
     <section>
-      <h3 className="text-[12.5px] font-semibold text-text mb-2.5 flex items-center gap-2 tracking-[-0.005em]">
+      <h3 className="text-h3 font-semibold text-text mb-2.5 flex items-center gap-2">
         <Settings2 size={13} className="text-muted" />
         {section.label}
         <span className="text-[10px] font-normal text-muted">({rows.length} extendable)</span>
@@ -391,7 +404,7 @@ function AssetRowEditor({
             key={inputKey('max')}
             type="number"
             defaultValue={row.max ?? ''}
-            placeholder="∞"
+            placeholder="no limit"
             onBlur={e => onMaxBlur(e.target.value)}
             className="w-20 px-1.5 py-0.5 border border-border rounded font-mono text-[11px] bg-bg text-right focus:outline-none focus:border-accent"
           />
@@ -402,7 +415,7 @@ function AssetRowEditor({
           <>
             <button
               onClick={onOpenModal}
-              className="text-[10.5px] text-accent hover:underline mr-2"
+              className="text-[10.5px] text-link underline underline-offset-2 mr-2"
             >Edit</button>
             <button
               onClick={() => clearVintageMut.mutate()}
@@ -415,7 +428,7 @@ function AssetRowEditor({
           <button
             onClick={onOpenModal}
             disabled={!hasPeriods}
-            className="text-[10.5px] text-accent hover:underline disabled:opacity-40 disabled:no-underline"
+            className="text-[10.5px] text-link underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
             title={hasPeriods
               ? 'Configure per-period bounds for this asset'
               : 'Enable multi-period planning first (Model Horizon → Mode → Multi-period)'}

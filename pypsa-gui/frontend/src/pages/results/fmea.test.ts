@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildManualRow, mergeWorksheet, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT } from './fmea'
+import { buildManualRow, mergeWorksheet, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
+import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWords'
 import type { CoptPayload } from './adequacy'
+import { STUDY_REPRICE } from './fmeaSourceWords'
 
 const copt: CoptPayload = {
   engine: 'copt', fidelity: 'analytic_convolution',
@@ -45,6 +48,51 @@ describe('mergeWorksheet', () => {
     expect(mergeWorksheet(null, null)).toEqual([])
     expect(mergeWorksheet(copt, null)).toHaveLength(2)
     expect(mergeWorksheet(null, sidecar)).toHaveLength(1)
+  })
+})
+
+describe('mergeWorksheet — unpriced modes (no VOLL)', () => {
+  // Since #1645 /fmea_modes with no VOLL sends null € fields: never €0.
+  const unpriced: CoptPayload = {
+    ...copt,
+    voll_eur_per_mwh: 0,
+    per_mode: [
+      { ...copt.per_mode![0], name: 'zeta', severity_eur: null, criticality_eur_per_year: null },
+      { ...copt.per_mode![1], name: 'alpha', severity_eur: null, criticality_eur_per_year: null },
+    ],
+  } as unknown as CoptPayload
+  it('keeps a null severity and criticality as null, not 0', () => {
+    const rows = mergeWorksheet(unpriced, null)
+    expect(rows.map(r => r.severity_eur)).toEqual([null, null])
+    expect(rows.map(r => r.criticality_eur_per_year)).toEqual([null, null])
+  })
+  it('keeps a manual row with no € as null, not 0', () => {
+    const rows = mergeWorksheet(null, { ...sidecar, manual_rows: [{ ...sidecar.manual_rows[0],
+      severity_eur: null, criticality_eur_per_year: undefined }] })
+    expect(rows[0].severity_eur).toBeNull()
+    expect(rows[0].criticality_eur_per_year).toBeNull()
+  })
+  it('sorts unpriced modes after every priced one, by name', () => {
+    const rows = mergeWorksheet(unpriced, sidecar)
+    expect(rows.map(r => r.name)).toEqual(['cyber', 'alpha', 'zeta'])
+  })
+  it('counts the unpriced modes for the visible line', () => {
+    expect(unpricedModeCount(mergeWorksheet(unpriced, sidecar))).toBe(2)
+    expect(unpricedModeCount(mergeWorksheet(copt, sidecar))).toBe(0)
+  })
+  it('writes an empty CSV cell for an unpriced €', () => {
+    const [row] = worksheetCsvRows(mergeWorksheet(unpriced, null))
+    expect(row[WORKSHEET_CSV_HEADER.indexOf('severity_eur')]).toBe('')
+    expect(row[WORKSHEET_CSV_HEADER.indexOf('criticality_eur_per_year')]).toBe('')
+  })
+  it('closes the CSV with a note row saying why, only when a mode is unpriced', () => {
+    const csv = worksheetCsvRows(mergeWorksheet(unpriced, null))
+    expect(csv).toHaveLength(3)
+    expect(csv[2]).toEqual(['Not priced: 2 modes are listed last and left out of the ranking. ' +
+      'Set the Value of Lost Load (VOLL) in Solver settings.'])
+    expect(worksheetCsvRows(mergeWorksheet(copt, sidecar))).toHaveLength(3)
+    expect(worksheetCsvRows(mergeWorksheet(unpriced, null), true)[2][0])
+      .toContain('Set the price of undelivered energy on the Goal card.')
   })
 })
 
@@ -157,7 +205,7 @@ describe('zero_reason', () => {
     expect(WORKSHEET_CSV_HEADER).toEqual([
       'mode_id', 'failure_class', 'component', 'name',
       'occurrence_per_year', 'occurrence_basis',
-      'severity_eur', 'criticality_eur_per_year', 'delta_eue_mwh',
+      'severity_eur', 'criticality_eur_per_year', 'delta_eue_mwh', 'delta_eue_basis',
       'in_metric_scope', 'mitigability', 'engine', 'fidelity',
     ])
     const strip = (p: CoptPayload): CoptPayload => ({ ...p, per_mode: p.per_mode.map(m => {
@@ -166,5 +214,69 @@ describe('zero_reason', () => {
     }) })
     expect(worksheetCsvRows(mergeWorksheet(withReasons, sidecar)))
       .toEqual(worksheetCsvRows(mergeWorksheet(strip(withReasons), sidecar)))
+  })
+})
+
+describe('criticality column label', () => {
+  it('is one shared string in the FMEA tab and the EH panel', () => {
+    expect(CRITICALITY_PER_YEAR_LABEL).toBe('Criticality €/yr')
+    for (const file of ['FmeaTab.tsx', 'EhReferenceDesignPanel.tsx']) {
+      const src = readFileSync(`${__dirname}/${file}`, 'utf8')
+      expect(src).toContain('CRITICALITY_PER_YEAR_LABEL')
+      expect(src).not.toMatch(/Criticality[ (]*€\/yr/)
+    }
+  })
+})
+
+// UX 2 on #1662: the VOLL link names the input as the place it lands names
+// it, in each mode (EXPERT-GUIDED-1). Each label is pinned to its owner.
+describe('setVollText names the VOLL input as its landing place does', () => {
+  const read = (rel: string) => readFileSync(`${__dirname}/${rel}`, 'utf8')
+  it('Expert: Solver settings\' own field label', () => {
+    expect(read('../SolverSettings.tsx')).toContain(`label="${SOLVER_VOLL_LABEL}"`)
+    expect(setVollText(false)).toBe('Set the Value of Lost Load (VOLL) in Solver settings')
+  })
+  it('Guided: the Goal card\'s own row label and title', () => {
+    expect(read('../hubDesign/cards/GoalCard.tsx')).toContain('<Term k="voll_plain">{GOAL_VOLL_LABEL}</Term>')
+    expect(read('../hubDesign/shared/CardShell.tsx')).toContain(`goal: '${GOAL_CARD_TITLE}'`)
+    expect(setVollText(true)).toBe('Set the price of undelivered energy on the Goal card')
+  })
+})
+
+describe('mergeWorksheet — study rows (template-e2e 24)', () => {
+  const mode = (mode_id: string, failure_class: string, crit: number | null) => ({
+    mode_id, name: mode_id, failure_class, component_class: 'Link',
+    occurrence_per_year: 1, criticality_eur_per_year: crit, severity_eur: crit,
+  })
+  const per_mode = [mode('b1', 'B', 100), mode('b2', 'B', 0), mode('a1', 'A', 5000)]
+  it('keeps the study order (B then A), never re-ranking across classes', () => {
+    const rows = mergeWorksheet({ per_mode, source: 'eh_study' }, null)
+    expect(rows.map(r => r.mode_id)).toEqual(['b1', 'b2', 'a1'])
+  })
+  it('still ranks live rows by criticality', () => {
+    const rows = mergeWorksheet({ per_mode, source: 'live' }, null)
+    expect(rows.map(r => r.mode_id)).toEqual(['a1', 'b1', 'b2'])
+  })
+  it('puts manual rows after the study rows', () => {
+    const manual = buildManualRow({ name: 'm', occurrencePerYear: 1, severityEur: 1e9 })
+    const rows = mergeWorksheet({ per_mode, source: 'eh_study' },
+      { version: 1, manual_rows: [manual], overlays: {} })
+    expect(rows.map(r => r.mode_id).slice(0, 3)).toEqual(['b1', 'b2', 'a1'])
+    expect(rows).toHaveLength(4)
+  })
+})
+
+describe('unpriced study rows (template-e2e 24)', () => {
+  it('does not say they are listed last, since they keep the study order', () => {
+    expect(unpricedNote(4, true)).toBe('Not priced: 4 modes have no price for undelivered energy.')
+    expect(unpricedNote(1, true)).toBe('Not priced: 1 mode has no price for undelivered energy.')
+    expect(unpricedNote(4)).toMatch(/listed last/)
+  })
+  it('closes the CSV with the re-run note for study rows', () => {
+    const rows = mergeWorksheet({ per_mode: [{ mode_id: 'b1', name: 'b1', failure_class: 'B',
+      criticality_eur_per_year: null, severity_eur: null }], source: 'eh_study' }, null)
+    const last = worksheetCsvRows(rows, false, true).at(-1)![0] as string
+    expect(last).toContain('no price for undelivered energy')
+    expect(last).toContain(STUDY_REPRICE)
   })
 })

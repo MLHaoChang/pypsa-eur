@@ -1,11 +1,16 @@
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, cleanup, waitFor, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, cleanup, waitFor, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ChartSpec } from '../../api/reports'
+import { resetReportCharts } from './reportCharts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 import { networkApi } from '../../api/network'
 import LoadFlow from './LoadFlow'
+import { displayedResultsApi } from '../../api/displayedResults'
+import { nk } from '../../utils/queryKeys'
 import { findKpiValue } from '../../test/kpi'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
@@ -18,13 +23,23 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       getPrices: vi.fn(), getEmissions: vi.fn(), getCarrierKpis: vi.fn(),
       getLineDuals: vi.fn(), getUnitCommitment: vi.fn(), getLosses: vi.fn(),
       getVoltages: vi.fn(), getLineReactive: vi.fn(), getTransformerReactive: vi.fn(),
-      getPriceDrivers: vi.fn(),
+      getPriceDrivers: vi.fn(), getEhTemplate: vi.fn(),
     },
   }
 })
 
 vi.mock('../../api/resultsEvidence', () => ({ resultsEvidenceApi: { loadflow: vi.fn() } }))
 
+// The CO₂ section reads the Emissions tab's bound view (A5.2 S3b); it carries
+// what the mocked route returns.
+vi.mock('../../api/displayedResults', async () => {
+  const { resultsApi } = await import('../../api/simulation')
+  return {
+    displayedResultsApi: {
+      emissions: vi.fn(() => resultsApi.getEmissions().then(data => data && { status: 'ok', data, binding: { version: 1, project_id: 'p', scope: 'current', view: 'emissions', data_sha256: 'a'.repeat(64) } })),
+    },
+  }
+})
 vi.mock('../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/network')>()
   return {
@@ -36,12 +51,23 @@ vi.mock('../../api/network', async (importOriginal) => {
   }
 })
 
+vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('../../utils/chartPng', () => ({
+  svgToPngBlob: vi.fn().mockResolvedValue(new Blob(['png'], { type: 'image/png' })),
+}))
+const reportApi = vi.hoisted(() => ({ listReportCharts: vi.fn(), addReportChart: vi.fn(), removeReportChart: vi.fn() }))
+vi.mock('../../api/reports', async () => ({
+  ...(await vi.importActual<typeof import('../../api/reports')>('../../api/reports')),
+  ...reportApi,
+}))
+
 afterEach(() => cleanup())
 
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo', resultSource: 'lopf' })
   vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({ status: 'ok', binding: { version: 1, project_id: 'project-1', project_name: 'Demo', scope: 'current', source: 'lopf', window_from: 0, window_to: 0, input_sha256: 'b'.repeat(64), data_sha256: 'a'.repeat(64) }, rows: [{ name: 'Line 1', class: 'Line', basis: 'active_power_proxy', util_pct: 42.424, rating_pct: 42.424, mean_util_pct: 42.424, peak_flow: 424.24, mean_flow: 424.24, peak_at: '2026-01-01', h_at_limit: 0, h_over_limit: 0, rating: { value: 1000, basis: 'configured' }, s_max_pu: { min: 1, max: 1 } }] })
   const emptyTs = { index: [], columns: [], data: [] }
+  vi.mocked(resultsApi.getEhTemplate).mockReset().mockResolvedValue(null)
   vi.mocked(resultsApi.getAcPfStatus).mockReset().mockResolvedValue({ available: false })
   // Single line, single snapshot: max(|p0|) over one point equals that
   // point regardless of the exact peak-flow aggregation implementation.
@@ -187,6 +213,16 @@ it('shows real loss figures when losses were modelled, including a computed zero
   expect(lossesPills(queryAllByText('Not modelled'))).toHaveLength(0)
 })
 
+it('hides the transmission-losses card, and its Solver settings advice, on a network without branches', async () => {
+  vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({ status: 'unavailable', unavailable_kind: 'no_ac_branches', message: 'This network has no lines or transformers.' })
+  vi.mocked(networkApi.getLines).mockResolvedValue([])
+  vi.mocked(resultsApi.getLineResults).mockResolvedValue({ index: [], columns: [], data: [] } as never)
+  const { findAllByText, queryByRole, queryByText } = renderPage()
+  expect((await findAllByText('Not applicable')).length).toBe(1)
+  expect(queryByText('Transmission losses')).toBeNull()
+  expect(queryByRole('button', { name: 'Turn on in Solver settings' })).toBeNull()
+})
+
 it('says branch loading does not apply when the network has no lines or transformers', async () => {
   vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({ status: 'unavailable', unavailable_kind: 'no_ac_branches', message: 'This network has no lines or transformers.' })
   vi.mocked(networkApi.getLines).mockResolvedValue([])
@@ -232,6 +268,55 @@ it('Run again is the header Run, through the gate; without AC power flow it says
   expect(useUIStore.getState().activeSlidePanel).toBe('simparams')
 })
 
+it('Run again is disabled for a viewer, with the view-only reason, and sends no run request', async () => {
+  useUIStore.getState().setProjectAccess({ my_access: 'view', owner_email: 'o@x.org' })
+  try {
+    const before = useUIStore.getState().runSolveRequest
+    const { findByTestId } = renderPage()
+    const btn = await findByTestId('loadflow-run-again-btn') as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+    expect(btn.getAttribute('title')).toContain('Ask its owner for edit access')
+    expect(btn.getAttribute('title')).not.toContain('another user')
+    btn.click()
+    expect(useUIStore.getState().runSolveRequest).toBe(before)
+  } finally {
+    useUIStore.getState().setProjectAccess({ my_access: 'edit' })
+  }
+})
+
+const NO_BRANCHES = { status: 'unavailable', unavailable_kind: 'no_ac_branches', message: 'This network has no lines or transformers.' } as const
+
+it('on a hub with no lines or transformers, only the Not applicable reason shows, and a Grid study link', async () => {
+  vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ id: 'dc', name: 'DC', recommended_archetype: 'dc' } as never)
+  vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue(NO_BRANCHES)
+  const { findByTestId, queryByTestId, getByTestId, findAllByText } = renderPage()
+  const link = await findByTestId('loadflow-open-grid-study')
+  expect(link.textContent).toBe('Grid checks are in Grid study ›')
+  expect((await findAllByText('Not applicable')).length).toBe(1)
+  expect(queryByTestId('loadflow-switch-on-acpf')).toBeNull()
+  expect(getByTestId('loadflow-run-again').textContent).not.toContain('Not modelled')
+  expect(getByTestId('loadflow-run-again').textContent).not.toContain('switched on')
+  expect(getByTestId('loadflow-run-again-btn').getAttribute('title')).not.toContain('switched on')
+  link.click()
+  expect(useUIStore.getState().activeSlidePanel).toBe('campusStudy')
+})
+
+it('on a non-hub with no lines or transformers, the statement shows with no switch or Grid study link', async () => {
+  vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue(NO_BRANCHES)
+  const { findAllByText, queryByTestId, getByTestId } = renderPage()
+  expect((await findAllByText('Not applicable')).length).toBe(1)
+  expect(queryByTestId('loadflow-open-grid-study')).toBeNull()
+  expect(queryByTestId('loadflow-switch-on-acpf')).toBeNull()
+  expect(getByTestId('loadflow-run-again').textContent).not.toContain('Not modelled')
+})
+
+it('on a hub whose network has branches, today\'s switch link stays', async () => {
+  vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ id: 'dc', name: 'DC', recommended_archetype: 'dc' } as never)
+  const { findByTestId, queryByTestId } = renderPage()
+  await findByTestId('loadflow-switch-on-acpf')
+  expect(queryByTestId('loadflow-open-grid-study')).toBeNull()
+})
+
 it('Guided shows Branch loading with the assistant branch highlighted, as Expert does', async () => {
   useUIStore.setState({ uiMode: 'guided', resultsHighlight: { component: 'Line', name: 'Line 1' } })
   renderPage()
@@ -245,4 +330,182 @@ it('Guided shows Branch loading with the assistant branch highlighted, as Expert
   expect(screen.queryByRole('button', { name: 'Show in Expert >' })).toBeNull()
   expect(useUIStore.getState().uiMode).toBe('guided')
   useUIStore.setState({ uiMode: 'expert', resultsHighlight: null })
+})
+
+it.each([
+  ['all unknown', { known_converged_count: 0, unknown_count: 4 }, 'Unknown / 4', 'PyPSA did not report convergence for 4 of 4 snapshots: their AC values are not checked. Re-run Stage 2, or use the LOPF results.'],
+  ['mixed', { known_converged_count: 2, unknown_count: 1 }, '2 / 4 · 1 unknown', 'PyPSA did not report convergence for 1 of 4 snapshots: their AC values are not checked. Re-run Stage 2, or use the LOPF results.'],
+] as const)('AA-12: AC PF status shows unknown convergence (%s) as unknown, never as converged', async (_case, counts, kpi, note) => {
+  const oks = counts.unknown_count === 4 ? [null, null, null, null] : [true, true, false, null]
+  const list = oks.map((ok, i) => ({ snapshot: `2026-01-01T0${i}:00:00`, period: null, ok }))
+  vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({
+    available: true, slack_bus_used: 'B1', stripped_voll_slacks: [],
+    converged_list: list, converged_per_snapshot: Object.fromEntries(list.map(r => [r.snapshot, r.ok])),
+    converged_count: null, total_snapshots: 4, ...counts,
+  })
+  const { findByText, queryByText } = renderPage()
+  expect(await findKpiValue(kpi)).toBeTruthy()
+  expect(await findByText(note)).toBeTruthy()
+  expect(queryByText('All snapshots converged.')).toBeNull()
+  if (counts.unknown_count === 4) expect(queryByText(/non-converged snapshot/)).toBeNull()
+  else expect(await findByText('1 non-converged snapshot')).toBeTruthy()
+})
+
+it.each([
+  [[], 'Flat start'],
+  [['T1'], '1 phase-shifting transformer'],
+  [['T1', 'T2', 'T3', 'T4', 'T5', 'T6'], '6 phase-shifting transformers'],
+])('AC PF status shows the seed (%j) as %s', async (seededBy, shown) => {
+  vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({
+    available: true, slack_bus_used: 'B1', stripped_voll_slacks: [], seeded_by: seededBy,
+    converged_list: [], converged_per_snapshot: {}, converged_count: 4,
+    total_snapshots: 4, known_converged_count: 4, unknown_count: 0,
+  } as never)
+  renderPage()
+  expect(await screen.findByText(shown)).toBeTruthy()
+})
+
+// ── "Add to report" on the bus-voltage chart ────────────────────────────────
+describe('bus voltage chart · report', () => {
+  // 28 days (one 12:00 stamp each) in every season: weekly and monthly are both available.
+  const stamps = [1, 4, 7, 10].flatMap(m => Array.from({ length: 28 }, (_, d) =>
+    `2026-${String(m).padStart(2, '0')}-${String(d + 1).padStart(2, '0')}T12:00:00`))
+  beforeEach(() => {
+    try { localStorage.clear() } catch { /* ignore */ }
+    resetReportCharts()
+    reportApi.listReportCharts.mockReset().mockResolvedValue({ charts: [], limit: 12 })
+    reportApi.addReportChart.mockReset().mockImplementation(async (_p: string, spec: ChartSpec) => ({
+      id: 'chart-0123456789abcdef', created_at: 't', earlier_solve: false, ...spec,
+    }))
+    useUIStore.setState({ currentProject: 'demo' })
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({
+      available: true, slack_bus_used: 'Bus 0', stripped_voll_slacks: [],
+      converged_list: [], converged_per_snapshot: {}, converged_count: stamps.length,
+      total_snapshots: stamps.length, known_converged_count: stamps.length, unknown_count: 0,
+    } as never)
+    vi.mocked(resultsApi.getLineResults).mockResolvedValue({
+      index: stamps, columns: ['Line 1'], data: stamps.map(() => [100]),
+    })
+    vi.mocked(resultsApi.getVoltages).mockResolvedValue({
+      index: stamps, columns: ['Bus 0'], data: stamps.map((_, i) => [1 + 0.01 * (i % 5)]),
+    })
+    vi.mocked(networkApi.getSnapshots).mockResolvedValue({
+      count: stamps.length, snapshots: stamps, weightings: [], ts_start: null, ts_end: null,
+      can_sample_weeks: false,
+    })
+  })
+
+  async function pick(mode: string) {
+    renderPage()
+    const frame = (await screen.findByRole('heading', { name: 'Bus voltage over time' })).closest('[data-chart-frame]') as HTMLElement
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Monthly' }) as HTMLButtonElement).disabled).toBe(false))
+    await userEvent.click(screen.getByRole('button', { name: mode }))
+    await userEvent.click(within(frame).getByRole('button', { name: 'Add to report' }))
+    await waitFor(() => expect(reportApi.addReportChart).toHaveBeenCalled())
+    const spec = reportApi.addReportChart.mock.calls.at(-1)![1] as ChartSpec
+    cleanup()
+    reportApi.addReportChart.mockClear()
+    return spec
+  }
+
+  it('saves the seasonal chart with a season column', async () => {
+    const spec = await pick('Weekly')
+    expect(spec.view).toBe('load-flow')
+    expect(spec.figure).toBe('bus_voltage_weekly')
+    expect(spec.columns![0]).toBe('season')
+    expect(spec.rows!.length).toBeGreaterThan(0)
+  })
+  it('weekly, monthly and full timeframe are three figures', async () => {
+    const w = await pick('Weekly')
+    const m = await pick('Monthly')
+    const t = await pick('Full timeframe')
+    expect(t.figure).toBe('bus_voltage_hourly')
+    expect(t.columns).toEqual(['snapshot', 'Bus 0'])
+    expect(t.rows!.length).toBeGreaterThan(0)
+    expect(new Set([w.figure, m.figure, t.figure]).size).toBe(3)
+  })
+})
+
+// ── Integer (MIP) solve: price-based carrier KPIs are withheld ──────────────
+describe('carrier KPIs on an integer solve', () => {
+  const row = (carrier: string, mv: number | null, rev: number | null) => ({
+    component: 'Generator', carrier, capacity_mw: 100, energy_mwh: 500,
+    capacity_factor_pct: 50, curtailment_mwh: 0, curtailment_pct: 0,
+    market_value_eur_per_mwh: mv, revenue_eur: rev,
+  })
+
+  it('shows "Not available (integer solve)" for market value and revenue, never 0 or NaN', async () => {
+    vi.mocked(resultsApi.getCarrierKpis).mockResolvedValue({
+      rows: [row('gas', null, null)], price_limit: 'mip_duals_not_marginal',
+    })
+    renderPage()
+    const tr = (await screen.findByText('gas')).closest('tr')!
+    const cells = within(tr).getAllByRole('cell')
+    expect(cells[7].textContent).toBe('Not available (integer solve)')
+    expect(cells[8].textContent).toBe('Not available (integer solve)')
+    expect(tr.textContent).not.toContain('NaN')
+  })
+
+  it('writes an empty CSV cell for a withheld figure, not 0', async () => {
+    vi.mocked(resultsApi.getCarrierKpis).mockResolvedValue({
+      rows: [row('gas', null, null)], price_limit: 'mip_duals_not_marginal',
+    })
+    const parts: string[] = []
+    const origBlob = globalThis.Blob
+    vi.stubGlobal('Blob', class extends origBlob {
+      constructor(p: BlobPart[], o?: BlobPropertyBag) { super(p, o); parts.push(String(p[0])) }
+    })
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    renderPage()
+    const section = (await screen.findByText(/Carrier KPIs \(1\)/)).closest('section')!
+    await userEvent.click(within(section).getByRole('button', { name: /CSV/ }))
+    vi.unstubAllGlobals()
+    const csv = parts.find(p => p.startsWith('component,'))!
+    expect(csv.split('\r\n')[1]).toMatch(/,,\s*$/)
+  })
+
+  it('keeps an LP payload\'s numbers as before', async () => {
+    vi.mocked(resultsApi.getCarrierKpis).mockResolvedValue({ rows: [row('gas', 42.5, 21250)] })
+    renderPage()
+    const tr = (await screen.findByText('gas')).closest('tr')!
+    const cells = within(tr).getAllByRole('cell')
+    expect(cells[7].textContent).toBe('42.50')
+    expect(tr.textContent).not.toContain('Not available')
+  })
+})
+
+describe('withheld prices on an integer solve (assistant-assurance 17, 2b)', () => {
+  it('reads a MIP\'s withheld prices as none: the tab still renders, with no NaN', async () => {
+    const withheld = { status: 'unavailable', reason: 'mip_duals_not_marginal' }
+    vi.mocked(resultsApi.getPrices).mockResolvedValue(withheld)
+    vi.mocked(resultsApi.getPriceDrivers).mockResolvedValue(withheld as never)
+    const { container } = renderPage()
+    expect(await findKpiValue('424 MW')).toBeTruthy()
+    expect(container.textContent).not.toContain('NaN')
+    expect(container.textContent).not.toContain('mip_duals_not_marginal')
+  })
+})
+
+describe('the CO₂ line reads the Emissions tab\'s bound view (A5.2 S3b, UX 31)', () => {
+  function renderWith() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = render(<QueryClientProvider client={client}><LoadFlow /></QueryClientProvider>)
+    return { client, ...view }
+  }
+
+  it('uses exactly the Emissions tab\'s query key, so the two share one fetch', async () => {
+    const { client } = renderWith()
+    await waitFor(() => expect(client.getQueryData(nk('Demo', 'results', 'displayed', 'emissions'))).toBeTruthy())
+    expect(displayedResultsApi.emissions).toHaveBeenCalled()
+    expect(client.getQueryData(nk('Demo', 'results', 'emissions'))).toBeUndefined()
+  })
+
+  it('a failed read hides the line and never shows a no-cap or €0/t reading', async () => {
+    vi.mocked(resultsApi.getEmissions).mockRejectedValue(new Error('500'))
+    const { client, container } = renderWith()
+    await waitFor(() => expect(client.getQueryState(nk('Demo', 'results', 'displayed', 'emissions'))?.status).toBe('error'))
+    expect(screen.queryByText('CO₂ emissions')).toBeNull()
+    expect(container.textContent).not.toMatch(/no cap|€\s?0(\.0+)?\s?\/\s?t|0\.00 €\/tCO₂/i)
+  })
 })

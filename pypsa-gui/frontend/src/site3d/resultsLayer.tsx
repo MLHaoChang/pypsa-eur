@@ -26,6 +26,7 @@ import { anchorsSignature, chevronPolyline, gaugeBar, polylineLength, resultGlow
 import { easeTowards, motionFor, rotorStep, useReducedMotion } from './motion'
 import type { ResultsStore } from './resultsStore'
 import type { SiteResults } from './useSiteResults'
+import { colourOf } from '../utils/cssTokens'
 
 // ── Registry: object groups the layer drives ───────────────────────────────
 
@@ -63,7 +64,7 @@ const CHEVRONS = 4
 const CHEVRON_PITCH_M = 12
 const MAX_CHEVRONS = 24
 const chevronCount = (lengthM: number): number => Math.max(CHEVRONS, Math.min(MAX_CHEVRONS, Math.round(lengthM / CHEVRON_PITCH_M)))
-const GAUGE_TRACK = '#1f2937'
+const GAUGE_TRACK = '--color-scene-gauge-track'
 
 interface Decor {
   sig: string
@@ -96,8 +97,8 @@ function makeDecor(group: THREE.Group, anchors: Anchors | undefined): Decor {
     const [w, depth, h] = fill.size
     const g = new THREE.Group(); g.name = 'gauge'; g.visible = false
     g.position.set(...toScene(fill.pos[0], fill.pos[1], fill.pos[2]))
-    const track = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), new THREE.MeshStandardMaterial({ color: GAUGE_TRACK, transparent: true, opacity: 0.55 }))
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h * 1.05, depth * 1.05), new THREE.MeshStandardMaterial({ color: '#16a34a', emissive: '#16a34a', emissiveIntensity: 0.35 }))
+    const track = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), new THREE.MeshStandardMaterial({ color: colourOf(GAUGE_TRACK), transparent: true, opacity: 0.55 }))
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h * 1.05, depth * 1.05), new THREE.MeshStandardMaterial({ color: colourOf('--color-band-low'), emissive: colourOf('--color-band-low'), emissiveIntensity: 0.35 }))
     g.add(track, bar)
     group.add(mark(g))
     d.gauge = g; d.gaugeFill = bar; d.gaugeWidth = w
@@ -110,7 +111,7 @@ function makeDecor(group: THREE.Group, anchors: Anchors | undefined): Decor {
     // Arrowheads grow with a short anchor and are capped on a long route (a 200 m run must not carry 20 m arrows).
     const geom = arrowhead(Math.min(3, Math.max(0.6, len / 10)))
     for (let k = 0; k < chevronCount(len); k++) {
-      const c = new THREE.Mesh(k === 0 ? geom : geom.clone(), new THREE.MeshStandardMaterial({ color: '#16a34a', emissive: '#16a34a', emissiveIntensity: 0.5, side: THREE.DoubleSide }))
+      const c = new THREE.Mesh(k === 0 ? geom : geom.clone(), new THREE.MeshStandardMaterial({ color: colourOf('--color-band-low'), emissive: colourOf('--color-band-low'), emissiveIntensity: 0.5, side: THREE.DoubleSide }))
       g.add(c); d.chevrons.push(c)
     }
     group.add(mark(g))
@@ -271,7 +272,7 @@ export function ResultsLayer({ store, registry, debug }: ResultsLayerProps) {
           const speed = 0.25 + Math.min(1, (s.loading ?? 50) / 100) * 0.75       // laps per second along the segment
           if (motion.spin) s.phase = (s.phase + speed * dt / 1000) % 1
           const path = chevronPolyline(dec.d.path, s.flow, s.phase, dec.d.chevrons.length)
-          const color = v?.color ?? '#94a3b8'
+          const color = v?.color ?? colourOf('--color-band-none')
           const recolour = color !== dec.d.chevronColor
           dec.d.chevronColor = color
           dec.d.chevrons.forEach((c, k) => {

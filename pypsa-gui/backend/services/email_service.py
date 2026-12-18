@@ -97,7 +97,9 @@ def send_email(
         "body_html": body_html,
         "metadata": dict(metadata or {}),
     }
-    OUTBOX.append(envelope)
+    # Kept only when test config asks: a body can carry a raw set-password link.
+    if get_settings().email_outbox:
+        OUTBOX.append(envelope)
 
     if _DELIVERY_HOOK is not None:
         _DELIVERY_HOOK(envelope)

@@ -84,6 +84,10 @@ try {
   assert(imported.ok(), `NetCDF import failed: ${imported.status()}`)
   const saved = await context.request.post(base + '/api/projects/oj-grid', { headers })
   assert(saved.ok(), `Native project creation failed: ${saved.status()}`)
+  // A missing site location blocks Run (template-e2e 01): confirm the fixture's site coordinates.
+  const anchored = await context.request.put(base + '/api/projects/oj-grid/site-anchor', { headers,
+    data: { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: 0 } })
+  assert(anchored.ok(), `Site anchor failed: ${anchored.status()}`)
   await context.route(url => ['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1', route => route.abort())
   await page.addInitScript(() => {
     localStorage.setItem('network-diagram:current-project', 'oj-grid')
@@ -111,6 +115,9 @@ try {
     await page.keyboard.type(name)
     await page.getByText(/^Line · /).first().waitFor()
     await page.keyboard.press('Enter')
+    // The palette is still open until Enter lands; while it is, its dialog
+    // intercepts the next click (the chat send). Wait for it to detach.
+    await page.getByRole('dialog', { name: 'Command palette' }).waitFor({ state: 'detached' })
   }
 
   const shots = {}
@@ -120,9 +127,9 @@ try {
     const card = page.getByTestId('chat-edit-card')
     await card.waitFor({ timeout: 60000 })
     assert.equal(await sNom(), 300, 'nothing changes before approval')
-    assert.equal(await page.getByTestId('chat-edit-header').textContent(), "Connection & grid › Line 'L2'")
+    assert.equal(await page.getByTestId('chat-edit-header').textContent(), "Connection & grid › Line “L2”")
     const row = await page.getByTestId('chat-edit-row-typed').first().innerText()
-    assert.match(row, mode === 'guided' ? /Line 'L2'\s+Capacity\s+(?:Show in Properties\s+)?300\s+400\s+MVA/ : /Line 'L2'\s+s_nom\s+(?:Show in Properties\s+)?300\s+400\s+MVA/, row)
+    assert.match(row, /Line “L2”\s+Capacity\s+(?:Show in Properties\s+)?300\s+400\s+MVA/, row)
     shots[`card_${mode}`] = `oj05-card-${mode}.png`
     await page.screenshot({ path: path.join(artifacts, shots[`card_${mode}`]) })
     await card.screenshot({ path: path.join(artifacts, `oj05-card-${mode}-close.png`) })
@@ -133,9 +140,9 @@ try {
     assert.equal(await sNom(), 400, 'native read-back')
     const words = await receipt.innerText()
     // Guided words the receipt as the card's headline does; Expert keeps the ids.
-    assert.match(words, mode === 'guided' ? /Line 'L2', Capacity 300 → 400 MVA\. Read back from the project\./
+    assert.match(words, mode === 'guided' ? /Line “L2”, Capacity 300 → 400 MVA\. Read back from the project\./
       : /L2 s_nom 300 → 400 MVA\. Read back from the project\./)
-    assert.match(words, /Results are now stale/)
+    assert.match(words, /Results are now out of date/)
     shots[`receipt_${mode}`] = `oj05-receipt-${mode}.png`
     await page.screenshot({ path: path.join(artifacts, shots[`receipt_${mode}`]) })
     // Undo through its own card, same shape.

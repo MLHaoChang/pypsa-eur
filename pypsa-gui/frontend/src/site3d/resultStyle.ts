@@ -4,11 +4,14 @@
 // with the label that says it in numbers (never colour only).
 import { DEFAULT_LIBRARY, type AssetType } from './assetLibrary'
 import { loadingColor, socColor } from '../components/CanvasResultsContext'
+import { colourOf } from '../utils/cssTokens'
 
-export const OUTSIDE_COLOR = '#dc2626'
+export const OUTSIDE_COLOR = '--color-scene-outside'
 /** A layout finding that is not red (S2: overlap, clearance, not between its buses, not facing far). */
-export const WARN_COLOR = '#f59e0b'
-export const HOVER_COLOR = '#fde68a'
+export const WARN_COLOR = '--color-scene-warn'
+export const HOVER_COLOR = '--color-scene-hover'
+/** SC-02d: the outline of placed items picked for group editing or detach — apart from hover, findings and the gizmo axes. */
+export const PICKED_COLOR = '--color-scene-picked'
 
 export interface ObjectState {
   selected: boolean
@@ -28,11 +31,11 @@ export interface ObjectState {
  */
 export function emissiveFor(s: ObjectState, color: string, result?: number): { color: string; intensity: number } {
   if (s.selected) return { color, intensity: 0.6 }
-  if (s.hovered) return { color: HOVER_COLOR, intensity: 0.25 }
-  if (s.outside) return { color: OUTSIDE_COLOR, intensity: 0.45 }
-  if (s.warn) return { color: WARN_COLOR, intensity: 0.45 }
+  if (s.hovered) return { color: colourOf(HOVER_COLOR), intensity: 0.25 }
+  if (s.outside) return { color: colourOf(OUTSIDE_COLOR), intensity: 0.45 }
+  if (s.warn) return { color: colourOf(WARN_COLOR), intensity: 0.45 }
   if (result != null && Number.isFinite(result)) return { color, intensity: Math.min(1, Math.max(0, result)) * 0.5 }
-  return { color: '#000000', intensity: 0 }
+  return { color: 'black', intensity: 0 }
 }
 
 // ── Results ─────────────────────────────────────────────────────────────────
@@ -45,7 +48,7 @@ export type AssetState =
   /** Generators: output. */
   | { kind: 'output'; mw: number; cap: number | null }
   /** StorageUnits and Stores: + discharging / − charging; energy in MWh. */
-  | { kind: 'storage'; mw: number; energy: number | null; energyCap: number | null }
+  | { kind: 'storage'; mw: number; energy: number | null; energyCap: number | null; /** Rated power in MW; null when the asset has none (a Store). */ power?: number | null }
   /** Loads: consumption, against the load's peak. */
   | { kind: 'load'; mw: number; peak: number | null }
   /** Conversion Links (electrolyser, heat pump, CHP, …): MW in at bus0. */
@@ -84,7 +87,7 @@ export function visualFor(type: AssetType, state: AssetState, obj: { name: strin
       const verb = state.mw > EPS ? `discharging ${mw(state.mw)}` : state.mw < -EPS ? `charging ${mw(-state.mw)}` : 'idle'
       if (state.energyCap && state.energy != null) {
         const share = clamp01(state.energy / state.energyCap)
-        return { fill: share, fillColor: socColor(share * 100), label: `${name} · ${verb} · ${FILL_WORD[type.id] ?? 'SoC'} ${pct(share)} of ${num(state.energyCap)} MWh` }
+        return { fill: share, fillColor: socColor(share * 100), label: `${name} · ${verb} · ${FILL_WORD[type.id] ?? 'SoC'} ${pct(share)} of ${num(state.energyCap)} MWh${state.power != null ? ` · ${num(state.power)} MW` : ''}` }
       }
       return { label: `${name} · ${verb}${state.energy != null ? ` · ${state.energy.toFixed(1)} MWh stored` : ''}` }
     }
@@ -104,7 +107,10 @@ export function visualFor(type: AssetType, state: AssetState, obj: { name: strin
     }
     case 'load': {
       const label = `${name} · ${mw(state.mw)}${state.peak ? ` · ${pct(state.mw / state.peak)} of ${num(state.peak)} MW peak` : ''}`
-      return state.peak ? { emissive: clamp01(state.mw / state.peak), label } : { label }
+      if (!state.peak) return { label }
+      const share = clamp01(state.mw / state.peak)
+      // A load with a gauge (the cooling plant) shows its share in the loading bands; the others glow.
+      return type.geometry.params.anchor === 'fill' ? { fill: share, fillColor: loadingColor(share * 100), label } : { emissive: share, label }
     }
     case 'branch': {
       const loading = state.cap ? (Math.abs(state.p0) / state.cap) * 100 : null

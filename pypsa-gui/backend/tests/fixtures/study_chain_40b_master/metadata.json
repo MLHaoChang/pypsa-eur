@@ -1,0 +1,279 @@
+{
+  "name": "p",
+  "parent_project": null,
+  "study_chain": {
+    "schema_version": 1,
+    "records": {
+      "inputs": {
+        "stage": "inputs",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": null,
+          "upstream": {}
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "load": {
+        "stage": "load",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": "net-a",
+          "upstream": {
+            "inputs": "537f2bd04fa879e4407f72f6447de7df7033932e289885bedd22dfa6ee2509e9"
+          },
+          "basis": {
+            "poc_ramp": "e1ddef34f5aa5e8bdd6fe864d9515e36d73cab7ee7bd15cc7c4ff0c74a5dfd79",
+            "pst": "d0e380058b32b2bb2ae71469f3dbabfc03071ebb17e7d6b26ca11f843b1c1479",
+            "thd": "e92bc25866ac6dee2bd6d93816953ec3a1ed01ebadd8dff74397685ed7deee2b",
+            "unbalance": "a9bd8e941513ae7e7eb63e60d6dd626a6b6824ea6a7a602da08137b51f4bb790"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "time_base": {
+        "stage": "time_base",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": "net-a",
+          "upstream": {
+            "load": "b3c3a731f070339f836ad2905166ca9312f173f8af822e64fc6a8f8bc93178e3"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "ram": {
+        "stage": "ram",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": "net-a",
+          "upstream": {
+            "inputs": "537f2bd04fa879e4407f72f6447de7df7033932e289885bedd22dfa6ee2509e9"
+          },
+          "basis": {
+            "availability": "edf8927f10cc887fe1b21019345145b3976335964a0471d7e5aff38c25e2addf"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "planning": {
+        "stage": "planning",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": "net-a",
+          "upstream": {
+            "load": "b3c3a731f070339f836ad2905166ca9312f173f8af822e64fc6a8f8bc93178e3",
+            "ram": "70f1790b15f41a3bd065920df14c81110b5c9b8d4800661d3c10d65b09ff5dfd",
+            "time_base": "604b628eeaf1028187100598b36136c46a7e2765ae3ec609f300ab612c4735a6"
+          },
+          "basis": {
+            "availability": "edf8927f10cc887fe1b21019345145b3976335964a0471d7e5aff38c25e2addf",
+            "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+            "co2": "b9092a67190af5137082ad7b5bd18e7726f0a58d34f0e581316142e7d84323b0",
+            "cost_basis": "0729a4da35701c829a3886f0396c0b36a888728f89d6c2abfc51f49396c7eee2",
+            "poc_ramp": "e1ddef34f5aa5e8bdd6fe864d9515e36d73cab7ee7bd15cc7c4ff0c74a5dfd79"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "dispatch": {
+        "stage": "dispatch",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": "net-a",
+          "upstream": {
+            "planning": "7c6423a0d9df64e2d2d2a99a32964d96509ab6a720fba0a72130db884e0ddaf5",
+            "time_base": "604b628eeaf1028187100598b36136c46a7e2765ae3ec609f300ab612c4735a6"
+          },
+          "basis": {
+            "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+            "co2": "b9092a67190af5137082ad7b5bd18e7726f0a58d34f0e581316142e7d84323b0",
+            "frequency_band": "44180a6071aa25869955b0f33c3cebe94e7bf57f5fafeb9c7aa7663122b91b43",
+            "voltage_band": "56477714599dcfd20ad0e32707113ded32250b170a867eee1e475b0d05c2fb8b"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "dynamics": {
+        "stage": "dynamics",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": "net-a",
+          "upstream": {
+            "dispatch": "96c0bc186db92de66e71fa225e54a21ae9bf7ea1da99bca21b8a22eaa383d90f",
+            "load": "b3c3a731f070339f836ad2905166ca9312f173f8af822e64fc6a8f8bc93178e3"
+          },
+          "basis": {
+            "frequency_band": "44180a6071aa25869955b0f33c3cebe94e7bf57f5fafeb9c7aa7663122b91b43",
+            "poc_ramp": "e1ddef34f5aa5e8bdd6fe864d9515e36d73cab7ee7bd15cc7c4ff0c74a5dfd79",
+            "voltage_band": "56477714599dcfd20ad0e32707113ded32250b170a867eee1e475b0d05c2fb8b"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      },
+      "report": {
+        "stage": "report",
+        "status": "done",
+        "reason": null,
+        "ran_at": "2026-12-10T09:28:20+00:00",
+        "inputs": {
+          "ledger": {},
+          "network": null,
+          "upstream": {
+            "dispatch": "96c0bc186db92de66e71fa225e54a21ae9bf7ea1da99bca21b8a22eaa383d90f",
+            "dynamics": "a1af4169ca57ea3d3e5e8c57fd80ce0b9e412c8b54d2555e7d114b7aa29d9717",
+            "inputs": "537f2bd04fa879e4407f72f6447de7df7033932e289885bedd22dfa6ee2509e9",
+            "load": "b3c3a731f070339f836ad2905166ca9312f173f8af822e64fc6a8f8bc93178e3",
+            "planning": "7c6423a0d9df64e2d2d2a99a32964d96509ab6a720fba0a72130db884e0ddaf5",
+            "ram": "70f1790b15f41a3bd065920df14c81110b5c9b8d4800661d3c10d65b09ff5dfd",
+            "time_base": "604b628eeaf1028187100598b36136c46a7e2765ae3ec609f300ab612c4735a6"
+          },
+          "basis": {
+            "availability": "edf8927f10cc887fe1b21019345145b3976335964a0471d7e5aff38c25e2addf",
+            "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+            "co2": "b9092a67190af5137082ad7b5bd18e7726f0a58d34f0e581316142e7d84323b0",
+            "cost_basis": "0729a4da35701c829a3886f0396c0b36a888728f89d6c2abfc51f49396c7eee2",
+            "frequency_band": "44180a6071aa25869955b0f33c3cebe94e7bf57f5fafeb9c7aa7663122b91b43",
+            "poc_ramp": "e1ddef34f5aa5e8bdd6fe864d9515e36d73cab7ee7bd15cc7c4ff0c74a5dfd79",
+            "pst": "d0e380058b32b2bb2ae71469f3dbabfc03071ebb17e7d6b26ca11f843b1c1479",
+            "thd": "e92bc25866ac6dee2bd6d93816953ec3a1ed01ebadd8dff74397685ed7deee2b",
+            "unbalance": "a9bd8e941513ae7e7eb63e60d6dd626a6b6824ea6a7a602da08137b51f4bb790",
+            "voltage_band": "56477714599dcfd20ad0e32707113ded32250b170a867eee1e475b0d05c2fb8b"
+          }
+        },
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": []
+      }
+    },
+    "basis": {
+      "schema_version": 1,
+      "boundary": {
+        "poc": {
+          "bus": "grid",
+          "link": "grid_import"
+        },
+        "assets_in": [
+          "every component in the project network"
+        ],
+        "assets_out": [
+          "the public network beyond the point of connection"
+        ],
+        "grid_role": "both"
+      },
+      "criteria": {
+        "availability": {
+          "value": 3.0,
+          "unit": "h/yr",
+          "pass_rule": "<=",
+          "source": "user_choice",
+          "metric": "LOLE",
+          "note": "assumed: the weak_flexible pack's own LOLE target"
+        },
+        "poc_ramp": {
+          "value": 4.0,
+          "unit": "MW/min",
+          "pass_rule": "<=",
+          "source": "user_choice",
+          "note": "assumed: 10% of the 40 MW connection per minute; RfG/DCC set no ramp limit for a load connection, so this is a placeholder of the order a network operator writes into a connection offer for large loads"
+        },
+        "thd": {
+          "value": 3.0,
+          "unit": "%",
+          "pass_rule": "<=",
+          "source": "user_choice",
+          "note": "generic placeholder until a real code is supplied: IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV (not verified against the text here); 3 % used"
+        },
+        "pst": {
+          "value": 0.8,
+          "unit": "Pst",
+          "pass_rule": "<=",
+          "source": "user_choice",
+          "note": "generic placeholder until a real code is supplied: IEC TR 61000-3-7 indicative planning level for short-term flicker severity Pst at HV-EHV; a planning level, not an emission limit allocated to this installation (margin overstated); not verified against the text here"
+        },
+        "unbalance": {
+          "value": 2.0,
+          "unit": "%",
+          "pass_rule": "<=",
+          "source": "user_choice",
+          "note": "generic engineering placeholder until a grid code is supplied: EN 50160 supply-voltage characteristic, negative-sequence unbalance up to 2 % (a network characteristic, not an emission limit allocated to this site)"
+        },
+        "frequency_band": {
+          "value": [
+            49.0,
+            51.0
+          ],
+          "unit": "Hz",
+          "pass_rule": "within",
+          "source": "code",
+          "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)"
+        },
+        "voltage_band": {
+          "value": [
+            0.9,
+            1.1
+          ],
+          "unit": "pu",
+          "pass_rule": "within",
+          "source": "user_choice",
+          "note": "generic placeholder until a real code is supplied: +/-10 % at every voltage"
+        },
+        "co2": {
+          "value": 5000.0,
+          "unit": "t/yr",
+          "pass_rule": "<=",
+          "source": "user_choice",
+          "note": "a cap typed into the basis before 40b"
+        },
+        "cfe": {
+          "value": null,
+          "unit": "%",
+          "pass_rule": "reported",
+          "source": "user_choice",
+          "note": "no CFE target set: the CFE share is reported, not judged"
+        },
+        "cost_basis": {
+          "value": 2025,
+          "unit": "EUR money year",
+          "pass_rule": "reported",
+          "source": "user_choice",
+          "note": "the project's cost basis: EUR of 2025 (finance settings)"
+        }
+      }
+    }
+  }
+}

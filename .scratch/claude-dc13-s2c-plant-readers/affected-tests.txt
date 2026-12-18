@@ -1,0 +1,28 @@
+# affected-tests 2026-12-10 21:25:56 26 files, 4 jobs
+tests/test_business_case_derating.py  PASS  15p 0f  10s
+tests/test_business_case_engine.py  PASS  126p 0f  27s
+tests/test_business_case_guided.py  PASS  131p 0f  40s
+tests/test_business_case_guards.py  PASS  49p 0f  59s
+tests/test_business_case_options.py  PASS  55p 0f  32s
+tests/test_business_case_presets.py  PASS  90p 0f  31s
+tests/test_business_case_presets_concentrator.py  PASS  8p 0f  11s
+tests/test_business_case_dc_it_outputs.py  PASS  18p 0f  100s
+tests/test_business_case_presets_ipp_microgrid.py  PASS  19p 0f  12s
+tests/test_business_case_linked_outputs.py  PASS  80p 0f  85s
+tests/test_business_case_report_streams.py  PASS  8p 0f  13s
+tests/test_business_case_presets_h2_nh3.py  PASS  31p 0f  24s
+tests/test_business_case_volume_class.py  PASS  23p 0f  10s
+tests/test_business_case_row_reasons.py  PASS  71p 0f  15s
+tests/test_business_case_routes.py  PASS  61p 0f  41s
+tests/test_dc_cooling_plant_readers.py  PASS  25p 0f  22s
+tests/test_dc_cooling_plant_s2c.py  PASS  17p 0f  12s
+tests/test_dc_cooling_plant_route.py  PASS  9p 0f  31s
+tests/test_dc_it_energy.py  PASS  21p 0f  15s
+tests/test_dc_assumed.py  PASS  50p 0f  83s
+tests/test_dc_workload_wiring.py  PASS  26p 0f  20s
+tests/test_load_smoothing_store.py  PASS  51p 0f  27s
+tests/test_dc_cooling_plant.py  PASS  166p 0f  126s
+tests/test_study_chain_pq_check.py  PASS  62p 0f  17s
+tests/test_dc_cooling_plant_update.py  PASS  39p 0f  143s
+tests/test_dc_load_update.py  PASS  55p 0f  150s
+DONE 26 pass, 0 fail, 343s

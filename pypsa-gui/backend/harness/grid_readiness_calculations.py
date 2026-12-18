@@ -1,7 +1,8 @@
 """Checked grid-readiness scorecard rows (checked-results S9).
 
-The scorecard as the route and the copilot tool read it (`grid_readiness_for`:
-the project's saved network, sidecars and grid-code profile). A row is checked
+The scorecard of the project's saved network, sidecars and grid-code profile
+(`grid_readiness_for(source="saved")`; the route and the copilot tool read the
+loaded network, unsaved edits included, DC walkthrough 04). A row is checked
 when it declares the code's own rule for its id and its stored project value,
 judged against its stored limit by that rule, gives the engine's verdict. A
 disagreement (a rounding boundary) is withheld, never re-verdicted; rows whose
@@ -12,6 +13,7 @@ writes one line per row.
 
 import hashlib
 
+from harness import answer_numbers
 from harness import profile_common as common
 
 PROFILE = "grid-readiness/1"
@@ -19,11 +21,19 @@ REFUSALS = frozenset({"network_scope_required", "no_saved_project", "unknown_gri
                       "unsupported_snapshot_scope", "limits_changed_during_read"})
 # The warn band is the in-hour uplift; the CI rule; the band of concern (none stored); the per-order limits;
 # Pst and Plt, both judged.
-NOT_SCALAR = ("energization_peak:", "lole", "oscillation", "harmonic_distortion", "flicker", "current_distortion")
+# The planning row counts violations over cases the scorecard does not store (GC-03).
+NOT_SCALAR = ("energization_peak:", "lole", "oscillation", "harmonic_distortion", "flicker", "current_distortion",
+              "planning_criteria")
 CATEGORICAL = ("frequency_support", "dynamic:", "grid_former", "ride_through:")
 # Caveats the scorecard states, carried with a checked line so a pass never reads as final.
-CAVEATS = {"ramp_rate": "before mitigation", "rapid_voltage_change": "before mitigation; a screening upper bound",
-           "rapid_voltage_change_infrequent": "a screening upper bound"}
+CAVEATS = {"ramp_rate": "This is before mitigation.",
+           "rapid_voltage_change": "This is before mitigation. It is a screening upper bound.",
+           "rapid_voltage_change_infrequent": "It is a screening upper bound.",
+           "motor_start:": "It is a screening estimate.",
+           "ssti_uif": "It is a screening result. The binding answer is the electromagnetic-transient (EMT) study.",
+           "subsync_series_resonance": "It is a screening result. The binding answer is the electromagnetic-transient (EMT) study.",
+           **dict.fromkeys(("campus_scr", "campus_escr", "campus_wscr"),
+                           "It is a static screen. The binding answer is the root-mean-square (RMS) or electromagnetic-transient (EMT) study.")}
 METRICS = {
     "checked_pass": {"formula_id": "grid-readiness-checked-pass/1", "unit": "rows",
                      "label": "Scorecard rows checked as pass"},
@@ -35,17 +45,19 @@ METRICS = {
                     "label": "Scorecard rows not checked"},
 }
 DISCLOSURE = (
-    "The grid-readiness scorecard as the app shows it, from the project's saved network and sidecars. "
-    "A row is checked when its stored value, judged against its stored limit by the row's declared "
-    "rule, gives the scorecard's verdict; the scorecard is advisory screening, not a grid-code study."
+    "This is the grid-readiness scorecard as the app shows it, from the project's saved network and sidecars. "
+    "A row is checked when its stored value, judged against its stored limit by the row's declared rule, gives the scorecard's verdict. "
+    "The scorecard is advisory screening, not a grid-code study."
 )
 DISPOSITION_WORDS = {
     "unknown": "an input is missing",
     "not_scalar": "its verdict rests on inputs the scorecard does not store",
-    "categorical": "a yes-or-no requirement, not a number against a limit",
+    "categorical": "it is a yes-or-no requirement, not a number against a limit",
     "boundary_disagreement": "its stored, rounded value sits on the limit, so its verdict cannot be recomputed",
     "rule_mismatch": "it does not declare the rule the scorecard uses for it",
 }
+# The words the Grid readiness panel shows for each verdict (GridReadinessScorecard.tsx).
+VERDICT_WORDS = {"pass": "Pass", "warn": "Warn", "fail": "Fail", "unknown": "Unknown"}
 COMPARATOR_WORDS = {"<=": "at most", "<": "below", ">=": "at least"}
 
 
@@ -54,11 +66,19 @@ def _registered():
 
     return {"scr": G.RULE_SCR, "ramp_rate": G.RULE_RAMP, "rapid_voltage_change": G.RULE_RVC,
             "rapid_voltage_change_infrequent": G.RULE_RVC, "reactive_range": G.RULE_REACTIVE,
-            "voltage_unbalance": G.RULE_UNBALANCE}
+            "voltage_unbalance": G.RULE_UNBALANCE, "motor_start:": G.RULE_MOTOR_START,
+            G.SSTI_UIF: G.RULE_UIF, G.SUBSYNC_SR: G.RULE_SUBSYNC, **dict.fromkeys(G._STRENGTH, G.RULE_STRENGTH)}
 
 
 def _named(row_id, prefixes):
     return any(row_id == p or (p.endswith(":") and row_id.startswith(p)) for p in prefixes)
+
+
+def _by_id(mapping, row_id):
+    """A row's entry in ``mapping``: its own id's, else (a per-unit row, ``motor_start:<unit>``) its prefix's."""
+    if row_id in mapping:
+        return mapping[row_id]
+    return mapping.get(row_id.partition(":")[0] + ":") if ":" in row_id else None
 
 
 def source(ctx, entity):
@@ -81,7 +101,7 @@ def source(ctx, entity):
     limits = root / grid_limits.SIDECAR_NAME
     before = _file_sha256(limits)
     try:
-        card = grid_readiness_for(project)  # the route's own load path, locks and profile resolution
+        card = grid_readiness_for(project, source="saved")  # the route's own load path, locks and profile resolution
     except HTTPException as exc:
         if isinstance(exc.detail, dict) and exc.detail.get("error_kind") == "unknown_grid_code_profile":
             raise ValueError("unknown_grid_code_profile") from exc
@@ -96,6 +116,7 @@ def source(ctx, entity):
         "index": ["saved scorecard"],
         "grid_code": {"id": card["profile"]["id"], "title": card["profile"].get("title")},
         "rows": [{k: r.get(k) for k in keep if k in r} for r in card["rows"]],
+        "excluded": [{k: e.get(k) for k in ("id", "requirement", "reason")} for e in card.get("excluded") or []],
         "unsaved_edits": bool(dirty_state.is_dirty(ctx)),
         # The user's limits sidecar, whole: any edit to it (a note included) makes
         # earlier evidence stale, even where every row reads the same.
@@ -125,7 +146,7 @@ def disposition(row, registered=None):
             or not isinstance(value, (int, float)) or not isinstance(limit, (int, float))
             or not common.finite([float(value), float(limit)])):
         return "unknown", None
-    if "rule" not in row or registered.get(rid) != row["rule"]:
+    if "rule" not in row or _by_id(registered, rid) != row["rule"]:
         return "rule_mismatch", None
     verdict = _judge(float(value), float(limit), row["rule"])
     return ("checked" if verdict == row["verdict"] else "boundary_disagreement"), verdict
@@ -151,23 +172,32 @@ def _number(v):
     return repr(round(float(v), 4)).removesuffix(".0")
 
 
+def _with_unit(value, unit):
+    return answer_numbers.figure(value, unit) if unit else answer_numbers.quantity(value)
+
+
 def notes(raw, label):
     title = raw["grid_code"].get("title") or raw["grid_code"].get("id") or "the grid code"
-    lines = [f"Against {label(str(title))}, from the project's saved network"
-             + ("; unsaved edits are not included." if raw["unsaved_edits"] else ".")]
+    lines = [f"Against {label(str(title))}, from the project's saved network."]
+    if raw["unsaved_edits"]:
+        lines.append("Unsaved edits are not included.")
     registered = _registered()
     for row in raw["rows"]:
         kind, _ = disposition(row, registered)
         name = label(str(row.get("requirement") or row["id"]))
         if kind == "checked":
-            unit = f" {label(str(row['unit']))}" if row.get("unit") else ""
+            unit = label(str(row["unit"])) if row.get("unit") else ""
             words = COMPARATOR_WORDS[row["rule"]["comparator"]]
-            extra = [CAVEATS[row["id"]]] if row["id"] in CAVEATS else []
+            lines.append(f"{name} is {_with_unit(row['project_value'], unit)}, against a limit of {words} "
+                         f"{_with_unit(row['limit'], unit)}. The verdict is {VERDICT_WORDS.get(row['verdict'], row['verdict'])}.")
+            if (caveat := _by_id(CAVEATS, row["id"])):
+                lines.append(caveat)
             if row.get("assumed"):
-                extra.append("limit assumed")
-            lines.append(f"{name}: {_number(row['project_value'])}{unit} against {words} "
-                         f"{_number(row['limit'])}{unit}: {row['verdict']}"
-                         + (f" ({'; '.join(extra)})" if extra else "") + ".")
+                lines.append("The limit is assumed.")
         else:
-            lines.append(f"{name}: not checked; {DISPOSITION_WORDS[kind]}.")
+            lines.append(f"{name} is not checked, because {DISPOSITION_WORDS[kind]}.")
+    if raw.get("excluded"):
+        lines.append("The following are left out as not applicable to this project. They have no verdict and are not counted.")
+        lines.extend(f"{label(str(e.get('requirement') or e['id']))} is left out because {label(str(e['reason']))}."
+                     for e in raw["excluded"])
     return lines

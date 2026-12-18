@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): New `GET /api/projects/{name}/study-chain/assumptions` merges every assumption a data-centre run used (template ledger, set-up fields, load profile, run fallbacks, stage records) into rows with stage, provenance, a moves-the-result flag and its source, and the fix target.

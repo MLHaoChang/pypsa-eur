@@ -16,7 +16,8 @@ import logging
 import math
 import queue
 import threading
-from typing import Any, Callable, Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from models.energy_hub import (
     EH_IMPORT_ROLES,
@@ -45,6 +46,11 @@ HONESTY_NOTES: tuple[str, ...] = (
 
 class LeverScenarioError(ValueError):
     pass
+
+
+class LeverNotApplicable(LeverScenarioError):
+    """The network has no asset the lever acts on (no import Links, no storage). A study soft-skips the kind;
+    every other `LeverScenarioError` is a config error and fails closed."""
 
 
 def _import_link_ids(n) -> list[str]:
@@ -159,7 +165,7 @@ def apply_lever_scenario(
         links = [str(x) for x in (getattr(cfg, "import_energy_links", None) or [])]
         links = [l for l in links if l in n.links.index]
         if not links:
-            raise LeverScenarioError(
+            raise LeverNotApplicable(
                 "no metered import Links for import_energy (the weak_flexible "
                 "pack orients them)")
         cap = float(value)
@@ -178,7 +184,7 @@ def apply_lever_scenario(
     if kind == "import_cap":
         links = _import_link_ids(n)
         if not links:
-            raise LeverScenarioError("no import Links to apply import_cap")
+            raise LeverNotApplicable("no import Links to apply import_cap")
         snap = n.links.copy(deep=True)
         cap = float(value)
         ts_snap: dict[str, object] = {}
@@ -224,25 +230,80 @@ def apply_lever_scenario(
         }
 
     if kind == "storage_duration":
-        if n.storage_units is None or n.storage_units.empty:
-            raise LeverScenarioError("no StorageUnits to apply storage_duration")
-        snap = n.storage_units.copy(deep=True)
+        from services.solver.storage_inventory import SPLIT, list_storages
+        # template-e2e 22 S3 (GK A ruling A): the duration lever re-specifies
+        # only storage the solve sizes — extendable StorageUnits and split
+        # storages whose Store is e_nom_extendable. Fixed storage (an existing
+        # UPS) keeps its own max_hours: lengthening it adds uncosted energy and
+        # is why the lever rows used not to reconcile with the base design.
+        has_su = n.storage_units is not None and not n.storage_units.empty
+        su_all = [str(i) for i in n.storage_units.index] if has_su else []
+        su_cand = [i for i in su_all
+                   if bool(n.storage_units.at[i, "p_nom_extendable"])]
+        split_all = [e for e in list_storages(n) if e.layout == SPLIT]
+        split = [e for e in split_all
+                 if bool(n.stores.at[e.name, "e_nom_extendable"])]
+        kept = ([i for i in su_all if i not in su_cand]
+                + [e.name for e in split_all if e not in split])
+        if not su_cand and not split:
+            if kept:
+                raise LeverNotApplicable(
+                    "no extendable storage to apply storage_duration; fixed "
+                    "storage keeps its own duration: " + ", ".join(kept))
+            raise LeverNotApplicable("no StorageUnits or split storages (Store + Links) to apply storage_duration")
         hours = float(value)
         if hours <= 0:
             raise LeverScenarioError("storage_duration must be > 0")
-        for name in n.storage_units.index:
+        # GK A (AS-11 slice 2): the checks `add_split_storage` applies, from the
+        # same helper; an infeasible duration is refused by name, never written
+        # to the tag. A tag without a known technology or a c_rate_max skips
+        # that check, as before.
+        from services.solver.split_storage import STORAGE_TECHNOLOGIES, duration_problem
+        bad = []
+        for e in split:
+            st = n.stores.loc[e.name]
+            try:
+                c = float(st.get("c_rate_max"))
+            except (TypeError, ValueError):
+                c = math.inf
+            problem = duration_problem(e.name, STORAGE_TECHNOLOGIES.get(str(st.get("storage_technology"))),
+                                       hours, hours, c if math.isfinite(c) else math.inf)
+            if problem is not None:
+                bad.append(problem)
+        if bad:
+            raise LeverScenarioError(f"storage_duration {hours:g} h is infeasible for split storage "
+                                     + "; ".join(bad))
+        su_snap = n.storage_units.copy(deep=True) if su_cand else None
+        st_snap = n.stores.copy(deep=True) if split else None
+        for name in su_cand:
             n.storage_units.at[name, "max_hours"] = hours
+        # AS-11: a split storage takes the same duration as the equal
+        # StorageUnit: E = hours x P (min_hours = max_hours = hours); the
+        # solve sizes the extendable Store.
+        for e in split:
+            n.stores.at[e.name, "min_hours"] = hours
+            n.stores.at[e.name, "max_hours"] = hours
         def undo() -> None:
-            n.storage_units = snap
+            if su_snap is not None:
+                n.storage_units = su_snap
+            if st_snap is not None:
+                n.stores = st_snap
+        # GK A C1: a StorageUnit's capital_cost is per MW, priced at its
+        # template duration, so its extra hours are not costed; a split
+        # Store is priced per MWh.
+        energy_costed = not su_cand
+        note = f"{hours:g} h nameplate autonomy (not a multi-day ENS claim)"
+        if not energy_costed:
+            note += "; extra hours on a battery modelled as a StorageUnit are not costed"
         return undo, {
             "kind": kind,
             "value": hours,
             "unit": "h",
-            "applied_storage": [str(i) for i in n.storage_units.index],
+            "applied_storage": su_cand + [e.name for e in split],
+            "kept_storage": kept,
+            "energy_costed": energy_costed,
             "firmness": "planning_limit_only",
-            "autonomy_note": (
-                f"{hours:g} h nameplate autonomy (not a multi-day ENS claim)"
-            ),
+            "autonomy_note": note,
         }
 
     raise LeverScenarioError(f"unknown lever kind {kind!r}")
@@ -369,8 +430,8 @@ def compare_lever_scenarios(
                 exceeds_pack_cap = float(val) > rated + 1e-9
                 if exceeds_pack_cap:
                     autonomy_note = (
-                        f"above the connection's current {rated:g} MW rating "
-                        "— a plan the pack does not permit")
+                        f"above the connection's current {rated:g} MW rating"
+                        ": the pack does not permit this plan")
             if kind == "import_energy":
                 pack_cap = getattr(cfg, "import_energy_cap_mwh_per_year", None)
                 exceeds_pack_cap = (pack_cap is not None
@@ -378,7 +439,7 @@ def compare_lever_scenarios(
                 if exceeds_pack_cap:
                     autonomy_note = (
                         f"looser than the pack's own cap of {float(pack_cap):,.0f} "
-                        "MWh/yr — a plan the pack does not permit")
+                        "MWh/yr: the pack does not permit this plan")
             options.append({
                 "kind": kind,
                 "value": val,

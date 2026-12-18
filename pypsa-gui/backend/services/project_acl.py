@@ -83,6 +83,48 @@ def can_access_project(db: DBSession, user: User, project: Project) -> bool:
     return _has_root_membership(db, user, root_project)
 
 
+EDIT = "edit"
+VIEW = "view"
+
+
+def project_role(db: DBSession, user: User, project: Project) -> str | None:
+    """The caller's access to `project`: ``"edit"``, ``"view"`` or ``None``.
+
+    ``None`` means no access at all (the caller answers 404, as
+    ``ensure_project_access`` does). Org admins and anyone who created a
+    project in the lineage always edit, whatever their membership row says.
+    Otherwise the tree-root membership's ``role`` decides, and only the exact
+    string ``"editor"`` grants edit: NULL or an unknown value reads view-only,
+    so a damaged row fails closed (project-viewer-role 01, GK B R6).
+    """
+    if _get_org_membership(db, user, project) is None:
+        return None
+    if role_is_fixed(db, user, project):
+        return EDIT
+    root_project = resolve_tree_root(db, project)
+    row = db.scalar(
+        select(ProjectMembership).where(
+            ProjectMembership.project_id == root_project.id,
+            ProjectMembership.user_id == user.id,
+        )
+    )
+    if row is None:
+        return None
+    return EDIT if row.role == "editor" else VIEW
+
+
+def role_is_fixed(db: DBSession, user: User, project: Project) -> bool:
+    """True when `user` edits `project` whatever their membership row says.
+
+    Org admins and anyone who created a project in the lineage: the members
+    dialog shows their role as fixed, since `project_role` ignores the row.
+    """
+    membership = _get_org_membership(db, user, project)
+    if membership is None:
+        return False
+    return membership.role == "admin" or _user_created_in_lineage(db, user, project)
+
+
 def accessible_project_ids(
     db: DBSession, user: User, project_ids: Iterable[uuid.UUID]
 ) -> set[uuid.UUID]:
@@ -203,3 +245,24 @@ def ensure_project_access(db: DBSession, user: User, project: Project) -> Projec
     if not can_access_project(db, user, project):
         raise HTTPException(status_code=404, detail="Project not found")
     return project
+
+
+def access_fields(db: DBSession, user: User, project: Project) -> dict[str, object]:
+    """The access facts a project response carries beside the project.
+
+    `my_access` is the caller's role, `can_manage_members` says whether the
+    Share dialog may save, and `owner_email` names who to ask for edit access
+    (project-viewer-role 05). One place, so the three responses cannot drift.
+    """
+    return {
+        "my_access": project_role(db, user, project),
+        "can_manage_members": can_manage_membership(db, user, project),
+        "owner_email": owner_email(db, project),
+    }
+
+
+def owner_email(db: DBSession, project: Project) -> str | None:
+    """Email of the person who created the project's tree root: who to ask for edit access."""
+    root = resolve_tree_root(db, project)
+    creator = db.get(User, root.created_by) if root.created_by is not None else None
+    return creator.email if creator is not None else None

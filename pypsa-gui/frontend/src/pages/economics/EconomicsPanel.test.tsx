@@ -15,7 +15,7 @@ vi.mock('../results/investment/FinanceInputsEditor', () => ({
 // IC's editors, mounted as they are (E0): stubs that show what the panel passes.
 vi.mock('../results/investment/TariffSection', () => ({ default: () => <div data-testid="ic-tariff" /> }))
 vi.mock('../results/investment/ContractsEditor', () => ({ default: () => <div data-testid="ic-contracts" /> }))
-vi.mock('../results/investment/ParticipantsDesigner', () => ({ default: () => <div data-testid="ic-participants" /> }))
+vi.mock('../commercial/ParticipantsDesigner', () => ({ default: () => <div data-testid="ic-participants" /> }))
 const getCommercial = vi.hoisted(() => vi.fn())
 vi.mock('../../api/commercial', async (orig) => {
   const actual = await orig<typeof import('../../api/commercial')>()
@@ -37,6 +37,7 @@ vi.mock('../../api/simulation', async (orig) => {
 
 import EconomicsPanel from './EconomicsPanel'
 import { applyUiNavigate } from '../../components/uiNavigate'
+import { RATE_WORDS } from './rateWords'
 
 const STAMP: ProvenanceEntry = { status: 'customised', source: null, source_year: null, currency_year: null,
   range: null, illustrative: false }
@@ -71,6 +72,12 @@ function renderPanel(cfg: Record<string, unknown> = {
   render(<QueryClientProvider client={qc}><EconomicsPanel /></QueryClientProvider>)
 }
 
+/** Section 7's block 7d, where the LP discount rate sits beside the finance inputs. */
+function renderFinance(cfg?: Record<string, unknown>) {
+  renderPanel(cfg)
+  fireEvent.click(screen.getByRole('tab', { name: 'Finance' }))
+}
+
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'economics', selectedComponent: null })
   costs.mockResolvedValue(PAYLOAD)
@@ -78,16 +85,16 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks(); useUIStore.setState({ currentProject: null, activeSlidePanel: null }) })
 
-describe('the Basis tab', () => {
+describe('the Finance tab (7d)', () => {
   it('embeds IC’s finance inputs beside the rates', () => {
-    renderPanel()
+    renderFinance()
     expect(screen.getByTestId('ic-finance-inputs')).toBeTruthy()
-    expect((screen.getByLabelText('Discount rate (%)') as HTMLInputElement).value).toBe('7')
+    expect((screen.getByLabelText(RATE_WORDS.lp) as HTMLInputElement).value).toBe('7')
   })
 
   it('saves only the two rates, as shares, through the solver config', async () => {
-    renderPanel({ discount_rate: 0.07, inflation_rate: 0.02, solver_name: 'highs' })
-    fireEvent.change(screen.getByLabelText('Discount rate (%)'), { target: { value: '5.5' } })
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, solver_name: 'highs' })
+    fireEvent.change(screen.getByLabelText(RATE_WORDS.lp), { target: { value: '5.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save rates' }))
     await waitFor(() => expect(update).toHaveBeenCalled())
     const sent = update.mock.calls[0][0] as Record<string, number>
@@ -97,10 +104,10 @@ describe('the Basis tab', () => {
   })
 
   it('cannot save an unchanged or empty rate', () => {
-    renderPanel()
+    renderFinance()
     const save = screen.getByRole('button', { name: 'Save rates' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('Discount rate (%)'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(RATE_WORDS.lp), { target: { value: '' } })
     expect(save.disabled).toBe(true)
   })
 })
@@ -177,24 +184,40 @@ describe('E2: the site connection and IC’s editors', () => {
     expect(line.textContent).toMatch(/imports through grid_import, exports through grid_export, site time UTC/)
   })
 
-  it('the Tariffs & contracts tab mounts the tariff, contracts and participants editors', () => {
+  it('has one tab per section-7 block, then Asset costs, and opens on 7a', () => {
     renderPanel()
-    fireEvent.click(screen.getByRole('tab', { name: 'Tariffs & contracts' }))
-    for (const id of ['ic-tariff', 'ic-contracts', 'ic-participants']) expect(screen.getByTestId(id)).toBeTruthy()
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(
+      ['Prices & tariffs', 'Contracts & PPAs', 'Markets & value streams', 'Finance', 'Parties', 'Asset costs'])
+    expect(screen.getByRole('tab', { name: 'Prices & tariffs' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it.each([
+    ['Prices & tariffs', 'ic-tariff'], ['Contracts & PPAs', 'ic-contracts'],
+    ['Finance', 'ic-finance-inputs'], ['Parties', 'ic-participants'],
+  ])('the %s tab mounts its editor', (tab, id) => {
+    renderPanel()
+    fireEvent.click(screen.getByRole('tab', { name: tab }))
+    expect(screen.getByTestId(id)).toBeTruthy()
+  })
+
+  it('opens on the block another page asks for', () => {
+    useUIStore.setState({ economicsTabRequest: 'parties' })
+    renderPanel()
+    expect(screen.getByRole('tab', { name: 'Parties' }).getAttribute('aria-selected')).toBe('true')
+    expect(useUIStore.getState().economicsTabRequest).toBeNull()
   })
 
   it('has no Library tab: the commercial library is one page, opened from a link', () => {
     renderPanel()
     expect(screen.queryByRole('tab', { name: 'Library' })).toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Tariffs & contracts' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open the commercial library' }))
     expect(useUIStore.getState().activeSlidePanel).toBe('library')
   })
 })
 
-describe('the solve assumptions on the Basis tab', () => {
+describe('the solve assumptions on the Finance tab', () => {
   it('shows the default lifetime and CO₂ price read-only, each linking to Solver Settings', async () => {
-    renderPanel()
+    renderFinance()
     const life = await screen.findByTestId('economics-default-lifetime')
     expect(life.textContent).toContain('25 years')
     const co2 = screen.getByTestId('economics-co2-price')

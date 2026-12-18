@@ -16,6 +16,8 @@
 # Environment:
 #   PREMERGE_REMOTE  remote to fetch from (default: origin)
 #   PREMERGE_BASE    base branch (default: {{BASE_BRANCH}})
+#   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
+#                    (default: none)
 #   PREMERGE_REPO    GitHub repo whose check runs are read (default: {{REPO}})
 
 set -euo pipefail
@@ -33,10 +35,16 @@ cd "$root"
 
 # --- Project settings ----------------------------------------------------
 # Overlap in these paths is harmless when the merge itself is clean.
-docs_only_re='^({{RELEASE_NOTES_DIR}}/.*|docs/.*\.md|(.*/)?(CONTEXT|GLOSSARY)\.md|GLOSSARY-MAP\.md)$'
+docs_only_re=''
+while IFS= read -r _l; do # shared with frontier.py and brief.py
+  [[ $_l =~ ^docs_only_re=(.*)$ ]] && docs_only_re=${BASH_REMATCH[1]}
+done <"$script_dir/waivers.conf"
 # A PR touching a path matching semantic_re must pass semantic_cmd on a trial
 # merge with the base branch. Leave semantic_re empty to skip this check.
-# semantic_cmd runs from the trial-merge worktree root.
+# semantic_cmd runs from the trial-merge worktree root. A test that pins a
+# committed snapshot (a frozen contract or schema) belongs in semantic_cmd, and
+# semantic_re must cover every module the snapshot is built from: otherwise a
+# PR that changes one passes alone and leaves the base branch's snapshot stale.
 semantic_re=''
 semantic_cmd=(python3 -m pytest -q -p no:cacheprovider)
 # Overlap only in paths matching waive_overlap_re does not block when the trial
@@ -64,9 +72,14 @@ overlap_test_cmd=(python3 -m pytest -q -p no:cacheprovider)
 
 base_ref="refs/remotes/$remote/$base_branch"
 pr_ref="refs/premerge/pr-$pr"
+# The git proxy can serve a stale refs/pull/N/head; pass PREMERGE_HEAD_REF=refs/heads/<branch>.
 git fetch -q "$remote" \
   "+refs/heads/$base_branch:$base_ref" \
-  "+refs/pull/$pr/head:$pr_ref"
+  "+${PREMERGE_HEAD_REF:-refs/pull/$pr/head}:$pr_ref"
+
+# Tests that compare with a frozen base commit skip in a shallow clone. Tell them they are
+# running under the gate so they fail instead (fetch the base commit here if you have one).
+export PREMERGE=1
 
 head=$(git rev-parse "$pr_ref")
 base_sha=$(git rev-parse "$base_ref")
@@ -239,27 +252,61 @@ if ((${#append_overlap[@]})); then
 fi
 
 echo
+echo "== builder session"
+# Reviewers send NOT OK details straight to the builder named on the PR body's
+# "Session: <id>" line. Missing it is reported, not blocking.
+if sid=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .body \
+  | grep -oE 'Session: session_[A-Za-z0-9]+' | tail -1) && [[ -n $sid ]]; then
+  echo "$sid"
+else
+  echo "no 'Session: <id>' line in the PR body: ask the PR's session to add it"
+fi
+
+echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
 # (and UX) as PR comments. A missing or stale OK is reported, not blocking:
 # premerge cannot know whether this PR needs that review. A NOT OK newer than
 # the reviewer's last OK blocks. An OK carries to the head when every commit
 # after it is a clean merge of $base_branch, or when its tree merged with the
-# current $base_branch equals the head tree.
-verdict_carries() { # verdict_carries <full-sha>: succeeds when an OK at <sha> still holds for the head
-  local x=$1 c p1 p2 extra mt ok=1
+# current $base_branch equals the head tree, or when every other commit after it
+# changes no file that reviewer gates; a hand-resolved merge needs a re-OK.
+# Paths each reviewer gates: PREMERGE_GK_RE / PREMERGE_UX_RE, extended regexes
+# over changed file names. Empty means every file is gated, so an OK then carries
+# only across clean $base_branch merges. A project that prints "UX required (e.g. ...)"
+# should set both to the same rules it prints that line from.
+gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
+ux_gated() { if [[ -n ${PREMERGE_UX_RE:-} ]]; then grep -E "$PREMERGE_UX_RE" || true; else cat; fi; }
+carry_why=
+verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
+  local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
   git merge-base --is-ancestor "$x" "$head" || return 1
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents.
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$base_sha" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
+  # Pass 1: every commit after the OK is a clean base-branch merge. Pass 2: the
+  # same, except a non-merge commit may stay if it changes no file this
+  # reviewer's required set covers (the rules that print "UX required (e.g. ...)").
+  for pass in clean ungated; do
+    ok=1
+    while read -r c p1 p2 extra; do
+      if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
+        [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
+        if [[ $who == GK ]]; then gated=$(git diff-tree --no-commit-id --name-only -r "$c" | gk_gated | sed -n 1p)
+        else gated=$(git diff-tree --no-commit-id --name-only -r "$c" | ux_gated | sed -n 1p); fi
+        [[ -z $gated ]] || { ok=0; break; }
+      # A clean base-branch merge: two parents, the second already in the base, and a
+      # tree equal to merge-tree of the two parents.
+      elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$base_sha" \
+        || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
+        || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
+        ok=0; break
+      fi
+    done < <(git rev-list --first-parent --reverse --parents "$x..$head")
+    if ((ok)); then
+      if [[ $pass == clean ]]; then carry_why="clean $base_branch merge"; else carry_why="no $who-gated file changed"; fi
+      return 0
     fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$base_sha" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+  done
+  mt=$(git merge-tree --write-tree "$x" "$base_sha" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]] \
+    && carry_why="clean $base_branch merge"
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -286,8 +333,8 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
-    elif verdict_carries "$full"; then
-      echo "$who OK @$full: carries (clean $base_branch merge)"
+    elif verdict_carries "$full" "$who"; then
+      echo "$who OK @$full: carries ($carry_why)"
     else
       files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
@@ -297,6 +344,15 @@ else
   echo "verdicts: not read"
   fail=1
   reasons+=("verdicts: not read")
+fi
+
+# A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
+# Missing is reported, not blocking.
+if [[ -n $(gk_gated <<<"${changed:-$(git diff --name-only "$mbase" "$head")}" | sed -n 1p) ]]; then
+  if ! command -v gh >/dev/null ||
+    ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
+    echo "mutants: none reported"
+  fi
 fi
 
 echo
@@ -330,6 +386,11 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
+  elif [[ -z $bad && -n $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs") ]]; then
+    # Quick checks green, but the main Test workflow has not created its check runs.
+    echo "  not created yet: $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    fail=1
+    reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then
     awk -F'\t' '{ printf "  %-11s %-15s %s\n", $1, $2, $3 }' <<<"$bad"
     fail=1
@@ -346,6 +407,37 @@ else
   echo "checks: not read"
   fail=1
   reasons+=("checks: not read")
+fi
+
+
+echo
+echo "== workflows"
+# The check runs above only exist once a workflow's jobs start, so a queued
+# main test workflow left "all success" on the quick checks. Every workflow
+# run on the head must be completed, and a run of $PREMERGE_MAIN_WORKFLOW
+# (when set) must exist.
+main_wf=${PREMERGE_MAIN_WORKFLOW-}
+if wruns=$(command -v gh >/dev/null &&
+  gh api "repos/$gh_repo/actions/runs?head_sha=$head&per_page=100" \
+    --jq '.workflow_runs[] | [.name, .status, (.conclusion // "-")] | @tsv'); then
+  if [[ -n $main_wf ]] && ! awk -F'\t' -v w="$main_wf" '$1 == w' <<<"$wruns" | grep -q .; then
+    echo "  $main_wf workflow: not started on this head"
+    fail=1
+    reasons+=("$main_wf workflow not started")
+  fi
+  pending=$(awk -F'\t' 'NF && $2 != "completed" { print $1 " (" $2 ")" }' <<<"$wruns" | sort -u)
+  if [[ -n $pending ]]; then
+    sed 's/^/  /' <<<"$pending"
+    fail=1
+    reasons+=("workflows: $(grep -c . <<<"$pending") not completed")
+  fi
+  if [[ -z $pending ]] && { [[ -z $main_wf ]] || awk -F'\t' -v w="$main_wf" '$1 == w' <<<"$wruns" | grep -q .; }; then
+    echo "all completed"
+  fi
+else
+  echo "workflows: not read"
+  fail=1
+  reasons+=("workflows: not read")
 fi
 
 echo

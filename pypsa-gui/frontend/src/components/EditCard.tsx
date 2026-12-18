@@ -17,6 +17,8 @@ export interface EditCardRow {
   field: string
   label: string
   old: Scalar
+  /** A code that ends `old` (a digest, RP-20), set in the mono id style. */
+  old_code?: string
   old_known?: boolean
   new: Scalar
   unit: string
@@ -29,6 +31,10 @@ export interface EditCardRow {
    *  while the strategy was full): the old cell shows "—". */
   old_applies?: boolean
   readback?: Scalar
+  /** A setting the change leaves as it is, shown beside the one it changes because
+   *  both derive what follows (load growth's rate and start year): the new cell says
+   *  "unchanged" and the headline leaves it out. */
+  unchanged?: boolean
   /** Where the field lives in the project flow (api/flow.ts FlowTarget). */
   target?: FlowTarget
   /** Where the value came from: a table cell (apply_equipment_mapping), or a PDF page
@@ -37,6 +43,11 @@ export interface EditCardRow {
     raw: Scalar; raw_unit: string; formula?: boolean }
   /** A cost's stated money basis. */
   money?: { currency: string; money_year: number }
+  /** SC-07 J1: a 3D site target row's read-back check (harness/edit_card_site.py _target_row); its kind and
+   *  identity are the server's, read only for presence here. */
+  check?: Record<string, unknown>
+  /** SC-07 J1: the fields that check does not compare, for the model; never shown. */
+  not_compared?: string[]
 }
 
 /** A set the server resolved for one change (LC-16 OJ-22): what it selects, how many, by what factor. */
@@ -145,11 +156,11 @@ function showDisplay(value: number | null | undefined): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: Math.abs(value) >= 100 ? 2 : 4 })
 }
 
-/** "Generator 'pv'": the class in the user's words and the component's name. */
+/** "Generator “pv”": the class in the user's words and the component's name. */
 function assetWords(componentClass: string, name: string): string {
   // "Settings" is a bucket, not a thing: the unit or item is named as it is ("BESS_NEW")
   if (componentClass === 'Settings') return name
-  return componentClass ? `${componentLabel(componentClass)} '${name}'` : name
+  return componentClass ? `${componentLabel(componentClass)} \u201c${name}\u201d` : name
 }
 
 /** The rows a set line stands for, by class, name and field. */
@@ -190,8 +201,8 @@ function cardSetLine(card: EditCard, g: EditCardSet, guided: boolean): string {
   return setLine(g, guided, row?.label, value)
 }
 
-/** "Connection & grid › Line 'L2'" (the edit's flow section), or "Line 'L2'" when the
- * project has no flow; a bulk edit lists its names: "Connection & grid › Line 'L1', Line 'L2'";
+/** "Connection & grid › Line “L2”" (the edit's flow section), or "Line “L2”" when the
+ * project has no flow; a bulk edit lists its names: "Connection & grid › Line “L1”, Line “L2”";
  * a set shows its phrase ("Every Generator with carrier Solar"), never its members' names. */
 export function editCardHeader(card: EditCard): string {
   const byKey = new Map<string, string[]>()
@@ -206,7 +217,21 @@ export function editCardHeader(card: EditCard): string {
     if (!names.includes(words)) names.push(words)
     byKey.set(key, names)
   }
-  return [...byKey].map(([key, names]) => key ? `${key} \u203a ${names.join(', ')}` : names.join(', ')).join('; ')
+  const capped = CAPPED_SCOPE.has(card.tool)
+  const list = (names: string[]) => capped && names.length > SCOPE_NAME_CAP
+    ? `${names.slice(0, SCOPE_NAME_CAP).join(', ')} (${names.length - SCOPE_NAME_CAP} more)` : names.join(', ')
+  return [...byKey].map(([key, names]) => key ? `${key} \u203a ${list(names)}` : list(names)).join('; ')
+}
+
+/** Cards whose scope line names at most SCOPE_NAME_CAP assets then "(N more)": RP-20's record
+ * of N series (UX #1396), whose table lists every one. Other cards keep their full line. */
+export const CAPPED_SCOPE: ReadonlySet<string> = new Set(['confirm_unrecorded_series'])
+export const SCOPE_NAME_CAP = 5
+
+/** `text` with its trailing `code` in the mono id style; plain when it does not end with it. */
+function withCode(text: string, code?: string) {
+  if (!code || !text.endsWith(code)) return text
+  return <>{text.slice(0, -code.length)}<span className="font-mono" data-testid="chat-edit-code">{code}</span></>
 }
 
 /** A row's old and new cells. Guided shows a setting's value in the panel's words; an old
@@ -217,25 +242,42 @@ function rowValues(r: EditCardRow, guided: boolean, value = cellValue): [string,
   const old = r.old_applies === false ? '\u2014'
     : words ? (words.old == null ? show(r.old) : String(words.old))
     : r.display && known && typeof r.old === 'number' ? showDisplay(r.display.old) : value(r.old, known)
-  const now = words ? (words.new == null ? show(r.new) : String(words.new))
+  const now = r.unchanged ? 'unchanged'
+    : words ? (words.new == null ? show(r.new) : String(words.new))
     : r.display ? showDisplay(r.display.new) : value(r.new)
   return [old, now]
 }
 
 /** The Guided headline: each typed change in the table's words and display unit
- * ("Line 'L1', Capacity 300 → 500 MVA"), never the raw field or the stored unit. */
+ * ("Line “L1”, Capacity 300 → 500 MVA"), never the raw field or the stored unit. */
 export const HEADLINE_CAP = 4
 
-export function editCardWords(card: EditCard): string {
+/** Each typed change in Guided's words, one line per set or row (the headline's parts). */
+export function editCardLines(card: EditCard): string[] {
   const members = setMembers(card)
-  const lines = [...(card.sets ?? []).map(g => cardSetLine(card, g, true)),
-    ...card.rows.filter(r => r.role === 'typed' && !inSet(members, r)).map(r => {
+  return [...(card.sets ?? []).map(g => cardSetLine(card, g, true)),
+    ...card.rows.filter(r => r.role === 'typed' && !r.unchanged && !inSet(members, r)).map(r => {
     const asset = assetWords(r.component_class, r.name)
     if (r.field === 'exists') return `${r.new ? 'Adds' : 'Removes'} ${asset}`
     const [old, now] = rowValues(r, true)
     const unit = r.display?.unit || r.unit
     return `${asset}, ${r.label} ${old} \u2192 ${now}${unit ? ` ${unit}` : ''}`
   })]
+}
+
+/** Guided's lines for a receipt's rows and sets, as a task view carries them; none when malformed. */
+export function editLinesOf(value: unknown): string[] {
+  const o = object(value)
+  if (!o || !rowsOk(o.rows) || !setsOk(o.sets)) return []
+  return editCardLines({ rows: o.rows, sets: o.sets } as EditCard)
+}
+
+/** Tools whose Guided card headline is the card's own `says`, not a line per row: RP-20's
+ * record of N series (UX #1396), where a row line would repeat the digest. */
+export const SAYS_HEADLINE: ReadonlySet<string> = new Set(['confirm_unrecorded_series'])
+
+export function editCardWords(card: EditCard): string {
+  const lines = editCardLines(card)
   // A long card keeps its headline short; the table below lists every row. One hidden line
   // is not worth "and 1 more", so it shows.
   return lines.length <= HEADLINE_CAP + 1 ? lines.join('; ')
@@ -275,9 +317,12 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <caption className="text-left font-semibold mb-1">{labels?.caption ?? 'Changes to apply'}</caption>
-          <thead><tr>{['Asset', 'Field', labels?.old ?? 'Old', labels?.new ?? 'New', 'Unit'].map(h => (
-            <th key={h} scope="col" className="p-1 border-b border-border">{h}</th>
-          ))}</tr></thead>
+          {/* Study harness 10a (UX (14)): a card of note rows only has no columns to head. */}
+          {card.rows.some(r => r.role !== 'note') && (
+            <thead><tr>{['Asset', 'Field', labels?.old ?? 'Old', labels?.new ?? 'New', 'Unit'].map(h => (
+              <th key={h} scope="col" className="p-1 border-b border-border">{h}</th>
+            ))}</tr></thead>
+          )}
           <tbody>{card.rows.map((r, i) => {
             if (r.role === 'note' && !r.component_class && !r.name) return null
             if (r.role === 'note') {
@@ -294,10 +339,10 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
             return (
               <tr key={i} className={follows ? 'text-muted' : ''} data-testid={`chat-edit-row-${r.role}`}>
                 <td className="p-1 border-b border-border break-words">{asset(r)}</td>
-                <td className="p-1 border-b border-border break-words">
-                  {exists ? (r.new ? 'Created by this change' : 'Removed by this change') : guided ? r.label : r.field}
+                <td className="p-1 border-b border-border break-words" title={guided || exists ? undefined : r.field}>
+                  {exists ? (r.new ? 'Created by this change' : 'Removed by this change') : guided ? r.label : expertField(r)}
                   {r.role === 'typed' && r.target && (r.target.panel || r.target.component) && (
-                    <button type="button" className="block text-[10px] text-accent underline"
+                    <button type="button" className="block text-[10px] text-link underline"
                       data-testid="chat-edit-show" onClick={() => showInProperties(r.target!)}>
                       {r.target.panel ? 'Show in its panel' : 'Show in Properties'}
                     </button>
@@ -319,7 +364,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
                       : r.role === 'at_solve' ? (r.note ?? 'Set at solve time') : 'Follows from the change'}
                   </span>}
                 </td>
-                <td className="p-1 border-b border-border break-words">{rowValues(r, guided, value)[0]}</td>
+                <td className="p-1 border-b border-border break-words">{withCode(rowValues(r, guided, value)[0], r.old_code)}</td>
                 <td className="p-1 border-b border-border break-words font-medium">{rowValues(r, guided, value)[1]}</td>
                 <td className="p-1 border-b border-border break-words">
                   {exists ? '' : (r.display?.unit || r.unit || (labels?.noUnit ?? 'No unit'))}
@@ -342,24 +387,39 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
   )
 }
 
+/** SC-07 S5a (UX): a 3D site row shows Expert the same words as Guided; a target row keeps its "Item N" prefix. */
+const expertField = (r: EditCardRow) =>
+  r.name !== '3D site' ? r.label : r.check != null ? `${r.field}: ${r.label}` : r.label
+
+/** SC-07 S5a: a 3D site card's target rows carry their read-back check (GK B J1). */
+const sceneTargets = (rows: EditCardRow[]) =>
+  rows.filter(r => r.role === 'typed' && r.check != null)
+
 export function EditReceiptLine({ receipt, disabled, onRequest, guided = false }: {
   receipt: EditReceipt; disabled: boolean; onRequest: (text: string) => void
   /** Guided words the receipt as the card's headline did, never in ids. */
   guided?: boolean
 }) {
   const verified = receipt.outcome === 'verified'
-  const says = guided ? editCardWords({ rows: receipt.rows, sets: receipt.sets } as EditCard) || receipt.says : receipt.says
+  const targets = sceneTargets(receipt.rows)
+  // A 3D site receipt says its one change line in both modes; its rows are listed below when one differs.
+  const says = guided && !targets.length
+    ? editCardWords({ rows: receipt.rows, sets: receipt.sets } as EditCard) || receipt.says : receipt.says
+  const differs = targets.filter(r => r.readback !== r.new)
   return (
     <div className="mt-1 rounded border border-border p-2 font-sans text-xs" data-testid="chat-edit-receipt">
       <div className={verified ? '' : 'text-warn'}>
         {verified ? `${says}. Read back from the project.`
           : `${says || 'The change'}: the project does not show the expected values. Check them before going on.`}
       </div>
+      {!verified && differs.length > 0 && <ul className="mt-1 text-warn" data-testid="chat-edit-receipt-differs">
+        {differs.map(r => <li key={r.field}>{r.label}: {r.readback == null ? 'not read back' : String(r.readback)}.</li>)}
+      </ul>}
       {receipt.section?.changed && <div data-testid="chat-edit-section">
         {receipt.section.label}: {FLOW_STATE_WORDS[receipt.section.state as FlowSectionState] ?? receipt.section.state}.
       </div>}
       {receipt.results_stale && <div className="text-muted" data-testid="chat-edit-stale">
-        Results are now stale: they were computed before this change.
+        Results are now out of date: they were computed before this change.
       </div>}
       {receipt.undo.available && (
         <button type="button" disabled={disabled} className="mt-1 text-accent disabled:opacity-40"

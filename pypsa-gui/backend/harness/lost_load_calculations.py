@@ -13,6 +13,8 @@ import math
 
 import pandas as pd
 
+from harness import answer_numbers
+
 PROFILE = "lost-load/1"
 MAX_LOADS = 64
 SHED_THRESHOLD_MW = 1e-3
@@ -44,11 +46,12 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Involuntary load shedding through the solve's VoLL slacks only; demand response is excluded. "
-    "Energy and hours use generator snapshot weights; cost uses objective weights times the base VoLL "
-    "the solve used (critical-load VoLL premiums are not included). The shed is not checked against "
-    "demand: the solve-time demand is not captured. Without a VoLL slack, lost load was not modelled "
-    "and no value is given."
+    "Only involuntary load shedding, priced at the value of lost load in the solve, is counted. Demand response is excluded. "
+    "Energy and hours use the generators' time-step weights. "
+    "Cost uses the objective weights times the base value of lost load the solve used, "
+    "without any premium for critical loads. "
+    "The shed is not checked against demand, because the solve-time demand is not captured. "
+    "Without a value of lost load in the solve, lost load was not modelled and no value is given."
 )
 
 
@@ -187,10 +190,10 @@ def notes(raw, scope, label):
     """Always-shown scope lines; with several carriers, each carrier's energy
     beside the total, from the same evidence and window."""
     if raw["entity_id"] != "network":
-        return ["This Load's own VoLL slack only."]
+        return ["Only this load's own shedding is counted."]
     lines = [
-        f"{len(raw['shed'])} Loads with a VoLL slack; shed hours count the "
-        f"{len(raw['electrical'])} electrical Loads only, as the engine does."
+        f"{answer_numbers.noun(len(raw['shed']), 'load')} can shed load at the value of lost load. "
+        f"Shed hours count the {answer_numbers.noun(len(raw['electrical']), 'electrical load')} only."
     ]
     carriers = sorted(set(raw["carriers"].values()))
     if len(carriers) < 2:
@@ -201,14 +204,15 @@ def notes(raw, scope, label):
         values = [raw["shed"][c][i] for c, k in raw["carriers"].items() if k == carrier for i in range(a, b + 1)]
         weights = raw["energy_weight"][a : b + 1]
         if not raw["valid_solve"] or any(v is None for v in values + weights):
-            return lines + ["Loads of several carriers; no per-carrier split is available."]
+            return lines + ["The loads have several carriers, and no per-carrier split is available."]
         energy = math.fsum(
             raw["energy_weight"][i] * max(raw["shed"][c][i], 0.0)
             for c, k in raw["carriers"].items() if k == carrier for i in range(a, b + 1)
         )
-        split.append(f"{label(carrier)} {repr(energy).removesuffix('.0')} MWh")
+        split.append(f"{label(carrier)} {answer_numbers.figure(energy, 'MWh')}")
     return lines + [
-        "Energy by carrier: " + ", ".join(split) + "; the total adds MWh of different carriers.",
+        "Energy by carrier: " + ", ".join(split) + ".",
+        "The total adds MWh of different carriers.",
         "Peak shed is the peak of the summed shed, all carriers.",
     ]
-    return ["This Load's own VoLL slack only."]
+    return ["Only this load's own shedding is counted."]

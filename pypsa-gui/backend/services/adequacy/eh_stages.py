@@ -30,12 +30,17 @@ from typing import Any
 import numpy as np
 
 from services.adequacy.energization import capped_mw
+from services.adequacy.link_supply import nothing_to_sample
 
 from models.energy_hub import (
     DEFAULT_EH_FMEA_TOP_N,
     DEFAULT_EH_FRONTIER_LADDER,
 )
 from services.adequacy.worksheet import zero_reason
+try:
+    from gridspine.drivers.process_chain import truthy as _truthy
+except ImportError:  # a build without gridspine: the one pinned fallback, not a new copy
+    from services.solver.process_uc import _fallback_truthy as _truthy
 
 logger = logging.getLogger("pypsa_gui.eh_stages")
 
@@ -89,6 +94,12 @@ class FixedPlanSnapshot:
     # the screening's fidelity note (profiled units beyond K_EXACT netted).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
+    # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
+    # the certification adds their loss of supply to the MC LOLE.
+    critical_pockets: list = field(default_factory=list)
+    # DC COH 28: the pockets the certification's MC samples, on either path
+    # (``critical_feeders.mc_pocket_specs``).
+    mc_pockets: tuple = ()
 
 
 # ── the hub's fleet, not the copper plate ─────────────────────────────────
@@ -168,6 +179,11 @@ class FleetScope:
     # WP4: common-mode events from opt-in Link data — one entry per import
     # Link that carries ``common_mode_rate`` (applied or not, with the reason).
     common_mode: list = field(default_factory=list)
+    # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
+    # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
+    critical_feeders: list = field(default_factory=list)
+    # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
+    loop_note: str | None = None
 
     @property
     def zonal(self) -> bool:
@@ -279,12 +295,9 @@ class FleetScope:
             "grid_areas": list(self.grid_areas),
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
+            "critical_feeders": [dict(r) for r in self.critical_feeders],
             "note": self.note,
         }
-
-
-def _truthy(v) -> bool:
-    return v is True or str(v).strip().lower() in ("true", "1", "yes")
 
 
 def _branch_edges(n, skip_links: set[str]) -> list[tuple[str, str]]:
@@ -323,21 +336,53 @@ def _components(buses: list[str], edges) -> dict[str, int]:
     return {b: roots.setdefault(find(b), len(roots)) for b in buses}
 
 
-def _series(n, name: str, attr: str, default: float) -> np.ndarray:
+# What a Link without a usable efficiency is read as: lossless. Shared with
+# `run_assumptions`, which names every Link this falls back on (template-e2e 08).
+LINK_EFFICIENCY_DEFAULT = 1.0
+
+
+def link_attr_series(n, name: str, attr: str, default: float) -> tuple[np.ndarray, bool]:
+    """``(values per snapshot, whether any snapshot fell back to default)``:
+    the time series where the Link has one (gaps filled), else its static
+    value; missing or non-finite reads ``default``."""
     frame = getattr(getattr(n, "links_t", None), attr, None)
     if frame is not None and name in getattr(frame, "columns", []):
-        return frame[name].reindex(n.snapshots).fillna(default).to_numpy(float)
+        col = frame[name].reindex(n.snapshots)
+        return col.fillna(default).to_numpy(float), bool(col.isna().any())
     try:
         v = float(n.links.at[name, attr])
     except (KeyError, TypeError, ValueError):
-        v = default
-    if not math.isfinite(v):
-        v = default
-    return np.full(len(n.snapshots), v, dtype=float)
+        v = float("nan")
+    fell_back = not math.isfinite(v)
+    return np.full(len(n.snapshots), default if fell_back else v, dtype=float), fell_back
+
+
+def _series(n, name: str, attr: str, default: float) -> np.ndarray:
+    return link_attr_series(n, name, attr, default)[0]
 
 
 def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
-                    boundary: dict | None = None) -> FleetScope:
+                    boundary: dict | None = None,
+                    keep_zero_capacity: bool = False) -> FleetScope:
+    """``_hub_fleet_scope`` plus the Links inside the hub that are the only
+    path to an ``eh_critical`` bus (``critical_feeders``, walkthrough
+    2026-11-17 issue 02): the copper plate merges every bus on the hub side,
+    so an outage of such a Link is never drawn by the MC itself."""
+    from services.adequacy.critical_feeders import critical_feeder_rows
+
+    scope = _hub_fleet_scope(n, overlay, sample_links=sample_links,
+                             boundary=boundary,
+                             keep_zero_capacity=keep_zero_capacity)
+    ex = set(scope.excluded_buses)
+    scope.critical_feeders = critical_feeder_rows(
+        n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
+        import_links=list(scope.import_links))
+    return scope
+
+
+def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
+                     boundary: dict | None = None,
+                     keep_zero_capacity: bool = False) -> FleetScope:
     """
     Split the network at the identified import Link(s) → ``FleetScope``.
 
@@ -359,6 +404,15 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
       capacity; otherwise it is a firm block at the cap. A rate outside
       ``[0, 1)`` raises ``OutageRateError`` exactly as a generator's does.
 
+    The Link's MW is ``ActivityContext``'s per-period rule (p_nom_opt for an
+    extendable, PyPSA's activity mask and vintages per period; adequacy
+    loops 01, GK A (20) AL-3), equal to ``solved_capacity`` on a network
+    whose Links are active throughout.
+
+    ``keep_zero_capacity`` (the loops' superset fleet, AL-4): a Link with
+    chainable data whose cap is 0 in every hour stays a sampled unit at
+    0 MW, so membership never changes between iterates. Default ``False``.
+
     ``boundary`` (the EH study, merge 2026-09-28): the ``info`` of
     ``archetypes.hub_boundary_copy`` — the gated P11 hub boundary (spec §4
     amendment). Its sides are authoritative (``removed_buses`` is the grid
@@ -369,7 +423,6 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     all — instead of a firm block.
     """
     from services.adequacy.archetypes import select_import_links
-    from services.adequacy.copt import solved_capacity
 
     links = select_import_links(n, overlay)
     if boundary is not None:
@@ -459,11 +512,14 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     bad: list[str] = []
     bad_cm: list[str] = []
     common_mode: list[dict] = []
+    from services.adequacy.activity import ActivityContext, period_blocks
+    actx = ActivityContext(n, "links", period_blocks(n.snapshots))
     for lk in links:
         g, h = orient[lk]
-        cap = solved_capacity(ldf.loc[lk])
+        cap_max_mw, cap_series = actx.capacity_series(lk, ldf.loc[lk])
+        cap = cap_max_mw if cap_series is None else cap_series
         if h == str(ldf.at[lk, "bus1"]):
-            eff = _series(n, lk, "efficiency", 1.0)
+            eff = _series(n, lk, "efficiency", LINK_EFFICIENCY_DEFAULT)
             # A connection energized in steps caps the sending MW hour by hour
             # (`energization.capped_mw`, the solve's own composition).
             sending = capped_mw(n, str(lk),
@@ -471,7 +527,7 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             delivered = sending * eff
         else:
             # Reverse flow bus1 → bus0: PyPSA withdraws eff × |p0| at bus1.
-            eff = _series(n, lk, "efficiency", 1.0)
+            eff = _series(n, lk, "efficiency", LINK_EFFICIENCY_DEFAULT)
             delivered = cap * np.clip(-_series(n, lk, "p_min_pu", 0.0), 0.0, None)
             sending = delivered * eff
         cap_max = float(delivered.max()) if H else 0.0
@@ -484,6 +540,20 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                 bad_cm.append(f"{lk} ({why})")
             else:
                 common_mode.append(cm)
+        mttr0 = float(occ["mttr_hours"]) if src != "missing" else float("nan")
+        if (cap_max <= 0.0 and keep_zero_capacity and sample_links
+                and src != "missing" and rate_is_usable(occ["rate"])
+                and math.isfinite(mttr0) and mttr0 > 0
+                and str(lk) not in boundary_excluded):
+            import_units.append(CoptUnit(
+                name=f"link:{lk}", capacity_mw=0.0, q=float(occ["rate"]),
+                basis=str(occ["basis"] or "FOR"), mttr_hours=mttr0,
+                source=src))
+            models.append(ImportLinkModel(
+                name=str(lk), model="sampled_unit", cap_mw_max=0.0,
+                q=float(occ["rate"]), mttr_hours=mttr0,
+                basis=str(occ["basis"] or "FOR"), source=src))
+            continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
                                           cap_mw_max=0.0, source=src))
@@ -1022,13 +1092,21 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             m["delta_eue_mwh"] += p * float(r["delta_eue_mwh"])
             m["criticality_eur_per_year"] += p * float(
                 r["criticality_eur_per_year"])
+    # LC-30: per year, like the rows above (annualised in the COPT).
+    from services.adequacy.metrics import (
+        HOURS_PER_YEAR,
+        criticality_scale,
+        delta_eue_basis,
+    )
+    nyears = float(weights.sum()) / HOURS_PER_YEAR
+    scale, basis = criticality_scale(nyears)
     for k in cm_areas:
         area = zonal.areas[k]
         q = qs[k]
         e_up = sum(st[0] * e for st, e in zip(states, eues) if k not in st[1])
         e_up = e_up / (1.0 - q) if q < 1.0 else 0.0
         delta = max(eue_mix - e_up, 0.0)
-        crit = delta * max(float(voll), 0.0)
+        crit = delta * max(float(voll), 0.0) * scale
         occ = sum(8760.0 * float(c.q) / float(c.mttr_hours)
                   for c in area.common_mode if float(c.mttr_hours) > 0)
         name = "common_mode:" + ",".join(c.link for c in area.common_mode)
@@ -1041,6 +1119,8 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
                 "failure_class": "A", "occurrence_per_year": occ,
                 "occurrence_basis": "FOR",
                 "severity_eur": 0.0, "criticality_eur_per_year": crit,
+                "criticality_basis": basis, "horizon_years": nyears,
+                "delta_eue_basis": delta_eue_basis(nyears, annualised=False),
                 "in_metric_scope": True, "engine": "copt",
                 "fidelity": "analytic_convolution",
                 "rate_source": "common_mode",
@@ -1088,7 +1168,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
-    from services.adequacy.mc import snapshot_inputs
+    from services.adequacy.link_supply import assemble_fleet
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
         raise ValueError(f"unknown import_model {import_model!r}")
@@ -1101,14 +1181,11 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
+            # Adequacy loops 01 (Q1 = a): the loops' own assembly of units,
+            # residual and notes, on this route's scope (pack overlay and
+            # carrier fallback).
+            inputs = assemble_fleet(network, scope, cfg=cfg)
             if scope.mode == "hub_side":
-                inputs = snapshot_inputs(
-                    _hub_side_copy(network, scope.excluded_buses), cfg=cfg)
-                firm = np.asarray(scope.import_firm_mw, dtype=np.float64)
-                inputs = dataclasses.replace(
-                    inputs,
-                    units=tuple(inputs.units) + tuple(scope.import_units),
-                    residual=np.ascontiguousarray(inputs.residual - firm))
                 why = None
                 if import_model == "auto":
                     snap.zonal_inputs, why = _grid_areas(network, cfg, scope,
@@ -1123,8 +1200,11 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                 # AFTER the loop: the note states import_firmness, which
                 # reads the `applied` flags the loop may just have cleared.
                 scope.note = _scope_note(scope, why)
-            else:
-                inputs = snapshot_inputs(network, cfg=cfg)
+            snap.critical_pockets = _critical_pockets(network, scope, inputs,
+                                                      cfg=cfg)
+            from services.adequacy import critical_feeders as cf
+            snap.mc_pockets = cf.mc_pocket_specs(
+                network, scope.critical_feeders, snap.critical_pockets, inputs)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
@@ -1140,11 +1220,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         snap.scope["copt_import_model"] = None
         snap.scope["copt_import_note"] = None
         return snap
-    if not inputs.units:
-        snap.mc_error = (
-            "nothing to sample: no electrical generator carries resolvable "
-            "occurrence data (unavailability + MTTR), so the sampled fleet is "
-            "empty — a statement about missing input data, not about the system")
+    refusal = nothing_to_sample(inputs)  # AL-7: the loops' one refusal
+    if refusal is not None:
+        snap.mc_error = refusal
         snap.copt_error = snap.mc_error
         return snap
     snap.mc_inputs = inputs
@@ -1177,6 +1255,24 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
 
 # ── WP3: fmea_top ─────────────────────────────────────────────────────────
+
+def _critical_pockets(network, scope: FleetScope, inputs, *, cfg) -> list:
+    """The composed and bounded pockets' series, on the MC's own weights and
+    horizon; each of their rows also gets its pocket's own h/yr and MWh/yr
+    (for a bounded row an upper bound, its ``upper_bound`` flag set)."""
+    from services.adequacy import critical_feeders as cf
+
+    pockets = cf.pocket_series(network, scope.critical_feeders, cfg=cfg)
+    years = float(getattr(inputs, "nyears", 0.0) or 0.0)
+    w = np.asarray(getattr(inputs, "weights", ()), dtype=float)
+    for p in pockets:
+        hours, energy = cf.pocket_terms([p], w)
+        for r in scope.critical_feeders:
+            if r["name"] in p.feeders or r["name"] in p.no_data:
+                r["lole_h"] = hours / years if years > 0 else None
+                r["eue_mwh"] = energy / years if years > 0 else None
+    return pockets
+
 
 def _flatten_mode(row: dict, *, rank: int) -> dict:
     fm = dict(row.get("failure_mode") or {})

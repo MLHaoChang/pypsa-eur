@@ -1,5 +1,7 @@
 import axios from 'axios'
 import client, { formatApiDetail } from './client'
+import { useUIStore } from '../store/uiStore'
+import type { AccessFields } from '../utils/viewerAccess'
 import type { SiteForm } from '../pages/hubDesign/genericSite'
 import type {
   ProjectInfo, ProjectSettings, ImportSummary, SaveResult, BundleImportResult,
@@ -78,6 +80,10 @@ export interface ProjectLockInfo {
 export interface ProjectMember {
   user_id: string
   email: string | null
+  // 'editor' | 'viewer'. `role_fixed` rows (owner, org admins) edit whatever
+  // the row says, so the dialog shows them as plain text.
+  role: 'editor' | 'viewer'
+  role_fixed: boolean
 }
 
 // ── Unclaimed (pre-multi-user) projects ───────────────────────────────────
@@ -295,7 +301,7 @@ export const projectsApi = {
         ...(rebind ? { rebind: true } : {}),
       },
     }).then(r => r.data),
-  load: (name: string) => client.get<ImportSummary>(`/projects/${encodeURIComponent(name)}`).then(r => r.data),
+  load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No
   // destructive round-trip when the project is already resident (pure pointer
   // swap server-side); a cold project is built + hydrated + registered. 409 if
@@ -306,9 +312,9 @@ export const projectsApi = {
   // context. The switch flow drops those projects' retained React Query caches
   // so the client RAM mirrors the server-side eviction.
   activate: (name: string) =>
-    client.post<{ activated: string; evicted?: string[] }>(
+    client.post<{ activated: string; evicted?: string[] } & AccessFields>(
       `/projects/${encodeURIComponent(name)}/activate`,
-    ).then(r => r.data),
+    ).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // `cascade=true` deletes child scenarios recursively. Default `false` makes
   // the backend refuse (409) when the project has descendants — UI surfaces
   // a "X has N scenarios attached" prompt before retrying with cascade=true.
@@ -356,11 +362,13 @@ export const projectsApi = {
   createFromTemplate: (templateId: string, name?: string, params?: Record<string, unknown>) =>
     client.post<BundleImportResult>(
       `/projects/from_template/${encodeURIComponent(templateId)}`,
-      // Only the generic site (`eh_site`) takes parameters; any other
-      // template refuses a body.
+      // The generic site (`eh_site`) and the data centers (`dc_load`) take
+      // parameters; any other template refuses a body. The caller
+      // (`useCreateFromTemplate`) toasts every refusal once, so the generic
+      // error toast stays off.
       params ?? null,
-      // A refused site (422 site_params_invalid) is shown beside its field.
-      { params: name ? { name } : undefined, skipErrorToast: params !== undefined },
+      // A refused site or dc_load (422) is shown beside its field.
+      { params: name ? { name } : undefined, skipErrorToast: true },
     ).then(r => r.data),
   /** The generic site form's presets, load shapes and bounds (G2). */
   getSiteTemplateForm: () =>
@@ -422,8 +430,8 @@ export const projectsApi = {
     client.get<ProjectMember[]>(
       `/projects/${encodeURIComponent(id)}/members`,
     ).then(r => r.data),
-  setMembers: (id: string, userIds: string[]) =>
+  setMembers: (id: string, userIds: string[], roles: Record<string, 'editor' | 'viewer'> = {}) =>
     client.put<ProjectMember[]>(
-      `/projects/${encodeURIComponent(id)}/members`, { user_ids: userIds },
+      `/projects/${encodeURIComponent(id)}/members`, { user_ids: userIds, roles },
     ).then(r => r.data),
 }

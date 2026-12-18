@@ -3,37 +3,81 @@
 // establish — from GET /results/eh_review and the report the Expert panel
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
-import { FileText } from 'lucide-react'
+import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
-import { fmeaTopRows, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
+import { certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
-import { fmtCurrency } from '../../results/shared'
-import { studyHasResults } from '../flow'
+import { studyFromEarlierSolve, studyHasResults } from '../flow'
 import { headline, riskName } from '../headline'
 import { useHubDesignStore } from '../hubDesignStore'
 import { CardShell } from '../shared/CardShell'
 import { Term, TERM_FALLBACK } from '../shared/Term'
-import { useDispatchSolved, useHubReport, useHubReview, useHubStudy } from '../useHubData'
+import { useDispatchSolved, useHubLevers, useHubReport, useHubReview, useHubStudy, useHubTemplate } from '../useHubData'
+import { cheaperDuration, leversFinding } from '../cheaperDuration'
+import { openSectionInGuided, showResultsTab, withReturnFrom } from '../../../layout/flowNavigation'
+import { SECTION_META } from '../../../layout/flowSections'
 import { FROM_STUDY_HINT } from '../chapters'
 import { SECTION_LABEL } from '../sectionLabels'
-import { STALE_TILE_REASON } from '../chapters'
-import { costTileLabel, kpiMoney } from '../plainWords'
+import { costTileLabel, plainReason } from '../plainWords'
+import { SizedDesignTable } from '../../results/SizedDesignTable'
 import { useQuery } from '@tanstack/react-query'
+import { uncheckedKindsSentence, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
 import { networkApi } from '../../../api/network'
+import { simulationApi } from '../../../api/simulation'
+import { guidedCostWords } from '../../results/costBasis'
 import { nk } from '../../../utils/queryKeys'
+import StudyChainStepper from '../../../components/studyChain/StudyChainStepper'
+import { BusinessCaseTile } from './BusinessCaseTile'
 import { ChaptersSection } from '../ChaptersSection'
 import DownloadReport from '../DownloadReport'
+import SourceRunLine from '../../../components/SourceRunLine'
+import { useDispatchRun } from '../../../hooks/useDispatchRun'
+import { useProjectRun } from '../../../hooks/useProjectRun'
+import { RUN_NAME } from '../../../utils/runStatus'
+import { money, signedMoney, unitPrice } from '../../../utils/money'
+import GridExtensionCard from '../../results/GridExtensionCard'
+import { FrontTile } from './FrontTile'
+import { genericCritical } from './SiteCard'
+import { hasNoVerdict, NoVerdictNote } from '../noVerdict'
+import { HEADLINED, ResultsHeadline } from './ResultsHeadline'
+import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
+import { WhyThisNumber } from './WhyThisNumber'
+import { PlantResult } from './PlantResult'
+import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
+import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
+// It names the figures it covers: the investment case's NPV and LCOE above carry their own state (UX 23).
+/** Section 10's intro on a plant with no load (template-e2e 27): no goal, no risks to read. */
+export const NO_LOAD_RESULTS_INTRO =
+  'Read what the optimisation found: the plant’s net revenue, and the NPV and IRR from its investment case.'
+/** DC-02 (owner): a dispatch solve since the study, with no edit, leaves its figures standing. */
+export const EARLIER_SOLVE_TEXT =
+  'The verdict, expected shortfall, design cost and risks are from the study before the latest solve. Nothing was edited since, so they still describe this design.'
+/** MG-02 (owner): the study's Run lives in section 9, Readiness and run; Goal has none. */
+const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
+export const RUN_STUDY_LABEL = `Go to ${READINESS}`
+const goToRun = () => withReturnFrom(() => {
+  useUIStore.getState().requestRunBlockScroll()
+  openSectionInGuided('readiness')
+})
+/** As a button of its own (PlantResult's words); the source line adds its own › . */
+const RUN_STUDY_ACTION = { label: `${RUN_STUDY_LABEL} ›`, onClick: goToRun }
+const RUN_STUDY_LINK = { label: RUN_STUDY_LABEL, onClick: goToRun }
 export const STALE_TEXT =
-  'These results are from an earlier study; the network was solved since. Run again to refresh.'
+  'The verdict, expected shortfall, design cost and risks are from an earlier study; the network was solved since. Run again to refresh.'
 
 /** P33b (D-2): an edit seam was crossed since the study started. Says
  *  "edited", never "changed" — that is all the counter carries. */
 export const EDITED_TEXT =
-  'The network has been edited since this study, so these results describe the design as it was. Run again to refresh.'
+  'The network has been edited since this study, so its verdict, expected shortfall, design cost and risks describe the design as it was. Run again to refresh.'
+
+/** GK B F1 (rulings #1170, #1390 F2): the server says `edited_since_study` is null when it could not
+ *  compare, such as a study saved before revisions were captured. Unknown never reads as current. */
+export const FRESHNESS_UNKNOWN_TEXT =
+  "Can't tell whether the network changed since this study, so its verdict, expected shortfall, design cost and risks may not describe the current design. Run again to check."
 
 export function openFullReport(): void {
   const ui = useUIStore.getState()
@@ -43,17 +87,68 @@ export function openFullReport(): void {
   ui.requestEhReport()
 }
 
+/** "Export & reports" (owner RPT-10): the one Export chooser (SAVE-1),
+ *  Results › Hand-off › Exports. Through showResultsTab in both modes, so the
+ *  Back pill returns to Results & reports (UX 2 (1) b). */
+export function openExports(): void {
+  showResultsTab('exports')
+}
+
+/** Guided's hand-off (owner RPT-10): one row that opens the Export chooser. */
+export function ExportRow() {
+  return (
+    <div data-testid="hub-results-export-row" className="flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="font-medium text-text">Export &amp; reports</span>
+      <span className="text-muted">Save the model, tables and case files for other tools.</span>
+      <button type="button" data-testid="hub-results-open-export" onClick={openExports}
+        className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-text hover:border-accent hover:text-accent">
+        <Download size={13} /> Export…
+      </button>
+    </div>
+  )
+}
+
+/** "Design options ›": Results › Adequacy, the Energy Hub panel opened and
+ *  scrolled to its levers block (request-then-scroll). Guided stays in Guided,
+ *  as "Show the engineering detail" does, with the Results panel's own "Back
+ *  to Results"; Expert goes through showResultsTab, whose Back pill returns. */
+export function openDesignOptions(): void {
+  const ui = useUIStore.getState()
+  if (ui.uiMode === 'guided') {
+    ui.setSlidePanel('results')
+    ui.requestResultsTab('adequacy', LEVERS_SECTION)
+    return
+  }
+  showResultsTab('adequacy', { section: LEVERS_SECTION })
+}
+
 /** Years the Monte Carlo modelled, from the certification section (UX review N10). */
 function horizonYearsOf(report: ReturnType<typeof useHubReport>): number | null {
   const h = report?.sections?.certification?.payload?.horizon_years
   return typeof h === 'number' ? h : null
 }
 
+/** The study's likely range for the shortfall (`certification.lole_ci`), when it gave one. */
+export function loleCi(report: ReturnType<typeof useHubReport>): [number, number] | null {
+  const ci = (report?.sections?.certification?.payload as { lole_ci?: unknown } | undefined)?.lole_ci
+  return Array.isArray(ci) && ci.length === 2 && ci.every(v => typeof v === 'number' && Number.isFinite(v))
+    ? [ci[0] as number, ci[1] as number] : null
+}
+
 export function ResultsCard() {
   const { study, running } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, running)
+  const { template } = useHubTemplate()
+  const criticalKeptOn = template ? genericCritical(template) : null
   const solved = useDispatchSolved()
+  // The dispatch solve, for the source-run line (control-strategy 06, improvement 2).
+  const run = useDispatchRun()
+  const requestDispatchSolve = useUIStore(s => s.requestDispatchSolve)
+  const projectRun = useProjectRun()
+  const runBusy = projectRun != null
+  // While a run is queued or going, the missing solve's line says so instead of offering it (UX 34 on #2140).
+  const solveBusy = projectRun == null ? undefined : projectRun.name === RUN_NAME.solve ? 'self' as const : 'other' as const
   // A unit whose loss causes no shortfall is not a risk (UX S6, G3): it is
   // named once under the list, never ranked in it.
   const rows = report ? fmeaTopRows(report) : []
@@ -62,47 +157,97 @@ export function ResultsCard() {
   const risks = rows.filter(r => !isNoShortfall(r)).slice(0, 3)
   const coped = rows.filter(isNoShortfall).map(r => riskName(r.name || r.mode_id))
   const gaps = report ? notEstablishedNotes(report) : []
+  // A cheaper battery duration the study's levers already found (WALK-IMPROVE-1).
+  const levers = useHubLevers(!running && leversFinding(review?.findings) != null)
+  const cheaper = cheaperDuration(review?.findings, levers, report)
   const cost = report?.cost_at_target_eur
+  const lcoh = report ? lcohChip(report) : null
+  // The cost of ammonia per t, where the design synthesises it (issue 28a); the study's figure only.
+  const lcoa = report?.tea?.lcoa_eur_per_t ?? null
+  const teaCurrency = report?.tea?.currency || 'EUR'
   const project = useUIStore(s => s.currentProject)
   const multiPeriod = report?.period_basis === 'npv_multi_period'
   const periods = useQuery({
     queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
     enabled: !!project && multiPeriod,
   })
+  // The dispatch solve's cost in Guided's words (UX 34 on #2140): its basis from the status, its periods
+  // from the network (the study's report is not there before the study ran).
+  const simStatus = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus, enabled: !!project })
+  const networkPeriods = useQuery({
+    queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods, enabled: !!project,
+  })
+  const dispatchWords = guidedCostWords(simStatus.data, (networkPeriods.data?.periods?.length ?? 0) > 1)
   const setStep = useHubDesignStore(s => s.setStep)
+  // A plant with no load (template-e2e 27, TE2E-27-RUN-1): no study; its result is the optimisation's.
+  const noLoad = useNoLoadPlant()
+  // Results that came with the project, never checked against its inputs (PG-12): never read as current.
+  const uncheckedKinds = useUncheckedRunKinds()
   // The four category tiles (UX S6, G4/G6), shown whether or not the study ran.
   const summary = review?.summary ?? {}
   const verdict = summary.verdict
   // Out-of-date figures are marked on the tiles too, not only above them (UX review N4, L5).
-  const stale = review?.stale === true && study?.edited_since_study !== true
-  const chapters = (
-    <ChaptersSection reliability={{
-      hasResults: studyHasResults(study), running,
-      lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
-      target: summary.target_lole_h ?? null,
-      horizonYears: horizonYearsOf(report),
-      stale,
-      verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
-    }} />
-  )
+  // DC-02 (owner): a dispatch solve with no edit since keeps the study's figures, labelled as from the earlier solve.
+  const earlierSolve = studyFromEarlierSolve(review, study)
+  const stale = review?.stale === true && study?.edited_since_study !== true && !earlierSolve
+  // Null or missing means the server could not compare (GK B F1): only a strict `false` reads as current.
+  const freshnessUnknown = study?.edited_since_study !== true && study?.edited_since_study !== false && !stale
+  const reliability = {
+    hasResults: studyHasResults(study), running,
+    lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
+    target: summary.target_lole_h ?? null,
+    horizonYears: horizonYearsOf(report),
+    stale,
+    earlierSolve,
+    noVerdict: hasNoVerdict(template?.id),
+    verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
+    feederBound: summary.feeder_bound != null,
+    belowFloor: (report ? certificationPayload(report) : null)?.below_floor === true,
+  } as const
 
   if (!studyHasResults(study)) {
     // Never an empty or greyed card (UX S6, G2): say why, and how to get there.
     return (
-      <CardShell step="results" next="improve" testId="hub-card-results" title="Results">
-        {running ? (
+      <CardShell step="results" next="improve" testId="hub-card-results" title="Results"
+        intro={noLoad ? NO_LOAD_RESULTS_INTRO : undefined}>
+        {/* The study chain heads §10 (DC COH 17); a project without a chain shows nothing. */}
+        <StudyChainStepper />
+        {/* A solve under the CO₂ limit that found no design says so first (DC review 02). */}
+        <Co2LimitRefusal mode="guided" />
+        {noLoad ? (
+          <PlantResult reliability={reliability} />
+        ) : running ? (
           <ResultState state="running" reason="The study is running; its verdict, cost and risks appear here when it finishes." />
+        ) : run?.solved && run.objective != null ? (
+          // An Expert solve with no study is never "Not run yet" (control-strategy 06): its cost, from the
+          // dispatch solve, out of date when the backend says so, and the study offered by name.
+          <div className="flex flex-col gap-1.5" data-testid="hub-results-dispatch">
+            <Kpi testId="hub-results-dispatch-cost" headline label={dispatchWords.label}
+              value={`${run.objective < 0 ? '−' : ''}${money(run.objective, 'EUR')}`}
+              state={run.current ? 'ready' : 'stale'} basis={dispatchWords.basis} />
+            <SourceRunLine testId="hub-results-source" mode="guided" source="dispatch" at={run.at} outOfDate={!run.current}
+              missing={{ run: 'study', action: RUN_STUDY_LINK }} />
+          </div>
         ) : (
           <ResultState state="not_run" reason="The study writes its verdict, cost and risks here."
-            action={{ label: 'Go to Goal and run the study', onClick: () => setStep('goal', { user: true }) }} />
+            action={RUN_STUDY_ACTION} />
         )}
-        {chapters}
+        <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
+        {/* The model and its inputs can be handed off before any solve or study (reports walk 10). */}
+        <ExportRow />
+        <GridExtensionCard />
+        {/* The front trades reliability against cost and CO₂: a plant with no load has none to trade. */}
+        {!noLoad && <FrontTile />}
+        {/* No headline yet, so every tile keeps its figure; a plant's NPV is in its result above. */}
+        <ChaptersSection reliability={reliability} headlined={noLoad ? ['investment'] : []} />
       </CardShell>
     )
   }
 
   return (
     <CardShell step="results" next="improve" testId="hub-card-results" title="Results">
+      <StudyChainStepper />
+      <Co2LimitRefusal mode="guided" />
       {/* One amber line (D-3): the edited fact subsumes solved-since. */}
       {study?.edited_since_study === true && (
         <p data-testid="hub-results-edited"
@@ -110,10 +255,26 @@ export function ResultsCard() {
           {EDITED_TEXT}
         </p>
       )}
+      {freshnessUnknown && (
+        <p data-testid="hub-results-freshness-unknown"
+          className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+          {FRESHNESS_UNKNOWN_TEXT}
+        </p>
+      )}
+      {uncheckedKinds.length > 0 && (
+        // One visible mark per card, the header tooltip's words (PG-04b).
+        <p data-testid="hub-results-unchecked"
+          className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+          {uncheckedKindsSentence(uncheckedKinds)}
+        </p>
+      )}
+      {earlierSolve && (
+        <p data-testid="hub-results-earlier-solve" className="text-[12px] text-muted">{EARLIER_SOLVE_TEXT}</p>
+      )}
       {stale && (
         // The shared stale state (UX audit L5), with the way to refresh it (UX review N4).
         <div data-testid="hub-results-stale"><ResultState state="stale" reason={STALE_TEXT}
-          action={{ label: 'Go to Goal and run the study', onClick: () => setStep('goal', { user: true }) }} /></div>
+          action={RUN_STUDY_ACTION} /></div>
       )}
 
       {review ? (
@@ -121,11 +282,25 @@ export function ResultsCard() {
           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             <Term k="verdict">Verdict</Term>
           </span>
-          <p data-testid="hub-results-verdict" className="text-[14px] font-semibold text-text">
-            {headline(review, report)}
-          </p>
+          {!hasNoVerdict(template?.id) && (<>
+            <p data-testid="hub-results-verdict" className="text-[14px] font-semibold text-text">
+              {headline(review, report)}
+            </p>
+            <WhyThisNumber figure="verdict" />
+          </>)}
+          <WhatWeAssumed testId="hub-results-what-we-assumed" />
+          <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
+          {cheaper && (
+            <p data-testid="hub-results-cheaper-duration" className="text-[12px] text-text">
+              {cheaper}{' '}
+              <button type="button" data-testid="hub-results-design-options" onClick={openDesignOptions}
+                className="text-accent hover:underline">
+                {SECTION_LABEL.levers} ›
+              </button>
+            </p>
+          )}
           {/* P26 gate: with no goal the headline asks for one — take the user there. */}
-          {review.status === 'ok' && review.summary?.target_lole_h == null && (
+          {review.status === 'ok' && review.summary?.target_lole_h == null && !hasNoVerdict(template?.id) && (
             <button type="button" data-testid="hub-results-set-goal"
               onClick={() => setStep('goal', { user: true })}
               className="self-start mt-1 inline-flex items-center gap-1 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-white">
@@ -139,18 +314,59 @@ export function ResultsCard() {
         </p>
       )}
 
-      {cost != null && (
+      {/* Which run the verdict and figures come from; the dispatch solve offered when it has not run. */}
+      <SourceRunLine testId="hub-results-source" mode="guided" source="study" at={study?.finished_at ?? null}
+        outOfDate={stale || study?.edited_since_study === true}
+        missing={run && !run.solved ? { run: 'dispatch', action: { label: 'Run the optimisation', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy }, busy: solveBusy } : undefined} />
+
+      {/* An edit since the study makes the study's figures out of date too: the edited banner is their
+          mark, and the headline's mixed-source line and chart then say so (review P1, GK B G1). */}
+      <ResultsHeadline reliability={{ ...reliability, stale: stale || study?.edited_since_study === true }}
+        freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={cost != null && (
         // The cost of the planned design at the pack's energy target, without
         // shortfall costs — never "the cost of your goal" (P24-FE gate B1).
         // The shared KPI tile (UX S6, G-item 2), the glossary text on hover.
-        <div className="max-w-[260px]">
-          <Kpi testId="hub-results-cost" headline
-            label={costTileLabel(report?.period_basis, periods.data?.periods)}
-            value={fmtCurrency(cost)} fromStudy={solved === false && !stale}
-            hint={solved === false && !stale ? `${TERM_FALLBACK.cost_at_target} ${FROM_STUDY_HINT}` : TERM_FALLBACK.cost_at_target}
-            state={stale ? 'stale' : 'ready'} reason={stale ? STALE_TILE_REASON : undefined} />
+        <Kpi testId="hub-results-cost" headline
+          label={costTileLabel(report?.period_basis, periods.data?.periods, report?.valued_to_year)}
+          value={cost != null ? signedMoney(cost, 'EUR') : '—'} fromStudy={solved === false && !stale && !freshnessUnknown}
+          hint={solved === false && !stale && !freshnessUnknown ? `${TERM_FALLBACK.cost_at_target} ${FROM_STUDY_HINT}` : TERM_FALLBACK.cost_at_target}
+          // The banner above says "Out of date" once for the card; the tile only dims.
+          state="ready" dimmed={stale || freshnessUnknown} />
+      )} />
+
+      {/* The load kept on in an outage, once and muted, in SiteCard's own words (te-24, UX 32 GO);
+          no line when the template has no must-stay-on share. */}
+      {criticalKeptOn && (
+        <p data-testid="hub-results-critical" className="text-[12px] text-muted">
+          Kept on in an outage: {criticalKeptOn}
+        </p>
+      )}
+
+      {/* The product costs share the headline's two-column grid (UX 31): hydrogen left, ammonia right,
+          a lone tile in the left column. */}
+      {(lcoh?.value != null || lcoa != null) && (
+        <div data-testid="hub-results-products" className="grid grid-cols-2 gap-2">
+          {/* The cost of the product, where the design makes one (issue 28): hydrogen's levelised cost per kg,
+              from the study report's TEA block; absent for a design with no electrolyser. */}
+          {lcoh?.value != null && (
+            <Kpi testId="hub-results-lcoh" label="Cost of hydrogen"
+              value={`${unitPrice(lcoh.value, teaCurrency)}/kg`}
+              hint="Levelised cost of the hydrogen this design produces, per kilogram, as the study priced it."
+              state="ready" dimmed={stale || freshnessUnknown} />
+          )}
+          {/* Ammonia's cost per tonne (issue 28a), the unit of the template's Haber-Bosch flows (t/d);
+              absent for a design with no ammonia synthesis. */}
+          {lcoa != null && (
+            <Kpi testId="hub-results-lcoa" label="Cost of ammonia"
+              value={`${unitPrice(lcoa, teaCurrency)}/t`}
+              hint="Levelised cost of the ammonia this design produces, per tonne, as the study priced it."
+              state="ready" dimmed={stale || freshnessUnknown} />
+          )}
         </div>
       )}
+
+      {/* What the study chose to build (walkthrough asset-investment 03). */}
+      <SizedDesignTable report={report} mode="guided" testId="hub-results-sized" />
 
       {(risks.length > 0 || coped.length > 0) && (
         <div className="flex flex-col gap-1 text-[12px]">
@@ -161,8 +377,8 @@ export function ResultsCard() {
                 {riskName(r.name || r.mode_id)}
                 {r.criticality_eur_per_year != null && (
                   <span className="text-muted">
-                    {' — '}{r.criticality_eur_per_year > 0
-                      ? `about ${kpiMoney(r.criticality_eur_per_year)} per year`
+                    {' · '}{r.criticality_eur_per_year > 0
+                      ? `about ${money(r.criticality_eur_per_year, 'EUR')} per year`
                       // P29 (B3): the same reason text as the FMEA tab.
                       : (zeroReasonText(r.zero_reason) ?? 'no measurable cost')}
                   </span>
@@ -172,7 +388,7 @@ export function ResultsCard() {
           </ol>}
           {coped.length > 0 && (
             <span className="text-muted" data-testid="hub-results-no-shortfall">
-              Also checked: {coped.join(', ')} — no shortfall, the site copes without {coped.length > 1 ? 'them' : 'it'}.
+              Also checked: {coped.join(', ')}: no shortfall, the site copes without {coped.length > 1 ? 'them' : 'it'}.
             </span>
           )}
         </div>
@@ -187,7 +403,7 @@ export function ResultsCard() {
             {gaps.map(g => (
               <li key={g.name}>
                 <span className="text-text">{SECTION_LABEL[g.name] ?? 'Another part of the study'}</span>
-                <span className="text-muted"> — {g.note}</span>
+                <span className="text-muted">: {plainReason(g.note)}</span>
               </li>
             ))}
           </ul>
@@ -201,7 +417,11 @@ export function ResultsCard() {
           <FileText size={13} /> Show the engineering detail
         </button>
       </div>
-      {chapters}
+      <BusinessCaseTile />
+      <ExportRow />
+      <GridExtensionCard />
+      <FrontTile />
+      <ChaptersSection reliability={reliability} headlined={[...HEADLINED]} />
     </CardShell>
   )
 }

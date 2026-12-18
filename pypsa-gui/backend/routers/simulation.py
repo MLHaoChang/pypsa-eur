@@ -4,6 +4,7 @@ import asyncio
 import collections
 import contextvars
 import json
+import pathlib
 import logging
 import queue
 import threading
@@ -160,6 +161,7 @@ from db.models import User
 from db.session import get_db
 from deps import optional_user
 from models.schemas import SolverConfigSchema
+from services import solve_snapshot as _solve_snapshot
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.pypsa_service import PyPSAService
 from services.solver_service import (
@@ -200,6 +202,10 @@ def _state_update(**kw) -> None:
     """
     with PyPSAService.get_solver_state_lock():
         _state.update(kw)
+
+
+# The project's own state: a successful solve through it keeps its copy (provenance-graph 14).
+_solve_snapshot.keeper(_state_update)
 
 
 def _state_snapshot() -> dict:
@@ -330,12 +336,37 @@ _state = _ActiveStateProxy()
 
 # ── Solver config ─────────────────────────────────────────────────────────────
 
+COMMERCIAL_CHANGED_MESSAGE = (
+    "The commercial settings changed after this page read them: another edit or a "
+    "market-pack apply saved first. Reload the page, then make your edit again.")
+
+
+def _commercial_revision(commercial) -> str:
+    """The `If-Match` token of the commercial edit (SC-UX 06d): the digest of the
+    stored block without `value_flows` (its own route, with its own digest)."""
+    from services.commercial import participants as P
+
+    body = {k: v for k, v in commercial.items() if k != "value_flows"} \
+        if isinstance(commercial, dict) else commercial
+    return P.value_flows_digest(body)
+
+
 @router.get("/solver_config")
 def get_solver_config():
-    return asdict(_state["solver_config"])
+    out = asdict(_state["solver_config"])
+    commercial = out.get("commercial")
+    out["commercial_revision"] = _commercial_revision(commercial)
+    if isinstance(commercial, dict) and isinstance(commercial.get("import_tariff"), dict):
+        # The stored tariff leaves out a currency its jurisdiction implies; a read states
+        # it (GK B C2, gridspine-library-eu 01). The stored config is not touched.
+        from services.commercial.binding import tariff_payload_read
+
+        out["commercial"] = {**commercial,
+                             "import_tariff": tariff_payload_read(commercial["import_tariff"])}
+    return out
 
 
-def _bind_commercial(commercial, user, solver_cfg=None) -> dict | None:
+def _bind_commercial(commercial, user, solver_cfg=None, currency=None) -> dict | None:
     """
     Bind a submitted commercial block to the ACTIVE network: a call of
     `services.commercial.binding.bind_commercial_on_context` on the active
@@ -344,7 +375,8 @@ def _bind_commercial(commercial, user, solver_cfg=None) -> dict | None:
     PROJECT's org; the caller's org for an unsaved network) and checks
     everything before any write. The in-flight check is this module's
     `_solver_in_flight_ctx`. Refusals carry `{code, message}`. Returns the
-    plain dict stored on `SolverConfig.commercial`.
+    plain dict stored on `SolverConfig.commercial`. `currency`: the project's
+    stated currency, which a Library tariff ref must match (`currency_mismatch`).
     """
     from fastapi import HTTPException
 
@@ -353,7 +385,8 @@ def _bind_commercial(commercial, user, solver_cfg=None) -> dict | None:
     try:
         return binding.bind_commercial_on_context(
             PyPSAService.get_active_context(), commercial, user=user,
-            in_flight=lambda ctx: _solver_in_flight_ctx(ctx), solver_cfg=solver_cfg)
+            in_flight=lambda ctx: _solver_in_flight_ctx(ctx), solver_cfg=solver_cfg,
+            currency=currency)
     except binding.BindingRefusal as exc:
         raise HTTPException(exc.status, {"code": exc.code, "message": exc.message}) from exc
 
@@ -392,6 +425,50 @@ def _rebind_fca_for_scalers(stored_commercial, user, solver_view) -> dict | None
 _LOAD_SCALER_KEYS = ("multi_investment_periods", "load_scalers", "load_scalers_by_carrier")
 
 
+# The keys load growth reads (homer-parity 04a): a PUT touching one of them
+# re-derives the multipliers while a rate is stored or submitted.
+from services.solver.load_growth import PUT_KEYS as _LOAD_GROWTH_KEYS  # noqa: E402
+
+
+def _derive_load_growth(submitted: dict, stored_cfg) -> None:
+    """Validate the load-growth inputs as they stand after this PUT and write
+    the derived multipliers into ``submitted`` (``services.solver.load_growth``),
+    before the FCA rebind reads the scalers. Which multiplier is derived is the
+    server's call from the stored state, so a submitted ``load_scalers_derived``
+    is dropped (GK B C2). No rate stored or submitted, or no growth key touched:
+    nothing is read or written, so the config is unchanged."""
+    submitted.pop("load_scalers_derived", None)
+    if not any(k in submitted for k in _LOAD_GROWTH_KEYS):
+        return
+    from types import SimpleNamespace
+
+    from services.solver import load_growth as LG
+
+    after = {k: submitted[k] if k in submitted else getattr(stored_cfg, k, None)
+             for k in _LOAD_GROWTH_KEYS}
+    # No project opened is not a read failure: the active context is then an
+    # empty network (no periods, no loads), which derives on the config's own
+    # periods. A read that fails refuses: deriving as if the network had no
+    # periods would skip the carrier check and drop the stored derived
+    # entries (GK #1626 C2/C3).
+    try:
+        network = PyPSAService.get_network()
+    except Exception:
+        logger.exception("load growth: the network could not be read")
+        raise HTTPException(503, {
+            "code": "load_growth_network_unreadable",
+            "error_kind": "load_growth_network_unreadable",
+            "message": "Load growth: the network could not be read, so the load multipliers "
+                       "were not derived and nothing was saved; try again"}) from None
+    periods = LG.effective_periods(SimpleNamespace(**after), network)
+    try:
+        submitted.update(
+            LG.apply(after, stored_cfg, periods, LG.load_carriers_of(network))
+        )
+    except LG.LoadGrowthError as exc:
+        raise HTTPException(422, exc.detail) from None
+
+
 def _is_fca(stored) -> bool:
     """A stored commercial config whose connection is an FCA with curtailment hours."""
     conn = stored.get("connection") if isinstance(stored, dict) else None
@@ -427,6 +504,29 @@ def _check_site_connection(commercial, stored) -> None:
     except binding.BindingRefusal as exc:
         raise HTTPException(exc.status, {"code": exc.code, "error_kind": exc.code,
                                          "message": exc.message}) from exc
+
+
+def _check_reserve_attestation(commercial, stored) -> None:
+    """SCU06 K8b (GK A B2): a submitted "no backup obligation" attestation that
+    differs from the stored one is refused on a DC-03 string or spare, on
+    ride-through storage, and where the project's backup roles cannot be read.
+    An unchanged stored list is never refused (the floors then ignore it)."""
+    from fastapi import HTTPException
+
+    from services.solver import reserve_products as RP
+
+    attested = list(commercial.reserve_no_backup_storages)
+    before = stored.get("reserve_no_backup_storages") if isinstance(stored, dict) else None
+    if not attested or attested == (before or []):
+        return
+    ctx = PyPSAService.get_active_context()
+    if _solver_in_flight_ctx(ctx):
+        return   # `_bind_commercial` refuses it (solver_in_flight) before any read
+    why = RP.attestation_refusal(PyPSAService.get_network(), getattr(ctx, "storage_dir", None),
+                                 attested)
+    if why is not None:
+        raise HTTPException(422, {"code": RP.ATTESTATION_REFUSED,
+                                  "error_kind": "reserve_attestation_refused", "message": why})
 
 
 def user_code_authorized(db, actor) -> bool:
@@ -545,12 +645,53 @@ _ROLLING_REFUSALS = {d["error_kind"]: d for d in (
     {"error_kind": "rolling_overlap_exceeds_horizon"},
 )}
 
+# DC grid readiness 06: the reserve rows' typed refusals (`services.solver.
+# reserve_products.KINDS`), as `error_kind` literals for the manifest. `POST /run`
+# answers them before it starts a worker, so the chat's run tool forwards the kind.
+_RESERVE_REFUSALS = {d["error_kind"]: d for d in (
+    {"error_kind": "reserve_storage_not_eligible"},
+    {"error_kind": "reserve_floor_exceeds_energy"},
+    {"error_kind": "reserve_price_missing"},
+    {"error_kind": "reserve_price_stale"},
+    {"error_kind": "reserve_initial_soc_below_floor"},
+    {"error_kind": "reserve_string_availability_edited"},
+)}
+
+
+def _reserve_refusal(n, config) -> dict | None:
+    """``{code, error_kind, message}`` when the config's reserve products cannot be
+    built on ``n`` (the same ``plan`` the solve runs), else None. A config whose
+    products do not parse is left to the solve's own refusal."""
+    from services.solver import reserve_products as RP
+
+    try:
+        products = RP.products_of(config)
+    except ValueError:
+        return None
+    if not products:
+        return None
+    try:
+        floors, strings = RP.project_backup(n, config)
+        RP.plan(n, products, floors, strings)
+    except RP.ReserveRefusal as exc:
+        return {**_RESERVE_REFUSALS[exc.kind], "code": exc.kind, "message": str(exc)}
+    return None
+
+
+# SCU06 K8a (GK B4 2a): a caller's (guard, on_commit) run INSIDE the PUT's
+# solver-state lock: the guard sees the stored config at lock entry and may refuse
+# the write; on_commit runs after the write, still under the lock. Only the
+# market-pack apply sets it; a plain PUT runs neither.
+_PUT_HOOKS: contextvars.ContextVar = contextvars.ContextVar("solver_config_put_hooks",
+                                                            default=None)
+
 
 @router.put("/solver_config")
 def update_solver_config(
     cfg: SolverConfigSchema,
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
+    if_match: str | None = Header(default=None),
 ):
     # Real partial-PUT: merge submitted fields over the existing config so
     # callers can flip a single knob without echoing the rest of the
@@ -570,6 +711,17 @@ def update_solver_config(
                 "message": "change the finance inputs through PUT /api/simulation/finance (it "
                            "validates them and checks If-Match); omit the key here"})
         submitted.pop("finance")
+    if "business_case" in submitted:
+        # Business case 08: the inputs are owned by `PUT /api/results/business_case/inputs`
+        # (validation, If-Match), as the finance inputs are by `PUT /finance`.
+        if submitted["business_case"] != getattr(_state["solver_config"], "business_case", None):
+            raise HTTPException(422, {
+                "code": "business_case_via_dedicated_route",
+                "message": "change the business-case inputs through PUT "
+                           "/api/results/business_case/inputs (it validates them and checks "
+                           "If-Match); omit the key here"})
+        submitted.pop("business_case")
+    _derive_load_growth(submitted, _state["solver_config"])
     stored_commercial = getattr(_state["solver_config"], "commercial", None)
     rebound = False
     # The FCA stress hours are ranked on the load the LP will solve (E2E 1b):
@@ -602,7 +754,19 @@ def update_solver_config(
         # touches nothing (WP1.4 round 3 #6).
         if cfg.commercial is not None:
             _check_site_connection(cfg.commercial, stored_commercial)
-        submitted["commercial"] = _bind_commercial(cfg.commercial, user, solver_view)
+            _check_reserve_attestation(cfg.commercial, stored_commercial)
+        from services.commercial.binding import project_currency
+
+        # The currency gate is for a ref this PUT attaches or changes: a client echoing the
+        # stored ref (saveCommercial, saveSiteConnection) after a finance-currency change
+        # must still save, and preflight's `commercial.currency_mismatch` flags it (GK B).
+        new_ref = cfg.commercial is not None and cfg.commercial.import_tariff_ref is not None \
+            and cfg.commercial.import_tariff_ref.model_dump(mode="json") != (
+                stored_commercial.get("import_tariff_ref")
+                if isinstance(stored_commercial, dict) else None)
+        submitted["commercial"] = _bind_commercial(
+            cfg.commercial, user, solver_view,
+            currency=project_currency(getattr(stored_cfg, "finance", None)) if new_ref else None)
         rebound = submitted["commercial"] is not None
     rebind_fca = "commercial" not in submitted and scalers_changed \
         and _is_fca(stored_commercial)
@@ -622,6 +786,18 @@ def update_solver_config(
         submitted["commercial"] = _rebind_fca_for_scalers(stored_commercial, user, solver_view)
         rebound = submitted["commercial"] is not None
     with PyPSAService.get_solver_state_lock():
+        hooks = _PUT_HOOKS.get()
+        if hooks is not None:
+            hooks[0](_state["solver_config"])
+        # SC-UX 06d: a commercial save names the revision it was made from (the
+        # GET's `commercial_revision`); checked here, under the lock. A direct
+        # in-process call passes no header string and is unchecked.
+        tag = _entity_tag(if_match) if isinstance(if_match, str) else None
+        if "commercial" in submitted and tag is not None and tag != "*" and tag != \
+                _commercial_revision(getattr(_state["solver_config"], "commercial", None)):
+            raise HTTPException(409, {
+                "code": "commercial_changed",
+                "message": COMMERCIAL_CHANGED_MESSAGE})
         merged = asdict(_state["solver_config"])
         stored = dict(merged)
         if rebound:
@@ -643,7 +819,189 @@ def update_solver_config(
                 kind, message = problems[0]
                 raise HTTPException(422, {**_ROLLING_REFUSALS[kind], "message": message})
         _state["solver_config"] = SolverConfig(**merged)
-        return asdict(_state["solver_config"])
+        # LC-40 (LC40-COUNTER-1): a solver-config change moves the same edit
+        # counter as a network edit, so every stale reader sees it. At the
+        # sink, so the HTTP route and the chat tool both cross it.
+        from services import dirty_state
+        dirty_state.bump_revision()
+        if hooks is not None:
+            hooks[1]()
+        return get_solver_config()   # the read form: a tariff states its currency (GK B C2)
+
+
+# ── market packs (SCU06 K8a) ────────────────────────────────────────────────
+
+
+def _pack_context():
+    """(storage dir or None, stored commercial dict or None, the project's stated
+    currency or None), read under the solver-state lock."""
+    from services.commercial.binding import project_currency
+
+    ctx = PyPSAService.get_active_context()
+    with PyPSAService.get_solver_state_lock():
+        cfg = _state["solver_config"]
+        commercial = getattr(cfg, "commercial", None)
+        commercial = dict(commercial) if isinstance(commercial, dict) else None
+        currency = project_currency(getattr(cfg, "finance", None))
+    storage = getattr(ctx, "storage_dir", None) if ctx is not None else None
+    return (pathlib.Path(storage) if storage else None), commercial, currency
+
+
+# SCU06 K8a: the market-pack refusals (`services.commercial.market_packs.PackRefusal`
+# codes), as `error_kind` literals for the manifest.
+_MARKET_PACK_REFUSALS = {d["error_kind"]: d for d in (
+    {"error_kind": "market_pack_unknown"},
+    {"error_kind": "market_pack_stale"},
+    {"error_kind": "market_pack_zone_unknown"},
+    {"error_kind": "market_pack_zone_mismatch"},
+    {"error_kind": "market_pack_currency_mismatch"},
+    {"error_kind": "market_pack_currency_unknown"},
+    {"error_kind": "market_pack_invalid"},
+    {"error_kind": "market_pack_needs_connection"},
+    {"error_kind": "market_pack_needs_saved_project"},
+    {"error_kind": "market_pack_pin_unreadable"},
+)}
+
+
+def _pack_refusal(exc) -> HTTPException:
+    return HTTPException(exc.status, {**_MARKET_PACK_REFUSALS[exc.code], "code": exc.code,
+                                      "message": str(exc)})
+
+
+@router.get("/commercial/market_packs")
+def list_market_packs():
+    """The market packs (SCU06 K8a) with each one's fit to the project (zone and
+    currency), whether it is the pinned one and whether an update is available."""
+    from services.commercial import market_packs as MP
+
+    storage, _commercial, currency = _pack_context()
+    zone = MP.project_zone(storage) if storage is not None else None
+    try:
+        pin, pin_error = MP.effective_pin(storage, _state), None
+    except MP.PackRefusal as exc:
+        pin, pin_error = None, {"code": exc.code, "message": str(exc)}
+    out = []
+    for pack in MP.shipped().values():
+        try:
+            MP.check_fit(pack, zone, currency)
+            fit = None
+        except MP.PackRefusal as exc:
+            fit = {"code": exc.code, "message": str(exc)}
+        out.append({
+            "id": pack.id, "label": pack.label, "region": pack.region,
+            "currency": pack.currency, "valid_year": pack.valid_year,
+            "pack_hash": pack.pack_hash, "flags": pack.flags,
+            "day_ahead": pack.day_ahead.model_dump(mode="json") if pack.day_ahead else None,
+            "products": [p.model_dump(mode="json") for p in pack.products],
+            "refusal": fit,
+            "pinned": bool(pin) and pin.get("pack_id") == pack.id,
+            "update_available": MP.update_available(pack, pin),
+        })
+    return {"zone": zone, "currency": currency, "packs": out, "pin_error": pin_error,
+            "saved": storage is not None}
+
+
+# What a plan carries for the apply only; never part of an answer.
+_PLAN_INTERNAL = ("commercial", "applied", "planned_from", "planned_pin")
+
+
+def _pack_plan(pack_id: str, *, saved: bool = False):
+    from services.commercial import market_packs as MP
+
+    storage, commercial, currency = _pack_context()
+    try:
+        pack = MP.get(pack_id)
+        if saved and storage is None:
+            raise MP.PackRefusal(MP.UNSAVED, (
+                "Save the project first: the pack records what it wrote in the project folder."))
+        zone = MP.project_zone(storage) if storage is not None else None
+        MP.check_fit(pack, zone, currency)
+        pin = MP.effective_pin(storage, _state)
+        plan = MP.plan_apply(pack, commercial, pin)
+        return storage, pack, {**plan, "planned_from": commercial, "planned_pin": pin}
+    except MP.PackRefusal as exc:
+        raise _pack_refusal(exc) from exc
+
+
+@router.get("/commercial/market_packs/{pack_id}/preview")
+def preview_market_pack(pack_id: str):
+    """Every value applying the pack would change, the conflicts it keeps (cells
+    the user edited since the last apply) and the cells it leaves (empty refs)."""
+    from services.commercial import market_packs as MP
+
+    _storage, pack, plan = _pack_plan(pack_id)
+    out = {k: v for k, v in plan.items() if k not in _PLAN_INTERNAL}
+    # The apply sends it back: only the plan the user saw is written.
+    return {**out, "plan_digest": MP.plan_digest(pack.pack_hash, plan)}
+
+
+class MarketPackApplyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pack_hash: str = Field(min_length=8)
+    # The preview's `plan_digest`: a plan that differs from the one previewed
+    # (a config edit in between) is refused, never written (GK B4 P2 on #1938).
+    plan_digest: str = Field(min_length=16)
+
+
+@router.post("/commercial/market_packs/{pack_id}/apply")
+def apply_market_pack(
+    pack_id: str,
+    body: MarketPackApplyIn,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Apply the pack as an ordinary edit: the new commercial config goes through
+    `PUT /solver_config` (its validators, write gate, lock and revision bump; no
+    undo, exactly as hand entry). `pack_hash` is the previewed pack's. Inside the
+    PUT's lock the pack hash, the commercial config and the pin the plan was made
+    from are checked again, and the pin is held there until the save writes it with the config: a change in between is refused
+    (409 `market_pack_stale`), never applied over. A conflicting cell is never
+    written; the answer lists it, and `changed` counts only the cells written."""
+    from services.commercial import market_packs as MP
+
+    storage, pack, plan = _pack_plan(pack_id, saved=True)
+    stale = MP.PackRefusal(MP.STALE, (
+        "The pack or the commercial settings changed since the preview; preview it again."))
+    if body.pack_hash != pack.pack_hash or body.plan_digest != MP.plan_digest(
+        pack.pack_hash, plan
+    ):
+        raise _pack_refusal(stale)
+    planned_from = plan["planned_from"]
+
+    def guard(stored_cfg) -> None:
+        commercial = getattr(stored_cfg, "commercial", None)
+        if MP.get(pack_id).pack_hash != body.pack_hash or commercial != planned_from:
+            raise _pack_refusal(stale)
+        try:
+            pin_now = MP.effective_pin(storage, _state)
+        except MP.PackRefusal as exc:
+            raise _pack_refusal(exc) from exc
+        if pin_now != plan["planned_pin"]:
+            raise _pack_refusal(stale)
+
+    def commit() -> None:
+        # SCU06B-PIN-1: held until the save writes it with the config.
+        MP.set_pending(_state, storage, pack, plan["applied"])
+
+    if plan["changes"]:
+        token = _PUT_HOOKS.set((guard, commit))
+        try:
+            update_solver_config(SolverConfigSchema.model_validate(
+                {"commercial": plan["commercial"]}), db, user)
+        finally:
+            _PUT_HOOKS.reset(token)
+    else:
+        with PyPSAService.get_solver_state_lock():
+            guard(_state["solver_config"])
+            commit()
+            # The config is unchanged but the pin may not be: mark the project
+            # edited so the next save (autosave included) writes the pin.
+            if MP.effective_pin(storage, _state) != plan["planned_pin"]:
+                from services import dirty_state
+                dirty_state.mark_dirty()  # the unsaved-work checks read this
+                dirty_state.bump_revision()
+    out = {k: v for k, v in plan.items() if k not in _PLAN_INTERNAL}
+    return {**out, "plan_digest": body.plan_digest, "changed": len(plan["changes"])}
 
 
 class ValueFlowsIn(BaseModel):
@@ -778,6 +1136,12 @@ def put_value_flows(body: ValueFlowsIn, if_match: str | None = Header(default=No
         merged = asdict(_state["solver_config"])
         merged["commercial"] = {**commercial, "value_flows": new}
         _state["solver_config"] = SolverConfig(**merged)
+        # LC-40: the value flows sit in `commercial`, part of the solve-input
+        # fingerprint, so a study read after this counts as edited, as after
+        # PUT /solver_config. Nothing at solve time reads them, so this may
+        # over-report, which "edited since" allows.
+        from services import dirty_state
+        dirty_state.bump_revision()
         return _value_flows_state(merged["commercial"])
 
 
@@ -792,7 +1156,11 @@ def _finance_state(raw) -> dict:
     from services.finance.investment_case_runner import finance_digest
 
     out = {"finance": raw, "digest": finance_digest(raw),
-           "status": "not_set" if raw is None else "ok"}
+           "status": "not_set" if raw is None else "ok",
+           # The inputs the project's template shipped as assumptions, with their
+           # source (WALK-IMPROVE-1 b): a field reads as assumed while its stored
+           # value equals the record's. A label only; not in the digest.
+           "assumed": _assumed_state(raw)}
     if raw is not None:
         from models.finance import FinanceInputs
 
@@ -805,11 +1173,29 @@ def _finance_state(raw) -> dict:
     return out
 
 
+def _assumed_state(raw) -> dict:
+    """{field: {value, source, source_year, note, current}} for each stored
+    `finance_assumed` record; `current` is True while the stored input still
+    equals the shipped value. Empty without finance inputs."""
+    records = getattr(_state["solver_config"], "finance_assumed", None)
+    if raw is None or not isinstance(records, dict):
+        return {}
+    from models.finance import parse_finance_assumed
+
+    try:
+        parsed = parse_finance_assumed(records)
+    except ValueError:
+        return {}                     # never a label the model would refuse
+    return {k: {**r.model_dump(mode="json"), "current": raw.get(k) == r.value}
+            for k, r in parsed.items()}
+
+
 @router.get("/finance")
 def get_finance():
     """The stored finance inputs (`FinanceInputs` JSON) and their `If-Match`
     digest (IC P4 WP4.6b). `status`: `not_set`, `ok` or
-    `finance_inputs_invalid`."""
+    `finance_inputs_invalid`. `assumed`: the template's assumed values with
+    their source (`_assumed_state`)."""
     return _finance_state(getattr(_state["solver_config"], "finance", None))
 
 
@@ -913,6 +1299,12 @@ def build_value_flow_template(body: TemplateIn):
     except T.TemplateRefused as exc:
         raise HTTPException(422 if exc.code == "template_unknown" else 409,
                             {"code": exc.code, "message": str(exc)}) from exc
+    # K4: the stored config's party-board splits carry over onto the build
+    # where their parties remain; the rest are named, never dropped silently.
+    from services.commercial import participants as P
+
+    result.config, dropped = P.carry_splits(result.config, commercial.get("value_flows"))
+    result.notes = [*result.notes, *dropped]
     out = _asdict(result)
     out["config"] = result.config.model_dump(mode="json")
     return out
@@ -1108,6 +1500,27 @@ def preflight_validate(under_lock=None, *, validate: bool = True):
 
 # ── Run / Abort / Status ──────────────────────────────────────────────────────
 
+def run_objective_basis(n) -> dict:
+    """What `_compute_run_objective`'s figure is, for the words beside it (template-e2e 18).
+
+    Read from the solve's own stamps (`services.solver.assumptions`), never today's config:
+    ``"system_cost"`` when it ran myopic or rolling (the statistics-based horizon cost,
+    undiscounted, as the Summary's total), ``"lp_objective"`` for a full-horizon solve, and
+    ``"unknown"`` for a network solved before the stamp. ``objective_discounted_to`` is the
+    year an LP objective is discounted to under the auto period discount, else None.
+    """
+    from services.solver.assumptions import UNKNOWN, solve_discount, solve_strategy
+
+    strategy = solve_strategy(n)
+    if strategy in ("myopic", "rolling"):
+        return {"objective_basis": "system_cost", "objective_discounted_to": None}
+    if strategy is None:
+        return {"objective_basis": UNKNOWN, "objective_discounted_to": None}
+    disc = solve_discount(n)
+    return {"objective_basis": "lp_objective",
+            "objective_discounted_to": disc["ref_year"] if isinstance(disc, dict) else None}
+
+
 def _compute_run_objective(n, cfg=None) -> float | None:
     """
     Total system cost reported in the status bar = n.objective + n.objective_constant.
@@ -1152,10 +1565,17 @@ def _compute_run_objective(n, cfg=None) -> float | None:
     Shared by the foreground `/run` worker and the multi-project solve-queue
     dispatcher (services/solve_queue.py) so both report the objective identically.
     """
+    cfg = cfg if cfg is not None else _state["solver_config"]
+    # ROLLING: each window is a separate LP too, and `n.objective` is the LAST
+    # window's alone, so the run's cost is the statistics basis as for myopic.
+    # Without statistics there is no run cost to report: the last window is not it.
+    if getattr(cfg, "solve_strategy", "full") == "rolling":
+        from services.cost_totals import horizon_system_cost
+        return horizon_system_cost(n, cfg)
     myopic_entries = getattr(n, "_myopic_period_objectives", None)
     if isinstance(myopic_entries, list) and myopic_entries:
         from services.cost_totals import horizon_system_cost
-        total = horizon_system_cost(n, cfg if cfg is not None else _state["solver_config"])
+        total = horizon_system_cost(n, cfg)
         if total is not None:
             return total
         # Statistics unavailable (unsolved / empty frame). The per-period LP sum
@@ -1197,6 +1617,22 @@ def run():
     _blocked = _study_state.blocking_study_detail()
     if _blocked:
         raise HTTPException(409, _blocked)
+    # A missing site location blocks Run (TEMPLATE-GAPS-1 Q1 a); the flow's
+    # `site_location_missing` item reads the same predicate.
+    from services import site_location
+    _no_location = site_location.active_refusal()
+    if _no_location:
+        raise HTTPException(422, _no_location)
+    # Reserve products (DC grid readiness 06): a typed refusal before any worker,
+    # read under the lock; a lock held elsewhere leaves it to the solve's own check.
+    _lock = PyPSAService.get_lock()
+    if _lock.acquire(blocking=False):
+        try:
+            _refusal = _reserve_refusal(PyPSAService.get_network(), _state["solver_config"])
+        finally:
+            _lock.release()
+        if _refusal:
+            raise HTTPException(422, _refusal)
 
     stop_event = threading.Event()
     log_queue = BufferedLogQueue()
@@ -1467,6 +1903,14 @@ def ac_pf_refusal(n, config) -> tuple[str, str] | None:
     for issue in _check_stage2_ac_pf(n, config):
         if issue.severity == "error":
             return issue.code, issue.message
+    from services.provenance_graph import runs
+
+    if runs.kept_run_stale():
+        # A value edit keeps the last run's dispatch (provenance-graph 13); fixing it would pin a
+        # dispatch the inputs have left.
+        return ("ac_pf_stale_dispatch",
+                "The inputs changed since the last solve, so its dispatch is out of date. "
+                "Re-run the optimisation before Stage 2.")
     return None
 
 
@@ -1514,6 +1958,10 @@ def run_ac_pf():
     _blocked = _study_state.blocking_study_detail()
     if _blocked:
         raise HTTPException(409, _blocked)
+    from services import site_location
+    _no_location = site_location.active_refusal()
+    if _no_location:
+        raise HTTPException(422, _no_location)
 
     n = PyPSAService.get_network()
     stop_event = threading.Event()
@@ -1525,7 +1973,14 @@ def run_ac_pf():
         lock = PyPSAService.get_lock()
         try:
             with lock:
-                ac_pf_out = run_ac_pf_stage(n, config, log_queue)
+                # SP-1: the stage's dispatch fix and controls are transient;
+                # unlocked readers hash the inputs from before it.
+                from services.workflow_tools import hold_solve_inputs
+                release_inputs = hold_solve_inputs(n, lock)
+                try:
+                    ac_pf_out = run_ac_pf_stage(n, config, log_queue)
+                finally:
+                    release_inputs()
             # Single atomic write: AC-PF result payload + lifecycle fields go
             # in together so /status can't observe a half-applied update.
             _state_update(
@@ -1589,8 +2044,10 @@ def run_ac_pf():
             ac_pf_convergence_list=None,
             ac_pf_slack_bus_used=None,
             ac_pf_stripped_voll_slacks=None,
+            ac_pf_seeded_by=None,
             ac_pf_converged_count=None,
             ac_pf_total_snapshots=None,
+            ac_pf_unknown_count=None,
             ac_pf_network_revision=None,
             thread=t,
             kind="ac_pf",   # see the `kind` note on the LP claim above
@@ -1612,14 +2069,36 @@ def get_status():
     # invalidated by an edit and to re-run. Read-only (shape/column compare) —
     # no lock needed per the read-never-lock policy.
     try:
-        dispatch = _dispatch_status(PyPSAService.get_network())
+        network = PyPSAService.get_network()
+        dispatch = _dispatch_status(network)
     except Exception:
-        dispatch = "none"
+        network, dispatch = None, "none"
+    # When the solve behind the dispatch was recorded (UTC, saved with the project), while that dispatch
+    # exists; None for a project saved before the stamp (the source-run line then names no time).
+    solved_at = None
+    if dispatch != "none":
+        stamp = (getattr(network, "meta", None) or {}).get("assistant_solve_at")
+        solved_at = stamp if isinstance(stamp, str) else None
+    objective = s["objective"]
+    basis_network = network
+    if dispatch == "none":
+        # A finished Guided study's own solve is the latest run (template-e2e 30).
+        from services import study_solve
+
+        held = study_solve.fallback()
+        if held is not None:
+            dispatch, objective = "fresh", held["objective"]
+            basis_network = held["network"]
+    basis = (run_objective_basis(basis_network) if objective is not None and basis_network is not None
+             else {"objective_basis": None, "objective_discounted_to": None})
     return {
         "running": s["status"] == "running",
         "status": s["status"],
         "condition": s["condition"],
-        "objective": s["objective"],
+        "objective": objective,
+        # What the objective is (template-e2e 18): the LP objective, discounted to a year or
+        # not, or the horizon system cost (myopic, rolling); None without an objective.
+        **basis,
         "solve_time": s["solve_time"],
         # Actionable failure card for the last finished solve (None on
         # success/abort or before any run). Lets a late poll / reload surface
@@ -1627,6 +2106,7 @@ def get_status():
         "failure": s.get("last_failure"),
         # 'fresh' | 'stale' | 'none' — see comment above.
         "dispatch": dispatch,
+        "solved_at": solved_at,
     }
 
 

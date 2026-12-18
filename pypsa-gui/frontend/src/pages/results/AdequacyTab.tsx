@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { FileText } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
@@ -8,6 +9,8 @@ import {
   AdequacyChips, CoptChips,
   type AdequacyReportPayload, type CoptPayload,
 } from './adequacy'
+import { AssumptionsTable } from '../hubDesign/cards/AssumptionsBehindResult'
+import { FrontPanel } from './FrontPanel'
 import { FrontierPanel } from './FrontierPanel'
 import { ReserveMarginPanel } from './ReserveMarginPanel'
 import { McPanel } from './McPanel'
@@ -66,10 +69,10 @@ export default function AdequacyTab() {
   const report = (adequacy ?? null) as AdequacyReportPayload | null
 
   return (
-    <div className="flex flex-col h-full overflow-auto p-4 gap-4">
+    <div data-testid="results-view-adequacy" className="flex flex-col h-full overflow-auto p-4 gap-4">
       <header>
         <div className="flex items-center gap-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+          <h3 className="text-h3 font-semibold text-text">
             Adequacy
           </h3>
           {/* WP7b: the studies on this tab are the report's evidence. Same
@@ -89,10 +92,12 @@ export default function AdequacyTab() {
           Reliability targets, screening, the cost-vs-availability frontier,
           sequential Monte Carlo, the planning loops that couple them, and the
           Energy Hub reference-design study that packages an archetype into one
-          report. The engines answer different questions about the same system —
-          where they disagree is the diagnostic, not a bug.
+          report. The engines answer different questions about the same system.
+          Where they disagree is the diagnostic, not a bug.
         </p>
       </header>
+
+      <AssumptionsTable testId="adequacy-assumptions-table" />
 
       {report ? (
         <AdequacyChips report={report} />
@@ -103,13 +108,15 @@ export default function AdequacyTab() {
           No reliability target was applied to the last solve, so there is no
           achieved-vs-target readout yet. Set the ENS target in the{' '}
           <button type="button" data-testid="adequacy-no-target-goal"
-            className="font-medium text-accent hover:underline"
+            className="font-medium text-link underline underline-offset-2"
             onClick={openReliabilityGoal}>reliability goal ›</button>{' '}
-          and re-solve to get one — or run the screening or the frontier below,
+          and re-solve to get one. Or run the screening or the frontier below,
           neither of which needs a target to say something useful about this
           network.
         </p>
       )}
+      {/* The LOLE goal the studies below judge against (walkthrough asset-investment 01). */}
+      <ReliabilityGoalSummary testId="adequacy-goal" items={['target']} />
 
       <CoptChips
         copt={(copt ?? null) as CoptPayload | null}
@@ -118,6 +125,8 @@ export default function AdequacyTab() {
 
       <ReserveMarginPanel />
       <FrontierPanel goalMwh={report?.target?.system.cap_mwh ?? null} />
+      {/* The two-axis front beside the one-axis frontier (DC review 01). */}
+      <FrontPanel />
       <McPanel />
       <LoopPanel />
       {/* The SAME coupled search on the other lever (Phase 9). It sits after

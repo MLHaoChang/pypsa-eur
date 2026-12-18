@@ -3,7 +3,8 @@
 
 # SC-03 — hourly native results on buildings and process groups
 
-Status: needs-triage — specification proposed; not implemented
+Status: done (#1057, #1060; follow-up wording #1087)
+Model: Opus
 Type: task
 Dependencies: SC-02
 Baseline: master 9988f9899a3bf8e80f51272529f18ea70599b90c
@@ -37,3 +38,32 @@ Deliver this slice's in-place explanation, typed proposed action or truthful UI 
 ## Optional coordinate-first workflow clarification
 
 Playback uses the actual native snapshot cadence, including quarter-hourly, hourly, representative and multi-period data; the title's hourly case is an example, not a restriction. Project native edge/port quantities and units onto valid physical mappings. Keep stale/missing quantities unavailable and interpolation purely visual. Cover V87–V88 and prior freshness/numerical cases. Read [optional-site-workflow.md](../optional-site-workflow.md) and [workflow-assessment.md](../workflow-assessment.md).
+
+## Comments
+
+### 2026-11-03: D07 plan verdict, GK A (11): GO @a0fdf73f with conditions
+
+Draft: [d07/plan.md](../d07/plan.md). Oracle re-derived by GK A at t3. Conditions binding on Step 2:
+
+1. Units: read the raw `buses.unit` beside `process_products.bus_unit`. `""`, `"None"`, NaN, `"MW"` and `"MWh"` mean MW, `t` means t/h, and anything else (kg, GJ) is `unit_unknown`. Tested.
+2. A StorageUnit's rate and SoC take the bus unit, as a Store's do (t/h and t on a tonne bus). Tested on a t bus.
+3. The Link port role from the efficiency sign is nominal. Add `reversed: true` when the value's sign disagrees with it (p_min_pu < 0). Tested. A link with two ports on one bus: the group sums both. Tested.
+4. `snapshot` accepts the native integer label of a RangeIndex network. A tz-aware query against a naive index, or a missing `period` on a multi-period network, gives `invalid_input`, never a 500. Each is tested.
+5. The run id is `services.dispatch_status.dispatch_digest` (str), not `services.results.dispatch_digest` (dict). `run_changed` is tested.
+6. Freshness has one source: availability is gated by `solve_matches_inputs(ctx)` itself, and the finer reasons only label it. One test per reason, including after an AC PF. A mutant that drops the gate must fail.
+7. Run `test_route_chat_disposition`, `test_project_route_acl_policy`, `test_write_surface_lock_policy` and `assistant_route_parity --check` at the trial merge. The GET leaves the network revision, `n.meta`, solver_state and the D06 uids unchanged. Tested.
+8. Store `e` and SoC are never window-summed. Test with generators ≠ stores weightings. A window across two periods applies years per period, with a test, or is refused.
+9. Internal bus: enumerate every class with a port on the bus (Line, Transformer, ShuntImpedance, and bus2..4 of non-member Links). A non-member Link's bus3 on a would-be-internal bus makes it a boundary bus. Tested.
+10. Shares of one target summing above 1 (beyond tolerance) are refused. Tested.
+11. The closed reason-code list is pinned by a test.
+12. The oracle values go into the tests as hand values.
+
+GK A leanings on the owner choices: A backend route, B vintage rows unavailable in SC-03, C unavailable after an AC PF.
+
+### 2026-11-05: triage sweep (AA-FILL-2), role ready-for-agent
+
+Was: `needs-triage — specification proposed; not implemented`. The D07 plan has a GK A GO with six binding conditions (see Comments in the file); the owner choices A/B/C are GK A's leanings (backend route, vintage rows unavailable in SC-03, unavailable after an AC PF) and are taken as the default unless the owner objects. Files: a backend projection route in `pypsa-gui/backend/routers/`, `services/dispatch_status.dispatch_digest` use, `solve_matches_inputs` gate, tests with hand oracles. Blockers: 03 (SC-02; backend, UI and detach all merged, issue still marked in-progress). Reviewers: GK A and UX.
+
+### 2026-11-06: Status corrected to done
+
+SC-03 was already merged before the 2026-11-05 sweep set `ready-for-agent`: the backend route and D07 registry in #1057 (GK OK @8769e87a4fee54f4b5a4853b431a1eab3083b6bf), the Site 3D overlay and timeline playback in #1060 (GK OK and UX OK @2e93d6839c6bdd030af04af8576b78e77cfcbdd4), and the "All carriers" wording in #1087 (GK OK and UX OK @b10ad9c1908e2e29bb4b1f02d7eac7f732117f16). Code: `services/site_scene/results.py`, `routers/site_scene.py` (`GET …/scene/results`), `tests/test_site_scene_results.py`; deviations from the draft are in [d07/plan.md §8](../d07/plan.md). No new build.

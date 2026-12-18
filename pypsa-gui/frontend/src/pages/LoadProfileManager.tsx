@@ -14,7 +14,7 @@ import { safeMax, safeMin } from '../utils/numeric'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-const ACCENT = '#2f81f7'
+const ACCENT = 'var(--color-chart-key)'
 
 function fmtMW(v: number) {
   return v >= 1000 ? `${(v / 1000).toFixed(2)} GW` : `${v.toFixed(1)} MW`
@@ -153,14 +153,14 @@ function ProfileChart({ loadName }: { loadName: string }) {
                 <stop offset="95%" stopColor={ACCENT} stopOpacity={0.03} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
             <XAxis
               dataKey="ts"
-              tick={{ fill: '#9ca3af', fontSize: 9 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 9 }}
               interval="preserveStartEnd"
             />
             <YAxis
-              tick={{ fill: '#9ca3af', fontSize: 10 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 10 }}
               tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(1)}G` : `${v}`}
               width={40}
             />
@@ -317,7 +317,7 @@ export default function LoadProfileManager() {
           <p>• Formats accepted: <span className="font-mono">.xlsx</span>, <span className="font-mono">.xls</span>, <span className="font-mono">.csv</span></p>
           <p className="pt-1 text-[10px]">
             The template provides a 1-week hourly sinusoidal profile (Mon 00:00 → Sun 23:00)
-            scaled between 0 and each load's current static <span className="font-mono">p_set</span>.
+            scaled between 0 and each load's current static demand.
           </p>
         </div>
 
@@ -347,8 +347,8 @@ export default function LoadProfileManager() {
                       <td className="px-2 py-1 font-semibold text-text">{l.name}</td>
                       <td className="px-2 py-1 text-muted">{l.bus}</td>
                       <td className="px-2 py-1 font-mono">{m.rows}</td>
-                      <td className="px-2 py-1 font-mono text-[10px]">{m.start?.slice(0, 10) ?? '–'}</td>
-                      <td className="px-2 py-1 font-mono text-[10px]">{m.end?.slice(0, 10) ?? '–'}</td>
+                      <td className="px-2 py-1 font-mono text-[10px]">{m.start?.slice(0, 10) ?? '—'}</td>
+                      <td className="px-2 py-1 font-mono text-[10px]">{m.end?.slice(0, 10) ?? '—'}</td>
                       <td className="px-2 py-1 font-mono">{fmtMW(m.peak)}</td>
                       <td className="px-2 py-1 font-mono">{fmtMW(m.mean)}</td>
                     </tr>

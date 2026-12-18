@@ -73,9 +73,12 @@ def _off_grid_mvp_b_network() -> pypsa.Network:
     n.add("Generator", "peaker", bus="b", carrier="gas",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=100.0,
           capital_cost=500.0, marginal_cost=200.0)
+    # template-e2e 22 S3: the duration lever acts on candidate storage only,
+    # so the battery is a candidate pinned at 30 MW (same optimum as fixed;
+    # preflight needs an extendable asset's capital_cost > 0, a constant here).
     n.add("StorageUnit", "bat", bus="b", carrier="battery",
-          p_nom=30.0, p_nom_extendable=False,
-          max_hours=4.0, capital_cost=0.0,
+          p_nom=30.0, p_nom_extendable=True, p_nom_min=30.0, p_nom_max=30.0,
+          max_hours=4.0, capital_cost=1.0,
           efficiency_store=0.95, efficiency_dispatch=0.95,
           cyclic_state_of_charge=True)
     n.add("Bus", "grid", carrier="AC")
@@ -179,6 +182,10 @@ def test_mvp_b_off_grid_default_pipeline_fills_levers():
     assert "eh_lever_comparison" in store
     assert store["eh_lever_comparison"]["comparable_solved"] >= 2
     assert "eh_dtc_stress" not in store
+    # template-e2e 22 S3: the table carries the base cost, on the cost section's basis.
+    base = report.sections["cost"].payload["total_system_cost_eur"]
+    assert base is not None
+    assert store["eh_lever_comparison"]["base_cost_eur"] == base
 
 def test_soft_skip_surfaces_skipped_kinds_without_store():
     """Binding: skipped_kinds visible on report payload even when store is None."""
@@ -249,6 +256,43 @@ def test_soft_skip_does_not_swallow_config_errors():
     note = report.sections["levers"].note or ""
     assert "ens_cap_permyriad" in note
     assert "soft-skipped" not in note.lower()
+
+
+def test_an_infeasible_storage_duration_fails_the_lever_stage_closed():
+    """AS-11 follow-up (GK A): only LeverNotApplicable soft-skips. A real config
+    refusal from compare_lever_scenarios (the default 4 h rung on a 0.25-1 h
+    split storage) is recorded as the stage's error, not as a skipped kind."""
+    from services.adequacy import eh_study as S
+    from services.pypsa_service import PyPSAService
+    from services.solver.split_storage import add_split_storage
+
+    n = _weak_mvp_b_network()
+    n.add("Carrier", "high_c_bess")
+    add_split_storage(n, "ride", "crit", "high_c_bess", p_nom=10.0, e_nom_max=10.0, energy_capital_cost=1.0)
+    pack = default_weak_flexible_pack().model_copy(update={
+        "availability": AvailabilityTarget(ens_cap_permyriad=5000.0),
+        "mc_certify_required": False,
+        "dtc_stress_default": False,
+        "levers": default_weak_flexible_pack().levers.model_copy(update={
+            "import_cap": False,
+            "storage_duration": True,
+        }),
+    })
+    PyPSAService.set_network(n)
+    store: dict = {}
+    report = S.run_eh_study(
+        n, pack, SolverConfig(voll=500.0, ens_cap_permyriad=5000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=("apply_pack", "ens_solve", "levers", "assemble"),
+        store=store,
+    )
+    assert report.completeness["levers"] == "not_established"
+    note = report.sections["levers"].note or ""
+    assert note.startswith("storage_duration 4 h is infeasible for split storage ride")
+    assert report.sections["levers"].payload is None       # no skipped_kinds anywhere
+    assert "eh_lever_comparison" not in store
 
 
 def test_all_kinds_soft_skipped_marks_pipeline_skipped():

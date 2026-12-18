@@ -39,17 +39,23 @@ def _cap_binding(mu: float | None, slack: float | None, cap_value: float = 0.0) 
     return abs(mu) > 1e-6
 
 
-def compute_emissions(n, source, *, result_df):
+def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
     """
     CO2 emissions by carrier, generator and period.
 
     Lifted from `routers.results.get_emissions`, which keeps the network
     lookup, the `_dispatch_ready` gate and the `_state` reads. Returns the
     payload dict, or `None` where the handler returns 204.
+
+    `goal_cap` is the solve's CO2 limit goal result (`last_co2_cap`, DC review
+    02): its rows exist only during the solve, so they are listed in `caps`
+    from it, flagged ``"goal": True``, in the same shape as a stored cap.
     """
     import math as _math
 
     import pandas as _pd
+
+    from services.co2_override import flat_t_per_mwh, intensity_series
     src = source if source in ("lopf", "ac_pf") else "lopf"
     p = result_df(n, "generators_t", "p", src)
     if p is None or p.empty:
@@ -132,6 +138,17 @@ def compute_emissions(n, source, *, result_df):
     co2_by_carrier: dict[str, float] = co2_intensity_map(n)
 
     gens = n.generators
+    # homer-parity 02e: a curve genset's no-load fuel (MWh of fuel, no efficiency) emits per committed hour.
+    from services import fuel_curve as _fuel_curve
+
+    # From the LP's solved status: a power-flow source has none of its own.
+    no_load_t = _fuel_curve.no_load_fuel_t(n) if src == "lopf" else _pd.DataFrame()
+    no_load_per_period = _energy_by_period(no_load_t) if not no_load_t.empty else {}
+    no_load_horizon = (
+        no_load_t.multiply(w_series.reindex(no_load_t.index).fillna(0.0), axis=0).sum(axis=0)
+        if not no_load_t.empty
+        else _pd.Series(dtype=float)
+    )
 
     # Per-period accumulators. Keyed by period (or None for flat).
     period_totals: dict = {}                          # period → total tCO2
@@ -154,16 +171,24 @@ def compute_emissions(n, source, *, result_df):
     for name in gens.index:
         g_carrier = (str(gens.at[name, "carrier"]) if "carrier" in gens.columns else "").lower()
         intensity = co2_by_carrier.get(g_carrier, 0.0)
-        eff = float(gens.at[name, "efficiency"]) if "efficiency" in gens.columns else 1.0
-        if not _math.isfinite(eff) or eff <= 0:
-            eff = 1.0
-        out_intensity = intensity / eff if intensity != 0 else 0.0
+        # GK B H1: a curve genset's fuel per MWh is its slope, not 1 / efficiency.
+        out_intensity = flat_t_per_mwh(gens.loc[name], intensity)
         mwh_horizon = float(gen_energy_horizon.get(name, 0.0))
         if not _math.isfinite(mwh_horizon):
             mwh_horizon = 0.0
         tCO2_horizon = mwh_horizon * out_intensity
+        # A per-snapshot intensity (`services.co2_override`, e.g. the grid's by
+        # period) counts each snapshot's own MWh el: sum of w x p x intensity.
+        # Ticket 23: a per-snapshot efficiency counts each snapshot at its own
+        # value, as PyPSA's CO2 constraint does; an override figure still wins.
+        ovr = intensity_series(n, name, intensity, out_intensity, p.index)
+        ovr_per_period = _energy_by_period(_pd.DataFrame({name: p[name] * ovr})) if ovr is not None else None
+        if ovr_per_period is not None:
+            tCO2_horizon = sum(float(e.get(name, 0.0)) for e in ovr_per_period.values())
+        no_load_tCO2 = float(no_load_horizon.get(name, 0.0)) * intensity
+        tCO2_horizon += no_load_tCO2
         total_t += tCO2_horizon
-        if intensity != 0:
+        if intensity != 0 or ovr is not None:
             carrier_totals[g_carrier] = carrier_totals.get(g_carrier, 0.0) + tCO2_horizon
         rows_by_gen.append({
             "name": str(name),
@@ -171,6 +196,7 @@ def compute_emissions(n, source, *, result_df):
             "energy_mwh": mwh_horizon,
             "tCO2": tCO2_horizon,
             "intensity_tCO2_per_MWh_out": out_intensity,
+            **({"no_load_tCO2": no_load_tCO2} if name in no_load_t.columns else {}),
         })
         # Per-period split. On flat networks period_key=None; on multi-period
         # each (period, generator) gets one row.
@@ -178,13 +204,21 @@ def compute_emissions(n, source, *, result_df):
             mwh = float(energy_p.get(name, 0.0))
             if not _math.isfinite(mwh):
                 mwh = 0.0
-            tCO2 = mwh * out_intensity
+            p_out = out_intensity
+            tCO2 = mwh * p_out
+            if ovr_per_period is not None:
+                tCO2 = float(ovr_per_period[period_key].get(name, 0.0))
+                p_out = tCO2 / mwh if mwh else out_intensity
+            nl_p = no_load_per_period.get(period_key)
+            nl_tCO2 = float(nl_p.get(name, 0.0)) * intensity if nl_p is not None else 0.0
+            tCO2 += nl_tCO2
             _accumulate(period_key, tCO2, g_carrier, {
                 "name": str(name),
                 "carrier": g_carrier,
                 "energy_mwh": mwh,
                 "tCO2": tCO2,
-                "intensity_tCO2_per_MWh_out": out_intensity,
+                "intensity_tCO2_per_MWh_out": p_out,
+                **({"no_load_tCO2": nl_tCO2} if name in no_load_t.columns else {}),
             })
 
     # ── Storage emissions ────────────────────────────────────────────────
@@ -315,7 +349,9 @@ def compute_emissions(n, source, *, result_df):
             for cap_name in gc.index[mask]:
                 cap_value = float(gc.at[cap_name, "constant"])
                 mu_raw = float(gc.at[cap_name, "mu"]) if "mu" in gc.columns else None
-                mu = mu_raw if mu_raw is not None else 0.0
+                # A missing or non-finite dual is unknown, not a 0 EUR/tCO2
+                # price (A1.6): null. A finite mu of 0 (a slack cap) stays 0.
+                mu = mu_raw if mu_raw is not None and _math.isfinite(mu_raw) else None
                 # Which period does this cap apply to (if any)?
                 ip_raw = gc.at[cap_name, "investment_period"] if "investment_period" in gc.columns else None
                 ip_norm: Any = None
@@ -344,7 +380,7 @@ def compute_emissions(n, source, *, result_df):
                     "scope": "period" if ip_norm is not None else "horizon",
                     "cap_tCO2": cap_value if _math.isfinite(cap_value) else None,
                     "used_tCO2": used,
-                    "shadow_price_eur_per_tCO2": mu if _math.isfinite(mu) else 0.0,
+                    "shadow_price_eur_per_tCO2": mu,
                     "slack_tCO2": slack,
                     "binding": _cap_binding(mu_raw, slack, cap_value),
                 }
@@ -356,12 +392,21 @@ def compute_emissions(n, source, *, result_df):
                         "active": True,
                         "name": str(cap_name),
                         "cap_tCO2": cap_value if _math.isfinite(cap_value) else None,
-                        "shadow_price_eur_per_tCO2": mu if _math.isfinite(mu) else 0.0,
+                        "shadow_price_eur_per_tCO2": mu,
                         "slack_tCO2": slack,
                         "binding": cap_entry["binding"],
                     }
     except Exception:
         pass
+    if goal_cap:
+        from services.solver.co2_cap import cap_entries
+
+        for cap_entry in cap_entries(goal_cap, total_t, period_totals):
+            caps.append(cap_entry)
+            if not cap_info.get("active"):
+                cap_info = {k: cap_entry[k] for k in (
+                    "active", "name", "cap_tCO2", "shadow_price_eur_per_tCO2",
+                    "slack_tCO2", "binding")}
 
     return {
         "total_tCO2": total_t,

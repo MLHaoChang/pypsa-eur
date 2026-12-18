@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Guided Assets & sizing no longer counts an asset pinned by equal size bounds (an IPP's wind and PV plant) as 'sized by the study'; it counts as fixed and joins the fixed-capacity sum.

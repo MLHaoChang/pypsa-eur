@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Each PSS/E case of the campus grid study now shows which dynamic model each unit has. Expert lists the records and status per unit (modelled, placeholder, pending, no model); Guided lists the units by status in plain words and says when no campus unit is modelled with every value sourced yet.

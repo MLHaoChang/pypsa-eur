@@ -31,6 +31,8 @@ _FIELDS = {'source_id', 'family', 'session_id', 'tool_use_id', 'tool_name',
 _QUESTION_STATES = {'waiting_for_input', 'followed_up', 'superseded'}
 _CONFIRM_STATES = {'waiting_for_approval', 'approved', 'rejected', 'expired',
                    'aborted', 'revoked', 'unavailable'}
+# Study harness §6.6: a harness run's state changes the companion shows.
+RUN_STATES = {'needs_user', 'completed', 'failed', 'paused'}
 
 
 def _text(value, size):
@@ -73,6 +75,10 @@ def _question(payload):
 
 def _validate(record):
     fields = _FIELDS | {'source_gap'} if isinstance(record, dict) and record.get('family') == 'source_gap' else _FIELDS
+    if isinstance(record, dict) and record.get('family') == 'run' and 'data_items' in record:
+        fields = fields | {'data_items'}  # issue 21d: a data stop's item count, nothing else
+    if isinstance(record, dict) and record.get('family') == 'run' and 'gaps' in record:
+        fields = fields | {'gaps'}  # study harness 07 (HH-09A): a completed run's uncovered-part count
     if isinstance(record, dict) and record.get('family') == 'source_gap' and 'followups' in record:
         fields = fields | {'followups'}
     if not isinstance(record, dict) or set(record) != fields:
@@ -83,10 +89,11 @@ def _validate(record):
     for field, size in (('session_id', 200), ('tool_use_id', 200), ('tool_name', 120)):
         _text(record[field], size)
     family = record['family']
-    if family not in {'question', 'confirmation', 'source_gap'}:
+    if family not in {'question', 'confirmation', 'source_gap', 'run'}:
         raise ValueError('invalid decision family')
     states = (_QUESTION_STATES if family == 'question' else
-              {'source_gap_recorded'} if family == 'source_gap' else _CONFIRM_STATES)
+              {'source_gap_recorded'} if family == 'source_gap' else
+              RUN_STATES if family == 'run' else _CONFIRM_STATES)
     if record['native_status'] not in states:
         raise ValueError('invalid decision status')
     if type(record['revision']) is not int or not 1 <= record['revision'] <= 1000000:
@@ -114,6 +121,16 @@ def _validate(record):
         if (record['tool_use_id'] != record['source_gap']['turn_id']
                 or record['source_id'] != _gap_id(record['source_gap']['answer_id'])):
             raise ValueError('invalid source gap identity')
+    elif family == 'run':
+        if record['question'] is not None or record['tool_name'] != 'harness_run' \
+                or record['session_id'] != 'run:' + _uuid(record['tool_use_id']):
+            raise ValueError('invalid run notice')
+        if 'data_items' in record and (type(record['data_items']) is not int or record['data_items'] < 1
+                                       or record['native_status'] != 'needs_user'):
+            raise ValueError('invalid run notice')
+        if 'gaps' in record and (type(record['gaps']) is not int or record['gaps'] < 1
+                                 or record['native_status'] != 'completed'):
+            raise ValueError('invalid run notice')
     elif record['question'] is not None:
         raise ValueError('confirmation arguments prohibited')
     return record
@@ -322,6 +339,13 @@ def _failed(owner, project, failed):
         return key in _FAILURES
 
 
+def unavailable(owner, project):
+    """Whether this owner's attention records for the project could not be
+    written lately: the in-app notice may not reach them (study harness
+    issue 08 reads it before offering an unattended run)."""
+    return _failed(owner, str(project), False)
+
+
 def _update(owner, project, change=None):
     directory = owned_snapshots.directory('chat-attention', owner, project)
     if change is None and not directory.exists() and not directory.is_symlink():
@@ -411,6 +435,31 @@ def confirmation(session, pc, tool_use_id, state='waiting_for_approval'):
     _observe(session, getattr(pc, 'project_id', None), change)
 
 
+def run_notice(owner, project, task_id, state, seq, data_items=None, gaps=None):
+    """One record per harness-run state change (`harness/runner.py`): the
+    run's id and state only, never its values. `seq` makes each change its own
+    record, and the same change written twice one record. A data stop adds
+    only its item count, `data_items` (issue 21d, SH21D-NOTICE-1); every other
+    record has no such field. A completed run whose hand-off found parts of
+    the request not covered adds only their count, `gaps` (issue 07, HH-09A)."""
+    def change(records):
+        source = hashlib.sha256(f'run:{task_id}:{seq}'.encode()).hexdigest()
+        if any(r['source_id'] == source for r in records):
+            return
+        now = time.time()
+        records.append(_validate(dict(source_id=source, family='run', session_id='run:' + task_id,
+            tool_use_id=task_id, tool_name='harness_run', native_status=state, revision=1,
+            created_at=now, observed_at=now, question=None,
+            **({'data_items': data_items} if data_items is not None else {}),
+            **({'gaps': gaps} if gaps is not None else {}))))
+    try:
+        _update(owner, str(project), change)
+        return True
+    except _ERRORS:
+        _failed(owner, str(project), True)
+        return False
+
+
 def project_records(owner, project, live):
     """Private display projection, including exact current native availability."""
     try:
@@ -424,7 +473,20 @@ def project_records(owner, project, live):
                   and (record['source_id'], record['session_id'], record['tool_name']) in pending
                   and record['native_status'] == 'waiting_for_approval')
         state = record['native_status']
-        if record['family'] == 'question':
+        if record['family'] == 'run':
+            status = 'needs_user' if state in ('needs_user', 'paused') else 'decision_recorded'
+            reason = (f"The harness run waits for data ({record['data_items']} "
+                      f"item{'s' if record['data_items'] != 1 else ''}); open it to see "
+                      f"{'them' if record['data_items'] != 1 else 'it'}."
+                      if 'data_items' in record else
+                      (f"The study run finished: {record['gaps']} part{'s' if record['gaps'] != 1 else ''} "
+                       "of the request "
+                       f"{'are' if record['gaps'] != 1 else 'is'} not covered, and its report names "
+                       f"{'them' if record['gaps'] != 1 else 'it'}.")
+                      if 'gaps' in record else
+                      'The harness run stopped for you; open it to see why and what it waits on.'
+                      if status == 'needs_user' else 'The harness run ended; open it to read its stages.')
+        elif record['family'] == 'question':
             status = 'waiting_for_input' if state == 'waiting_for_input' else 'decision_recorded'
             reason = ('Inspect the recorded question. Continue through an ordinary chat turn; this view cannot answer it.'
                 if state == 'waiting_for_input' else

@@ -57,18 +57,23 @@ import uuid
 from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DBSession
 from starlette.concurrency import run_in_threadpool
 
 from db.models import Project, User
 from db.session import get_db
+from models.flex_archetypes import BackupMode
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import campus_electrical_service as ce
 from services import campus_grid_code_service as gc
-from services.upload_guard import UploadBudget
+from services import campus_judgment
+from services import equipment_schedule
+from services.http_filenames import content_disposition
+from services.upload_guard import UploadBudget, read_capped
 
 router = APIRouter()
 
@@ -93,10 +98,21 @@ class IslandPresetBody(BaseModel):
     preset: str | None = None
 
 
+class IslandPatchBody(BaseModel):
+    #: The fields to change, by name: ``{units?: {unit: {field: value}},
+    #: requirements?: {field: value}}``; the service merges, checks and saves.
+    patch: dict
+    #: The ``revision`` the editor read (GET); a changed sidecar is a 409.
+    base: str | None = None
+
+
 class IslandConfigBody(BaseModel):
     #: The raw sidecar; gridspine's schema validates it in the service (422
     #: naming the field) and the service caps its size (413).
     config: dict
+    #: The ``revision`` the editor read (GET); a changed sidecar is a 409, so a
+    #: whole-config save cannot drop a change made since (optional, as on PATCH).
+    base: str | None = None
 
 
 class IslandStudyBody(BaseModel):
@@ -107,7 +123,9 @@ class IslandStudyBody(BaseModel):
 class RunSettings(BaseModel):
     k: int = Field(ce.DEFAULTS["k"], ge=1, le=50)
     pf: float | None = Field(None, gt=0, le=1)
-    profile: str = Field(ce.DEFAULTS["profile"], min_length=1, max_length=64)
+    #: None: the project's grid code when one is set, else the default (GRID-04). A named one is checked
+    #: against a set grid code in ``campus_electrical_service._settings``.
+    profile: str | None = Field(None, min_length=1, max_length=64)
     margin: float = Field(ce.DEFAULTS["margin"], ge=0, le=2)
     n_minus_1: bool = True
     #: Buy the electrical assets from the library after sizing (plan C9).
@@ -245,14 +263,60 @@ def cancel_milp(
 async def get_grid_readiness(profile: str | None = None, proj: AuthorizedProject = ProjectAccessDep,
                              db: DBSession = Depends(get_db)):
     """The project's grid-readiness scorecard against grid-code ``profile``
-    (default: the campus study's last-run profile, else ``eu_rfg_dcc_ce``):
+    (default: the project's grid code, ``grid_code_setting.resolve``):
     rows ``{id, requirement, limit, unit, source, project_value, verdict,
-    assumed, note, section, target}``. Advisory and read only; it reads the
-    saved network, so it parses a netCDF off the event loop. 422 for an
-    unknown profile."""
+    assumed, note, section, target}``, and ``network`` (``live``, ``saved`` or
+    ``out_of_date``). Advisory and read only: it scores a copy of the loaded
+    network (unsaved edits included), or the saved netCDF when the project is
+    not loaded or a run holds it (DC walkthrough 04), off the event loop. 422
+    for an unknown profile."""
     from services.adequacy.grid_readiness import grid_readiness_for
 
     return await run_in_threadpool(grid_readiness_for, _row(proj, db), profile)
+
+
+# ── the project's grid code (owner decision GRID-04) ────────────────────────
+
+class GridCodeBody(BaseModel):
+    profile: str = Field(..., min_length=1, max_length=64)
+
+
+@router.get("/{name}/grid-code-setting")
+def get_grid_code(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The grid code the project is held to, as every reader resolves it:
+    ``{id, title, source, missing, process, trgc}``. ``source`` is ``set``
+    (the project's setting), ``last_run`` (the campus study's last run) or
+    ``default``; ``missing`` when the stored id no longer loads; ``trgc`` when
+    the profile puts the SAGC/TRGC submission chain in force. Read only: it
+    writes nothing. 409 for a project that is not a hub."""
+    from services import grid_code_setting
+
+    row = _row(proj, db)
+    ce.require_capacity_expansion(row)
+    return grid_code_setting.resolve(row)
+
+
+@router.put("/{name}/grid-code-setting")
+def put_grid_code(
+    body: GridCodeBody,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Set the project's grid code to ``profile`` (a shipped or published
+    profile id) and return it resolved, as GET does. 422
+    ``unknown_grid_code_profile`` for any other id. The same id again writes
+    nothing. A campus study held to another profile reads as changed since
+    its run (``grid_code_changed``)."""
+    from services import grid_code_setting
+
+    _check_lock(proj, db, user)
+    row = _row(proj, db)
+    ce.require_capacity_expansion(row)
+    try:
+        return grid_code_setting.put(row, body.profile)
+    except grid_code_setting.UnknownProfile as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": "unknown_grid_code_profile", "message": str(exc)})
 
 
 class LimitBody(BaseModel):
@@ -309,6 +373,461 @@ def delete_grid_readiness_limit(
     return {"item": item, "cleared": cleared}
 
 
+# ── the data-centre backup (DC grid readiness 03) ───────────────────────────
+
+class DcBackupAssessBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    #: None assesses the stored mode; a mode here is a what-if, never stored.
+    mode: BackupMode | None = None
+
+
+def _dc_backup_error(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=422, detail={
+        "error_kind": "dc_backup_invalid", "message": str(exc), "field": exc.field})
+
+
+def _eh_templates():
+    from routers.projects import _eh_templates_module
+
+    tpl = _eh_templates_module()
+    if tpl is None:
+        raise HTTPException(status_code=503, detail="the Energy Hub templates are not shipped")
+    return tpl
+
+
+@router.put("/{name}/dc-backup")
+def save_dc_backup(
+    body: dict = Body(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Store the data-centre project's backup setting (``mode`` genset, bess
+    or hybrid, and the BESS assumptions) after the create body's checks;
+    returns the stored backup. Writes ``eh_template.json`` only: the saved
+    network and the investment case are untouched. 422 ``dc_backup_invalid``
+    for a refused setting or a project that is not a data centre."""
+    from services import project_registry
+    from services.adequacy import dc_backup
+
+    _check_lock(proj, db, user)
+    try:
+        return dc_backup.save_backup(project_registry.project_dir(_row(proj, db)),
+                                     _eh_templates(), body)
+    except dc_backup.DcBackupError as exc:
+        raise _dc_backup_error(exc) from exc
+    except dc_backup.DcBackupBusy as exc:
+        # Retryable: another marker write or an undo holds the lock
+        # (UM10-UNDO-1). Nothing was stored.
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "dc_backup_busy", "message": str(exc)}) from exc
+
+
+@router.put("/{name}/dc-load")
+def save_dc_load(
+    body: dict = Body(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Change a data-centre project's IT load (``phases``: each phase's
+    ``it_mw``, the COD dates fixed; te 20), PUE at design, critical share,
+    backup mode (``backup.mode``) or power ``architecture`` after creation
+    (te 04), or the cooling plant (DC 13): ``cooling`` null turns the plant
+    off (with every phase's override), an object replaces the spec-level block
+    whole (a field it leaves out takes its default, marked assumed in the
+    ledger), and ``phases[i].cooling`` does the same for one phase. ``layout``
+    (DC 14) null removes the deployment-unit layout and an object replaces it
+    whole; it moves the marker only, never the network (no undo step). The merged
+    spec passes the create body's checks over every phase; an IT load, PUE,
+    critical-share or cooling-plant change rewrites the IT and cooling series
+    and the plant on the open project's network
+    (one undo step), and the stored spec, envelope and ledger follow, all or
+    nothing. ``overwrite_series`` replaces a series the user edited (else 409
+    ``dc_series_edited``). The gas and fuel-cell candidates (DC COH 12b:
+    ``ccgt_candidate``, ``scgt_candidate``, ``fuel_cell_candidate``) move each
+    changed unit's generators, ledger rows and finance settings together, in
+    one undo step. 422 ``dc_load_invalid`` names the field; 409
+    ``project_not_open`` / ``study_running`` / ``dc_load_busy`` /
+    ``dc_candidate_pack``; 500 ``dc_load_write_failed`` after a full rollback."""
+    from services import dirty_state, project_registry
+    from services.dc_candidates import KEYS as CANDIDATE_KEYS
+    from services.dc_load_update import (
+        SERIES_KEYS,
+        WORKLOAD_KEYS,
+        DcLoadUpdateError,
+        update_dc_load,
+    )
+    from services.dispatch_status import clear_dispatch
+    from services.network_undo import push_undo_snapshot
+    from services.pypsa_service import PyPSAService
+    from services.undo_service import pop as pop_undo
+
+    _check_lock(proj, db, user)
+    patch = dict(body)
+    overwrite = bool(patch.pop("overwrite_series", False))
+    # Before any write: a live study reads the network this edits.
+    row = _row(proj, db)
+    own = PyPSAService.get_context(project_registry.registry_key(row))
+    if own is not None:
+        PyPSAService.refuse_if_study_running("change the data-centre load", ctx=own)
+    PyPSAService.refuse_if_study_running("change the data-centre load")
+    ctx = PyPSAService.get_active_context()
+    # Only the project open in the foreground: an unsaved draft or another
+    # project's network is never rewritten by a PUT naming this one.
+    resident = ctx.loaded_project == proj.name and ctx.network is not None
+    project_dir = project_registry.project_dir(row)
+    pushed = False
+    try:
+        with PyPSAService.get_lock():
+            if resident and any(k in patch for k in (*SERIES_KEYS, *CANDIDATE_KEYS)):
+                # The series are rewritten: one undo step. A marker-only edit
+                # (backup mode, architecture) is not on the stack, as dc-backup.
+                push_undo_snapshot()
+                pushed = True
+            try:
+                out = update_dc_load(
+                    project_dir,
+                    _eh_templates(),
+                    patch,
+                    ctx.network if resident else None,
+                    overwrite_series=overwrite,
+                    solver_state=ctx.solver_state if resident else None,
+                )
+            except Exception:
+                # Any failure after the push (a refusal, a busy marker, a
+                # failed write) leaves the undo depth as it was (GK A F1).
+                if pushed:
+                    pop_undo()
+                raise
+            if out["series_changed"]:
+                clear_dispatch(ctx.network)
+                dirty_state.bump_inputs(ctx)
+                dirty_state.bump_revision(ctx)
+                dirty_state.mark_dirty(ctx)
+            elif (
+                resident
+                and out.get("spec_changed")
+                and any(k in patch for k in WORKLOAD_KEYS)
+            ):
+                # DC COH 05a: a workload or ambient change moves the input
+                # fingerprint even when it left both series as they were.
+                dirty_state.bump_inputs(ctx)
+                dirty_state.mark_dirty(ctx)
+            if pushed and not out["series_changed"]:
+                pop_undo()  # same values: nothing changed, no step
+            return out
+    except DcLoadUpdateError as exc:
+        status = (
+            409
+            if exc.kind in ("project_not_open", "dc_series_edited", "dc_candidate_pack")
+            else 422
+        )
+        raise HTTPException(
+            status_code=status,
+            detail={"error_kind": exc.kind, "message": str(exc), "field": exc.field},
+        ) from exc
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error_kind": "dc_load_busy",
+                "message": "the project's template metadata is busy; try again",
+            },
+        ) from exc
+    except OSError as exc:  # after update_dc_load's rollback (GK B (99) 7)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error_kind": "dc_load_write_failed",
+                "message": "The change could not be saved: the project's files could "
+                "not be written. Nothing changed; try again.",
+            },
+        ) from exc
+
+
+@router.get("/{name}/dc-load")
+def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The data-centre load inputs with their source and unit (DC COH 05a): IT
+    per phase, workload kind and mix, critical share (a fraction, with its %
+    for display), PUE at design and the three ambient fields. Each carries
+    ``source``: ``template default`` or ``user``; with the cooling plant on,
+    PUE reads ``cooling plant (derived)``. Read only. 422 ``dc_load_invalid``
+    for a project that is not a data centre with a load spec."""
+    from services import project_registry
+    from services.adequacy.dc_backup import DcBackupError
+    from services.dc_load_inputs import read_inputs
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    net = ctx.network if ctx.loaded_project == proj.name else None
+    try:
+        with PyPSAService.get_lock():
+            return read_inputs(
+                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
+            )
+    except DcBackupError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc
+
+
+@router.get("/{name}/dc-cooling-plant")
+def get_dc_cooling_plant(proj: AuthorizedProject = ProjectAccessDep):
+    """The data-centre cooling plant's outputs (DC 13) on the project open in
+    the foreground: ``{"plant": null}`` with the plant off; else ``plant``
+    (``dc_cooling_plant.outputs``: hourly PUE, null in hours without IT load,
+    and per period PUE, water, WUE, chiller size and assumed fields, with
+    each period's cooling ``type`` and ``water_modelled``), ``basis``
+    (``solved`` or unsolved), ``run_state`` and ``cooling_plant_note``. Read
+    only. 409 ``project_not_open`` when the project is not the one open."""
+    from services import dc_cooling_plant
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != proj.name or ctx.network is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error_kind": "project_not_open",
+                "message": "dc_load: open the project to read its cooling plant",
+                "field": None,
+            },
+        )
+    with PyPSAService.get_lock():
+        return dc_cooling_plant.view(ctx.network)
+
+
+@router.post("/{name}/dc-backup/assess")
+async def assess_dc_backup(
+    body: DcBackupAssessBody,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Size the backup in ``mode`` (default: the stored one), prove it over
+    the outage window and price it against the genset fleet: ``{sizing,
+    window, proof, cost_delta, ...}``. Read only: solves run on a private
+    copy of the saved network. Lock-checked as the island study is."""
+    from services import project_registry
+    from services.adequacy import dc_backup
+
+    _check_lock(proj, db, user)
+    project_dir = project_registry.project_dir(_row(proj, db))
+    tpl = _eh_templates()
+    try:
+        return await run_in_threadpool(dc_backup.assess_project, project_dir, tpl, body.mode)
+    except dc_backup.DcBackupError as exc:
+        raise _dc_backup_error(exc) from exc
+
+
+class DcArchitectureCompareBody(BaseModel):
+    """The power-architecture screen's one input (DC 05): the price per MWh of
+    facility energy. None reads the project's tariff energy component."""
+
+    model_config = ConfigDict(extra="forbid")
+    energy_price_per_mwh: float | None = None
+
+
+@router.post("/{name}/dc-architecture/compare")
+async def compare_dc_architecture(
+    body: DcArchitectureCompareBody,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Screen the four power architectures (AC, MV UPS, 800 VDC, SST) against
+    the project's own on the saved network: energy, effective PUE, peak within
+    the import limit, capex and the NPV delta at the range ends, and the grid
+    services each can offer with the scorecard's verdicts. No solve; writes
+    nothing. 422 with a ``dc_architecture_*`` error kind for each refusal."""
+    from services import dc_architecture, project_registry
+
+    _check_lock(proj, db, user)
+    project_dir = project_registry.project_dir(_row(proj, db))
+    tpl = _eh_templates()
+    try:
+        return await run_in_threadpool(dc_architecture.compare_project, project_dir, tpl,
+                                       energy_price_per_mwh=body.energy_price_per_mwh)
+    except dc_architecture.DcArchitectureError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": exc.kind, "message": str(exc), "field": exc.field}) from exc
+
+
+# ── the PSS/E hand-off bundles of the latest run (grid-compliance 23) ───────
+
+@router.get("/{name}/psse")
+def list_psse_bundles(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The latest campus run's PSS/E bundles, and whether the run is stale."""
+    return ce.psse_bundles(_row(proj, db))
+
+
+@router.get("/{name}/psse/{bundle}/download")
+def download_psse_bundle(bundle: str, proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """One bundle as a zip. The name must be in the listing, so no path
+    assembled from client input is opened; a bundle of a stale run is served
+    with ``X-Run-Stale: true``."""
+    data, stale = ce.psse_bundle_zip(_row(proj, db), bundle)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": content_disposition(f"{bundle}.zip"),
+                             "X-Run-Stale": "true" if stale else "false"})
+
+
+# ── the pack read-back judgment of the latest run (grid-compliance 22) ──────
+
+@router.post("/{name}/psse/{bundle}/emt/results")
+async def upload_pack_results(
+    bundle: str,
+    files: list[UploadFile] = File(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """The engineer's EMT results for one bundle's pack (``<case id>.csv``,
+    ``.inf``, ``.out`` or ``_NN.out``, and a case's ``.status.txt`` poll log): saved into the pack, then the pack is
+    judged against the run (GC-07 read-back). All files share one size cap."""
+    _check_lock(proj, db, user)
+    if len(files) > campus_judgment.MAX_RESULT_FILES:
+        raise HTTPException(status_code=413, detail={
+            "error_kind": "campus_results_too_many",
+            "message": f"at most {campus_judgment.MAX_RESULT_FILES} result files per upload"})
+    got, used = [], 0
+    for f in files:  # each file under its own cap and all of them under the total, refused while reading
+        per_file = campus_judgment.MAX_RESULT_FILE_BYTES
+        left = campus_judgment.MAX_RESULT_BYTES - used
+        try:
+            data = await read_capped(f, min(per_file, left))
+        except HTTPException as exc:
+            if exc.status_code != 413:
+                raise
+            if per_file <= left:
+                raise HTTPException(status_code=413, detail={
+                    "error_kind": "campus_result_too_large",
+                    "message": f"{f.filename} exceeds {per_file // (1024 * 1024)} MB"}) from exc
+            raise HTTPException(status_code=413, detail={
+                "error_kind": "campus_results_too_large",
+                "message": f"the result files exceed {campus_judgment.MAX_RESULT_BYTES // (1024 * 1024)} MB together",
+            }) from exc
+        used += len(data)
+        got.append((f.filename or "", data))
+    return await run_in_threadpool(campus_judgment.add_results, _row(proj, db), bundle, got)
+
+
+@router.post("/{name}/psse/{bundle}/emt/judge")
+async def judge_pack(bundle: str, proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db),
+                     user: User | None = Depends(optional_user)):
+    """Judge one bundle's pack again on the results it holds; replaces the stored judgment."""
+    _check_lock(proj, db, user)
+    return await run_in_threadpool(campus_judgment.judge, _row(proj, db), bundle)
+
+
+@router.get("/{name}/judgment")
+def get_pack_judgment(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The latest run's stored pack judgment, as the read-back wrote it, with its status counts."""
+    return campus_judgment.get_judgment(_row(proj, db))
+
+
+# ── the PowerFactory (DGS) hand-off (grid-compliance 09, item 6) ──
+
+@router.get("/{name}/powerfactory")
+def list_powerfactory_bundles(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The latest campus run's PowerFactory (DGS) bundles, and whether the run is stale."""
+    return ce.powerfactory_bundles(_row(proj, db))
+
+
+@router.get("/{name}/powerfactory/{bundle}/download")
+def download_powerfactory_bundle(bundle: str, proj: AuthorizedProject = ProjectAccessDep,
+                                 db: DBSession = Depends(get_db)):
+    """One PowerFactory bundle as a zip, picked from the listing as the PSS/E download is."""
+    data, stale = ce.powerfactory_bundle_zip(_row(proj, db), bundle)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": content_disposition(f"{bundle}.zip"),
+                             "X-Run-Stale": "true" if stale else "false"})
+
+
+# ── the control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a) ──
+
+@router.get("/{name}/control-settings")
+def get_control_settings(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The picked sheet as the pack listing shows it (`ce.control_settings_sheet`); the PSS/E listing carries it too."""
+    return ce.control_settings_sheet(_row(proj, db))
+
+
+@router.get("/{name}/control-settings/{file}")
+def download_control_settings(file: str, proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """``control_settings.csv`` or ``control_settings.json`` of the picked row, checked against the sha256 the pick
+    recorded; ``X-Sheet-State`` is fresh, stale or unknown against the latest campus run."""
+    data, media, state = ce.control_settings_file(_row(proj, db), file)
+    return Response(data, media_type=media,
+                    headers={"Content-Disposition": content_disposition(file), "X-Sheet-State": state})
+
+
+# ── the background voltage harmonics at the PCC (grid-compliance 29) ──
+
+@router.get("/{name}/background-harmonics")
+def get_background_harmonics(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The stored field measurement of the background harmonics at the PCC, if any."""
+    return ce.get_background(_row(proj, db))
+
+
+@router.put("/{name}/background-harmonics")
+async def put_background_harmonics(
+    file: UploadFile = File(...),
+    source: str = Form(""),
+    measured_on: str = Form(""),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """A field measurement (CSV of harmonic order and % of the nominal fundamental) with who measured it and
+    when; checked now against the campus PCC, taken by the next campus run. At most the cap plus one byte is
+    read into memory, so the service refuses anything longer by its length (the server has already spooled the
+    body by then)."""
+    _check_lock(proj, db, user)
+    data = await file.read(ce.MAX_BACKGROUND_BYTES + 1)
+    return await run_in_threadpool(ce.put_background, _row(proj, db), data, source, measured_on, file.filename)
+
+
+@router.delete("/{name}/background-harmonics")
+def delete_background_harmonics(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db),
+                                user: User | None = Depends(optional_user)):
+    """Remove the stored measurement; the next campus run has none."""
+    _check_lock(proj, db, user)
+    return ce.delete_background(_row(proj, db))
+
+
+@router.get("/{name}/contingency-list")
+def get_contingency_list(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The stored TSO contingency list's record and its upload report (grid compliance GC-26), if any."""
+    return ce.get_contingency_list(_row(proj, db))
+
+
+@router.put("/{name}/contingency-list")
+async def put_contingency_list(
+    file: UploadFile = File(...),
+    conmap: UploadFile | None = File(None),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """The TSO's contingency list (a PSS/E ``.con``, with its ``.conmap.csv`` label map when the ``.con`` is
+    marked, or a CSV), checked now against the saved campus and taken by the next campus run's planning
+    screen. The answer reports each unmatched or unsupported element with its line. At most the cap plus one
+    byte of each file is read into memory, so the service refuses anything longer by its length."""
+    _check_lock(proj, db, user)
+    data = await file.read(ce.MAX_CONTINGENCY_BYTES + 1)
+    mapping = await conmap.read(ce.MAX_CONTINGENCY_BYTES + 1) if conmap is not None else None
+    return await run_in_threadpool(ce.put_contingency_list, _row(proj, db), data, file.filename, mapping)
+
+
+@router.delete("/{name}/contingency-list")
+def delete_contingency_list(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db),
+                            user: User | None = Depends(optional_user)):
+    """Remove the stored list; the next campus run screens the campus N-1."""
+    _check_lock(proj, db, user)
+    return ce.delete_contingency_list(_row(proj, db))
+
+
 # ── the island sidecar and study (campus island plan, I9a) ──────────────────
 
 @router.get("/{name}/island")
@@ -332,9 +851,24 @@ def save_island(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Save the island sidecar, validated by gridspine's schema."""
+    """Save the island sidecar, validated by gridspine's schema. A stale
+    ``base`` is a 409 ``island_config_changed``."""
     _check_lock(proj, db, user)
-    return ce.save_island(_row(proj, db), body.config)
+    return ce.save_island(_row(proj, db), body.config, body.base)
+
+
+@router.patch("/{name}/island")
+def patch_island(
+    body: IslandPatchBody,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Change some island settings (a unit's controls, a requirement) without
+    resending the rest: merged into the stored sidecar, validated, saved. A
+    stale ``base`` is a 409 ``island_config_changed``."""
+    _check_lock(proj, db, user)
+    return ce.patch_island(_row(proj, db), body.patch, body.base)
 
 
 @router.post("/{name}/island/preset")
@@ -469,7 +1003,7 @@ GFM_APPLY_TOOL = "campus_apply_gfm_settings"
 
 
 class GfmApplyIn(BaseModel):
-    digest: str | None = None
+    digest: str  # the card the user approved; required (ticket 29)
 
 
 @router.get("/{name}/island/gfm-settings/card")
@@ -486,27 +1020,70 @@ def gfm_settings_card(
 
 @router.post("/{name}/island/gfm-settings/apply")
 def apply_gfm_settings(
-    body: GfmApplyIn | None = None,
+    body: GfmApplyIn,
     proj: AuthorizedProject = ProjectAccessDep,
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
     """Write the recommended settings into the island sidecar and the campus
     file (tagged assumed); the island study goes, and the hub must be
-    re-solved: ``{changes, hub_resolve_needed}``. With the digest of the card the user
-    approved (``…/card``), the card must still be current, and the response carries
-    its ``receipt``: the values read back from both files."""
+    re-solved: ``{changes, hub_resolve_needed, receipt}``. The body carries the
+    digest of the card the user approved (``…/card``), which must still be current
+    (a 422 without it); the ``receipt`` holds the values read back from both files."""
     from harness import edit_card
     from services import campus_island_tuning as cit
     _check_lock(proj, db, user)
     project = _row(proj, db)
-    digest = body.digest if body else None
-    if digest is None:
-        return cit.apply_settings(project)
     with edit_card.for_project(project):
         card = edit_card.preview(GFM_APPLY_TOOL, {}, with_state=False)
-        edit_card.require_current(GFM_APPLY_TOOL, {}, {"digest": digest})
+        edit_card.require_current(GFM_APPLY_TOOL, {}, {"digest": body.digest})
         out = cit.apply_settings(project)
+        return {**out, "receipt": edit_card.receipt(card, {})}
+
+
+# ── the grid-connected control strategy (DC 12 slice 12b) ──────────────────
+
+CONTROL_APPLY_TOOL = "campus_apply_control_strategy"
+
+
+@router.get("/{name}/island/control-strategy")
+def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The proposed GFM/GFL control per converter from the last campus run's grid strength
+    (screening; confirm in EMT/RMS): ``{state: not_run|stale|incomplete|ready, reason, label,
+    rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``."""
+    from services import control_strategy as cst
+    return cst.proposal(_row(proj, db))
+
+
+@router.get("/{name}/island/control-strategy/card")
+def control_strategy_card(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The edit card for applying the proposal (old → new per unit and field, the ledger as
+    notes): the one the copilot shows for ``campus_apply_control_strategy``. Writes nothing."""
+    from harness import edit_card
+    with edit_card.for_project(_row(proj, db)):
+        return edit_card.preview(CONTROL_APPLY_TOOL, {}, with_state=False)
+
+
+@router.post("/{name}/island/control-strategy/apply")
+def apply_control_strategy(
+    body: GfmApplyIn,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Write the proposed modes into the island sidecar and the campus file (preset values
+    tagged assumed): ``{changes, hub_resolve_needed, ledger, receipt}``. The body carries the
+    digest of the card the user approved (``…/card``), which must still be current; the server
+    recomputes the rows and never takes them from the client."""
+    from harness import edit_card
+    from services import control_strategy as cst
+    _check_lock(proj, db, user)
+    project = _row(proj, db)
+    with edit_card.for_project(project):
+        card = edit_card.preview(CONTROL_APPLY_TOOL, {}, with_state=False)
+        with cst.apply_lock(project):
+            edit_card.require_current(CONTROL_APPLY_TOOL, {}, {"digest": body.digest})
+            out = cst.apply(project)
         return {**out, "receipt": edit_card.receipt(card, {})}
 
 
@@ -539,6 +1116,26 @@ def reset_library(
     """Delete the project's copy; the shipped default is used again."""
     _check_lock(proj, db, user)
     return ce.reset_library(_row(proj, db))
+
+
+# ── the equipment schedule (DC review 09) ─────────────────────────────────
+
+@router.get("/{name}/equipment-schedule")
+def get_equipment_schedule(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """Every electrical asset of the last DC Grid study: rating, quantity,
+    governing criterion, source (computed / declared / assumed / not sized)
+    and capex; declared ratings below the chosen ones flagged."""
+    return equipment_schedule.for_project(_row(proj, db))
+
+
+@router.get("/{name}/equipment-schedule.xlsx")
+def get_equipment_schedule_xlsx(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The equipment schedule as a workbook: a Schedule and an Assumptions sheet."""
+    row = _row(proj, db)
+    blob = equipment_schedule.to_xlsx(equipment_schedule.for_project(row))
+    return Response(content=blob,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": content_disposition(f"{row.name}_equipment_schedule.xlsx")})
 
 
 # ── the chosen equipment as owner assets (plan, part three D2) ──────────────
@@ -686,3 +1283,250 @@ def delete_published_grid_code(
 ):
     _check_lock(proj, db, user)
     return gc.delete_published(_row(proj, db), profile_id)
+
+
+# ── the step-2 load views: the stored smoothing run (study-chain 09) ───────────
+
+def _smoothing_ctx(proj: AuthorizedProject):
+    """The resident context of the project open in the foreground; 409 ``project_not_open`` otherwise."""
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != proj.name or ctx.network is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"error_kind": "project_not_open",
+                    "message": "dc_load: open the project to read its smoothing run", "field": None},
+        )
+    return ctx
+
+
+def _quiet_read(ctx, read):
+    """``read(network, timezone)`` under the context's write epoch (``study_chain._quiet``), never under the
+    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once, then
+    a 409 ``network_busy`` (GK B (98) 5)."""
+    from services import study_chain
+    from services.profile_gen.apply import commercial_timezone
+
+    for _ in range(2):
+        epoch = study_chain._quiet(ctx)
+        if epoch is None:
+            continue
+        try:
+            out = read(ctx.network, commercial_timezone(ctx))
+        except Exception:
+            if study_chain._quiet(ctx) == epoch:
+                raise  # the network held still: the refusal is the read's own
+            continue  # a write landed mid-read: what was raised may be a half-changed network's
+        if study_chain._quiet(ctx) == epoch:
+            return out
+    raise HTTPException(409, detail={"error_kind": "network_busy",
+                                     "message": "The network is being changed; try again.", "field": None})
+
+
+def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
+    """Run view ``name`` on the open project's network with the connection ramp the server resolves from the
+    project's grid-readiness row (never one the caller sends) and the project's ``commercial.timezone``."""
+    from services.adequacy.grid_readiness import connection_ramp
+    from services.solver import load_smoothing_view as v
+
+    ctx = _smoothing_ctx(proj)
+    ramp = connection_ramp(_row(proj, db))
+    try:
+        return _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
+    except v.RunNotCurrent as err:
+        if err.state == "stale":
+            detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
+        else:
+            detail = {"error_kind": "smoothing_run_none", "message": v.NONE_WORDS, "field": None}
+        raise HTTPException(409, detail=detail) from err
+    except v.RunChanged as err:
+        raise HTTPException(409, detail={"error_kind": "smoothing_run_changed",
+                                         "message": "The load profile was just regenerated. Read it again.",
+                                         "field": None}) from err
+    except v.WindowOutOfRange as err:
+        raise HTTPException(404, detail={"error_kind": "smoothing_window_not_found",
+                                         "message": "dc_load: no such window in the stored run",
+                                         "field": "index"}) from err
+
+
+@router.get("/{name}/dc-load/smoothing")
+def get_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The stored smoothing run on the project open in the foreground: ``state`` (``none``, ``stale`` or
+    ``current``) and, for a current run only, its settings, requirement rows, reconciliation and window list.
+    The run is current only when the connection ramp the server resolves from the project still matches the
+    run's (``ramp_as_run``); without a readable ramp it reads ``stale`` with ``reason`` ``ramp_unknown``.
+    Read only, no lock."""
+    return _smoothing_call("state_view", proj, db)
+
+
+@router.get("/{name}/dc-load/smoothing/windows/{index}")
+def get_dc_load_smoothing_window(index: int, proj: AuthorizedProject = ProjectAccessDep,
+                                 db: DBSession = Depends(get_db)):
+    """One window of a current run: load, POC and BESS power, thinned to at most 2000 points. 409 when the
+    run is stale or missing; 404 for an index outside the run's windows."""
+    return _smoothing_call("window_view", proj, db, index)
+
+
+@router.get("/{name}/dc-load/smoothing/export.csv")
+def download_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The hourly BESS schedule of a current run as CSV. A stale or missing run is refused (409)."""
+    text = _smoothing_call("export_csv", proj, db)
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": content_disposition("bess-schedule.csv")})
+
+
+# ── the sub-second load settings and the Generate run (study-chain 06b) ──────
+
+class HiresSettingsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The ``revision`` the editor read (GET); a changed block is a 409 ``dc_hires_settings_changed``.
+    base: str
+    #: `models.dc_hires_spec.HiresLoadSettings`: the seed is required.
+    load: dict
+    #: `models.load_smoothing.SmoothingSettings`.
+    smoothing: dict
+
+
+def _hires_refuse(status: int, detail: dict):
+    """Raise ``detail`` (a literal ``{"error_kind": ..., "message": ...}`` at each call, so the tool-error
+    manifest sees the kind) with ``field`` defaulting to None."""
+    raise HTTPException(status, detail={"field": None, **detail})
+
+
+def _hires_settings_parse(raw_body: dict):
+    """The body's ``(base, load, smoothing)``; every refusal is a 422 ``dc_hires_settings_invalid`` naming the
+    field (``load.seed``, ``smoothing.recovery_s``, ``base``), never FastAPI's bare 422."""
+    from pydantic import ValidationError
+
+    from models.dc_hires_spec import HiresLoadSettings
+    from models.load_smoothing import SmoothingSettings
+
+    try:
+        body = HiresSettingsBody.model_validate(raw_body)
+    except ValidationError as err:
+        first = err.errors()[0]
+        loc = ".".join(str(p) for p in first.get("loc", ())) or None
+        _hires_refuse(422, {"error_kind": "dc_hires_settings_invalid", "message": first.get("msg", "invalid"), "field": loc})
+    parsed = [body.base]
+    for group, model, raw in (("load", HiresLoadSettings, body.load),
+                              ("smoothing", SmoothingSettings, body.smoothing)):
+        try:
+            parsed.append(model.model_validate(raw))
+        except ValidationError as err:
+            first = err.errors()[0]
+            loc = ".".join(str(p) for p in first.get("loc", ()))
+            _hires_refuse(422, {"error_kind": "dc_hires_settings_invalid", "message": f"{group}: {first.get('msg', 'invalid')}", "field": f"{group}.{loc}" if loc else group})
+    return parsed
+
+
+@router.get("/{name}/dc-load/hires-settings")
+def get_dc_hires_settings(proj: AuthorizedProject = ProjectAccessDep):
+    """The effective sub-second load settings (``load``: resolution, seed, windows and shape terms;
+    ``smoothing``: the controller): the stored ones, or the seed-1 defaults with ``assumed`` true while none are
+    stored (null with ``stored_invalid`` for a stored block that no longer validates); ``revision`` to save
+    against; the defaults; each field's bounds; and the spec's
+    workload terms (read only). Read only, no lock."""
+    from services import dc_hires_settings
+    from services.solver.load_smoothing_view import project_spec
+
+    return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
+
+
+@router.put("/{name}/dc-load/hires-settings")
+def save_dc_hires_settings(
+    body: dict = Body(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Store the sub-second load settings. Nothing runs: the stored load profile then reads out of date until
+    it is generated again. 422 ``dc_hires_settings_invalid`` names the field (the seed is required); 409
+    ``dc_hires_settings_changed`` when ``base`` is not the stored revision, ``dc_hires_settings_busy`` when the
+    marker stays locked, ``study_running`` while a study runs."""
+    from services import dc_hires_settings
+    from services.pypsa_service import PyPSAService
+
+    _check_lock(proj, db, user)
+    # The body is checked first (GK B): a malformed save is a 422 naming its field even while a study runs.
+    base, load, smoothing = _hires_settings_parse(body)
+    PyPSAService.refuse_if_study_running("change the load profile settings")
+    try:
+        dc_hires_settings.save(proj.directory, load, smoothing, base)
+    except dc_hires_settings.SettingsChanged:
+        _hires_refuse(409, {"error_kind": "dc_hires_settings_changed", "message": "The settings were changed since you opened them. Reload them and save again.", "field": "base"})
+    except dc_hires_settings.SettingsUnreadable:
+        _hires_refuse(409, {"error_kind": "dc_load_spec_missing", "message": "This project has no data-centre load to set."})
+    except TimeoutError:
+        _hires_refuse(409, {"error_kind": "dc_hires_settings_busy", "message": "The project settings are being saved. Try again."})
+    from services.solver.load_smoothing_view import project_spec
+
+    return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
+
+
+@router.post("/{name}/dc-load/hires-run")
+def run_dc_hires(
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Generate the load profile: the sub-second windows (DC 06) from the effective settings, then the smoothing
+    run (DC 07) for the first load-side BESS, both stored under ``<project>/dc_hires/``; answers the run's
+    ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). It writes no
+    settings: with none stored it runs with the seed-1 defaults (assumed), so a sensitivity case never leaves
+    its base's marker.
+    Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
+    409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
+    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
+    ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
+    422 ``load_profile_unbuildable`` when the engine refuses the inputs (the generate step only); 500
+    ``load_profile_store_failed`` when the run cannot be written. Both carry a fixed sentence, never the
+    engine's text. The run guard (`single_flight`) is per process."""
+    from services import dc_hires_settings
+    from services.adequacy.grid_readiness import connection_ramp
+    from services.pypsa_service import PyPSAService
+    from services.solver import load_smoothing_run as R
+    from services.solver import load_smoothing_store as S
+    from services.solver import load_smoothing_view as v
+
+    _check_lock(proj, db, user)
+    PyPSAService.refuse_if_study_running("generate the load profile")
+    ctx = _smoothing_ctx(proj)
+    ramp = connection_ramp(_row(proj, db))
+    if ramp is None:
+        _hires_refuse(409, {"error_kind": "smoothing_ramp_unknown", "message": "Set the connection ramp limit in Connection, then generate the load profile."})
+
+    def take(n, tz):
+        unit = v.run_unit(n)
+        return (unit, S._unit_params(n, unit) if unit is not None else None, tz)
+
+    unit, params, timezone = _quiet_read(ctx, take)
+    if unit is None:
+        _hires_refuse(409, {"error_kind": "smoothing_no_scheduled_bess", "message": "Add a load-side battery to smooth the load, then generate the load profile."})
+    spec = v.project_spec(proj.directory)
+    if spec is None:
+        _hires_refuse(409, {"error_kind": "dc_load_spec_missing", "message": "This project has no data-centre load to generate."})
+    try:
+        with R.single_flight(proj.directory):
+            try:
+                load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
+            except dc_hires_settings.StoredSettingsInvalid:
+                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid. Change them in Expert, then generate again."})
+            try:
+                digest = R.generate_and_store(proj.directory, spec, load, smoothing,
+                                              ramp_mw_per_min=ramp, timezone=timezone, unit=params)
+            except R.Unbuildable:
+                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings. Change them in Expert, then generate again."})
+            except OSError:
+                _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
+    except R.RunInProgress:
+        _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
+    # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)
+    # never turns a stored run into a failure. ``view`` is null then, and the card reads the state again.
+    try:
+        view = _smoothing_call("state_view", proj, db)
+    except HTTPException as err:
+        if err.status_code != 409:
+            raise
+        view = None
+    return {"digest": digest, "view": view}

@@ -20,7 +20,7 @@ REFUSALS = frozenset({
     "unknown_storage", "component_class_required", "unsupported_storage_boundary",
     "unsupported_snapshot_scope", "misaligned_source",
     # Raised by the StorageUnit profile's own source, named here too.
-    "unknown_storage_unit", "unsupported_storage_inflow", "unsupported_storage_spill",
+    "unknown_storage_unit", "unsupported_split_storage_layout", "unsupported_storage_inflow", "unsupported_storage_spill",
     "misaligned_storage_output", "misaligned_storage_weights", "unsupported_storage_snapshot_scope",
 })
 METRICS = {
@@ -41,8 +41,10 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Cycles over the window: discharged energy divided by the energy capacity (p_nom x max_hours for a "
-    "StorageUnit, e_nom for a Store), with store snapshot weights; not scaled to a year."
+    "Cycles over the window are the discharged energy divided by the energy capacity. "
+    "For a storage unit the energy capacity is its power capacity times its maximum hours. "
+    "For a store it is its nominal energy capacity. "
+    "The store time-step weights are used, and the figure is not scaled to a year."
 )
 
 
@@ -164,5 +166,5 @@ def notes(raw):
     # A cyclic Store's balance is checked around the loop; only a cyclic
     # StorageUnit is limited to its bounds.
     if raw["component_class"] == "StorageUnit" and raw["unit"]["cyclic"]:
-        return ["Cyclic unit: the state-of-charge trajectory is not verified, only its bounds."]
+        return ["This unit is cyclic. The state-of-charge trajectory is not verified, only its bounds."]
     return []

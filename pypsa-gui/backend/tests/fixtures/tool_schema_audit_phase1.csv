@@ -8,6 +8,8 @@ load_project,ImportSummary,stores,stores,True
 load_project,ImportSummary,loads,loads,True
 load_project,ImportSummary,transformers,transformers,True
 load_project,ImportSummary,snapshots,snapshots,True
+load_project,ImportSummary,range_flags,range_flags,True
+load_project,ImportSummary,range_flags_total,range_flags_total,True
 import_network_nc,ImportSummary,buses,buses,True
 import_network_nc,ImportSummary,generators,generators,True
 import_network_nc,ImportSummary,lines,lines,True
@@ -17,6 +19,8 @@ import_network_nc,ImportSummary,stores,stores,True
 import_network_nc,ImportSummary,loads,loads,True
 import_network_nc,ImportSummary,transformers,transformers,True
 import_network_nc,ImportSummary,snapshots,snapshots,True
+import_network_nc,ImportSummary,range_flags,range_flags,True
+import_network_nc,ImportSummary,range_flags_total,range_flags_total,True
 import_csv_bundle,ImportSummary,buses,buses,True
 import_csv_bundle,ImportSummary,generators,generators,True
 import_csv_bundle,ImportSummary,lines,lines,True
@@ -26,6 +30,8 @@ import_csv_bundle,ImportSummary,stores,stores,True
 import_csv_bundle,ImportSummary,loads,loads,True
 import_csv_bundle,ImportSummary,transformers,transformers,True
 import_csv_bundle,ImportSummary,snapshots,snapshots,True
+import_csv_bundle,ImportSummary,range_flags,range_flags,True
+import_csv_bundle,ImportSummary,range_flags_total,range_flags_total,True
 import_excel,ImportSummary,buses,buses,True
 import_excel,ImportSummary,generators,generators,True
 import_excel,ImportSummary,lines,lines,True
@@ -35,6 +41,8 @@ import_excel,ImportSummary,stores,stores,True
 import_excel,ImportSummary,loads,loads,True
 import_excel,ImportSummary,transformers,transformers,True
 import_excel,ImportSummary,snapshots,snapshots,True
+import_excel,ImportSummary,range_flags,range_flags,True
+import_excel,ImportSummary,range_flags_total,range_flags_total,True
 import_matpower,ImportSummary,buses,buses,True
 import_matpower,ImportSummary,generators,generators,True
 import_matpower,ImportSummary,lines,lines,True
@@ -44,6 +52,8 @@ import_matpower,ImportSummary,stores,stores,True
 import_matpower,ImportSummary,loads,loads,True
 import_matpower,ImportSummary,transformers,transformers,True
 import_matpower,ImportSummary,snapshots,snapshots,True
+import_matpower,ImportSummary,range_flags,range_flags,True
+import_matpower,ImportSummary,range_flags_total,range_flags_total,True
 list_projects,ProjectInfo,name,name,True
 list_projects,ProjectInfo,id,id,True
 list_projects,ProjectInfo,created_at,created_at,True
@@ -51,8 +61,12 @@ list_projects,ProjectInfo,has_solver_config,has_solver_config,True
 list_projects,ProjectInfo,bus_count,bus_count,True
 list_projects,ProjectInfo,snapshot_count,snapshot_count,True
 list_projects,ProjectInfo,objective,objective,True
+list_projects,ProjectInfo,study_finished,study_finished,True
 list_projects,ProjectInfo,has_orphan_tmp,has_orphan_tmp,True
 list_projects,ProjectInfo,missing,missing,True
+list_projects,ProjectInfo,my_access,my_access,True
+list_projects,ProjectInfo,can_manage_members,can_manage_members,True
+list_projects,ProjectInfo,owner_email,owner_email,True
 list_projects,ProjectInfo,parent_project,parent_project,True
 list_projects,ProjectInfo,scenario_description,scenario_description,True
 list_projects,ProjectInfo,scenario_type,scenario_type,True
@@ -60,6 +74,8 @@ list_projects,ProjectInfo,project_kind,project_kind,True
 list_projects,ProjectInfo,study_owned,study_owned,True
 list_projects,ProjectInfo,owner_study_id,owner_study_id,True
 list_projects,ProjectInfo,owner_study_name,owner_study_name,True
+list_projects,ProjectInfo,bundle_owned,bundle_owned,True
+list_projects,ProjectInfo,owner_bundle_id,owner_bundle_id,True
 list_projects,ProjectInfo,settings,settings,True
 list_scenarios,ProjectInfo,name,name,True
 list_scenarios,ProjectInfo,id,id,True
@@ -68,8 +84,12 @@ list_scenarios,ProjectInfo,has_solver_config,has_solver_config,True
 list_scenarios,ProjectInfo,bus_count,bus_count,True
 list_scenarios,ProjectInfo,snapshot_count,snapshot_count,True
 list_scenarios,ProjectInfo,objective,objective,True
+list_scenarios,ProjectInfo,study_finished,study_finished,True
 list_scenarios,ProjectInfo,has_orphan_tmp,has_orphan_tmp,True
 list_scenarios,ProjectInfo,missing,missing,True
+list_scenarios,ProjectInfo,my_access,my_access,True
+list_scenarios,ProjectInfo,can_manage_members,can_manage_members,True
+list_scenarios,ProjectInfo,owner_email,owner_email,True
 list_scenarios,ProjectInfo,parent_project,parent_project,True
 list_scenarios,ProjectInfo,scenario_description,scenario_description,True
 list_scenarios,ProjectInfo,scenario_type,scenario_type,True
@@ -77,6 +97,8 @@ list_scenarios,ProjectInfo,project_kind,project_kind,True
 list_scenarios,ProjectInfo,study_owned,study_owned,True
 list_scenarios,ProjectInfo,owner_study_id,owner_study_id,True
 list_scenarios,ProjectInfo,owner_study_name,owner_study_name,True
+list_scenarios,ProjectInfo,bundle_owned,bundle_owned,True
+list_scenarios,ProjectInfo,owner_bundle_id,owner_bundle_id,True
 list_scenarios,ProjectInfo,settings,settings,True
 list_library_items,LibraryItemRef,kind,kind,True
 list_library_items,LibraryItemRef,id,id,True

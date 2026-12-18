@@ -278,7 +278,7 @@ def test_cop1_turn_continue_for_a_plan_not_paused_is_refused(session):
 
 def test_unreadable_inputs_fail_closed(session, monkeypatch):
     task = edit_plan(session, 'unreadable')
-    monkeypatch.setattr(tasks, '_fingerprint', lambda: None)
+    monkeypatch.setattr(tasks, '_fingerprint', lambda recorded=None: None)
     assert chat_tools.get_task(task['task_id'])['brief_stale'] == 'inputs_changed_outside_plan'
     refused('task_brief_stale', tasks.admit, session, 'update_component', edit(25.0))
 
@@ -370,15 +370,18 @@ def test_queue_step_with_inputs_edited_after_the_solve_is_uncertain(session, bas
     assert stored(root, task['task_id'])['steps'][0]['status'] == 'uncertain'
 
 
-@pytest.mark.parametrize('native', ['failed', 'aborted'])
-def test_queue_step_whose_only_job_failed_is_failed(session, baseline, monkeypatch, native):
+@pytest.mark.parametrize('native,status', [('failed', 'failed'), ('aborted', 'cancelled')])
+def test_queue_step_whose_only_job_failed_or_was_stopped(session, baseline, monkeypatch, native, status):
+    """A stopped (aborted) job did not fail: its step reads cancelled (live-voice 16)."""
     from harness import continuation
+    from services import assistant_tasks
     _, project_id, root = baseline
     task, ticket, path, _ = sweep_step(session, project_id, 'q-' + native, [sweep_case()])
     monkeypatch.setattr(continuation, '_queue_job_status', lambda job: native)
     continuation.settle_queue_from_record(path, ticket)
     step = stored(root, task['task_id'])['steps'][0]
-    assert step['status'] == 'failed' and native in step['error']
+    assert step['status'] == status and step['job']['outcome'] == native
+    assert native in step['error'] if status == 'failed' else step['error'] == assistant_tasks.STOPPED_ERROR
 
 
 def test_queue_step_with_mixed_outcomes_is_uncertain_not_failed(session, baseline, monkeypatch):

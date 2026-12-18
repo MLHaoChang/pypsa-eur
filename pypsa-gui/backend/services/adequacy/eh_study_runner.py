@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextvars as _contextvars
 import logging
+import math
 import queue as _queue
 import threading as _threading
 import time
@@ -27,6 +28,7 @@ from models.energy_hub import (
     default_strong_grid_pack,
     default_weak_flexible_pack,
 )
+from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -216,6 +218,34 @@ def normalised_overrides(overrides: dict | None) -> dict | None:
         exclude_none=True) or None
 
 
+class _StaleImportCap(Exception):
+    """``take_revision`` found the connection limit changed since the start
+    check (template-e2e 12): the study fails with ``sentence``."""
+
+    def __init__(self, sentence: str):
+        super().__init__(sentence)
+        self.sentence = sentence
+
+
+def _stale_import_cap(cap_mw: float, archetype: str, n) -> str | None:
+    """The sentence when the network's connection limit is no longer
+    ``cap_mw``, the cap the study was started with; None when it still is.
+    The caller holds the network lock (template-e2e 02c, GK A 32 D1)."""
+    from services import flow_service
+
+    cap = flow_service.import_capacity(n, {"archetype": archetype})
+    if cap.study_refusal is not None:
+        return (f"The study was asked for on a {cap_mw:.12g} MW connection "
+                f"limit, but the network changed before it started: "
+                f"{cap.study_refusal} Start the study again.")
+    # The rating, as the study's cap is (template-e2e 51, GK A 46 (a)).
+    if not _same_mw(cap.rating_mw, cap_mw):
+        return (f"The study was asked for on a {cap_mw:.12g} MW connection "
+                f"limit, but the network's limit changed to {cap.rating_mw:.12g} MW "
+                "before it started. Start the study again.")
+    return None
+
+
 def _validate_dtc_config(raw: dict, n) -> DtcConfig:
     try:
         dtc = DtcConfig.model_validate(
@@ -234,9 +264,146 @@ def _validate_dtc_config(raw: dict, n) -> DtcConfig:
     return dtc
 
 
+def _same_mw(a: float, b: float) -> bool:
+    """Equal connection limits up to float summing: 10.7 + 12.6 MW of links
+    is 23.299999999999997 and still 23.3 (GK B 68). 1e-9 relative keeps
+    45.000001 against 45 a different value."""
+    return math.isclose(a, b, rel_tol=1e-9, abs_tol=0.0)
+
+
+def _with_network_import_cap(body: EhStudyRequest, archetype: str, n
+                             ) -> tuple[EhStudyRequest, ArchetypePack]:
+    """``body`` and its pack with ``pack_overrides.import_p_nom_mw`` taken
+    from the network ``n`` (`flow_service.import_capacity`, as `run_eh.freeze`
+    takes it; template-e2e 02c). 422 with the plain sentence where the
+    network fixes no limit, and with both values where an explicit cap is not
+    exactly the network's. The caller holds the network lock."""
+    overrides = network_import_overrides(body.pack_overrides, archetype, n)
+    body = body.model_copy(update={"pack_overrides": overrides})
+    return body, apply_pack_overrides(
+        _PACK_FACTORY[archetype](), body.pack_overrides, raise_http=True)
+
+
+def network_import_overrides(pack_overrides: dict | None, archetype: str, n
+                             ) -> dict:
+    """``pack_overrides`` with ``import_p_nom_mw`` taken from the network
+    ``n`` (`flow_service.import_capacity`): the one fill the study
+    (`_with_network_import_cap`) and its readiness preview
+    (``GET /results/eh_readiness``, template-e2e 02d) both run. 422 with the
+    plain sentence where the network fixes no limit, and with both values
+    where an explicit cap is not exactly the network's."""
+    from services import flow_service
+
+    cap = flow_service.import_capacity(n, {"archetype": archetype})
+    if cap.study_refusal is not None:
+        raise HTTPException(422, cap.study_refusal)
+    overrides = dict(pack_overrides or {})
+    asked = overrides.get("import_p_nom_mw")
+    # The import Links' rating: the pack writes it back as their p_nom and
+    # keeps their p_max_pu, so the limit is derated once (template-e2e 51,
+    # GK A 46 (a)). `apply_pack_overrides` validated it: finite > 0, or None.
+    if asked is not None and not _same_mw(float(asked), cap.rating_mw):
+        raise HTTPException(
+            422,
+            f"pack_overrides.import_p_nom_mw is {float(asked):.12g} MW but the "
+            f"network's connection limit is {cap.rating_mw:.12g} MW: change it on the "
+            "network, or leave the import cap out.")
+    overrides["import_p_nom_mw"] = cap.rating_mw
+    return overrides
+
+
 class EhStudyLockBusy(Exception):
     """`check_eh_study_start(lock_blocking=False)` found the network lock held
     (a solve or an edit has it): the verdict is deferred, not a refusal."""
+
+
+def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
+    """``on_private_copy`` for `run_eh_study`: puts on ``record`` every input
+    the run falls back on (template-e2e 08), read from the private copy the
+    study solves, with the project's template. A failure leaves the key
+    absent ("not recorded"), never an empty list ("none assumed")."""
+    from services import network_lengths
+    from services.adequacy.run_assumptions import run_assumptions, study_assumptions
+    from services.flow_service import read_template
+
+    project_dir = network_lengths.active_project_dir()
+    template = read_template(project_dir) if project_dir is not None else None
+    requested = {"site_archetype": body.archetype,
+                 "mc_draws": (body.mc or {}).get("draws") if isinstance(body.mc, dict) else None}
+
+    def record_from(network) -> None:
+        try:
+            rows = study_assumptions(
+                run_assumptions(network, cfg, template), goal_sources, requested)
+        except Exception:
+            logger.exception("eh_study: the run's assumed inputs could not be read")
+            return
+        # Every write to the record holds this lock (see the worker's updates).
+        with PyPSAService.get_solver_state_lock():
+            record["assumptions"] = rows
+
+    return record_from
+
+
+# The Solver settings panel's own label for the field (SolverSettings.tsx;
+# test_run_assumptions pins the two together), so the refusal names what the
+# user sees there.
+VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
+
+
+def _solves_publisher(record: dict, study_ctx):
+    """``on_solves`` for one study (template-e2e 69): write the live step
+    count onto THIS study's record, and only while it is still the study's
+    project's current record (a late call from a replaced study changes
+    nothing; #1038). The slot and its lock are the ones captured when the
+    study started, never re-resolved from the active project, which a
+    project switch mid-study would change. The study calls this holding none
+    of its own locks, so the state lock is never taken in reverse order."""
+    slot, state_lock = study_ctx.solver_state, study_ctx.solver_state_lock
+
+    def publish(n: int) -> None:
+        with state_lock:
+            if slot.get("eh_study") is record:
+                record["solves_consumed"] = int(n)
+
+    return publish
+
+
+def voll_refusal(study: str) -> str:
+    """The refusal every study that needs VOLL > 0 gives at VOLL 0, in one form:
+    the panel's label, what it would run, where to set it (RAW-NAMES-1)."""
+    return (f"{VOLL_FIELD_LABEL}: must be above 0 to run {study}. "
+            "Set it in Solver settings.")
+
+
+VOLL_REFUSAL = voll_refusal("the reliability study")
+
+
+def _save_study_solve(record: dict, study_ctx, solver_state: dict, lock) -> None:
+    """Save the finished study's held solve beside the project (owner decision DC-STUDY-RUN-1, DC
+    coherence 04): the grid checks read a saved network file. Only for a saved project and only
+    while nothing was edited since the study started (`study_solve.write_file`). A failure is kept
+    on the run record as `solve_file_error`, which the readers say; the study stays readable."""
+    from services import study_solve
+    from services.pypsa_service import PyPSAService
+
+    held = solver_state.get(study_solve.KEY) if solver_state is not None else None
+    project_dir = getattr(study_ctx, "storage_dir", None)
+    if not isinstance(held, dict) or not project_dir:
+        # An unsaved project, or no solve held: nothing to save; the readers say so.
+        record["solve_file"] = "not_saved" if isinstance(held, dict) else "no_solve"
+        return
+    try:
+        outcome = study_solve.write_file(project_dir, record, held, lock=lock,
+                                         io_lock=PyPSAService.get_netcdf_io_lock())
+    except Exception as exc:  # noqa: BLE001 — surfaced on the record, never silent (GK B R3)
+        logger.exception("eh_study: the study solve could not be saved")
+        outcome, error = "failed", str(exc) or type(exc).__name__
+    else:
+        error = None
+    with PyPSAService.get_solver_state_lock():
+        record["solve_file"] = outcome
+        record["solve_file_error"] = error
 
 
 def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
@@ -250,6 +417,12 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
     ``lock_blocking=False`` (the polled flow) a held lock raises
     `EhStudyLockBusy` instead of waiting."""
     body = body or EhStudyRequest()
+    # A missing site location blocks every run kind (TEMPLATE-GAPS-1 Q1 a); the
+    # flow says it once, as its own `site_location_missing` item.
+    from services import site_location
+    _no_location = site_location.active_refusal()
+    if _no_location:
+        raise HTTPException(422, _no_location)
     # W3b-R: each goal field the request omits (site type, LOLE, ENS, draws)
     # is the project's one stored goal.
     from services.reliability_goal import active_goal, eh_request_with_goal
@@ -302,6 +475,13 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
     if not lock.acquire(blocking=lock_blocking):
         raise EhStudyLockBusy()
     try:
+        if pack.import_overlay.import_p_nom_mw is not None:
+            # template-e2e 02c (GK B (63), (64)): a weak-grid study's import
+            # cap is the network's connection limit, filled here under the
+            # lock before the pack the worker runs is built; never the pack's
+            # constant. `import_capacity` takes no PyPSAService lock (pinned
+            # in tests/test_eh_study_import_cap.py).
+            body, pack = _with_network_import_cap(body, archetype, n)
         dtc_config = (_validate_dtc_config(raw_dtc, n)
                       if raw_dtc is not None else None)
         bus_names = set(map(str, n.buses.index))
@@ -312,6 +492,9 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
             _arch.import_energy_patch(n, pack)
         except _arch.ArchetypePackError as exc:
             raise HTTPException(422, str(exc)) from exc
+        # template-e2e 21: the MC's weights, for the runs check below.
+        from services.adequacy.eh_study import draws_short_for, resolution_weight
+        weight = resolution_weight(n)
     finally:
         lock.release()
     dsr_buses = None
@@ -333,10 +516,30 @@ def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
         raise HTTPException(
             422, f"mc.draws must be at most {_mc.MAX_DRAWS} (the MC draw cap); "
             f"got {mc_opts.draws}")
+    # template-e2e 21: a goal no draw count up to the cap resolves refuses here,
+    # before the run; readiness files it on the runs field and blocks Run.
+    if stages is None or "mc_certify" in stages:
+        short = draws_short_for(weight, pack, mc_opts.draws)
+        if short is not None:
+            from services.adequacy.campaign import unsupported_scope
+            refusal = unsupported_scope(short)
+            refusal.detail["field"] = "mc_draws"
+            raise refusal
     mc_kwargs = {k: v for k, v in (("mc_draws", mc_opts.draws),
                                    ("mc_seed", mc_opts.seed),
                                    ("mc_cov_target", mc_opts.cov_target))
                  if v is not None}
+    # Template-e2e 06: the frontier and stress stages price unserved energy,
+    # so a missing VOLL is refused — the API and assistant path — as the Run
+    # button refuses it, never run as 0.0. Last, after the request's own
+    # checks, so a malformed request is told what is wrong with it first.
+    from services.adequacy.run_assumptions import voll_is_set
+    if not voll_is_set(cfg):
+        from services.adequacy.campaign import unsupported_scope
+        refusal = unsupported_scope(VOLL_REFUSAL)
+        # Typed, so readiness points the refusal at its field without reading the text.
+        refusal.detail["field"] = "voll"
+        raise refusal
     return {"body": body, "archetype": archetype, "budget": budget, "stages": stages,
             "goal_sources": goal_sources,
             "cfg": cfg, "n": n, "lock": lock, "pack": pack, "raw_dtc": raw_dtc,
@@ -378,6 +581,11 @@ def start_eh_study(
         "archetype": archetype,
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
+        # Template-e2e 69: solves charged so far, live while the study runs
+        # (the report is None until it ends). Present from the start, so a
+        # live update only overwrites this key and never adds one to the
+        # record the GET copies without a lock.
+        "solves_consumed": 0,
         "pack_overrides": normalised_overrides(body.pack_overrides),
         "dtc_attribution": dtc_attribution,
         # Where each goal field came from: stored / template / default / override.
@@ -392,25 +600,75 @@ def start_eh_study(
         "started_at": time.time(),
         "finished_at": None,
         # P33b 10b: the project's edit counter when the study STARTED —
-        # captured in the worker below, under the ctx lock, right before the
-        # study copies the network. `edited_since_study` compares against it.
+        # captured in the worker below, then again in the hold of the ctx
+        # lock that copies the network (`take_revision`, template-e2e 12).
+        # `edited_since_study` compares against it.
         "network_revision": None,
+        # template-e2e 59 (GK A G1): the project dir and the digests of the
+        # solve sidecars the study read (its private snapshot, taken in the
+        # copy's hold); `edited_since` reads a later sidecar change as stale
+        # and a missing basis as unknown.
+        "project_dir": None,
+        "sidecar_digests": None,
+        # template-e2e 59 (2): the marker every study record carrying that
+        # basis has (the EH study's own rule, a record with a "report", stays).
+        FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
         "thread": None,
         "stop_event": stop_event,
     }
     from services import dirty_state
     study_ctx = PyPSAService.get_active_context()
+    record["project_dir"] = getattr(study_ctx, "storage_dir", None)
+
+    # The project's template is read here, on the request thread, for the
+    # project this request started on.
+    record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
+    publish_solves = _solves_publisher(record, study_ctx)
+
+    cap_mw = pack.import_overlay.import_p_nom_mw
+
+    def take_revision(live) -> None:
+        """``on_copy_locked``: runs in the hold that copies the network
+        (template-e2e 12), so an edit is in both the copy and the revision or
+        in neither. The mutation lock is held here: no ``lock=``."""
+        dirty_state.capture(record, study_ctx)
+        if cap_mw is not None:
+            # template-e2e 02c (GK A 32 D1): the cap is read again in the
+            # hold the revision is captured in; any later edit is counted.
+            stale = _stale_import_cap(cap_mw, archetype, live)
+            if stale is not None:
+                raise _StaleImportCap(stale)
+
+    def keep_sidecars(digests) -> None:
+        """``on_sidecars``: the digests of the sidecars the study snapshotted,
+        the basis `edited_since` reads a later sidecar change against."""
+        with PyPSAService.get_solver_state_lock():
+            record["sidecar_digests"] = digests
+
+    def fail(error: str) -> None:
+        with PyPSAService.get_solver_state_lock():
+            record.update(status="failed", report=None,
+                          error=error, finished_at=time.time())
 
     def worker():
         try:
-            # ★ Captured HERE, not on the request thread: an edit completing
-            # between the request and the private copy (including an HTTP
-            # edit whose bump lands after `call_next`) would otherwise be IN
-            # the copy and still read "edited". Not inside `run_eh_study`
-            # either — the suite's fake runs replace it. The window left
-            # (lock released here, re-taken for the copy) only over-reports.
-            with lock:
-                record["network_revision"] = dirty_state.revision(study_ctx)
+            # ★ Here, not on the request thread nor in `run_eh_study`: see `dirty_state.capture`.
+            # `take_revision` takes it again in the copy's hold (template-e2e
+            # 12); this first capture keeps a revision on a record whose
+            # study stops before its copy.
+            if cap_mw is None:
+                dirty_state.capture(record, study_ctx, lock=lock)
+            else:
+                # template-e2e 02c (GK A 32 D1): an edit between the start
+                # check and here would run a stale cap that `edited_since`
+                # cannot see, so the limit is read again under the lock the
+                # revision is captured under; any later edit is counted.
+                with lock:
+                    dirty_state.capture(record, study_ctx)
+                    stale = _stale_import_cap(cap_mw, archetype, n)
+                if stale is not None:
+                    fail(stale)
+                    return
             report = run_eh_study(
                 n,
                 pack,
@@ -425,6 +683,15 @@ def start_eh_study(
                 dtc_config=dtc_config,
                 dtc_attribution=dtc_attribution,
                 dsr_buses=dsr_buses,
+                on_private_copy=record_assumptions,
+                on_solves=publish_solves,
+                on_copy_locked=take_revision,
+                source_ctx=study_ctx,
+                on_sidecars=keep_sidecars,
+                # Only what the pack is built from (`flow_service._pack_for`):
+                # the sizing section's connection reads it (template-e2e 61).
+                request={"archetype": archetype,
+                         "pack_overrides": body.pack_overrides},
                 **mc_kwargs,
             )
             pipeline = getattr(report, "pipeline", None)
@@ -445,13 +712,23 @@ def start_eh_study(
                 error = "; ".join(rec.note or rec.stage for rec in failed)
             else:
                 status, error = "done", None
+            consumed = getattr(pipeline, "solves_consumed", None)
+            if status == "done":
+                # Before the record reads done, so no reader sees a done study without its file.
+                _save_study_solve(record, study_ctx, solver_state, lock)
             with PyPSAService.get_solver_state_lock():
+                if isinstance(consumed, int):
+                    # The report is the authority: the finished record agrees
+                    # with it even if a live update was missed.
+                    record["solves_consumed"] = consumed
                 record.update(
                     status=status,
                     report=payload,
                     error=error,
                     finished_at=time.time(),
                 )
+        except _StaleImportCap as exc:
+            fail(exc.sentence)
         except Exception as exc:  # noqa: BLE001
             logger.exception("eh_study worker failed")
             with PyPSAService.get_solver_state_lock():
@@ -473,4 +750,6 @@ def start_eh_study(
         "archetype": archetype,
         "budget_solves": budget,
         "goal_sources": plan["goal_sources"],
+        # Study harness 07 B2 (F3): this call's own record, as published above.
+        "started_at": record["started_at"],
     }

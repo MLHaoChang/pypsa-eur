@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Time-series writes (profile uploads, CSV time-series upload, asset-drawer series edits and the chat upload tool) now refuse values outside the catalogue's hard ranges, such as a `standing_loss` above 1 or an `efficiency_dispatch` of 0, with the same `value_out_of_range` error as static edits. Unchanged values are never refused and project restores do not check.

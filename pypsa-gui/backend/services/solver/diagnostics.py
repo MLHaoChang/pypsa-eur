@@ -24,11 +24,43 @@ Never imports from `solver_service`; `tests/test_solver_facade_surface.py`
 enforces that.
 """
 
+import re as _regex
+import threading
+
 import pandas as pd
 
 from services import period_utils as _period_utils
 from services.adequacy.slack import DSR_SLACK_CARRIER, is_slack_carrier
 from services.solver.periodized_costs import _annuity
+
+
+# The named-constraint hints of the last diagnosis on this thread (issue
+# homer-parity 05): a list of {constraint, text, setting}. The solve thread
+# diagnoses, then classifies the outcome (`failure_taxonomy.classify_failure`)
+# on the same thread, so the card carries them without a change to the
+# solver_service call. `setting` names the Solver-settings block that edits the
+# row (the UI maps it to a link); 01b's operating-reserve row appends here.
+_CONSTRAINT_HINTS = threading.local()
+
+
+def take_constraint_hints() -> list[dict]:
+    """The hints recorded by the last diagnosis on this thread, then cleared."""
+    hints = getattr(_CONSTRAINT_HINTS, "hints", None) or []
+    _CONSTRAINT_HINTS.hints = []
+    return hints
+
+
+def add_constraint_hint(constraint: str, text: str, setting: str) -> None:
+    """Record one named-constraint hint for the failure card.
+
+    ``setting`` names the Solver settings block the card links to: "offgrid"
+    (Network › Off-grid constraints), "reserve" (Dispatch › Operating reserve) or
+    "goal" (the Goal step in Guided, the reliability goal in Expert).
+    """
+    hints = getattr(_CONSTRAINT_HINTS, "hints", None)
+    if hints is None:
+        hints = _CONSTRAINT_HINTS.hints = []
+    hints.append({"constraint": constraint, "text": text, "setting": setting})
 
 
 def _diagnose_infeasibility(network, config, log_queue,
@@ -59,6 +91,7 @@ def _diagnose_infeasibility(network, config, log_queue,
             pass
 
     n = network
+    _CONSTRAINT_HINTS.hints = []
     emit("[INFEASIBLE] Diagnosing likely causes (heuristic — the LP solver found "
          "no feasible point):")
     hints = 0
@@ -160,6 +193,51 @@ def _diagnose_infeasibility(network, config, log_queue,
                     "can meet that standard — raise a p_nom_max, add "
                     "candidate capacity, or lower the margin."
                 )
+    except Exception:
+        pass
+
+    # 2a') The operating reserve (homer-parity 01b, GK B O7): snapshots are
+    #      named only when the load share alone exceeds the most headroom.
+    try:
+        from services.solver.operating_reserve import LABEL as _OR_LABEL
+        from services.solver.operating_reserve import infeasibility_lines as _or_lines
+        for line in _or_lines(n, config):
+            emit(f"[INFEASIBLE]   • {line}")
+            body = line[len(_OR_LABEL) + 2:] if line.startswith(f"{_OR_LABEL}: ") else line
+            body = _regex.sub(r" \(row [^)]*\)", "", body.split(". ", 1)[0].rstrip(".") + ".")
+            add_constraint_hint(_OR_LABEL, body, "reserve")
+            hints += 1
+    except Exception:
+        pass
+
+    # 2b) The minimum renewable fraction (homer-parity 01a): its row per
+    #     period, what it needs and the most the renewables can produce.
+    try:
+        from services.solver.renewable_fraction import LABEL, infeasibility_lines
+        for line in infeasibility_lines(n, config):
+            emit(f"[INFEASIBLE]   • {line}")
+            # The card keeps the plain-word sentence (what the target needs,
+            # what the plan can reach): the engine row name and the advice
+            # sentence stay in the log.
+            body = line[len(LABEL) + 2:] if line.startswith(f"{LABEL}: ") else line
+            body = _regex.sub(r" \(row [^)]*\)", "", body.split(". ", 1)[0] + ".")
+            add_constraint_hint(LABEL, body, "offgrid")
+            hints += 1
+    except Exception:
+        pass
+
+    # 2c) The carbon-free energy target (DC study chain 24): its row per
+    #     period and the matched energy it needs.
+    try:
+        from services.solver.cfe_constraint import LABEL as _CFE_LABEL
+        from services.solver.cfe_constraint import infeasibility_lines as _cfe_lines
+        for line in _cfe_lines(n, config):
+            emit(f"[INFEASIBLE]   • {line}")
+            body = line[len(_CFE_LABEL) + 2:] if line.startswith(f"{_CFE_LABEL}: ") else line
+            # The card keeps the cause and the reach; the advice stays in the log.
+            body = _regex.sub(r" \(row [^)]*\)", "", body.split(" Lower the target", 1)[0])
+            add_constraint_hint(_CFE_LABEL, body, "goal")
+            hints += 1
     except Exception:
         pass
 
@@ -994,6 +1072,11 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
     except Exception:
         pass
 
+    from services import fuel_curve as _fuel_curve
+    from services.co2_override import has_override, intensity_series
+
+    no_load_t = _fuel_curve.no_load_fuel_t(network)
+
     def _per_period_split(series, weights):
         """Group a per-snapshot series by period, returning {period → sum}."""
         weighted = (series.reindex(sns).fillna(0.0) * weights)
@@ -1037,9 +1120,17 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
             for p, e in opex0_per_period.items():
                 period_data[p]["opex_var_mc0"] += e
             # CO2 emitted + per-period surcharge from cfg.co2_price_per_period.
-            if intensity > 0:
-                out_intensity = intensity / eff
-                tco2_per_period = _per_period_split(p_series * out_intensity, weights)
+            if intensity > 0 or has_override(network, g):
+                # Same fuel terms as services/results/emissions.py (homer-parity 02e/02j): a curve genset's
+                # slope replaces 1 / efficiency, and its no-load fuel emits per committed hour.
+                slope = _fuel_curve.curve_slope(gens.loc[g])
+                out_intensity = intensity * slope if slope is not None else intensity / eff
+                # A per-snapshot intensity (`services.co2_override`) counts each snapshot's own MWh el.
+                ovr = intensity_series(network, g, intensity, out_intensity, p_series.index)
+                co2_series = p_series * (out_intensity if ovr is None else ovr)
+                if g in no_load_t.columns:
+                    co2_series = co2_series + no_load_t[g].reindex(sns).fillna(0.0) * intensity
+                tco2_per_period = _per_period_split(co2_series, weights)
                 for p, t_co2 in tco2_per_period.items():
                     period_data[p]["co2_emitted_t"] += t_co2
                 # CO2 surcharge = tCO2_per_period × co2_price_per_period[p]

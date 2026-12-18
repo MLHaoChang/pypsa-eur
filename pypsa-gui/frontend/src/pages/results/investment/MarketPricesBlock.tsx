@@ -9,6 +9,7 @@ import { commercialApi, libraryApi } from '../../../api/commercial'
 import type { CommercialConfig, LibraryRef } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import { librarySeriesLabel } from '../../../plainNames'
 import { SeriesSelect } from './SeriesSelect'
 
 function Provenance({ value, testId }: { value: LibraryRef | null; testId: string }) {
@@ -16,7 +17,7 @@ function Provenance({ value, testId }: { value: LibraryRef | null; testId: strin
   const illustrative = /illustrative/i.test(value.source)
   return (
     <span className="text-[11px] text-muted" data-testid={testId}>
-      Library series {value.id} v{value.version} · {value.source}
+      Library series {librarySeriesLabel(value.id, value.version)} · {value.source}
       {illustrative && <span className="text-warn"> (illustrative, not market data)</span>}
     </span>
   )
@@ -51,7 +52,7 @@ export default function MarketPricesBlock({ cfg }: { cfg: CommercialConfig }) {
       const text = typeof detail === 'string' ? detail
         : (detail as { message?: string } | undefined)?.message
           ?? (e instanceof Error ? e.message : 'refused')
-      setMessage({ tone: 'error', text: `The prices are not saved: ${text}` })
+      setMessage({ tone: 'error', text: `The prices are not saved. ${text}` })
     }
   }
   return (

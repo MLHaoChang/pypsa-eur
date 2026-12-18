@@ -22,7 +22,7 @@ import { nameClashFrom, showNameClashToast } from '../utils/nameClashToast'
 /** A project switch refused because a study runs on the current network
  *  (P24-FE gate decision): plain words instead of the status-code line. */
 export const STUDY_RUNNING_SWITCH =
-  'A study is still running — wait for it to finish or abort it before switching project.'
+  'A study is still running: wait for it to finish or abort it before switching project.'
 
 function createErrorMessage(e: unknown): string {
   const status = (e as { response?: { status?: number } })?.response?.status
@@ -69,8 +69,11 @@ export interface CreateFromTemplateOptions {
 /** A template created with parameters: the generic site (G2). */
 export interface TemplateCreate {
   templateId: string
-  params: Record<string, unknown>
+  params?: Record<string, unknown>
   name?: string
+  /** Runs once the project exists, even after the form that asked is gone
+   *  (a per-call `mutate` callback is dropped when its component unmounts). */
+  afterCreate?: (project: string) => void | Promise<unknown>
 }
 
 /** A refusal the generic site form shows beside its field (422
@@ -80,6 +83,15 @@ export function siteParamsRefusal(e: unknown): { field: string; message: string 
   const d = res?.data?.detail as { code?: string; field?: string; message?: string } | undefined
   return res?.status === 422 && d?.code === 'site_params_invalid' && d.field && d.message
     ? { field: d.field, message: d.message } : null
+}
+
+/** A refusal the data-centre form shows beside its field (422
+ *  `dc_load_invalid`, DC 22), or null. */
+export function dcLoadRefusal(e: unknown): { field: string; message: string } | null {
+  const res = (e as { response?: { status?: number; data?: { detail?: unknown } } })?.response
+  const d = res?.data?.detail as { code?: string; field?: string; message?: string } | undefined
+  return res?.status === 422 && d?.code === 'dc_load_invalid' && d.message
+    ? { field: d.field ?? 'dc_load', message: d.message } : null
 }
 
 /** `{ mutate(templateId), isPending, variables }` — the wizard's mutation.
@@ -94,11 +106,11 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
   // Available templates import via the backend's /projects/from_template/<id>
   // endpoint, which copies the bundled network.nc into a fresh project dir and
   // loads it — same success path as FromFileTab's bundle import.
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (arg: string | TemplateCreate) => typeof arg === 'string'
       ? projectsApi.createFromTemplate(arg)
       : projectsApi.createFromTemplate(arg.templateId, arg.name, arg.params),
-    onSuccess: (res) => {
+    onSuccess: (res, arg) => {
       // G4 (guided-mode spec §3.4): a new project starts Guided unless the
       // user chose a mode explicitly. First, before any navigation.
       useUIStore.getState().noteNewProjectCreated('template')
@@ -107,11 +119,15 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
       setCurrentProject(res.imported)
       setProjectName(res.imported)
       appLog('INFO', `Created '${res.imported}' from template (${res.summary.buses} buses)`)
-      toast.success(`Created '${res.imported}' from template`)
+      toast.success(`Created “${res.imported}” from template`)
       for (const issue of res.solver_config_issues ?? []) {
         const msg = issueMessage(issue)
         appLog('WARN', msg)
         toast(msg, { icon: '⚠️', duration: 10000 })
+      }
+      if (typeof arg !== 'string' && arg.afterCreate) {
+        // The network may have changed: read it again once the step is done.
+        void Promise.resolve(arg.afterCreate(res.imported)).finally(() => invalidateNetworkQueries(qc, res.imported))
       }
       onCreated?.(res.imported)
       openInWorkbench(res.imported)
@@ -132,8 +148,8 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
         .catch(() => { /* no template meta: Results opens as it would */ })
     },
     // A refused site parameter is shown beside its field by the form.
-    onError: (e: unknown) => {
-      if (siteParamsRefusal(e)) return
+    onError: (e: unknown, arg: string | TemplateCreate) => {
+      if (siteParamsRefusal(e) || dcLoadRefusal(e)) return
       // N17: a taken name stays on screen with a way to open that project.
       const taken = nameClashFrom(blockerMessage(e))
       if (taken) {
@@ -142,10 +158,13 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
           setProjectName(taken)
           onCreated?.(taken)
           openInWorkbench(taken)
-        })
+        }, copyName => mutation.mutate(typeof arg === 'string'
+          ? { templateId: arg, name: copyName }
+          : { ...arg, name: copyName }))
         return
       }
       toast.error(createErrorMessage(e))
     },
   })
+  return mutation
 }

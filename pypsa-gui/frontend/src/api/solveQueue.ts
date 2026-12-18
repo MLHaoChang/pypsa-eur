@@ -1,4 +1,5 @@
 import client from './client'
+import type { AcPfConvergenceRow } from './simulation'
 
 // One queued solve of a saved project. Mirrors the backend SolveJob.to_public
 // (services/solve_queue.py). `position` is the 1-based place in the queue for a
@@ -9,7 +10,7 @@ import client from './client'
 export type SolveJobStatus =
   'queued' | 'running' | 'completed' | 'failed' | 'aborted' | 'interrupted'
 
-export type SolveJobKind = 'solve' | 'gridspine' | 'campus' | 'profile_gen'
+export type SolveJobKind = 'solve' | 'gridspine' | 'campus' | 'profile_gen' | 'blender_scene' | 'ic_sensitivity'
 
 export interface SolveJob {
   // UUID string. Was a per-process integer that collided across replicas.
@@ -49,6 +50,10 @@ export interface SolveJob {
   // to Clear finished, and getting it wrong here means a guaranteed 403 on
   // every row a colleague queued.
   can_dismiss: boolean
+  // Whether THIS caller queued the job, in any status (run progress slice 3):
+  // the finish/fail notification fires only for your own runs. The same
+  // capability-not-identity shape as `can_dismiss`; false for redacted rows.
+  started_by_me: boolean
 }
 
 export interface QueueList {
@@ -77,7 +82,7 @@ export interface ResultsBundle {
   objective: number | null
   condition: string | null
   solve_time: number | null
-  ac_pf_convergence_list: Array<{ snapshot: string; period?: number | string | null; ok: boolean }> | null
+  ac_pf_convergence_list: AcPfConvergenceRow[] | null
   carriers: Record<string, string>          // generator name → carrier
   generators: TSPayload | null              // generators_t.p
   storage_soc: TSPayload | null             // storage_units_t.state_of_charge

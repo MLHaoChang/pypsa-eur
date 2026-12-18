@@ -1,3 +1,4 @@
+import { noteResultsResponse } from '../store/resultsOutOfDate'
 import axios, { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios'
 import toast from 'react-hot-toast'
 import { appLog } from '../store/simulationStore'
@@ -86,8 +87,18 @@ const QUIET_MUTATION_URLS = ['/simulation/preflight']
 // `project_mismatch` — the client-side refusal below, while this tab's project
 // and the backend's binding disagree. ProjectMismatchBanner names both
 // projects and offers the way out; a toast per refused write would bury it.
+//
+// `cost_basis_mismatch` — an asset save whose costs were typed under the other
+// bus unit (05d). Only the edit cards and the creation form send the claim, and
+// each toasts the backend's sentence itself; a second toast would repeat it.
+//
+// `source_not_available` — the Dispatch bound view's 422 for `?source=ac_pf`
+// when no AC power flow is on record. A missing precondition, not a failed
+// read: the tab shows it as "not run yet" with the switch to the LP dispatch,
+// and retrying never helps, so a toast would only mislead.
 const QUIET_TOAST_CODES = new Set([
   'solver_in_flight', 'project_locked', 'study_in_flight', PROJECT_MISMATCH,
+  'cost_basis_mismatch', 'source_not_available',
 ])
 
 const AUTH_API_PREFIX = '/auth/'
@@ -166,6 +177,7 @@ client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 client.interceptors.response.use(
   (res) => {
+    noteResultsResponse(res.config.url, res.status, res.headers)
     const method = (res.config.method ?? '').toUpperCase()
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
       const url = res.config.url ?? ''
@@ -237,7 +249,7 @@ client.interceptors.response.use(
       const quietKey = code ?? lockRefusalCode(data)
       appLog('ERROR', `${method} ${url} — ${msg}${quietKey ? ` [${quietKey}]` : ''}`)
       if (!quietKey || !QUIET_TOAST_CODES.has(quietKey)) {
-        toast.error(msg)
+        toast.error(msg, { id: msg })
       }
     } else if (!isQuietPoll(url, method)) {
       // P30 (B8): the caller shows this failure itself (`skipErrorToast`),

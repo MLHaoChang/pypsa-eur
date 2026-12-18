@@ -1,13 +1,17 @@
 import { shortMcpToolName } from '../api/mcpSettings'
+import MemoryCard, { MEMORY_TOOL, memoryProposalOf } from './memory/MemoryCard'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 
-import { postChatConfirm } from '../api/chat'
+import { InvalidDecisionError, postChatConfirm } from '../api/chat'
 import { useChatStore } from '../store/chatStore'
 import { useUIStore } from '../store/uiStore'
 import { mismatchSentence } from '../utils/projectMismatch'
-import { EditCardTable, editCardOf, editCardWords } from './EditCard'
+import { CHANGE_SET_NONE_TICKED, ChangeSetRows, changeSetApplyLabel, changeSetOf, pickMaxOf, settledChangeSet } from './ChangeSetCard'
+import { SAYS_HEADLINE, EditCardTable, editCardOf, editCardWords } from './EditCard'
 import { SweepCardTable, sweepCardOf } from './SweepCard'
+import { FrontApplyRows } from './FrontApplyRows'
+import { WorkbookImportCardBody, workbookCardOf } from './workbook/WorkbookChatCard'
 
 // Tools that require an EXTRA typed-confirmation step (Phase 4 polish).
 // v4-MAJOR-1 / v6-F1: save_project force-overwrite needs the user to type
@@ -58,6 +62,10 @@ for (const t of ['load_project', 'activate_project']) {
   GUIDED_WRITE_PURPOSE[t] = { header: 'Confirm: open a project',
     note: 'Switches the workbench to another project. Save first if you have unsaved edits.' }
 }
+
+// LC-47: one card for a step's several changes, a tick box each.
+GUIDED_WRITE_PURPOSE.change_set = { header: 'Confirm these changes',
+  note: 'Each ticked change is made and then read back. An unticked change is not made.' }
 
 function guidedConfirmWording(tool: string, tier: string): { header: string; note: string | null } {
   if (tier !== 'write') return { header: 'Confirm', note: null }
@@ -161,6 +169,16 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
     ? `Size the reserve margin to meet ${a.target_lole_h} h/yr of shortfall (repeated calculations)`
     : 'Size the reserve margin to meet the shortfall goal (repeated calculations)',
   abort_adequacy_study: (a) => `Stop the running ${_str(a.study) ?? 'reliability'} study`,
+  // DC 01a: the front panel's own words (frontModel.ts labels a point #1, #2, …).
+  // No count here: the server decides the solves (an uncapped reference is added
+  // when no column is uncapped), and the card claims only what it reads.
+  run_multi_objective_front: () => 'Run the cost, reliability and CO₂ front (one calculation per design)',
+  abort_multi_objective_front: () => 'Stop the running cost, reliability and CO₂ front',
+  apply_front_point: (a) => {
+    if (typeof a.index !== 'number') return 'Use the chosen design: set each asset the run sizes to its size in that design (one undo step)'
+    const n = `#${a.index + 1}`
+    return `Use design ${n}: set each asset the run sizes to its size in design ${n} (one undo step)`
+  },
   solve_queue_enqueue: (a) => `Queue a calculation of the project ${_str(a.project_id) ?? '(current)'}`,
   solve_queue_abort: (a) => `Stop the queued calculation ${_str(a.job_id) ?? ''}`.trimEnd(),
   // LC-19: a retry runs the finished job again as a new one; cancel touches only your queued jobs.
@@ -220,6 +238,49 @@ export function guidedCardSummary(tool: string, args: Record<string, unknown>): 
   return `The assistant wants to use ${tool.replace(/_/g, ' ')}${target ? ` on ${target}` : ''}`
 }
 
+/** Issue 04 S5: the earlier job call a repeat card names (harness/job_holds.py `repeat_card`). */
+/** RAW-NAMES-1: Expert's argument rows read as words, never as a JSON dump. */
+export function argLabel(key: string): string {
+  const t = key.replace(/_/g, ' ')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+export function argValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return 'none'
+  if (typeof v === 'boolean') return v ? 'yes' : 'no'
+  if (Array.isArray(v)) {
+    if (v.length === 0) return 'none'
+    return v.length > 5 || v.some(x => typeof x === 'object' && x !== null) ? (v.length === 1 ? '1 item' : `${v.length} items`) : v.map(argValue).join(', ')
+  }
+  if (typeof v === 'object') { const n = Object.keys(v).length; return n === 1 ? '1 field' : `${n} fields` }
+  return String(v)
+}
+
+/** True when argValue leaves detail out of the row, so the card offers the full request. */
+export function argShortened(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length > 5 || v.some(argShortened)
+  return typeof v === 'object' && v !== null
+}
+
+export interface RepeatCard { hold_id: string; opened: string; opened_at: number; job_id: string | null }
+
+const REPEAT_OPENED = new Set(['tool_timeout', 'uncertain_raise', 'uncertain_outcome'])
+
+export function repeatCardOf(value: unknown): RepeatCard | null {
+  if (!value || typeof value !== 'object') return null
+  const c = value as Record<string, unknown>
+  if (typeof c.hold_id !== 'string' || !c.hold_id || typeof c.opened !== 'string' || !REPEAT_OPENED.has(c.opened)
+    || typeof c.opened_at !== 'number' || !Number.isFinite(c.opened_at)
+    || (c.job_id != null && typeof c.job_id !== 'string')) return null
+  return { hold_id: c.hold_id, opened: c.opened, opened_at: c.opened_at, job_id: (c.job_id as string | null) ?? null }
+}
+
+/** The repeat card's sentence (UX (11) reviews these words). */
+export function repeatCardWords(card: RepeatCard): string {
+  const at = new Date(card.opened_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return `This repeats the same request from ${at}, whose outcome is unknown: it may still be running. `
+    + 'Approve only if you want it to run again.'
+}
+
 type ReviewedChange = { component_class: string; name: string; attribute: string;
   before: string | number | boolean; after: string | number | boolean; unit: string }
 
@@ -242,6 +303,8 @@ export function ConfirmationCard() {
   const setPending = useChatStore((s) => s.setPending)
   const setError = useChatStore((s) => s.setError)
   const sessionId = useChatStore((s) => s.sessionId)
+  // Study harness 08: a run's card is answered on the run's own session.
+  const target = pending?.session_id ?? sessionId
   const appendMessage = useChatStore((s) => s.appendMessage)
   const uiMode = useUIStore((s) => s.uiMode)
   // P27b gate note 6: approving runs the write on the BACKEND's project — while
@@ -254,13 +317,41 @@ export function ConfirmationCard() {
   const review = completePreview(pending?.args)
   const edit = editCardOf(pending?.edit_card)
   const sweep = sweepCardOf(pending?.sweep_card)
+  const repeat = repeatCardOf(pending?.repeat_card)
+  const workbook = workbookCardOf(pending?.workbook_card)
+  // LC-47: a change set's rows, the ones ticked, and a refused decision's line.
+  const changeSet = changeSetOf(pending?.change_set)
+  // A change-set card without well-formed rows is never approvable: an approval with no ticks means every row.
+  const isChangeSet = pending?.change_set !== undefined || pending?.tool_name === 'change_set'
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
+  const pickMax = pickMaxOf(changeSet)
+  const overPick = pickMax !== null && ticked.size > pickMax
+  const [refused, setRefused] = useState(false)
   // LC-04: a chat edit's card that arrived malformed is never approvable.
   const reviewUnavailable = (pending?.tool_name === 'apply_project_changes' && !review)
     || (pending?.edit_card !== undefined && !edit)
     || (pending?.sweep_card !== undefined && !sweep)
+    || (pending?.repeat_card !== undefined && !repeat)
+    || ((pending?.workbook_card !== undefined || pending?.tool_name === 'import_input_workbook') && !workbook)
+    || (isChangeSet && !changeSet)
 
   // Reset the typed-confirmation field whenever the pending card changes.
   useEffect(() => { setTypedConfirmation('') }, [pending?.confirmation_token])
+  // Every row of a new change set starts ticked.
+  useEffect(() => {
+    const set = changeSetOf(useChatStore.getState().pending?.change_set)
+    // Study harness 14: a pick card starts with nothing ticked; the user chooses.
+    setTicked(new Set(pickMaxOf(set) === null ? set?.items.map(i => i.tool_use_id) : []))
+    setRefused(false)
+  }, [pending?.confirmation_token])
+  const toggleTick = useCallback((id: string) => {
+    setRefused(false)
+    setTicked(prev => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
 
   // Countdown timer. Tracked via ref so a re-render or unmount never leaks.
   useEffect(() => {
@@ -292,7 +383,9 @@ export function ConfirmationCard() {
         // Deny — the rest of that click's queued actions are dropped.
         const lapsedGroup = useChatStore.getState().activeRequest?.group
         if (lapsedGroup) useChatStore.getState().dropRequestGroup(lapsedGroup)
-        setError({
+        // LC-47 (UX C4): a change set says "Timed out: nothing changed" in the transcript.
+        if (isChangeSet) appendMessage(settledChangeSet('expired', pending.confirmation_token))
+        else setError({
           error_kind: 'confirmation_expired',
           message: `The confirmation for ${pending.tool_name} expired before it was answered. Ask again to retry.`,
         })
@@ -316,43 +409,59 @@ export function ConfirmationCard() {
     if (useChatStore.getState().pending?.confirmation_token === token) setPending(null)
   }, [setPending])
 
-  const onApprove = useCallback(async () => {
-    if (!pending || !sessionId) return
-    if (reviewUnavailable) return
-    if (useUIStore.getState().projectMismatch) return
+  const onApprove = useCallback(async (): Promise<boolean> => {
+    if (!pending || !target) return false
+    if (reviewUnavailable) return false
+    if (useUIStore.getState().projectMismatch) return false
     const token = pending.confirmation_token
+    // LC-47: the ticked rows, in card order. Approving none is not offered.
+    const rows = changeSet?.items.map(i => i.tool_use_id).filter(id => ticked.has(id))
+    if (rows && rows.length === 0) return false
+    if (overPick) return false
     try {
-      await postChatConfirm(sessionId, {
-        token, decision: 'approve',
+      await postChatConfirm(target, {
+        token, decision: 'approve', ...(rows ? { ticked: rows } : {}),
       })
       clearIfStill(token)
+      return true
     } catch (err) {
-      toast.error(`confirmation failed: ${(err as Error).message}`)
+      // LC-47 K5: the server kept the card; say so on it, in words.
+      if (err instanceof InvalidDecisionError) setRefused(true)
+      else toast.error(`confirmation failed: ${(err as Error).message}`)
+      return false
     }
-  }, [pending, sessionId, clearIfStill, reviewUnavailable])
+  }, [pending, target, clearIfStill, reviewUnavailable, changeSet, ticked, overPick])
 
-  const onDeny = useCallback(async () => {
-    if (!pending || !sessionId) return
+  const onDeny = useCallback(async (): Promise<boolean> => {
+    if (!pending || !target) return false
     const token = pending.confirmation_token
     try {
-      await postChatConfirm(sessionId, {
+      await postChatConfirm(target, {
         token, decision: 'deny',
       })
       // P25 gate: a denial ends that card's run — the card's remaining
       // queued actions (Improve: one message per action) are dropped.
       const group = useChatStore.getState().activeRequest?.group
       if (group) useChatStore.getState().dropRequestGroup(group)
-      appendMessage({
+      // LC-47 (UX C4): a change set says "Cancelled: nothing changed".
+      if (isChangeSet) appendMessage(settledChangeSet('deny', token))
+      else appendMessage({
         role: 'tool', content: `denied: ${pending.tool_name}`,
         tool_use_id: pending.tool_use_id, tool_name: pending.tool_name,
       })
       clearIfStill(token)
+      return true
     } catch (err) {
       toast.error(`confirmation failed: ${(err as Error).message}`)
+      return false
     }
-  }, [pending, sessionId, clearIfStill, appendMessage])
+  }, [pending, target, clearIfStill, appendMessage, isChangeSet])
 
   if (!pending) return null
+
+  // Assistant memory (plan §2.2): `propose_memory` gets the memory card, in
+  // both modes. Args that are not a proposal fall through to the plain card.
+  const memoryProposal = pending.tool_name === MEMORY_TOOL ? memoryProposalOf(pending.args) : null
 
   // Phase 4 — typed confirmation widget for the highest-risk tools.
   // v4-MAJOR-1 / v6-F1: save_project + save_project_as (force-overwrite path),
@@ -378,25 +487,40 @@ export function ConfirmationCard() {
       role="alertdialog"
       aria-modal="false"
       aria-labelledby="chat-confirmation-title"
-      className="border border-amber-500/60 bg-amber-500/5 rounded p-3 mx-3 my-2"
+      className="border border-amber-500/60 bg-warn/5 rounded p-3 mx-3 my-2"
       data-testid={assistantDockOpen ? 'chat-confirmation-card' : 'companion-confirmation'}
       data-tool-name={pending.tool_name}
       data-safety-tier={pending.safety_tier}
     >
       <div className={uiMode === 'guided'
-        ? 'text-[12px] font-semibold text-amber-500 mb-1'
-        : 'text-[11px] uppercase tracking-wider text-amber-500 mb-1'}
+        ? 'text-[12px] font-semibold text-warn mb-1'
+        : 'text-[11px] uppercase tracking-wider text-warn mb-1'}
         data-testid="chat-confirmation-header">
         {/* P25 re-gate note 2 / P26: plain words in Guided; Expert unchanged. */}
-        {guidedWording
-          ? guidedWording.header
-          : <>Confirm · {pending.safety_tier}</>}
+        {memoryProposal
+          ? 'Remember this?'
+          : guidedWording
+            ? guidedWording.header
+            : <>Confirm · {pending.safety_tier}</>}
       </div>
+      {memoryProposal ? (
+        <MemoryCard proposal={memoryProposal} toolUseId={pending.tool_use_id} chatId={target ?? null}
+          secondsLeft={secondsLeft} blockReason={mismatchLine}
+          onApprove={onApprove} onDeny={onDeny} />
+      ) : <>
       {pending.external && (
         <div className="text-[11px] text-muted mb-1" data-testid="chat-confirmation-external">
           External tool · MCP server {pending.external.server}
         </div>
       )}
+      {repeat && (
+        <p className="mb-1 text-[11px] text-warn" data-testid="chat-confirmation-repeat">
+          {repeatCardWords(repeat)}
+        </p>
+      )}
+      {pending.repeat_card !== undefined && !repeat && <p role="alert" className="mb-2 text-xs text-warn">
+        The earlier request this repeats is unavailable. Deny it and ask again.
+      </p>}
       {guidedWording?.note && (
         <div className="text-[11px] text-muted mb-1" data-testid="chat-confirmation-note">
           {guidedWording.note}
@@ -406,32 +530,68 @@ export function ConfirmationCard() {
         <>
           <div id="chat-confirmation-title" className="text-sm font-medium mb-1 text-text"
             data-testid="chat-confirmation-summary">
-            {(edit && (editCardWords(edit) || edit.says)) || sweep?.says || (pending.external
+            {(changeSet && (pickMax !== null ? `Pick up to ${pickMax} of ${changeSet.items.length} cases to solve` : `${changeSet.items.length} changes proposed for this step`))
+              || (edit && ((SAYS_HEADLINE.has(edit.tool) && edit.says) || editCardWords(edit) || edit.says))
+              || sweep?.says || (pending.external
               ? shortMcpToolName(pending.tool_name)
               : guidedCardSummary(pending.tool_name, pending.args))}
           </div>
-          {/* P26 gate B2: a destructive card shows its raw call by default. */}
-          <details className="mb-2 text-[11px] text-muted" data-testid="chat-confirmation-details"
+          {/* P26 gate B2: a destructive card shows its raw call by default.
+              LC-47 (UX (16)): a change set's rows are its detail. */}
+          {!isChangeSet && <details className="mb-2 text-[11px] text-muted" data-testid="chat-confirmation-details"
             open={pending.safety_tier === 'destructive'}>
             <summary className="cursor-pointer select-none">Details</summary>
             <div className="font-mono mt-1">{pending.tool_name}</div>
             <pre className="text-[10px] text-muted bg-bg-2 p-2 rounded overflow-x-auto mt-1 whitespace-pre-wrap break-all">
               {JSON.stringify(pending.args, null, 2)}
             </pre>
-          </details>
+          </details>}
         </>
       ) : (
         <>
           <div id="chat-confirmation-title" className="text-sm font-medium mb-1 text-text">
-            {pending.external ? shortMcpToolName(pending.tool_name) : pending.tool_name}
+            {/* Study harness 10a (UX (14)): a runner-issued native card says what it runs, not "The assistant wants". */}
+            {(changeSet && (pickMax !== null ? `Pick up to ${pickMax} of ${changeSet.items.length} cases to solve` : `${changeSet.items.length} changes proposed for this step`))
+              || (edit?.kind === 'native' && edit.says) || (pending.external
+              ? shortMcpToolName(pending.tool_name) : guidedCardSummary(pending.tool_name, pending.args))}
           </div>
-          <pre className="text-[10px] text-muted bg-bg-2 p-2 rounded overflow-x-auto mb-2 whitespace-pre-wrap break-all">
-            {JSON.stringify(pending.args, null, 2)}
-          </pre>
+          {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
+          {!isChangeSet && edit?.kind !== 'native' && Object.keys(pending.args ?? {}).length > 0 && (
+            <>
+            {/* DC 01a (UX 42): the apply card reads in the front panel's words. */}
+            {pending.tool_name === 'apply_front_point' ? <FrontApplyRows args={pending.args} /> : (
+            <ul className="text-[11px] text-muted mb-2 break-words" data-testid="chat-confirmation-args">
+              {Object.entries(pending.args).map(([k, v]) => <li key={k}>{argLabel(k)}: {argValue(v)}</li>)}
+            </ul>)}
+            {Object.values(pending.args).some(argShortened) && <details className="mb-2 text-[11px] text-muted" data-testid="chat-confirmation-full-request">
+              <summary className="cursor-pointer select-none">Full request</summary>
+              <pre className="text-[10px] bg-bg-2 p-2 rounded overflow-x-auto mt-1 whitespace-pre-wrap break-all">{JSON.stringify(pending.args, null, 2)}</pre>
+            </details>}
+            </>
+          )}
         </>
       )}
       {edit && <EditCardTable card={edit} guided={Boolean(guidedWording)} />}
+      {changeSet && <ChangeSetRows set={changeSet} ticked={ticked} onToggle={toggleTick} />}
+      {isChangeSet && !changeSet && <p role="alert" className="mb-2 text-xs text-warn">
+        The changes of this card are unavailable. Cancel all and ask again.
+      </p>}
+      {changeSet && ticked.size === 0 && (
+        <p className="mb-2 text-[11px] text-warn" data-testid="chat-change-set-none">{pickMax !== null ? 'Tick at least one case to solve.' : CHANGE_SET_NONE_TICKED}</p>
+      )}
+      {overPick && (
+        <p className="mb-2 text-[11px] text-warn" data-testid="chat-change-set-over-pick">
+          Tick at most {pickMax} {pickMax === 1 ? 'case' : 'cases'}: the run has {pickMax} {pickMax === 1 ? 'solve' : 'solves'} for them.
+        </p>
+      )}
+      {refused && <p role="alert" className="mb-2 text-xs text-warn" data-testid="chat-change-set-refused">
+        These ticks no longer match the card, so nothing was applied. Cancel all and ask again.
+      </p>}
       {sweep && <SweepCardTable card={sweep} guided={Boolean(guidedWording)} />}
+      {workbook && <WorkbookImportCardBody card={workbook} />}
+      {pending.tool_name === 'import_input_workbook' && !workbook && <p role="alert" className="mb-2 text-xs text-warn">
+        The preview of this workbook is unavailable. Deny it and ask again.
+      </p>}
       {pending.sweep_card !== undefined && !sweep && <p role="alert" className="mb-2 text-xs text-warn">
         The cases of this sweep are unavailable. Deny it and ask again.
       </p>}
@@ -479,25 +639,26 @@ export function ConfirmationCard() {
       )}
       <div className="flex items-center gap-2">
         <button
-          className="px-2 py-1 text-xs rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="px-2 py-1 text-xs rounded bg-warn/20 hover:bg-warn/30 border border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed"
           onClick={onApprove}
-          disabled={!typedSatisfied || !!mismatchLine || reviewUnavailable}
+          disabled={!typedSatisfied || !!mismatchLine || reviewUnavailable || (!!changeSet && ticked.size === 0) || overPick}
           title={mismatchLine ?? undefined}
           data-testid="chat-confirm-approve"
         >
-          Approve
+          {changeSet ? changeSetApplyLabel(ticked.size, pickMax !== null) : 'Approve'}
         </button>
         <button
           className="px-2 py-1 text-xs rounded bg-bg-2 hover:bg-bg-3 border border-border"
           onClick={onDeny}
           data-testid="chat-confirm-deny"
         >
-          Deny
+          {isChangeSet ? 'Cancel all' : 'Deny'}
         </button>
         <span className="font-mono text-[10px] text-muted ml-auto">
           {secondsLeft}s
         </span>
       </div>
+      </>}
     </div>
   )
 }

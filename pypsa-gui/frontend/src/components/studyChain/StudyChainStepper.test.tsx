@@ -1,0 +1,296 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import StudyChainStepper, { assumedCounts, outOfDateLines, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
+import * as nav from '../../layout/flowNavigation'
+import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
+import { useUIStore } from '../../store/uiStore'
+import { STAGE_LINE_WORDS } from './stageCardWords'
+import { campusApi } from '../../api/campusElectrical'
+import { simulationApi, resultsApi } from '../../api/simulation'
+
+vi.mock('../../layout/flowNavigation', () => ({
+  showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(), openPowerQuality: vi.fn(),
+  STAGE_INPUT_HOME: { inputs: { section: 'project', label: 'Project inputs' }, time_base: { section: 'scenarios', label: 'Time base' } },
+}))
+
+const ORDER: [string, string][] = [
+  ['inputs', 'Inputs and assumptions'], ['load', 'Load and load-side BESS'], ['time_base', 'Time base'],
+  ['ram', 'Reliability (RAM)'], ['planning', 'Capacity planning'], ['dispatch', 'Resilient dispatch'],
+  ['dynamics', 'Dynamics'], ['report', 'Report'],
+]
+function chain(status: Partial<Record<string, StageStatus>>, because: Record<string, string[]> = {}): StudyChainStages {
+  const stages: StageRow[] = ORDER.map(([stage, label]) => ({
+    stage, label, status: status[stage] ?? 'not_run', stale_because: because[stage] ?? [], problem: null,
+  }))
+  return { started: true, readable: true, stages }
+}
+function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult, gfmHeld = controlHeld, assumptions: AssumptionRow[] = []) {
+  useUIStore.setState({ currentProject: 'p', uiMode: mode } as never)
+  // What the tabs read: the project's solve and its reliability study.
+  vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({ running: false, condition: holdsResult ? 'ok' : null } as never)
+  vi.spyOn(campusApi, 'islandReport').mockResolvedValue((controlHeld ? { caveat: '', missing: [], tables: [
+    { id: 'costs', group: 'study', columns: ['scenario', 'cost of island capability'], rows: [['base', 0], ['n-1', 5]] }] } : { caveat: '', missing: [], tables: [] }) as never)
+  vi.spyOn(campusApi, 'controlStrategy').mockResolvedValue({ state: 'not_run' } as never)
+  vi.spyOn(campusApi, 'gfmSettings').mockResolvedValue((gfmHeld ? { state: 'ready', recommendation: { status: 'recommended' } } : { state: 'ready', recommendation: null }) as never)
+  vi.spyOn(resultsApi, 'getEhStudy').mockResolvedValue((holdsResult ? { status: 'done' } : { status: 'none' }) as never)
+  vi.spyOn(studyStagesApi, 'get').mockResolvedValue(data)
+  vi.spyOn(studyChainApi, 'getAssumptions').mockResolvedValue(assumptions)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}><StudyChainStepper /></QueryClientProvider>)
+}
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
+
+describe('StudyChainStepper', () => {
+  it('lists the eight stages in the record order with their words', async () => {
+    mount(chain({ inputs: 'done', ram: 'out_of_date' }, { ram: ['ledger:x', 'upstream:inputs:changed'] }))
+    await screen.findByTestId('study-chain-stepper')
+    const items = screen.getAllByRole('listitem').map(li => li.getAttribute('data-testid'))
+    expect(items).toEqual(ORDER.map(([s]) => `stage-${s}`))
+    expect(screen.getByTestId('stage-load').textContent).toContain('Not run yet')
+    expect(screen.getByTestId('stage-ram').textContent).toContain('Out of date')
+    const lines = [...screen.getByTestId('stage-ram-why').querySelectorAll('span')].map(l => l.textContent)
+    expect(lines).toEqual(['An assumption it read has changed.', 'Inputs and assumptions ran again.'])
+  })
+
+  it('words every cause as a full sentence, and says nothing the pill already says', () => {
+    const row = (because: string[]) => ({ stage: 'ram', label: 'R', status: 'out_of_date', stale_because: because, problem: null }) as never
+    const label = (s: string) => s
+    expect(outOfDateLines(row([]), label)).toEqual([])
+    expect(outOfDateLines(row(['network']), label)).toEqual(['The network changed since it ran.'])
+    expect(outOfDateLines(row(['ledger:x']), label)).toEqual(['An assumption it read has changed.'])
+    expect(outOfDateLines(row(['basis:y']), label)).toEqual(['A study-basis criterion it judged has changed.'])
+    expect(outOfDateLines(row(['other']), label)).toEqual(['An input it read has changed.'])
+    expect(outOfDateLines(row(['upstream:load:changed']), label)).toEqual(['Load ran again.'])
+    expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Waiting on: load.'])
+  })
+
+  it('splits the cause from the stages it waits on', async () => {
+    mount(chain({ ram: 'out_of_date' }, { ram: ['network', 'upstream:load:out_of_date', 'upstream:inputs:out_of_date'] }))
+    const lines = (await screen.findByTestId('stage-ram-why')).querySelectorAll('span')
+    expect([...lines].map(l => l.textContent)).toEqual([
+      'The network changed since it ran.', 'Waiting on: Load and load-side BESS, Inputs and assumptions.'])
+  })
+
+  it('puts every known failure code in words and never shows an unknown code', () => {
+    expect(Object.keys(FAILED_REASON_WORDS)).toEqual(['stopped', 'internal error', 'solver error', 'no data'])
+    for (const code of Object.keys(FAILED_REASON_WORDS)) expect(failedWords(code)).toMatch(/^Failed: .+\.$/)
+    expect(failedWords('stopped')).toBe('Failed: the run was stopped.')
+    expect(failedWords('some_new_code')).toBe('Failed: the run did not finish.')
+    expect(failedWords('the solver did not converge')).toBe('Failed: the solver did not converge.')
+  })
+
+  it('puts a stopped attempt in words', async () => {
+    const c = chain({ load: 'failed' })
+    c.stages[1].attempt = { status: 'failed', reason: 'stopped' }
+    mount(c)
+    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Failed: the run was stopped.')
+  })
+
+  it('links a done stage with a view; inputs and time base show the pill only', async () => {
+    mount(chain({ inputs: 'done', time_base: 'done', ram: 'done' }), 'expert')
+    fireEvent.click(await screen.findByTestId('stage-ram-link'))
+    expect(nav.showResultsTab).toHaveBeenCalledWith('adequacy', { from: 'Study chain' })
+    for (const s of ['inputs', 'time_base']) {
+      expect(screen.queryByTestId(`stage-${s}-link`)).toBeNull()
+      expect(screen.getByTestId(`stage-${s}`).textContent).not.toMatch(/view|yet/)
+    }
+    expect(screen.queryByTestId('stage-load-link')).toBeNull() // not run: no link
+  })
+
+  it('pins the link map per mode', () => {
+    expect(Object.fromEntries(Object.entries(STAGE_VIEW.guided).map(([k, v]) => [k, v.tab]))).toEqual({
+      load: 'loadshape', ram: 'adequacy', planning: 'capex', dispatch: 'dispatch', dynamics: 'control-chapter', report: 'reports',
+    })
+    expect(STAGE_VIEW.expert.dynamics.tab).toBe('grid_forming')
+    expect(Object.keys(STAGE_VIEW.expert)).toEqual(Object.keys(STAGE_VIEW.guided))
+  })
+
+  it('Guided dynamics requests the Control chapter and opens no Results tab', async () => {
+    mount(chain({ dynamics: 'done' }))
+    fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
+    expect(nav.showResultsTab).not.toHaveBeenCalled()
+    expect(useUIStore.getState().controlChapterRequest).toBe(true)
+  })
+
+  it('says why a stage failed', async () => {
+    const c = chain({ load: 'failed' })
+    c.stages[1].attempt = { status: 'failed', reason: 'the solver did not converge' }
+    mount(c)
+    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Failed: the solver did not converge.')
+  })
+
+  it('an unreadable stage gets the one fixed sentence', async () => {
+    const c = chain({ load: 'unreadable' })
+    c.stages[1].problem = 'the stored record does not fit the stage-record schema'
+    mount(c)
+    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Its stored result could not be read.')
+  })
+
+  it('points to the study basis as each mode titles its home, with no editor', async () => {
+    mount(chain({}), 'expert')
+    const box = await screen.findByTestId('study-chain-basis')
+    expect(box.textContent).toBe('Study basis: Set in Scenarios & optimisation ›')
+    fireEvent.click(screen.getByText(/Set in Scenarios/))
+    expect(nav.openStudyBasis).toHaveBeenCalledWith('Study chain')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    cleanup()
+    mount(chain({}), 'guided')
+    expect((await screen.findByTestId('study-chain-basis')).textContent).toBe('Study basis: Set in Goal ›')
+    fireEvent.click(screen.getByText(/Set in Goal/))
+    expect(nav.openSectionInGuided).toHaveBeenCalledWith('scenarios')
+  })
+
+  it('shows nothing for a project without a chain', async () => {
+    mount({ ...chain({}), started: false })
+    await waitFor(() => expect(studyStagesApi.get).toHaveBeenCalled())
+    expect(screen.queryByTestId('study-chain-stepper')).toBeNull()
+  })
+
+  it('words every kind of stale cause', () => {
+    const l = (s: string) => s
+    expect(becauseWords('network', l)).toBe('the network changed since it ran')
+    expect(becauseWords('basis:thd', l)).toContain('study-basis')
+    expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
+  })
+
+  it('a Done stage whose tab holds no result shows the neutral no-result line and no link, in both modes', async () => {
+    for (const mode of ['guided', 'expert'] as const) {
+      const c = chain({ ram: 'done', planning: 'done' })
+      c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
+      mount(c, mode, false)
+      const line = await screen.findByTestId('stage-planning-no-result')
+      expect(line.textContent).toBe("Ran 2026-12-10. Its result is not in this project's Results.")
+      expect(screen.getByTestId('stage-ram-no-result')).toBeTruthy()
+      expect(screen.queryByTestId('stage-planning-link')).toBeNull()
+      expect(screen.queryByTestId('stage-ram-link')).toBeNull()
+      expect(screen.getByTestId('stage-planning').textContent).toContain('Done') // the pill stays
+      cleanup()
+    }
+  })
+
+  it('a Done stage whose tab holds the result links and shows no no-result line', async () => {
+    mount(chain({ ram: 'done', planning: 'done' }), 'guided', true)
+    expect(await screen.findByTestId('stage-planning-link')).toBeTruthy()
+    expect(await screen.findByTestId('stage-ram-link')).toBeTruthy()
+    expect(screen.queryByTestId('stage-planning-no-result')).toBeNull()
+  })
+
+  it('Guided Dynamics follows the Control chapter data, not the solve', async () => {
+    // A solved project whose Control chapter has no island report: no link, the line instead.
+    mount(chain({ dynamics: 'done' }), 'guided', true, false)
+    expect(await screen.findByTestId('stage-dynamics-no-result')).toBeTruthy()
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
+  it('Expert Dynamics follows the Grid-forming result, not the solve', async () => {
+    // Solved, but no Grid-forming result: the neutral line, no link to a tab that reads Not run yet.
+    const c = chain({ dynamics: 'done' })
+    c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
+    mount(c, 'expert', true, false, false)
+    const line = await screen.findByTestId('stage-dynamics-no-result')
+    expect(line.textContent).toBe("Ran 2026-12-10. Its result is not in this project's Results.")
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
+  it('Expert Dynamics links when the Grid-forming tab holds a result, even without a solve', async () => {
+    mount(chain({ dynamics: 'done' }), 'expert', false, false, true)
+    fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
+    expect(nav.showResultsTab).toHaveBeenCalledWith('grid_forming', { from: 'Study chain' })
+    expect(screen.queryByTestId('stage-dynamics-no-result')).toBeNull()
+  })
+
+  it('the no-result line claims no origin, so a never-copied project reads true too', async () => {
+    const c = chain({ planning: 'done' })
+    c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
+    mount(c, 'expert', false)
+    const text = (await screen.findByTestId('stage-planning-no-result')).textContent ?? ''
+    expect(text).not.toMatch(/copied/i)
+    expect(screen.queryByTestId('stage-planning-link')).toBeNull()
+  })
+})
+
+const arow = (key: string, stage: string, provenance: string): AssumptionRow =>
+  ({ key, stage, label: key, shown: '', provenance, moves_result: null, source: null, moves_source: 'unknown' }) as AssumptionRow
+
+describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
+  it('names the first stage still to do as next', () => {
+    expect(nextStage(chain({ inputs: 'done', load: 'skipped' }).stages)).toBe('time_base')
+    expect(nextStage(chain(Object.fromEntries(ORDER.map(([s]) => [s, 'done']))).stages)).toBeNull()
+  })
+
+  it('opens the inputs and the time base through the opener', async () => {
+    mount(chain({}))
+    fireEvent.click(await screen.findByTestId('stage-time_base-inputs'))
+    expect(nav.openStageInputs).toHaveBeenCalledWith('time_base', undefined)
+    expect(screen.queryByTestId('stage-ram-inputs')).toBeNull()
+  })
+
+  it('shows no chip or key on a stage that has not run', async () => {
+    mount(chain({}), 'guided', true, true, true, [arow('a', 'load', 'assumed')])
+    await screen.findByTestId('stage-load')
+    expect(screen.queryByTestId('stage-load-assumed')).toBeNull()
+    expect(screen.queryByTestId('study-chain-assumed-key')).toBeNull()
+  })
+
+  it('folds Next into the opener where the row has one, else plain text', async () => {
+    mount(chain({ inputs: 'done', load: 'done' }))
+    expect((await screen.findByTestId('stage-time_base-inputs')).textContent).toBe('Next: Time base ›')
+    expect(screen.queryByTestId('stage-time_base-next')).toBeNull()
+    cleanup()
+    mount(chain({ inputs: 'done' }))
+    const n = await screen.findByTestId('stage-load-next')
+    expect(n.tagName).toBe('SPAN')
+    expect(screen.getByTestId('stage-inputs-inputs').textContent).toBe('Project inputs ›')
+  })
+
+  it('opens power quality from the load row', async () => {
+    mount(chain({}))
+    fireEvent.click(await screen.findByTestId('stage-load-pq'))
+    expect(nav.openPowerQuality).toHaveBeenCalledWith(undefined)
+  })
+
+  it('counts assumed rows per stage and skips the stale check rows', async () => {
+    const rows = [arow('a', 'load', 'assumed'), arow('b', 'load', 'assumed'), arow('check:pq', 'load', 'assumed'), arow('c', 'ram', 'user')]
+    expect(assumedCounts(rows)).toEqual({ load: 2 })
+    mount(chain({ load: 'done', ram: 'done' }), 'guided', true, true, true, rows)
+    expect((await screen.findByTestId('stage-load-assumed')).textContent).toBe('Assumed · 2')
+    expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
+    expect(screen.getByTestId('study-chain-assumed-key').textContent).toContain('rests on an assumed input')
+  })
+})
+
+describe('Guided stage lines (DC 36 PR2)', () => {
+  const LINES: Record<string, string> = {
+    time_base: 'The study runs on a set of representative days instead of all 365 days of the year.',
+    ram: 'It shows how often the site keeps its power on against the goal, and which single parts it depends on most.',
+    dispatch: 'It runs the plant hour by hour on an ordinary day and on a day when something trips.',
+    dynamics: 'Download the case, run it in your own tool, then upload the results for a verdict.',
+  }
+  it('pins one plain sentence per stage in Guided, beside the record\'s own status word', async () => {
+    mount(chain({ ram: 'done', dynamics: 'skipped' }))
+    await screen.findByTestId('study-chain-stepper')
+    for (const [st, line] of Object.entries(LINES)) {
+      expect(STAGE_LINE_WORDS[st]).toBe(line)
+      expect(screen.getByTestId(`stage-${st}-line`).textContent).toBe(line)
+    }
+    expect(screen.getByTestId('stage-dynamics').textContent).toContain('Skipped')
+    expect(screen.queryByTestId('stage-load-line')).toBeNull()
+  })
+  it('puts the no-result line before the sentence', async () => {
+    mount(chain({ ram: 'done' }), 'guided', false)
+    const row = await screen.findByTestId('stage-ram-no-result')
+    expect(row.compareDocumentPosition(screen.getByTestId('stage-ram-line')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+  it('shows none in Expert', async () => {
+    mount(chain({}), 'expert')
+    await screen.findByTestId('study-chain-stepper')
+    for (const st of Object.keys(LINES)) expect(screen.queryByTestId(`stage-${st}-line`)).toBeNull()
+  })
+  it('keeps the Assumed chip off a stage whose only assumed row is a check:* row', async () => {
+    mount(chain({ ram: 'done' }), 'guided', true, true, true,
+      [{ key: 'check:pq', stage: 'ram', provenance: 'assumed' } as AssumptionRow])
+    await screen.findByTestId('stage-ram-line')
+    expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
+  })
+})

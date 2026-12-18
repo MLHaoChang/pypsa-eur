@@ -19,7 +19,7 @@ import { resolveScenType } from '../../utils/scenarioType'
 const LEGACY_QUERY_KEY = ['admin', 'legacy-projects']
 const USERS_QUERY_KEY = ['admin', 'users']
 const ORGS_QUERY_KEY = ['admin', 'organizations']
-const INPUT_CLASS_NAME = 'w-full rounded-xl border border-[var(--brand-line)] bg-[var(--brand-surface-2)] px-3 py-2 text-sm text-[var(--brand-ink)] outline-none transition focus:border-[var(--brand-red)] focus:ring-2 focus:ring-[rgba(255,82,82,0.28)]'
+const INPUT_CLASS_NAME = 'w-full rounded-xl border border-[var(--brand-line)] bg-[var(--brand-surface-2)] px-3 py-2 text-sm text-[var(--brand-ink)] outline-none transition focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_28%,transparent)]'
 
 export default function LegacyMigratePage() {
   const queryClient = useQueryClient()
@@ -155,7 +155,7 @@ export default function LegacyMigratePage() {
                       key={project.name}
                       className={`rounded-3xl border px-5 py-4 text-left transition ${
                         isSelected
-                          ? 'border-[var(--brand-red)] bg-[var(--brand-surface-2)] shadow-[0_0_0_3px_rgba(140,167,148,0.14)]'
+                          ? 'border-[var(--brand-accent)] bg-[var(--brand-surface-2)] shadow-[var(--brand-focus-ring)]'
                           : 'border-[var(--brand-line)] bg-[var(--brand-surface-2)] hover:border-[var(--brand-line)]'
                       }`}
                       onClick={() => setSelectedLegacyName(project.name)}
@@ -265,7 +265,7 @@ export default function LegacyMigratePage() {
                 </label>
 
                 {targetOrgId && assignableUsers.length === 0 && (
-                  <div className="rounded-2xl border border-[rgba(246,198,138,0.35)] bg-[rgba(246,198,138,0.10)] px-4 py-3 text-sm text-[var(--brand-warn)]">
+                  <div className="rounded-2xl border border-[color-mix(in_srgb,var(--brand-warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-warn)_10%,transparent)] px-4 py-3 text-sm text-[var(--brand-warn)]">
                     No users are available in the target organization yet, so a claim owner cannot be chosen.
                   </div>
                 )}

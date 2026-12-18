@@ -14,10 +14,12 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { siteFixText } from '../delegate'
 import { DC_TEMPLATE, MG_TEMPLATE, SITE_TEMPLATE, readiness } from '../testFixtures'
 import { goal } from '../../../test/fixtures/reliabilityGoal'
-import { SiteCard } from './SiteCard'
+import { SiteCard, foldedNames } from './SiteCard'
 import { nk } from '../../../utils/queryKeys'
 import { campusApi, type GridReadiness } from '../../../api/campusElectrical'
+import { networkApi } from '../../../api/network'
 import { useScorecardOpen } from '../../../components/gridReadiness/GridReadinessScorecard'
+import { countFixture } from '../../../components/gridReadiness/countFixture'
 
 vi.mock('../../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/simulation')>()
@@ -34,9 +36,19 @@ vi.mock('../../../api/simulation', async (importOriginal) => {
 
 // The site type is the stored reliability goal's (W3b-R).
 const getReliabilityGoal = vi.fn()
+// A staged site's schedule (template-e2e 02b), as the flow's connection row reads it; none by default.
+const flowRow = vi.hoisted(() => ({ energization: undefined as unknown }))
+vi.mock('../../../api/network', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../api/network')>()
+  return { ...actual, networkApi: { ...actual.networkApi, getLinks: vi.fn().mockResolvedValue([]) } }
+})
 vi.mock('../../../api/flow', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/flow')>()
-  return { ...actual, getReliabilityGoal: (...a: unknown[]) => getReliabilityGoal(...a) }
+  // The connection limit the server reads from the network (template-e2e 02): the template's 40 MW.
+  return { ...actual, getReliabilityGoal: (...a: unknown[]) => getReliabilityGoal(...a),
+    getProjectFlow: async () => ({ run_ready: true, notes: [],
+      sections: [{ section: 'connection', connection_limit: { mw: 40, refusal: null, links: ['grid_import'] },
+        energization: flowRow.energization }] }) }
 })
 
 vi.mock('../../../api/campusElectrical', async (importOriginal) => {
@@ -77,6 +89,8 @@ describe('SiteCard rows', () => {
     expect(text('hub-site-critical')).toContain('IT bus')
     expect(text('hub-site-grid')).not.toContain('grid_import')
     expect(text('hub-site-critical')).not.toContain('it_bus')
+    // A colon, not an em dash, between the bus and what it means (UX 2 on #1688).
+    expect(text('hub-site-critical')).toContain('IT bus: everything on this bus keeps power')
     expect(text('hub-site-strength')).toContain('data present')
     expect(text('hub-site-outage')).toContain('9 units')
     for (const k of ['grid', 'critical', 'strength', 'outage']) {
@@ -123,6 +137,55 @@ describe('SiteCard rows', () => {
       expect(useChatStore.getState().composerSeed).toBeNull()
       expect(useUIStore.getState().assistantDockOpen).toBe(true)
     }
+  })
+
+  it('no battery-role row when the network uses no roles', async () => {
+    mount()
+    await screen.findByTestId('hub-site-outage')
+    expect(screen.queryByTestId('hub-site-bess_role')).toBeNull()
+  })
+
+  it('battery roles: one sentence per role, plain names, no fix when every battery has one (DC 04)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { ups_battery: 'load_side', bess_new: 'generation_side',
+        bess_smoothing_new: 'load_side' }, missing: [], flagged: [] } }))
+    mount()
+    await screen.findByTestId('hub-site-bess_role')
+    expect(text('hub-site-bess_role')).toContain(
+      'Load side: UPS battery, BESS smoothing new. They smooth the load and ride through outages.')
+    expect(text('hub-site-bess_role')).toContain('Generation side: BESS new. It shifts energy and holds reserve.')
+    expect(text('hub-site-bess_role')).not.toContain('bess_new')
+    expect(text('hub-site-bess_role')).not.toContain('—')
+    expect(screen.queryByTestId('hub-site-fix-bess_role')).toBeNull()
+    expect(screen.queryByTestId('hub-site-open-bess_role')).toBeNull()
+  })
+
+  it('a battery with no role is a gap: the assistant fix and a link to its own role field (DC 04)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { ups_battery: 'load_side', added_bess: null }, missing: ['added_bess'], flagged: [] } }))
+    const user = mount()
+    await screen.findByTestId('hub-site-fix-bess_role')
+    expect(text('hub-site-bess_role')).toContain(
+      '1 battery without a role: Added BESS. The study treats it as generation side until a role is set.')
+    await user.click(screen.getByTestId('hub-site-fix-bess_role'))
+    expect(useChatStore.getState().requestQueue.map(r => r.text)).toEqual([siteFixText('bess_role', 1)])
+    expect(siteFixText('bess_role', 1)).not.toContain('eh_bess_role')
+    expect(siteFixText('bess_role', 1)).toContain('Load side (smoothing, ride-through); Generation side')
+    expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set role ›')
+  })
+
+  it('folds a long list of names after five', () => {
+    expect(foldedNames(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'])).toBe('B1, B2, B3, B4, B5 (2 more)')
+    expect(foldedNames(['ups_battery'])).toBe('UPS battery')
+  })
+
+  it('grid strength waiting on the solve says it fills in after the run, with no fix button (coherence 07, S7)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      scr: { status: 'not_established', min_scr: 3,
+        note: 'Grid strength not confirmed: at grid, UPS battery is not sized yet. This fills in after the run.' } }))
+    mount()
+    await waitFor(() => expect(text('hub-site-strength')).toContain('final after the run, which sizes the new inverters'))
+    expect(screen.queryByTestId('hub-site-fix-strength')).toBeNull()
   })
 
   it('a strong-grid site does not need grid-strength data', async () => {
@@ -181,6 +244,35 @@ describe('SiteCard rows', () => {
 // P26 walkthrough: after reading the Site card a first-time user had no
 // forward button — only the numbered rail. "Next: Goal" moves the rail there,
 // as a manual move (like a rail click).
+describe('SiteCard connection limit on a staged site (template-e2e 02b)', () => {
+  beforeEach(() => {
+    vi.mocked(networkApi.getLinks).mockResolvedValue([{ name: 'grid_import', eh_role: 'grid_import', p_nom: 35 }] as never)
+    flowRow.energization = [{ link: 'grid_import', by_period: { '2035': { min: 30, max: 40 }, '2027': 15 } }]
+  })
+  afterEach(() => {
+    flowRow.energization = undefined; vi.mocked(networkApi.getLinks).mockResolvedValue([])
+    useUIStore.setState({ readOnly: false, readOnlyReason: 'writable' })
+  })
+
+  it('reads the limit per period in order, with an Edit into the drawer', async () => {
+    mount()
+    await waitFor(() => expect(text('hub-site-connection-limit-2027')).toBe('2027: 15'))
+    expect(text('hub-site-connection-limit-2035')).toBe('2035: varies 30–40')
+    // exactly one row per period, and the energization schedule is not a second line
+    expect(screen.getAllByTestId(/^hub-site-connection-limit-\d{4}$/)).toHaveLength(2)
+    expect(screen.queryByText(/Energization schedule/)).toBeNull()
+    expect(text('hub-site-connection-limit')).toMatch(/^✓Connection limit \(MW\):/)
+    expect(screen.getByTestId('hub-site-connection-limit-edit')).toBeTruthy()
+  })
+
+  it('has no Edit while the project is read-only', async () => {
+    useUIStore.setState({ readOnly: true, readOnlyReason: 'locked-by-user' })
+    mount()
+    await waitFor(() => expect(text('hub-site-connection-limit-2027')).toBe('2027: 15'))
+    expect(screen.queryByTestId('hub-site-connection-limit-edit')).toBeNull()
+  })
+})
+
 describe('SiteCard next step', () => {
   it('"Next: Goal" moves the rail to Goal as a user move', async () => {
     const user = mount()
@@ -193,44 +285,19 @@ describe('SiteCard next step', () => {
   })
 })
 
-// A1-FE (deferred spec 2026-09-28 §2.4): while an FMEA sweep re-solves the
-// live network, P27a's backend refuses every edit (409 `study_in_flight`). The
-// Site card's "Fix with the assistant" buttons — and its footer's "Let the
-// assistant do this", which fixes the gaps — are disabled with one plain
-// sentence instead of sending requests the backend will refuse.
-describe('SiteCard while a risk check runs (A1-FE)', () => {
-  const LIVE = 'A risk check is running — wait for it to finish or abort it before changing the network.'
-  const gaps = () => vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
-    import: { rule: 'eh_role', links: [], applied: false }, import_p_nom_mw: null,
-  }))
-
-  it('fix buttons disabled with the sentence while the sweep runs; enabled after', async () => {
-    gaps()
+// template-e2e 59 (2), UX: the risk check runs on a copy of the network, so
+// the Site card no longer waits for it (the A1-FE gate is retired): its fix
+// buttons stay enabled and there is no note, whatever the sweep is doing.
+describe('SiteCard while a risk check runs (gate retired)', () => {
+  it('keeps the fix buttons and the footer enabled while a sweep runs', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      import: { rule: 'eh_role', links: [], applied: false }, import_p_nom_mw: null,
+    }))
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [], sweep_status: 'running' } as never)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><SiteCard /></QueryClientProvider>)
-    const fix = await screen.findByTestId('hub-site-fix-grid') as HTMLButtonElement
-    await waitFor(() => expect(fix.disabled).toBe(true))
-    expect(fix.title).toBe(LIVE)
-    const footer = screen.getByTestId('hub-delegate-site') as HTMLButtonElement
-    expect(footer.disabled).toBe(true)
-    expect(screen.getByTestId('hub-live-study-note').textContent).toBe(LIVE)
-    await act(async () => {
-      client.setQueryData(nk('Demo', 'results', 'fmea_modes'),
-        { per_mode: [], sweep_status: 'done' })
-    })
-    await waitFor(() => expect(fix.disabled).toBe(false))
-    expect(fix.title).not.toBe(LIVE)
-    expect(footer.disabled).toBe(false)
-    expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
-  })
-
-  it('no sweep → the fix buttons are enabled and there is no note', async () => {
-    gaps()
     mount()
     const fix = await screen.findByTestId('hub-site-fix-grid') as HTMLButtonElement
-    await waitFor(() => expect(resultsApi.getFmeaModes).toHaveBeenCalled())
     expect(fix.disabled).toBe(false)
+    expect((screen.getByTestId('hub-delegate-site') as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
   })
 })
@@ -253,7 +320,7 @@ describe('SiteCard for a generic site (G2)', () => {
   it('says the must-stay-on load as entered, not a bus name', async () => {
     mount()
     await screen.findByTestId('hub-site-critical')
-    expect(text('hub-site-critical')).toContain('3 MW in 2035, 50 % of peak')
+    expect(text('hub-site-critical')).toContain('3 MW in 2035 · 50 % of peak')
   })
 
   it('"Start a new project from these values" says so, and seeds the Start form', async () => {
@@ -279,15 +346,15 @@ describe('SiteCard for a generic site (G2)', () => {
 // category, so this control is "Grid connection"; the read-out row it would
 // collide with is the "Connection point". Labels only — ids unchanged.
 describe('SiteCard labels', () => {
-  it('names the control Grid connection, with strong / weak or limited / none', async () => {
+  it('names the control Connection type, with strong / weak or limited / none', async () => {
     mount()
     await screen.findByTestId('hub-site-grid')
     const select = screen.getByTestId('hub-site-type') as HTMLSelectElement
-    expect(screen.getByRole('combobox', { name: /Grid connection/ })).toBe(select)
+    expect(screen.getByRole('combobox', { name: /Connection type/ })).toBe(select)
     expect(Array.from(select.options).map(o => [o.value, o.textContent])).toEqual([
-      ['strong_grid', 'Strong — import whenever needed'],
+      ['strong_grid', 'Strong: import whenever needed'],
       ['weak_flexible', 'Weak or limited'],
-      ['off_grid', 'None — the site runs as an island'],
+      ['off_grid', 'None: the site runs as an island'],
     ])
     expect(screen.queryByText('Site type')).toBeNull()
   })
@@ -306,8 +373,9 @@ const SCORECARD: GridReadiness = {
   schema: 1, profile: { id: 'eu_rfg_dcc_ce', title: 'EU RfG and DCC', error: null },
   template_id: 'eh_datacenter', envelope: false, basis: 'advisory',
   summary: { pass: 1, warn: 0, fail: 0, unknown: 1, assumed: 2, red_flags: 0 },
+  count: countFixture({ text: { guided: '0 things to look at · 1 not yet known' } }),
   rows: [
-    { id: 'scr', requirement: 'Short-circuit ratio at the PoC', limit: 3, unit: 'SCR', source: 'rule',
+    { id: 'scr', requirement: 'Short-circuit ratio at the connection point', limit: 3, unit: 'SCR', source: 'rule',
       project_value: 8.3, verdict: 'pass', assumed: true, note: 'min SCR at grid', section: 'connection',
       target: { section: 'connection', panel: null, component: 'Bus', entity: 'grid', field: 'eh_sk_mva' } },
     { id: 'ramp_rate', requirement: 'Load ramp rate at the PoC', limit: 4, unit: 'MW/min', source: 'assumed',
@@ -321,11 +389,12 @@ describe('SiteCard grid readiness', () => {
   it('a collapsed plain-words summary that opens to the scorecard, with Ask and no jump', async () => {
     vi.mocked(campusApi.gridReadiness).mockResolvedValue(SCORECARD)
     vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ ...DC_TEMPLATE, ledger: [
-      { item: 'fault_level', label: 'Fault level at the PoC', value: 250, unit: 'MVA', source: 'assumed',
+      { item: 'fault_level', label: 'Fault level at the connection point', value: 250, unit: 'MVA', source: 'assumed',
         field: 'eh_sk_mva', entity: 'grid', component: 'Bus', section: 'connection', panel: null }] })
     const user = mount()
     const toggle = await screen.findByTestId('hub-site-grid-readiness-toggle')
-    expect(toggle.textContent).toBe('Grid readiness: 0 things to look at, 1 not yet known')
+    expect(toggle.textContent).toContain('Scorecard')
+    expect(screen.getByTestId('gc-card-verdict').textContent).toContain('0 things to look at · 1 not yet known')
     expect(screen.queryByTestId('grid-readiness-scorecard')).toBeNull()
     await user.click(toggle)
     expect(screen.getByTestId('grid-readiness-scorecard')).toBeTruthy()
@@ -333,7 +402,7 @@ describe('SiteCard grid readiness', () => {
     expect(screen.getByTestId('gr-ask-scr')).toBeTruthy()
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
+      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the connection point')
   })
 
   it('is paused while the study runs, like the Site rows', async () => {

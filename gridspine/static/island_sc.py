@@ -37,6 +37,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from gridspine.static import series_caps as SC
+
 #: The phase assumption behind adding converter currents.
 PHASE_RULE = ("converter fault currents are added in phase: every converter is "
               "assumed to inject reactive current during the fault (assumed)")
@@ -57,6 +59,12 @@ LEDGER = (
     "current-source solve; off-nominal windings and magnetising branches are neglected",
     "island_sc: the IEC 60909-0 mu coefficients are as recalled and not checked against "
     "the text (assumed)",
+    "island_sc: a bypassed series capacitor is a short (IEC 60909-0 neglects a capacitor with a "
+    "voltage-limiting device in parallel): its two buses are one node, and the bypass device's current "
+    "(its duty) is not reported",
+    "island_sc: a series capacitor with protection none is r - jXc; the current-source solve needs no "
+    "series-resonance guard (KCL bounds every current by the injections), the machine solve takes "
+    "island_sc_seq's",
     "island_sc: lambda is a first pass (1/x_d,sat without field forcing, the sustained "
     "current with PMG forcing), not the IEC 60909 lambda curves",
 )
@@ -90,8 +98,14 @@ class SourceFault:
 
 def _branches(net, sbase):
     """``(name, kind, i, j, y_pu, vn_i)`` for every in-service line and
-    transformer, the series admittance on ``sbase`` at the nominal ratio."""
-    out = []
+    transformer, the series admittance on ``sbase`` at the nominal ratio, and
+    every series capacitor with protection ``none`` (-jXc, kind
+    ``series_cap``). A bypassed capacitor is a short (IEC 60909-0): its buses
+    are one node, so every end is its node's bus (``_nodes``)."""
+    caps = SC.fault_branches(net, sbase, "island fault levels")
+    node = SC.fused(caps)
+    out = [(name, "series_cap", i, j, 1.0 / z, float(net.bus.at[i, "vn_kv"])) for name, i, j, z in caps
+           if z is not None]
     for k in net.line.index[net.line["in_service"].astype(bool)]:
         i, j = int(net.line.at[k, "from_bus"]), int(net.line.at[k, "to_bus"])
         vn = float(net.bus.at[i, "vn_kv"])
@@ -105,7 +119,13 @@ def _branches(net, sbase):
         rk = float(net.trafo.at[k, "vkr_percent"]) / 100.0 * sbase / sn
         out.append((str(net.trafo.at[k, "name"]), "trafo", i, j, 1.0 / complex(rk, math.sqrt(zk ** 2 - rk ** 2)),
                     float(net.bus.at[i, "vn_kv"])))
-    return out
+    return [(name, kind, node.get(i, i), node.get(j, j), y, vn) for name, kind, i, j, y, vn in out]
+
+
+def _nodes(net, sbase):
+    """``{bus: its node's bus}`` for the buses a bypassed series capacitor
+    shorts together (``SC.fused``)."""
+    return SC.fused(SC.fault_branches(net, sbase, "island fault levels"))
 
 
 def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
@@ -113,6 +133,12 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
     (``{bus index: kA at that bus's nominal voltage}``), every current in
     phase (``PHASE_RULE``)."""
     every = _branches(net, sbase)
+    node = _nodes(net, sbase)
+    fault_bus = node.get(int(fault_bus), int(fault_bus))
+    merged = {}
+    for b, ka in injections.items():
+        merged[node.get(int(b), int(b))] = merged.get(node.get(int(b), int(b)), 0.0) + ka
+    injections = merged
     # only the part of the network that is connected to the fault takes part
     adj = {}
     for _, _, i, j, _, _ in every:
@@ -186,14 +212,47 @@ def _param(campus, uid, name):
     return float(row["value"].iloc[0])
 
 
+def genset_machine(campus, net, i):
+    """Swap the genset sgen ``i`` of ``net`` for a synchronous machine behind
+    its x''d, R/X and rated cos_phi, so IEC 60909 applies K_G (or K_S / K_SO
+    behind its own unit transformer). The sgen goes out of service. Returns
+    the new gen's index. Mutates ``net``."""
+    import pandapower as pp
+
+    uid = str(net.sgen.at[i, "name"])
+    u = campus.units.loc[uid]
+    block = campus.island["units"].get(uid)
+    vn = float(net.bus.at[int(net.sgen.at[i, "bus"]), "vn_kv"])
+    xd = _param(campus, uid, "xd_pp")
+    sn = float(u["s_mva"])
+    cos_phi = block["values"]["cos_phi_r"] if block else GENSET_COS_PHI
+    net.sgen.at[i, "in_service"] = False
+    g = pp.create_gen(net, int(net.sgen.at[i, "bus"]), p_mw=0.0, vm_pu=1.0, sn_mva=sn, vn_kv=vn,
+                      xdss_pu=xd, rdss_ohm=_param(campus, uid, "rx_sc") * xd * vn ** 2 / sn,
+                      cos_phi=cos_phi, name=uid)
+    if block and block.get("unit_transformer"):
+        bus = int(net.sgen.at[i, "bus"])
+        trafos = net.trafo.index[(net.trafo["lv_bus"] == bus) & net.trafo["in_service"].astype(bool)]
+        if len(trafos) != 1:
+            raise ValueError(f"genset {uid} has unit_transformer set, but its bus has {len(trafos)} "
+                             "step-up transformers; it needs exactly one")
+        # IEC 60909 power station unit: K_S with an on-load tap changer,
+        # K_SO without (the usual genset step-up); the transformer then
+        # takes no network K_T of its own
+        net.gen.at[g, "power_station_trafo"] = int(trafos[0])
+        net.trafo.at[trafos[0], "power_station_unit"] = True
+        net.trafo.at[trafos[0], "oltc"] = bool(block.get("unit_transformer_oltc"))
+    return g
+
+
 def machine_net(campus, installed, island=False, case="max", gfm_override=None):
     """A copy of the campus net for IEC 60909: every installed genset a
     synchronous machine behind x''d (K_G, or K_S behind its own unit
     transformer), every installed converter a current source at its mode's
     k, the rest out of service. ``island`` takes the grid out."""
-    import pandapower as pp
 
-    net = __import__("copy").deepcopy(campus.net)
+    # IEC 60909-0: a bypassed series capacitor is neglected
+    net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
     installed = set(installed)
     if island:
         net.ext_grid["in_service"] = False
@@ -207,30 +266,85 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
         if not on:
             continue
         if u["kind"] == "genset":
-            block = campus.island["units"].get(uid)
-            vn = float(net.bus.at[int(net.sgen.at[i, "bus"]), "vn_kv"])
-            xd = _param(campus, uid, "xd_pp")
-            sn = float(u["s_mva"])
-            cos_phi = block["values"]["cos_phi_r"] if block else GENSET_COS_PHI
-            net.sgen.at[i, "in_service"] = False
-            g = pp.create_gen(net, int(net.sgen.at[i, "bus"]), p_mw=0.0, vm_pu=1.0, sn_mva=sn, vn_kv=vn,
-                              xdss_pu=xd, rdss_ohm=_param(campus, uid, "rx_sc") * xd * vn ** 2 / sn,
-                              cos_phi=cos_phi, name=uid)
-            if block and block.get("unit_transformer"):
-                bus = int(net.sgen.at[i, "bus"])
-                trafos = net.trafo.index[(net.trafo["lv_bus"] == bus) & net.trafo["in_service"].astype(bool)]
-                if len(trafos) != 1:
-                    raise ValueError(f"genset {uid} has unit_transformer set, but its bus has {len(trafos)} "
-                                     "step-up transformers; it needs exactly one")
-                # IEC 60909 power station unit: K_S with an on-load tap changer,
-                # K_SO without (the usual genset step-up); the transformer then
-                # takes no network K_T of its own
-                net.gen.at[g, "power_station_trafo"] = int(trafos[0])
-                net.trafo.at[trafos[0], "power_station_unit"] = True
-                net.trafo.at[trafos[0], "oltc"] = bool(block.get("unit_transformer_oltc"))
+            genset_machine(campus, net, i)
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
+    fold_k_g_on_shared_buses(net)
     return net
+
+
+def _fused_buses(net):
+    """GC-08i: the bus each bus becomes in pandapower's short-circuit
+    calculation. pandapower fuses the two buses of every closed bus-bus
+    switch without an impedance (``z_ohm`` <= 0) when both are in service,
+    also along a chain of such switches, and those buses share one K_G, so
+    the fold groups on them. A copy of pandapower's rule, pinned clause by
+    clause by the canary in ``tests/gridspine/test_island_sc.py``. Returns a
+    Series bus -> the smallest bus index of its fused set, in bus order."""
+    root = {b: b for b in net.bus.index}
+
+    def find(b):
+        while root[b] != b:
+            root[b] = root[root[b]]
+            b = root[b]
+        return b
+
+    sw = net.switch
+    if len(sw):
+        z = sw["z_ohm"].fillna(0.0) if "z_ohm" in sw else pd.Series(0.0, index=sw.index)
+        on = net.bus["in_service"].astype(bool)
+        fused = sw[(sw["et"] == "b") & sw["closed"].astype(bool) & (z <= 0)]
+        for a, b in zip(fused["bus"], fused["element"]):
+            if on.at[a] and on.at[b]:
+                ra, rb = find(a), find(b)
+                root[max(ra, rb)] = min(ra, rb)
+    return pd.Series({b: find(b) for b in net.bus.index}, dtype="int64")
+
+
+def fold_k_g_on_shared_buses(net):
+    """GC-08f: pandapower sums the admittances of every ``gen`` on a bus and
+    divides them by a single K_G per bus, the last generator's, so two
+    machines of different x''d (or cos phi) on one bus take the wrong
+    correction, above or below the IEC 60909-0 sum depending on their order.
+    On a bus with two or more in-service gens, fold each machine's own K_G
+    ratio into its impedance instead: x''d and R divided by
+    (1 + x''d sin phi_r), cos phi set to 1, so pandapower's K_G is
+    c_max U_n / U_rG for all of them and each impedance comes out as K_G Z.
+    The peak current's fictitious R (a fixed share of X) scales with it.
+    A "bus" here is the one pandapower calculates on: buses joined by a
+    closed bus-bus switch are fused into one (GC-08i, ``_fused_buses``).
+    A gen alone on its bus (out-of-service gens not counted) is left as
+    built. Works on the short-circuit copy only: ``machine_net`` deep-copies
+    the campus net first. Mutates ``net``."""
+    gen = net.gen[net.gen["in_service"].astype(bool)]
+    fused = _fused_buses(net)
+    for root, group in gen.groupby(gen["bus"].map(fused)):
+        if len(group) < 2:
+            continue
+        names = [str(net.bus.at[b, "name"]) for b in fused.index[fused == root]]
+        machines = f"generators {', '.join(map(str, group['name']))}"
+        where = (f"bus {names[0]} ({machines})" if len(names) == 1
+                 else f"buses {', '.join(names)} (switch-fused; {machines})")
+        if "power_station_trafo" in group and group["power_station_trafo"].notna().any():
+            raise ValueError(f"{where}: a power station unit transformer on a shared bus; an IEC 60909 "
+                             "power station unit is one generator behind its own transformer")
+        pg = group["pg_percent"].fillna(0.0) if "pg_percent" in group else pd.Series(0.0, index=group.index)
+        if group["vn_kv"].nunique() > 1 or pg.nunique() > 1:
+            raise ValueError(f"{where}: generators of different rated voltage or voltage control range "
+                             "share one K_G in pandapower")
+        xd, cos_phi = group["xdss_pu"].astype(float), group["cos_phi"].astype(float)
+        if not ((xd > 0).all() and (cos_phi > 0).all() and (cos_phi <= 1).all()):
+            raise ValueError(f"{where}: x''d must be > 0 and cos phi in (0, 1] on every generator to fold "
+                             "its K_G")
+        rdss = group["rdss_ohm"].astype(float)
+        if not (rdss >= 0).all():
+            raise ValueError(f"{where}: the stator R must be finite and >= 0 on every generator to fold "
+                             "its K_G")
+        sin_phi = (1.0 - cos_phi ** 2) ** 0.5
+        scale = 1.0 + xd * sin_phi
+        net.gen.loc[group.index, "xdss_pu"] = xd / scale
+        net.gen.loc[group.index, "rdss_ohm"] = rdss / scale
+        net.gen.loc[group.index, "cos_phi"] = 1.0
 
 
 def _sources(campus, online):
@@ -292,6 +406,11 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
     if gfl_min_case is None:
         gfl_min_case = req["gfl_min_case"] if req else "drop"
     sources = _sources(campus, online)
+    if not SC.series_caps(campus.net).empty:
+        from gridspine.static import island_sc_seq as SEQ   # its series-resonance guard (no cycle at import)
+
+        for case in ("max", "min"):
+            SEQ.sequence_net(campus, sources, island=True, case=case)
     net = machine_net(campus, sources, island=True, case="max", gfm_override=None)
     names = list(net.bus["name"].astype(str))
     if net.gen["in_service"].astype(bool).any():

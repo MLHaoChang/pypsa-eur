@@ -1,0 +1,13 @@
+{
+ "entries": [{
+  "id": "common_cause_groups",
+  "title": "Common-cause groups",
+  "disposition": "manual",
+  "reason": "Chat does not edit common-cause groups (DC72-POINTER-1). Open Results › Reliability › Stress & FMEA › Common-cause groups (Expert) to edit them.",
+  "page": "Results › Reliability › Stress & FMEA",
+  "panel": "results",
+  "keywords": ["commoncause", "common", "cause", "beta", "shared"],
+  "routes": [["GET", "/api/results/fmeca/common_cause"], ["PUT", "/api/results/fmeca/common_cause"]]
+ }],
+ "goals": {"Set a common cause beta group for my gensets": "common_cause_groups"}
+}

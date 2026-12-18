@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): One panel header for every Expert panel (eyebrow is the flow section name, title never truncates before "Next"), the Guided assistant-setup banner shows once per session, and the Guided Results headline loads behind an `aria-busy` status region.

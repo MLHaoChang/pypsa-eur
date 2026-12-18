@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ownerWord } from '../../catalogue/fieldWords'
+import { plainReason } from '../hubDesign/plainWords'
+import { SizedDesignTable } from './SizedDesignTable'
+import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Hexagon, Square } from 'lucide-react'
@@ -15,6 +19,7 @@ import {
   type EhFmeaTopMode,
   type EhFrontierPayload,
   type EhFrontierPoint,
+  type EhLeverOption,
   type EhLeverTable,
   type EhPipelineStage,
   type EhRedundancyTable,
@@ -25,8 +30,9 @@ import {
   type EhStudyRequestBody,
 } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
-import { goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
+import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
+import { AssumedChip, AssumedOnlyKey } from '../../components/AssumedChip'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { ehStudyRefetchInterval } from './ehStudyPoll'
@@ -38,6 +44,12 @@ import { GuideButton, useGuide } from '../../components/GuidedTour'
 import { prepareTaggingTour } from './prepareTaggingTour'
 import { InfoTip } from '../../layout/properties/cardKit'
 import type { ZeroReason } from './fmea'
+import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
+import { verdictWord } from '../hubDesign/verdictWords'
+import { plainIds } from '../hubDesign/plainWords'
+import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
+import { leverKindWords } from './leverKindWords'
+import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
   {
@@ -105,6 +117,11 @@ export function leverKeysFor(archetype: EhArchetype): LeverKey[] {
   if (archetype === 'off_grid') return ['storage_duration', 'redundancy']
   return ['storage_duration', 'import_cap', 'redundancy']
 }
+
+/** A blank pack field's placeholder where the client lacks the pack's value. */
+export const PACK_VALUE = 'pack value'
+/** The Pack settings key line beside its bare "Assumed" chips (UX #1199). */
+export const PACK_ASSUMED_KEY = "the archetype pack's own value, used while a field is blank. Type a value to set your own."
 
 export const EMPTY_PACK_FORM: PackForm = {
   ensCap: '', loleTarget: '', importMw: '', importEnergy: '', budget: '',
@@ -279,7 +296,30 @@ export const CERTIFICATION_NEXT = {
   // links there ("Change in Scenarios & optimisation ›").
   inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
+  // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
+  // interval may sit under the goal, so more draws would not settle it.
+  feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
+  // GK R2: a feeder without outage data is taken as always out; its data
+  // comes first.
+  feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
 } as const
+
+function feederNext(fb: unknown): string {
+  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  return pockets.some((p) => (p.no_data ?? []).length > 0)
+    ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
+}
+
+/** template-e2e 21: the goal is under the smallest shortfall the run can
+ *  show, so only the stated draw count (or a goal above zero) settles it; a
+ *  tighter plan does not. */
+export function belowFloorNext(minDraws: unknown): string {
+  if (typeof minDraws === 'number' && minDraws > MAX_GOAL_DRAWS && Number.isFinite(minDraws))
+    return `Next: allow more shortfall in the reliability goal. Even ${MAX_GOAL_DRAWS} simulation runs (the most allowed) could not show that this goal is met.`
+  return typeof minDraws === 'number' && Number.isFinite(minDraws)
+    ? `Next: raise the simulation runs per check to at least ${minDraws}. With fewer, the smallest shortfall it can show is above your goal, so a tighter plan cannot settle it.`
+    : 'Next: allow some shortfall in the reliability goal. No number of simulation runs can show that a 0 h/yr goal is met.'
+}
 
 /** MC certification headline from the `certification` section, if it ran. */
 export function certificationHeadline(report: EhReferenceDesignReport): {
@@ -308,7 +348,10 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   // No target (the study reports LOLE but certifies nothing) and the 'none'
   // metric both leave the verdict empty: the next step is to set a target.
   const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
-    : verdict === 'inconclusive' ? CERTIFICATION_NEXT.inconclusive
+    : verdict === 'inconclusive'
+      ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
+        : payload.below_floor === true ? belowFloorNext(payload.min_draws)
+          : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null
         : (verdict == null || verdict === 'none' || payload.metric === 'none')
           ? CERTIFICATION_NEXT.noTarget : null
@@ -514,6 +557,8 @@ export function fmeaClassA(report: EhReferenceDesignReport): {
   fleet_scope?: EhFleetScope | null
   copt_metrics?: { import_exact?: EhImportExact | null } | null
   copt_fidelity_note?: string | null
+  /** C#14: set on a study saved before the expected class-B ΔEUE. */
+  delta_eue_caveat?: string | null
   import_link_ranking?: Record<string, string>
   import_link_ranking_note?: string | null
 } | null {
@@ -534,7 +579,10 @@ export function fmeaCoptImportSummary(report: EhReferenceDesignReport): string |
 /** The COPT caveat and fidelity notes carried on the fmea_top payload. */
 export function fmeaCoptNotes(report: EhReferenceDesignReport): string[] {
   const payload = fmeaClassA(report)
-  return [payload?.fleet_scope?.copt_import_note, payload?.copt_fidelity_note]
+  // C#14: a study saved before the expected ΔEUE says why its class-B
+  // ΔEUE cells are blank, first.
+  return [payload?.delta_eue_caveat, payload?.fleet_scope?.copt_import_note,
+    payload?.copt_fidelity_note]
     .filter((x): x is string => typeof x === 'string' && x.length > 0)
 }
 
@@ -567,6 +615,7 @@ export function fmeaTopCsvRows(
     m.name,
     m.criticality_eur_per_year ?? '',
     m.delta_eue_mwh ?? '',
+    m.delta_eue_basis ?? '',
     m.occurrence_per_year ?? '',
     m.severity_eur ?? '',
     m.engine ?? '',
@@ -654,6 +703,10 @@ type FmeaRow = {
   zero_reason?: ZeroReason | null
 }
 
+/** C#14: what the fmea_top table's ΔEUE column is, said under the table. */
+export const FMEA_DELTA_EUE_BASIS =
+  'ΔEUE is the expected unserved energy a failure mode adds. Class B rows are per year. Class A rows are over the study horizon, which is per year on a one-year horizon.'
+
 /** Ranked FMEA rows from the report's `fmea_top` section (P12). */
 export function fmeaTopRows(report: EhReferenceDesignReport): FmeaRow[] {
   const payload = report.sections?.fmea_top?.payload as { rows?: unknown } | null | undefined
@@ -674,6 +727,36 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   ])
 }
 
+const NOT_PERMITTED = 'the pack does not permit this plan'
+
+/** The levers table's Note: meets / miss, the ineffective reason, or, for a
+ *  row the pack does not permit, a sentence that says so (te 49), e.g.
+ *  "Meets, but above the connection's current 40 MW rating: the pack does
+ *  not permit this plan." The engine's `autonomy_note` names the limit. */
+export function leverNote(o: EhLeverOption): string {
+  const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
+  if (o.ineffective) {
+    const reason = o.ineffective_reason ?? 'ineffective'
+    if (!o.exceeds_pack_cap) return reason
+    return `${reason}, and ${limit ?? NOT_PERMITTED}.`
+  }
+  if (!o.exceeds_pack_cap) {
+    return o.meets_target == null ? '' : o.meets_target ? 'meets' : 'miss'
+  }
+  if (o.meets_target === true) return `Meets, but ${limit ?? NOT_PERMITTED}.`
+  if (o.meets_target === false) {
+    return limit ? `Misses, and is ${limit}.` : `Misses, and ${NOT_PERMITTED}.`
+  }
+  const text = limit ?? NOT_PERMITTED
+  return `${text[0].toUpperCase()}${text.slice(1)}.`
+}
+
+/** The levers CSV's note: the table's Note on an ineffective row or one
+ *  the pack does not permit, else empty (meets_target has its own column). */
+export function leverCsvNote(o: EhLeverOption): string {
+  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
+}
+
 /** CSV rows for lever options. */
 export function leverCsvRows(table: EhLeverTable): unknown[][] {
   return (table.options ?? []).map(o => [
@@ -684,7 +767,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    o.ineffective ? (o.ineffective_reason ?? 'ineffective') : '',
+    leverCsvNote(o),
   ])
 }
 
@@ -742,6 +825,7 @@ export function formFromTemplate(meta: EhTemplateMeta): PackForm {
     importEnergy: str(po.import_energy_mwh_per_year),
     stages: meta.stages ? meta.stages.filter(s => optional.has(s)) : null,
     dtcAttribution: meta.dtc_attribution ?? '',
+    budget: str(meta.budget_solves),
   }
 }
 
@@ -853,7 +937,7 @@ function CsvButton({
 }
 
 /** `value`, settled for `ms` (the latest value wins). */
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value)
   useEffect(() => {
     const t = setTimeout(() => setSettled(value), ms)
@@ -908,7 +992,7 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
         </ul>
       )}
       {r.warnings.map((w, i) => (
-        <span key={i} className="text-warn">{w}</span>
+        <span key={i} className="text-warn">{plainReason(w)}</span>
       ))}
     </div>
   )
@@ -927,11 +1011,17 @@ export function ehStudyQueryKeys(project: string | null) {
     nk(project, 'results', 'eh_levers'),
     nk(project, 'results', 'eh_dtc'),
     nk(project, 'results', 'eh_dtc_planning'),
+    // DC 01: the study's opt-in front stage (GET /results/eh_front).
+    nk(project, 'results', 'eh_front'),
     // P24: the hub-design cards' review (GET /results/eh_review) goes stale
     // with the study.
     nk(project, 'results', 'eh_review'),
   ]
 }
+
+/** The `resultsSectionRequest` that opens this panel and scrolls its levers
+ *  block (the design options) into view (request-then-scroll). */
+export const LEVERS_SECTION = 'eh_levers'
 
 export function EhReferenceDesignPanel() {
   const currentProject = useUIStore(s => s.currentProject)
@@ -985,6 +1075,31 @@ export function EhReferenceDesignPanel() {
   }, [template, currentProject])
   const setField = (k: keyof PackForm) =>
     (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }))
+  // Template-e2e 22 (IMPROVE-MANUAL-1): an Improve card's "Open in Expert"
+  // hands over a filled-in form, once, for this project. It opens the panel
+  // and its settings; nothing runs until the user presses Run. The note
+  // stands only while the form is still the one handed over.
+  const prefillPending = useImprovePrefillStore(s => !!s.prefill?.pack)
+  const [filledFrom, setFilledFrom] = useState<{ title: string; form: PackForm } | null>(null)
+  useEffect(() => {
+    if (!prefillPending) return
+    const got = takeImprovePrefill(currentProject, 'pack')
+    if (!got) return
+    preselectedFor.current = currentProject
+    setForm(got.pack)
+    setFilledFrom({ title: got.title, form: got.pack })
+    setOpen(true)
+    setSettingsOpen(true)
+  }, [prefillPending, currentProject])
+  const filledNote = filledFrom && JSON.stringify(filledFrom.form) === JSON.stringify(form)
+    ? filledFrom.title : null
+  useEffect(() => { if (filledFrom && !filledNote) setFilledFrom(null) }, [filledFrom, filledNote])
+  const filledProject = useRef(currentProject)
+  useEffect(() => {
+    if (filledProject.current === currentProject) return
+    filledProject.current = currentProject
+    setFilledFrom(null)
+  }, [currentProject])
 
   const studyKey = nk(currentProject, 'results', 'eh_study')
   const reportKey = nk(currentProject, 'results', 'eh_reference_design')
@@ -1021,7 +1136,12 @@ export function EhReferenceDesignPanel() {
         ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
     }
   }, [studyStatus])
+  // Reset on a project change only: the mount run must not wipe the
+  // `running` the effect above just recorded (a study running at mount).
+  const cueProject = useRef(currentProject)
   useEffect(() => {
+    if (cueProject.current === currentProject) return
+    cueProject.current = currentProject
     setFinishedCue(false)
     prevStudyStatus.current = null
   }, [currentProject])
@@ -1052,6 +1172,31 @@ export function EhReferenceDesignPanel() {
         stages?: string[]; pack_overrides?: Record<string, unknown> }),
     enabled: open && !running && !goalPending,
   })
+  // The pack's own budget, for the blank field's placeholder: what readiness
+  // reports while the form sends no budget (template-e2e 20).
+  const [packBudget, setPackBudget] = useState<number | null>(null)
+  useEffect(() => {
+    if (readiness && readinessBudget == null && typeof readiness.budget_solves === 'number') {
+      setPackBudget(readiness.budget_solves)
+    }
+  }, [readiness, readinessBudget])
+  // A blank field shows the pack's own value with its unit, from the
+  // readiness read (template-e2e 65); "pack value" only until it arrives.
+  const pv = readiness?.pack_values
+  const packPlaceholder = (key: keyof PackForm): string => {
+    if (key === 'budget') return packBudget != null ? `${packBudget} solves` : PACK_VALUE
+    if (!pv) return PACK_VALUE
+    if (key === 'importMw')
+      return pv.import_p_nom_mw != null ? `${pv.import_p_nom_mw} MW` : PACK_VALUE
+    if (key === 'importEnergy')
+      return pv.import_energy_mwh_per_year != null
+        ? `${pv.import_energy_mwh_per_year} MWh/yr` : 'no cap'
+    if (key === 'seed') return String(pv.mc_seed)
+    return PACK_VALUE
+  }
+  const dsrPlaceholder = pv ? (pv.dsr_buses.length ? pv.dsr_buses.join(', ') : 'none') : PACK_VALUE
+  const leverPlaceholder = (k: LeverKey): string =>
+    pv ? `pack: ${pv.levers[k] ? 'on' : 'off'}` : PACK_VALUE
 
   const { data: reportData } = useQuery({
     queryKey: reportKey,
@@ -1063,7 +1208,7 @@ export function EhReferenceDesignPanel() {
     queryFn: () => resultsApi.getEhRedundancy(),
     enabled: !running,
   })
-  const { data: levers } = useQuery({
+  const { data: levers, status: leversStatus, isFetching: leversFetching } = useQuery({
     queryKey: levKey,
     queryFn: () => resultsApi.getEhLevers(),
     enabled: !running,
@@ -1085,10 +1230,12 @@ export function EhReferenceDesignPanel() {
     : study?.report
       ?? ((reportData ?? null) as EhReferenceDesignReport | null)
 
-  // Exports read the STORED report (GET /eh_reference_design), which a later
-  // foreground solve clears while the study record keeps its copy — both
-  // exports then refuse together rather than disagree (P18 gate).
-  const storedReport = running ? null
+  // Exports read the stored report, or the study record's own copy once a
+  // later foreground solve has cleared it (the route serves the same fallback),
+  // so the export survives a later solve (TE2E-16).
+  const storedReport = running ? null : report
+  // The export route's own copy: it says whether this is the record's copy.
+  const exportMeta = running ? null
     : (reportData ?? null) as EhReferenceDesignReport | null
   const hasReport = report != null
   useEffect(() => {
@@ -1100,6 +1247,28 @@ export function EhReferenceDesignPanel() {
   }, [open, hasReport])
   const redTable = running ? null : (redundancy ?? null) as EhRedundancyTable | null
   const levTable = running ? null : (levers ?? null) as EhLeverTable | null
+  // Request-then-scroll: the hub-design Results card's "Design options ›"
+  // opens the collapsed panel and scrolls the levers block once it renders.
+  const sectionRequest = useUIStore(s => s.resultsSectionRequest)
+  const hasLevers = (levTable?.options?.length ?? 0) > 0
+  useEffect(() => {
+    if (sectionRequest === LEVERS_SECTION) setOpen(true)
+  }, [sectionRequest])
+  useEffect(() => {
+    if (sectionRequest !== LEVERS_SECTION || !open || !hasLevers) return
+    useUIStore.getState().clearResultsSectionRequest()
+    requestAnimationFrame(() => document.querySelector('[data-testid="eh-levers"]')
+      ?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }))
+  }, [sectionRequest, open, hasLevers])
+  // The levers query settled (error, or no options) without a levers block:
+  // drop the request, so a later remount with levers does not jump unasked.
+  const leversSettledEmpty = !running && !leversFetching && !hasLevers
+    && (leversStatus === 'error' || leversStatus === 'success')
+  useEffect(() => {
+    if (sectionRequest === LEVERS_SECTION && leversSettledEmpty) {
+      useUIStore.getState().clearResultsSectionRequest()
+    }
+  }, [sectionRequest, leversSettledEmpty])
   const dtcTable = running ? null : (dtcStress ?? null) as EhDtcStressTable | null
   const dtcPlanTable = running ? null
     : (dtcPlanning ?? null) as EhDtcPlanningTable | null
@@ -1146,7 +1315,8 @@ export function EhReferenceDesignPanel() {
     () => completenessRows(report?.completeness),
     [report?.completeness],
   )
-  const cert = report ? certificationHeadline(report) : null
+  const noVerdict = hasNoVerdict(template?.id)
+  const cert = report && !noVerdict ? certificationHeadline(report) : null
   const frPoints = report ? frontierPoints(report) : []
   const frPayload = report?.sections?.frontier?.payload as
     | EhFrontierPayload | null | undefined
@@ -1196,13 +1366,6 @@ export function EhReferenceDesignPanel() {
       </button>
       {open && (
         <div className="p-3 flex flex-col gap-3">
-          {finishedCue && (
-            <button type="button" data-testid="eh-study-finished-cue"
-              onClick={viewReport}
-              className="sticky top-0 z-10 self-start px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
-              Study finished — view report
-            </button>
-          )}
           <div className="flex items-center gap-2">
             <GuideButton tourId="eh_study" testId="eh-guide-button" />
             <GuideButton tourId="eh_tagging" testId="eh-tagging-guide-button"
@@ -1231,7 +1394,8 @@ export function EhReferenceDesignPanel() {
           </p>
 
           <div className="flex flex-col gap-1 text-[10px] text-muted">
-            <ReliabilityGoalSummary testId="eh-goal" items={['site', 'target', 'ens', 'draws']} />
+            <ReliabilityGoalSummary testId="eh-goal" items={['site', 'target', 'ens', 'draws']}
+              appliedTarget={cert?.target ?? null} ranDraws={certification?.n_samples ?? null} />
             <span data-testid="eh-archetype">
               <InfoTip text={fieldTip('archetype')}>{selected.label}</InfoTip>: {selected.blurb}
             </span>
@@ -1247,7 +1411,7 @@ export function EhReferenceDesignPanel() {
                 <span className="font-mono">{template.recommended_archetype}</span>
               </span>
               {(template.study_notes ?? []).map((note, i) => (
-                <span key={i} className="text-muted">• {note}</span>
+                <span key={i} className="text-muted">• {plainReason(note)}</span>
               ))}
               {template.provenance && (
                 <span className="text-muted italic">{template.provenance}</span>
@@ -1282,9 +1446,9 @@ export function EhReferenceDesignPanel() {
             {settingsOpen && (
               <div className="flex flex-col gap-1.5 border border-border/60 rounded p-2"
                    data-testid="eh-pack-settings">
-                <p className="text-[10px] text-muted">
-                  Blank fields keep the archetype pack's own value.
-                </p>
+                <span className="text-[10px]">
+                  <AssumedOnlyKey words={PACK_ASSUMED_KEY} testId="eh-pack-key" />
+                </span>
                 <div className="flex flex-wrap gap-3">
                   {([
                     ['importMw', 'Import cap (MW)', 'eh-pack-import-mw',
@@ -1304,10 +1468,12 @@ export function EhReferenceDesignPanel() {
                           step="any"
                           data-testid={testId}
                           value={form[key] as string}
+                          placeholder={packPlaceholder(key)}
                           disabled={running}
                           onChange={setField(key)}
                           className="w-24 px-1 py-0.5 border border-border rounded bg-bg text-[10px] font-mono text-text"
                         />
+                        {(form[key] as string).trim() === '' && <AssumedChip bare testId={`${testId}-assumed`} />}
                       </label>
                     ))}
                   {archetype === 'weak_flexible' && (
@@ -1317,10 +1483,12 @@ export function EhReferenceDesignPanel() {
                         type="text"
                         data-testid="eh-pack-dsr-buses"
                         value={form.dsrBuses}
+                        placeholder={dsrPlaceholder}
                         disabled={running}
                         onChange={setField('dsrBuses')}
                         className="w-40 px-1 py-0.5 border border-border rounded bg-bg text-[10px] font-mono text-text"
                       />
+                      {form.dsrBuses.trim() === '' && <AssumedChip bare testId="eh-pack-dsr-buses-assumed" />}
                     </label>
                   )}
                 </div>
@@ -1335,18 +1503,19 @@ export function EhReferenceDesignPanel() {
                     title="Per Load reports critical unserved by Load, shedding non-critical Loads first via a disclosed 5% VOLL priority (exact on loss-free paths); the default reports by bus."
                     className="px-1 py-0.5 border border-border rounded bg-bg text-[10px] text-text"
                   >
-                    <option value="">By bus (default)</option>
+                    <option value="">By bus</option>
                     <option value="per_load">Per Load</option>
                   </select>
+                  {form.dtcAttribution === '' && <AssumedChip bare testId="eh-pack-dtc-attribution-assumed" />}
                 </label>
                 <fieldset className="flex flex-wrap items-center gap-2 text-[10px] text-muted"
                           data-testid="eh-pack-levers">
-                  <span title="Which design levers the levers stage compares. 'pack' keeps the archetype pack's own choice.">
+                  <span title="Which design levers the levers stage compares. “pack value” keeps the archetype pack's own choice.">
                     <InfoTip text={fieldTip('levers')}>Levers</InfoTip>
                   </span>
                   {leverKeysFor(archetype).map(k => (
-                    <label key={k} className="flex items-center gap-1 font-mono">
-                      {k}
+                    <label key={k} className="flex items-center gap-1">
+                      {ownerWord(k, 'levers') ?? k}
                       <select
                         data-testid={`eh-pack-lever-${k}`}
                         value={form.levers[k] ?? ''}
@@ -1357,10 +1526,13 @@ export function EhReferenceDesignPanel() {
                         }))}
                         className="px-1 py-0.5 border border-border rounded bg-bg text-[10px] text-text"
                       >
-                        <option value="">pack</option>
+                        <option value="">{leverPlaceholder(k)}</option>
                         <option value="on">on</option>
                         <option value="off">off</option>
                       </select>
+                      {form.levers[k] == null && (
+                        <span className="font-sans"><AssumedChip bare testId={`eh-pack-lever-${k}-assumed`} /></span>
+                      )}
                     </label>
                   ))}
                 </fieldset>
@@ -1375,8 +1547,9 @@ export function EhReferenceDesignPanel() {
                         ...f, stages: e.target.checked ? null : [],
                       }))}
                     />
-                    <InfoTip text={fieldTip('stages')}>pack's default stages</InfoTip>
+                    <InfoTip text={fieldTip('stages')}>pack's own stages</InfoTip>
                   </label>
+                  {form.stages === null && <AssumedChip bare testId="eh-pack-stages-assumed" />}
                   {form.stages !== null && OPTIONAL_STAGES.map(st => (
                     <label key={st} className="flex items-center gap-1 font-mono">
                       <input
@@ -1404,6 +1577,11 @@ export function EhReferenceDesignPanel() {
             )}
           </div>
 
+          {filledNote && (
+            <p role="status" data-testid="eh-filled-from-improve" className="text-[11px] text-muted">
+              Filled in from the Improve card: {filledNote}. Review and run.
+            </p>
+          )}
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
@@ -1426,6 +1604,15 @@ export function EhReferenceDesignPanel() {
                 <Square size={9} /> Abort
               </button>
             )}
+            <span role="status">
+              {finishedCue && (
+                <button type="button" data-testid="eh-study-finished-cue"
+                  onClick={viewReport}
+                  className="px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
+                  Study finished · View report ›
+                </button>
+              )}
+            </span>
             {study?.status === 'aborted' && (
               <span className="text-[10px] text-warn" data-testid="eh-aborted">
                 Stopped — the report reflects stages that finished before abort,
@@ -1461,7 +1648,7 @@ export function EhReferenceDesignPanel() {
                   <span className="text-muted">Archetype </span>
                   <span className="text-text font-medium">{report.archetype}</span>
                 </span>
-                {report.ens_cap_permyriad != null && (
+                {!noVerdict && report.ens_cap_permyriad != null && (
                   <span data-testid="eh-report-ens-cap">
                     <span className="text-muted">ENS cap </span>
                     <span className="text-text font-mono">
@@ -1469,7 +1656,7 @@ export function EhReferenceDesignPanel() {
                     </span>
                   </span>
                 )}
-                {report.achieved_ens_permyriad != null && (
+                {!noVerdict && report.achieved_ens_permyriad != null && (
                   <span data-testid="eh-report-ens-achieved">
                     <span className="text-muted">Achieved </span>
                     <span className="text-text font-mono">
@@ -1508,7 +1695,7 @@ export function EhReferenceDesignPanel() {
                     className={verdictTone(cert.verdict)}
                     title="MC LOLE certification (decision 2): certified only when the 95% CI upper bound is within the target"
                   >
-                    {cert.verdict === 'pass' ? 'Certified' : 'Not certified'}
+                    {verdictWord(cert.verdict)}
                     {' '}({cert.verdict}
                     {cert.target != null ? ` vs ${cert.target} h/yr` : ''})
                   </span>
@@ -1552,13 +1739,16 @@ export function EhReferenceDesignPanel() {
                 )}
               </div>
 
+              {/* Walkthrough asset-investment 03: the sizes, not only "sizing: ok". */}
+              <SizedDesignTable report={report} mode="expert" testId="eh-report-sized" />
+
               {cert?.next && (
                 <p className="text-[10px] text-muted" data-testid="eh-certification-next">
                   {cert.next}
                   {(cert.next === CERTIFICATION_NEXT.inconclusive
                     || cert.next === CERTIFICATION_NEXT.noTarget) && (
                     <button type="button" data-testid="eh-certification-next-goal"
-                      className="text-accent hover:underline ml-2 whitespace-nowrap"
+                      className="text-link underline underline-offset-2 hover:text-accent ml-2 whitespace-nowrap"
                       onClick={openReliabilityGoal}>Change in Scenarios &amp; optimisation ›</button>
                   )}
                 </p>
@@ -1568,7 +1758,7 @@ export function EhReferenceDesignPanel() {
                 <button type="button" data-testid="eh-report-json"
                   onClick={() => void exportJson.mutate()}
                   disabled={exportJson.isPending || !storedReport}
-                  title="The stable export shape served by GET /results/eh_reference_design"
+                  title="Saves the study's reference design as a JSON file"
                   className="px-2 py-0.5 border border-border rounded text-[10px] text-muted hover:border-accent hover:text-accent disabled:opacity-50">
                   Download JSON
                 </button>
@@ -1580,10 +1770,12 @@ export function EhReferenceDesignPanel() {
                     `eh-reference-design-${storedReport.archetype}.csv`,
                     REPORT_SUMMARY_CSV_HEADER, reportSummaryCsvRows(storedReport))}
                 />
-                {!storedReport && (
-                  <span className="text-[10px] text-muted" data-testid="eh-report-not-stored">
-                    Not exportable: the stored report was cleared by a later
-                    solve — re-run the study to export it.
+                {exportMeta?.stale && (
+                  <span data-testid="eh-report-stale"
+                    className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
+                    {exportMeta.edited_since_study
+                      ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
+                      : 'From the last study run, before the latest solve. The JSON file notes this too.'}
                   </span>
                 )}
                 {exportError && (
@@ -1600,12 +1792,13 @@ export function EhReferenceDesignPanel() {
                   className="flex flex-col gap-0.5 text-[10px] text-warn"
                   data-testid="eh-report-notes"
                 >
-                  {report.notes!.map((note, i) => <li key={i}>{note}</li>)}
+                  {report.notes!.map((note, i) => <li key={i}>{plainReason(note)}</li>)}
                 </ul>
               )}
 
+              <NoVerdictNote templateId={template?.id} testId="eh-no-verdict" />
               <CompletenessChips
-                rows={completeness.map(({ name, status }) => ({
+                rows={completeness.filter(({ name }) => !(noVerdict && name === 'certification')).map(({ name, status }) => ({
                   name, status, note: report.sections?.[name]?.note ?? null }))}
                 testId="eh-completeness"
                 itemTestIdPrefix="eh-section-"
@@ -1667,6 +1860,11 @@ export function EhReferenceDesignPanel() {
                           <span className="text-text">{certification.ens_met ? 'met' : 'missed'}</span>
                         </span>
                       )}
+                      {certification.critical_feeder_note && (
+                        <span data-testid="eh-certification-feeders" className="text-muted">
+                          {plainIds(certification.critical_feeder_note)}
+                        </span>
+                      )}
                       {importModelLabel(certification) && (
                         <span
                           data-testid="eh-certification-import"
@@ -1698,7 +1896,7 @@ export function EhReferenceDesignPanel() {
                   )}
                   {report.sections?.certification?.note && (
                     <p className="text-[10px] text-muted" data-testid="eh-certification-note">
-                      {report.sections.certification.note}
+                      {plainIds(report.sections.certification.note)}
                     </p>
                   )}
                   {certification?.warning && (
@@ -1869,7 +2067,8 @@ export function EhReferenceDesignPanel() {
                       onClick={() => downloadCSV(
                         'eh-fmea-top.csv',
                         ['rank', 'class', 'component', 'name', 'criticality_eur_per_year',
-                         'delta_eue_mwh', 'occurrence_per_year', 'severity_eur', 'engine'],
+                         'delta_eue_mwh', 'delta_eue_basis', 'occurrence_per_year',
+                         'severity_eur', 'engine'],
                         fmeaTopCsvRows(report),
                       )}
                     />
@@ -1888,9 +2087,12 @@ export function EhReferenceDesignPanel() {
                           <th className="text-right font-medium py-1 pr-3">#</th>
                           <th className="text-left font-medium py-1 pr-3">Class</th>
                           <th className="text-left font-medium py-1 pr-3">Component</th>
-                          <th className="text-right font-medium py-1 pr-3">Criticality €/yr</th>
+                          <th className="text-right font-medium py-1 pr-3">{CRITICALITY_PER_YEAR_LABEL}</th>
                           <th className="text-right font-medium py-1 pr-3">Occ./yr</th>
-                          <th className="text-right font-medium py-1">ΔEUE (MWh)</th>
+                          <th
+                            className="text-right font-medium py-1"
+                            title={FMEA_DELTA_EUE_BASIS}
+                          >ΔEUE (MWh)</th>
                         </tr>
                       </thead>
                       <tbody className="font-mono">
@@ -1933,6 +2135,9 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
+                  <p className="text-[10px] text-muted" data-testid="eh-fmea-delta-eue-basis">
+                    {FMEA_DELTA_EUE_BASIS}
+                  </p>
                   {fmeaUnsolved.length > 0 && (
                     <p className="text-[10px] text-warn" data-testid="eh-fmea-unsolved">
                       Unsolved outages (may be the worst cases):{' '}
@@ -2090,7 +2295,7 @@ export function EhReferenceDesignPanel() {
             <div className="flex flex-col gap-1.5" data-testid="eh-levers">
               <div className="flex items-center gap-2 flex-wrap">
                 <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                  Levers{levTable.kind ? ` (${levTable.kind})` : ''}
+                  Levers{levTable.kind ? ` (${leverKindWords(levTable.kind)})` : ''}
                 </h4>
                 <CsvButton
                   testId="eh-levers-csv"
@@ -2126,7 +2331,7 @@ export function EhReferenceDesignPanel() {
                         className="border-t border-border/50"
                         data-testid={`eh-lever-row-${i}`}
                       >
-                        <td className="py-0.5 pr-3 font-sans">{o.kind}</td>
+                        <td className="py-0.5 pr-3 font-sans">{leverKindWords(o.kind)}</td>
                         <td className="py-0.5 pr-3 text-right">
                           {o.value}{o.unit ? ` ${o.unit}` : ''}
                         </td>
@@ -2134,18 +2339,25 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className="py-0.5 font-sans text-muted">
-                          {o.ineffective
-                            ? (o.ineffective_reason ?? 'ineffective')
-                            : (o.meets_target == null
-                              ? ''
-                              : o.meets_target ? 'meets' : 'miss')}
+                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
+                          data-testid={`eh-lever-note-${i}`}>
+                          {leverNote(o)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {leverBaseLine(levTable, eur) && (
+                <p className="text-[10px] text-muted" data-testid="eh-levers-base">
+                  {leverBaseLine(levTable, eur)}
+                </p>
+              )}
+              {leverSameCostLines(levTable).map(line => (
+                <p key={line} className="text-[10px] text-muted" data-testid="eh-levers-same-cost">
+                  {line}
+                </p>
+              ))}
             </div>
           )}
 

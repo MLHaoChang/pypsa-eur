@@ -170,7 +170,11 @@ def run_pipeline(
 
 @router.get("/{name}/status")
 def get_stage_status(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
-    return gs.get_stage_status(_row(proj, db))
+    row = _row(proj, db)
+    if gs.kind_of(row) != gs.PLANNING_DYNAMICS:
+        # Expected state, not an error (route-noise issue 15): the service (chat tools) still refuses with 409.
+        return {"status": "not_a_study", "project_kind": gs.kind_of(row)}
+    return gs.get_stage_status(row)
 
 
 @router.get("/{name}/snapshots")

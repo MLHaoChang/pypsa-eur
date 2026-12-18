@@ -66,14 +66,18 @@ import security
 import static_gate
 from db import session as db_session_module
 from deps import bind_active_project, resolve_request_session, resolve_request_user
+from services import project_write_gate
 from services import active_project
+from services.app_version import APP_VERSION
 from services import fs_permission
 from services import shutdown as shutdown_service
 from routers import (
     admin,
     asset_results,
+    results_displayed,
     assistant_activity,
     auth,
+    catalogue,
     changelog,
     chat,
     dictation,
@@ -81,34 +85,54 @@ from routers import (
     durable_conversation,
     clustering,
     adequacy_worksheet,
+    eh_front,
+    product_cost,
+    party_scenarios,
     flow,
+    study_chain,
+    time_base_fidelity,
     site_scene,
     compare,
     gridspine,
     campus_electrical,
+    grid_compliance,
     geocode,
     guides,
     io,
     library,
     library_references,
     local_settings,
+    market_prices,
+    memory,
+    memory_dream,
+    model_import,
     network,
+    operational_gap,
     profiles,
     project_network,
     projects,
+    report_charts,
     report_jobs,
     reports,
+    reserves,
     results,
+    scuc,
     simulation,
     snapshots,
+    spectrum,
     solve_queue,
+    grid_extension,
     studies,
     uploads,
     vintage,
+    workbook,
 )
+from services.commercial import stamp_currency
 from services.pypsa_service import PyPSAService
 from services.site_scene.contract import SceneError
 from services.study.body_limit import StudyBodyLimitMiddleware
+from services.results_source_middleware import ResultsSourceMiddleware
+from services.study_solve import SOURCE_HEADER as RESULTS_SOURCE_HEADER
 from settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -118,6 +142,21 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety).
 _UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
+
+
+def _bump_request_inputs() -> None:
+    """Move only the provenance fingerprint's inputs stamp of the context the
+    request ended on (PG-04a F1): for a write under the undo prefixes that
+    failed (4xx/5xx) or raised, so a fingerprint cached before it is never
+    served for what the network holds now. Never masks the route's own error."""
+    try:
+        from services import dirty_state
+        from services.pypsa_service import PyPSAService
+
+        box = PyPSAService._request_ctx_box.get()
+        dirty_state.bump_inputs(box[0] if box else None)
+    except Exception:  # noqa: BLE001
+        logger.exception("could not bump the inputs stamp")
 
 # Prefixes gated by the foreign-lock check (project-write-safety Task 6),
 # below. These are exactly the routes that mutate the resident PyPSA network
@@ -254,6 +293,11 @@ _FOREIGN_LOCK_GATE_EXEMPT_EXACT = frozenset({
     # `tests/test_chat_tools_lock_gate_parity.py` now holds the two together.
     "/api/results/eh_study/abort",
     "/api/results/investment_case/abort",  # same `_abort_study` stop event (LV08 B2a)
+    "/api/results/business_case/abort",  # same `_abort_study` stop event (BC 08b)
+    "/api/results/front/abort",  # same `_abort_study` stop event (DC 01)
+    # Stops the chained sensitivity steps (business-case 20): a foreign lock
+    # must not trap a run of queued re-solves either.
+    "/api/results/investment_case/sensitivities/abort",
 })
 #
 # The job-scoped patterns are anchored to the canonical dashed-UUID shape, not
@@ -392,6 +436,10 @@ _SHUTDOWN_GATE_EXEMPT: set[str] = {"/api/simulation/abort"}
 # don't want to clear that. Restoring a project snapshot is handled by the
 # /api/projects/* router which also brings its own dispatch.
 _DISPATCH_INVALIDATE_PREFIXES = ("/api/network/",)
+# A value edit of one of these through `PUT /api/network/<route>/<name>` keeps the last run's dispatch when its
+# shape still matches the network: the run reads stale by its input fingerprint instead of vanishing (pg 13).
+_VALUE_EDIT_ROUTES = frozenset({"generators", "loads", "lines", "links", "storage_units", "stores"})
+from services.dispatch_status import VALUE_EDIT_CLASSES as _VALUE_EDIT_CLASSES  # noqa: E402 — the Expert table's `PATCH /_bulk`; the chat seam reads it too (pg15)
 _DISPATCH_INVALIDATE_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
 _AUTH_PUBLIC_PATHS = {
     "/api/auth/forgot-password",
@@ -634,6 +682,34 @@ async def lifespan(app: FastAPI):
         logging.getLogger("pypsa_gui").exception(
             "solve-queue boot reconciliation failed; continuing without it"
         )
+    # Study harness runner (issue 02, design §6.6): AFTER the solve queue,
+    # so the runs it takes over find their jobs' rows reconciled. Never
+    # fails boot.
+    try:
+        from harness import runner as harness_runner
+
+        harness_runner.start_default()
+    except Exception:  # noqa: BLE001 — runs wait for the user instead
+        logger.exception("harness runner did not start; runs advance only from chat")
+    # Assistant memory §1.3 / §9 M7: drop the body of every proposal dismissed
+    # 30 days ago or more (its dismissed_hash stays). Once per boot; a failure
+    # leaves the bodies for the next boot and never fails this one.
+    try:
+        from db.session import SessionLocal
+        from services import memory_store
+
+        with SessionLocal() as _db:
+            memory_store.sweep_dismissed(_db)
+    except Exception:  # noqa: BLE001 — a sweep must never fail boot
+        logger.exception("memory: dismissed-proposal sweep did not run")
+    # Assistant memory issue 04: the dream worker. Its start settles jobs whose
+    # lease lapsed (GK B D3). Off under pytest; never fails boot.
+    try:
+        from harness import dream as memory_dream
+
+        memory_dream.start_default()
+    except Exception:  # noqa: BLE001 — dream jobs wait for the next boot
+        logger.exception("memory: dream worker did not start")
     _load_skills_at_startup()
     # Ask macOS for the projects root NOW, on a thread, rather than letting
     # the first data request discover it is gated. On a granted machine this
@@ -655,17 +731,34 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 — a probe must never break startup
         logger.exception("could not start the projects-root access probe")
     yield
+    try:
+        from harness import runner as harness_runner
+
+        harness_runner.stop_default()
+    except Exception:  # noqa: BLE001
+        logger.exception("harness runner did not stop cleanly")
+    try:
+        from harness import dream as memory_dream
+
+        memory_dream.stop_default()  # releases its lease, owner-checked (D10)
+    except Exception:  # noqa: BLE001
+        logger.exception("memory: dream worker did not stop cleanly")
 
 
 app = FastAPI(
     title="PyPSA Studio API",
-    version="1.0.0",
+    version=APP_VERSION,
     lifespan=lifespan,
     # Runs before every endpoint on every router: binds the caller's session to
     # its active project so the ~110 routes that name no project resolve
-    # per-user instead of through a process global (Step 0b).
-    dependencies=[Depends(bind_active_project)],
+    # per-user instead of through a process global (Step 0b). Then refuses a
+    # project viewer's write, after the binding it reads (project-viewer-role 01).
+    dependencies=[Depends(bind_active_project), Depends(project_write_gate.require_project_write)],
 )
+
+# The Tariff model's defaults-pack stamp lookup (gridspine-library-eu 05, GK A G5-1):
+# a model module holds no service imports, so the app registers it, in any import order.
+stamp_currency.register()
 
 
 def _json_safe(obj):
@@ -688,10 +781,22 @@ async def _request_validation_as_422(request: Request, exc: RequestValidationErr
     JSON encoder raises ``Out of range float values are not JSON compliant``
     while writing the 422 — so the client saw a 500 (measured live, S29.6).
     Same body FastAPI's default handler builds, with non-finite inputs
-    rendered as their repr."""
+    rendered as their repr. A tariff stamp refusal keeps its own kind
+    (gridspine-library-eu 05, GK A G5-1): pydantic reports any ValueError as
+    ``value_error``, so it is re-typed ``tariff_stamp_unreadable`` here."""
     return JSONResponse(
         status_code=422,
-        content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
+        content={"detail": _json_safe(jsonable_encoder(
+            [_typed_tariff_stamp_error(e) for e in exc.errors()]))})
+
+
+def _typed_tariff_stamp_error(err: dict) -> dict:
+    from models.commercial import TariffStampUnreadableError
+
+    cause = (err.get("ctx") or {}).get("error")
+    if not isinstance(cause, TariffStampUnreadableError):
+        return err
+    return {**err, "type": cause.code, "msg": str(cause)}
 
 
 @app.exception_handler(SceneError)
@@ -783,6 +888,7 @@ def _csrf_rejection(request: Request) -> JSONResponse | None:
 # it, and leaves every other route alone. Inside the auth gate, so an
 # unauthenticated request is still answered 401 first.
 app.add_middleware(StudyBodyLimitMiddleware)
+app.add_middleware(ResultsSourceMiddleware)  # X-Results-Source on a study-solve read (template-e2e 58)
 
 
 @app.middleware("http")
@@ -890,14 +996,11 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 session_row = resolve_request_session(request, db)
                 if session_row is not None:
                     ctx, slot = active_project.resolve_for_session(db, session_row)
-                    PyPSAService.bind_request_context(ctx)
-                    # P33b: shared with the handler's context copy, so the
-                    # edit-counter bump below lands on the ctx the request
-                    # ENDED on (see `PyPSAService._request_ctx_box`).
-                    PyPSAService.bind_request_box([ctx])
-                    PyPSAService.bind_request_slot(slot)
-                    PyPSAService.bind_request_scratch(
-                        active_project.scratch_key(session_row)
+                    # Context, P33b box (shared with the handler's context
+                    # copy, so the edit-counter bump below lands on the ctx
+                    # the request ENDED on), registry slot and scratch slot.
+                    PyPSAService.bind_request_scope(
+                        ctx, slot, active_project.scratch_key(session_row)
                     )
         except Exception:  # noqa: BLE001
             logger.exception("could not bind the session's active project")
@@ -929,6 +1032,20 @@ async def undo_snapshot_middleware(request: Request, call_next):
             },
         )
 
+    # ── Harness-run gate (study harness §6.6, GK B) ────────────────────
+    # A run that dispatches or waits on an effectful step holds its project;
+    # a foreground write to it is refused rather than racing the runner, in
+    # local mode too. Same paths and exemptions as the foreign-lock gate
+    # below; reads and the chat routes (stop, resume) stay open. Before the
+    # solver gate: during a run's solve the user is told the run holds it.
+    if (is_write
+            and any(path.startswith(p) for p in _FOREIGN_LOCK_GATE_PREFIXES)
+            and not _foreign_lock_gate_exempt(path)):
+        from services import harness_locks
+        if harness_locks.refuses_active():
+            return JSONResponse(status_code=409, content={"detail": harness_locks.detail(),
+                                                          "code": "project_locked"})
+
     # ── Solver-in-flight gate ─────────────────────────────────────────
     # Refuse writes to /api/network/* and /api/io/* while the LP worker
     # thread is alive (running OR in the post-LP restore window). Without
@@ -959,13 +1076,12 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 },
             )
         # ── Live-network study gate (P27a, A1) ─────────────────────────
-        # A sweep / frontier / coupling or margin loop re-solves the user's
-        # OWN network object between its iterates and puts its tables back at
-        # the end — so an edit landing mid-study is either measured as if it
-        # were the plan or overwritten by the restore. The request's context
-        # was bound above (`bind_request_context`), so `get_solver_state()`
-        # is THIS project's state. `eh_study` (a private copy) and `mc` (never
-        # mutates) are not in LIVE_NETWORK_STUDIES and do not block edits.
+        # Refuses an edit while a study that re-solves the user's OWN network
+        # object runs (LIVE_NETWORK_STUDIES). Since template-e2e 59 (2) every
+        # study solves a private copy, so the set is empty and an edit reads
+        # the finished record stale instead. The request's context was bound
+        # above (`bind_request_context`), so `get_solver_state()` is THIS
+        # project's state.
         if any(path.startswith(p) for p in _STUDY_EDIT_PREFIXES):
             from services.project_context import LIVE_NETWORK_STUDIES
             from services.pypsa_service import PyPSAService
@@ -1127,6 +1243,21 @@ async def undo_snapshot_middleware(request: Request, call_next):
     # already unsolved (no `_t` data to clear) or when the mutation is the
     # very FIRST after a clear (no dispatch state to lose).
     pre_dispatch = None
+    bulk_class = None
+    renamed = False
+    if request.method == "PATCH" and path == "/api/network/_bulk":
+        try:
+            bulk_class = (await request.json()).get("component_class")
+        except Exception:
+            bulk_class = None
+    elif request.method == "PUT" and path.startswith("/api/network/"):
+        # A rename drops the row's result columns, and renaming a class's only member
+        # leaves no shape mismatch to see, so a rename never keeps the run (pg13).
+        try:
+            new_name = (await request.json()).get("name")
+            renamed = new_name is not None and new_name != path.rstrip("/").rsplit("/", 1)[-1]
+        except Exception:
+            renamed = False
     will_check_dispatch = (
         is_write
         and path not in _DISPATCH_INVALIDATE_EXCLUDE
@@ -1140,7 +1271,13 @@ async def undo_snapshot_middleware(request: Request, call_next):
         except Exception:
             pre_dispatch = None  # treat as "unknown" → don't clear
 
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except BaseException:
+        # PG-04a F1: a write that raised may have changed the network first.
+        if is_write and any(path.startswith(p) for p in _UNDO_PREFIXES):
+            _bump_request_inputs()
+        raise
 
     # ★ P33b B1: an accepted write under the undo prefixes is an EDIT — bump
     # the project's edit counter (`ProjectContext.network_revision`). Undo IS
@@ -1162,6 +1299,15 @@ async def undo_snapshot_middleware(request: Request, call_next):
             dirty_state.bump_revision(box[0] if box else None)
         except Exception:  # noqa: BLE001 — never fail an applied edit
             logger.exception("could not bump the network revision")
+    elif (
+        is_write
+        and response.status_code >= 400
+        and any(path.startswith(p) for p in _UNDO_PREFIXES)
+    ):
+        # PG-04a F1: a refused write keeps the edit counter, but a route may
+        # have changed the network in place before it failed (the undo pop
+        # below drops the snapshot without restoring it).
+        _bump_request_inputs()
 
     # Rollback the snapshot if the mutation was rejected by the server.
     if pushed and response.status_code >= 400:
@@ -1189,10 +1335,18 @@ async def undo_snapshot_middleware(request: Request, call_next):
     ):
         try:
             from services import change_log_service
-            from services.dispatch_status import clear_dispatch
+            from services.dispatch_status import clear_dispatch, dispatch_status
             from services.pypsa_service import PyPSAService
             with PyPSAService.get_lock():
-                cleared = clear_dispatch(PyPSAService.get_network())
+                parts = path.strip("/").split("/")
+                kept = (
+                    (request.method == "PUT" and len(parts) == 4 and parts[2] in _VALUE_EDIT_ROUTES
+                     or bulk_class in _VALUE_EDIT_CLASSES)
+                    and not renamed
+                    and pre_dispatch == "fresh"
+                    and dispatch_status(PyPSAService.get_network()) == "fresh"
+                )
+                cleared = False if kept else clear_dispatch(PyPSAService.get_network())
             if cleared:
                 # Reset simulation lifecycle state so the StatusBar transitions
                 # back to "Idle" and /results/* gates return 204 until the
@@ -1257,7 +1411,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=[security.REPLICA_HEADER],
+    # The results pages read which solve they show and whether it is out of date (template-e2e 58).
+    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State"],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -1278,8 +1433,12 @@ app.include_router(
 )
 # Edge Investment Case (P1 WP1.1b): the org-scoped Library.
 app.include_router(library.router, prefix="/api/library", tags=["library"])
+# SCU06 S1: the ENTSO-E token (super-admin) and the project's day-ahead fetch.
+app.include_router(market_prices.router, prefix="/api/market-prices", tags=["market-prices"])
 # The shipped (common) cost references: read-only, the same for every org.
 app.include_router(library_references.router, prefix="/api/library/references", tags=["library"])
+# The Parameter catalogue (expert-catalogue 01a): project-free, the same for every org and caller.
+app.include_router(catalogue.router, prefix="/api/catalogue", tags=["catalogue"])
 app.include_router(network.router, prefix="/api/network", tags=["network"])
 # Mount /api/network/cluster from the dedicated clustering router. Sharing the
 # /api/network prefix keeps the endpoint adjacent to other network mutations.
@@ -1287,18 +1446,38 @@ app.include_router(clustering.router, prefix="/api/network", tags=["clustering"]
 # Per-period capacity bounds (vintage expansion). Sits under /api/network so
 # its mutations pick up the auto-undo + dispatch-invalidation middleware.
 app.include_router(vintage.router, prefix="/api/network", tags=["vintage"])
+# AS-09 spectrum input: the tier-split write sits under /api/network (lock gate, auto-undo); the trace
+# analysis changes nothing and sits outside it.
+app.include_router(spectrum.router, prefix="/api/network", tags=["spectrum"])
+app.include_router(spectrum.analysis_router, prefix="/api/spectrum", tags=["spectrum"])
 app.include_router(changelog.router, prefix="/api/changelog", tags=["changelog"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["simulation"])
 app.include_router(results.results_router, prefix="/api/results", tags=["results"])
+# Reserve products on backup storage (DC grid readiness 06): read-only.
+app.include_router(reserves.router, prefix="/api/results", tags=["results"])
+# The plan-vs-operation gap (DC grid readiness 07 S3): read-only.
+app.include_router(operational_gap.router, prefix="/api/results", tags=["results"])
+# The generator-contingency SCUC result (DC 22): read-only.
+app.include_router(scuc.router, prefix="/api/results", tags=["results"])
+# The Energy Hub study's front stage (DC 01): read-only.
+app.include_router(eh_front.router, prefix="/api/results", tags=["results"])
+# The cost per tonne of ammonia (guided-results 10): read-only.
+app.include_router(product_cost.router, prefix="/api/results", tags=["results"])
+# One party's NPV across the scenarios (site-commercial-ux 15): read-only.
+app.include_router(party_scenarios.router, prefix="/api/results", tags=["results"])
 # Per-asset "Asset Detail" results (Phase 1). Mounted AFTER results_router so
 # the more specific /api/results/asset/... prefix registers without being
 # shadowed; the two routers don't share any literal path segments in practice
 # but this keeps the ordering convention consistent with the rest of the file.
 app.include_router(asset_results.router, prefix="/api/results/asset", tags=["asset-results"])
+# Assistant-assurance 06 (A5.2): results tabs' payloads with their displayed-data binding.
+app.include_router(results_displayed.router, prefix="/api/results/displayed", tags=["results"])
 # Sequential multi-project solve queue (Phase A / C1). Sits under /api/simulation
 # so it's adjacent to the foreground solve lifecycle it shares (_state, log_stream).
 app.include_router(solve_queue.router, prefix="/api/simulation/queue", tags=["solve-queue"])
 app.include_router(io.router, prefix="/api/io", tags=["io"])
+# The Excel input workbook (IMPORTS-1): outside /api/io, since it never touches the open network.
+app.include_router(workbook.router, prefix="/api/workbook", tags=["io"])
 # The manual-mapping form's preview of an equipment table: a read, mounted outside
 # /api/network so it takes no undo snapshot and clears no results.
 from routers.network_equipment_table import preview_router as _equipment_table_preview  # noqa: E402
@@ -1344,6 +1523,10 @@ app.include_router(
     adequacy_worksheet.router, prefix="/api/projects", tags=["adequacy"],
     dependencies=_projects_router_guard,
 )
+app.include_router(
+    market_prices.project_router, prefix="/api/projects", tags=["market-prices"],
+    dependencies=_projects_router_guard,
+)
 # Study reports (WP1): `/{name}/reports…` — same posture as the worksheet
 # (ProjectAccessDep on every route, lock-checked delete, paths joined only from
 # `AuthorizedProject.directory` + a regex-validated id). Registered BEFORE
@@ -1359,10 +1542,28 @@ app.include_router(
     flow.router, prefix="/api/projects", tags=["flow"],
     dependencies=_projects_router_guard,
 )
+# The DC study chain (DC chain 01): `/{name}/study-chain`, the stage records
+# and their freshness, read only. Same guard; before the catch-all.
+app.include_router(
+    study_chain.router, prefix="/api/projects", tags=["study-chain"],
+    dependencies=_projects_router_guard,
+)
+# Time-base fidelity (DC chain 12): `/{name}/time-base-fidelity`, read only.
+# Same guard; before the catch-all.
+app.include_router(
+    time_base_fidelity.router, prefix="/api/projects", tags=["time-base-fidelity"],
+    dependencies=_projects_router_guard,
+)
 # Report generation (WP3): `/{name}/reports/generate…` and the per-section
 # regenerate — the LLM job over the same evidence, same guard, same lock check.
 app.include_router(
     report_jobs.router, prefix="/api/projects", tags=["reports"],
+    dependencies=_projects_router_guard,
+)
+# Charts saved from Results for the report (ui-modern 02 slice 7a): same guard and
+# ProjectAccessDep as the reports; the writes are lock-checked and human-only.
+app.include_router(
+    report_charts.router, prefix="/api/projects", tags=["reports"],
     dependencies=_projects_router_guard,
 )
 # The renewable profile generator (profile_gen Tasks 6–7). Global
@@ -1386,6 +1587,12 @@ app.include_router(
     studies.router, prefix="/api/projects/{name}/studies",
     tags=["decision-studies"], dependencies=_projects_router_guard,
 )
+# The grid-extension break-even read (homer-parity 03d): its own router module,
+# same prefix and guard as the studies; writes nothing.
+app.include_router(
+    grid_extension.router, prefix="/api/projects/{name}/studies",
+    tags=["decision-studies"], dependencies=_projects_router_guard,
+)
 # The Site 3D native scene (SC-01a): the site anchor and a Site's scene,
 # adoption and proposals. Same guard; before the `/{name}` catch-all.
 app.include_router(
@@ -1405,12 +1612,18 @@ app.include_router(gridspine.router, prefix="/api/gridspine", tags=["gridspine"]
 # The campus electrical study of a hub project (gridspine campus engine, plan
 # C6): its own prefix, like gridspine's, for the same reason.
 app.include_router(campus_electrical.router, prefix="/api/campus-electrical", tags=["campus-electrical"])
+# The grid-compliance workflow (GC-09): TRGC deliverable tracker, data list,
+# TSO revision log and report pack.
+app.include_router(grid_compliance.router, prefix="/api/grid-compliance", tags=["grid-compliance"])
 # Chatbot file uploads (Phase A) — per-project file storage at
 # `projects/<name>/uploads/`. Mounted under the same /api/projects prefix
 # so its routes (`/{name}/uploads`, `/{name}/uploads/{file_id}/...`) follow
 # the existing project-scoped URL pattern. Phase B adds chat tools that
 # consume these uploads; Phase C wires them into the Anthropic multimodal API.
 app.include_router(uploads.router, prefix="/api/projects", tags=["uploads"])
+# Model files (PSS/E, DGS, PLEXOS) into a new project (project-io 04): outside /api/io,
+# since it never touches the open network.
+app.include_router(model_import.router, prefix="/api/model-import", tags=["io"])
 # Chatbot integration v6 (Phase 2 stub — no Anthropic SDK yet). SSE stream +
 # confirmation card lifecycle + abort endpoint. The router is mounted under
 # /api/chat; Phase 3 wires the real LLM call without changing route shapes.
@@ -1433,6 +1646,28 @@ app.include_router(geocode.router, prefix="/api/geocode", tags=["geocode"])
 app.include_router(
     local_settings.router, prefix="/api/local-settings", tags=["local-settings"],
 )
+# Assistant memory (plan §4): the Memory page's API. Not a project route;
+# every item is checked against its owner scope in services/memory_store.py.
+app.include_router(memory.router, prefix="/api/memory", tags=["memory"])
+app.include_router(memory_dream.router, prefix="/api/memory", tags=["memory"])
+
+
+@app.on_event("startup")
+def _speech_boot_sweep() -> None:
+    """LC-07: settle speech sessions a previous process left holding budget.
+
+    Live-voice 01: when speech is enabled, install the LiveKit transport from
+    the environment first, so the sweep can also delete the rooms it settles.
+    """
+    from services import live_speech
+    if live_speech.enabled():
+        try:
+            from harness.providers import hosted_speech
+
+            live_speech.configure_transport(hosted_speech.transport_from_env())
+        except Exception as exc:  # noqa: BLE001 — speech stays off; the app boots
+            logger.warning("speech transport not configured: %s", type(exc).__name__)
+    live_speech.start_boot_sweep()
 
 
 @app.on_event("startup")

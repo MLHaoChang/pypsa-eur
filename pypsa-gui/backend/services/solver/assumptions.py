@@ -30,6 +30,8 @@ import math
 
 import pandas as pd
 
+from services import fuel_curve as _fuel_curve
+from services.co2_override import has_override, override_series
 from services import period_utils as _period_utils
 from services.adequacy.slack import (
     DSR_SLACK_CARRIER,
@@ -39,6 +41,7 @@ from services.adequacy.slack import (
     voll_slack_name,
 )
 from services.pypsa_service import PyPSAService
+from services.solver import dc_curtailment as _dc_curtailment
 from services.solver import lost_production as _lost_production
 from services.solver.periodized_costs import fill_periodized_cost_defaults
 from services.solver.vintage_store import _frozen_vintage_store
@@ -58,6 +61,113 @@ from services.vintage_service import apply_vintage_bounds
 # A ContextVar is scoped to the caller's own (synchronous) run_simulation.
 _VOLL_LOAD_PREMIUM: contextvars.ContextVar[dict[str, float]] = (
     contextvars.ContextVar("voll_load_premium", default={}))
+
+
+#: `n.meta` key of the period weights the last solve's LP was priced with (template-e2e 18):
+#: ``{"ref_year", "real_rate", "factors": {"<period>": PV × years}}`` when the auto period
+#: discount was applied, None when it was not (off, single-period, or its setup failed).
+#: Absent on a network solved before the stamp. JSON scalars only: it is saved with the project.
+SOLVE_DISCOUNT_META = "pypsa_gui_solve_discount"
+#: `n.meta` key of the strategy the last solve ran ("full", "myopic", "rolling").
+SOLVE_STRATEGY_META = "pypsa_gui_solve_strategy"
+#: What `solve_discount` returns for a network solved before the stamp.
+UNKNOWN = "unknown"
+
+
+def solve_discount(n) -> dict | str | None:
+    """The period weights the last solve applied, read back from its stamp.
+
+    ``{"ref_year", "real_rate", "factors": {period: weight}}``; None when the solve applied
+    no discount; ``"unknown"`` when the network carries no stamp (solved before it, or a
+    malformed one). Never recomputed from today's config: the rate or the toggle may have
+    changed since the solve.
+    """
+    meta = getattr(n, "meta", None) or {}
+    if SOLVE_DISCOUNT_META not in meta:
+        return UNKNOWN
+    raw = meta[SOLVE_DISCOUNT_META]
+    if raw is None:
+        return None
+    try:
+        return {"ref_year": int(raw["ref_year"]), "real_rate": float(raw["real_rate"]),
+                "factors": {int(p): float(f) for p, f in raw["factors"].items()}}
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return UNKNOWN
+
+
+#: `captured` key of the basis a solve is priced on, until `commit_solve_basis` stamps it.
+SOLVE_BASIS_CAPTURED = "solve_basis"
+
+
+def dispatched_strategy(cfg, *, sclopf: bool) -> str:
+    """The strategy `run_simulation` dispatches for ``cfg`` (the one decision it and the stamp share).
+
+    Myopic needs multi-investment periods; rolling needs neither multi-investment periods
+    nor SCLOPF (PyPSA's rolling horizon has no period weightings, and myopic subsumes
+    SCLOPF). Every other combination runs the full horizon.
+    """
+    asked = getattr(cfg, "solve_strategy", "full")
+    multi = bool(getattr(cfg, "multi_investment_periods", False))
+    if asked == "myopic" and multi:
+        return "myopic"
+    if asked == "rolling" and not multi and not sclopf:
+        return "rolling"
+    return "full"
+
+
+def commit_solve_basis(n, captured: dict) -> None:
+    """Stamp the basis held in ``captured`` on ``n``, only after a successful solve: a failed
+    one leaves the previous solve's results, so it leaves their stamp as well."""
+    basis = captured.get(SOLVE_BASIS_CAPTURED)
+    if basis is None:
+        return
+    n.meta[SOLVE_DISCOUNT_META] = basis["discount"]
+    n.meta[SOLVE_STRATEGY_META] = basis["strategy"]
+
+
+def solve_strategy(n) -> str | None:
+    """The strategy the last solve ran, from its stamp; None when not stamped."""
+    v = (getattr(n, "meta", None) or {}).get(SOLVE_STRATEGY_META)
+    return v if v in ("full", "myopic", "rolling") else None
+
+
+def auto_discount_factors(n, cfg) -> dict | None:
+    """The per-period objective weights `auto_discount_periods` gives the LP.
+
+    ``{"ref_year", "real_rate", "factors": {period: PV × years}}``, or None when
+    the option does not apply (off, single-period, or flat snapshots). The solve
+    writes these into ``investment_period_weightings.objective`` for the LP only
+    and restores the network's own weights afterwards, so a reader reconciling
+    ``n.objective`` (template-e2e 18) prices the LP side with this, not with the
+    restored weights.
+
+    The real discount rate is the Fisher relation of the nominal ``discount_rate``
+    and ``inflation_rate`` (the LP's costs are real €): real_r = (1 + nominal) /
+    (1 + inflation) − 1, clamped at −0.999 so (1 + r) stays positive. The PV is
+    taken at the period's start and multiplied by the period's span in years
+    (exact enough for r ≪ 1 and short periods; the exact form is a geometric
+    series). Reference year: the first active period.
+    """
+    if not (
+        getattr(cfg, "auto_discount_periods", False)
+        and getattr(cfg, "multi_investment_periods", False)
+        and isinstance(n.snapshots, pd.MultiIndex)
+        and len(n.investment_periods) > 0
+    ):
+        return None
+    periods_active = sorted(int(p) for p in n.investment_periods)
+    ref_year = periods_active[0]
+    r_nom = float(cfg.discount_rate or 0.0)
+    infl = float(getattr(cfg, "inflation_rate", 0.0) or 0.0)
+    r = (1.0 + r_nom) / (1.0 + infl) - 1.0 if 1.0 + infl > 0 else r_nom
+    if r <= -0.999:
+        r = -0.999
+    ipw = n.investment_period_weightings
+    factors: dict[int, float] = {}
+    for p in periods_active:
+        yrs = float(ipw.at[p, "years"]) if "years" in ipw.columns else 1.0
+        factors[p] = (1.0 + r) ** -(p - ref_year) * yrs
+    return {"ref_year": ref_year, "real_rate": r, "factors": factors}
 
 
 def current_voll_load_premium() -> dict[str, float]:
@@ -600,7 +710,7 @@ def _run_undo_actions(n, undo_actions: list, phase) -> None:
         pass
 
 
-def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
+def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool | None = None):
     """
     Apply the five transient modelling knobs and return a `(restore, captured)`
     pair. Caller MUST invoke restore() in a finally block, regardless of
@@ -684,32 +794,56 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
             co2 = co2[co2 > 0]
             if not co2.empty:
                 gens = n.generators
-                mask = gens["carrier"].isin(co2.index) & (gens["efficiency"] > 0)
+                if has_per_period_price:
+                    # Build per-snapshot price series keyed by period.
+                    raw_dict = cfg.co2_price_per_period or {}
+                    period_price: dict[int, float] = {}
+                    for k, v in raw_dict.items():
+                        try:
+                            period_price[int(k)] = float(v)
+                        except (TypeError, ValueError):
+                            continue
+                    period_lvl = n.snapshots.get_level_values(0)
+                    price_series = pd.Series(
+                        [period_price.get(int(p), cfg.co2_price) for p in period_lvl],
+                        index=n.snapshots, dtype=float,
+                    )
+                # A generator with a per-snapshot intensity (`services.co2_override`) is priced at it
+                # whatever its carrier says; every other emitter keeps its carrier's figure, bit for bit.
+                ovr_mask = pd.Series([has_override(n, g) for g in gens.index], index=gens.index)
+                mask = (gens["carrier"].isin(co2.index) | ovr_mask) & (gens["efficiency"] > 0)
                 if mask.any():
                     idx = gens.index[mask]
+                    # homer-parity 02e (GK B H1): a curve genset's CO2 per MWh follows its slope, the fuel its
+                    # marginal cost prices; every other emitter keeps `/ efficiency`, bit for bit (GK B F1).
+                    # An overridden generator is priced at its override whatever its curve says: the slope is
+                    # only its fallback on a snapshot the override leaves empty (`_ovr_fallback`).
+                    slopes = {
+                        g: s for g in idx
+                        if not ovr_mask.loc[g] and (s := _fuel_curve.curve_slope(gens.loc[g])) is not None
+                    }
+
+                    def _ovr_fallback(g):
+                        """t CO2 per MWh el of an overridden generator where its override has no figure: its
+                        carrier's intensity (0 when the carrier has none) x its curve slope, else / efficiency,
+                        as the Emissions views fall back (`services.co2_override`)."""
+                        intensity = float(co2.get(gens.at[g, "carrier"], 0.0))
+                        slope = _fuel_curve.curve_slope(gens.loc[g])
+                        return intensity * slope if slope is not None else intensity / float(gens.at[g, "efficiency"])
                     if has_per_period_price:
-                        # Build per-snapshot price series keyed by period.
-                        raw_dict = cfg.co2_price_per_period or {}
-                        period_price: dict[int, float] = {}
-                        for k, v in raw_dict.items():
-                            try:
-                                period_price[int(k)] = float(v)
-                            except (TypeError, ValueError):
-                                continue
-                        period_lvl = n.snapshots.get_level_values(0)
-                        price_series = pd.Series(
-                            [period_price.get(int(p), cfg.co2_price) for p in period_lvl],
-                            index=n.snapshots, dtype=float,
-                        )
                         # Build the time-varying surcharge per emitting generator:
                         # surcharge[g, t] = price_series[t] × co2[carrier(g)] / efficiency[g]
-                        intensity_per_gen = gens.loc[idx, "carrier"].map(co2)
+                        # (× slope[g] for a curve genset)
+                        intensity_per_gen = gens.loc[idx, "carrier"].map(co2).fillna(0.0)
                         eff_per_gen = gens.loc[idx, "efficiency"]
+
                         base_mc = n.get_switchable_as_dense(
                             "Generator", "marginal_cost", inds=idx)
                         # outer = snapshot × generator; broadcast price (T,) × intensity (G,)
                         surcharge = pd.DataFrame(
-                            {g: price_series * float(intensity_per_gen.loc[g]) / float(eff_per_gen.loc[g])
+                            {g: price_series * override_series(n, g, _ovr_fallback(g)) if ovr_mask.loc[g]
+                             else price_series * float(intensity_per_gen.loc[g]) * slopes[g] if g in slopes
+                             else price_series * float(intensity_per_gen.loc[g]) / float(eff_per_gen.loc[g])
                              for g in idx},
                             index=n.snapshots,
                         )
@@ -734,7 +868,15 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
                         )
                     else:
                         # Single-period network OR no per-period dict: uniform price path.
-                        add_per_mwh = gens.loc[idx, "carrier"].map(co2) * cfg.co2_price / gens.loc[idx, "efficiency"]
+                        add_per_mwh = (
+                            gens.loc[idx, "carrier"].map(co2).fillna(0.0) * cfg.co2_price / gens.loc[idx, "efficiency"]
+                        )
+                        for g, slope in slopes.items():
+                            add_per_mwh.loc[g] = float(co2[gens.at[g, "carrier"]]) * cfg.co2_price * slope
+                        # A per-snapshot intensity is priced on the dense cost below, not as a scalar.
+                        ovr_gens = [g for g in idx if ovr_mask.loc[g]]
+                        for g in ovr_gens:
+                            add_per_mwh.loc[g] = 0.0
                         original_mc = gens.loc[idx, "marginal_cost"].copy()
                         gens.loc[idx, "marginal_cost"] = original_mc + add_per_mwh
                         undo_actions.append(("col", "generators", "marginal_cost", idx, original_mc))
@@ -745,10 +887,62 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
                             for g in with_series:
                                 n.generators_t.marginal_cost[g] = mc_t[g] + float(add_per_mwh.loc[g])
                             undo_actions.append(("t_marginal_cost", saved_t_mc, []))
+                        if ovr_gens:
+                            saved_ovr = n.generators_t.marginal_cost[
+                                [g for g in ovr_gens if g in n.generators_t.marginal_cost.columns]].copy()
+                            new_ovr = [g for g in ovr_gens if g not in n.generators_t.marginal_cost.columns]
+                            base_ovr = n.get_switchable_as_dense("Generator", "marginal_cost", inds=ovr_gens)
+                            for g in ovr_gens:
+                                t_per_mwh = override_series(n, g, _ovr_fallback(g))
+                                n.generators_t.marginal_cost[g] = base_ovr[g] + cfg.co2_price * t_per_mwh
+                            undo_actions.append(("t_marginal_cost", saved_ovr, new_ovr))
                         phase(
                             f"Applied CO2 price {cfg.co2_price:.1f} EUR/tCO2 to {len(idx)} "
                             f"fossil generator(s) (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."
                         )
+                # homer-parity 02e: a curve genset's no-load fuel emits too, per committed hour, so its CO2 is
+                # priced on the stand-by term: no_load × p_nom × co2_emissions × price (EUR/h while on). No
+                # efficiency: the no-load term is already MWh of fuel (`services.fuel_curve`); the per-MWh adder
+                # above covers the output-proportional fuel (the slope) only. Transient like that adder.
+                no_load_t_co2_per_h = pd.Series(
+                    {
+                        g: _fuel_curve.no_load_fuel(gens.loc[g]) * float(co2[gens.at[g, "carrier"]])
+                        for g in gens.index[gens["carrier"].isin(co2.index)]
+                    },
+                    dtype=float,
+                )
+                no_load_t_co2_per_h = no_load_t_co2_per_h[no_load_t_co2_per_h > 0]
+                if not no_load_t_co2_per_h.empty:
+                    nl_idx = list(no_load_t_co2_per_h.index)
+                    # A curve genset never carries a stand-by cost series (`fuel_curve.guard` refuses one before
+                    # the LP is built), so its static stand-by cost is the whole of it.
+                    if has_per_period_price:
+                        sb_t = n.generators_t.stand_by_cost
+                        saved_sb = sb_t[[g for g in nl_idx if g in sb_t.columns]].copy()
+                        added_sb = [g for g in nl_idx if g not in sb_t.columns]
+                        base_sb = n.get_switchable_as_dense("Generator", "stand_by_cost", inds=nl_idx)
+                        for g in nl_idx:
+                            n.generators_t.stand_by_cost[g] = (
+                                base_sb[g] + price_series * float(no_load_t_co2_per_h[g])
+                            )
+
+                        def _restore_stand_by_series(saved=saved_sb, added=added_sb):
+                            frame = n.generators_t.stand_by_cost
+                            n.generators_t.stand_by_cost = frame.drop(
+                                columns=[g for g in added if g in frame.columns]
+                            )
+                            for g in saved.columns:
+                                n.generators_t.stand_by_cost[g] = saved[g]
+
+                        undo_actions.append(("call", _restore_stand_by_series))
+                    else:
+                        original_sb = gens.loc[nl_idx, "stand_by_cost"].copy()
+                        gens.loc[nl_idx, "stand_by_cost"] = original_sb + no_load_t_co2_per_h * cfg.co2_price
+                        undo_actions.append(("col", "generators", "stand_by_cost", nl_idx, original_sb))
+                    phase(
+                        f"Applied the CO2 price to the no-load fuel of {len(nl_idx)} curve generator(s) via "
+                        "stand_by_cost."
+                    )
         elif getattr(cfg, "co2_price_per_period", None) and not isinstance(n.snapshots, pd.MultiIndex):
             # User set per-period prices but the network is flat — log so the
             # silent no-op doesn't go unnoticed.
@@ -812,57 +1006,46 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
         #     period as equally weighted — so the LP front-loads all CAPEX into
         #     the first period (cheaper amortisation, identical OPEX savings).
         #     Reference year = first period in the active list. Multi-period only.
-        if (
-            cfg.auto_discount_periods
-            and cfg.multi_investment_periods
-            and isinstance(n.snapshots, pd.MultiIndex)
-            and len(n.investment_periods) > 0
-        ):
-            try:
-                periods_active = sorted(int(p) for p in n.investment_periods)
-                ref_year = periods_active[0]
+        #     The weights applied are stamped on the network (`SOLVE_DISCOUNT_META`, from the
+        #     same dict written into ipw) for readers that reconcile `n.objective` after the
+        #     weights are restored (template-e2e 18): null unless they were applied. The
+        #     strategy dispatched is stamped beside it, so the pair always describes one solve.
+        #     Held in `captured` until the solve succeeds (`commit_solve_basis`). ``sclopf`` is
+        #     the caller's resolved SCLOPF flag (None: the config's).
+        if sclopf is None:
+            sclopf = bool(getattr(cfg, "sclopf", False))
+        basis = {"discount": None, "strategy": dispatched_strategy(cfg, sclopf=sclopf)}
+        captured[SOLVE_BASIS_CAPTURED] = basis
+        try:
+            disc = auto_discount_factors(n, cfg)
+            if disc is not None:
+                periods_active = sorted(disc["factors"])
                 r_nom = float(cfg.discount_rate or 0.0)
                 infl = float(getattr(cfg, "inflation_rate", 0.0) or 0.0)
-                # Real discount rate used in the cross-period PV factor. When the
-                # user enters a NOMINAL discount (e.g. WACC = 7 %) and a separate
-                # inflation rate (e.g. 2 %), the real discount that matters for
-                # discounting REAL-€ LP costs is roughly nominal − inflation.
-                # Use the exact Fisher relation so the formula is right even at
-                # higher inflations: real_r = (1 + nominal) / (1 + inflation) − 1.
-                # Guard against pathological inflation > nominal (real_r would
-                # go negative — mathematically valid but rarely intended): clamp
-                # at -0.999 so (1 + r) stays positive in the PV exponentiation.
-                if 1.0 + infl > 0:
-                    r = (1.0 + r_nom) / (1.0 + infl) - 1.0
-                else:
-                    r = r_nom
-                if r <= -0.999:
-                    r = -0.999
+                r = disc["real_rate"]
                 ipw = n.investment_period_weightings
                 original_obj = ipw["objective"].copy()
-                new_factors: dict[int, float] = {}
+
+                def _restore_ipw_objective(orig=original_obj):
+                    for p in orig.index:
+                        n.investment_period_weightings.at[p, "objective"] = float(orig.at[p])
+
+                # Registered before the first write, so a failure part-way still restores.
+                undo_actions.append(("call", _restore_ipw_objective))
                 for p in periods_active:
-                    # Per-period span (years_in_period). PyPSA defaults to gap-to-next
-                    # so multi-year periods get correctly weighted. PV applied at
-                    # period start; the within-period sum is approximated by
-                    # PV(start) × years (sufficient for r ≪ 1 and short periods —
-                    # exact would compute the geometric series).
-                    yrs = float(ipw.at[p, "years"]) if "years" in ipw.columns else 1.0
-                    pv = (1.0 + r) ** -(p - ref_year)
-                    new_factors[p] = pv * yrs
-                    ipw.at[p, "objective"] = new_factors[p]
+                    ipw.at[p, "objective"] = disc["factors"][p]
+                basis["discount"] = {
+                    "ref_year": int(disc["ref_year"]), "real_rate": float(r),
+                    "factors": {str(p): float(disc["factors"][p]) for p in periods_active},
+                }
                 infl_note = f", inflation_rate={infl:.3f}, real={r:.3f}" if infl != 0.0 else ""
                 phase(
                     f"Auto-discount: ipw.objective set to PV × years for {len(periods_active)} "
                     f"period(s) at discount_rate={r_nom:.3f}{infl_note}: " +
-                    ", ".join(f"{p}:{new_factors[p]:.3f}" for p in periods_active)
+                    ", ".join(f"{p}:{disc['factors'][p]:.3f}" for p in periods_active)
                 )
-                def _restore_ipw_objective(orig=original_obj):
-                    for p in orig.index:
-                        n.investment_period_weightings.at[p, "objective"] = float(orig.at[p])
-                undo_actions.append(("call", _restore_ipw_objective))
-            except Exception as exc:
-                phase(f"Auto-discount setup failed: {exc}. Periods stay at original weights.")
+        except Exception as exc:
+            phase(f"Auto-discount setup failed: {exc}. Periods stay at original weights.")
 
         # 5) Per-period × per-carrier load scaling. For each load column, look up
         #    its (canonical carrier, period) and multiply by the resolved factor.
@@ -1106,6 +1289,10 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
         #    Same transient lifecycle as the VOLL slacks; captured into captured["lost_production"].
         _lost_production.apply(n, phase, undo_actions, captured)
 
+        # 5b'') The curtailable data-centre load (DC-07 S2): a priced resource on the cooling
+        #    bus, never unserved energy. Same transient lifecycle; captured["dc_curtailment"].
+        _dc_curtailment.apply(n, phase, undo_actions, captured)
+
         # 5c) Demand-response tier (spec §4.4): voluntary, volume-capped, OPT-IN
         #    per bus. Independent of VOLL (a resource, not a failure valve).
         #    Never silently global — an empty opt-in list keeps the tier off
@@ -1323,6 +1510,15 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase):
                 apply_vintage_bounds(n, undo_actions, phase)
             except Exception as exc:
                 phase(f"Vintage expansion failed: {exc}. Continuing without per-period bounds.")
+
+        # 8) CO2 limit goal (DC template review 02): one PyPSA CO2 cap row per
+        #    period, written last so its constant reads the final snapshots and
+        #    period weights. Its undo runs first in restore(), so it reads the
+        #    rows' duals before anything else is put back.
+        from services.solver import co2_cap as _co2_cap
+        _co2_undo = _co2_cap.apply(n, cfg, phase, captured)
+        if _co2_undo is not None:
+            undo_actions.append(("call", _co2_undo))
 
     except BaseException:
         # BaseException, not Exception: the abort path raises a

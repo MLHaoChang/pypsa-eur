@@ -44,6 +44,35 @@ def test_upgrade_creates_a_fresh_database(tmp_path):
     assert "organizations" in names
 
 
+def test_head_migration_downgrades_and_upgrades_again(tmp_path):
+    """The head migration's downgrade undoes it, and the chain upgrades back
+    to the same schema afterwards."""
+    import local_bootstrap
+    from alembic import command
+
+    url = f"sqlite+pysqlite:///{(tmp_path / 'roundtrip.db').as_posix()}"
+    cfg = local_bootstrap._alembic_config(url)
+
+    def schema():
+        engine = create_engine(url)
+        try:
+            inspector = inspect(engine)
+            return {
+                table: sorted(c["name"] for c in inspector.get_columns(table))
+                for table in inspector.get_table_names()
+                if table != "alembic_version"
+            }
+        finally:
+            engine.dispose()
+
+    command.upgrade(cfg, "head")
+    at_head = schema()
+    command.downgrade(cfg, "-1")
+    assert schema() != at_head
+    command.upgrade(cfg, "head")
+    assert schema() == at_head
+
+
 def test_upgrade_or_stamp_handles_a_create_all_database(tmp_path):
     """Spec G4: a database built by create_all has no alembic_version row."""
     from local_bootstrap import ensure_schema
@@ -230,7 +259,7 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     from sqlalchemy.orm import sessionmaker
 
     import local_bootstrap
-    from db.models import LibraryItem, OrgMembership, Organization, Project
+    from db.models import LibraryItem, OrgMembership, Organization, Project, ProjectMembership
     from db.models import Session as SessionRow
     from db.models import SolveJobRow, User
     from db.session import enable_sqlite_foreign_keys
@@ -245,13 +274,25 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # NEW_COLUMN below.
     #
     # 0009 adds personal restrictions. Existing Library rows must survive too.
-    NEW_TABLE_NAME = "chat_restrictions"
-    NEW_COLUMN = None                           # (table, column) or None
+    # 0010 adds the replay marks of mutable assurance records (no backfill).
+    # 0011 adds `solve_jobs.capture` (study harness 05, HH-10): NULL on every
+    # earlier row, which is an ordinary solve.
+    # 0012 adds `assistant_job_holds` (assistant-assurance issue 16): a new
+    # table, no backfill.
+    # 0016 adds `project_memberships.role` (project-viewer-role 01): existing
+    # rows read 'editor' through the server default.
+    NEW_TABLE_NAME = None
+    NEW_COLUMN = ("project_memberships", "role")      # (table, column) or None
+    # The value every pre-existing row reads after the upgrade: None for a
+    # column with no backfill (0006, 0011), "editor" for 0016 (its server
+    # default keeps every existing member an editor).
+    NEW_COLUMN_BACKFILL = "editor"
     # `solve_jobs` joined this list with 0007: the column under test is on it,
     # and a QUEUED job row surviving the migration is the thing that matters —
     # a restart restores those rows into the in-memory queue.
     PRE_EXISTING_TABLES = [
         "organizations", "users", "org_memberships", "projects", "sessions", "solve_jobs", "library_items",
+        "project_memberships",
     ]
 
     def _dump_rows(engine, table_names):
@@ -393,13 +434,17 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
             version=1, hash='a' * 64, path='existing/curve.json', meta_json='{"unit":"EUR/MWh"}',
             created_by=user_id, created_at=now,
         )])
+        _seed(conn, [ProjectMembership(
+            id=uuid.uuid4(), project_id=project1_id, user_id=user_id,
+            assigned_by=user_id, assigned_at=now,
+        )])
 
     with engine.connect() as conn:
         version_before = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
     assert version_before == predecessor
 
     before = _dump_rows(engine, PRE_EXISTING_TABLES)
-    assert [len(before[t]) for t in PRE_EXISTING_TABLES] == [1, 1, 1, 2, 3, 1, 1], (
+    assert [len(before[t]) for t in PRE_EXISTING_TABLES] == [1, 1, 1, 2, 3, 1, 1, 1], (
         "seeding produced the wrong row counts — the byte-identical comparison below "
         "would be vacuous against an empty or partially-seeded table"
     )
@@ -448,8 +493,8 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
         table, column = NEW_COLUMN
         added = {k for row in after[table] for k in row} - {k for row in before[table] for k in row}
         assert added == {column}, f"the migration added unexpected column(s) to {table}: {sorted(added)}"
-        assert all(row[column] is None for row in after[table]), (
-            f"{table}.{column} was backfilled on pre-existing rows; 0006 backfills nothing"
+        assert after[table] and all(row[column] == NEW_COLUMN_BACKFILL for row in after[table]), (
+            f"{table}.{column} on pre-existing rows is not {NEW_COLUMN_BACKFILL!r}"
         )
         after = {
             name: [{k: v for k, v in row.items() if k != column} for row in rows]

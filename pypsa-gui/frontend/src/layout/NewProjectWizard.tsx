@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useId } from 'react'
+import { Fragment, useState, useRef, useEffect, useCallback, useId } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   FolderInput,
@@ -12,8 +12,12 @@ import { formatApiDetail } from '../api/client'
 import { useAuthMode } from '../auth/AuthModeProvider'
 import { useCreateFromTemplate, useOpenInWorkbench, useOptionalNavigate } from '../hooks/useCreateFromTemplate'
 import { useHubDesignStore } from '../pages/hubDesign/hubDesignStore'
+import { DcLoadForm } from '../pages/hubDesign/cards/DcLoadForm'
+import { GenericSiteForm, OWN_SITE_TILE } from '../pages/hubDesign/cards/GenericSiteForm'
+import { DC_TEMPLATES } from '../pages/hubDesign/dcLoadForm'
 import FromFolderTab from './FromFolderTab'
 import { ioApi } from '../api/io'
+import { hasModelExtension, modelExtensions, modelImportApi } from '../api/modelImport'
 import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
 import { invalidateNetworkQueries, formatRelativeTime } from '../utils/projectActions'
@@ -30,7 +34,7 @@ import { CREATE_LABEL } from './newProjectVocabulary'
 //
 //   • Blank       — name + create empty project (legacy behaviour)
 //   • Template    — pick a curated example network
-//   • From file   — drop a .pypsaproj.zip (full project + results); .nc wraps as project
+//   • Import file — drop a .pypsaproj.zip (full project + results); .nc wraps as project
 //   • Clone       — fork an existing project under a new name
 //
 // Tabs share a single header + the same `onClose`. Submission paths vary per
@@ -47,6 +51,8 @@ export interface NewProjectWizardProps {
   // separate action cards, so it needs to open the wizard already on the one
   // the user clicked; the workbench omits it and gets 'blank'.
   initialTab?: NewProjectTab
+  // The Duplicate tab starts with this project picked (the card menu's Duplicate).
+  initialCloneSource?: string
   // Called after a decision study's intake was opened (the `decision` tab).
   // The projects home passes a navigation into the workbench, where the
   // decision panel lives; the workbench omits it.
@@ -82,12 +88,13 @@ export const TEMPLATES = [
   // Generic-site E2E H1/M1: the hydrogen hub and the island planned over three periods.
   { id: 'eh_h2_hub_staged', name: 'Industrial Hydrogen Hub (staged growth)', description: 'The hydrogen hub planned from a growing H2 demand: the offtake grows 10 → 18 → 25 MW over 2027, 2030 and 2035 on a 200 MW connection. Wind, solar, battery and electrolyser candidates per period. Multi-period; ready for an Energy Hub study on a strong grid.', buses: 3, lines: 0, badge: 'energy hub', available: true },
   { id: 'eh_ammonia_staged', name: 'Green Ammonia Hub (staged growth)', description: 'The hydrogen hub making green ammonia for a contracted delivery of 50 → 100 → 150 t/d over 2027, 2030 and 2035 on a 200 MW connection. A fixed 160 t/d Haber-Bosch loop with a minimum load and restart time, H2 and NH3 tanks to size, and wind, solar, battery and electrolyser candidates per period. Shortfall is bought in as grey ammonia or paid as a penalty. Multi-period; ready for an Energy Hub study on a strong grid.', buses: 4, lines: 0, badge: 'energy hub', available: true },
+  { id: 'eh_concentrator_staged', name: 'Mining Concentrator (staged growth)', description: 'A copper concentrator on a weak, staged grid connection: the mine feeds 800 → 1000 → 1200 t/h of ore over 2027, 2030 and 2035 through a crusher, a coarse-ore stockpile, 2 (then 3) mill lines and flotation to a concentrate shed that loads a vessel every 21 days. The 2027 connection is non-firm (25 MW, curtailed to 15 MW in 300 h), firm from 2030; PV, BESS and stockpile-extension candidates per period. Planned on an hourly window of 1,030 h per period, weighted to the full year, so the shed\'s stock carries across shipments.', buses: 6, lines: 0, badge: 'energy hub', available: true },
   { id: 'eh_ipp_hybrid', name: 'Renewables IPP with battery', description: 'A 60 MW wind farm and a 50 MWp PV plant with an optional battery behind one 70 MW grid connection, over a full hourly 2030 on an illustrative day-ahead price. Size the battery and weigh PPA against merchant revenue; financial PPAs and a 25-year investment case. Generation-only.', buses: 2, lines: 0, badge: 'energy hub', available: true },
   { id: 'eh_microgrid_staged', name: 'Island Microgrid (staged growth)', description: 'The island microgrid planned from a growing load: residential demand up 40 % and the hospital up 20 % by 2035. Diesel, battery, PV and wind candidates per period. Multi-period; ready for an off-grid Energy Hub study.', buses: 3, lines: 0, badge: 'energy hub', available: true },
 ] as const
 
 export default function NewProjectWizard({
-  existingProjects, onConfirm, onClose, isPending, initialTab = 'blank', onDecisionStart,
+  existingProjects, onConfirm, onClose, isPending, initialTab = 'blank', initialCloneSource, onDecisionStart,
 }: NewProjectWizardProps) {
   const [tab, setTab] = useState<Tab>(initialTab)
   const { authEnabled } = useAuthMode()
@@ -137,7 +144,7 @@ export default function NewProjectWizard({
         {tab === 'blank'    && <BlankTab    existingProjects={existingProjects} onConfirm={onConfirm} onClose={onClose} isPending={isPending} />}
         {tab === 'template' && <TemplateTab onClose={onClose} />}
         {tab === 'file'     && <FromFileTab onClose={onClose} />}
-        {tab === 'clone'    && <CloneTab    existingProjects={existingProjects} onClose={onClose} />}
+        {tab === 'clone'    && <CloneTab    existingProjects={existingProjects} onClose={onClose} initialSource={initialCloneSource} />}
         {tab === 'study'    && <StudyTab    existingProjects={existingProjects} onClose={onClose} />}
         {tab === 'decision' && <DecisionTab existingProjects={existingProjects} onClose={onClose} onStarted={onDecisionStart} onBlank={() => setTab('blank')} />}
         {tab === 'folder' && !authEnabled && <FromFolderTab onClose={onClose} />}
@@ -250,7 +257,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
 
       <p className="text-[11px] text-muted leading-relaxed">
         Creates a blank project — the canvas starts empty. Add components from the sidebar palette
-        or switch to the <strong>From file</strong> tab to import an existing network.
+        or switch to the <strong>{CREATE_LABEL.file}</strong> tab to import an existing network.
       </p>
 
       <div className="flex gap-2 pt-2 border-t border-border justify-end -mx-5 px-5">
@@ -265,8 +272,8 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
           disabled={!trimmed || isPending}
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40
             ${willOverwrite
-              ? 'bg-warn text-white hover:bg-warn/90'
-              : 'bg-accent text-white hover:bg-accent/90'}`}
+              ? 'bg-warn text-on-status hover:bg-warn/90'
+              : 'bg-accent text-on-accent hover:bg-accent/90'}`}
         >
           {isPending ? 'Creating…' : willOverwrite ? 'Overwrite & Create' : 'Create blank project'}
         </button>
@@ -288,29 +295,25 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
 
   const handlePick = useCallback((id: string, available: boolean) => {
     if (!available) {
-      toast('This template isn\'t bundled yet. Use the From file tab to import a .nc network instead.', {
+      toast(`This template isn't bundled yet. Use the ${CREATE_LABEL.file} tab to import a .nc network instead.`, {
         icon: '📂',
         duration: 5000,
       })
       return
     }
+    // A data center opens its setup form under the tile instead (DC 22).
+    if (DC_TEMPLATES.includes(id)) { setDcForm(f => (f === id ? null : id)); return }
     importMut.mutate(id)
   }, [importMut])
+  const [dcForm, setDcForm] = useState<string | null>(null)
 
   // Which card (if any) is mid-import — used to show a per-card spinner label.
   const pendingId = importMut.isPending ? importMut.variables : null
 
-  // The generic site is set up in a form, not created on click: open Guided
-  // Start with the form (G2; UX: a card in this tab, not a new tab).
-  const navigate = useOptionalNavigate()
-  const openSiteForm = useCallback(() => {
-    onClose()
-    const hub = useHubDesignStore.getState()
-    hub.setStep('start', { user: true })
-    hub.setSiteFormRequested(true)
-    useUIStore.getState().setSlidePanel('hubDesign')
-    if (navigate && window.location.pathname !== '/app') navigate('/app')
-  }, [onClose, navigate])
+  // The generic site is set up in a form, not created on click: the form opens
+  // under its tile here, as a data centre's does, so creating it never leaves
+  // the mode the user is in (te 20, TE2E-20-EDIT-1).
+  const [siteForm, setSiteForm] = useState(false)
 
   return (
     <div className="p-5">
@@ -327,13 +330,14 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
           const loading = pendingId === t.id
           const disabled = importMut.isPending || !t.available
           return (
+            <Fragment key={t.id}>
             <button
-              key={t.id}
               onClick={() => handlePick(t.id, t.available)}
+              aria-expanded={DC_TEMPLATES.includes(t.id) ? dcForm === t.id : undefined}
               disabled={disabled}
               title={t.available
                 ? `Create a new project from the ${t.name} template`
-                : 'Not bundled yet — use the From file tab instead'}
+                : `Not bundled yet — use the ${CREATE_LABEL.file} tab instead`}
               className={`text-left border rounded-lg p-3.5 flex flex-col gap-2 transition-all
                 ${t.available
                   ? 'border-border hover:border-accent/60 hover:bg-accent/5 cursor-pointer'
@@ -348,7 +352,7 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
                   </span>
                 )}
                 {loading && (
-                  <span className="text-[9px] uppercase tracking-wide bg-accent/15 text-accent px-1.5 py-px rounded animate-pulse">
+                  <span className="text-[9px] uppercase tracking-wide bg-accent/15 text-eyebrow px-1.5 py-px rounded animate-pulse">
                     creating…
                   </span>
                 )}
@@ -356,23 +360,36 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
               <div className="text-[11px] text-muted leading-relaxed flex-1">{t.description}</div>
               <div className="text-[10px] text-muted font-mono">{t.buses} buses · {t.lines} lines · {t.badge}</div>
             </button>
+            {dcForm === t.id && (
+              <div className="col-span-2">
+                <DcLoadForm templateId={t.id} templateName={t.name} create={importMut}
+                  onCancel={() => setDcForm(null)} disabledReason={null} />
+              </div>
+            )}
+            </Fragment>
           )
         })}
         <button
           type="button"
           data-testid="wizard-template-own-site"
-          onClick={openSiteForm}
+          onClick={() => setSiteForm(o => !o)}
+          aria-expanded={siteForm}
           disabled={importMut.isPending}
-          title="Set up your own site in the Guided form"
+          title={`${OWN_SITE_TILE}: choose its type, load and grid connection`}
           className="text-left border rounded-lg p-3.5 flex flex-col gap-2 transition-all border-border hover:border-accent/60 hover:bg-accent/5 cursor-pointer"
         >
-          <span className="text-sm font-semibold text-text">Your own site</span>
+          <span className="text-sm font-semibold text-text">{OWN_SITE_TILE}</span>
           <div className="text-[11px] text-muted leading-relaxed flex-1">
             A factory, hospital, office building or campus that is not a data center: choose its type,
-            set its load and grid connection, and plan what to build. Opens the Guided form.
+            set its load and grid connection, and plan what to build.
           </div>
           <div className="text-[10px] text-muted font-mono">generic site · energy hub</div>
         </button>
+        {siteForm && (
+          <div className="col-span-2" data-testid="wizard-site-form">
+            <GenericSiteForm create={importMut} onCancel={() => setSiteForm(false)} disabledReason={null} />
+          </div>
+        )}
       </div>
     </div>
   )
@@ -401,25 +418,29 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
     staleTime: 10_000,
   })
 
+  const { data: formats } = useQuery({
+    queryKey: ['model-import-formats'],
+    queryFn: modelImportApi.formats,
+    staleTime: 300_000,
+    retry: false,
+  })
+  const modelExts = modelExtensions(formats)
+
   const importMut = useMutation({
     mutationFn: async (file: File) => {
       const lower = file.name.toLowerCase()
-      // Full project bundle — network + results + config + layout.
-      if (lower.endsWith('.pypsaproj.zip') || lower.endsWith('.zip')) {
-        return projectsApi.importBundle(file)
-      }
-      // Raw PyPSA netcdf: load into memory, then Save as a new project.
+      // Raw PyPSA netcdf or MATPOWER case: load into memory, then Save as a new project.
       // Network-only (no results_state.pkl / solver sidecars).
-      if (lower.endsWith('.nc')) {
-        const summary = await ioApi.importNetcdf(file)
-        const base = file.name.replace(/\.nc$/i, '').trim() || 'imported_project'
+      if (lower.endsWith('.nc') || lower.endsWith('.m')) {
+        const summary = lower.endsWith('.nc') ? await ioApi.importNetcdf(file) : await ioApi.importMatpower(file)
+        const base = file.name.replace(/\.(nc|m)$/i, '').trim() || 'imported_project'
         const names = (existingProjects as { name: string }[]).map(p => p.name)
         const name = _uniqueProjectName(base, names)
         await projectsApi.save(name, false, true, undefined, true)
         return { imported: name, summary }
       }
       throw new Error(
-        'Unsupported file. Use a .pypsaproj.zip project bundle (network + results), or a .nc network file.',
+        `Unsupported file. Use a .pypsaproj.zip project file, a .nc or .m network file, an .xlsx input workbook or a model file (${modelExts.join(' ') || 'PSS/E, PowerFactory, PLEXOS'}).`,
       )
     },
     onSuccess: (res) => {
@@ -432,15 +453,31 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
       setCurrentProject(res.imported)
       setProjectName(res.imported)
       appLog('INFO', `Imported '${res.imported}' via wizard (${res.summary.buses} buses)`)
-      toast.success(`Opened project '${res.imported}'`)
+      toast.success(`Opened project “${res.imported}”`)
       onClose()
       openInWorkbench(res.imported)
     },
     onError: (e: Error) => toast.error(`Import failed: ${e.message}`),
   })
 
-  const onFile = (file: File) => {
+  const onFiles = (list: File[]) => {
+    const file = list[0]
     if (!file) return
+    // A project file or a model file is previewed before anything is created (IMPORT-FLOW-1):
+    // the model dialog takes the files from here. A model can be several files (a PSS/E
+    // case and its dynamics), so a choice of several files goes there as a set.
+    if (/\.pypsaproj\.zip$/i.test(file.name) || list.length > 1 || hasModelExtension(file.name, modelExts) && !/\.xlsx$/i.test(file.name)) {
+      onClose()
+      useUIStore.getState().requestModelImport(list)
+      return
+    }
+    // An Excel input workbook is previewed before anything is created (IMPORT-FLOW-1):
+    // the workbook dialog takes the file from here.
+    if (file.name.toLowerCase().endsWith('.xlsx')) {
+      onClose()
+      useUIStore.getState().requestWorkbookImport(file)
+      return
+    }
     importMut.mutate(file)
   }
 
@@ -454,20 +491,20 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
         onDrop={e => {
           e.preventDefault()
           setDragOver(false)
-          const f = e.dataTransfer.files?.[0]
-          if (f) onFile(f)
+          onFiles(Array.from(e.dataTransfer.files ?? []))
         }}
       >
         <Upload size={28} className="text-muted" />
-        <span className="text-sm font-medium text-text">Drop a .pypsaproj.zip project file here</span>
-        <span className="text-[11px] text-muted">or click to browse · .nc also accepted (network only)</span>
+        <span className="text-sm font-medium text-text">Drop a .pypsaproj.zip project file or a model file here</span>
+        <span className="text-[11px] text-muted">or click to browse · a model in several files: choose them together</span>
         <input
           type="file"
-          accept=".pypsaproj.zip,.zip,.nc"
+          multiple
+          accept={['.pypsaproj.zip', '.nc', '.m', '.xlsx', ...modelExts].join(',')}
           className="hidden"
           onChange={e => {
-            const f = e.target.files?.[0]
-            if (f) onFile(f)
+            onFiles(Array.from(e.target.files ?? []))
+            e.target.value = ''
           }}
         />
       </label>
@@ -481,6 +518,16 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
         Restores Results tabs when the file was saved after a solve.
         <br />
         <strong>.nc</strong> — PyPSA network only; wrapped as a new project (no GUI side-results).
+        <br />
+        <strong>.m</strong> — MATPOWER case; wrapped as a new project like .nc.
+        <br />
+        <strong>.xlsx</strong>: an Excel input workbook you filled in. It shows what it reads before the project is created.
+        {(formats ?? []).filter(f => f.id !== 'excel').map(f => (
+          <Fragment key={f.id}>
+            <br />
+            <strong>{f.extensions.join(' ')}</strong>: {f.label}. It shows what it carries and what it does not before the project is created.
+          </Fragment>
+        ))}
       </p>
     </div>
   )
@@ -488,16 +535,17 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
 
 // ── Tab 4: Clone — fork an existing project ───────────────────────────────
 
-function CloneTab({ existingProjects, onClose }: {
+function CloneTab({ existingProjects, onClose, initialSource }: {
   existingProjects: ProjectInfo[]
   onClose: () => void
+  initialSource?: string
 }) {
   const qc = useQueryClient()
   const setCurrentProject = useUIStore(s => s.setCurrentProject)
   const setProjectName    = useUIStore(s => s.setProjectName)
   const currentProject    = useUIStore(s => s.currentProject)
   const openInWorkbench = useOpenInWorkbench()
-  const [sourceId, setSourceId] = useState<string | null>(null)
+  const [sourceId, setSourceId] = useState<string | null>(initialSource ?? null)
   const [newName, setNewName]   = useState('')
 
   // Auto-suggest "<source>_copy" the first time a source is picked.
@@ -548,7 +596,7 @@ function CloneTab({ existingProjects, onClose }: {
       setProjectName(res.saved)
       qc.invalidateQueries({ queryKey: ['projects'] })
       appLog('INFO', `Cloned '${sourceId}' → '${res.saved}' via wizard`)
-      toast.success(`Cloned to '${res.saved}'`)
+      toast.success(`Cloned to “${res.saved}”`)
       onClose()
       openInWorkbench(res.saved)
     },
@@ -580,7 +628,7 @@ function CloneTab({ existingProjects, onClose }: {
       // because we can't reliably distinguish "save failed" from "saved
       // partially". Tell the user explicitly.
       toast.error(
-        `Clone failed: ${msg}. The in-memory network may now be '${sourceId}' — reopen your original project to recover.`,
+        `Clone failed: ${msg}. The in-memory network may now be “${sourceId}” — reopen your original project to recover.`,
         { duration: 8000 },
       )
       appLog('ERROR', `Clone failed: ${msg}`)
@@ -676,10 +724,10 @@ function CloneTab({ existingProjects, onClose }: {
         <button
           onClick={() => sourceId && canClone && cloneMut.mutate({ src: sourceId, dest: trimmed })}
           disabled={!canClone || cloneMut.isPending}
-          className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 text-white ${
+          className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 ${
             willOverwrite || willDropDirty
-              ? 'bg-warn hover:bg-warn/90'
-              : 'bg-accent hover:bg-accent/90'
+              ? 'bg-warn text-on-status hover:bg-warn/90'
+              : 'bg-accent text-on-accent hover:bg-accent/90'
           }`}
         >
           {cloneMut.isPending
@@ -688,7 +736,7 @@ function CloneTab({ existingProjects, onClose }: {
             ? 'Overwrite & Clone'
             : willDropDirty
             ? 'Discard edits & Clone'
-            : 'Clone project'}
+            : 'Duplicate project'}
         </button>
       </div>
     </div>
@@ -738,7 +786,7 @@ function StudyTab({ existingProjects, onClose }: { existingProjects: ProjectInfo
       setProjectName(res.name)
       setSlidePanel('gridspine')
       appLog('INFO', `Created planning → dynamics study '${res.name}' (${res.config.hours} h, k=${res.config.k})`)
-      toast.success(`Created study '${res.name}'`)
+      toast.success(`Created study “${res.name}”`)
       onClose()
     },
     onError: (e: unknown) => {
@@ -782,7 +830,7 @@ function StudyTab({ existingProjects, onClose }: { existingProjects: ProjectInfo
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className="px-3 py-1.5 text-[12px] text-muted hover:text-text">Cancel</button>
         <button type="submit" disabled={!canSubmit}
-          className="px-3 py-1.5 text-[12px] rounded bg-accent text-white disabled:opacity-40">
+          className="px-3 py-1.5 text-[12px] rounded bg-accent text-on-accent disabled:opacity-40">
           {create.isPending ? 'Creating…' : 'Create study'}
         </button>
       </div>
@@ -823,7 +871,7 @@ function DecisionTab({ existingProjects, onClose, onStarted, onBlank }: {
             <span className="text-sm font-semibold text-text">{q.title}</span>
             <span className="text-[11px] text-muted leading-relaxed">{q.blurb}</span>
             <button type="button" onClick={() => startOne(q)} disabled={!ready} aria-label={`Start: ${q.title}`}
-              className="self-start px-3 py-1.5 text-[12px] rounded bg-accent text-white disabled:opacity-40">
+              className="self-start px-3 py-1.5 text-[12px] rounded bg-accent text-on-accent disabled:opacity-40">
               Start
             </button>
           </div>

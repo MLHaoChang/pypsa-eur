@@ -6,7 +6,7 @@ import { useUIStore } from '../store/uiStore'
 import type { PlacementFinding } from '../site3d/placementCheck'
 
 const findings: PlacementFinding[] = [
-  { key: 'Generator:GEN', other: 'Load:HALL', kind: 'keepOut', severity: 'warn', distanceM: 10, message: 'GEN is 10 m from HALL; it should keep 30 m away' },
+  { key: 'Generator:GEN', other: 'Load:HALL', kind: 'keepOut', severity: 'warn', distanceM: 10, message: 'GEN is 10 m from HALL. It should keep 30 m away.' },
   { key: 'Transformer:TR1', kind: 'notBetweenBuses', severity: 'info', distanceM: 140, message: 'TR1 is 140 m from the line between the HV and MV yards; it should sit between its two buses' },
 ]
 
@@ -35,5 +35,19 @@ describe('SiteLayoutFindings', () => {
   it('names the objects the packer could not arrange', () => {
     render(<SiteLayoutFindings findings={[]} unresolved={['Store:H2']} />)
     expect(screen.getByTestId('site-layout-unresolved').textContent).toMatch(/could not satisfy every rule for H2/)
+  })
+})
+
+describe('SiteLayoutFindings: native scene findings (SC-02)', () => {
+  it('lists them with the others and a click selects both the item and the building', () => {
+    useUIStore.setState({ sitePartSelection: null })
+    render(<SiteLayoutFindings findings={[]} native={[
+      { key: 'StorageUnit:BESS', other: 'building:osm:7', kind: 'overlapsBuilding', severity: 'warn', message: 'BESS: overlaps OSM building 7' },
+    ]} />)
+    expect((screen.getByTestId('site-layout-findings') as HTMLDetailsElement).open).toBe(true)
+    expect(screen.getByTestId('site-layout-findings').textContent).toContain('Layout · 1 finding')
+    fireEvent.click(screen.getByText('BESS: overlaps OSM building 7'))
+    expect(useUIStore.getState().selectedComponent).toEqual({ type: 'StorageUnit', name: 'BESS' })
+    expect(useUIStore.getState().sitePartSelection).toEqual({ kind: 'building', id: 'osm:7' })
   })
 })

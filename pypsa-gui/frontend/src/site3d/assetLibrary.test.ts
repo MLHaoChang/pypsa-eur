@@ -1,7 +1,9 @@
 // Phase 2 plan Tasks 1.1–1.2: the asset library as data, and matching.
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_LIBRARY, PACKING, validateLibrary, matchType, legendFor, type AssetType, type MatchContext, type MatchComponent } from './assetLibrary'
+import { withPlaceholderNote, DEFAULT_LIBRARY, PACKING, validateLibrary, matchType, legendFor, type AssetType, type MatchContext, type MatchComponent } from './assetLibrary'
 import { PLACEABLE_CLASSES } from './types'
+import { cssVar } from '../utils/cssTokens'
+import { isFallbackRule } from '../utils/assetTypes'
 import { PALETTE_ITEM_IDS, paletteDefaults, type PortFilter } from '../layout/paletteData'
 
 const clone = (lib: readonly AssetType[]): AssetType[] => lib.map(t => ({ ...t, match: t.match.map(m => ({ ...m })), geometry: { ...t.geometry, params: { ...t.geometry.params } } }))
@@ -20,7 +22,7 @@ describe('DEFAULT_LIBRARY', () => {
   it('has exactly one fallback rule per placeable class, owned by the last type matching that class', () => {
     for (const cls of PLACEABLE_CLASSES) {
       const typesForCls = DEFAULT_LIBRARY.filter(t => t.match.some(m => m.cls === cls))
-      const fallbacks = typesForCls.flatMap(t => t.match.filter(m => m.cls === cls && !m.carrier && !m.farCarrier && !m.hasBus2 && !m.port).map(() => t.id))
+      const fallbacks = typesForCls.flatMap(t => t.match.filter(m => m.cls === cls && isFallbackRule(m)).map(() => t.id))
       expect(fallbacks, cls).toHaveLength(1)
       expect(fallbacks[0], cls).toBe(typesForCls[typesForCls.length - 1].id)
     }
@@ -31,11 +33,11 @@ describe('DEFAULT_LIBRARY', () => {
     for (const id of ['switchyard', 'transformer', 'feeder', 'bess', 'pv', 'wind', 'electrolyser', 'h2store', 'load', 'thermal', 'store']) expect(ids.has(id), id).toBe(true)
   })
 
-  it('has 17 asset types and 4 infrastructure types', () => {
+  it('has 19 asset types and 6 infrastructure types (the DC plant counts)', () => {
     const infra = DEFAULT_LIBRARY.filter(t => t.flags?.infrastructure).map(t => t.id).sort()
-    expect(infra).toEqual(['feeder', 'manifold', 'switchyard', 'transformer'])
+    expect(infra).toEqual(['dcSubstation', 'dcSwitchgear', 'feeder', 'manifold', 'switchyard', 'transformer'])
     // The generic energy store is the Store class's fallback, not one of the 17.
-    expect(DEFAULT_LIBRARY.filter(t => !t.flags?.infrastructure && t.id !== 'store')).toHaveLength(17)
+    expect(DEFAULT_LIBRARY.filter(t => !t.flags?.infrastructure && t.id !== 'store')).toHaveLength(19)
   })
 })
 
@@ -205,7 +207,7 @@ describe('legendFor', () => {
     const legend = legendFor(objs)
     const order = DEFAULT_LIBRARY.map(t => t.id)
     expect(legend.map(e => e.id)).toEqual(['wind', 'bess', 'thermal'].sort((a, b) => order.indexOf(a) - order.indexOf(b)))
-    for (const e of legend) expect(e.color).toBe(DEFAULT_LIBRARY.find(t => t.id === e.id)!.color)
+    for (const e of legend) expect(e.color).toBe(cssVar(DEFAULT_LIBRARY.find(t => t.id === e.id)!.colourToken))
     expect(legend.find(e => e.id === 'thermal')!.label).toMatch(/coal/)
   })
 })
@@ -249,5 +251,32 @@ describe('placement rules', () => {
   it('rejects an unknown anchor or orientation', () => {
     expect(bad(lib => { lib.find(t => t.id === 'pv')!.placement = { anchor: 'roof' as never } })).toThrow(/pv.*anchor/)
     expect(bad(lib => { lib.find(t => t.id === 'pv')!.placement = { orientation: 'west' as never } })).toThrow(/pv.*orientation/)
+  })
+})
+
+describe('data-centre plant kinds', () => {
+  const ctx: MatchContext = { members: ['dc_mv', 'it_bus'], busCarrier: () => 'AC' }
+  const kind = (cls: string, comp: Record<string, unknown> & { name: string }) => matchType(cls, comp, ctx)?.type.id
+  it('matches the staged template by component name', () => {
+    expect(kind('Load', { name: 'cooling', bus: 'dc_mv', carrier: 'AC' })).toBe('dcCooling')
+    expect(kind('Load', { name: 'it_load', bus: 'it_bus', carrier: 'AC' })).toBe('load')
+    expect(kind('Link', { name: 'site_transformer', bus0: 'dc_mv', bus1: 'it_bus', carrier: 'AC' })).toBe('dcSubstation')
+    expect(kind('Link', { name: 'grid_import', bus0: 'grid', bus1: 'dc_mv', carrier: 'AC' })).toBe('dcSubstation')
+    expect(kind('Bus', { name: 'dc_mv', carrier: 'AC' })).toBe('dcSwitchgear')
+    expect(kind('Bus', { name: 'it_bus', carrier: 'AC' })).toBe('switchyard')
+    expect(kind('StorageUnit', { name: 'ups_battery', bus: 'dc_mv', carrier: 'battery' })).toBe('dcUps')
+    expect(kind('StorageUnit', { name: 'bess_new_2027', bus: 'dc_mv', carrier: 'battery' })).toBe('bess')
+    expect(kind('Generator', { name: 'genset_1', bus: 'dc_mv', carrier: 'gas' })).toBe('thermal')
+  })
+  it('sizes the cooling plant from its load and marks the footprint a placeholder', () => {
+    const t = DEFAULT_LIBRARY.find(x => x.id === 'dcCooling')!
+    expect(t.size.Load).toEqual({ param: 'p_set', unit: 'MW' })
+    expect(t.summary({ cls: 'Load', name: 'cooling', carrier: 'AC', amount: 12, unit: 'MW', count: 6, each: 1, areaM2: 0, params: {} })).toContain('placeholder')
+  })
+  it('notes the placeholder size in the legend only while a footprint is missing', () => {
+    const entries = [{ id: 'dcUps', label: 'Battery / UPS room', color: '', icon: 'battery' as const }, { id: 'bess', label: 'Battery storage', color: '', icon: 'battery' as const }]
+    const objs = [{ type: 'StorageUnit', name: 'ups_battery', kind: 'dcUps' }, { type: 'StorageUnit', name: 'b', kind: 'bess' }]
+    expect(withPlaceholderNote(entries, objs, undefined).map(e => e.label)).toEqual(['Battery / UPS room (placeholder size)', 'Battery storage'])
+    expect(withPlaceholderNote(entries, objs, { 'StorageUnit:ups_battery': { width_m: 5, depth_m: 4 } }).map(e => e.label)).toEqual(['Battery / UPS room', 'Battery storage'])
   })
 })

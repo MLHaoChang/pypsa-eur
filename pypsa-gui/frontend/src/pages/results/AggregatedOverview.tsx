@@ -4,7 +4,7 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip as RTooltip, Legend,
 } from 'recharts'
-import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { networkApi } from '../../api/network'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -16,10 +16,13 @@ import {
   perPeriodWeightedSum, perPeriodWeightedSumSplit, perPeriodPerColumnWeightedSum,
   weightedSum, weightedSumSplit, averageScaling, hasScaling, generatorGroup,
   isRenewableCarrier, fmtEnergy, fmtCurrency, downloadCSV, KPI, ChartActions,
-  ChartCard, colourForCarrier, CHART_GRID, CHART_AXIS, CHART_LEGEND, CHART_TOOLTIP,
+  ChartFrame, CHART_HEIGHT, colourForCarrier, carrierColour, CHART_GRID, CHART_AXIS, CHART_LEGEND, CHART_TOOLTIP,
 } from './shared'
 import { storageCarrierKey, loadCarrierKey } from './carrierAliases'
 import NotSolved from './NotSolved'
+import ResultState from '../../components/ResultState'
+import { type LostLoadMeta, vollOf } from './summary'
+import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
 
 // ── Aggregated overview ────────────────────────────────────────────────────
 // Shown when the user picks the "Aggregated" period sub-tab. Replaces the
@@ -72,16 +75,21 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
   const curtailmentRef = useRef<HTMLDivElement | null>(null)
   const loadRef        = useRef<HTMLDivElement | null>(null)
 
-  const { data: gensTS }      = useQuery({ queryKey: nk(currentProject, 'results', 'generators'),       queryFn: () => resultsApi.getGeneratorResults() })
-  const { data: storPowerTS } = useQuery({ queryKey: nk(currentProject, 'results', 'storage_dispatch'), queryFn: () => resultsApi.getStorageDispatchResults() })
-  const { data: loadTS }      = useQuery({ queryKey: nk(currentProject, 'results', 'loads'),            queryFn: () => resultsApi.getLoadResults() })
-  // Wrapped (not bare) because `getCurtailment`/`getLostLoad` now take an
-  // optional `range` — calling with no arguments here is still
-  // byte-identical to the old bare-reference request, and this tab must
-  // stay on whole-horizon payloads (never pass a window).
-  const { data: curtailTS }   = useQuery({ queryKey: nk(currentProject, 'results', 'curtailment'),      queryFn: () => resultsApi.getCurtailment() })
-  const { data: lostLoad, isSuccess: lostLoadRead }    = useQuery({ queryKey: nk(currentProject, 'results', 'lost_load'),        queryFn: () => resultsApi.getLostLoad() })
-  const { data: cost }        = useQuery({ queryKey: nk(currentProject, 'results', 'cost_breakdown'),   queryFn: resultsApi.getCostBreakdown })
+  // A5.2: the six whole-horizon parts as one bound view (one solve, one
+  // binding), so a chat navigation can prove the figures shown. The view
+  // reads each route with no window (this tab must stay on whole-horizon
+  // payloads, never pass a window). Results.tsx's aggregated body reads the
+  // same query for its `periods` array, so it is one fetch.
+  const { data: displayed, isSuccess: lostLoadRead, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'overview'),
+    queryFn: displayedResultsApi.overview,
+  })
+  const gensTS = displayed?.data.generators
+  const storPowerTS = displayed?.data.storage_dispatch
+  const loadTS = displayed?.data.loads
+  const curtailTS = displayed?.data.curtailment
+  const lostLoad = displayed?.data.lost_load
+  const cost = displayed?.data.cost_breakdown
 
   const { data: generators = [] }   = useQuery({ queryKey: nk(currentProject, 'generators'),    queryFn: networkApi.getGenerators })
   const { data: storageUnits = [] } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits })
@@ -153,16 +161,15 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
     if (!lostLoad) return null
     const ts = lostLoad as TSPayload | null | undefined
     if (!ts || ts.data.length === 0) {
-      const ll = lostLoad as unknown as { total_mwh?: number; total_cost_eur?: number }
-      return ll ? { mwh: ll.total_mwh ?? 0, cost: ll.total_cost_eur ?? 0 } : null
+      // A null total is unknown ('—'), never 0.
+      const ll = lostLoad as unknown as LostLoadMeta
+      return ll ? { mwh: ll.total_mwh ?? null, cost: ll.total_cost_eur ?? null } : null
     }
     const cols = new Set(ts.columns)
     const split = weightedSumSplit(ts, cols, weightCtx, fullRange, 'generators')
     const mwh = split.positive ?? 0
-    const llMeta = lostLoad as unknown as { total_mwh?: number; total_cost_eur?: number }
-    const voll = (llMeta.total_mwh && llMeta.total_mwh > 0)
-      ? ((llMeta.total_cost_eur ?? 0) / llMeta.total_mwh) : 0
-    return { mwh, cost: mwh * voll }
+    const voll = vollOf(lostLoad as unknown as LostLoadMeta)
+    return { mwh, cost: voll != null ? mwh * voll : null }
   }, [lostLoad, weightCtx, fullRange])
   // UX overhaul S2b: null lost load inside a solved results tab means the
   // solve had no VOLL — not modelled, never "—"; a VOLL solve that shed
@@ -172,6 +179,13 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
     : lostLoadTotals && lostLoadTotals.mwh === 0 ? { state: 'zero' as const } : {}
 
   // Curtailment cost (whole horizon, weighted by objective column).
+  // Whether any renewable opts into the curtailment penalty, and whether the
+  // solve returned the curtailment series it is priced on.
+  const hasCurtailmentCost = useMemo(() => (generators as Generator[]).some(g => {
+    const c = (g as unknown as { curtailment_cost?: number }).curtailment_cost
+    return c != null && Number.isFinite(c) && c > 0
+  }), [generators])
+  const curtailmentRecorded = ((curtailTS as TSPayload | null)?.data.length ?? 0) > 0
   const curtailmentCost = useMemo(() => {
     const ts = curtailTS as TSPayload | null
     if (!ts || ts.data.length === 0) return 0
@@ -389,17 +403,11 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
     // is €100 × VOLL = €10M+ — off by ~5 orders of magnitude on typical
     // VOLL = 10,000-100,000 €/MWh.
     const llTs = lostLoad as TSPayload | null | undefined
-    const llMeta = lostLoad as unknown as {
-      total_mwh?: number; total_cost_eur?: number; voll_eur_per_mwh?: number
-    }
-    // Prefer backend-provided voll_eur_per_mwh. Fall back to ratio for
-    // pre-fix payloads / stale caches.
-    const voll = llMeta?.voll_eur_per_mwh
-      ?? ((llMeta?.total_mwh && llMeta.total_mwh > 0)
-        ? ((llMeta.total_cost_eur ?? 0) / llMeta.total_mwh) : 0)
-    const vollPerPeriod = llTs
+    // An unknown VOLL leaves the VOLL bars out (null), never €0.
+    const voll = vollOf(lostLoad as unknown as LostLoadMeta | null | undefined)
+    const vollPerPeriod: Array<number | null> = llTs
       ? perPeriodWeightedSumSplit(llTs, new Set(llTs.columns), weightCtx, 'generators')
-          .map(r => r.positive * voll)
+          .map(r => (voll != null ? r.positive * voll : null))
       : []
     // Curtailment penalty per period: only generators with curtailment_cost > 0.
     const curtTs = curtailTS as TSPayload | null
@@ -452,18 +460,30 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
       const capex = bp ? bp.capex : evenCapex
       const opex  = bp ? bp.opex  : evenOpex
       const curt  = curtPenaltyPerPeriod[i] ?? 0
-      const voll  = vollPerPeriod[i] ?? 0
+      // No lost-load payload: VOLL was not modelled, nothing to price (0).
+      // A payload with an unknown VOLL leaves the bar out (null).
+      const vollCost = !llTs ? 0 : voll != null ? (vollPerPeriod[i] ?? 0) : null
       return {
         period: p,
         CAPEX: capex,
         // Bundle dispatch OPEX + curtailment penalty so the OPEX bar
         // matches the "Total OPEX" KPI in the per-period Dispatch view.
         OPEX: opex + curt,
-        VOLL: voll,
+        VOLL: vollCost,
       }
     })
   }, [cost, lostLoad, curtailTS, generators, gensTS, loadTS, weightCtx])
+  // Every period's VOLL is unknown together (one VOLL price): drop the series.
+  const vollNotRecorded = economicsBars?.some(r => r.VOLL == null) ?? false
 
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !displayed) {
+    return (
+      <div className="p-6" data-testid="overview-error">
+        <ResultState state="unavailable" reason="The aggregated overview could not be read. Try again in a moment." />
+      </div>
+    )
+  }
   if (!gensTS && !loadTS && !cost) {
     return (
       <NotSolved what="The aggregated overview" />
@@ -497,7 +517,8 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
   }
 
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+    <div data-testid="results-view-overview" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm results-scroll-clear [&>*]:shrink-0"
+      data-result-tab="overview" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
 
       <div className="text-[11px] text-muted -mt-2">
         Aggregated view spans every investment period. KPIs use snapshot
@@ -510,7 +531,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
           period. Lets the user read off annualised totals before drilling
           into the bar charts below. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text mb-2.5 flex items-center gap-2 tracking-[-0.005em]">
+        <h3 className="text-h3 font-semibold text-text mb-2.5 flex items-center gap-2">
           System dispatch
           {scaled && (
             <span className="text-[10px] font-normal text-accent bg-accent/10 px-1.5 py-0.5 rounded font-mono"
@@ -534,16 +555,21 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                value={kpis.curtailEnergy != null
                  ? `${fmtEnergy(kpis.curtailEnergy)}${kpis.curtailPct != null ? ` · ${kpis.curtailPct.toFixed(1)} %` : ''}`
                  : '—'}
-               hint={'Σ max(p_max_pu × p_nom − p, 0) over renewable generators' + scaleHint} />
+               hint={'available renewable energy not used' + scaleHint} />
           <KPI label="Lost load" sub="this dispatch solve, no outages"
-               value={lostLoadTotals ? fmtEnergy(lostLoadTotals.mwh) : '—'}
+               {...(lostLoadTotals && lostLoadTotals.mwh == null ? NOT_RECORDED_KPI
+                 : { value: lostLoadTotals ? fmtEnergy(lostLoadTotals.mwh) : '—' })}
                hint={"Demand the LP couldn't serve — absorbed by VOLL slack generators per bus. Set Solver Settings → VOLL > 0 to enable." + scaleHint} 
                {...lostLoadState} />
           <KPI label="Lost-load cost"
-               value={lostLoadTotals ? fmtCurrency(lostLoadTotals.cost) : '—'}
+               {...(lostLoadTotals && lostLoadTotals.cost == null ? NOT_RECORDED_KPI
+                 : { value: lostLoadTotals ? fmtCurrency(lostLoadTotals.cost) : '—' })}
                hint={'MWh of lost load × the VOLL set in Solver Settings (e.g. 3000–10000 €/MWh).' + scaleHint} 
                {...lostLoadState} />
         </div>
+        <NotRecordedNote show={(lostLoadTotals != null
+          && (lostLoadTotals.mwh == null || lostLoadTotals.cost == null))
+          || (cost != null && hasCurtailmentCost && !curtailmentRecorded)} />
       </section>
 
       {/* ── Operational expenditure (OPEX) — whole-horizon totals ── */}
@@ -555,7 +581,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
       {cost && (
         <section>
           <div className="flex items-center justify-between mb-2.5">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Operational expenditure (OPEX)</h3>
+            <h3 className="text-h3 font-semibold text-text">Operational expenditure (OPEX)</h3>
             <button
               onClick={() => {
                 const rows = cost.by_component
@@ -578,7 +604,12 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
             <KPI label="Dispatch OPEX" value={fmtCurrency(cost.opex)}
               hint="Σ marginal_cost × dispatch over horizon (PyPSA n.statistics() 'Operational Expenditure')" />
             <KPI label="Curtailment penalty"
-              value={curtailmentCost > 0 ? fmtCurrency(curtailmentCost) : '—'}
+              {...(!hasCurtailmentCost
+                ? { value: fmtCurrency(0), state: 'not_modelled' as const,
+                    reason: 'No renewable has a curtailment cost set.' }
+                : !curtailmentRecorded ? NOT_RECORDED_KPI
+                : { value: fmtCurrency(curtailmentCost),
+                    ...(curtailmentCost > 0 ? {} : { state: 'zero' as const }) })}
               hint="Σ curtailment_t × curtailment_cost over renewable generators that opted in. Set curtailment_cost > 0 on a renewable to start charging the optimiser for spilled energy." />
             {cost.by_component
               .filter(b => b.opex > 0)
@@ -595,10 +626,10 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
       {/* Hide entirely when every bar would be 0 — keeps the layout clean on
           test networks where no cost data is configured. */}
       {economicsBars && economicsBars.length > 0
-        && economicsBars.some(r => r.CAPEX > 0 || r.OPEX > 0 || r.VOLL > 0) && (
-        <ChartCard
-          title="Economics — system cost per period"
-          hint="CAPEX · OPEX · VOLL"
+        && economicsBars.some(r => r.CAPEX > 0 || r.OPEX > 0 || r.VOLL == null || r.VOLL > 0) && (
+        <ChartFrame
+          title="Economics · system cost per period"
+          hint={vollNotRecorded ? 'CAPEX · OPEX' : 'CAPEX · OPEX · VOLL'}
           right={
             <ChartActions
               chartRef={economicsRef}
@@ -608,37 +639,50 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                   economicsBars.map(r => [r.period, r.CAPEX, r.OPEX, r.VOLL]))
                 toast.success('Exported')
               }}
-              filename="aggregated_economics" />
+              filename="aggregated_economics"
+              report={{
+                view: 'aggregated-overview', figure: 'economics', unit: 'EUR',
+                columns: ['period', 'CAPEX_EUR', 'OPEX_EUR', 'VOLL_EUR'],
+                rows: economicsBars.map(r => [r.period, r.CAPEX, r.OPEX, r.VOLL]),
+              }} />
           }
           bodyClassName="p-3"
         >
           <div ref={economicsRef}>
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
               <BarChart data={economicsBars} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="period" {...CHART_AXIS} />
                 <YAxis {...CHART_AXIS} tickFormatter={(v: number) => fmtCurrency(v, 0)} />
                 <RTooltip {...CHART_TOOLTIP} formatter={(v: number, name: string) => [fmtCurrency(v), name]} />
                 <Legend {...CHART_LEGEND} />
-                <Bar dataKey="CAPEX" stackId="cost" fill="#0369a1" />
-                <Bar dataKey="OPEX"  stackId="cost" fill="#d97706" />
-                <Bar dataKey="VOLL"  stackId="cost" fill="#dc2626" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="CAPEX" stackId="cost" fill="var(--color-series-6)" />
+                <Bar dataKey="OPEX"  stackId="cost" fill="var(--color-warn)" />
+                {!vollNotRecorded && (
+                  <Bar dataKey="VOLL"  stackId="cost" fill="var(--color-danger)" radius={[3, 3, 0, 0]} />
+                )}
               </BarChart>
             </ResponsiveContainer>
+            {/* The VOLL bars are left out, never drawn as €0: say so. */}
+            {vollNotRecorded && (
+              <p className="text-[11px] text-muted mt-2" data-testid="economics-voll-not-recorded">
+                VOLL bars left out: VOLL not recorded by this solve.
+              </p>
+            )}
             <p className="text-[10px] text-muted mt-2">
               Each bar's CAPEX/OPEX is the period's full LP-objective contribution
               (PyPSA's <code>n.statistics()</code> per-period values × <code>investment_period_weightings.years</code>).
-              OPEX = dispatch cost (Σ marginal_cost × p) + curtailment penalty —
+              OPEX = dispatch cost (Σ running cost × output) + curtailment penalty —
               matches the "Total OPEX" KPI shown when you drill into that period.
             </p>
           </div>
-        </ChartCard>
+        </ChartFrame>
       )}
 
       {/* ── Generation: energy mix per period ────────────────── */}
       {generationMix && generationRows && (
-        <ChartCard
-          title="Generation — energy mix per period"
+        <ChartFrame
+          title="Generation · energy mix per period"
           right={
             <>
               <div className="inline-flex items-center rounded-[7px] bg-panel border border-border p-0.5 text-[10px]">
@@ -661,13 +705,18 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                     generationRows.map(r => [r.period, ...generationMix.carriers.map(c => r[c] ?? 0)]))
                   toast.success('Exported')
                 }}
-                filename={`aggregated_generation_${genMode}`} />
+                filename={`aggregated_generation_${genMode}`}
+                report={{
+                  view: 'aggregated-overview', figure: `generation_${genMode}`, unit: genMode === 'abs' ? 'MWh' : '%',
+                  columns: ['period', ...generationMix.carriers],
+                  rows: generationRows.map(r => [r.period, ...generationMix.carriers.map(c => r[c] ?? 0)]),
+                }} />
             </>
           }
           bodyClassName="p-3"
         >
           <div ref={generationRef}>
-            <ResponsiveContainer width="100%" height={260}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.lg}>
               <BarChart data={generationRows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="period" {...CHART_AXIS} />
@@ -684,13 +733,13 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </ChartCard>
+        </ChartFrame>
       )}
 
       {/* ── Storage: charged / discharged per period (by carrier) ── */}
       {storageBars && storageBars.rows.length > 0 && (
-        <ChartCard
-          title="Storage — energy charged & discharged per period"
+        <ChartFrame
+          title="Storage · energy charged & discharged per period"
           hint={storageBars.carriers.length > 1
             ? `by carrier · ${storageBars.carriers.join(' · ')}`
             : 'discharge vs. charge'}
@@ -705,12 +754,18 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                     ...storageBars.carriers.flatMap(c => [Number(r[`${c}_d`] ?? 0), Number(r[`${c}_c`] ?? 0)])]))
                 toast.success('Exported')
               }}
-              filename="aggregated_storage" />
+              filename="aggregated_storage"
+              report={{
+                view: 'aggregated-overview', figure: 'storage', unit: 'MWh',
+                columns: ['period', ...storageBars.carriers.flatMap(c => [`${c}_discharged_MWh`, `${c}_charged_MWh`])],
+                rows: storageBars.rows.map(r => [r.period,
+                  ...storageBars.carriers.flatMap(c => [Number(r[`${c}_d`] ?? 0), Number(r[`${c}_c`] ?? 0)])]),
+              }} />
           }
           bodyClassName="p-3"
         >
           <div ref={storageRef}>
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
               <BarChart data={storageBars.rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="period" {...CHART_AXIS} />
@@ -720,7 +775,8 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                 {/* Two stacks per period: discharge (positive direction)
                     stacks together, charge (gross positive bars in a
                     separate stack) stacks alongside. Each carrier gets a
-                    stable colour from the shared palette. The naming
+                    stable colour from the shared palette, and its charge
+                    a series colour of its own. The naming
                     convention ` discharged` / ` charged` reads cleanly
                     in the legend even with multiple carriers. */}
                 {storageBars.carriers.map((c, i) => (
@@ -731,28 +787,28 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                 {storageBars.carriers.map((c, i) => (
                   <Bar key={`${c}_c`} dataKey={`${c}_c`} name={`${c} charged`}
                     stackId="charged"
-                    fill={colourForCarrier(c, i)} fillOpacity={0.55}
+                    fill={carrierColour(null, storageBars.carriers.length + i)}
                     radius={[3, 3, 0, 0]} />
                 ))}
               </BarChart>
             </ResponsiveContainer>
             <p className="text-[10px] text-muted mt-2">
               Bars are independent (not net) so the user sees gross energy moved in each direction.
-              Discharge and charge are shown as separate stacked bars side-by-side per period;
-              charge bars are rendered slightly transparent.
+              Discharge and charge are shown as separate stacked bars side-by-side per period,
+              each in its own colour (see the key).
             </p>
           </div>
-        </ChartCard>
+        </ChartFrame>
       )}
 
       {/* ── Renewables: curtailment per period (by carrier) ───── */}
       {curtailmentBars && curtailmentBars.rows.length > 0
         && curtailmentBars.rows.some(r => curtailmentBars.carriers.some(c => Number(r[c] ?? 0) > 0)) && (
-        <ChartCard
-          title="Renewables — curtailment per period"
+        <ChartFrame
+          title="Renewables · curtailment per period"
           hint={curtailmentBars.carriers.length > 1
             ? `by carrier · ${curtailmentBars.carriers.join(' · ')}`
-            : 'Σ max(p_max_pu × p_nom − p, 0)'}
+            : 'available renewable energy not used'}
           right={
             <ChartActions
               chartRef={curtailmentRef}
@@ -763,12 +819,17 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                     ...curtailmentBars.carriers.map(c => Number(r[c] ?? 0))]))
                 toast.success('Exported')
               }}
-              filename="aggregated_curtailment" />
+              filename="aggregated_curtailment"
+              report={{
+                view: 'aggregated-overview', figure: 'curtailment', unit: 'MWh',
+                columns: ['period', ...curtailmentBars.carriers],
+                rows: curtailmentBars.rows.map(r => [r.period, ...curtailmentBars.carriers.map(c => Number(r[c] ?? 0))]),
+              }} />
           }
           bodyClassName="p-3"
         >
           <div ref={curtailmentRef}>
-            <ResponsiveContainer width="100%" height={200}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
               <BarChart data={curtailmentBars.rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="period" {...CHART_AXIS} />
@@ -782,13 +843,13 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </ChartCard>
+        </ChartFrame>
       )}
 
       {/* ── Load: by carrier per period ──────────────────────── */}
       {loadByCarrier && loadByCarrier.rows.length > 0 && (
-        <ChartCard
-          title="Load — energy demand per period by carrier"
+        <ChartFrame
+          title="Load · energy demand per period by carrier"
           hint="electricity · heat · H₂"
           right={
             <ChartActions
@@ -799,12 +860,17 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
                   loadByCarrier.rows.map(r => [r.period, ...loadByCarrier.carriers.map(c => r[c] ?? 0)]))
                 toast.success('Exported')
               }}
-              filename="aggregated_load_by_carrier" />
+              filename="aggregated_load_by_carrier"
+              report={{
+                view: 'aggregated-overview', figure: 'load_by_carrier', unit: 'MWh',
+                columns: ['period', ...loadByCarrier.carriers],
+                rows: loadByCarrier.rows.map(r => [r.period, ...loadByCarrier.carriers.map(c => r[c] ?? 0)]),
+              }} />
           }
           bodyClassName="p-3"
         >
           <div ref={loadRef}>
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
               <BarChart data={loadByCarrier.rows} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="period" {...CHART_AXIS} />
@@ -817,7 +883,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </ChartCard>
+        </ChartFrame>
       )}
     </div>
   )

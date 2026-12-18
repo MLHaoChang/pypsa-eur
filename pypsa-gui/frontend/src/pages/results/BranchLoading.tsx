@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend } from 'recharts'
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
 import { resultsEvidenceApi } from '../../api/resultsEvidence'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
-import { downloadCSV, KPI, fmtPower } from './shared'
+import { downloadCSV, KPI, fmtPower, shortStamp, CHART_HEIGHT, seriesDash, carrierColour,
+  ChartFrame, CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_TOOLTIP, CHART_LEGEND, yAxisLabel } from './shared'
 import ResultState, { type NonValueState } from '../../components/ResultState'
 
 const number = (value: number | null | undefined, unit = '') =>
@@ -46,7 +47,7 @@ export default function BranchLoading({ from, to, enabled }: { from: number; to:
   return <section data-testid="branch-loading" data-result-tab="loadflow"
     data-result-binding={data.binding ? JSON.stringify(data.binding) : undefined}>
     <p className="text-xs text-muted mb-2">{source === 'lopf' ? 'Active-power proxy (MW)' : 'Apparent power where reactive evidence exists (MVA); other branches use the active-power proxy'}.
-      {' '}Larger terminal magnitude; configured rating, or optimized rating for extendable branches; snapshot-weighted means and hours; time-varying s_max_pu limits.</p>
+      {' '}Larger terminal magnitude; configured rating, or optimized rating for extendable branches; snapshot-weighted means and hours; time-varying limits on the usable share of rating.</p>
     <p className="text-xs text-muted mb-2">Window {data.window?.from}–{data.window?.to} · {data.window?.snapshots} snapshots · {number(data.window?.weighted_hours, ' weighted h')}. {data.claims?.reason}</p>
     <div className="grid grid-cols-2 gap-2 mb-3">
       <KPI label={data.rows_truncated ? 'Peak flow (shown branches)' : 'Peak flow'} value={source === 'lopf' ? fmtPower(flow.length ? Math.max(...flow) : null) : 'See each branch basis below'} hint="Larger terminal magnitude over the shown ranked lines and transformers in this window. MW proxies and MVA apparent powers are not combined." />
@@ -61,7 +62,7 @@ export default function BranchLoading({ from, to, enabled }: { from: number; to:
         r.mean_util_pct ?? '', r.h_at_limit ?? '', r.h_over_limit ?? '']))}>Export shown loading CSV</button>
     {data.rows_truncated && <p role="status">Showing the first 500 ranked branches.</p>}
     <div className="overflow-auto max-h-80 border border-border rounded">
-      <table className="w-full text-xs"><thead><tr>{['Branch', 'Basis', 'Rating MVA', 'Configured MVA', 'Optimized MVA (s_nom_opt)', 'Peak flow', 'Weighted mean flow', 'Peak limit %', 'Peak rating %', 'Weighted mean limit %', 'At limit h', 'Over limit h', 'Coverage'].map(t => <th key={t} className="p-2 text-left">{t}</th>)}</tr></thead>
+      <table className="w-full text-xs"><thead><tr>{['Branch', 'Basis', 'Rating MVA', 'Configured MVA', 'Optimised MVA', 'Peak flow', 'Weighted mean flow', 'Peak limit %', 'Peak rating %', 'Weighted mean limit %', 'At limit h', 'Over limit h', 'Coverage'].map(t => <th key={t} className="p-2 text-left">{t}</th>)}</tr></thead>
         <tbody>{rows.map(r => {
           const highlighted = highlight?.component === r.class && highlight.name === r.name
           return (
@@ -88,13 +89,17 @@ export default function BranchLoading({ from, to, enabled }: { from: number; to:
     {(data.skipped ?? []).map(r => <p key={`${r.class}:${r.name}`} className="text-xs text-muted mt-1">{r.class}: {r.name} — unavailable: {r.reason}</p>)}
     {data.skipped_truncated && <p>Additional unavailable branches omitted from this bounded view.</p>}
     {(data.missing_evidence ?? []).map(reason => <p key={reason} className="text-xs text-muted mt-1">{reason}</p>)}
-    {!!chartRows.length && <><h3 className="mt-4 mb-2">Loading against effective limit (%) · ranked branches</h3>
-      {data.series_truncated && <p className="text-xs">Chart bounded to ten branches and the first 800 selected snapshots. Table statistics cover the entire selected window.</p>}
-      <ResponsiveContainer width="100%" height={220}><LineChart data={chartRows}><XAxis dataKey="snapshot" hide /><YAxis unit="%" /><Tooltip /><Legend />
+    {!!chartRows.length && <ChartFrame className="mt-4" testId="branch-loading-chart" title="Loading against effective limit · ranked branches">
+      {data.series_truncated && <p className="text-[11px] text-muted mb-2">Chart bounded to ten branches and the first 800 selected snapshots. Table statistics cover the entire selected window.</p>}
+      <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}><LineChart data={chartRows} margin={{ top: 18, right: 40, left: 0, bottom: 0 }}>
+        <CartesianGrid {...CHART_GRID} /><XAxis dataKey="snapshot" {...CHART_AXIS} tickFormatter={shortStamp} minTickGap={40} {...timeAxis(chartRows.length)} />
+        <YAxis {...CHART_AXIS} domain={[0, 'auto']} label={yAxisLabel('%')} />
+        {/* A wide swatch, so the key shows each line's dash as well as its colour. */}
+        <Tooltip {...CHART_TOOLTIP} /><Legend {...CHART_LEGEND} iconType="plainline" iconSize={24} />
         {(data.series ?? []).map((s, i) => <Line key={s.asset_key ?? `${s.class}:${s.name}`}
           dataKey={s.asset_key ?? `${s.class}: ${s.name}`}
           name={`${s.class}: ${s.name}${s.name_truncated ? `… [${s.asset_key?.slice(0, 8)}]` : ''}`}
-          stroke={['#0ea5e9', '#16a34a', '#dc2626', '#d97706', '#7c3aed'][i % 5]} dot={false} connectNulls={false} />)}
-      </LineChart></ResponsiveContainer></>}
+          stroke={carrierColour(null, i)} legendType="plainline" strokeDasharray={seriesDash(i + Math.floor(i / 4))} dot={false} connectNulls={false} />)}
+      </LineChart></ResponsiveContainer></ChartFrame>}
   </section>
 }

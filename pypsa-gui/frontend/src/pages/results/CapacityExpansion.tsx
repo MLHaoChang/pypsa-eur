@@ -6,19 +6,27 @@ import {
 } from 'recharts'
 import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { resultsApi, simulationApi } from '../../api/simulation'
+import { simulationApi } from '../../api/simulation'
 import { networkApi } from '../../api/network'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import FuelRunHours from './FuelRunHours'
+import OperatingReserve from './OperatingReserve'
 import type { Generator, Line as LineT, Link as LinkT, StorageUnit, Store, Transformer } from '../../api/types'
 import { fmtCurrency, fmtPower, fmtEnergy, downloadCSV, KPI, isRenewableCarrier, ChartActions,
-  ChartCard, Seg, CHART_GRID, CHART_AXIS, CHART_TOOLTIP, CHART_LEGEND, yAxisLabel,
-  COST_UNAVAILABLE } from './shared'
+  Seg, CHART_GRID, CHART_AXIS, CHART_TOOLTIP, CHART_LEGEND, yAxisLabel,
+  COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, ChartFrame, CHART_HEIGHT, carrierColour, chartFigure } from './shared'
 import { useResultsFilter } from './filterContext'
 import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableTable'
 import { CarrierFilter, useCarrierFilter, bindCarrierFilter } from './CarrierFilter'
 import { canonicaliseCarrier, type ComponentClass } from './carrierAliases'
 import NotSolved from './NotSolved'
+import ResultState from '../../components/ResultState'
+import { retiredSize } from './retired'
+import { totalCostWords } from './headlineWords'
+import { totalCostBasis } from './costBasis'
+import { withheldCell } from './sectionWords'
 
 // ── Capacity Expansion tab ────────────────────────────────────────────────────
 // Cost summary (KPIs + CAPEX-by-class chart) sits at the top. Below it, one
@@ -33,13 +41,14 @@ import NotSolved from './NotSolved'
 // Each subsection auto-hides when its asset list is empty so a single-carrier
 // network doesn't show 5 "No expansion" cards.
 
+// Theme series tokens (chart theme, ui-modern 02), so the bars follow light / dark.
 const COMPONENT_COLOR: Record<string, string> = {
-  Generator:    '#16a34a',
-  StorageUnit:  '#7c3aed',
-  Store:        '#a855f7',
-  Link:         '#0ea5e9',
-  Line:         '#dc2626',
-  Transformer:  '#d97706',
+  Generator:    'var(--color-carrier-wind)',
+  StorageUnit:  'var(--color-carrier-storage)',
+  Store:        'var(--color-series-5)',
+  Link:         'var(--color-carrier-ccgt)',
+  Line:         'var(--color-series-7)',
+  Transformer:  'var(--color-carrier-load)',
 }
 
 // PyPSA stores most extendability attrs (build_year, p_nom_opt, …) on the
@@ -113,17 +122,17 @@ export default function CapacityExpansion() {
   const waterfallChartRef = useRef<HTMLDivElement | null>(null)
   const perPeriodCapRef = useRef<HTMLDivElement | null>(null)
   const perPeriodClassRef = useRef<HTMLDivElement | null>(null)
-  const { data: cost, isLoading } = useQuery({
-    queryKey: nk(currentProject, 'results', 'cost_breakdown'),
-    queryFn: resultsApi.getCostBreakdown,
+  // A5.2: the cost breakdown and the economics by carrier as one bound view
+  // (one solve, one binding), so a chat navigation can prove the figures shown.
+  // The economics carry the market-accounting storage charge cost (bus_price ×
+  // |charge|) — not in PyPSA statistics OPEX. Same source as Dispatch's
+  // "Storage charge cost" so the two tabs can be reconciled without merging definitions.
+  const { data: displayed, isLoading, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'capex'),
+    queryFn: displayedResultsApi.capex,
   })
-  // Market-accounting storage charge cost (bus_price × |charge|) — not in
-  // PyPSA statistics OPEX. Same source as Dispatch's "Storage charge cost"
-  // so the two tabs can be reconciled without merging definitions.
-  const { data: econByCarrier } = useQuery({
-    queryKey: nk(currentProject, 'results', 'economics_by_carrier'),
-    queryFn: resultsApi.getEconomicsByCarrier,
-  })
+  const cost = displayed?.data.cost_breakdown
+  const econByCarrier = displayed?.data.economics_by_carrier
 
   const { data: generators = [], isSuccess: generatorsLoaded } = useQuery({ queryKey: nk(currentProject, 'generators'), queryFn: networkApi.getGenerators })
   const { data: storageUnits = [], isSuccess: storageUnitsLoaded } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits })
@@ -498,6 +507,14 @@ export default function CapacityExpansion() {
   // — keeps the topological order of references clean.)
 
   // ── Retired assets ─────────────────────────────────────────────────────
+  // A retirement needs a solve this page can read (template-e2e 14, GK B2 (3) d): before one
+  // the network serves p_nom_opt = 0, which is no retirement. The same status query (and key)
+  // the Results page polls, so this reads its cache.
+  const { data: solveStatus } = useQuery({
+    queryKey: nk(currentProject, 'simulationStatus'), queryFn: simulationApi.getStatus,
+  })
+  const solved = solveStatus != null && !solveStatus.running && solveStatus.objective != null
+    && solveStatus.dispatch !== 'none'
   // Mirror of the sized*-arrays but filtering for delta < 0 — i.e. capacity
   // the optimiser chose to RETIRE this run. A retirement is only possible
   // when (a) the asset is extendable and (b) p_nom_min is below p_nom. PyPSA
@@ -512,10 +529,8 @@ export default function CapacityExpansion() {
       if (attr<boolean>(g, 'p_nom_extendable') !== true) return []
       const opt = attr<number>(g, 'p_nom_opt')
       const ini = g.p_nom ?? 0
-      if (opt == null || !Number.isFinite(opt)) return []
-      const delta = opt - ini
-      if (delta >= -1e-6) return []
-      const retired = -delta
+      const retired = retiredSize(solved, ini, opt, attr<number>(g, 'p_nom_min'))
+      if (retired == null || opt == null) return []
       const cc = costPerUnit('generators', g.name, g.capital_cost ?? 0)
       return [{
         name: g.name, carrier: g.carrier ?? '',
@@ -527,17 +542,15 @@ export default function CapacityExpansion() {
     })
     return out.sort((a, b) => b.savings - a.savings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generators, assetCosts, costMode])
+  }, [generators, assetCosts, costMode, solved])
 
   const retiredLines = useMemo<RetiredLineRow[]>(() => {
     const out = (lines as LineT[]).flatMap<RetiredLineRow>(l => {
       if (attr<boolean>(l, 's_nom_extendable') !== true) return []
       const opt = attr<number>(l, 's_nom_opt')
       const ini = l.s_nom ?? 0
-      if (opt == null || !Number.isFinite(opt)) return []
-      const delta = opt - ini
-      if (delta >= -1e-6) return []
-      const retired = -delta
+      const retired = retiredSize(solved, ini, opt, attr<number>(l, 's_nom_min'))
+      if (retired == null || opt == null) return []
       const cc = costPerUnit('lines', l.name, l.capital_cost ?? 0)
       return [{
         name: l.name, carrier: l.carrier ?? '',
@@ -550,17 +563,15 @@ export default function CapacityExpansion() {
     })
     return out.sort((a, b) => b.savings - a.savings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, assetCosts, costMode])
+  }, [lines, assetCosts, costMode, solved])
 
   const retiredTransformers = useMemo<RetiredRowBase[]>(() => {
     const out = (transformers as Transformer[]).flatMap<RetiredRowBase>(t => {
       if (attr<boolean>(t, 's_nom_extendable') !== true) return []
       const opt = attr<number>(t, 's_nom_opt')
       const ini = t.s_nom ?? 0
-      if (opt == null || !Number.isFinite(opt)) return []
-      const delta = opt - ini
-      if (delta >= -1e-6) return []
-      const retired = -delta
+      const retired = retiredSize(solved, ini, opt, attr<number>(t, 's_nom_min'))
+      if (retired == null || opt == null) return []
       const cc = costPerUnit('transformers', t.name, t.capital_cost ?? 0)
       return [{
         name: t.name,
@@ -572,17 +583,15 @@ export default function CapacityExpansion() {
     })
     return out.sort((a, b) => b.savings - a.savings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transformers, assetCosts, costMode])
+  }, [transformers, assetCosts, costMode, solved])
 
   const retiredStorage = useMemo<RetiredStorageRow[]>(() => {
     const out = (storageUnits as StorageUnit[]).flatMap<RetiredStorageRow>(s => {
       if (attr<boolean>(s, 'p_nom_extendable') !== true) return []
       const opt = attr<number>(s, 'p_nom_opt')
       const ini = s.p_nom ?? 0
-      if (opt == null || !Number.isFinite(opt)) return []
-      const delta = opt - ini
-      if (delta >= -1e-6) return []
-      const retired = -delta
+      const retired = retiredSize(solved, ini, opt, attr<number>(s, 'p_nom_min'))
+      if (retired == null || opt == null) return []
       const hours = s.max_hours ?? 0
       const cc = costPerUnit('storage_units', s.name, s.capital_cost ?? 0)
       return [{
@@ -597,17 +606,15 @@ export default function CapacityExpansion() {
     })
     return out.sort((a, b) => b.savings - a.savings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageUnits, assetCosts, costMode])
+  }, [storageUnits, assetCosts, costMode, solved])
 
   const retiredStores = useMemo<RetiredRowBase[]>(() => {
     const out = (stores as Store[]).flatMap<RetiredRowBase>(s => {
       if (attr<boolean>(s, 'e_nom_extendable') !== true) return []
       const opt = attr<number>(s, 'e_nom_opt')
       const ini = (s as unknown as { e_nom?: number }).e_nom ?? 0
-      if (opt == null || !Number.isFinite(opt)) return []
-      const delta = opt - ini
-      if (delta >= -1e-6) return []
-      const retired = -delta
+      const retired = retiredSize(solved, ini, opt, attr<number>(s, 'e_nom_min'))
+      if (retired == null || opt == null) return []
       const cc = costPerUnit('stores', s.name, s.capital_cost ?? 0)
       return [{
         name: s.name, carrier: s.carrier ?? '',
@@ -619,17 +626,15 @@ export default function CapacityExpansion() {
     })
     return out.sort((a, b) => b.savings - a.savings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stores, assetCosts, costMode])
+  }, [stores, assetCosts, costMode, solved])
 
   const retiredLinks = useMemo<RetiredRowBase[]>(() => {
     const out = (links as LinkT[]).flatMap<RetiredRowBase>(l => {
       if (attr<boolean>(l, 'p_nom_extendable') !== true) return []
       const opt = attr<number>(l, 'p_nom_opt')
       const ini = l.p_nom ?? 0
-      if (opt == null || !Number.isFinite(opt)) return []
-      const delta = opt - ini
-      if (delta >= -1e-6) return []
-      const retired = -delta
+      const retired = retiredSize(solved, ini, opt, attr<number>(l, 'p_nom_min'))
+      if (retired == null || opt == null) return []
       const cc = costPerUnit('links', l.name, l.capital_cost ?? 0)
       return [{
         name: l.name, carrier: l.carrier ?? '',
@@ -641,7 +646,7 @@ export default function CapacityExpansion() {
     })
     return out.sort((a, b) => b.savings - a.savings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [links, assetCosts, costMode])
+  }, [links, assetCosts, costMode, solved])
 
   // ── Carrier filter ───────────────────────────────────────────────────
   // Union of carriers across all sized + retired rows — drives the filter
@@ -773,20 +778,26 @@ export default function CapacityExpansion() {
     type Row = { name: string; base: number; value: number; abs: number; color: string }
     if (!cost) return [] as Row[]
     const capex = cost.capex ?? 0
-    const expansion = cost.capex_expansion ?? 0
-    const existing = Math.max(capex - expansion, 0)
     const opex = cost.opex ?? 0
     const total = cost.total ?? (capex + opex)
+    // A null `capex_expansion` is a failed expansion compute: the split into
+    // existing and new build is unknown, so CAPEX stays one unsplit step.
+    const expansion = cost.capex_expansion
+    const capexSteps = expansion == null
+      ? [{ name: 'CAPEX', value: capex, color: 'var(--color-chart-3)' }]
+      : [
+          { name: 'Existing CAPEX', value: Math.max(capex - expansion, 0), color: 'var(--color-chart-3)' },
+          { name: 'New-build CAPEX', value: expansion, color: 'var(--color-chart-key)' },
+        ]
     const steps = [
-      { name: 'Existing CAPEX', value: existing, color: '#0369a1' },
-      { name: 'New-build CAPEX', value: expansion, color: '#16a34a' },
-      { name: 'OPEX', value: opex, color: '#d97706' },
+      ...capexSteps,
+      { name: 'OPEX', value: opex, color: 'var(--color-chart-2)' },
     ]
     let cum = 0
     const rows: Row[] = steps
       .filter(s => Math.abs(s.value) > 1e-6)
       .map(s => { const base = cum; cum += s.value; return { name: s.name, base, value: s.value, abs: s.value, color: s.color } })
-    rows.push({ name: 'Total', base: 0, value: total, abs: total, color: '#334155' })
+    rows.push({ name: 'Total', base: 0, value: total, abs: total, color: 'var(--color-muted)' })
     return rows
   }, [cost])
 
@@ -841,6 +852,12 @@ export default function CapacityExpansion() {
   }
 
   if (isLoading) return <div className="p-6 text-muted text-xs">Loading…</div>
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !cost) return (
+    <div className="p-6" data-testid="capex-error">
+      <ResultState state="unavailable" reason="The capacity expansion could not be read. Try again in a moment." />
+    </div>
+  )
   if (!cost) return (
     <NotSolved what="Capacity expansion" />
   )
@@ -875,19 +892,27 @@ export default function CapacityExpansion() {
   // must still fall through to the frontend-computed per-asset sum. A NULL is
   // a different thing — the resolve failed, and `totalExpansionCapex` is built
   // from the same unresolved upfront costs, so it cannot stand in.
+  // The annual figure follows the same rule: a null `capex_expansion` is a
+  // failed expansion compute, read as unavailable, the same state the
+  // headline strip's new-build card shows (ui-modern 06).
   const displayExpansionCapex: number | null = costMode === 'lifetime'
     ? (cost.capex_expansion_lifetime == null
         ? null
         : cost.capex_expansion_lifetime || totalExpansionCapex)
-    : (cost.capex_expansion || totalExpansionCapex)
+    : (cost.capex_expansion == null
+        ? null
+        : cost.capex_expansion || totalExpansionCapex)
   const displayStorageCapex: number | null = costMode === 'lifetime'
     ? cost.storage_capex_expansion_lifetime
-    : (cost.storage_capex_expansion ?? 0)
+    : cost.storage_capex_expansion
   // Total system cost is CAPEX + OPEX; an unknown CAPEX makes it unknown too.
   // `null + number` is NaN in JS, which would print "€NaN" — a different kind
   // of confident nonsense, so the null is carried through explicitly.
   const displayTotalCost: number | null =
     displayCapex == null ? null : displayCapex + displayOpex
+  // The charts' € ticks put the sign before the €, as the tiles and the total do: one sign
+  // position in the view (UX 2 (5) on #1783), never "€-5.0 M".
+  const fmtAxisCurrency = (v: number) => (v < 0 ? `-${fmtCurrency(-v, 1)}` : fmtCurrency(v, 1))
   const fmtCostOrUnavailable = (v: number | null) =>
     v == null ? COST_UNAVAILABLE : fmtCurrency(v)
   const scopeLabel = periodEntry ? `period ${filter.selectedPeriod}` : 'horizon (all periods)'
@@ -905,13 +930,16 @@ export default function CapacityExpansion() {
   const noCurtailmentCost = generatorsLoaded && cost.curtailment_cost === 0
     && !generators.some(g => (attr<number>(g, 'curtailment_cost') ?? 0) > 0)
 
-  const storageChargeCostEur = (() => {
+  // null when any carrier's charge cost is withheld (an integer solve has no
+  // marginal prices) — never a partial sum read as the whole.
+  const storageChargeCostEur = ((): number | null => {
     const carriers = econByCarrier?.by_carrier
     if (!carriers) return 0
     const periodKey = filter.selectedPeriod != null ? String(filter.selectedPeriod) : null
     let sumMeur = 0
     for (const e of Object.values(carriers)) {
       const bucket = e.storage_charge_cost_meur
+      if (bucket === null) return null
       if (!bucket) continue
       if (periodKey && bucket.by_period && periodKey in bucket.by_period) {
         sumMeur += bucket.by_period[periodKey] ?? 0
@@ -923,7 +951,8 @@ export default function CapacityExpansion() {
   })()
 
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full [&>*]:shrink-0">
+    <div data-testid="results-view-capex" className="flex flex-col gap-5 p-5 overflow-y-auto h-full results-scroll-clear [&>*]:shrink-0"
+      data-result-tab="capex" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
 
       {/* ── Upfront (PV) CAPEX unavailable ─────────────────────── */}
       {/* Gated on lifetime mode on purpose: in Annualised mode not one figure
@@ -951,7 +980,7 @@ export default function CapacityExpansion() {
       {/* ── Cost KPIs ──────────────────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2.5">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+          <h3 className="text-h3 font-semibold text-text">
             Total system cost
             <span className="ml-2 text-[10px] font-normal text-muted">
               {scopeLabel}
@@ -982,10 +1011,12 @@ export default function CapacityExpansion() {
               user sees. Mode-aware (annualised vs PV). */}
           <KPI
             accent
-            label={costMode === 'lifetime' ? 'Total new investment (PV)' : 'Total new investment (annualised)'}
+            label={costMode === 'lifetime' ? 'Total new investment (PV)' : 'Total new investment per year'}
             // See `displayExpansionCapex` for why the zero-fallback to the
             // frontend-computed per-asset sum survives but a null does not.
             value={fmtCostOrUnavailable(displayExpansionCapex)}
+            {...(costMode !== 'lifetime' && displayExpansionCapex == null
+              ? { state: 'unavailable' as const, reason: FIGURE_NOT_COMPUTED } : {})}
             hint={costMode === 'lifetime'
               ? 'Sum of (Δcapacity × overnight_cost × PV factor) for new capacity built this run. PV factor = (1+r)^-(build_year − reference) per asset. Includes every vintage row for assets with per-period bounds.'
               : 'PyPSA n.statistics.expanded_capex() — capital_cost × Δp_nom for new capacity built this run. Includes every vintage row for assets with per-period bounds.'} />
@@ -1003,7 +1034,8 @@ export default function CapacityExpansion() {
               : 'LP variable OPEX over the horizon: Σ marginal_cost × dispatch (PyPSA n.statistics). Does NOT include storage charge at bus price — see Storage charge cost below. Dispatch "OPEX (total)" = this + storage charge + curtailment + lost-load.'} />
           <KPI
             label="Total system cost"
-            value={fmtCostOrUnavailable(displayTotalCost)}
+            value={displayTotalCost == null ? COST_UNAVAILABLE : totalCostWords(displayTotalCost).value}
+            sub={displayTotalCost == null ? undefined : totalCostWords(displayTotalCost).note}
             hint={costMode === 'lifetime'
               ? 'PV of upfront investment + LP OPEX. Mixed-horizon by design — toggle to Annualised for an apples-to-apples comparison.'
               : periodEntry
@@ -1013,8 +1045,12 @@ export default function CapacityExpansion() {
               investment slices that are NOT folded into LP OPEX above. */}
           <KPI
             label="Storage charge cost"
-            value={Math.abs(storageChargeCostEur) > 1e-3 ? fmtCurrency(storageChargeCostEur) : fmtCurrency(0)}
-            {...(noStorage ? NO_STORAGE : Math.abs(storageChargeCostEur) > 1e-3 ? {} : { state: 'zero' as const })}
+            value={storageChargeCostEur === null ? ''
+              : Math.abs(storageChargeCostEur) > 1e-3 ? fmtCurrency(storageChargeCostEur) : fmtCurrency(0)}
+            {...(noStorage ? NO_STORAGE
+              : storageChargeCostEur === null
+                ? { state: 'unavailable' as const, reason: withheldCell(econByCarrier?.unavailable_reason) }
+              : Math.abs(storageChargeCostEur) > 1e-3 ? {} : { state: 'zero' as const })}
             hint="Market accounting: bus_price × |storage charge| × weights (same as Dispatch Storage charge cost). Not part of LP variable OPEX — adding it to OPEX (horizon) recovers Dispatch OPEX (total) when gen cost is the only other term." />
           <KPI
             label="Curtailment cost"
@@ -1030,16 +1066,23 @@ export default function CapacityExpansion() {
               ? NO_STORAGE
               : noExtendableStorage
                 ? { state: 'not_modelled' as const, reason: 'No storage was allowed to expand in this run.' }
-                : displayStorageCapex === 0 ? { state: 'zero' as const } : {})}
+                : costMode !== 'lifetime' && displayStorageCapex == null
+                  ? { state: 'unavailable' as const, reason: FIGURE_NOT_COMPUTED }
+                  : displayStorageCapex === 0 ? { state: 'zero' as const } : {})}
             hint="CAPEX-expansion across StorageUnit + Store assets only — the storage slice of total new investment. Multi-vintage assets contribute one term per build year." />
         </div>
       </section>
 
+      <FuelRunHours cost={cost} />
+
+      <OperatingReserve />
+
       {/* ── System-cost waterfall ──────────────────────────────── */}
       {costWaterfall.length > 1 && (
-        <ChartCard
-          title="System-cost waterfall"
-          hint="annualised, horizon (all periods) — how the Total system cost builds up. Ignores the period selector."
+        <ChartFrame
+          title="System cost build-up"
+          figure={`${totalCostWords(costWaterfall[costWaterfall.length - 1]?.abs ?? 0).value} ${totalCostBasis((cost?.by_period?.length ?? 0) >= 2)}`}
+          hint="horizon (all periods): how the total system cost builds up; ignores the period selector"
           right={
             <ChartActions
               chartRef={waterfallChartRef}
@@ -1048,26 +1091,39 @@ export default function CapacityExpansion() {
                   costWaterfall.map(d => [d.name, d.abs]))
                 toast.success('Exported')
               }}
-              filename="system_cost_waterfall" />
+              filename="system_cost_waterfall"
+              report={{
+                view: 'capacity-expansion', figure: 'cost-buildup', unit: 'EUR/year',
+                columns: ['component', 'EUR_per_year'],
+                rows: costWaterfall.map(d => [d.name, d.abs]),
+              }} />
           }
           bodyClassName="p-3"
         >
           <p className="text-[11px] text-muted mb-3">
-            Existing-capacity CAPEX, new-build CAPEX and OPEX stack up to the optimised
-            Total annual system cost.{cost && cost.curtailment_cost > 0 && (
+            {cost?.capex_expansion == null ? (
+              <>CAPEX and OPEX stack up to the optimised Total annual system cost.{' '}
+                <span data-testid="waterfall-split-unavailable" className="text-warn">
+                  The split into existing and new-build CAPEX is unavailable: it could not be computed for this solve, so CAPEX is one step.
+                </span>
+              </>
+            ) : (
+              <>Existing-capacity CAPEX, new-build CAPEX and OPEX stack up to the optimised
+              Total annual system cost.</>
+            )}{cost && cost.curtailment_cost > 0 && (
               <> A curtailment penalty of <span className="font-medium text-text">{fmtCurrency(cost.curtailment_cost)}</span>{' '}
               is a separate objective term, not part of Total.</>
             )}
           </p>
           <div ref={waterfallChartRef}>
-            <ResponsiveContainer width="100%" height={240}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
               <BarChart data={costWaterfall} margin={{ top: 18, right: 16, left: 8, bottom: 0 }}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="name" {...CHART_AXIS} />
-                <YAxis {...CHART_AXIS} width={72} tickFormatter={(v: number) => fmtCurrency(v, 1)}
-                  label={yAxisLabel('EUR (annualised)')} />
+                <YAxis {...CHART_AXIS} width={72} tickFormatter={fmtAxisCurrency}
+                  label={yAxisLabel('€ per year')} />
                 <RTooltip
-                  cursor={{ fill: 'rgba(0,0,0,0.04)' }}
+                  cursor={{ fill: 'var(--color-tint)' }}
                   content={(props: { active?: boolean; payload?: Array<{ payload?: { name: string; abs: number } }> }) => {
                     const row = props.active ? props.payload?.[0]?.payload : undefined
                     if (!row) return null
@@ -1087,13 +1143,14 @@ export default function CapacityExpansion() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </ChartCard>
+        </ChartFrame>
       )}
 
       {/* ── Expansion CAPEX by component class ─────────────────── */}
-      <ChartCard
-        title="Expansion CAPEX by component class"
-        hint={costMode === 'lifetime' ? 'PV of upfront investment' : 'annualised'}
+      <ChartFrame
+        title="New-build CAPEX by component class"
+        figure={capexByClass.length > 0 ? `${fmtCurrency(totalExpansionCapex)}${costMode === 'lifetime' ? ' present value' : ' per year'}` : undefined}
+        hint={costMode === 'lifetime' ? 'present value of upfront investment' : 'per year'}
         right={capexByClass.length > 0 && (
           <ChartActions
             chartRef={capexChartRef}
@@ -1107,15 +1164,20 @@ export default function CapacityExpansion() {
                 capexByClass.map(d => [d.name, d.capex]))
               toast.success('Exported')
             }}
-            filename={`expansion_capex_${costMode}${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`} />
+            filename={`expansion_capex_${costMode}${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`}
+            report={{
+              view: 'capacity-expansion', figure: `capex-by-class_${costMode}${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`.slice(0, 64),
+              unit: 'EUR', columns: ['component', 'capex_EUR'],
+              rows: capexByClass.map(d => [d.name, d.capex]),
+            }} />
         )}
         bodyClassName="p-3"
       >
         <p className="text-[11px] text-muted mb-3">
           Incremental investment cost of the <span className="font-medium text-text">new</span> capacity built by
           the optimiser{costMode === 'lifetime'
-            ? ' (Δ × overnight_cost discounted to year 0 via (1+r)^-(build_year − ref_year))'
-            : ' (Δ × annualised capital_cost)'}. Differs from the top-row CAPEX KPI, which covers <em>all</em>
+            ? ' (Δ × overnight cost discounted to year 0 via (1+r)^-(build year − reference year))'
+            : ' (Δ × yearly capital cost)'}. Differs from the top-row CAPEX KPI, which covers <em>all</em>
           installed capacity including assets that already existed.
         </p>
         {capexByClass.length === 0 ? (
@@ -1124,23 +1186,24 @@ export default function CapacityExpansion() {
           </div>
         ) : (
           <div ref={capexChartRef}>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={capexByClass} margin={{ top: 18, right: 16, left: 8, bottom: 0 }}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
+              {/* maxBarSize: one asset class is a bar, not a full-width slab (audit finding 5). */}
+              <BarChart data={capexByClass} margin={{ top: 18, right: 16, left: 8, bottom: 0 }} maxBarSize={72}>
                 <CartesianGrid {...CHART_GRID} />
                 <XAxis dataKey="name" {...CHART_AXIS} />
-                <YAxis {...CHART_AXIS} width={72} tickFormatter={(v: number) => fmtCurrency(v, 1)}
-                  label={yAxisLabel(costMode === 'lifetime' ? 'EUR (PV)' : 'EUR (annualised)')} />
+                <YAxis {...CHART_AXIS} width={72} tickFormatter={fmtAxisCurrency}
+                  label={yAxisLabel(costMode === 'lifetime' ? '€ (present value)' : '€ per year')} />
                 <RTooltip {...CHART_TOOLTIP} formatter={(v: number) => fmtCurrency(v)} />
                 <Bar dataKey="capex" radius={[4, 4, 0, 0]}>
                   {capexByClass.map((d, i) => (
-                    <Cell key={i} fill={COMPONENT_COLOR[d.name] ?? '#6b7280'} />
+                    <Cell key={i} fill={COMPONENT_COLOR[d.name] ?? 'var(--color-series-1)'} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
         )}
-      </ChartCard>
+      </ChartFrame>
 
       {/* ── Capacity expansion by period (multi-period runs only) ── */}
       {/* Auto-hides on single-period runs — perPeriod is empty when no asset
@@ -1148,8 +1211,9 @@ export default function CapacityExpansion() {
           period, then the same CAPEX broken down by component class. */}
       {perPeriod.length > 0 && (
         <>
-          <ChartCard
-            title="Capacity expansion by period"
+          <ChartFrame
+            title="Capacity added per build year"
+            figure={chartFigure(fmtPower(perPeriod.reduce((a, p) => a + p.capacityAdded, 0)), 'added')}
             hint="grouped by build year"
             right={
               <ChartActions
@@ -1161,18 +1225,23 @@ export default function CapacityExpansion() {
                     perPeriod.map(p => [p.period, p.capacityAdded, p.capex]))
                   toast.success('Exported')
                 }}
-                filename={`capacity_expansion_by_period${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`} />
+                filename={`capacity_expansion_by_period${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`}
+                report={{
+                  view: 'capacity-expansion', figure: `added-per-build-year_${costMode}${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`.slice(0, 64),
+                  columns: ['period', 'capacity_added', 'capex_EUR'],
+                  rows: perPeriod.map(p => [p.period, p.capacityAdded, p.capex]),
+                }} />
             }
             bodyClassName="p-3"
           >
             <p className="text-[11px] text-muted mb-3">
               New capacity and incremental investment the optimiser placed in
-              each investment period (asset <code>build_year</code>). Capacity
+              each investment period (the asset’s build year). Capacity
               is a nameplate sum across component classes (MW · MVA · MWh);
-              CAPEX is {costMode === 'lifetime' ? 'present-value upfront investment' : 'annualised'}.
+              the cost is {costMode === 'lifetime' ? 'present-value upfront investment' : 'per year'}.
             </p>
             <div ref={perPeriodCapRef}>
-              <ResponsiveContainer width="100%" height={240}>
+              <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
                 <BarChart data={perPeriod} margin={{ top: 18, right: 16, left: 8, bottom: 0 }}>
                   <CartesianGrid {...CHART_GRID} />
                   <XAxis dataKey="period" {...CHART_AXIS} />
@@ -1180,23 +1249,24 @@ export default function CapacityExpansion() {
                     tickFormatter={(v: number) => fmtPower(v, 0)}
                     label={yAxisLabel('Capacity added')} />
                   <YAxis yAxisId="capex" orientation="right" {...CHART_AXIS}
-                    tickFormatter={(v: number) => fmtCurrency(v, 1)} />
+                    tickFormatter={fmtAxisCurrency} />
                   <RTooltip {...CHART_TOOLTIP}
                     formatter={(v: number, name: string) =>
                       name === 'Total CAPEX' ? fmtCurrency(v) : fmtPower(v)} />
                   <Legend {...CHART_LEGEND} />
                   <Bar yAxisId="cap" dataKey="capacityAdded" name="Capacity added"
-                    fill="#16a34a" radius={[4, 4, 0, 0]} />
+                    fill={carrierColour('wind')} radius={[4, 4, 0, 0]} />
                   <Bar yAxisId="capex" dataKey="capex" name="Total CAPEX"
-                    fill="#dc2626" radius={[4, 4, 0, 0]} />
+                    fill="var(--color-series-7)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </ChartCard>
+          </ChartFrame>
 
-          <ChartCard
+          <ChartFrame
             title="Investment by asset class, per period"
-            hint={costMode === 'lifetime' ? 'PV of upfront investment' : 'annualised'}
+            figure={`${fmtCurrency(perPeriod.reduce((a, p) => a + p.capex, 0))}${costMode === 'lifetime' ? ' present value' : ' per year'}`}
+            hint={costMode === 'lifetime' ? 'present value of upfront investment' : 'per year'}
             right={
               <ChartActions
                 chartRef={perPeriodClassRef}
@@ -1211,7 +1281,12 @@ export default function CapacityExpansion() {
                     ]))
                   toast.success('Exported')
                 }}
-                filename={`investment_by_class_per_period${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`} />
+                filename={`investment_by_class_per_period${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`}
+                report={{
+                  view: 'capacity-expansion', figure: `investment-by-class_${costMode}${carrierFilter.isFiltered ? `_${carrierFilter.selectedCarrier}` : ''}`.slice(0, 64),
+                  unit: 'EUR', columns: ['period', ...perPeriodClasses, 'total_EUR'],
+                  rows: perPeriod.map(p => [p.period, ...perPeriodClasses.map(c => p[c] ?? 0), p.capex]),
+                }} />
             }
             bodyClassName="p-3"
           >
@@ -1220,22 +1295,22 @@ export default function CapacityExpansion() {
               shows which technologies the optimiser invested in, and when.
             </p>
             <div ref={perPeriodClassRef}>
-              <ResponsiveContainer width="100%" height={240}>
+              <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
                 <BarChart data={perPeriod} margin={{ top: 18, right: 16, left: 8, bottom: 0 }}>
                   <CartesianGrid {...CHART_GRID} />
                   <XAxis dataKey="period" {...CHART_AXIS} />
-                  <YAxis {...CHART_AXIS} width={72} tickFormatter={(v: number) => fmtCurrency(v, 1)}
-                    label={yAxisLabel(costMode === 'lifetime' ? 'EUR (PV)' : 'EUR (annualised)')} />
+                  <YAxis {...CHART_AXIS} width={72} tickFormatter={fmtAxisCurrency}
+                    label={yAxisLabel(costMode === 'lifetime' ? '€ (present value)' : '€ per year')} />
                   <RTooltip {...CHART_TOOLTIP} formatter={(v: number) => fmtCurrency(v)} />
                   <Legend {...CHART_LEGEND} />
                   {perPeriodClasses.map(c => (
                     <Bar key={c} dataKey={c} name={c} stackId="capex"
-                      fill={COMPONENT_COLOR[c] ?? '#6b7280'} />
+                      fill={COMPONENT_COLOR[c] ?? 'var(--color-series-1)'} />
                   ))}
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </ChartCard>
+          </ChartFrame>
         </>
       )}
 
@@ -1243,7 +1318,7 @@ export default function CapacityExpansion() {
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-baseline gap-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Investments by asset</h3>
+            <h3 className="text-h3 font-semibold text-text">Investments by asset</h3>
             <span className="text-[11px] text-muted">
               {totalSized} asset{totalSized === 1 ? '' : 's'} expanded
               {carrierFilter.isFiltered && ` · filtered to ${carrierFilter.selectedCarrier}`}
@@ -1295,7 +1370,7 @@ export default function CapacityExpansion() {
       {totalRetired > 0 && (
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Retired assets</h3>
+            <h3 className="text-h3 font-semibold text-text">Retired assets</h3>
             <span className="text-[11px] text-muted">
               {totalRetired} asset{totalRetired === 1 ? '' : 's'} retired
               {' · saves '}{fmtCapexCell(totalRetirementSavings, 2)}
@@ -1439,7 +1514,7 @@ function GenerationTable({ rows, costMode }: { rows: SizedRowBase[]; costMode: C
               </Td>
               <Td><span className="text-muted">{r.carrier}</span></Td>
               <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
-              <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1)}</Td>
+              <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1)}</Td>
               <Td align="right" mono>{fmtPower(r.optimal, 1)}</Td>
               <Td align="right" mono>{r.build_year || '—'}</Td>
               <Td align="right" mono>{fmtCapexCell(r.capital_cost)}</Td>
@@ -1479,7 +1554,7 @@ function LinesTable({ rows }: { rows: SizedLineRow[] }) {
             <Td mono>{r.name}</Td>
             <Td align="right" mono>{r.length ? `${r.length.toFixed(1)} km` : '—'}</Td>
             <Td align="right" mono>{fmtPower(r.initial, 1).replace('MW', 'MVA')}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1515,7 +1590,7 @@ function TransformersTable({ rows }: { rows: SizedRowBase[] }) {
           <RowBg i={i} key={`${r.name}@${r.build_year}`}>
             <Td mono>{r.name}</Td>
             <Td align="right" mono>{fmtPower(r.initial, 1).replace('MW', 'MVA')}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1574,7 +1649,7 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1)}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1)}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1)}</Td>
             <Td align="right" mono>{r.max_hours ? r.max_hours.toFixed(1) : '—'}</Td>
             <Td align="right" mono>{fmtEnergy(r.optimal_energy, 1)}</Td>
@@ -1613,7 +1688,7 @@ function StoresTable({ rows }: { rows: SizedRowBase[] }) {
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtEnergy(r.initial, 1)}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtEnergy(r.delta, 1)}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtEnergy(r.delta, 1)}</Td>
             <Td align="right" mono>{fmtEnergy(r.optimal, 1)}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1661,7 +1736,7 @@ function LinksTable({ rows }: { rows: SizedRowBase[] }) {
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1)}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1)}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1)}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1681,7 +1756,7 @@ function LinksTable({ rows }: { rows: SizedRowBase[] }) {
 // inspection.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const RETIRED_COLOR = '#dc2626'  // danger red — applies to all retirement table headers
+const RETIRED_COLOR = 'var(--color-danger)'  // danger red — applies to all retirement table headers
 
 function RetirementGenerationTable({ rows, costMode }: { rows: RetiredRowBase[]; costMode: CostMode }) {
   const exportCSV = () => downloadCSV(

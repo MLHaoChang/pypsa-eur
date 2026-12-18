@@ -3,7 +3,7 @@
 // selected period) and the unnamed PyPSA 1.1 statistics index columns.
 import { describe, expect, it } from 'vitest'
 import type { CostBreakdown } from '../../api/simulation'
-import { capacityRows, costView, emissionsView, reserveMarginVerdict, type EmissionsPayload } from './summary'
+import { capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict, vollOf, type EmissionsPayload } from './summary'
 
 const COST = {
   capex: 900, capex_expansion: 300, opex: 100, total: 1000,
@@ -19,6 +19,11 @@ describe('costView', () => {
   })
   it('reads the selected period, where new build is not split per period', () => {
     expect(costView(COST, '2040')).toEqual({ total: 540, capital: 500, operating: 40, newBuild: null, period: 2040 })
+  })
+  it('a failed expansion compute is a null new build on the horizon, not a zero', () => {
+    // ui-modern 06: `capex_expansion` is null when the expansion compute raised.
+    const failed = { ...COST, capex_expansion: null } as unknown as CostBreakdown
+    expect(costView(failed, null)).toMatchObject({ total: 1000, capital: 900, newBuild: null, period: null })
   })
   it('no breakdown, no view', () => {
     expect(costView(null, null)).toBeNull()
@@ -62,6 +67,18 @@ describe('capacityRows', () => {
       ['solar', 'MW', 166.7, 156.7], ['gas', 'MW', 100, 0], ['battery', 'MW', 5, 0], ['h2', 'MWh', 50, 30],
     ])
   })
+  // Template-e2e 18: the grid supply's p_nom is a placeholder beyond the connection, not a site capacity.
+  it('leaves out the grid supply (the off-grid microgrid\'s 100 MW, the data centre\'s 500 MW)', () => {
+    const stats = [
+      { level_0: 'Generator', level_1: 'grid', 'Optimal Capacity': 500, 'Installed Capacity': 500 },
+      { level_0: 'Generator', level_1: 'solar', 'Optimal Capacity': 12, 'Installed Capacity': 12 },
+      { level_0: 'Link', level_1: 'grid', 'Optimal Capacity': 40, 'Installed Capacity': 40 },
+    ]
+    expect(capacityRows(stats, null).map(r => r.carrier)).toEqual(['solar'])
+    expect(hasGridSupply(stats)).toBe(true)
+    expect(hasGridSupply(stats.slice(1))).toBe(false)
+    expect(hasGridSupply(null)).toBe(false)
+  })
   it('new build is never negative: an extendable asset optimised below its starting size built nothing', () => {
     const [r] = capacityRows([{ level_0: 'Generator', level_1: 'wind', 'Optimal Capacity': 4, 'Installed Capacity': 10 }], null)
     expect(r.newBuild).toBe(0)
@@ -87,5 +104,21 @@ describe('reserveMarginVerdict', () => {
   })
   it('no margin set, no verdict', () => {
     expect(reserveMarginVerdict(null)).toBeNull()
+  })
+})
+
+// A1.7: VOLL is the payload's own, else cost / MWh from two known totals with
+// MWh > 0 — never a division by zero, never 0 for an unknown.
+describe('vollOf', () => {
+  it('prefers the payload VOLL, a real 0 included', () => {
+    expect(vollOf({ voll_eur_per_mwh: 3000, total_mwh: 2, total_cost_eur: 10 })).toBe(3000)
+    expect(vollOf({ voll_eur_per_mwh: 0, total_mwh: 2, total_cost_eur: 10 })).toBe(0)
+  })
+  it('derives cost / MWh only from two known totals with MWh > 0', () => {
+    expect(vollOf({ voll_eur_per_mwh: null, total_mwh: 4, total_cost_eur: 6000 })).toBe(1500)
+    expect(vollOf({ voll_eur_per_mwh: null, total_mwh: 0, total_cost_eur: 50 })).toBeNull()
+    expect(vollOf({ voll_eur_per_mwh: null, total_mwh: null, total_cost_eur: 50 })).toBeNull()
+    expect(vollOf({ voll_eur_per_mwh: null, total_mwh: 4, total_cost_eur: null })).toBeNull()
+    expect(vollOf(null)).toBeNull()
   })
 })

@@ -48,6 +48,7 @@ lists which Phase 2 turns into Messages-API content blocks.
 from __future__ import annotations
 
 import contextlib
+import copy
 import inspect
 import json
 import logging
@@ -494,7 +495,14 @@ def get_vintage_results() -> dict:
     return _h()
 
 
-def get_timeseries(component: str, name: str, attribute: str, period: int | None = None) -> dict:
+def get_timeseries(
+    component: str,
+    name: str,
+    attribute: str,
+    period: int | None = None,
+    start: int | None = None,
+    end: int | None = None,
+) -> dict:
     """
     Returns one time-series (component, name, attribute).
 
@@ -504,9 +512,10 @@ def get_timeseries(component: str, name: str, attribute: str, period: int | None
     frame, so a profile baked into the imported .nc is returned too. `period` is
     accepted for schema compatibility but the handler returns the full
     (multi-period) frame with a parallel `periods` array — filter client-side.
+    `start`/`end` (together) pick snapshot rows [start, end) of that frame.
     """
     from routers.network import get_timeseries as _h
-    return _h(component=component, attribute=attribute, columns=name)
+    return _h(component=component, attribute=attribute, columns=name, start=start, end=end)
 
 
 def list_all_timeseries(*, offset: int = 0, limit: int | None = None) -> dict:
@@ -526,8 +535,10 @@ def get_aggregate_load(section: str | None = None, names: str | None = None) -> 
     """
     Time-aligned sum of load p_set, by explicit names (CSV) or by section.
 
-    The handler returns a plain, already-NaN-safe dict ({index, values,
-    total_loads, loads_with_profile, peak, mean}) — no normalization needed.
+    The handler returns a plain, JSON-safe dict ({index, values, total_loads,
+    loads_with_profile, unknown_names, loads_without_profile, complete, gaps,
+    peak, mean}) — no normalization needed. A missing step is null, and
+    peak/mean are null unless the sum is complete.
     """
     from routers.network import aggregate_load_profile as _h
     return _h(section=section, names=names)
@@ -548,9 +559,29 @@ def get_asset_costs() -> dict:
     return _h()
 
 
+def _continuation_armed_here() -> bool:
+    """True when this conversation has a plan step that will continue it
+    when its job ends (LC-12). Unknown (no session, no project) counts as not armed."""
+    try:
+        from services import assistant_tasks
+        with _acting() as (db, _user):
+            session = _acting_session(db)
+            return session is not None and assistant_tasks.continuation_armed(session)
+    except Exception:  # noqa: BLE001 — the hint is advice; never fail a status read
+        return False
+
+
 def get_simulation_status() -> dict:
     from routers.simulation import get_status as _h
-    return _h()
+    out = _h()
+    if out.get("running") and not _continuation_armed_here():
+        # LC-24: nothing continues this chat by itself after a Stop (#542) and
+        # a plain turn arms no continuation, so the words must not promise one.
+        out = {**out, "follow_up": (
+            "No automatic update is armed for this run. Do not say you will "
+            "keep checking or report back; tell the user to ask again or watch "
+            "the run status.")}
+    return out
 
 
 def get_simulation_lock_status() -> dict:
@@ -579,7 +610,8 @@ _RESULTS_ENUM = (
     "losses", "carrier_kpis", "emissions", "transformers", "unit_commitment",
     "line_duals", "voltages", "line_reactive", "transformer_reactive",
     "prices", "price_drivers", "curtailment", "lost_load", "loads",
-    "asset_economics", "billing", "cfe_score", "value_flows", "plausibility",
+    "asset_economics", "billing", "cfe_score", "value_flows", "renewable_fraction",
+    "operating_reserve", "plausibility",
 )
 
 
@@ -617,6 +649,9 @@ _RESULTS_HANDLER_NAMES: dict[str, str] = {
     # Edge Investment Case P2 WP2.5.
     "billing": "get_billing",
     "cfe_score": "get_cfe_score",
+    "renewable_fraction": "get_renewable_fraction",
+    # homer-parity 01d.
+    "operating_reserve": "get_operating_reserve",
     # Edge Investment Case P3 WP3.4.
     "value_flows": "get_value_flows",
 }
@@ -702,7 +737,30 @@ def get_results(result_kind: str, source: str = "lopf", detail: str | None = Non
     if result_kind == "value_flows" and isinstance(result, dict) and result.get("status") == "ok":
         result = (_value_flow_lines_page(result, offset, limit) if detail == "lines"
                   else _value_flows_summary(result))
+    if result_kind == "operating_reserve" and isinstance(result, dict) and "per_snapshot" in result:
+        result = _operating_reserve_page(result, offset, limit)
     return _with_freshness(result)
+
+
+_RESERVE_ROWS = 24     # binding hours per read (homer-parity 01d)
+_RESERVE_HOLDERS = 5   # units named per binding hour
+
+
+def _operating_reserve_page(result: dict, offset: int = 0, limit: int | None = None) -> dict:
+    """The reserve for the model: only the binding hours, one page of them, each with its largest
+    holders. Every count is the true total, so the model never reads a cut list as the whole."""
+    rows = [r for r in result["per_snapshot"] if r.get("binding")]
+    start = max(0, int(offset or 0))
+    size = _RESERVE_ROWS if limit is None else max(1, min(int(limit), _RESERVE_ROWS))
+    page = []
+    for r in rows[start:start + size]:
+        holders = r.get("holders") or []
+        page.append({**{k: v for k, v in r.items() if k != "holders"},
+                     "holders": holders[:_RESERVE_HOLDERS], "holders_total": len(holders)})
+    out = {k: v for k, v in result.items() if k not in ("per_snapshot", "binding")}
+    return {**out, "hours_total": len(result["per_snapshot"]), "binding_hours_total": len(rows),
+            "binding_hours": page, "offset": start,
+            "note": "Only binding hours are listed; page with offset/limit."}
 
 
 def _results_for_run(result_kind: str, run_id: Any, *, reshaped: bool = False) -> dict:
@@ -716,7 +774,6 @@ def _results_for_run(result_kind: str, run_id: Any, *, reshaped: bool = False) -
     something else, such as the per-snapshot series or another source.
     """
     from services import retained_results, run_evidence
-    from services.results import dispatch_digest
 
     if not isinstance(run_id, str) or not run_evidence._valid_run_id(run_id):
         raise HTTPException(422, {"error_kind": "invalid_results_argument",
@@ -734,7 +791,7 @@ def _results_for_run(result_kind: str, run_id: Any, *, reshaped: bool = False) -
             f"A run keeps a digest of {result_kind!r} (the default LOPF read over all snapshots), "
             "not its per-snapshot series or another source; call it with run_id alone.",
             run_id=run_id, scope="historical", result_kind=result_kind,
-            digest_fields=list(dispatch_digest.FIELDS))
+            digest_fields=list(digest.fields))
     from services.workflow_tools import solve_freshness
 
     run_evidence._authority()
@@ -745,21 +802,30 @@ def _results_for_run(result_kind: str, run_id: Any, *, reshaped: bool = False) -
         if digest is None:
             data = get_results(result_kind)
         else:
-            live = digest()
+            live = digest.build()
             if live.get("status") != "ok":
                 return retained_results.unavailable(
                     "historical_scope_mismatch", "This run's results cannot be digested.",
                     reason=live.get("reason"), result_kind=result_kind, run_id=run_id,
                     run=run, **facts)
-            data = dispatch_digest.for_kind(live, result_kind)
+            data = digest.for_kind(live, result_kind)
         return {"status": "ok", "scope": "current", "result_kind": result_kind,
                 "data": data, "run_id": run_id, "run": run, **facts}
+    own = run_evidence.own_section(run_id) if run is None else None
+    if own is not None:
+        return retained_results.unavailable(
+            "historical_scope_mismatch",
+            f"Run {run_id} is a {own[0]} run, not a solve, so it keeps no {result_kind!r} "
+            f"results. It keeps its own {own[1]!r} section: open it with "
+            "discuss_project_run or export_run_evidence.",
+            run_id=run_id, scope="historical", result_kind=result_kind,
+            run_kind=own[0], kept_section=own[1], **facts)
     record, refused = retained_results.historical(section, run_id)
     if refused is not None:
         return {**refused, "result_kind": result_kind, "run_id": run_id, **facts,
                 "next_step": "Say this run is not the current result and offer to re-run."}
     return {"status": "ok", "scope": "historical", "result_kind": result_kind,
-            "data": (dispatch_digest.for_kind(record["data"], result_kind) if digest is not None
+            "data": (digest.for_kind(record["data"], result_kind) if digest is not None
                      else (record.get("data") or {}).get(result_kind)),
             "section": section, "run_id": run_id,
             "run": retained_results.run_ref(run_id, record, current=False), **facts,
@@ -1246,12 +1312,16 @@ def _component_index(component_class: str) -> list[str]:
     return [] if df is None else [str(x) for x in df.index]
 
 
-def bulk_update_components(component_class: str, names: list[str], updates: dict) -> dict:
-    """PATCH /api/network/_bulk."""
+def bulk_update_components(component_class: str, names: list[str], updates: dict,
+                           research_ref: str | None = None) -> dict:
+    """PATCH /api/network/_bulk. `research_ref` names the confirmed source row
+    (study harness 34); a call carrying it is always carded, and it is only
+    echoed back."""
     # Handler is bulk_update(body: dict) — it reads body.get("component_class"/
     # "names"/"updates"). The old BulkUpdateRequest model was removed; pass a dict.
     from routers.network import bulk_update as _h
-    return _h({"component_class": component_class, "names": names, "updates": updates})
+    out = _h({"component_class": component_class, "names": names, "updates": updates})
+    return {**out, "research_ref": research_ref} if research_ref else out
 
 
 # ── Carriers (1) ────────────────────────────────────────────────────────────
@@ -1323,6 +1393,45 @@ def get_asset_reference(view: str, component: str | None = None) -> dict:
     return R.get_attribute_catalog(component)
 
 
+def why_this_number(component: str | None = None, name: str | None = None, field: str | None = None,
+                    project: str | None = None, study_id: str | None = None,
+                    ledger_key: str | None = None, option_id: str | None = None,
+                    evidence_id: str | None = None, metric: str | None = None) -> dict:
+    """The provenance graph's walk for one number (provenance-graph 03): an asset field
+    (`GET /api/network/asset_schema/{component}/provenance/{name}/why/{field}`) or a Guided
+    ledger row on one option's fork (`GET .../studies/{study_id}/ledger/{key}/why`), or a
+    calculation metric an evidence record answered (`GET /api/chat/evidence/{evidence_id}/why/{metric}`,
+    provenance-graph 09). Reads only (COPILOT-1)."""
+    asset = (component, name, field)
+    ledger = (project, study_id, ledger_key, option_id)
+    calc = (evidence_id, metric)
+    if all(v is not None for v in calc) and all(v is None for v in asset + ledger):
+        from routers.chat import checked_evidence_why as _metric_why
+
+        if _ACTING_USER_ID.get() is None:
+            # An evidence record is its owner's: with no acting user it is refused as the route refuses a
+            # signed-out caller (`why_target_unknown`, 401), never read as anyone.
+            return _metric_why(evidence_id, metric, None)
+        return _route(_metric_why, evidence_id, metric)
+    if all(v is not None for v in asset) and all(v is None for v in ledger + calc):
+        from routers.network import get_asset_provenance_why as _asset_why
+
+        if _ACTING_USER_ID.get() is None:
+            # No acting user (a harness or smoke run): nothing to read memory as, so a memory-sourced value
+            # reads `uncompared` ("not visible to you") rather than the 401 `_route` would raise.
+            return _asset_why(component, name, field, None, None)
+        return _route(_asset_why, component, name, field)  # the acting user's own memory read (P4)
+    if all(v is not None for v in ledger) and all(v is None for v in asset + calc):
+        from routers.studies import get_ledger_row_why as _row_why
+
+        return _route(_row_why, study_id, ledger_key, option_id, project=_authorized_project(project))
+    raise HTTPException(status_code=422, detail={
+        "error_kind": "invalid_tool_args",
+        "message": "pass component, name and field (an asset field), or project, study_id, "
+                   "ledger_key and option_id (a Guided ledger row), or evidence_id and metric (a "
+                   "calculation metric), and nothing else"})
+
+
 def geocode_place(query: str) -> list[dict]:
     """`GET /api/geocode`: the configured geocoder's matches (its own timeout)."""
     from routers.geocode import geocode_search as _h
@@ -1385,6 +1494,115 @@ def fetch_site_context(name: str, site_id: str) -> dict:
     """`POST .../sites/{site_id}/context`: fetch upstream (bounded) and cache."""
     from routers.projects import fetch_site_context as _h
     return _route(_h, name, site_id)
+
+
+# ── LV08 R2: the site anchor (Site 3D, SC-01a) and the process view ─────────
+#
+# The Site 3D scene routes are served by the site_scene_* tools below (SC-07 S1); adopt
+# and the results overlay stay held for SC-07 (route parity `held-by-spec`).
+
+
+def _scene_refusal(exc) -> HTTPException:
+    """A `SceneError` as the status and `{error_kind, message, …}` its route answers with."""
+    return HTTPException(exc.status, exc.to_body()["detail"])
+
+
+def get_site_anchor(name: str) -> dict:
+    """`GET .../site-anchor`: `{version, revision, anchor}` (revision 0 and anchor null when unset)."""
+    from routers.site_scene import get_site_anchor as _h
+    from services.site_scene.contract import SceneError
+
+    project = _authorized_project(name)  # 404 for a project the caller may not see, as the route
+    try:
+        return _h(project=project)
+    except SceneError as exc:
+        raise _scene_refusal(exc) from None
+
+
+def set_site_anchor(name: str, lat: float, lng: float, source: str, confirmed: bool,
+                    expected_revision: int) -> dict:
+    """`PUT .../site-anchor` through `anchor.write_anchor` only, behind a card
+    (harness/edit_card_site_anchor.py). The route's own checks run here at
+    confirm: the project's ACL, the native edit lock (409 `project_locked`), the
+    anchor's validation and the revision compare-and-swap."""
+    from routers.site_scene import _check_lock
+    from services import site_location_apply
+    from services.site_scene.contract import SceneError
+
+    body = {"lat": lat, "lng": lng, "source": source, "confirmed": confirmed}
+    with _acting() as (db, user):
+        from routers.deps import require_project_access
+
+        project = require_project_access(name, db=db, user=user)
+        _check_lock(project, db, user)
+        try:  # write_anchor validates the anchor and compares the revision under the scene mutex
+            return site_location_apply.write_confirmed(project, body, expected_revision)
+        except SceneError as exc:
+            raise _scene_refusal(exc) from None
+
+
+# ── SC-07 S1: the Site 3D scene (services/site_scene/chat.py) ───────────────
+
+
+def site_scene_read(site_id: str | None = None, proposal_id: str | None = None) -> dict:
+    """`GET .../sites/{site_id}/scene` (and a pending proposal's status), bounded and summarized."""
+    from services.site_scene import chat
+    return chat.read(site_id=site_id, proposal_id=proposal_id)
+
+
+def site_scene_prepare(site_id: str, action: str, base_revision: int, inputs: dict) -> dict:
+    """`POST .../scene/proposals`: a preview only; owner/project from the server (G3), admitted per G2."""
+    from services.site_scene import chat
+    return chat.prepare(site_id, action, base_revision, inputs)
+
+
+def site_scene_apply(site_id: str, proposal_id: str, input_hash: str, expected_revision: int) -> dict:
+    """`POST .../proposals/{id}/apply` behind its card (harness/edit_card_site.py), exact preview only (G1)."""
+    from services.site_scene import chat
+    return chat.apply(site_id, proposal_id, input_hash, expected_revision)
+
+
+def site_scene_cancel(site_id: str, proposal_id: str) -> dict:
+    """`POST .../proposals/{id}/cancel`: the caller's own preview; unknown or expired changes nothing (G4)."""
+    from services.site_scene import chat
+    return chat.cancel(site_id, proposal_id)
+
+
+def site_scene_results(site_id: str, snapshot: str | None = None, period: str | None = None,
+                       window_from: str | None = None, window_to: str | None = None,
+                       run: str | None = None, building: str | None = None) -> dict:
+    """`GET .../scene/results` (SC-03): the route's numbers in words, bounded; the gate alone decides availability."""
+    from services.site_scene import chat_results
+    return chat_results.read(site_id, snapshot=snapshot, period=period, window_from=window_from,
+                             window_to=window_to, run=run, building=building)
+
+
+def get_process_view() -> dict:
+    """`GET /api/results/process_view` on the network the route reads: the
+    caller's foreground project, resolved per request as the route's is. A
+    foreground project the caller may not access is refused, never read."""
+    from routers.results import get_process_view as _h
+    from services import project_registry
+
+    project_uuid = PyPSAService.get_active_context().project_uuid
+    if project_uuid:
+        with _acting() as (db, user):
+            try:
+                project_registry.resolve_project(db, user, project_uuid)
+            except HTTPException:
+                raise HTTPException(404, {
+                    "error_kind": "not_authorized",
+                    "message": "The open project is not one you may read; open one of your own projects "
+                               "and ask again."}) from None
+    return _h()
+
+
+def get_grid_risk_production(project_id: str | None = None) -> dict:
+    """`GET /api/results/grid_risk_production` for the acting user: the open project only, resolved through the
+    project ACL before any file is read (`routers.results.grid_risk_production_payload`)."""
+    from routers.results import grid_risk_production_payload as _h
+
+    return _h(project_id)
 
 
 # ── Snapshots (4) ───────────────────────────────────────────────────────────
@@ -1707,6 +1925,7 @@ _LIBRARY_ERROR_KINDS = (
     {"error_kind": "library_reference_unknown"},
     {"error_kind": "reference_target_unsupported"}, {"error_kind": "currency_mismatch"},
     {"error_kind": "reference_confirmation_needed"},
+    {"error_kind": "tariff_currency_required"}, {"error_kind": "tariff_stamp_unreadable"},
 )
 _LIBRARY_CODES = {d["error_kind"]: d["error_kind"] for d in _LIBRARY_ERROR_KINDS}
 
@@ -2103,10 +2322,12 @@ def _attach_tariff_plan(name: str, version: int | None, replace_inline: bool) ->
     return ref, commercial, replaced
 
 
-def attach_tariff(name: str, version: int | None = None, replace_inline: bool = False) -> dict:
+def attach_tariff(name: str, version: int | None = None, replace_inline: bool = False,
+                  research_ref: str | None = None) -> dict:
     """Set `commercial.import_tariff_ref` to a Library tariff through the
     solver-config route (which resolves and pins it). An inline tariff that is
-    not this item is never replaced silently (review M2)."""
+    not this item is never replaced silently (review M2). `research_ref` names
+    the confirmed source row (issue 09); a call carrying it is always carded."""
     from models.schemas import SolverConfigSchema
     from routers.simulation import update_solver_config as _put
 
@@ -2116,7 +2337,7 @@ def attach_tariff(name: str, version: int | None = None, replace_inline: bool = 
     return {"import_tariff_ref": ref,
             "import_tariff": {"id": bound.get("id"), "name": bound.get("name"),
                               "items": len(bound.get("items") or [])},
-            "replaced": replaced}
+            "replaced": replaced, **({"research_ref": research_ref} if research_ref else {})}
 
 
 # ── LV08 B2a (12) — live-voice 08 slice B2 ──────────────────────────────────
@@ -2251,7 +2472,19 @@ def put_library_item(kind: str, name: str, payload: dict, meta: dict | None = No
         body = ItemIn(payload=payload, meta=meta or {})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=_safe_text(exc, 300)) from exc
-    return _library_call(_h, _library_kind(kind), name, body, org_id=None).model_dump(mode="json")
+    try:
+        return _library_call(_h, _library_kind(kind), name, body,
+                             org_id=None).model_dump(mode="json")
+    except HTTPException as exc:
+        if isinstance(exc.detail, dict) and exc.detail.get("error_kind") == \
+                "tariff_currency_required":
+            # This caller can state the currency, so its words keep that half (UX 10).
+            raise HTTPException(status_code=exc.status_code, detail={
+                "error_kind": "tariff_currency_required",
+                "message": f"{exc.detail['message'][:300].removesuffix(', or state the currency.')}, "
+                           "or state payload.currency (a three-letter ISO 4217 code, "
+                           "such as EUR)."}) from exc
+        raise
 
 
 def get_finance_inputs() -> dict:
@@ -2547,6 +2780,24 @@ def define_participants(template: str | None = None, config: dict | None = None,
         value = None if clear else config
     state = _value_flow_call(_get)
     current = state.get("value_flows")
+    if isinstance(value, dict) and template is None and "splits" not in value:
+        # K4: a config without `splits` keeps the stored ones its parties
+        # still name; the rest are dropped with a note, never silently.
+        from services.commercial import participants as P
+
+        try:
+            parsed = P.parse_value_flows(value)
+        except P.ValueFlowsInvalid:
+            parsed = None                       # the PUT names the error
+        if parsed is not None:
+            carried, dropped = P.carry_splits(parsed, current)
+            if carried.splits:
+                value = {**value, "splits": [x.model_dump(mode="json") for x in carried.splits]}
+            notes += dropped
+    if value is None and isinstance(current, dict):
+        # K4 (GK B): clearing drops every stored split; name them as replace does.
+        notes += [f"split_dropped:{x.get('stream')}" for x in current.get("splits") or []
+                  if isinstance(x, dict)]
     if current is not None and _vf_normal(current) != _vf_normal(value) and not replace:
         raise HTTPException(status_code=409, detail={
             "error_kind": "value_flows_would_be_replaced",
@@ -2555,7 +2806,13 @@ def define_participants(template: str | None = None, config: dict | None = None,
                          if state.get("status") == "ok" and isinstance(current, dict) else
                          "the project holds a stored value-flow config that does not "
                          "validate; ")
+                        + ("it would drop the split of "
+                           + ", ".join(x.split(":", 1)[1] for x in notes
+                                       if x.startswith("split_dropped:")) + "; "
+                           if any(x.startswith("split_dropped:") for x in notes) else "")
                         + "confirm with the user, then call again with replace=true"),
+            # K4: the board splits this write would drop, named before the user confirms.
+            "splits_dropped": [x.split(":", 1)[1] for x in notes if x.startswith("split_dropped:")],
             "current_participants": [str(x.get("id"))[:60] for x in
                                      (current.get("participants") or [])
                                      if isinstance(x, dict)][:10]
@@ -2730,7 +2987,9 @@ def run_investment_case(owner: str | None = None) -> dict:
 
     def start():
         with _ic_errors():
-            return _h(body)
+            # No HTTP caller here: `user=None` makes the handler take the
+            # requester from the chat's acting user (project-viewer-role 02).
+            return _h(body, user=None)
 
     out = _campaign_gated("investment_case", start)
     out = {k: (_cut(v) if k in ("owner", "case_id") else v) for k, v in out.items()}
@@ -3045,6 +3304,11 @@ def solve_ppa_price(target_irr: float, target_year: int,
     if blocked:
         _ic_raise(409, "investment_case_busy", blocked)
     n = PyPSAService.get_network()
+    from services.provenance_graph import runs
+
+    if runs.kept_run_stale():
+        _ic_raise(409, "investment_case_not_solved",
+                  "the inputs changed since the last solve: re-run it, the PPA price is solved on its dispatch")
     if not _dispatch_ready(n):
         _ic_raise(409, "investment_case_not_solved",
                   "solve the network first: the PPA price is solved on the solved dispatch")
@@ -3336,6 +3600,349 @@ def explain_cashflow(detail: str = "summary") -> dict:
     return out
 
 
+# ── Business case (4) — business case 08b (GK B (54) plan GO, D1–D9) ─────────
+# Each tool calls its route's own handler in process, so validation, the
+# If-Match check and the study mesh are the route's. The routes' refusals carry
+# `{"code": …}`; each is re-raised under a fixed kind (literals for the manifest
+# guard). The preset stays panel-only (GK B (54) Q3); a price comes only from the
+# user, cited and shown on the card (`services/business_case/chat_edit.py`).
+
+_BC_ERROR_KINDS = (
+    {"error_kind": "business_case_inputs_missing"}, {"error_kind": "business_case_inputs_invalid"},
+    {"error_kind": "business_case_changed"}, {"error_kind": "investment_case_missing"},
+    {"error_kind": "business_case_busy"}, {"error_kind": "business_case_request_invalid"},
+    {"error_kind": "solver_in_flight"}, {"error_kind": "finance_inputs_missing"},
+    {"error_kind": "finance_inputs_invalid"}, {"error_kind": "empty_edit"},
+)
+# Route code → kind (the inputs PUT and the run POST).
+_BC_CODES = {
+    "business_case_inputs_missing": "business_case_inputs_missing",
+    "business_case_inputs_invalid": "business_case_inputs_invalid",
+    "solver_config_invalid": "business_case_inputs_invalid",
+    "business_case_changed": "business_case_changed",
+    "network_busy": "business_case_busy",
+    "investment_case_missing": "investment_case_missing",
+    "solver_in_flight": "solver_in_flight",
+    "finance_inputs_missing": "finance_inputs_missing",
+    "finance_inputs_invalid": "finance_inputs_invalid",
+}
+assert set(_BC_CODES.values()) <= {d["error_kind"] for d in _BC_ERROR_KINDS}
+_BC_SUMMARY_CHARS = 3500
+_BC_INPUTS_CHARS = 6000
+# Cut first when a summary outgrows the cap; each cut is named in `truncated`.
+_BC_CUT_ORDER = ("outputs", "flags", "assumed", "break_even", "kpis")
+_BC_CITABLE_TURNS = 5
+_BC_NO_DATA = ("no business-case run and no stored report: run the investment case, set "
+               "the lines with set_business_case_lines, then run_business_case")
+
+
+@contextlib.contextmanager
+def _bc_errors():
+    """Re-raise the business-case routes' refusals under a fixed kind. A 409
+    without a code is the study mesh (a solve or another study running)."""
+    try:
+        yield
+    except HTTPException as exc:
+        d = exc.detail
+        if isinstance(d, dict) and "error_kind" in d:
+            raise
+        code = str(d.get("code") or "") if isinstance(d, dict) else ""
+        if code in _BC_CODES:
+            kind = _BC_CODES[code]
+        elif exc.status_code == 409 and not code:
+            kind = "business_case_busy"
+        else:
+            raise
+        detail = {"error_kind": kind,
+                  "message": str(d.get("message", "") if isinstance(d, dict) else d)[:500]}
+        if code and code != kind:
+            detail["code"] = code
+        for key in ("reason", "changed"):
+            if isinstance(d, dict) and d.get(key) is not None:
+                detail[key] = d[key]
+        if isinstance(d, dict) and isinstance(d.get("errors"), list):
+            detail["errors_total"] = len(d["errors"])
+            detail["errors"] = _fit([str(e)[:200] for e in d["errors"]])
+        raise HTTPException(status_code=exc.status_code, detail=detail) from exc
+
+
+def _bc_ne(obj, key: str | None = None):
+    """A stored report value as the model reads it: an unknown number is "not
+    established", never 0 or null (plan C12)."""
+    if isinstance(obj, dict):
+        return {k: _bc_ne(v, k) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_bc_ne(v) for v in obj]
+    if key == "value" or isinstance(obj, float):
+        return _ne(obj)
+    return obj
+
+
+def _bc_verdict(report: dict, verdict) -> dict:
+    """The verdict as the model reads it: an unknown list of defaults is "not
+    established", never an empty one."""
+    v = _bc_ne(verdict(report))
+    if v.get("rests_on_defaults") is None:
+        v["rests_on_defaults"] = _NE
+    return v
+
+
+def _bc_to_ask() -> list[dict]:
+    """The stored lines' empty values the user must give (business case 14), so the
+    assistant asks them and never invents one; [] when none are stored."""
+    from routers.results import _bc_raw
+    from services.business_case.preset_apply import to_ask
+
+    raw = _bc_raw()
+    return to_ask(raw) if isinstance(raw, dict) else []
+
+
+def _bc_assumed_says(a: dict) -> str:
+    """One assumed default as the report lists it: line, column, value, source, year."""
+    value = a.get("value")
+    shown = f"{value:g}" if isinstance(value, (int, float)) else _ne(value)
+    return (f"{a.get('line')} {a.get('column')}: {shown} {a.get('unit') or ''}".rstrip()
+            + f" (assumed; {a.get('source')}, {a.get('source_year')})")
+
+
+def _bc_citable_turns() -> list[dict]:
+    """The acting user's own last typed turns in this project, each with the
+    `turn_id` a price citation names (the run intake's `_typed_text` rule)."""
+    from services import run_intake
+    from services.business_case.chat_edit import _Host
+
+    try:  # an unsaved project, or one the user cannot open: no turn is citable
+        host = _Host().get()   # the same host the price citations are read on
+    except (run_intake.IntakeError, HTTPException):
+        return []
+    out = []
+    for record in reversed(host.turns):
+        if len(out) >= _BC_CITABLE_TURNS:
+            break
+        if not isinstance(record, dict):
+            continue
+        tid = run_intake.turn_id(record)
+        text = run_intake._typed_text(host, tid)
+        if text is not None:
+            out.append({"turn_id": tid, "text": text[:300], "cut": len(text) > 300})
+    return out
+
+
+def _bc_inputs() -> dict:
+    from routers.results import get_business_case_inputs as _h
+
+    out = dict(_h())
+    bc = out.get("business_case")
+    lines = ((bc or {}).get("inputs") or {}).get("lines") if isinstance(bc, dict) else None
+    if isinstance(lines, list) and _json_len(out) > _BC_INPUTS_CHARS:
+        kept, used = [], _json_len({**out, "business_case": {**bc, "inputs": {
+            **bc["inputs"], "lines": []}}})
+        for ln in lines:
+            cost = _json_len(ln) + 2
+            if used + cost > _BC_INPUTS_CHARS:
+                break
+            kept.append(ln)
+            used += cost
+        out["business_case"] = {**bc, "inputs": {**bc["inputs"], "lines": kept}}
+        out["truncated"] = {"lines": [str(ln.get("name"))[:80] for ln in lines[len(kept):]
+                                      if isinstance(ln, dict)]}
+        out["warning"] = ("lines were cut to fit the chat: do NOT send this object back to "
+                          "set_business_case_lines (the cut lines would be removed)")
+    out["citable_turns"] = _bc_citable_turns()
+    out["hint"] = ("send the whole business_case back to set_business_case_lines with "
+                   "if_match=digest; a new or changed price needs a citation of the user's "
+                   "own words (turn_id + quote from citable_turns), an upload cell or a PDF "
+                   "page; linked_share is the line's SOLD share, never a lease-up factor")
+    return out
+
+
+# Cut first when the options outgrow the cap, whole entries from the end (never part of a
+# unit list); the refusals go last. Each cut is named in `truncated`.
+_BC_OPTIONS_CUT_ORDER = ("offered_rows", "outputs", "refusals")
+
+
+def _bc_options_cut(out: dict) -> dict:
+    cut: dict = {}
+    for section in _BC_OPTIONS_CUT_ORDER:
+        while _json_len(out) > _BC_INPUTS_CHARS and out.get(section):
+            gone = out[section].pop()
+            if section == "outputs":
+                out["units_by_source"]["linked"].pop(gone["id"], None)
+            cut.setdefault(section, []).append(
+                str(gone.get("id") or gone.get("name") or gone.get("field") or gone.get("code"))[:80])
+    return cut
+
+
+def _bc_options() -> dict:
+    """The line table's options and the refusals of the stored lines (bc 16), as the
+    route reads them: one source, no re-derivation. A busy model is `business_case_busy`;
+    None stays None with its reason (never [])."""
+    from routers.results import get_business_case_options as _h
+
+    with _bc_errors():
+        out = copy.deepcopy(_h())
+    cut = _bc_options_cut(out)
+    if cut:
+        out["truncated"] = cut
+        out["truncated_note"] = ("cut to fit the chat, whole entries only: "
+                                 + ", ".join(cut) + "; a cut output is NOT offered here, "
+                                 "not 'has no units'; say the rest was not read")
+    out["hint"] = ("offer a unit only from units_by_source; name each refusal in plain words "
+                   "(its field and why); a part that reads None was not read, say so")
+    return out
+
+
+def get_business_case(detail: str = "summary") -> dict:
+    """The business-case run and its stored report (detail='summary'), the
+    stored inputs with their digest and the citable turns (detail='inputs'), or what
+    the line table offers and refuses (detail='options')."""
+    from routers.results import get_business_case as _h
+    from services.business_case.verdict import verdict as bc_verdict
+
+    if detail not in ("summary", "inputs", "options"):
+        _ic_raise(422, "business_case_request_invalid",
+                  "detail is 'summary', 'inputs' or 'options'")
+    if detail == "inputs":
+        return _bc_inputs()
+    if detail == "options":
+        return _bc_options()
+    body = _h()
+    if getattr(body, "status_code", None) == 204:
+        out = _no_data("business_case", _BC_NO_DATA)
+        asks = _bc_to_ask()
+        if asks:
+            out["to_ask"] = asks
+        return out
+    report = body.get("report") or None
+    st = body.get("staleness") or {}
+    run = {k: body.get(k) for k in ("status", "stage", "stages_done", "error", "error_code",
+                                     "refusal") if body.get(k) is not None}
+    out: dict = {"run": run, "report": {"present": bool(report), "stale": st.get("stale"),
+                                        "changed": st.get("changed") or [],
+                                        "reason": st.get("reason")}}
+    if report and st.get("stale") is False:
+        out.update(currency=report.get("currency"), basis=report.get("basis"),
+                   pnl_years=(report.get("pnl") or {}).get("years"),
+                   kpis=_bc_ne(report.get("kpis") or {}),
+                   break_even=_bc_ne(report.get("break_even")),
+                   outputs=_bc_ne(report.get("outputs") or {}),
+                   flags=list(report.get("flags") or []),
+                   assumed=([_bc_assumed_says(a) for a in report["assumed"]]
+                            if isinstance(report.get("assumed"), list) else _NE),
+                   assumed_total=(len(report["assumed"])
+                                  if isinstance(report.get("assumed"), list) else _NE),
+                   verdict=_bc_verdict(report, bc_verdict))
+        # BC 15: the lease-up the run applied and its basis, so an answer about the
+        # result never reads it as full volume, and each typed line's stated volume
+        # class (BC 18). Absent at 100 %.
+        out.update({k: v for k, v in (report.get("pnl") or {}).items()
+                    if k in ("volume_factor", "volume_factor_note", "volume_factor_ignored",
+                             "volume_class")})
+        cut = []
+        for section in _BC_CUT_ORDER:
+            if _json_len(out) <= _BC_SUMMARY_CHARS:
+                break
+            out.pop(section, None)
+            cut.append(section)
+        if cut:
+            out["truncated"] = cut
+            out["truncated_note"] = ("cut to fit the chat: " + ", ".join(cut) + "; the "
+                                     "results workbook (export_results_workbook) has them all")
+    elif report:
+        out["figures"] = ("not shown: the stored business case is STALE ("
+                          + (", ".join(out["report"]["changed"]) or str(st.get("reason")))
+                          + " changed since it ran); say so, and run_business_case again")
+    asks = _bc_to_ask()
+    if asks:
+        out["to_ask"] = asks
+    out["hint"] = ("an unknown number reads 'not established': NEVER report it as 0; "
+                   "the P&L by year is in the results workbook")
+    return out
+
+
+def set_business_case_lines(if_match: str, business_case: dict | None = None,
+                            clear: bool = False, citations: list | None = None,
+                            set: dict | None = None) -> dict:  # noqa: A002 (the tool's arg)
+    """Replace (or, with clear=true, remove) the business-case inputs through
+    `PUT /api/results/business_case/inputs`, always with the digest the model
+    read. A new or changed price must cite the user (GK B (54) Q1). `set` patches
+    named cells of the stored lines instead (business case 14; GK B (56) Q4)."""
+    from routers.results import BusinessCaseIn, put_business_case_inputs as _h
+    from services.business_case import chat_edit
+
+    plan = chat_edit.plan({"if_match": if_match, "business_case": business_case,
+                           "clear": clear, "citations": citations, "set": set})
+    with _bc_errors():
+        out = _h(BusinessCaseIn(business_case=plan["new"]), if_match=plan["tag"])
+    # The card's receipt carries every value; the stored object is not echoed (it can pass
+    # the chat's cap): get_business_case(detail='inputs') reads it.
+    stored = out.get("business_case") or {}
+    lines = (stored.get("inputs") or {}).get("lines") or []
+    return {"status": out.get("status"), "digest": out.get("digest"), "lines": len(lines),
+            "hint": "the next edit passes this digest as if_match; run_business_case runs it"}
+
+
+def apply_business_case_preset(if_match: str, variant: str | None = None,
+                               rows: list | None = None) -> dict:
+    """Store the active template's business-case preset (a variant) or the offered rows
+    the user picked, every default filled by the server from the pinned pack (business
+    case 14). Returns what the user must still give (`to_ask`), never a guess."""
+    from routers.results import BusinessCaseIn, put_business_case_inputs as _h
+    from services.business_case import preset_apply
+
+    plan = preset_apply.plan({"if_match": if_match, "variant": variant, "rows": rows})
+    with _bc_errors():
+        out = _h(BusinessCaseIn(business_case=plan["new"]), if_match=plan["tag"])
+    lines = (plan["new"].get("inputs") or {}).get("lines") or []
+    # Compact (a result past the harness's 4000-char cut spills): each default's value,
+    # year and the start of its source; the card showed every source in full.
+    assumed = [f"{ln['name']} {col}: {a['value']:g} {a['unit']} ({a['source_year']}; "
+               f"{_short(a['source'], 70)})" for ln in lines
+               for col, a in (ln.get("assumed") or {}).items()]
+    if kw := plan["new"].get("kw_per_gpu_assumed"):  # the case-level default (C#19, P3)
+        assumed.append(f"kW per GPU: {kw['value']:g} {kw['unit']} ({kw['source_year']}; "
+                       f"{_short(kw['source'], 70)})")
+    return {"status": out.get("status"), "digest": out.get("digest"), "lines": len(lines),
+            "preset": plan["new"]["inputs"].get("preset"),
+            "break_even_line": plan["new"].get("break_even_line"),
+            "to_ask": plan["to_ask"], "assumed": assumed, "assumed_total": len(assumed),
+            "hint": ("ask the user for every to_ask value with ask_user (never invent "
+                     "one) and store them with set_business_case_lines, citing the "
+                     "user's words; offer the assumed defaults with their source and "
+                     "year in one Assumptions card")}
+
+
+def _short(text, n: int) -> str:
+    text = str(text)
+    return text if len(text) <= n else text[: n - 1] + "\u2026"
+
+
+def run_business_case() -> dict:
+    """Start the business-case run on the stored investment case. Campaign-gated
+    like the studies (0 solves: it values the investment case's own solve)."""
+    from routers.results import post_business_case as _h
+
+    def start():
+        with _bc_errors():
+            # As run_investment_case: the requester is the chat's acting user.
+            return _h(user=None)
+
+    out = dict(_campaign_gated("business_case", start))
+    out["hint"] = ("poll get_business_case() until status is done / refused / failed; a "
+                   "refused run names its code and field")
+    return out
+
+
+def abort_business_case() -> dict:
+    """
+    Ask a running business-case run to stop at its next stage; it stores
+    nothing. IDEMPOTENT, and 200 even when the run has already finished; 404
+    only when no run was recorded in this session (as abort_investment_case).
+    """
+    from routers.results import post_business_case_abort as _h
+    return _h()
+
+
 # ── Decision study (6) — U3: the guided face's question, by chat ─────────────
 #
 # Thin wrappers over `routers/studies.py`, called in-process through `_route`
@@ -3393,8 +4000,9 @@ def run_decision_study(project: str, study_id: str, stage: str = "options",
     """
     Start a run: `options` solves every option (`POST .../run`); `tornado`
     tests the best option against each key assumption's range
-    (`POST .../findings/tornado`). Both return at once; poll
-    `get_study_findings`.
+    (`POST .../findings/tornado`). Both return at once. Run each as a
+    `start_task` plan step: the plan waits on the run and the conversation
+    continues when it ends, so do not poll.
     """
     from routers import studies as R
     from services.study import chat_view
@@ -3555,6 +4163,130 @@ def delete_decision_study(project: str, study_id: str) -> dict:
     return {"deleted": study_id}
 
 
+def compare_supply_architectures(project: str, study_id: str, action: str = "start",
+                                 architectures: list[str] | None = None,
+                                 budget_solves: int | None = None) -> dict:
+    """
+    homer-parity 03a: start (`POST .../supply-architectures`) or stop
+    (`.../abort`) the comparison of the study base project's supply
+    architectures; poll `get_supply_architectures`.
+    """
+    from routers import studies as R
+
+    if action not in ("start", "abort"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "supply_architectures_action_invalid",
+            "message": f"action must be 'start' or 'abort', got '{_cut(action, 40)}'"})
+    ap = _authorized_project(project)
+    if action == "abort":
+        return {"action": action,
+                **_route(R.abort_supply_architectures, study_id, project=ap)}
+    body = R.SupplyArchitecturesRequest(architectures=architectures,
+                                        budget_solves=budget_solves)
+    out = _route(R.start_supply_architectures, study_id, body, project=ap)
+    return {"action": action, **out,
+            "next_step": ("get_supply_architectures says how far it is, and reads the "
+                          "table once it has finished.")}
+
+
+def get_supply_architectures(project: str, study_id: str) -> dict:
+    """`GET .../supply-architectures`: progress while it runs, else the table
+    cut to each architecture's status, cost, capex, renewable fraction and sizes."""
+    from routers import studies as R
+
+    rec = _route(R.get_supply_architectures, study_id, project=_authorized_project(project))
+    if rec.get("status") == "running":
+        return {"running": {k: rec.get(k) for k in (
+            "status", "current", "architectures", "solves_estimated", "solves_charged")}}
+    keep = ("architecture_id", "label", "status", "total_cost_eur_per_year", "capex_eur",
+            "renewable_fraction", "unavailable", "error")
+    rows = [{**{k: r.get(k) for k in keep if k in r},
+             "sizes": {s["asset"]: {"size": s.get("size"), "unit": s.get("unit")}
+                       for s in r.get("sizes") or []}}
+            for r in rec.get("rows") or []]
+    return {"status": rec.get("status"), "stale": rec.get("stale"),
+            "best_architecture_id": rec.get("best_architecture_id"),
+            "renewable_fraction_basis": rec.get("renewable_fraction_basis"),
+            "rows": rows, "error": rec.get("error"), "reason": rec.get("reason"),
+            "note": ("A null figure was not computed (its reason is in unavailable): "
+                     "never report it as 0. An infeasible, failed or not_reached row "
+                     "has no best system.")}
+
+
+def compare_system_types(project: str, study_id: str, action: str = "start",
+                         x_variable: str | None = None, y_variable: str | None = None,
+                         x_values: list[float] | None = None,
+                         y_values: list[float] | None = None,
+                         architectures: list[str] | None = None,
+                         budget_solves: int | None = None) -> dict:
+    """
+    homer-parity 03b: start (`POST .../system-type-map`) or stop (`.../abort`)
+    the optimal system type map; poll `get_system_type_map`.
+    """
+    from routers import studies as R
+
+    if action not in ("start", "abort"):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "system_type_map_action_invalid",
+            "message": f"action must be 'start' or 'abort', got '{_cut(action, 40)}'"})
+    ap = _authorized_project(project)
+    if action == "abort":
+        return {"action": action, **_route(R.abort_system_type_map, study_id, project=ap)}
+    if not x_variable or not y_variable:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "axis_missing",
+            "message": "name both variables: x_variable and y_variable"})
+    body = R.SystemTypeMapRequest(
+        x=R.SystemTypeMapAxis(variable=x_variable, values=x_values),
+        y=R.SystemTypeMapAxis(variable=y_variable, values=y_values),
+        architectures=architectures, budget_solves=budget_solves)
+    out = _route(R.start_system_type_map, study_id, body, project=ap)
+    return {"action": action, **out,
+            "next_step": ("get_system_type_map says how far it is, and reads the map "
+                          "once it has finished.")}
+
+
+def get_system_type_map(project: str, study_id: str) -> dict:
+    """`GET .../system-type-map`: progress while it runs, else each cell's winner
+    and its cost gap to the runner-up, with every architecture's status."""
+    from routers import studies as R
+
+    rec = _route(R.get_system_type_map, study_id, project=_authorized_project(project))
+    if rec.get("status") == "running":
+        return {"running": {k: rec.get(k) for k in (
+            "status", "current", "architectures", "axes", "solves_estimated",
+            "solves_charged")}}
+    return {"status": rec.get("status"), "stale": rec.get("stale"),
+            "axes": rec.get("axes"), "cells": rec.get("cells"),
+            "error": rec.get("error"), "reason": rec.get("reason"),
+            "note": ("A cell with no winner had no architecture solved there; all_solved "
+                     "false means some architecture did not solve in it. A gap is per "
+                     "year and null when fewer than two architectures solved: never "
+                     "report it as 0. A cell's clipped list names a solar or wind "
+                     "multiplier held at nameplate and the share of the resource "
+                     "energy that removed.")}
+
+
+def get_grid_extension_break_even(project: str, study_id: str, architecture_id: str,
+                                  eur_per_km: float, grid_supply_npc: float,
+                                  grid_basis: dict, fixed_eur: float = 0.0,
+                                  max_km: float = 10_000.0) -> dict:
+    """homer-parity 03d: `POST .../grid-extension-break-even` (writes nothing)."""
+    from routers import grid_extension as R
+
+    try:
+        body = R.GridExtensionRequest(
+            architecture_id=architecture_id, eur_per_km=eur_per_km,
+            grid_supply_npc=grid_supply_npc, grid_basis=grid_basis,
+            fixed_eur=fixed_eur, max_km=max_km)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "grid_extension_input_invalid",
+            "message": _cut(str(exc), 300)}) from None
+    return _route(R.grid_extension_break_even_route, study_id, body,
+                  project=_authorized_project(project))
+
+
 # ── Project settings and scope (5) — LV08 B1 ────────────────────────────────
 
 
@@ -3593,12 +4325,22 @@ def update_project_scenario_metadata(name: str, description: str | None | _Unset
     return _route(_h, name, body)
 
 
-def update_project_settings(name: str, derive_lengths_from_geometry: bool) -> dict:
-    """`PATCH .../settings`: the project's settings table in metadata.json."""
+def update_project_settings(name: str, derive_lengths_from_geometry: bool | None | _Unset = _UNSET,
+                            backup_autonomy_h: float | None | _Unset = _UNSET,
+                            poc_xr: float | None | _Unset = _UNSET) -> dict:
+    """`PATCH .../settings`: the settings table in metadata.json; only the keys sent are written;
+    null resets a key to its default. The request model is the router's own, so a bad value is refused by its validation (422)."""
     from models.schemas import UpdateProjectSettingsRequest
     from routers.projects import update_project_settings as _h
 
-    body = UpdateProjectSettingsRequest(derive_lengths_from_geometry=derive_lengths_from_geometry)
+    from pydantic import ValidationError
+
+    try:
+        body = UpdateProjectSettingsRequest(**{k: v for k, v in (
+            ("derive_lengths_from_geometry", derive_lengths_from_geometry),
+            ("backup_autonomy_h", backup_autonomy_h), ("poc_xr", poc_xr)) if v is not _UNSET})
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False)) from exc
     return _route(_h, name, body)
 
 
@@ -3607,7 +4349,21 @@ def update_project_settings(name: str, derive_lengths_from_geometry: bool) -> di
 
 def validate_network() -> list[dict]:
     from routers.simulation import preflight as _h
-    return _h()
+    from services.assurance_artifacts import exact_or_none, import_status, record_validation
+
+    # H10 (AA-05 S3): the exact inputs are read before and after the check, and
+    # a pass counts only when the two reads agree, so an edit during it can
+    # never be recorded as validated (R3, GK B T2).
+    ctx = PyPSAService.get_active_context()
+    before = exact_or_none(ctx)
+    result = _h()
+    if not isinstance(result, dict) or "ok" not in result:
+        return result  # deferred while a solve is live
+    exact = before if before is not None and exact_or_none(ctx) == before else None
+    # A pass is recorded in the app-data store; the network is never touched (R1, R2).
+    if result["ok"] and not result.get("errors") and exact is not None:
+        record_validation(ctx, exact)
+    return {**result, "import_status": import_status(ctx, exact)}
 
 
 def check_solver_availability() -> dict:
@@ -3739,7 +4495,7 @@ _ADEQUACY_NO_DATA_HINTS: dict[str, str] = {
     ),
     "eh_study": "no Energy Hub reference-design study has run in this session",
     "eh_reference_design": (
-        "no Energy Hub ReferenceDesignReport has been stored — run "
+        "no reliability study has been stored — run "
         "run_eh_study first"
     ),
     "eh_redundancy": "no EH study with the redundancy stage has run",
@@ -3808,7 +4564,8 @@ def get_adequacy_results(kind: str) -> Any:
     a lookup dict, a 400 on an unknown kind, and one path outlier.
     """
     handler = _resolve_adequacy_handler(kind)
-    return _adequacy_payload(kind, handler())
+    result = handler()
+    return _adequacy_payload(kind, result)
 
 
 def adequacy_path_for(kind: str) -> str:
@@ -3874,7 +4631,15 @@ def get_project_flow(name: str) -> dict:
     notes, through the same handler as ``GET /api/projects/{name}/flow``."""
     from routers.flow import get_project_flow as _h
 
-    return _route(_h, project=_authorized_project(name))
+    out = _route(_h, project=_authorized_project(name))
+    # The per-section component lists are for Guided's cards. They grow with the
+    # network, so the model's copy leaves them out (list_components has them).
+    if isinstance(out, dict):
+        for row in out.get("sections") or []:
+            if isinstance(row, dict):
+                row.pop("holds", None)
+                row.pop("holds_total", None)
+    return out
 
 
 def get_reliability_goal(name: str) -> dict:
@@ -3886,55 +4651,6 @@ def get_reliability_goal(name: str) -> dict:
     project = _authorized_project(name)
     _require_open(project)
     return _route(_h, project=project)
-
-
-def get_feature_guide(tour: str | None = None, field: str | None = None) -> dict:
-    """The in-app guide (P21) the GUI's tours and hover tips show — the same
-    wording, so explanations match the screen. ``tour`` returns one tour's
-    steps; ``field`` one field's help; neither returns the index."""
-    from services.guides import load_guide
-    guide = load_guide("eh_fmea")
-    if field is not None:
-        text = guide["fields"].get(field)
-        if text is None:
-            raise HTTPException(
-                404, f"no guide entry for field {field!r}; known: "
-                f"{sorted(guide['fields'])}")
-        return {"field": field, "help": text}
-    if tour is not None:
-        t = guide["tours"].get(tour)
-        if t is None:
-            raise HTTPException(
-                404, f"no tour {tour!r}; known: {sorted(guide['tours'])}")
-        return {"tour": tour, **t}
-    return {"tours": {k: {"title": v["title"], "intro": v.get("intro"),
-                          "steps": len(v["steps"])}
-                      for k, v in guide["tours"].items()},
-            "fields": sorted(guide["fields"])}
-
-
-def review_eh_study() -> dict:
-    """Analyse the latest Energy Hub study (P22): findings with evidence,
-    recommendations and exact tool actions the user may choose to apply.
-    One source with ``GET /api/results/eh_review`` (P24):
-    ``eh_review.review_latest``."""
-    from routers import results as R
-    from services.adequacy.eh_review import review_latest
-
-    record = R.get_eh_study()
-    return review_latest(
-        R._state, record if isinstance(record, dict) else None,
-        no_data_message=_ADEQUACY_NO_DATA_HINTS["eh_reference_design"])
-
-
-def suggest_eh_setup(archetype: str | None = None) -> dict:
-    """Suggested Energy Hub tags for the live network (P25): the grid import
-    Link, the point-of-connection bus, critical buses, and units without
-    outage data — each with a reason and a ready update_component /
-    bulk_update_components action. READ: nothing is applied; the write tools
-    confirm whatever the user picks."""
-    from services.adequacy.eh_setup import suggest_eh_setup as _suggest
-    return _suggest(PyPSAService.get_network(), archetype=archetype)
 
 
 def _campaign_gated(study: str, start, **estimate_kwargs):
@@ -3952,11 +4668,17 @@ def _campaign_gated(study: str, start, **estimate_kwargs):
     """
     from services.adequacy import campaign
 
+    from services import dirty_state
+
     solves = campaign.estimate_solves(PyPSAService.get_network(), study,
                                       **estimate_kwargs)
     campaign.check(study, solves)
+    # LC-37: the entry's edit counter, read BEFORE the study starts. An edit
+    # landing between this read and the study's own capture is then counted
+    # as "edited since", so the entry can only over-report, never miss one.
+    revision = dirty_state.revision()
     result = start()
-    charged = campaign.record(study, solves)
+    charged = campaign.record(study, solves, network_revision=revision)
     if charged is None:
         return result
     return {**result, "campaign": {
@@ -3965,190 +4687,6 @@ def _campaign_gated(study: str, start, **estimate_kwargs):
         "spent_solves": charged["spent_solves"],
         "remaining_solves": charged["remaining_solves"],
     }}
-
-
-def start_campaign(objective: str, budget_solves: int | None = None) -> dict:
-    """Open a reliability campaign with one budget across every study."""
-    from services.adequacy import campaign
-    return campaign.start(objective, budget_solves)
-
-
-def campaign_status() -> dict:
-    """The running campaign's objective, budget, spend and study log."""
-    from services.adequacy import campaign
-    return campaign.status()
-
-
-def end_campaign(note: str | None = None) -> dict:
-    """Close the campaign and return its final record."""
-    from services.adequacy import campaign
-    return campaign.end(note)
-
-
-def run_fmea_sweep(scenarios: list | None = None) -> dict:
-    """
-    Start the class-B (single link outage) contingency sweep, plus any
-    class-C scenarios passed in.
-
-    `scenarios` are re-validated by the route. They come from
-    `get_stress_scenarios`, which is where authorization lives — this route
-    operates on the FOREGROUND network and carries no project name.
-    """
-    from routers.results import FmeaSweepRequest, post_fmea_sweep as _h
-    rows = list(scenarios or [])
-    return _campaign_gated(
-        "fmea_sweep", lambda: _h(FmeaSweepRequest(scenarios=rows)),
-        scenarios=rows)
-
-
-def run_frontier_study(targets_permyriad: list | None = None) -> dict:
-    """
-    Start the ε-constraint cost-vs-availability sweep: ONE full
-    capacity-expansion solve per target, so the plan is re-optimised at every
-    point. Omitting `targets_permyriad` uses the engine's default spread.
-    """
-    from routers.results import FrontierRequest, post_frontier as _h
-    return _campaign_gated(
-        "frontier",
-        lambda: _h(FrontierRequest(targets_permyriad=targets_permyriad)),
-        targets_permyriad=targets_permyriad)
-
-
-def run_mc_study(
-    draws: int | None = None,
-    seed: int | None = None,
-    cov_target: float | None = None,
-    elcc_assets: list | None = None,
-    elcc_portfolio: bool | None = None,
-) -> dict:
-    """
-    Start the sequential Monte-Carlo adequacy study (LOLE / EUE, optionally
-    with an ELCC table).
-
-    Alone among the four studies this SOLVES NOTHING and never mutates the
-    network — its metrics are hours and MWh, not euros, so it needs no VOLL.
-    It is still mutually exclusive with the others: the snapshot it samples
-    must not be a half-mutated network.
-    """
-    from routers.results import McRequest, post_mc as _h
-    return _campaign_gated("mc", lambda: _h(McRequest(
-        draws=draws,
-        seed=seed,
-        cov_target=cov_target,
-        elcc_assets=elcc_assets,
-        elcc_portfolio=elcc_portfolio,
-    )))
-
-
-def run_coupling_loop(
-    target_lole_h: float | None = None,
-    draws: int | None = None,
-    seed: int | None = None,
-    eps0: float | None = None,
-    max_solves: int | None = None,
-    restore: str | None = None,
-) -> dict:
-    """
-    Drive the ENS CAP (ε) until the sampled plan meets `target_lole_h`:
-    solve at ε, measure LOLE by Monte Carlo, adjust, repeat.
-
-    `target_lole_h` is HORIZON-basis hours, not h/yr — convert before calling
-    on a multi-year horizon, and say which basis you used when reporting.
-    Omitted, it and `draws` are the project's reliability goal (W3b-R); the
-    result's `goal_sources` names where each came from.
-    """
-    from routers.results import CouplingLoopRequest, post_coupling_loop as _h
-    return _campaign_gated(
-        "coupling_loop",
-        lambda: _h(CouplingLoopRequest(
-            target_lole_h=target_lole_h,
-            draws=draws,
-            seed=seed,
-            eps0=eps0,
-            max_solves=max_solves,
-            restore=restore,
-        )),
-        max_solves=max_solves)
-
-
-def run_margin_loop(
-    target_lole_h: float | None = None,
-    draws: int | None = None,
-    seed: int | None = None,
-    max_solves: int | None = None,
-    restore: str | None = None,
-) -> dict:
-    """
-    Drive the PLANNING RESERVE MARGIN until the sampled plan meets
-    `target_lole_h` — the firm-capacity lever, where run_coupling_loop turns
-    the energy lever.
-
-    There is deliberately no starting-margin parameter: the start is a
-    MEASUREMENT taken by a probing solve, and a user-supplied one is the
-    single number here that can silently make the study worthless.
-    An omitted `target_lole_h` or `draws` is the project's reliability goal
-    (W3b-R), named in the result's `goal_sources`.
-    """
-    from routers.results import MarginLoopRequest, post_margin_loop as _h
-    return _campaign_gated(
-        "margin_loop",
-        lambda: _h(MarginLoopRequest(
-            target_lole_h=target_lole_h,
-            draws=draws,
-            seed=seed,
-            max_solves=max_solves,
-            restore=restore,
-        )),
-        max_solves=max_solves)
-
-
-def run_eh_study(
-    archetype: str | None = None,
-    stages: list | None = None,
-    budget_solves: int | None = None,
-    pack_overrides: dict | None = None,
-    dtc_config: dict | None = None,
-    dsr_buses: list | None = None,
-    mc: dict | None = None,
-    dtc_attribution: str | None = None,
-) -> dict:
-    """
-    Start the Energy Hub reference-design study for one archetype pack.
-
-    Applies the pack, runs the EH pipeline, and persists a
-    ``ReferenceDesignReport`` for ``get_adequacy_results('eh_reference_design')``.
-    Poll ``get_adequacy_results('eh_study')`` while it runs.
-    An omitted ``archetype``, ``pack_overrides`` LOLE / ENS target or
-    ``mc.draws`` is the project's reliability goal (W3b-R); a value passed
-    here wins for this run, and ``goal_sources`` names each one's source.
-    """
-    from routers.results import EhStudyRequest, post_eh_study as _h
-    return _campaign_gated(
-        "eh_study",
-        lambda: _h(EhStudyRequest(
-            archetype=archetype,
-            stages=stages,
-            budget_solves=budget_solves,
-            pack_overrides=pack_overrides,
-            dtc_config=dtc_config,
-            dtc_attribution=dtc_attribution,
-            dsr_buses=dsr_buses,
-            mc=mc,
-        )),
-        budget_solves=budget_solves)
-
-
-def abort_adequacy_study(study: str) -> dict:
-    """
-    Ask a running study to stop at its next boundary.
-
-    IDEMPOTENT, and 200 even when the run has already finished. The closing
-    base restore still runs, so an abort costs the work in flight plus that
-    restore — it does NOT leave the network mid-contingency. 404 only when
-    the named study has never run in this session.
-    """
-    handler = _resolve_adequacy_handler(study, _ADEQUACY_ABORT_HANDLER_NAMES)
-    return handler()
 
 
 # ── Solve queue (4) ─────────────────────────────────────────────────────────
@@ -4165,7 +4703,17 @@ def solve_queue_list() -> dict:
     # so a direct call would hand `user` the raw `Depends` sentinel — and before
     # they did, this tool read every org's queued project names.
     from routers.solve_queue import list_queue as _h
-    return _route(_h)
+    import time
+
+    from services.workflow_tools import queue_estimate
+    out = _route(_h)
+    # Run progress slice 6: each job carries its estimate in plain words, the
+    # open project's history read once per (project, kind).
+    history: dict = {}
+    now = time.time()
+    for job in out.get("jobs") or []:
+        job["estimate"] = queue_estimate(job.get("id"), job, now=now, history=history)
+    return out
 
 
 def solve_queue_abort(job_id: str) -> dict:
@@ -4175,6 +4723,39 @@ def solve_queue_abort(job_id: str) -> dict:
     # reaches the handler.
     from routers.solve_queue import abort_job as _h
     return _route(_h, job_id)
+
+
+def cancel_job(job_id: str) -> dict:
+    """live-voice 11b: cancel one job by handle, as the acting user.
+
+    `job_adapters.cancel_job` runs the family's own abort and re-reads the
+    job. A verdict that stopped nothing it can prove is an error with its own
+    kind, never a success (GK B on 11b): `refused` is `job_cancel_refused`,
+    `origin_lost` is `job_origin_lost`. Its ACL refusals (`job_not_found`,
+    `job_project_mismatch`, `job_owner_unknown`) pass through as raised.
+    """
+    from harness import job_adapters as ja
+
+    out = ja.cancel_job(str(job_id), actor_id=acting_user_id())
+    verdict = out["cancel"]
+    if verdict == "refused":
+        refusal = out["refusal"]  # job_adapters._refusal: always a kind and a message
+        raise HTTPException(409, {
+            "error_kind": "job_cancel_refused",
+            "message": "Nothing was cancelled: the job's abort refused the request"
+                       f" ({refusal['error_kind']}: {refusal['message']}).",
+            "refusal": refusal,
+            "job": out["job"],
+        })
+    if verdict == "origin_lost":
+        raise HTTPException(409, {
+            "error_kind": "job_origin_lost",
+            "message": "Nothing was cancelled: this handle no longer owns a live run"
+                       " (a newer run replaced it, or its worker is gone). Read the"
+                       " current run before acting on it.",
+            "job": out["job"],
+        })
+    return out
 
 
 def solve_queue_clear_finished() -> dict:
@@ -4310,6 +4891,11 @@ def compare_profiles(project_id: str, a: str, b: str, component: str | None = No
     from routers.profiles import compare_profiles as _h
     return _profile_route(_h, a=a, b=b, component=component,
                           proj=_authorized_project(project_id))
+
+
+def get_profile_tuning_schema(technology: str, preset: str = "default") -> dict:
+    from routers.profiles import profile_tuning_schema as _h
+    return _profile_route(_h, technology=technology, preset=preset)
 
 
 # ── Time series and weather (live-voice 08 B3) (6) ──────────────────────────
@@ -4452,6 +5038,15 @@ def apply_default_series(project_id: str, job_ids: list) -> dict:
     return _profile_route(_h, body, proj=_authorized_project(project_id))
 
 
+def confirm_unrecorded_series(project_id: str, items: list) -> dict:
+    """RP-20: the route's own handler (its edit lock, open-project gate, one
+    undo step and all-or-nothing checks), reached only through the user's
+    card (`harness.confirm.CARD_ONLY_TOOLS`)."""
+    from routers.profiles import UnrecordedConfirmRequest, confirm_unrecorded_series as _h
+    body = UnrecordedConfirmRequest(items=list(items))
+    return _profile_route(_h, body, proj=_authorized_project(project_id))
+
+
 # Load profiles (time-series generators ticket 01): the archetype catalogue and
 # synchronous generation into the same pending store; apply is the tool above.
 
@@ -4487,9 +5082,10 @@ def generate_availability_profile(project_id: str, kind: str, generators: list,
     return _profile_route(_h, body, proj=_authorized_project(project_id))
 
 
-def refine_generated_profile(project_id: str, job_id: str, ops: list) -> dict:
+def refine_generated_profile(project_id: str, job_id: str, ops: list | None = None,
+                             undo_index: int | None = None) -> dict:
     from routers.profiles import RefineRequest, refine_profile as _h
-    body = RefineRequest(job_id=job_id, ops=ops)
+    body = RefineRequest(job_id=job_id, ops=ops or [], undo_index=undo_index)
     return _profile_route(_h, body, proj=_authorized_project(project_id))
 
 
@@ -4721,37 +5317,6 @@ def gridspine_get_connection_assessments(project_id: str, assessment_id: str | N
         return _h(_gridspine_project(db, user, project_id), assessment_id=assessment_id, hour=hour)
 
 
-def campus_get_study(project_id: str) -> dict:
-    from harness.campus_cards import sha256_text
-    from services.campus_electrical_service import get_state as _h
-    with _acting() as (db, user):
-        state = _h(_gridspine_project(db, user, project_id))
-    # The digest campus_save_campus's base_sha256 names (LV08 B-campus).
-    return {**state, "campus_sha256": sha256_text(state.get("campus_yaml"))}
-
-
-def campus_draft_campus(project_id: str, overwrite: bool = False) -> dict:
-    from services.campus_electrical_service import draft as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project_for_write(db, user, project_id), bool(overwrite))
-
-
-def campus_run_study(project_id: str, k: int | None = None, pf: float | None = None,
-                     profile: str | None = None, margin: float | None = None,
-                     n_minus_1: bool | None = None, invest: bool | None = None,
-                     pcc_switchgear_by_operator: bool | None = None,
-                     pcc_tap_control: str | None = None) -> dict:
-    from services.campus_electrical_service import enqueue_run as _h
-    settings = {key: v for key, v in (("k", k), ("profile", profile), ("margin", margin),
-                                       ("n_minus_1", n_minus_1), ("invest", invest),
-                                       ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
-                                       ("pcc_tap_control", pcc_tap_control))
-                if v is not None}
-    settings["pf"] = pf
-    with _acting() as (db, user):
-        return _h(_gridspine_project_for_write(db, user, project_id), settings, user)
-
-
 def _campus_check_lock(db, user, project) -> None:
     """The edit-lock check the campus HTTP handlers run, for the project a
     tool NAMES (which need not be the active one). The island write tools
@@ -4763,122 +5328,20 @@ def _campus_check_lock(db, user, project) -> None:
     _check_project_lock(db, SimpleNamespace(id=project.id, name=project.name), user)
 
 
-def campus_island_config(project_id: str) -> dict:
-    from services.campus_electrical_service import get_island as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id))
-
-
-def campus_grid_readiness(project_id: str, profile: str | None = None) -> dict:
-    """The grid-readiness scorecard (DC grid readiness 02); one source with
-    ``GET /api/campus-electrical/{name}/grid-readiness``."""
-    from services.adequacy.grid_readiness import grid_readiness_for as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id), profile)
-
-
-def campus_set_island_config(project_id: str, config: dict) -> dict:
-    from services.campus_electrical_service import save_island as _h
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        _campus_check_lock(db, user, project)
-        return _h(project, config)
-
-
-def campus_run_island_study(project_id: str, scenarios: list[str] | None = None) -> dict:
-    from services.campus_electrical_service import run_island_study as _h
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        _campus_check_lock(db, user, project)
-        return _h(project, list(scenarios) if scenarios else None)
-
-
-def campus_island_cuts(project_id: str) -> dict:
-    from services import campus_island_cuts as _cic
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        return {**_cic.get_cuts(project), "job": _cic.apply_status(project)}
-
-
-def campus_apply_island_cuts(project_id: str) -> dict:
-    from services import campus_island_cuts as _cic
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        _campus_check_lock(db, user, project)
-        return _cic.start_apply_job(project, user_id=user.id)
-
-
-def campus_island_gfm_settings(project_id: str) -> dict:
-    from services import campus_electrical_service as _ce
-    from services import campus_island_tuning as _cit
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        job = _ce.run_job_state(project)
-        return {**_cit.get_settings(project),
-                "job": job if job and job.get("stage") == _cit.STAGE else None}
-
-
-def campus_recommend_gfm_settings(project_id: str, allow_i_max: bool | None = None) -> dict:
-    from services import campus_island_tuning as _cit
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        _campus_check_lock(db, user, project)
-        return _cit.enqueue_settings(project, user, allow_i_max=bool(allow_i_max))
-
-
-def campus_apply_gfm_settings(project_id: str) -> dict:
-    from harness import edit_card as _ec
-    from services import campus_island_tuning as _cit
-    # The card the user approved must still be this recommendation's (the digest binds its
-    # time and values), checked again here, right before the write.
-    approved = _ec.approved_digest()
-    if approved is not None:
-        _ec.require_current("campus_apply_gfm_settings", {"project_id": project_id}, {"digest": approved})
-    with _acting() as (db, user):
-        project = _gridspine_project(db, user, project_id)
-        _campus_check_lock(db, user, project)
-        return _cit.apply_settings(project)
-
-
-def campus_get_library(project_id: str) -> dict:
-    from services.campus_electrical_service import get_library as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id))
-
-
-def campus_set_library(project_id: str, yaml: str) -> dict:
-    from services.campus_electrical_service import save_library as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project_for_write(db, user, project_id), yaml)
-
-
-def campus_get_investment(project_id: str) -> dict:
-    from services.campus_electrical_service import get_investment as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id))
-
-
-def campus_get_milp(project_id: str) -> dict:
-    # Read only, on purpose: the joint optimisation runs for minutes and is
-    # started and cancelled in the panel (plan C12).
-    from services.campus_electrical_service import get_milp as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id))
-
-
-def campus_list_grid_codes(project_id: str) -> dict:
-    from services.campus_grid_code_service import list_grid_codes as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project(db, user, project_id))
-
-
-def campus_extract_grid_code(project_id: str, document_id: str, profile_id: str | None = None,
-                             overwrite: bool = False) -> dict:
-    # No publish or confirm tool exists, on purpose: the copilot drafts, a
-    # person confirms each limit and publishes, in the panel (plan C10).
-    from services.campus_grid_code_service import extract as _h
-    with _acting() as (db, user):
-        return _h(_gridspine_project_for_write(db, user, project_id), document_id, profile_id, bool(overwrite))
+def island_tool_args(config, patch, base) -> None:
+    """``campus_set_island_config`` takes the whole ``config`` or a ``patch``
+    with the ``base`` revision it was read at, never both (GK B3 K9)."""
+    if (config is None) == (patch is None):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "invalid_tool_args",
+            "message": "pass exactly one of config (the whole island config) or patch (the fields to change)"})
+    if patch is not None and not isinstance(patch, dict):
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "invalid_tool_args", "message": "patch must be an object of the fields to change"})
+    if patch is not None and not base:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "invalid_tool_args",
+            "message": "patch needs base: the revision campus_island_config returned"})
 
 
 def gridspine_assess_connection(project_id: str, bus: str, load_mw: float, load_pf: float = 0.98,
@@ -4986,6 +5449,14 @@ def _acting_session(db):
     return db.get(SessionRow, uuid.UUID(session_id))
 
 
+def _assistant_strict():
+    """AA-05 S4: the in-process switch that runs a report route call strict
+    (`services.reports.report_job.assistant_strict`)."""
+    from services.reports.report_job import assistant_strict as _strict
+
+    return _strict()
+
+
 def _route(handler, *args, **kwargs):
     """Call a project-router handler with the acting identity injected."""
     with _acting() as (db, user):
@@ -5019,7 +5490,32 @@ def _route(handler, *args, **kwargs):
                     f"{getattr(handler, '__qualname__', handler)}: it supplies only "
                     f"db/user/actor/session. Resolve it at the call site or extend _route()."
                 )
-        return handler(*args, **{**injected, **kwargs})
+        try:
+            return _without_owner_email(handler(*args, **{**injected, **kwargs}))
+        except HTTPException as exc:
+            raise _unnamed_view_only(exc) from None
+
+
+def _without_owner_email(value):
+    """Drop `owner_email` from a routed result: a chat tool result goes to the
+    model provider, and the owner's email must not (GK B3, #2151)."""
+    if isinstance(value, dict):
+        return {k: _without_owner_email(v) for k, v in value.items() if k != "owner_email"}
+    if isinstance(value, list):
+        return [_without_owner_email(v) for v in value]
+    if hasattr(value, "model_copy") and getattr(value, "owner_email", None):
+        return value.model_copy(update={"owner_email": None})
+    return value
+
+
+def _unnamed_view_only(exc):
+    """A `project_view_only` refusal reaches the model with the unnamed sentence."""
+    from services import project_write_gate
+
+    detail = exc.detail
+    if isinstance(detail, dict) and detail.get("error_kind") == project_write_gate.KIND:
+        return project_write_gate.refusal()
+    return exc
 
 
 def _authorized_project(name: str):
@@ -5196,8 +5692,13 @@ def update_project_layout(name: str, layout: dict) -> dict:
 def download_project_bundle(name: str) -> dict:
     from routers.projects import _project_bundle_bytes
     proj = _authorized_project(name)
+    with _acting() as (db, user):
+        from services import project_registry
+
+        row = project_registry.find_project(db, user, proj.uuid) if user is not None else None
     return _save_agent_export(
-        _project_bundle_bytes(proj.name, proj.directory),
+        _project_bundle_bytes(proj.name, proj.directory,
+                              project_kind=getattr(row, "project_kind", None)),
         f"{proj.name}.pypsaproj.zip",
         "application/zip",
     )
@@ -5285,6 +5786,7 @@ _COMPARE_FOCUS_TO_TAB = {
     "overview": "overview",
     "capacity": "capacity",
     "dispatch": "dispatch",
+    "loading": "loading",
     "economics": "economics",
     "emissions": "emissions",
     "prices": "prices",
@@ -5297,6 +5799,7 @@ _COMPARE_FOCUS_TO_TAB = {
 _FOCUS_SUMMARY_KEYS = {
     "capacity": "capacity",
     "dispatch": "dispatch",
+    "loading": "loading",
     "economics": "economics",
     "emissions": "emissions",
     "prices": "prices",
@@ -5581,20 +6084,9 @@ def import_matpower(bytes_b64: str, filename: str = "case.m") -> dict:
     return _import_raw(_h, upload)
 
 
-def _save_agent_export(data: bytes, filename: str, mime: str, *, assurance_sha256: str | None = None) -> dict:
-    """
-    Persist agent-generated export bytes as an `agent_export` upload artifact and
-    return lightweight metadata. The frontend's chat file strip renders
-    agent_export uploads as downloadable chips.
-
-    Why not return the bytes inline: a chat-tool result must be JSON-serializable
-    AND fits in the model's context — base64 of a multi-MB netcdf/zip would flood
-    the context window (and was the bug: the wrappers used to return a Starlette
-    StreamingResponse, which json.dumps stringified to "<StreamingResponse ...>").
-    Requires a loaded project (the artifact lives in that project's uploads dir);
-    the HTTP export routes still stream to the browser without one.
-    """
-    from urllib.parse import quote
+def _export_preflight(data: bytes) -> str:
+    """The write-edge checks every export passes before anything is written;
+    returns the loaded project's name."""
     from services import upload_service
     from services.pypsa_service import PyPSAService
     name = PyPSAService.get_loaded_project()
@@ -5613,6 +6105,60 @@ def _save_agent_export(data: bytes, filename: str, mime: str, *, assurance_sha25
     _check_foreign_lock("export")
     if len(data) > upload_service.MAX_FILE_BYTES:
         raise HTTPException(413, {"error_kind": "file_too_large", "message": "Export exceeds 25 MB."})
+    return name
+
+
+def _publish_sealed_export(root, record: dict, data: bytes, filename: str, mime: str) -> tuple[dict, dict]:
+    """AA-05 S3 (GK B T1): publish an export with its sealed sidecar.
+
+    The write-edge checks run before the sidecar is touched, and the sidecar
+    and the upload's seal are written under the project's upload lock. A
+    sidecar that already seals the live upload of these bytes is kept (first
+    seal wins), so a refused or repeated identical export never breaks an
+    earlier one. Returns the export and the record that seals it."""
+    import hashlib
+
+    from services import assistant_tasks as tasks
+    from services import upload_service
+    from services.assistant_tools import _project
+    from services.assurance_artifacts import canonical_sha256
+
+    _export_preflight(data)
+    project, directory, _owner = _project()
+    file_id = hashlib.sha256(data).hexdigest()[:16]
+    path = root / "assistant_artifacts" / (file_id + ".json")
+    with upload_service._project_upload_lock(project.name):
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+            live = upload_service.get_upload_meta(project.name, file_id, project_dir=directory)
+            if live.assurance_sha256 != canonical_sha256(kept):
+                kept = None
+        except Exception:  # noqa: BLE001 -- no live sealed export of these bytes yet
+            kept = None
+        if kept is None:
+            tasks._save(path, record)
+        sealing = kept if kept is not None else record
+        artifact = _save_agent_export(data, filename, mime, assurance_sha256=canonical_sha256(sealing))
+    return artifact, sealing
+
+
+def _save_agent_export(data: bytes, filename: str, mime: str, *, assurance_sha256: str | None = None) -> dict:
+    """
+    Persist agent-generated export bytes as an `agent_export` upload artifact and
+    return lightweight metadata. The frontend's chat file strip renders
+    agent_export uploads as downloadable chips.
+
+    Why not return the bytes inline: a chat-tool result must be JSON-serializable
+    AND fits in the model's context — base64 of a multi-MB netcdf/zip would flood
+    the context window (and was the bug: the wrappers used to return a Starlette
+    StreamingResponse, which json.dumps stringified to "<StreamingResponse ...>").
+    Requires a loaded project (the artifact lives in that project's uploads dir);
+    the HTTP export routes still stream to the browser without one.
+    """
+    from urllib.parse import quote
+    from services import upload_service
+    from services.pypsa_service import PyPSAService
+    name = _export_preflight(data)
     ctx = PyPSAService.get_active_context()
     if ctx.project_uuid:
         from services.assistant_tools import _project
@@ -5693,174 +6239,6 @@ def undo_status() -> dict:
 # ── UI control (3) ──────────────────────────────────────────────────────────
 # These return marker dicts the chat SSE generator picks up as ui_event
 # frames the ChatPanel forwards to uiStore. NO backend mutation.
-
-
-def ui_select_component(component_class: str, name: str, open_editor: bool | None = None) -> dict:
-    if open_editor is not None and type(open_editor) is not bool:
-        raise HTTPException(400, detail={
-            "error_kind": "invalid_navigation", "field": "open_editor",
-            "message": "Use a boolean for open_editor.",
-        })
-    if open_editor:
-        if component_class not in {"Bus", "Line", "Transformer", "Link", "Generator", "StorageUnit", "Store", "Load"}:
-            raise HTTPException(400, detail={
-                "error_kind": "invalid_navigation", "field": "component_class",
-                "message": "Choose a component with an Edit form in Properties.",
-            })
-        attr = _GENERIC_CRUD_ATTRS[component_class]
-        df = getattr(PyPSAService.get_network(), attr)
-        if name not in df.index:
-            raise HTTPException(404, detail={
-                "error_kind": "component_not_found", "component_class": component_class, "name": name,
-                "message": f"{component_class} '{name}' is not in the network.",
-            })
-        return {"_ui_event": True, "kind": "open_properties",
-                "component_class": component_class, "name": name}
-    return {"_ui_event": True, "kind": "select_component",
-            "component_class": component_class, "name": name}
-
-
-def ui_open_panel(
-    panel_id: str,
-    results_tab: str | None = None,
-    bottom_tab: str | None = None,
-    compare_rail: bool | None = None,
-    compare_a: str | None = None,
-    compare_b: str | None = None,
-    compare_tab: str | None = None,
-    canvas_view: str | None = None,
-    loadflow_source: str | None = None,
-    window_from: int | None = None,
-    window_to: int | None = None,
-    highlight_branch: dict | None = None,
-    highlight_projects: list[str] | None = None,
-) -> dict:
-    """
-    Navigate the GUI. Emits a ``ui_event`` SSE frame (kind=navigate) that
-    ChatPanel applies to uiStore — slide panels, Results sub-tabs, bottom
-    asset tabs, and the A|B compare rail.
-
-    Load flow arguments (live-voice 07) need panel results and results_tab
-    loadflow. With any of them the view is read first: an unavailable view or
-    an unknown branch refuses with no event. Without them the call is unchanged.
-
-    `highlight_projects` (LC-17, Scenarios only): up to four projects the
-    caller may open, highlighted in the scenario tree; any other refuses.
-    """
-    from harness.catalogue import (
-        BOTTOM_TAB_ENUM, COMPARE_TAB_ENUM, RESULTS_TAB_ENUM, SAFETY_PANEL_ENUM,
-    )
-    for key, value, allowed in (
-        ("panel_id", panel_id, SAFETY_PANEL_ENUM),
-        ("results_tab", results_tab, RESULTS_TAB_ENUM),
-        ("bottom_tab", bottom_tab, BOTTOM_TAB_ENUM),
-        ("compare_tab", compare_tab, COMPARE_TAB_ENUM),
-    ):
-        if (key == "panel_id" or value is not None) and (not isinstance(value, str) or value not in allowed):
-            raise HTTPException(400, detail={
-                "error_kind": "invalid_navigation", "field": key,
-                "message": f"Choose a supported {key} from the tool schema.",
-            })
-    for key, value, valid in (
-        ("compare_rail", compare_rail, type(compare_rail) is bool),
-        ("compare_a", compare_a, isinstance(compare_a, str)),
-        ("compare_b", compare_b, isinstance(compare_b, str)),
-    ):
-        if value is not None and not valid:
-            raise HTTPException(400, detail={
-                "error_kind": "invalid_navigation", "field": key,
-                "message": f"Use the declared {key} type from the tool schema.",
-            })
-    if canvas_view is not None and not (
-        (panel_id in {"Topology", "topology"} and canvas_view == "blank")
-        or (panel_id in {"MapCanvas", "map"} and canvas_view in ("satellite", "hybrid", "site"))
-    ):
-        raise HTTPException(400, detail={
-            "error_kind": "invalid_navigation", "field": "canvas_view",
-            "message": "Choose blank for topology, or satellite, hybrid or site for map.",
-        })
-    if highlight_projects is not None:
-        if (panel_id not in {"Scenarios", "scenarios"} or not isinstance(highlight_projects, list)
-                or not 1 <= len(highlight_projects) <= 4 or not all(isinstance(p, str) for p in highlight_projects)):
-            raise HTTPException(400, detail={
-                "error_kind": "invalid_navigation", "field": "highlight_projects",
-                "message": "Pass 1–4 project ids with panel_id scenarios.",
-            })
-        from services import project_registry
-        with _acting() as (db, user):  # an id the caller cannot open refuses like an unknown one
-            highlight_projects = [str(project_registry.resolve_project(db, user, p).id) for p in highlight_projects]
-    loadflow = _loadflow_navigation_args(panel_id, results_tab, loadflow_source,
-                                         window_from, window_to, highlight_branch)
-    facts = None
-    if loadflow:
-        from harness.navigation import loadflow_target
-
-        _view, facts = loadflow_target(loadflow.get("loadflow_source"), loadflow.get("window_from"),
-                                       loadflow.get("window_to"), loadflow.get("highlight"))
-    event: dict[str, Any] = {
-        "_ui_event": True,
-        "kind": "navigate",
-        "panel_id": panel_id,
-    }
-    if results_tab:
-        event["results_tab"] = results_tab
-    event.update(loadflow)
-    if facts is not None:
-        event["highlight_facts"] = facts
-    if bottom_tab:
-        event["bottom_tab"] = bottom_tab
-    if compare_rail is not None:
-        event["compare_rail"] = bool(compare_rail)
-    if compare_a:
-        event["compare_a"] = compare_a
-    if compare_b:
-        event["compare_b"] = compare_b
-    if compare_tab:
-        event["compare_tab"] = compare_tab
-    if canvas_view is not None:
-        event["canvas_view"] = canvas_view
-    if highlight_projects:
-        event["highlight_projects"] = highlight_projects
-    return event
-
-
-def _loadflow_navigation_args(panel_id, results_tab, source, window_from, window_to,
-                              highlight) -> dict:
-    """Validate the optional Load flow navigation arguments (shape only)."""
-    def refuse(field: str, message: str) -> None:
-        raise HTTPException(400, detail={
-            "error_kind": "invalid_navigation", "field": field, "message": message})
-
-    given = {k: v for k, v in (("loadflow_source", source), ("window_from", window_from),
-                               ("window_to", window_to), ("highlight", highlight))
-             if v is not None}
-    if not given:
-        return {}
-    if panel_id != "results" or results_tab != "loadflow":
-        refuse(next(iter(given)), "Load flow arguments need panel_id results and results_tab loadflow.")
-    if source is not None and source not in ("lopf", "ac_pf"):
-        refuse("loadflow_source", "Choose lopf or ac_pf.")
-    if (window_from is None) != (window_to is None):
-        refuse("window_from", "Give window_from and window_to together, or neither.")
-    if window_from is not None:
-        if type(window_from) is not int or type(window_to) is not int:
-            refuse("window_from", "Window positions are integer snapshot indexes.")
-        if window_from < 0 or window_to < window_from:
-            refuse("window_from", "Use 0 <= window_from <= window_to.")
-        network = PyPSAService.get_active_context().network
-        n_snapshots = len(network.snapshots) if network is not None else 0
-        # No network: the view read below refuses with no_network instead.
-        if network is not None and not 0 <= window_from <= window_to < n_snapshots:
-            refuse("window_from", f"Use 0 <= window_from <= window_to < {n_snapshots}.")
-    if highlight is not None:
-        if (not isinstance(highlight, dict) or set(highlight) != {"component", "name"}
-                or highlight["component"] not in ("Line", "Transformer")
-                or not isinstance(highlight["name"], str)
-                or not 1 <= len(highlight["name"]) <= 128):
-            refuse("highlight_branch",
-                   "highlight_branch is {component: Line or Transformer, name: 1-128 characters}.")
-        given["highlight"] = {"component": highlight["component"], "name": highlight["name"]}
-    return given
 
 
 def ui_set_snapshot(snapshot_iso: str, period: int | None = None) -> dict:
@@ -5977,6 +6355,12 @@ def discuss_project_run(
         discussed["source"] = results_tab
     if section:
         discussed["section"] = section
+        # A section kept as a not_kept stub is absent: say so with its reason,
+        # never as evidence (LC-03 slice 2).
+        entry = next((e for e in summary.get("sections") or [] if e.get("name") == section), None)
+        if entry and entry.get("status") == re_.NOT_KEPT:
+            discussed["section_status"] = re_.NOT_KEPT
+            discussed["section_reason"] = entry.get("reason")
     if baseline_run_id:
         discussed["baseline_run_id"] = baseline_run_id
 
@@ -5995,6 +6379,7 @@ def discuss_project_run(
             section=section,
             source=results_tab,
             clear_baseline=baseline_run_id is None,
+            **{k: summary[k] for k in dc._REVALIDATE_ANCHORS if k in summary},
         )
 
     if not open_ui:
@@ -6027,8 +6412,6 @@ def export_run_evidence(
     Export immutable evidence for a named run, or the session's discussed run
     when ``run_id`` is omitted. Never substitutes another/newer run.
     """
-    import json as _json
-
     from services import run_evidence as re_
 
     resolved = run_id
@@ -6045,12 +6428,8 @@ def export_run_evidence(
             })
         resolved = str(refs["run_id"])
 
-    evidence = re_.get_run_evidence(resolved, section=section)
-    filename = (
-        f"run_{resolved}_{section}.json" if section else f"run_{resolved}.json"
-    )
-    payload = _json.dumps(evidence, allow_nan=False, sort_keys=True, indent=2).encode("utf-8")
-    meta = _save_agent_export(payload, filename, "application/json")
+    payload, filename = re_.export_bytes(resolved, section)
+    meta = _save_agent_export(payload, filename, re_.EXPORT_MEDIA_TYPE)
     return {
         **meta,
         "run_id": resolved,
@@ -6311,7 +6690,11 @@ def _describe_step(wf, step) -> dict:
 def start_workflow(workflow_id: str) -> dict:
     """Start a workflow on this session (issue 06): state is (id, step) on
     the ChatSession; the per-turn addendum carries the step from the next
-    turn on, and this result carries it for the current one."""
+    turn on, and this result carries it for the current one.
+
+    The active-workflow check (LC48D-GOAL-1) takes no lock: it relies on a
+    session's tools running one at a time per turn (`_turn_in_flight`,
+    harness/loop.py), so no second start can interleave with it."""
     from harness import workflows
     key = str(workflow_id or "").strip().lower()
     wf = workflows.registry().get(key)
@@ -6323,6 +6706,17 @@ def start_workflow(workflow_id: str) -> dict:
                                           if w.status == "active")),
         })
     sess = _workflow_session()
+    active = getattr(sess, "workflow", None)
+    if active and active.get("id") != wf.id:
+        # LC48D-GOAL-1: no switch mid-workflow; the refusal names the one
+        # that runs, and end_workflow is the way out. Starting the active
+        # workflow again restarts it at its first step, as before.
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "switch_in_progress",
+            "active": {"kind": "workflow", "id": active.get("id"), "step": active.get("step")},
+            "message": f"the workflow {active.get('id')} is active (step "
+                       f"{active.get('step')}); call end_workflow before starting another",
+        })
     step = wf.steps[0]
     sess.workflow = {"id": wf.id, "step": step.id}
     return _describe_step(wf, step)
@@ -6356,6 +6750,40 @@ def end_workflow() -> dict:
     state = getattr(sess, "workflow", None)
     sess.workflow = None
     return {"ended": state["id"] if state else None}
+
+
+def set_requirement(requirement: dict | None = None, replaces: str | None = None,
+                    retire: str | None = None) -> dict:
+    """Study harness issue 23: a requirement, active once the user approved its card."""
+    from harness import requirements
+
+    return requirements.set_requirement(requirement, replaces, retire)
+
+
+def propose_cases(cases: list) -> dict:
+    """Study harness issue 06: an explore turn's case proposal, admitted by
+    harness code into the run's cases. A refusal is a tool error of its kind
+    (`run_explore.ERROR_KINDS`)."""
+    from harness import run_explore
+
+    try:
+        return run_explore.propose_cases(cases)
+    except run_explore.ExploreError as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": exc.kind, "message": str(exc)}) from exc
+
+
+def record_source(gap: str, unit: str, basis: str, url: str, quote: str,
+                  value: float | None = None, title: str = "", jurisdiction: str | None = None,
+                  low: float | None = None, high: float | None = None) -> dict:
+    """Study harness issue 09: propose a source row in a research turn. A
+    refused row is a tool error of its kind (`research.ERROR_KINDS`)."""
+    from harness import research
+
+    try:
+        return research.record_source(gap, value, unit, basis, url, quote, title, jurisdiction,
+                                      low=low, high=high)
+    except research.ResearchError as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": exc.kind, "message": str(exc)}) from exc
 
 
 def set_goal(objective: str, max_rounds: int | None = None) -> dict:
@@ -6603,37 +7031,33 @@ def read_excel_sheet(
     }
 
 
-def apply_demand_from_excel(
-    file_id: str,
-    time_col: str,
-    value_col: str,
-    load_name: str,
-    sheet_name: str | None = None,
-) -> dict:
-    """
-    Parse an Excel/CSV upload's `time_col` + `value_col` into a per-snapshot
-    Load demand profile, replacing any profile the Load already has. Two-pass:
+def series_sha256(series) -> str:
+    """The sha256 of a demand series as written: its float64 values in
+    snapshot order (issue 21c: the card binds it, the planned write checks it)."""
+    import hashlib as _hashlib
 
-      Pass 1 (NO mutation): parse the time + value columns, align to
-        n.snapshots, return structured `error_kind` on mismatch.
-      Pass 2 (LOCKED): write the aligned series into _user_ts so it's
-        persisted alongside the project on next save.
+    import numpy as _np
 
-    The load must already exist in the network (this tool doesn't create
-    components — that's a separate `create_component` call).
+    return _hashlib.sha256(_np.ascontiguousarray(series.to_numpy(dtype="float64")).tobytes()).hexdigest()
 
-    Errors (HTTPException 400 with structured detail):
-      * `load_not_found`            — `load_name` missing from n.loads
-      * `time_column_parse_error`   — time column can't be parsed as dt
-      * `value_column_parse_error`  — value column has non-numeric data
-      * `snapshot_count_mismatch`   — row count != len(n.snapshots)
-      * `snapshot_range_mismatch`   — time range doesn't cover snapshots
-    """
+
+def demand_series(ctx, args: dict) -> dict:
+    """Pass 1 of `apply_demand_from_excel` on `ctx`'s network: the upload
+    parsed and aligned to the snapshots, nothing written. The tool and its
+    edit card both call it, so the card shows the series the tool writes.
+    Returns `{series, sheet, auto_tiled, tile_factor, upload_sha256}`."""
+    import hashlib as _hashlib
+    import io as _io
+    import pathlib as _pathlib
+
     import pandas as pd
 
     from services import upload_service
+    file_id, time_col, value_col = args["file_id"], args["time_col"], args["value_col"]
+    load_name, sheet_name = args["load_name"], args.get("sheet_name")
     name = _require_active_project()
-    n = PyPSAService.get_network()
+    n = ctx.network
+    project_dir = _pathlib.Path(ctx.storage_dir) if getattr(ctx, "storage_dir", None) else None
 
     if load_name not in n.loads.index:
         raise HTTPException(
@@ -6650,8 +7074,10 @@ def apply_demand_from_excel(
     # Pass 1 — parse + align outside the lock. The upload blob is
     # content-addressed so mid-call mutation isn't a concern, but the
     # network mutation in Pass 2 IS guarded by the PyPSA lock.
-    meta = upload_service.get_upload_meta(name, file_id)
-    blob = upload_service.get_upload_path(name, file_id)
+    meta = upload_service.get_upload_meta(name, file_id, project_dir=project_dir)
+    # One read: the bytes parsed are the bytes hashed (issue 21c, G2).
+    data = upload_service.get_upload_path(name, file_id, project_dir=project_dir).read_bytes()
+    blob = _io.BytesIO(data)
     is_csv = meta.mime in {"text/csv", "text/plain"} or meta.filename.lower().endswith(".csv")
     try:
         if is_csv:
@@ -6795,12 +7221,56 @@ def apply_demand_from_excel(
             },
         )
 
+    return {
+        "series": _pd.Series(values_array, index=snaps),
+        "sheet": sheet_name,
+        "auto_tiled": auto_tiled,
+        "tile_factor": tile_factor,
+        "upload_sha256": _hashlib.sha256(data).hexdigest(),
+    }
+
+def apply_demand_from_excel(
+    file_id: str,
+    time_col: str,
+    value_col: str,
+    load_name: str,
+    sheet_name: str | None = None,
+) -> dict:
+    """
+    Parse an Excel/CSV upload's `time_col` + `value_col` into a per-snapshot
+    Load demand profile, replacing any profile the Load already has. Two-pass:
+
+      Pass 1 (NO mutation): parse the time + value columns, align to
+        n.snapshots, return structured `error_kind` on mismatch.
+      Pass 2 (LOCKED): write the aligned series into _user_ts so it's
+        persisted alongside the project on next save.
+
+    The load must already exist in the network (this tool doesn't create
+    components — that's a separate `create_component` call).
+
+    Errors (HTTPException 400 with structured detail):
+      * `load_not_found`            — `load_name` missing from n.loads
+      * `time_column_parse_error`   — time column can't be parsed as dt
+      * `value_column_parse_error`  — value column has non-numeric data
+      * `snapshot_count_mismatch`   — row count != len(n.snapshots)
+      * `snapshot_range_mismatch`   — time range doesn't cover snapshots
+    """
+    import pathlib as _pathlib
+
+    name = _require_active_project()
+    ctx = PyPSAService.get_active_context()
+    n = ctx.network
+    parsed = demand_series(ctx, {"file_id": file_id, "time_col": time_col, "value_col": value_col,
+                                  "load_name": load_name, "sheet_name": sheet_name})
+    auto_tiled, tile_factor = parsed["auto_tiled"], parsed["tile_factor"]
+    import pandas as _pd
+
     # Pass 2 — write under the PyPSA lock so a concurrent solve can't see
     # half-applied state. We write the series directly into n.loads_t.p_set;
     # also call into `_user_ts` so save_project persists it. The values
     # array is reindexed positionally against n.snapshots — works for both
     # flat DatetimeIndex AND MultiIndex(period, timestep) targets.
-    aligned = _pd.Series(values_array, index=snaps)
+    aligned = parsed["series"]
     # Phase 12f: this tool writes `loads_t.p_set` and `_user_ts` DIRECTLY,
     # bypassing every HTTP handler and therefore every guard on them. Its only
     # numeric gate is `pd.to_numeric(..., errors="raise")`, which passes NaN
@@ -6815,11 +7285,15 @@ def apply_demand_from_excel(
         pass
 
     with PyPSAService.get_lock():
-        try:
-            from routers.network import _user_ts, _user_ts_lock
-        except ImportError:  # pragma: no cover — only fails if routers/network refactor breaks paths
-            _user_ts = None
-            _user_ts_lock = None
+        # Issue 21c (G2): an admitted planned write checks, under the lock and
+        # before any write, that it writes the series and upload it was pinned to.
+        from services import run_envelope, upload_service
+        run_envelope.verify_planned_write(
+            ctx, {"file_id": file_id, "time_col": time_col, "value_col": value_col,
+                  "load_name": load_name, "sheet_name": sheet_name},
+            parsed, lambda: upload_service.get_upload_bytes(
+                name, file_id, project_dir=_pathlib.Path(ctx.storage_dir) if ctx.storage_dir else None))
+        from services.user_timeseries import _user_ts_lock
         from services import growth_placeholders
         prior = growth_placeholders.before(n, "loads", "p_set", [load_name])
         # Direct dataframe write so the LP sees the new demand on next solve.
@@ -6828,14 +7302,13 @@ def apply_demand_from_excel(
         else:
             # Add a fresh column for the load.
             n.loads_t.p_set[load_name] = aligned
-        # Persist to _user_ts so save_project writes user_ts.json.
-        if _user_ts is not None and _user_ts_lock is not None:
-            with _user_ts_lock:
-                _user_ts[("loads", "p_set", load_name)] = aligned
-                # The upload replaces the series, so the meta recorded for the
-                # old one (generator, refinements) no longer describes it.
-                from services.user_timeseries import _user_ts_meta
-                _user_ts_meta.pop(("loads", "p_set", load_name), None)
+        # Persist to the project's own store so save_project writes user_ts.json
+        # (issue 21c, G7: the bound context's, as profile_gen/apply.py writes).
+        with _user_ts_lock:
+            ctx.user_ts[("loads", "p_set", load_name)] = aligned
+            # The upload replaces the series, so the meta recorded for the
+            # old one (generator, refinements) no longer describes it.
+            ctx.user_ts_meta.pop(("loads", "p_set", load_name), None)
         # A user's load profile sets the growth placeholders it covers (E1 follow-up).
         growth_placeholders.mark_set(n, "loads", "p_set", {load_name: aligned}, prior)
 
@@ -7027,7 +7500,7 @@ def reconstruct_network_from_image(
 
     try:
         result = asyncio.run(asyncio.wait_for(_ask_vision(), timeout=30.0))
-    except asyncio.TimeoutError as exc:  # noqa: PERF203
+    except TimeoutError as exc:  # noqa: PERF203
         raise HTTPException(
             status_code=504,
             detail={
@@ -7152,208 +7625,38 @@ def reconstruct_network_from_image(
 # / ui_open_panel above.
 
 
-def _series_stats(index: list[str], values: list, *, points: int = 48) -> dict:
-    """
-    Compress a series to something worth putting in a context window.
+def export_results_workbook(views: list | None = None, all: bool = False,  # noqa: A002 — the route's own name
+                            stored: bool = False, filename: str | None = None,
+                            run_id: str | None = None) -> dict:
+    """Write the run's results workbook (RW-TABS-1) to the project's uploads/.
 
-    An hourly year is 8 760 numbers per metric; ten metrics is ~87 000. The
-    agent can answer almost every real question — peak, mean, total, when it
-    peaks, how often it sits at zero — from these ~12 fields plus a coarse
-    sparkline, and it is told to reach for the export tool when it cannot.
+    The route's own handler builds it, so the file is the one the Export
+    chooser downloads for the same views (`GET /api/results/workbook.xlsx`).
+    `run_id` names the run the user is looking at; the workbook holds only the
+    latest completed run, so another run is refused `results_workbook_past_run`
+    (export that run with `export_run_evidence`)."""
+    from routers import results as R
 
-    `zero_count` is an unweighted count of SNAPSHOTS, deliberately not named
-    `zero_hours` — the response's own `scalars["zero_hours"]` (from the
-    `zero_hours` metric in the registry) is the snapshot-WEIGHTED hour count.
-    Two identically-named fields with different values in the same payload
-    would be indistinguishable to the agent; different names make the
-    difference legible instead of silent.
-    """
-    finite = [(i, float(v)) for i, v in enumerate(values)
-              if v is not None and math.isfinite(float(v))]
-    if not finite:
-        return {"min": None, "max": None, "mean": None, "sum": None,
-                "p50": None, "p95": None, "peak_at": None,
-                "zero_count": 0, "sparkline": []}
-    vals = [v for _, v in finite]
-    ordered = sorted(vals)
-    peak_i = max(finite, key=lambda t: t[1])[0]
-
-    def pct(q: float) -> float:
-        k = min(len(ordered) - 1, max(0, int(round(q * (len(ordered) - 1)))))
-        return ordered[k]
-
-    step = max(1, len(vals) // points)
-    return {
-        "min": ordered[0],
-        "max": ordered[-1],
-        "mean": sum(vals) / len(vals),
-        "sum": sum(vals),
-        "p50": pct(0.5),
-        "p95": pct(0.95),
-        "peak_at": index[peak_i] if peak_i < len(index) else None,
-        "zero_count": sum(1 for v in vals if abs(v) < 1e-9),
-        "sparkline": [round(v, 4) for v in vals[::step]][:points],
-    }
-
-
-def get_asset_results(
-    component_class: str,
-    name: str,
-    *,
-    category: str = "summary",
-    metrics: list | None = None,
-    source: str = "lopf",
-    from_iso: str | None = None,
-    to_iso: str | None = None,
-    period: str | None = None,
-    resolution: str = "stats",
-    max_rows: int = 2000,
-) -> dict:
-    """Per-asset results for the agent. Statistics by default; raw on request."""
-    from services.asset_results import service as svc
-    from services.asset_results.registry import metrics_for
-
-    n = PyPSAService.get_network()
-    df = getattr(n, svc.C.attr_for(component_class))
-    if name not in df.index:
-        raise ValueError(f"No {component_class} named '{name}'")
-
-    # No explicit metric list means "everything in this category" — the agent
-    # asks a question, it does not know the registry's metric ids up front.
-    requested = [str(m) for m in (metrics or [])]
-    if not requested:
-        requested = [m.id for m in metrics_for(component_class, category)]
-
-    resp = svc.build_response(
-        n, component_class, name, category=category, metric_ids=requested,
-        source=source, from_iso=from_iso, to_iso=to_iso, period=period,
-        mode="chronological",
-    )
-
-    unavailable = [
-        {"id": m["id"], "label": m["label"], "status": m["status"],
-         "reason": m.get("reason", "")}
-        for m in resp["metrics"] if m["status"] != "ok"
-    ]
-    out: dict = {
-        "asset": resp["asset"],
-        "category": category,
-        "categories": [{"id": c["id"], "status": c["status"],
-                        "reason": c.get("reason", "")} for c in resp["categories"]],
-        "scalars": resp["scalars"],
-        "unavailable": unavailable,
-        "n_snapshots": len(resp["index"]),
-    }
-    # The default category is `summary`, whose own metrics are just identity
-    # and parameters. The headline KPIs are what makes "summarise Gas 1"
-    # answerable in one call instead of seven — carry them through, each
-    # tagged with the tab it came from so the agent can cite a source.
-    if resp.get("headline"):
-        out["headline"] = [
-            {"id": h["id"], "label": h["label"], "unit": h.get("unit", ""),
-             "category": h["category"], "status": h["status"],
-             **({"value": h["value"]} if "value" in h else {}),
-             **({"reason": h["reason"]} if h.get("reason") else {})}
-            for h in resp["headline"]
-        ]
-    if resolution == "raw":
-        out["resolution"] = "raw"
-        out["index"] = resp["index"][:max_rows]
-        out["series"] = {k: v[:max_rows] for k, v in resp["series"].items()}
-        out["truncated"] = len(resp["index"]) > max_rows
-        out["n_total"] = len(resp["index"])
-        out["note"] = (
-            f"Truncated to the first {max_rows} rows. Call export_asset_results for the "
-            "complete set as a workbook."
-            if out["truncated"] else "Complete — no truncation."
-        )
-    else:
-        out["resolution"] = "stats"
-        out["series_stats"] = {
-            k: _series_stats(resp["index"], v) for k, v in resp["series"].items()
-        }
-    return out
-
-
-def ui_open_asset_detail(
-    component_class: str,
-    name: str,
-    *,
-    category: str | None = None,
-    metrics: list | None = None,
-    mode: str | None = None,
-    chart: bool | None = None,
-) -> dict:
-    """Open the Asset Detail tab pre-configured. No backend mutation."""
-    event: dict[str, Any] = {
-        "_ui_event": True, "kind": "open_asset_detail",
-        "component_class": component_class, "name": name,
-    }
-    if category:
-        event["category"] = category
-    if metrics:
-        event["metrics"] = [str(m) for m in metrics]
-    if mode:
-        event["mode"] = mode
-    if chart is not None:
-        event["chart"] = bool(chart)
-    return event
-
-
-def export_asset_results(
-    component_class: str,
-    name: str,
-    *,
-    scope: str = "view",
-    category: str = "summary",
-    metrics: list | None = None,
-    filename: str | None = None,
-    source: str = "lopf",
-    mode: str = "chronological",
-) -> dict:
-    """Write one asset's results to an xlsx workbook in the project's uploads/."""
-    from services.asset_results import export as xls
-    from services.asset_results import service as svc
-
-    n = PyPSAService.get_network()
-    df = getattr(n, svc.C.attr_for(component_class))
-    if name not in df.index:
-        raise ValueError(f"No {component_class} named '{name}'")
-
-    blob = xls.build_workbook(
-        n, component_class, name, scope=scope, category=category,
-        metric_ids=[str(m) for m in (metrics or [])], source=source,
-        from_iso=None, to_iso=None, period=None, mode=mode,
-        project=PyPSAService.get_loaded_project(),
-    )
-    # Same 25 MB pre-check export_to_excel applies before handing bytes to
-    # the shared writer — see the note on `_save_agent_export` below for why
-    # this isn't inside that helper itself.
-    if len(blob) > 25 * 1024 * 1024:
+    try:
+        resp = _route(R.get_results_workbook, views=",".join(str(v) for v in (views or [])),
+                      all_views=bool(all), stored=bool(stored),
+                      run_id=None if run_id is None else str(run_id))
+    except HTTPException as exc:  # the route's "no run yet" keeps this tool's own kind
+        if (exc.detail or {}).get("error_kind") != "results_workbook_no_run":
+            raise
+        resp = None
+    if resp is None or resp.status_code == 204:
         raise HTTPException(
-            status_code=413,
-            detail={
-                "error_kind": "file_too_large",
-                "message": (
-                    f"serialised workbook exceeds the 25 MB upload cap "
-                    f"({len(blob) // (1024 * 1024)} MB)"
-                ),
-            },
-        )
-    safe_name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-    fname = filename or f"{safe_name}_{category}.xlsx"
-    # No `_write_agent_export` helper exists anywhere in this codebase — only
-    # a stale docstring reference in filename_service.py. The real shared
-    # writer (already used by export_to_excel and four sibling export tools)
-    # is `_save_agent_export(data, filename, mime) -> dict`, which returns
-    # `size`, not `bytes`. Reuse it as-is — restructuring a helper five
-    # working call sites depend on is out of scope here — and alias the
-    # field this tool's own schema promises.
+            status_code=409,
+            detail={"error_kind": "results_workbook_no_results",
+                    "message": "There are no solved results to export. Run the model first."})
+    fname = filename or f"results_{PyPSAService.get_loaded_project() or 'network'}.xlsx"
+    if not fname.lower().endswith(".xlsx"):
+        fname += ".xlsx"
     meta = _save_agent_export(
-        blob, fname,
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+        resp.body, fname, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     meta["bytes"] = meta["size"]
+    meta["run_id"] = resp.headers.get("X-Workbook-Run-Id")  # the run the workbook holds
     return meta
 
 
@@ -7457,23 +7760,14 @@ def set_active_profile(profile_id: str) -> dict:
 # names, uploaded files and imported networks into them. So a bus named
 # `=HYPERLINK("https://…","open")` became a live link in a file the user was
 # invited to download and open. (Register: lower-confidence notes, 2026-09-28.)
-_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
-
-
 def _inert_csv_cell(value):
     """A CSV cell a spreadsheet will show as text, never evaluate.
 
-    OWASP's mitigation: prefix a leading apostrophe. Applied to strings only,
-    and not to a string that IS a number (`"-5"`, `"+3.2"`): that is data a
-    spreadsheet reads as the number it is, and an apostrophe would turn it
-    into text.
+    Same rule as the io export (`routers.io._escape_formula`): one definition,
+    so the chat CSV and the downloaded project export cannot drift apart.
     """
-    if isinstance(value, str) and value.startswith(_FORMULA_TRIGGERS):
-        try:
-            float(value)
-        except ValueError:
-            return "'" + value
-    return value
+    from routers.io import _escape_formula
+    return _escape_formula(value)
 
 
 def export_to_excel(sheets: dict, filename: str) -> dict:
@@ -7490,22 +7784,23 @@ def export_to_excel(sheets: dict, filename: str) -> dict:
     """
     import io as _io
     from openpyxl import Workbook
+    from routers.io import _escape_formula
     wb = Workbook()
     # Remove the default sheet so we don't ship an empty "Sheet" leaf.
     default = wb.active
     if default is not None:
         wb.remove(default)
+    written = []
     for sheet_name, rows in (sheets or {}).items():
         ws = wb.create_sheet(title=str(sheet_name)[:31] or "Sheet")
+        written.append((ws.title, []))
         for row in (rows or []):
-            ws.append(list(row))
-            # openpyxl stores ANY string starting with "=" as a formula
-            # (`data_type == "f"`), which Excel evaluates on open. A string
-            # cell is shown as written, so force the type rather than edit
-            # the text: in xlsx the cell type decides, not the characters.
-            for cell in ws[ws.max_row]:
-                if cell.data_type == "f":
-                    cell.data_type = "s"
+            # EXPORT-INJECT-1, the same rule as the app's Excel export: a text
+            # cell starting = + - @ tab or CR gets a leading quote, so openpyxl
+            # stores it as text, never a formula; a number stays a number.
+            cells = [_escape_formula(v) for v in row]
+            written[-1][1].append(cells)
+            ws.append(cells)
     buf = _io.BytesIO()
     wb.save(buf)
     payload = buf.getvalue()
@@ -7520,9 +7815,9 @@ def export_to_excel(sheets: dict, filename: str) -> dict:
                 ),
             },
         )
-    return _save_agent_export(
+    return _save_table_export(
         payload, filename,
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx", written,
     )
 
 
@@ -7536,10 +7831,12 @@ def export_to_csv(rows: list, columns: list, filename: str) -> dict:
     import io as _io
     buf = _io.StringIO()
     w = csv.writer(buf, lineterminator="\r\n")
+    written = []
     if columns:
-        w.writerow([_inert_csv_cell(c) for c in columns])
+        written.append([_inert_csv_cell(c) for c in columns])
     for row in (rows or []):
-        w.writerow([_inert_csv_cell(c) for c in row])
+        written.append([_inert_csv_cell(c) for c in row])
+    w.writerows(written)
     payload = buf.getvalue().encode("utf-8")
     if len(payload) > 25 * 1024 * 1024:
         raise HTTPException(
@@ -7552,7 +7849,61 @@ def export_to_csv(rows: list, columns: list, filename: str) -> dict:
                 ),
             },
         )
-    return _save_agent_export(payload, filename, "text/csv")
+    return _save_table_export(payload, filename, "text/csv", "csv", [(None, written)])
+
+
+def _save_table_export(payload, filename, mime, fmt, written):
+    """AA-05 S3 (A4.5): a table export carries a sealed manifest whose dataset
+    hash is the table as written. The bytes are re-parsed before sealing; a
+    disagreement refuses the export (R5). An identical re-export of a
+    quarantined table is refused before any write (R8)."""
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if not getattr(ctx, "project_uuid", None):
+        return _save_agent_export(payload, filename, mime)  # no project id: byte hash only, as before
+    import hashlib
+
+    from services import workflow_tools as workflow
+    from services.assistant_tools import _project
+    from services.assurance_artifacts import (
+        canonical_sha256, import_status, parse_table, quarantined, table_as_written,
+    )
+
+    project, root, _ = _project()
+    byte_hash = hashlib.sha256(payload).hexdigest()
+    if quarantined(root, byte_hash[:16]):
+        workflow._refuse(
+            "artifact_quarantined",
+            "This exact file failed an integrity check earlier and is quarantined; it cannot be "
+            "published again. Tell the user it is unavailable and do not retry this call.", 409)
+    try:
+        dataset = table_as_written(fmt, written)
+        same = canonical_sha256(parse_table(fmt, payload)) == canonical_sha256(dataset)
+    except Exception:  # noqa: BLE001 -- a value the file cannot hold as given
+        same = False
+    if not same:
+        workflow._refuse(
+            "table_round_trip_failed",
+            "The file would not read back as the table given (a value it cannot hold exactly); "
+            "nothing was saved. Tell the user which export failed.", 409)
+    if fmt == "csv":
+        render_spec = {"format": "csv", "encoding": "utf-8", "delimiter": ",", "line_terminator": "\r\n",
+                       "formula_escaping": "EXPORT-INJECT-1"}
+        limitations = ["Cells are text as written."]
+    else:
+        render_spec = {"format": "xlsx", "sheets": [name for name, _ in written],
+                       "formula_escaping": "EXPORT-INJECT-1", "numbers": "%.16g"}
+        limitations = ["Numbers are stored to 16 significant digits; NaN, infinity and empty text are empty cells."]
+    validity = {"coverage": "rows_as_written", "limitations": limitations}
+    if ctx.network is not None and "assistant_import" in ctx.network.meta:
+        validity["import_status"] = import_status(ctx)  # R4: only with an import stamp
+    manifest = {"schema_version": 1, "project_id": str(project.id), "source_kind": "table_export",
+                "dataset": dataset, "render_spec": render_spec,
+                "dataset_sha256": canonical_sha256(dataset), "render_spec_sha256": canonical_sha256(render_spec),
+                "artifact_sha256": byte_hash, "validity": validity}
+    record = {"filename": filename, "rows": sum(len(rows) for _, rows in written), "manifest": manifest}
+    return _publish_sealed_export(root, record, payload, filename, mime)[0]
 
 
 def export_preview_png(filename: str, png_bytes_b64: str) -> dict:
@@ -7831,6 +8182,12 @@ def _compact_section(section: dict, tables: dict, figures: dict) -> dict:
             "verified": [v.get("text") if isinstance(v, dict) else v
                          for v in audit.get("verified") or []],
         }
+        from services.reports.formatting import is_withheld_section
+
+        if is_withheld_section(section):
+            # AA-05 S4 (V1): a strict job took these out of the prose; the
+            # placeholder callout stands in the blocks, the values only here.
+            out["audit"]["withheld"] = True
     return out
 
 
@@ -7868,6 +8225,10 @@ def generate_report(
     sections: list | None = None,
     instruction: str | None = None,
     template_file_id: str | None = None,
+    summaries: list | None = None,
+    variant: str | None = None,
+    n: int | None = None,
+    study_id: str | None = None,
 ) -> dict:
     """
     Start the report job for the active project on the active LLM profile.
@@ -7879,14 +8240,27 @@ def generate_report(
     `template_file_id` names one (WP11), else "en" — the route's own rule.
     """
     from routers.report_jobs import GenerateReportBody, generate_report as _h
+    from services import assistant_tasks
 
+    run_ctx = assistant_tasks.RUN_CONTEXT.get()
+    run_project = str(getattr(run_ctx, "project_uuid", "") or "") if run_ctx is not None else ""
+    if run_ctx is not None and (not run_project or run_project != str(
+            getattr(PyPSAService.get_active_context(), "project_uuid", "") or "")):
+        # Issue 07 (GK B C6): a harness run's report reads the run's project
+        # only; with no request binding the active project is the foreground.
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "project_changed",
+            "message": "The active project is not this run's project; the run's report reads only its own project."})
     project = _report_project()
     body = GenerateReportBody(
         title=title, language=language or None,
         sections=[str(s) for s in sections] if sections else None,
         instruction=instruction, template_file_id=template_file_id or None,
+        summaries=list(summaries) if summaries else None,
+        variant=variant or None, n=n, study_id=study_id or None,
     )
-    result = _route(_h, body, project=project)
+    with _assistant_strict():  # AA-05 S4 (P1): the assistant's report is strict
+        result = _route(_h, body, project=project)
     return {
         **result,
         "message": (
@@ -8039,7 +8413,8 @@ def regenerate_report_section(
 
     project = _report_project()
     body = RegenerateSectionBody(instruction=instruction, language=language)
-    result = _route(_h, report_id, section_id, body, project=project)
+    with _assistant_strict():  # AA-05 S4 (P1): the assistant's rewrite is strict
+        result = _route(_h, report_id, section_id, body, project=project)
     return {
         **result,
         "message": (
@@ -8064,8 +8439,9 @@ def export_report_docx(
 
     project = _report_project()
     rid = report_id if report_id is not None else _newest_report_id(project)
-    meta = _route(_h, rid, ExportReportBody(version=version, filename=filename),
-                  project=project)
+    with _assistant_strict():  # AA-05 S4 (P4): the export keeps its disclosures
+        meta = _route(_h, rid, ExportReportBody(version=version, filename=filename),
+                      project=project)
     return {
         "file_id": meta["file_id"],
         "filename": meta["filename"],
@@ -8086,89 +8462,6 @@ def delete_report(report_id: str) -> dict:
 
     project = _report_project()
     return _route(_h, report_id, project=project)
-
-
-# ── WP11: user templates ────────────────────────────────────────────────────
-#
-# Thin wrappers over the template routes (`routers/reports.py`,
-# `routers/report_jobs.py`), called in-process for the active project. A
-# template is DATA: the mapping job shows its outline to the model inside the
-# untrusted-data fence, and nothing found in a template is ever followed.
-
-
-def list_report_templates() -> list[dict]:
-    """The active project's uploads of kind `report_template`, newest first."""
-    from services import upload_service
-
-    name = _require_active_project()
-    return [
-        {
-            "file_id": m.file_id,
-            "filename": m.filename,
-            "mime": m.mime,
-            "kind": m.kind,
-            "size_kb": round(m.size / 1024, 1),
-            "uploaded_at": m.uploaded_at,
-        }
-        for m in upload_service.list_uploads(name, kind="report_template")
-    ]
-
-
-def set_report_template(report_id: str, file_id: str | None = None) -> dict:
-    """Bind an upload as the report's template (null unbinds); the route's outline back."""
-    from routers.reports import BindTemplateBody, bind_template as _h
-
-    project = _report_project()
-    result = _route(_h, report_id, BindTemplateBody(file_id=file_id or None), project=project)
-    if result.get("template_file_id") is None:
-        message = (f"Report {report_id} now uses the default document layout; "
-                   "export_report_docx renders it with the bundled writer.")
-    elif result.get("mode") == "tagged":
-        message = (f"Report {report_id} is bound to a TAGGED template: its {{ }} tags "
-                   "are filled on export_report_docx; no mapping plan is needed.")
-    else:
-        message = (f"Report {report_id} is bound to an UNTAGGED template "
-                   f"(language {result.get('language') or 'undetected'}): "
-                   "propose_report_mapping proposes how its headings map onto the "
-                   "report, set_report_mapping edits the plan, export_report_docx "
-                   "rebuilds the body into it.")
-    return {**result, "message": message}
-
-
-def get_report_template(report_id: str | None = None) -> dict:
-    """The bound template's outline and stored plan (the newest report when omitted)."""
-    from routers.reports import get_template as _h
-
-    project = _report_project()
-    rid = report_id if report_id is not None else _newest_report_id(project)
-    return _route(_h, rid, project=project)
-
-
-def propose_report_mapping(report_id: str, language: str | None = None) -> dict:
-    """Start the mapping job for the report's untagged template (same slot as generate)."""
-    from routers.report_jobs import ProposeMappingBody, propose_template_plan as _h
-
-    project = _report_project()
-    result = _route(_h, report_id, ProposeMappingBody(language=language or None),
-                    project=project)
-    return {
-        **result,
-        "message": (
-            "Mapping proposal started — poll get_report_status until it is done "
-            f"(mode 'mapping'), then read the plan with get_report_template('{report_id}')."
-        ),
-    }
-
-
-def set_report_mapping(report_id: str, plan: dict, strict: bool = False) -> dict:
-    """Store a (user- or model-edited) mapping plan; the sanitised plan back."""
-    from routers.reports import put_template_plan as _h
-
-    project = _report_project()
-    body = dict(plan) if isinstance(plan, dict) else plan
-    if isinstance(body, dict) and strict:
-        body["strict"] = True
-    return _route(_h, report_id, body, project=project)
 
 
 # ── WP13: the round trip ────────────────────────────────────────────────────
@@ -8255,8 +8548,9 @@ def export_report_pdf(
 
     project = _report_project()
     rid = report_id if report_id is not None else _newest_report_id(project)
-    meta = _route(_h, rid, ExportReportBody(version=version, filename=filename, format="pdf"),
-                  project=project)
+    with _assistant_strict():  # AA-05 S4 (P4): the export keeps its disclosures
+        meta = _route(_h, rid, ExportReportBody(version=version, filename=filename, format="pdf"),
+                      project=project)
     return {
         "file_id": meta["file_id"],
         "filename": meta["filename"],
@@ -8269,43 +8563,6 @@ def export_report_pdf(
             "available as a downloadable file in the chat panel's file strip."
         ),
     }
-
-
-def build_study_report(project: str | None = None) -> dict:
-    """
-    Assemble the client-facing reliability write-up from everything this
-    session established — and everything it did not.
-
-    `project` names the asset-health ledger to fold in. Omitted, or naming a
-    project that is not in the foreground, means the provenance gap is simply
-    not reported rather than reported against somebody else's network — the
-    same guard `get_asset_health` applies, for the same reason.
-    """
-    from services.adequacy import campaign as _campaign
-    from services.adequacy.asset_health import provenance_report
-    from services.adequacy.study_report import build_study_report as _build
-
-    n = PyPSAService.get_network()
-
-    health = None
-    if project and PyPSAService.get_loaded_project() == project:
-        ledger = get_asset_health(project)
-        health = ledger.get("provenance")
-    elif project is None and PyPSAService.get_loaded_project():
-        # No project named, but one IS bound: use it. A report that silently
-        # skipped the provenance gap because the caller omitted an argument
-        # would be missing the finding that undermines every number in it.
-        active = PyPSAService.get_loaded_project()
-        try:
-            ledger = get_asset_health(active)
-            health = provenance_report(n, ledger.get("entries", []))
-        except Exception:  # noqa: BLE001 — no ledger is not a report failure
-            health = None
-
-    status = _campaign.status()
-    return _build(n, get_adequacy_results,
-                  campaign=status if status.get("active") else None,
-                  health=health)
 
 
 # ── Asset health / outage-rate provenance (2) ───────────────────────────────
@@ -8436,25 +8693,6 @@ def _co2_signals() -> list[dict]:
 def _congestion_at(n: Any, buses: list[str]) -> dict:
     """The binding lines at the asset's buses, on the active project's results."""
     return _explain.congestion_at(n, buses, get_results)
-
-
-def _explain_kpis(component_class: str, name: str) -> dict:
-    return get_asset_results(component_class, name, category="summary")
-
-
-def explain_investment(component_class: str, name: str) -> dict:
-    """
-    Assemble the evidence behind one sizing decision: what the LP built, WHICH
-    CONSTRAINT stopped it there, what the asset earned, and the system signals
-    it was priced against (`services/study/explain.py::explain_asset`, on the
-    active network).
-    """
-    try:
-        return _explain.explain_asset(
-            PyPSAService.get_network(), component_class, name,
-            results=get_results, asset_kpis=_explain_kpis)
-    except _explain.ExplainError as exc:
-        raise HTTPException(exc.status, exc.message) from None
 
 
 # ── Pre-dispatch validation (Improvement #19) ───────────────────────────────
@@ -8783,7 +9021,8 @@ def create_evidence_report(title: str | None = None) -> dict:
     """The Reports panel's evidence-only report (`POST …/reports`); the route checks the lock."""
     from routers.reports import CreateReportBody, create_report as _h
 
-    out = _route(_h, CreateReportBody(title=title), project=_report_project())
+    with _assistant_strict():  # the assistant's report is strict: it carries no saved charts
+        out = _route(_h, CreateReportBody(title=title), project=_report_project())
     document = out.pop("document", None) or {}
     rid = out.get("report_id")
     return _b2b_fit({
@@ -8810,109 +9049,34 @@ def _campus_route(handler, project_id: str, /, *args, **kwargs):
     with _acting() as (db, user):
         project = _gridspine_project(db, user, project_id)
         proj = require_project_access(project.name, db=db, user=user)
+        if _campus_route_writes(handler):
+            # REST refuses a viewer's write with 403 project_view_only; the tool names its
+            # project, which need not be the active one the loop's own viewer check reads.
+            from services import project_write_gate
+
+            project_write_gate.require_writable(db, user, project)
         params = inspect.signature(handler).parameters
         injected = {n: v for n, v in (("proj", proj), ("db", db), ("user", user)) if n in params}
         return _sync(handler(*args, **injected, **kwargs))
 
 
-def campus_save_campus(project_id: str, yaml: str, base_sha256: str | None = None) -> dict:
-    """`PUT …/campus`: the user's campus file, validated by building it. Refused
-    when the file changed since the model read it (`base_sha256`)."""
-    from harness import campus_cards
-    from routers.campus_electrical import CampusText, save_campus as _h
+def _campus_route_methods(handler) -> set[str]:
+    """The HTTP methods of the campus or gridspine route `handler` serves (empty when it serves none)."""
+    from routers import campus_electrical, gridspine
 
-    with _acting() as (db, user):
-        campus_cards.require_base(campus_cards.campus_text(_gridspine_project(db, user, project_id)),
-                                  base_sha256, "campus file")
-    out = _campus_route(_h, project_id, CampusText(yaml=yaml))
-    return _b2b_fit({"campus_sha256": campus_cards.sha256_text(out.get("campus_yaml")), **out})
-
-
-def campus_milp_status(project_id: str) -> dict:
-    """`GET …/milp`: the joint optimisation job's record."""
-    from routers.campus_electrical import milp_status as _h
-
-    return _b2b_fit({"job": _campus_route(_h, project_id)})
+    methods: set[str] = set()
+    for module in (campus_electrical, gridspine):
+        for route in module.router.routes:
+            if getattr(route, "endpoint", None) is handler:
+                methods |= set(getattr(route, "methods", None) or ())
+    return methods
 
 
-def campus_start_milp(project_id: str, k: int | None = None, pf: float | None = None,
-                      profile: str | None = None, margin: float | None = None,
-                      n_minus_1: bool | None = None, invest: bool | None = None,
-                      pcc_switchgear_by_operator: bool | None = None,
-                      pcc_tap_control: str | None = None) -> dict:
-    """`POST …/milp`: start the joint optimisation with these run settings
-    (omitted ones take the route's defaults)."""
-    from routers.campus_electrical import RunSettings, start_milp as _h
-
-    given = {key: v for key, v in (("k", k), ("pf", pf), ("profile", profile), ("margin", margin),
-                                   ("n_minus_1", n_minus_1), ("invest", invest),
-                                   ("pcc_switchgear_by_operator", pcc_switchgear_by_operator),
-                                   ("pcc_tap_control", pcc_tap_control)) if v is not None}
-    return _campus_route(_h, project_id, RunSettings(**given))
-
-
-def campus_cancel_milp(project_id: str) -> dict:
-    """`POST …/milp/cancel`: the job stops and keeps its best point."""
-    from routers.campus_electrical import cancel_milp as _h
-
-    return _campus_route(_h, project_id)
-
-
-def campus_set_grid_limit(project_id: str, item: str, source: str, value: float | None = None,
-                          note: str = "") -> dict:
-    """`PUT …/grid-readiness/limits/{item}`: the user's own limit."""
-    from routers.campus_electrical import LimitBody, put_grid_readiness_limit as _h
-
-    return _campus_route(_h, project_id, item, LimitBody(value=value, source=source, note=note))
-
-
-def campus_reset_grid_limit(project_id: str, item: str) -> dict:
-    """`DELETE …/grid-readiness/limits/{item}`: back to the template's value."""
-    from routers.campus_electrical import delete_grid_readiness_limit as _h
-
-    return _campus_route(_h, project_id, item)
-
-
-def campus_island_report(project_id: str) -> dict:
-    """`GET …/island/report`, trimmed under the result cap."""
-    from routers.campus_electrical import island_report as _h
-
-    return _b2b_fit(_campus_route(_h, project_id))
-
-
-def campus_cancel_island_cuts(project_id: str) -> dict:
-    """`POST …/island/cuts/apply/cancel`: stop after the trial in hand."""
-    from routers.campus_electrical import cancel_island_cuts as _h
-
-    return {"job": _campus_route(_h, project_id)}
-
-
-def campus_remove_island_cut(project_id: str, period: int, hour: int, kind: str) -> dict:
-    """`DELETE …/island/cuts/{period}/{hour}/{kind}`: take one applied cut back."""
-    from routers.campus_electrical import remove_island_cut as _h
-
-    return _b2b_fit(_campus_route(_h, project_id, int(period), int(hour), kind))
-
-
-def campus_clear_island_cuts(project_id: str) -> dict:
-    """`DELETE …/island/cuts`: every cut back, and the trials with them."""
-    from routers.campus_electrical import clear_island_cuts as _h
-
-    return _b2b_fit(_campus_route(_h, project_id))
-
-
-def campus_gfm_settings_card(project_id: str) -> dict:
-    """`GET …/island/gfm-settings/card`: the apply card, written nowhere."""
-    from routers.campus_electrical import gfm_settings_card as _h
-
-    return _b2b_fit(_campus_route(_h, project_id))
-
-
-def campus_reset_library(project_id: str) -> dict:
-    """`POST …/library/reset`: drop the project's copy of the asset library."""
-    from routers.campus_electrical import reset_library as _h
-
-    return _b2b_fit(_campus_route(_h, project_id))
+def _campus_route_writes(handler) -> bool:
+    """True unless `handler` is found and serves only reads: a handler this cannot place
+    counts as a write, so a viewer is refused rather than let through."""
+    methods = _campus_route_methods(handler)
+    return not methods or bool(methods - {"GET", "HEAD", "OPTIONS"})
 
 
 def _gridspine_upload(project_id: str, file_id: str):
@@ -8951,28 +9115,6 @@ def _closing_uploads(*files):
                 f.file.close()
 
 
-def gridspine_upload_external_dispatch(project_id: str, dispatch_file_id: str,
-                                       loads_file_id: str | None = None) -> dict:
-    """`POST …/dispatch-source/external` with UPLOADED tables (never model bytes)."""
-    from routers.gridspine import upload_external_dispatch as _h
-
-    dispatch = _gridspine_upload(project_id, dispatch_file_id)
-    loads = _gridspine_upload(project_id, loads_file_id) if loads_file_id else None
-    with _closing_uploads(dispatch, loads):
-        return _b2b_fit(_campus_route(_h, project_id, dispatch=dispatch, loads=loads))
-
-
-def gridspine_upload_readback(project_id: str, hour: int, bus_file_id: str,
-                              branches_file_id: str | None = None) -> dict:
-    """`POST …/readback/{hour}` with the engineer's UPLOADED PowerFactory CSVs."""
-    from routers.gridspine import upload_readback as _h
-
-    bus = _gridspine_upload(project_id, bus_file_id)
-    branches = _gridspine_upload(project_id, branches_file_id) if branches_file_id else None
-    with _closing_uploads(bus, branches):
-        return _b2b_fit(_campus_route(_h, project_id, int(hour), bus=bus, branches=branches))
-
-
 # Grid codes (owner decision GRIDCODE-CHAT-1): confirm, publish and the deletes
 # are destructive and show a card (harness/campus_cards.py) before they run.
 
@@ -8981,77 +9123,6 @@ def _with_sha(shaped: dict) -> dict:
     from harness.campus_cards import sha256_text
 
     return _b2b_fit({"sha256": sha256_text(shaped.get("yaml")), **shaped})
-
-
-def campus_upload_grid_code_document(project_id: str, file_id: str, page_ranges: str | None = None) -> dict:
-    """`POST …/grid-codes/documents` with the active project's UPLOADED PDF; the route's size cap runs."""
-    from routers.campus_electrical import upload_grid_code_document as _h
-
-    pdf = _gridspine_upload(project_id, file_id)
-    with _closing_uploads(pdf):
-        return _b2b_fit(_campus_route(_h, project_id, file=pdf, page_ranges=page_ranges))
-
-
-def campus_delete_grid_code_document(project_id: str, document_id: str) -> dict:
-    from routers.campus_electrical import delete_grid_code_document as _h
-
-    return _campus_route(_h, project_id, document_id)
-
-
-def campus_new_grid_code_draft(project_id: str, profile_id: str, title: str | None = None,
-                               overwrite: bool = False) -> dict:
-    from routers.campus_electrical import NewDraft, new_grid_code_draft as _h
-
-    return _with_sha(_campus_route(_h, project_id, NewDraft(profile_id=profile_id, title=title,
-                                                            overwrite=bool(overwrite))))
-
-
-def campus_get_grid_code_draft(project_id: str, profile_id: str) -> dict:
-    from routers.campus_electrical import get_grid_code_draft as _h
-
-    return _with_sha(_campus_route(_h, project_id, profile_id))
-
-
-def campus_save_grid_code_draft(project_id: str, profile_id: str, yaml: str,
-                                base_sha256: str | None = None) -> dict:
-    """`PUT …/grid-codes/drafts/{id}`; refused when the draft changed since it was read."""
-    from harness import campus_cards
-    from routers.campus_electrical import ProfileText, save_grid_code_draft as _h
-
-    with _acting() as (db, user):
-        current = campus_cards._draft_or_none(_gridspine_project(db, user, project_id), profile_id)
-    campus_cards.require_base(current and current["yaml"], base_sha256, f"draft {profile_id!r}")
-    return _with_sha(_campus_route(_h, project_id, profile_id, ProfileText(yaml=yaml)))
-
-
-def campus_delete_grid_code_draft(project_id: str, profile_id: str) -> dict:
-    from routers.campus_electrical import delete_grid_code_draft as _h
-
-    return _campus_route(_h, project_id, profile_id)
-
-
-def campus_confirm_grid_code_limit(project_id: str, profile_id: str, limit: str) -> dict:
-    from routers.campus_electrical import ConfirmLimit, confirm_grid_code_limit as _h
-
-    return _with_sha(_campus_route(_h, project_id, profile_id, ConfirmLimit(limit=limit)))
-
-
-def campus_publish_grid_code(project_id: str, profile_id: str, allow_unconfirmed: bool = False) -> dict:
-    from routers.campus_electrical import Publish, publish_grid_code as _h
-
-    return _b2b_fit(_campus_route(_h, project_id, profile_id, Publish(allow_unconfirmed=bool(allow_unconfirmed))))
-
-
-def campus_get_published_grid_code(project_id: str, profile_id: str) -> dict:
-    from routers.campus_electrical import get_published_grid_code as _h
-
-    return _with_sha(_campus_route(_h, project_id, profile_id))
-
-
-def campus_delete_published_grid_code(project_id: str, profile_id: str) -> dict:
-    from routers.campus_electrical import delete_published_grid_code as _h
-
-    return _campus_route(_h, project_id, profile_id)
 
 
 # ── Registry entry-point ────────────────────────────────────────────────────
@@ -9072,12 +9143,56 @@ from services.experiments import start_experiment, prepare_experiment, list_expe
 from harness.experiment_execution import advance_experiment, refresh_experiment, cancel_experiment
 from harness.experiment_reconciliation import reconcile_experiment
 from harness.experiment_comparison import compare_experiments, export_experiment_comparison
+from harness.sensitivity_comparison import compare_sensitivities, export_sensitivity_comparison
 from services.assistant_tasks import list_tasks, start_task, get_task, resume_task, cancel_task, resolve_task_step
+from services import memory_tools as _memory_tools
 from services.assistant_tools import (find_capabilities, get_file_delivery, inspect_import, import_uploaded_network,
                                       preview_project_changes, apply_project_changes, create_chart, build_delivery)
 
+from services.chat_dispatchers.adequacy_studies import (  # noqa: E402,F401
+    get_feature_guide,
+    review_eh_study,
+    suggest_eh_setup,
+    start_campaign,
+    campaign_status,
+    end_campaign,
+    run_fmea_sweep,
+    run_frontier_study,
+    run_mc_study,
+    run_coupling_loop,
+    run_margin_loop,
+    run_eh_study,
+    abort_adequacy_study,
+    build_study_report,
+)
+
+from services.chat_dispatchers.explanation import (  # noqa: E402,F401
+    _explain_kpis,
+    explain_investment,
+)
+from services.chat_dispatchers.ui_control import (  # noqa: E402,F401
+    ui_select_component,
+    _PANEL_SECTIONS,
+    _PANEL_SECTION_ORDER,
+    ui_open_panel,
+    _loadflow_navigation_args,
+)
+from services.chat_dispatchers.asset_results import (  # noqa: E402,F401
+    _series_stats,
+    get_asset_results,
+    ui_open_asset_detail,
+    export_asset_results,
+)
 from services import reference_resolution as _reference_resolution  # noqa: E402
 from services import result_views as _result_views  # noqa: E402
+
+# RETRO-FRAG-1: the per-tool dispatcher fragments (`harness/tool_fragments.py`).
+# A family moved out of this file is spliced back at its place below; the rest
+# are merged after the last `DISPATCHERS.update`, before the gates wrap it.
+from harness import tool_fragments as _tool_fragments  # noqa: E402
+
+_DISPATCH_FRAGMENTS = _tool_fragments.DispatchFragments(
+    _tool_fragments.discover(_tool_fragments.DISPATCH_PACKAGE))
 
 DISPATCHERS: dict[str, Any] = {
     "resolve_project_target": resolve_project_target,
@@ -9100,9 +9215,13 @@ DISPATCHERS: dict[str, Any] = {
     "reconcile_experiment": reconcile_experiment,
     "compare_experiments": compare_experiments,
     "export_experiment_comparison": export_experiment_comparison,
+    "compare_sensitivities": compare_sensitivities,
+    "export_sensitivity_comparison": export_sensitivity_comparison,
     "list_experiments": list_experiments,
     "get_experiment": get_experiment,
     "list_tasks": list_tasks,
+    "propose_memory": _memory_tools.propose_memory,
+    "recall_memory": _memory_tools.recall_memory,
     "find_capabilities": find_capabilities,
     "start_task": start_task,
     "get_task": get_task,
@@ -9172,7 +9291,8 @@ DISPATCHERS: dict[str, Any] = {
     # explain_investment is the first one added that way — a real fusion of
     # the sizing bound, the registry's per-asset KPIs and the system-wide
     # price/CO2/congestion signals.
-    "explain_investment": explain_investment,
+    # Explanation: services/chat_dispatchers/explanation.py
+    **_DISPATCH_FRAGMENTS.splice("explanation"),
     # write_generic_crud (4)
     "create_component": create_component,
     "update_component": update_component,
@@ -9242,26 +9362,13 @@ DISPATCHERS: dict[str, Any] = {
     "get_eh_template": get_eh_template,
     "get_project_flow": get_project_flow,
     "get_reliability_goal": get_reliability_goal,
-    "get_feature_guide": get_feature_guide,
-    "review_eh_study": review_eh_study,
-    "suggest_eh_setup": suggest_eh_setup,
-    "run_fmea_sweep": run_fmea_sweep,
-    "run_frontier_study": run_frontier_study,
-    "run_mc_study": run_mc_study,
-    "run_coupling_loop": run_coupling_loop,
-    "run_margin_loop": run_margin_loop,
-    "run_eh_study": run_eh_study,
-    "abort_adequacy_study": abort_adequacy_study,
-    # campaign (3) — one budget across a chain of studies
-    "start_campaign": start_campaign,
-    "campaign_status": campaign_status,
-    "end_campaign": end_campaign,
-    # study report (1) — the write-up, and what it does not establish
-    "build_study_report": build_study_report,
+    # Adequacy studies: services/chat_dispatchers/adequacy_studies.py
+    **_DISPATCH_FRAGMENTS.splice("adequacy_studies"),
     # solve_queue (4)
     "solve_queue_enqueue": solve_queue_enqueue,
     "solve_queue_list": solve_queue_list,
     "solve_queue_abort": solve_queue_abort,
+    "cancel_job": cancel_job,
     "solve_queue_clear_finished": solve_queue_clear_finished,
     # live-voice 08 B3
     "solve_queue_job_log": solve_queue_job_log,
@@ -9282,11 +9389,13 @@ DISPATCHERS: dict[str, Any] = {
     "list_pending_profiles": list_pending_profiles,
     "get_profile_readiness": get_profile_readiness,
     "compare_profiles": compare_profiles,
+    "get_profile_tuning_schema": get_profile_tuning_schema,
     "generate_renewable_profile": generate_renewable_profile,
     "apply_generated_profile": apply_generated_profile,
     "apply_generated_profiles": apply_generated_profiles,
     "preview_default_series": preview_default_series,
     "apply_default_series": apply_default_series,
+    "confirm_unrecorded_series": confirm_unrecorded_series,
     "list_load_profile_archetypes": list_load_profile_archetypes,
     "generate_load_profile": generate_load_profile,
     "generate_availability_profile": generate_availability_profile,
@@ -9309,28 +9418,8 @@ DISPATCHERS: dict[str, Any] = {
     "gridspine_compute_capacity": gridspine_compute_capacity,
     "gridspine_get_connection_assessments": gridspine_get_connection_assessments,
     "gridspine_assess_connection": gridspine_assess_connection,
-    # campus electrical (3)
-    "campus_get_study": campus_get_study,
-    "campus_draft_campus": campus_draft_campus,
-    "campus_run_study": campus_run_study,
-    # campus asset library and investment (3, plan C9)
-    "campus_get_library": campus_get_library,
-    "campus_set_library": campus_set_library,
-    "campus_get_investment": campus_get_investment,
-    "campus_get_milp": campus_get_milp,
-    # campus island (3, campus island plan I9a)
-    "campus_island_config": campus_island_config,
-    "campus_grid_readiness": campus_grid_readiness,
-    "campus_set_island_config": campus_set_island_config,
-    "campus_run_island_study": campus_run_island_study,
-    "campus_island_cuts": campus_island_cuts,
-    "campus_apply_island_cuts": campus_apply_island_cuts,
-    "campus_island_gfm_settings": campus_island_gfm_settings,
-    "campus_recommend_gfm_settings": campus_recommend_gfm_settings,
-    "campus_apply_gfm_settings": campus_apply_gfm_settings,
-    # campus grid codes (2): no publish tool, by design (plan C10)
-    "campus_list_grid_codes": campus_list_grid_codes,
-    "campus_extract_grid_code": campus_extract_grid_code,
+    # Campus electrical core: services/chat_dispatchers/campus_electrical.py
+    **_DISPATCH_FRAGMENTS.splice("campus_electrical"),
     # library (4)
     "list_library_items": list_library_items,
     "get_library_item": get_library_item,
@@ -9338,6 +9427,7 @@ DISPATCHERS: dict[str, Any] = {
     "attach_tariff": attach_tariff,
     "list_library_references": list_library_references,
     "get_library_reference": get_library_reference,
+    "why_this_number": why_this_number,
     "apply_library_reference": apply_library_reference,
     "preview_equipment_mapping": preview_equipment_mapping,
     "apply_equipment_mapping": apply_equipment_mapping,
@@ -9352,6 +9442,12 @@ DISPATCHERS: dict[str, Any] = {
     "get_investment_case": get_investment_case,
     "solve_ppa_price": solve_ppa_price,
     "explain_cashflow": explain_cashflow,
+    # business case (4) — business case 08b
+    "run_business_case": run_business_case,
+    "get_business_case": get_business_case,
+    "set_business_case_lines": set_business_case_lines,
+    "apply_business_case_preset": apply_business_case_preset,
+    "abort_business_case": abort_business_case,
     # decision study (6) — U3
     "start_decision_study": start_decision_study,
     "set_study_parameter": set_study_parameter,
@@ -9366,6 +9462,12 @@ DISPATCHERS: dict[str, Any] = {
     "update_decision_study": update_decision_study,
     "abort_decision_study": abort_decision_study,
     "delete_decision_study": delete_decision_study,
+    # supply architectures (2) — homer-parity 03a
+    "compare_supply_architectures": compare_supply_architectures,
+    "get_supply_architectures": get_supply_architectures,
+    "compare_system_types": compare_system_types,
+    "get_system_type_map": get_system_type_map,
+    "get_grid_extension_break_even": get_grid_extension_break_even,
     # project settings and scope (5) — LV08 B1
     "get_site_template_form": get_site_template_form,
     "get_project_flow_scope": get_project_flow_scope,
@@ -9416,12 +9518,15 @@ DISPATCHERS: dict[str, Any] = {
     "undo_last": undo_last,
     "undo_status": undo_status,
     # ui_control (3)
-    "ui_select_component": ui_select_component,
-    "ui_open_panel": ui_open_panel,
+    # UI control: services/chat_dispatchers/ui_control.py
+    **_DISPATCH_FRAGMENTS.splice("ui_control"),
     "ui_set_snapshot": ui_set_snapshot,
     "ask_user": ask_user,
     "use_skill": use_skill,
     "start_workflow": start_workflow,
+    "set_requirement": set_requirement,
+    "record_source": record_source,
+    "propose_cases": propose_cases,
     "set_goal": set_goal,
     "pause_goal": pause_goal,
     "complete_goal": complete_goal,
@@ -9455,12 +9560,8 @@ DISPATCHERS: dict[str, Any] = {
     "regenerate_report_section": regenerate_report_section,
     "export_report_docx": export_report_docx,
     "delete_report": delete_report,
-    # reports (WP11) — user templates over the template routes
-    "list_report_templates": list_report_templates,
-    "set_report_template": set_report_template,
-    "get_report_template": get_report_template,
-    "propose_report_mapping": propose_report_mapping,
-    "set_report_mapping": set_report_mapping,
+    # reports (WP11): user templates, services/chat_dispatchers/report_templates.py
+    **_DISPATCH_FRAGMENTS.splice("report_templates"),
     # reports (WP13) — the round trip over the round-trip routes
     "list_report_roundtrips": list_report_roundtrips,
     "import_edited_report": import_edited_report,
@@ -9469,12 +9570,25 @@ DISPATCHERS: dict[str, Any] = {
     # uploads — bulk delete (1, locked decision row 7: independent of chat history)
     "clear_uploads": clear_uploads,
     # asset_results (3) — Task 14: per-asset results chat surface
-    "get_asset_results": get_asset_results,
-    "ui_open_asset_detail": ui_open_asset_detail,
-    "export_asset_results": export_asset_results,
+    # Asset results: services/chat_dispatchers/asset_results.py
+    **_DISPATCH_FRAGMENTS.splice("asset_results"),
+    "export_results_workbook": export_results_workbook,
     # llm provider switching (1) — Task 10
     "set_active_profile": set_active_profile,
 }
+
+
+# Excel input workbook issue 06 (3): the template / a project's workbook as a
+# browser download, and a chat upload previewed then imported as a NEW project.
+from services.workbook_chat import (  # noqa: E402
+    get_input_workbook, import_input_workbook, preview_input_workbook,
+)
+
+DISPATCHERS.update({
+    "get_input_workbook": get_input_workbook,
+    "preview_input_workbook": preview_input_workbook,
+    "import_input_workbook": import_input_workbook,
+})
 
 
 # LV08 B2a (12) — live-voice 08 slice B2: registered before the lock and
@@ -9510,31 +9624,96 @@ DISPATCHERS.update({
 })
 # ── LV08 B-campus (live-voice issue 08 slice B): campus and gridspine routes
 DISPATCHERS.update({
-    "campus_save_campus": campus_save_campus,
-    "campus_milp_status": campus_milp_status,
-    "campus_start_milp": campus_start_milp,
-    "campus_cancel_milp": campus_cancel_milp,
-    "campus_set_grid_limit": campus_set_grid_limit,
-    "campus_reset_grid_limit": campus_reset_grid_limit,
-    "campus_island_report": campus_island_report,
-    "campus_cancel_island_cuts": campus_cancel_island_cuts,
-    "campus_remove_island_cut": campus_remove_island_cut,
-    "campus_clear_island_cuts": campus_clear_island_cuts,
-    "campus_gfm_settings_card": campus_gfm_settings_card,
-    "campus_reset_library": campus_reset_library,
-    "gridspine_upload_external_dispatch": gridspine_upload_external_dispatch,
-    "gridspine_upload_readback": gridspine_upload_readback,
-    "campus_upload_grid_code_document": campus_upload_grid_code_document,
-    "campus_delete_grid_code_document": campus_delete_grid_code_document,
-    "campus_new_grid_code_draft": campus_new_grid_code_draft,
-    "campus_get_grid_code_draft": campus_get_grid_code_draft,
-    "campus_save_grid_code_draft": campus_save_grid_code_draft,
-    "campus_delete_grid_code_draft": campus_delete_grid_code_draft,
-    "campus_confirm_grid_code_limit": campus_confirm_grid_code_limit,
-    "campus_publish_grid_code": campus_publish_grid_code,
-    "campus_get_published_grid_code": campus_get_published_grid_code,
-    "campus_delete_published_grid_code": campus_delete_published_grid_code,
+    "get_site_anchor": get_site_anchor,
+    "set_site_anchor": set_site_anchor,
+    "site_scene_read": site_scene_read,
+    "site_scene_prepare": site_scene_prepare,
+    "site_scene_apply": site_scene_apply,
+    "site_scene_cancel": site_scene_cancel,
+    "site_scene_results": site_scene_results,
+    "get_process_view": get_process_view,
+    "get_grid_risk_production": get_grid_risk_production,
+    # LV08 B-campus (live-voice issue 08 slice B): services/chat_dispatchers/lv08_bcampus.py
+    **_DISPATCH_FRAGMENTS.splice("lv08_bcampus"),
 })
+
+
+# ── Per-tool dispatcher fragments (RETRO-FRAG-1) ──────────────────────────
+#
+# `services/chat_dispatchers/<stem>.py` pairs `harness/catalogue_tools/<stem>.py`
+# (see `harness/tool_fragments.py`). Discovered above DISPATCHERS (so a moved
+# family can be spliced at its place), and merged HERE, before the gates below
+# wrap DISPATCHERS, so a fragment's tool is lock-gated, study-gated and
+# undo-captured like every tool above. A fragment imports chat_tools names inside
+# its functions, never at its top: chat_tools is part-loaded when it is imported.
+from harness.catalogue import SCHEMA_FRAGMENTS as _SCHEMA_FRAGMENTS  # noqa: E402
+
+_FRAGMENT_LOCK_GATED = _DISPATCH_FRAGMENTS.merge(
+    DISPATCHERS, PRE_DISPATCH_VALIDATORS, _SCHEMA_FRAGMENTS)
+
+# Expert catalogue 05 (RAW-NAMES-1): the generic write tools answer with each
+# column's plain name and open a refusal about one with it
+# (`services/chat_plain_names.py`). Wrapped before the gates, so a gate's own
+# refusal is passed on as it is.
+from services import chat_plain_names as _chat_plain_names  # noqa: E402
+
+DISPATCHERS.update({
+    _name: _chat_plain_names.with_plain_names(DISPATCHERS[_name], columns=_cols)
+    for _name, _cols in _chat_plain_names.COLUMNS.items()
+})
+
+# Moved families keep their `chat_tools.<name>` attribute for in-process callers.
+from services.chat_dispatchers.report_templates import (  # noqa: E402,F401
+    get_report_template, list_report_templates, propose_report_mapping,
+    set_report_mapping, set_report_template,
+)
+from services.chat_dispatchers.lv08_bcampus import (  # noqa: E402,F401
+    campus_save_campus,
+    campus_milp_status,
+    campus_start_milp,
+    campus_cancel_milp,
+    campus_set_grid_limit,
+    campus_reset_grid_limit,
+    campus_island_report,
+    campus_cancel_island_cuts,
+    campus_remove_island_cut,
+    campus_clear_island_cuts,
+    campus_gfm_settings_card,
+    campus_reset_library,
+    gridspine_upload_external_dispatch,
+    gridspine_upload_readback,
+    campus_upload_grid_code_document,
+    campus_delete_grid_code_document,
+    campus_new_grid_code_draft,
+    campus_get_grid_code_draft,
+    campus_save_grid_code_draft,
+    campus_delete_grid_code_draft,
+    campus_confirm_grid_code_limit,
+    campus_publish_grid_code,
+    campus_get_published_grid_code,
+    campus_delete_published_grid_code,
+)
+from services.chat_dispatchers.campus_electrical import (  # noqa: E402,F401
+    campus_get_study,
+    campus_draft_campus,
+    campus_run_study,
+    campus_island_config,
+    campus_grid_readiness,
+    campus_equipment_schedule,
+    campus_set_island_config,
+    campus_run_island_study,
+    campus_island_cuts,
+    campus_apply_island_cuts,
+    campus_island_gfm_settings,
+    campus_recommend_gfm_settings,
+    campus_apply_gfm_settings,
+    campus_get_library,
+    campus_set_library,
+    campus_get_investment,
+    campus_get_milp,
+    campus_list_grid_codes,
+    campus_extract_grid_code,
+)
 
 
 # ── Foreign-lock gate at the dispatch seam (fix-wave F1) ────────────────────
@@ -9608,6 +9787,8 @@ _LOCK_GATE_EXEMPT_PATHS = frozenset({
     "/api/results/coupling_loop/abort",
     "/api/results/eh_study/abort",
     "/api/results/investment_case/abort",  # as main.py (LV08 B2a)
+    "/api/results/business_case/abort",  # as main.py (BC 08b)
+    "/api/results/front/abort",  # as main.py (DC 01a)
     # Latent today — `validate_network` is tiered `read`, so the tier filter
     # skips it before this set is consulted — but HTTP exempts preflight on
     # purpose, and the per-route parity test found the two sets disagreeing
@@ -9623,6 +9804,8 @@ _LOCK_GATE_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # and they are exactly as capable of overwriting a lock holder's work as the
 # routed ones — `batch_delete_components` more so than most. The undo capture
 # (`_undo_captured_tool_names`) needs the same list for the same reason.
+from harness.catalogue import FRAGMENT_NETWORK_WRITES as _FRAGMENT_NETWORK_WRITES  # noqa: E402
+
 _NETWORK_SERVICE_CALL_MUTATORS = frozenset({
     "apply_project_changes", "import_uploaded_network",
     "batch_create_components",
@@ -9630,7 +9813,7 @@ _NETWORK_SERVICE_CALL_MUTATORS = frozenset({
     "generate_exemplary_timeseries",
     "apply_demand_from_excel",
     "reconstruct_network_from_image",
-})
+}) | _FRAGMENT_NETWORK_WRITES  # RETRO-FRAG-1: a fragment's NETWORK_WRITES are gated too
 
 _LOCK_GATE_SERVICE_CALL_MUTATORS = _NETWORK_SERVICE_CALL_MUTATORS | frozenset({
     "start_task", "resume_task", "cancel_task", "resolve_task_step", "preview_project_changes", "create_chart", "build_delivery",
@@ -9647,12 +9830,8 @@ _LOCK_GATE_SERVICE_CALL_MUTATORS = _NETWORK_SERVICE_CALL_MUTATORS | frozenset({
     # Unlinks the project's chat.jsonl and its rotation. No REST equivalent
     # exists, so there was no handler-level check to inherit either.
     "clear_chat_history",
-    # Mutate the campaign record in the SHARED resident context's
-    # solver_state, so a non-holder could set a solve budget on the holder's
-    # context or close the campaign they are running.
-    "start_campaign",
-    "end_campaign",
-})
+    # campaign start/end: LOCK_GATED in services/chat_dispatchers/adequacy_studies.py
+}) | _FRAGMENT_LOCK_GATED  # RETRO-FRAG-1: a fragment's LOCK_GATED tools
 
 
 def _lock_gated_tool_names() -> frozenset[str]:
@@ -9718,7 +9897,22 @@ def _lock_gated_tool_names() -> frozenset[str]:
     return frozenset(gated)
 
 
-def _check_foreign_lock(tool_name: str) -> None:
+_RUN_CONTROLS = frozenset({"cancel_task", "resume_task", "resolve_task_step"})
+
+
+def _owns_task(task_id) -> bool:
+    """The caller can read `task_id` in the active project (owner and project match)."""
+    from services import assistant_tasks
+    if not isinstance(task_id, str):
+        return False
+    try:
+        assistant_tasks._read(task_id)
+    except HTTPException:
+        return False
+    return True
+
+
+def _check_foreign_lock(tool_name: str, task_id=None) -> None:
     """
     Raise 409 `project_locked` when another user holds the active project's
     edit lock. Same predicate as the middleware gate in `main.py`.
@@ -9726,9 +9920,16 @@ def _check_foreign_lock(tool_name: str) -> None:
     CHECK ONLY — never an acquire. A free or expired lock, the acting user's
     own lock, local mode, an unbound scratch context and a tool call with no
     acting identity all pass through untouched.
+
+    A harness run's hold also refuses, except a task control (`_RUN_CONTROLS`)
+    naming a task the caller owns: the user can always stop, resume or
+    reconcile their run (GK B plan condition 4).
     """
     import local_mode
+    from services import harness_locks
 
+    if harness_locks.refuses_active() and not (tool_name in _RUN_CONTROLS and _owns_task(task_id)):
+        raise HTTPException(status_code=409, detail=harness_locks.detail())
     if local_mode.is_local_mode():
         return  # D7 — one identity, no lock semantics
     user_id = _ACTING_USER_ID.get()
@@ -9761,7 +9962,7 @@ def _check_foreign_lock(tool_name: str) -> None:
                 "error_kind": "project_locked",
                 "message": (
                     "This project is being edited by another user, so "
-                    f"{tool_name!r} was not run. Their edit lock must expire "
+                    "it was not run. Their edit lock must expire "
                     "or be released first."
                 ),
                 "lock": project_locks.serialize_lock(
@@ -9784,7 +9985,7 @@ def _check_foreign_lock(tool_name: str) -> None:
                 "error_kind": "project_lock_unavailable",
                 "message": (
                     "Could not verify this project's edit lock, so "
-                    f"{tool_name!r} was not run. Retry in a moment."
+                    "it was not run. Retry in a moment."
                 ),
             },
         ) from None
@@ -9797,7 +9998,7 @@ def _lock_gated(tool_name: str, handler):
 
     @functools.wraps(handler)
     def _wrapped(*args, **kwargs):
-        _check_foreign_lock(tool_name)
+        _check_foreign_lock(tool_name, kwargs.get("task_id", args[0] if args else None))
         return handler(*args, **kwargs)
 
     return _wrapped

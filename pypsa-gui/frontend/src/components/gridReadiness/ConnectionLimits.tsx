@@ -11,11 +11,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PageSection } from '../PageKit'
-import type { FlowTarget } from '../../api/flow'
+import type { FlowEnergization, FlowTarget } from '../../api/flow'
 import {
   campusApi, type GridLimitItem, type GridLimitSetting, type GridLimitSource, type GridReadinessRow,
 } from '../../api/campusElectrical'
 import { networkApi } from '../../api/network'
+import type { Link } from '../../api/types'
+import { assetSchemaApi } from '../../api/assetSchema'
+import { useConnectionLimit, useEnergization, useHubTemplate, useImportLinks } from '../../pages/hubDesign/useHubData'
+import { displayName } from '../../utils/displayName'
 import { updateAsset } from '../../utils/assetWrite'
 import { useUIStore } from '../../store/uiStore'
 import { openFlowTarget, openFlowTargetInPlace } from '../../layout/flowNavigation'
@@ -23,12 +27,15 @@ import { blockerMessage } from '../../utils/blockerMessage'
 import { nk } from '../../utils/queryKeys'
 import { useFlowScope } from '../flowScope/useFlowScope'
 import { fmt, useGridReadiness } from './GridReadinessScorecard'
+import BackgroundHarmonicsRow from './BackgroundHarmonicsRow'
+import ContingencyListRow from './ContingencyListRow'
+import { ENERGIZED_SENTENCE, EnergizationRows } from './EnergizationRows'
 
 const SHOWN: Record<string, string> = {
   energization_peak: 'Energization',
   ramp_rate: 'Connection ramp limit',
   oscillation: 'Oscillation band',
-  scr: 'Fault level',
+  scr: 'Fault level at the connection point',
 }
 
 /** The three limits the user can set: row kind → unit the value is entered in and its valid range. */
@@ -47,7 +54,7 @@ const SOURCES: { id: GridLimitSource; label: string }[] = [
 const SOURCE_WORDS: Record<string, string> = { code: 'grid code', datasheet: 'datasheet', measured: 'measured', assumed: 'assumed' }
 
 /** The row's kind: staged projects have one energization row per period, `energization_peak:2035`. */
-const kindOf = (r: GridReadinessRow) => r.id.split(':')[0]
+const kindOf = (r: { id: string }) => r.id.split(':')[0]
 
 const valueOf = (s: GridLimitSetting) => (s.user ?? s.default).value
 const sourceOf = (s: GridLimitSetting): GridLimitSource => {
@@ -165,7 +172,7 @@ function LimitEditor({ row, setting, label, faultBuses }: {
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <button type="button" disabled={!valueOk || !dirty || busy} onClick={() => save.mutate()}
           className="rounded border border-border px-2 py-0.5 disabled:opacity-50">
-          Save {label.toLowerCase()}
+          Save {label.replace(/^\w/, c => c.toLowerCase())}
         </button>
         {setting.user != null && (
           <button type="button" disabled={busy} onClick={() => reset.mutate()} className="underline">
@@ -180,8 +187,93 @@ function LimitEditor({ row, setting, label, faultBuses }: {
   )
 }
 
+export { useImportLinks }
+
+/** A staged site: its energization schedule caps every period, so the one connection limit is not
+ *  what binds; it is edited per period instead (template-e2e 02b, `EnergizationRows`). */
+export function useStagedConnection(): boolean {
+  const { template } = useHubTemplate()
+  return (template?.energization ?? []).length > 0
+}
+
+/** A link's capacity unit: it follows the bus (t/h on a tonne bus), MW on an electric one. */
+export function useCapacityUnit(link: string): string {
+  const q = useQuery({ queryKey: ['assetUnits', 'Link', link], queryFn: () => assetSchemaApi.units('Link', link),
+    staleTime: 60_000 })
+  return q.data?.units?.p_nom || 'MW'
+}
+
+/** The connection limit's label: "Connection limit (MW)", and the link's plain name when there are several. */
+export const connectionLimitLabel = (unit: string, link?: string) =>
+  `Connection limit (${unit})${link ? `, ${displayName(link)}` : ''}`
+
+/** The connection limit (template-e2e 02): an import link's capacity, written through the ordinary link
+ *  update, so Expert's Properties shows the same number. One line per import link. A link with an
+ *  energization schedule (`schedule`) is edited per period instead, beside its energization check. */
+function ConnectionLimitLine({ link, named, staged, schedule, readiness, offGrid = false }: {
+  link: Link; named: boolean; staged: boolean; schedule?: FlowEnergization; readiness: GridReadinessRow[]
+  /** The tie carries no power (the server's off-grid note, template-e2e 51): its p_nom is a rating, not a limit. */
+  offGrid?: boolean
+}) {
+  const project = useUIStore(s => s.currentProject) ?? ''
+  const qc = useQueryClient()
+  const unit = useCapacityUnit(link.name)
+  const label = offGrid ? `Connection rating (${unit})${named ? `, ${displayName(link.name)}` : ''}`
+    : connectionLimitLabel(unit, named ? link.name : undefined)
+  const noun = offGrid ? 'Connection rating' : 'Connection limit'
+  const [text, setText] = useState(String(link.p_nom))
+  const [error, setError] = useState<string | null>(null)
+  const n = Number(text)
+  const ok = text.trim() !== '' && Number.isFinite(n) && n > 0
+  const save = useMutation({
+    mutationFn: () => updateAsset(qc, project, 'links', link.name, { p_nom: n }),
+    onMutate: () => setError(null),
+    // The readiness rows, the Site card's readiness and the flow's checks read the capacity too.
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ['campusElectrical', 'grid_readiness', project] }),
+      qc.invalidateQueries({ queryKey: nk(project, 'results', 'eh_readiness') }),
+      qc.invalidateQueries({ queryKey: nk(project, 'flow') }),
+    ]),
+    onError: (e: unknown) => setError(`${noun}: ${blockerMessage(e)}`),
+  })
+  if (schedule) return <EnergizationRows entry={schedule} rating={link.p_nom} unit={unit} named={named} readiness={readiness} />
+  return (
+    <li data-testid="connection-limit-connection_limit" data-link={link.name} className="text-[12px]">
+      <span className="font-semibold">{noun}{named ? ` · ${displayName(link.name)}` : ''}</span>
+      {': '}<span className="tabular-nums">{`${Number(link.p_nom.toPrecision(6))} ${unit}`}</span>
+      {staged ? (
+        <span className="block text-muted" data-testid="connection-limit-staged">
+          Set per period by the energization schedule, which caps each period.
+        </span>
+      ) : (
+        <>
+          <span className="block text-muted">{offGrid
+            ? 'The connection\'s rating. This site draws nothing through it while it runs off the grid.'
+            : 'The most the site can draw through this connection.'}</span>
+          <div className="mt-1 flex flex-col gap-1" data-testid="limit-editor-connection_limit">
+            <div className="flex items-center gap-1 text-[11px]">
+              <input aria-label={label} type="number" inputMode="decimal" min={0} step="any" value={text}
+                aria-invalid={!ok} onChange={e => setText(e.target.value)}
+                className="w-24 rounded border border-border bg-bg px-1 py-0.5 tabular-nums" />
+              <span className="text-muted">{unit}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <button type="button" disabled={!ok || n === link.p_nom || save.isPending} onClick={() => save.mutate()}
+                className="rounded border border-border px-2 py-0.5 disabled:opacity-50">
+                Save {noun.toLowerCase()}
+              </button>
+            </div>
+            {!ok && <p className="text-[11px] text-warn">{noun}: must be above 0 {unit}.</p>}
+            {error && <p role="alert" className="text-[11px] text-warn" data-testid="limit-error-connection_limit">{error}</p>}
+          </div>
+        </>
+      )}
+    </li>
+  )
+}
+
 /** The point-of-connection buses and their fault levels; the readiness check takes the lowest. */
-function usePocFaultBuses(): FaultBus[] {
+export function usePocFaultBuses(): FaultBus[] {
   const project = useUIStore(s => s.currentProject)
   const q = useQuery({ queryKey: nk(project, 'buses'), queryFn: networkApi.getBuses, enabled: !!project, staleTime: 30_000 })
   return (q.data ?? []).filter(b => b.eh_poc).map(b => {
@@ -203,13 +295,59 @@ export function ConnectionLimits({ only }: { only?: string[] } = {}) {
   // One line per kind. Energization has one row per period: every period is listed,
   // so a connection that grows from 20 to 60 MW is never shown as 20 MW.
   const link = rows.find(r => kindOf(r) === 'ramp_rate')?.target as FlowTarget | undefined
+  const importLinks = useImportLinks()
+  const showLimit = importLinks.length > 0 && (!only || only.includes('connection_limit'))
+  // A staged site's links with a schedule are edited per period, with the energization check beside
+  // each row; the Energization line below would say it twice, so it gives way (UX 25, once per surface).
+  const schedules = useEnergization()
+  const scheduleOf = (name: string) => schedules.find(e => e.link === name)
+  const perPeriod = showLimit && importLinks.some(l => scheduleOf(l.name))
   const kinds = Object.keys(SHOWN).filter(k => rows.some(r => kindOf(r) === k))
+    .filter(k => !(perPeriod && k === 'energization_peak'))
+  // Connection rows the scorecard left out (an off-grid island with its tie open): named with their reason,
+  // never reported as "not tagged", since the connection is there.
+  const excluded = (q.data?.excluded ?? []).filter(r => kindOf(r) in SHOWN && kindOf(r) !== 'scr')
+  const staged = useStagedConnection()
+  // The server's reason the network fixes no limit (`flow_service.import_capacity`): the same sentence
+  // that blocks a weak-grid study, so Guided's drawer and Expert say the same thing (template-e2e 02).
+  const limit = useConnectionLimit()
+  const refusal = limit?.refusal
+  // A tie that carries no power (template-e2e 51): said in te 18's words, not as a fault.
+  const note = limit?.note
   return (
-    <PageSection title="Connection limits" hint="Set the ones you know">
-      {q.isPending ? <p className="text-[12px] text-muted">Loading the connection limits…</p>
+    <PageSection panelSection="connection_limits" title="Connection limits" hint="Set the ones you know">
+      {refusal && (!only || only.includes('connection_limit')) && (
+        <p role="alert" className="mb-2 text-[12px] text-warn" data-testid="connection-limit-refusal">{refusal}</p>
+      )}
+      {note && (!only || only.includes('connection_limit')) && (
+        <p className="mb-2 text-[12px] text-muted" data-testid="connection-limit-note">{note}</p>
+      )}
+      {perPeriod && <p className="mb-2 text-[11px] text-muted" data-testid="energization-sentence">{ENERGIZED_SENTENCE}</p>}
+      {showLimit && (
+        <ul className="mb-3 flex flex-col gap-3">
+          {/* Keyed on what is stored, so a save reloads the field. */}
+          {importLinks.map(l => <ConnectionLimitLine key={`${l.name}:${l.p_nom}`} link={l}
+            named={importLinks.length > 1} staged={staged} schedule={scheduleOf(l.name)} readiness={q.data?.rows ?? []}
+            offGrid={Boolean(note)} />)}
+        </ul>
+      )}
+      {only && kinds.length === 0 && showLimit ? null
+        : q.isPending ? <p className="text-[12px] text-muted">Loading the connection limits…</p>
         : q.isError ? <p className="text-[12px] text-warn" data-testid="connection-limits-error">
             The connection limits could not be read.</p>
-        : kinds.length === 0 ? <p className="text-[12px] text-muted">No grid connection is tagged on this project.</p>
+        : kinds.length === 0 && excluded.length > 0 ? (
+            <div className="text-[12px] text-muted" data-testid="connection-limits-excluded">
+              <p>These connection limits are left out of the scorecard for this project:</p>
+              <ul className="mt-1 flex flex-col gap-1">
+                {[...new Set(excluded.map(r => r.reason))].map(why => (
+                  <li key={why}>
+                    <span className="text-text">{excluded.filter(r => r.reason === why).map(r => r.requirement).join(', ')}</span>: {why}
+                  </li>
+                ))}
+              </ul>
+            </div>)
+        : kinds.length === 0 ? (showLimit || only ? null
+            : <p className="text-[12px] text-muted">No grid connection is tagged on this project.</p>)
           : (
             <ul className="flex flex-col gap-3" data-testid="connection-limits">
               {kinds.map(k => {
@@ -248,6 +386,8 @@ export function ConnectionLimits({ only }: { only?: string[] } = {}) {
               })}
             </ul>
           )}
+      {(!only || only.includes('background_harmonics')) && <ul className="mt-3 flex flex-col gap-3"><BackgroundHarmonicsRow /></ul>}
+      {(!only || only.includes('contingency_list')) && <ul className="mt-3 flex flex-col gap-3"><ContingencyListRow /></ul>}
     </PageSection>
   )
 }

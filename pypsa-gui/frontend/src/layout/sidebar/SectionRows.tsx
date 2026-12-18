@@ -5,7 +5,8 @@ import {
   GitBranch, Layers, ListChecks, Plus, Scale, Settings2, Table2, TrendingUp,
 } from 'lucide-react'
 import type { FlowSectionId } from '../../api/flow'
-import { projectsApi } from '../../api/projects'
+import { useOpenProjectKind } from '../../hooks/useOpenProjectKind'
+import { STUDY_KIND } from '../../utils/projectActions'
 import { simulationApi } from '../../api/simulation'
 import { isActive } from '../../api/solveQueue'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
@@ -16,6 +17,7 @@ import { nk } from '../../utils/queryKeys'
 import { countOpen } from '../../utils/flowItems'
 import AssetPaletteInline, { DEMAND_PALETTE_SECTION } from './AssetPaletteInline'
 import { SItem, usePanelToggle } from './SidebarRows'
+import { showResultsTab } from '../flowNavigation'
 
 // The rows each flow section holds in the Expert sidebar (workspace-
 // reconciliation §6.2). Navigation only: every row opens the panel it opened
@@ -113,7 +115,7 @@ function ScenarioRows({ onCloseModal }: Props) {
   const { activeSlidePanel, toggle } = usePanelToggle(onCloseModal)
   return (
     <>
-      <SItem icon={<Settings2 size={15} />} label="Solver Settings"
+      <SItem icon={<Settings2 size={15} />} label="Solver settings"
         title="Choose the solver, foresight mode (overnight / myopic / perfect), CO₂ price, discount rate and value-of-lost-load."
         active={activeSlidePanel === 'simparams'} onClick={() => toggle('simparams')} />
       <SItem icon={<GitBranch size={15} />} label="Scenarios"
@@ -154,7 +156,7 @@ function ReadinessRows({ onCloseModal }: Props) {
         active={activeSlidePanel === 'issues'}
         rightEl={preflightErrored && !flowItems ? (
           <span className="shrink-0 ml-1 text-[10px] font-mono font-semibold px-1.5 py-px rounded"
-            style={{ background: 'rgba(148,163,184,0.18)', color: '#94a3b8' }}
+            style={{ background: 'var(--color-tint)', color: 'var(--color-muted)' }}
             title="Could not check for issues — the preflight validation request failed">?</span>
         ) : issueCount > 0 ? (
           <span className={`shrink-0 ml-1 text-[10px] font-mono font-semibold px-1.5 py-px rounded ${
@@ -168,7 +170,7 @@ function ReadinessRows({ onCloseModal }: Props) {
         active={activeSlidePanel === 'solveQueue'}
         rightEl={activeQueueCount > 0 ? (
           <span className="shrink-0 ml-1 text-[10px] font-mono font-semibold px-1.5 py-px rounded"
-            style={{ background: 'rgba(217,119,6,0.18)', color: '#f59e0b' }}>{activeQueueCount}</span>
+            style={{ background: 'color-mix(in srgb, var(--color-warn) 18%, transparent)', color: 'var(--color-warn)' }}>{activeQueueCount}</span>
         ) : undefined}
         onClick={() => toggle('solveQueue')} />
     </>
@@ -180,15 +182,35 @@ function ResultRows({ onCloseModal }: Props) {
   const { activeSlidePanel, toggle } = usePanelToggle(onCloseModal)
   // Planning → dynamics only works in a study project. Hidden only when the
   // project list says so: unknown is not "not a study".
-  const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: projectsApi.list, staleTime: 10_000 })
-  const openProject = projects?.find(p => p.id === currentProject || p.name === currentProject)
-  const knownNotAStudy = !!openProject && openProject.project_kind !== 'planning_dynamics'
+  const kind = useOpenProjectKind()
+  const knownNotAStudy = kind !== undefined && kind !== STUDY_KIND
+  // A study has no network: its one result is the study panel (pio/08).
+  const knownStudy = kind === STUDY_KIND
   // A decision study is its own project kind, started and reopened from the
   // projects home (workspace-reconciliation §6.2): the row shows only in the
   // study's own project, or while its panel is open (UX-flow #21).
   const studyRef = useDecisionStore(s => s.active) ?? storedStudyRef()
   const showDecision = activeSlidePanel === 'decision'
     || (!!studyRef && !!currentProject && studyRef.project === currentProject)
+  const studyRow = (
+    <SItem icon={<FlaskConical size={15} />} label="Planning → dynamics"
+      title="Rank a year's extreme hours, screen N-1/N-2 and fault levels, and export PowerFactory handoff bundles (gridspine)."
+      active={activeSlidePanel === 'gridspine'} onClick={() => toggle('gridspine')} />
+  )
+  if (knownStudy) {
+    // The hidden sections are not missing: a study is set up and run here.
+    return (
+      <>
+        <p className="px-4 pt-1 pb-1 text-[10.5px] leading-snug text-muted" data-testid="study-sidebar-note">
+          A Study project has no network to build: its settings and its run are in this panel.
+        </p>
+        {studyRow}
+        <SItem icon={<FileText size={15} />} label="Hand-off"
+          title="What leaves the tool: the study's specialist packet, reports and exports."
+          active={activeSlidePanel === 'results'} onClick={() => showResultsTab('specialist_packet')} />
+      </>
+    )
+  }
   return (
     <>
       <SItem icon={<TrendingUp size={15} />} label="Results"
@@ -201,11 +223,7 @@ function ResultRows({ onCloseModal }: Props) {
           title="Answer an investment question (do I need a battery?) with a verdict, a size, a value and a report."
           active={activeSlidePanel === 'decision'} onClick={() => toggle('decision')} />
       )}
-      {!knownNotAStudy && (
-        <SItem icon={<FlaskConical size={15} />} label="Planning → dynamics"
-          title="Rank a year's extreme hours, screen N-1/N-2 and fault levels, and export PowerFactory handoff bundles (gridspine)."
-          active={activeSlidePanel === 'gridspine'} onClick={() => toggle('gridspine')} />
-      )}
+      {!knownNotAStudy && studyRow}
       <SItem icon={<FileText size={15} />} label="Reports"
         title="Study reports written from the Energy Hub reference design and the adequacy study; read them here and export to Word."
         active={activeSlidePanel === 'reports'} onClick={() => toggle('reports')} />

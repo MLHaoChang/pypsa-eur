@@ -10,7 +10,9 @@ is "blocked by an existing overload": its MW figure is the worsening tolerance
 over the bus's distribution factor, not room on the network, and must not be
 read as headroom. ``none_up_to_cap`` means nothing bound
 up to the search cap, so ``capacity_mw`` is that cap and must be read as "at
-least", never as infinity.
+least", never as infinity. ``not_evaluated`` names what the row could not
+judge (a series capacitor has no rating in the net, so its loading is not
+monitored), or is empty; a row that names something is partly evaluated.
 
 pandas only, like every other contract in ``schema/``.
 """
@@ -31,7 +33,10 @@ BINDING_KINDS = (
 CAPACITY_COLUMNS = (
     "bus", "hour", "kind", "capacity_mw", "dc_estimate_mw",
     "binding_kind", "binding_element", "binding_contingency", "binding_preexisting", "method",
+    "not_evaluated",
 )
+#: Filled with None when a producer does not set it (every row it wrote is fully evaluated).
+OPTIONAL_COLUMNS = ("not_evaluated",)
 
 
 def _one_of(series, allowed, col):
@@ -43,10 +48,11 @@ def _one_of(series, allowed, col):
 
 
 def validate_capacity(df: pd.DataFrame) -> pd.DataFrame:
-    missing = [c for c in CAPACITY_COLUMNS if c not in df.columns]
+    missing = [c for c in CAPACITY_COLUMNS if c not in df.columns and c not in OPTIONAL_COLUMNS]
     if missing:
         raise ContractError(f"capacity table missing columns: {missing}")
-    out = df[list(CAPACITY_COLUMNS)].copy()
+    out = df.reindex(columns=list(CAPACITY_COLUMNS)).copy()
+    out["not_evaluated"] = out["not_evaluated"].astype(object).where(out["not_evaluated"].notna(), None)
 
     _one_of(out["kind"], KINDS, "kind")
     _one_of(out["method"], METHODS, "method")

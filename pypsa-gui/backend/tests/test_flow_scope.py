@@ -74,8 +74,12 @@ def test_a_preset_names_real_sub_options_and_never_preselects_an_unavailable_one
     # Capacity and Hand-off are always on; capacity with sizing and dispatch.
     assert {"capacity", "handoff"} <= set(eff["groups"])
     assert eff["options"]["capacity"][:2] == ["sizing", "dispatch"]
-    # An EH example keeps today's reliability study, except the IPP hybrid.
-    if pid not in ("blank", "eh_ipp_hybrid"):
+    # An EH example keeps today's reliability study, except the IPP hybrid;
+    # a grid template has no EH reliability study and runs its load flow (issue 51).
+    if pid in S.GRID_TEMPLATES:
+        assert not S.selected(eff, "reliability", "goal_study"), pid
+        assert S.selected(eff, "grid", "load_flow"), pid
+    elif pid not in ("blank", "eh_ipp_hybrid"):
         assert S.selected(eff, "reliability", "goal_study"), pid
     # The stored form passes the strict check the PUT route applies.
     S.validate(eff, has_template=pid != "blank")
@@ -246,10 +250,18 @@ def test_put_refuses_an_unavailable_sub_option(client, tmp_projects_dir):
     assert r.json()["detail"]["error_kind"] == "flow_scope_unavailable"
 
 
-def test_reliability_off_takes_the_study_out_of_the_run(client, tmp_projects_dir):
+def test_reliability_off_takes_the_study_out_of_the_run(
+        client, tmp_projects_dir, edit):  # noqa: F811
     """The off-card test (modular-cards §6): its items don't count, aren't to
     check and don't block; its kind leaves run_request; its values survive."""
     name = _create(client, "eh_microgrid", "off_card")
+    # The microgrid's tie is normally open, so it is no unit missing outage data
+    # (walkthrough 12) and its readiness is clean. Untagging the critical bus gives the
+    # reliability card an item of its own (eh_no_critical_load).
+    with edit() as n:
+        n.buses["eh_critical"] = False
+        from services import dirty_state
+        dirty_state.bump_revision()    # the readiness cache is keyed on it
     before = _flow(client, name)
     rel_before = [i for s in before["sections"] for i in s["items"]
                   if i["card"] == "reliability"]
@@ -271,6 +283,11 @@ def test_reliability_off_takes_the_study_out_of_the_run(client, tmp_projects_dir
         if row["state"] in ("complete", "not_needed"):
             counted = [i for i in row["items"] if i["in_scope"]]
             assert not any(i["severity"] == "error" for i in counted), row["section"]
+        # A section that is not needed says why, never a count.
+        if row["state"] == "not_needed":
+            assert row["summary"] in ("Off-grid: no grid connection needed",
+                                      "Generation-only: export through the POI in section 3",
+                                      "Not needed by the cards in scope"), row["section"]
 
     # Back on: the stored sub-options come back, and the study with them.
     on = _put(client, name, {**off, "groups": [*off["groups"], "reliability"]})
@@ -386,7 +403,13 @@ def test_no_scope_file_reads_exactly_as_before(client, tmp_projects_dir, project
     assert preset["run_request"] == {"optimisation": True, "study": not generation_only,
                                     "loadflow": False}
     items = [i for s in preset["sections"] for i in s["items"]]
-    assert all(i["in_scope"] for i in items)
+    # Every item is in scope, except an off-grid site's unused connection
+    # defaults: the open point of connection's own assumed rows (ui-modern 05).
+    out = [i for i in items if not i["in_scope"]]
+    off_grid = template.get("recommended_archetype") == "off_grid"
+    assert bool(out) == off_grid
+    assert all(i["target"]["section"] == "connection" and i["code"].startswith("assumed_")
+               and i["target"]["entity"] in ("subsea_tie", "point of connection") for i in out)
     (project_storage_dir(name) / S.SCOPE_FILE).write_text(json.dumps(_all_on(template)))
     everything = _flow(client, name)
     assert _strip_scope(preset) == _strip_scope(everything)
@@ -427,6 +450,11 @@ def test_a_study_refusal_with_reliability_off_blocks_nothing(client, tmp_project
     meta["pack_overrides"] = {**meta["pack_overrides"], "import_energy_mwh_per_year": 1000.0}
     path.write_text(json.dumps(meta))
     links = client.get("/api/network/links").json()
+    # The template's PoC binding refuses a two-way import (WALK-IMPROVE-1 b ships a
+    # commercial block); without it the study's own refusal is the blocker.
+    _cfg = client.get("/api/simulation/solver_config").json()
+    assert client.put("/api/simulation/solver_config",
+                      json={**_cfg, "commercial": None}).status_code == 200
     grid = next(r for r in links if r["name"] == "grid_import")
     assert client.put("/api/network/links/grid_import",
                       json={**grid, "p_min_pu": -1.0}).status_code == 200
@@ -571,6 +599,8 @@ def test_a_load_less_generation_only_plant_is_not_offered_reliability(
     rel = next(c for c in reg["cards"] if c["id"] == "reliability")
     assert {o["status"] for o in rel["options"]} == {S.NOT_YET}
     assert rel["options"][0]["reason"] == S._NO_LOAD
+    # The plant's fact itself (template-e2e 27): Guided reads it, never the reason's words.
+    assert reg["no_load"] is True
     scope = reg["scope"]
     r = client.put(f"/api/projects/{name}/flow/scope", json={
         "version": 1, "groups": [*scope["groups"], "reliability"],
@@ -587,9 +617,10 @@ def test_a_load_less_generation_only_plant_is_not_offered_reliability(
     assert not S.selected(body["scope"], "reliability")
     with edit() as n:
         n.add("Load", "aux", bus="poi", p_set=1.0)
-    rel = next(c for c in client.get(f"/api/projects/{name}/flow/scope").json()["cards"]
-               if c["id"] == "reliability")
+    reg = client.get(f"/api/projects/{name}/flow/scope").json()
+    rel = next(c for c in reg["cards"] if c["id"] == "reliability")
     assert next(o for o in rel["options"] if o["id"] == "goal_study")["status"] == S.AVAILABLE
+    assert reg["no_load"] is False
 
 
 def test_the_registry_names_each_cards_sections_and_chip():
@@ -854,3 +885,42 @@ def test_a_closed_project_refuses_while_a_calculation_runs(client, tmp_projects_
     r = client.put(f"/api/projects/{name}/flow/scope", json=body)
     assert r.status_code == 409, r.text
     assert path.read_bytes() == before
+
+
+def test_the_report_of_a_load_less_plant_has_no_reliability_text(
+        client, tmp_projects_dir, project_storage_dir, edit):  # noqa: F811
+    """Template-e2e 27 (TE2E-27-RUN-1): the IPP plant's evidence-only report
+    leaves out the reliability chapters, so it never says "run the study first"
+    for a study the site is not offered. A Load added brings them back."""
+    name = _create(client, "eh_ipp_hybrid", "ipp_report")
+
+    def text() -> str:
+        r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "IPP"})
+        assert r.status_code == 200, r.text[:400]
+        return json.dumps(r.json()["document"])
+
+    ipp = text()
+    for words in ("ReferenceDesignReport", "reliability study has been stored", "Reliability surfaces", "Study pipeline"):
+        assert words not in ipp, words
+    with edit() as n:
+        n.add("Load", "aux", bus="poi", p_set=1.0)
+    assert "reliability study has been stored" in text()
+
+
+def test_project_no_load_reads_the_network_only_of_the_open_project(tmp_path, monkeypatch):
+    """GK B3 P2 mutants: another project's Loads, or none open, never decide this one."""
+    from types import SimpleNamespace
+    from services import network_lengths
+    from services.pypsa_service import PyPSAService
+
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    mine.mkdir(), other.mkdir()
+    template = {"id": "eh_ipp_hybrid", "generation_only": True}
+    with_load = SimpleNamespace(loads=[object()])
+    monkeypatch.setattr(PyPSAService, "get_network", classmethod(lambda cls: with_load))
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: str(other))
+    assert S.project_no_load(mine, template) is True          # another project's Load is not ours
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: None)
+    assert S.project_no_load(mine, template) is True          # none open: the template decides
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: str(mine))
+    assert S.project_no_load(mine, template) is False         # ours, open, with a Load

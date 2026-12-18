@@ -36,18 +36,25 @@ import logging
 import threading as _threading
 import time
 from contextlib import nullcontext
-from typing import Any, Callable
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from models.finance import FinanceInputs
+from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
 from services.reliability_goal import goal_free_config
 
 logger = logging.getLogger("pypsa_gui.results")
 
 STUDY_KEY = "investment_case"
+# Study-harness issue 52: the build's own figures for one call (its
+# `baseline_solves`; study harness 53: the `network_fingerprint` it read
+# under the case build's lock), a dict the worker makes per call and the build writes
+# into; a build that does not write (a seam's fake) leaves it empty.
+BUILD_STATS: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("ic_build_stats", default=None)
 STAGES: tuple[str, ...] = ("build_case", "load_pack", "run_engine", "assemble", "store")
 
 
@@ -109,8 +116,10 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
 
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
                        packs: dict[str, str], solver: dict | None = None,
-                       owner_assets: str | None = None, extra_assets: str | None = None
-                       ) -> tuple[str, dict[str, Any]]:
+                       owner_assets: str | None = None, extra_assets: str | None = None,
+                       energization: str | None = None,
+                       degradation: str | None = None,
+                       run_source: str | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -123,7 +132,18 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     `owner_assets` (IC G3 F-2) is the digest of the owner assets' own
     investment columns (`finance_case.owner_assets_digest`); `extra_assets`
     (IC G3 R-4) the digest of the campus study the case takes its extra owner
-    assets from, None when no study applies. Both parts are always present."""
+    assets from, None when no study applies. Both parts are always present.
+
+    `degradation` (DC chain 45) is the digest of the battery degradation
+    curve and its source (`finance_case.degradation_digest`): present only
+    when the curve can reach the case (`finance_case.can_degrade`), so a key
+    the curve cannot affect is the key from before the chain.
+
+    `energization` (template-e2e 02b W2) is the digest of the network's
+    energization schedule (`energization.schedule_digest`): the case reads it
+    at build time (`finance_case._import_capacity`), outside the dispatch.
+    A part only when the network carries one, so a key without it stays as
+    it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -139,30 +159,63 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         "owner_assets": owner_assets,
         "extra_assets": extra_assets,
     }
+    if energization is not None:
+        parts["energization"] = energization
+    if run_source is not None:
+        # DC coherence 04: a case on the Guided study's run names that run, so another run (a
+        # later study, the project's own solve) is another key. The live solve adds no part.
+        parts["run_source"] = run_source
+    if degradation is not None:
+        # DC chain 45 (GK A C6): the battery degradation curve the case builds
+        # with, and its source (`finance_case.degradation_digest`), only when it
+        # can reach the case; a new curve marks such a report stale.
+        parts["degradation"] = degradation
     return json_digest(parts), parts
+
+
+def after_stale_run(report: dict, ctx=None) -> dict:
+    """The case valued the run the inputs have since left (provenance-graph 13): an edit that keeps the
+    dispatch's shape leaves the dispatch digest alone, so the key reads fresh while the optimisation's own
+    verdict is stale. The report is then out of date on `dispatch`, as it was when an edit cleared the run.
+    Every reader of `staleness` (the report route, the business case, the scenarios) passes it through."""
+    from services.provenance_graph import runs
+
+    if not report.get("present") or report.get("stale") is not False:
+        return report
+    if not runs.kept_run_stale(ctx):
+        return report
+    # The client reads the verdict first (`studyStale`), so it says stale too.
+    verdict = {**(report.get("verdict") or {}), "state": "stale"}
+    return {**report, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed", "verdict": verdict}
 
 
 def staleness(stored: dict | None, current: tuple[str, dict] | None,
               *, reason: str | None = None) -> dict[str, Any]:
     """The staleness block of `GET /results/investment_case`. A report whose
-    current key cannot be computed is stale (never silently current)."""
+    current key cannot be computed is stale (never silently current). It reads
+    the case's verdict on the provenance graph
+    (`provenance_graph.studies.investment_case_verdict`, PG-05): `changed` names
+    the assumption parts whose edge broke, and `verdict` carries the edges."""
     if not stored:
         return {"present": False, "stale": None, "changed": [], "reason": None}
     stored_hash = stored.get("assumptions_hash")
     prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
         .get("provenance") or {}
     stored_parts = prov.get("inputs") or {}
+    from services.provenance_graph import studies
+
+    v = studies.investment_case_verdict(stored_hash, stored_parts, current)
+    stale = v.state != "fresh"  # an uncompared verdict never reads fresh (V2)
+    out = {"present": True, "stale": stale}
     if current is None:
-        return {"present": True, "stale": True, "changed": [],
-                "reason": reason or "current_assumptions_not_established",
-                "assumptions_hash": stored_hash, "current_hash": None}
-    cur_hash, cur_parts = current
-    changed = sorted(k for k in cur_parts if stored_parts.get(k) != cur_parts.get(k)) \
-        if stored_parts else []
-    stale = cur_hash != stored_hash
-    return {"present": True, "stale": stale, "changed": changed if stale else [],
-            "reason": None if not stale else ("inputs_changed" if changed else "hash_differs"),
-            "assumptions_hash": stored_hash, "current_hash": cur_hash}
+        out.update(changed=[], reason=reason or "current_assumptions_not_established",
+                   assumptions_hash=stored_hash, current_hash=None)
+    else:
+        changed = [x.field for x in v.broken if x.dst.startswith(studies.IC_PART)]
+        out.update(changed=sorted(changed) if stale else [],
+                   reason=None if not stale else ("inputs_changed" if changed else "hash_differs"),
+                   assumptions_hash=stored_hash, current_hash=current[0])
+    return {**out, "verdict": studies.verdict_wire(v)}
 
 
 # ── the study ────────────────────────────────────────────────────────────────
@@ -172,14 +225,39 @@ def _422(code: str, message: str, **extra) -> HTTPException:
     return HTTPException(422, {"code": code, "message": message, **extra})
 
 
-def finance_inputs_or_422(raw: Any) -> FinanceInputs:
+def finance_inputs_or_422(raw: Any, *, needs: Sequence[str] | None = None) -> FinanceInputs:
+    """The stored finance inputs, or 422 `finance_inputs_invalid`. `needs`
+    (the start only, template-e2e issue 40): the other needs already
+    established, sent after this one as `detail.needs`."""
     try:
         return FinanceInputs.model_validate(raw)
     except ValidationError as exc:
         errs = exc.errors()
+        extra = {} if needs is None else {"needs": ["finance_inputs_invalid", *needs]}
         raise _422("finance_inputs_invalid", str(errs[0].get("msg"))[:300] if errs else str(exc),
                    errors=[{"loc": list(e.get("loc", ())), "msg": str(e.get("msg"))[:200]}
-                           for e in errs[:20]]) from exc
+                           for e in errs[:20]], **extra) from exc
+
+
+def finance_needs(raw: Any) -> list[str]:
+    """The finance-input need a start would refuse with, without starting
+    (template-e2e issue 40): `finance_inputs_missing`, `finance_inputs_invalid`
+    or `tax_pack_not_found`, in the start's own order; [] when the inputs are
+    set, valid and their tax pack loads. The 409 `not_solved` lists it in its
+    `detail.needs`."""
+    from services.finance.packs.base import PackNotFound, load_pack
+    if raw is None:
+        return ["finance_inputs_missing"]
+    try:
+        fin = FinanceInputs.model_validate(raw)
+    except ValidationError:
+        return ["finance_inputs_invalid"]
+    if fin.tax_pack_id:
+        try:
+            load_pack(fin.tax_pack_id, as_of=fin.financial_close)
+        except PackNotFound:
+            return ["tax_pack_not_found"]
+    return []
 
 
 def start_investment_case(
@@ -193,6 +271,9 @@ def start_investment_case(
     case_hash: Callable[[FinanceCase], str | None] | None = None,
     layers: Callable[[FinanceCase], tuple] | tuple | None = None,
     state_lock=None,
+    requester: tuple[Any, Any] | None = None,
+    needs: Sequence[str] = (),
+    source: str = "live",
 ) -> dict:
     """Start the investment-case run in a worker thread (see the module
     docstring). The mesh refusal (409 while a solve or another study runs) is
@@ -201,7 +282,25 @@ def start_investment_case(
     `assumptions` → (hash, parts) of the inputs the case is built from (the
     router closes over the same config snapshot as `build_case`); `case_hash`
     → the built `FinanceCase`'s hash, recorded as provenance; `layers` — tests
-    only — the tax layers `run_case` uses instead of the pack's."""
+    only — the tax layers `run_case` uses instead of the pack's.
+
+    `requester` is (user id, project id) of the person who started it: their
+    role is read again before each report is stored, and a person made a
+    viewer, or removed, mid-run gets a `project_view_only` failure and no
+    report (project-viewer-role 02).
+
+    `needs` (template-e2e issue 40): the codes of the needs the caller has
+    established and the start does not refuse with (the site connection). A
+    finance-input refusal sends its own code first, then these, as
+    `detail.needs`, so one answer lists every need the start can tell."""
+    # The case re-solves the site-today baseline on the active network, so a
+    # missing site location blocks it (STUDY-GATE-1, issue 48): refuse before
+    # any worker, record or publish.
+    from services import site_location
+
+    _no_location = site_location.active_refusal()
+    if _no_location:
+        raise HTTPException(422, _no_location)
     from services.finance.engine import run_case
     from services.finance.packs.base import PackNotFound, load_pack
     from services.finance.report import (
@@ -217,15 +316,18 @@ def start_investment_case(
     body = body or InvestmentCaseRequest()
     cfg = solver_state.get("solver_config")
     raw = getattr(cfg, "finance", None)
+    needs = list(needs)
     if raw is None:
         raise _422("finance_inputs_missing",
-                   "set the finance inputs first (PUT /api/simulation/finance)")
-    fin = finance_inputs_or_422(raw)
+                   "set the finance inputs first (PUT /api/simulation/finance)",
+                   needs=["finance_inputs_missing", *needs])
+    fin = finance_inputs_or_422(raw, needs=needs)
     if fin.tax_pack_id:
         try:
             pack0 = load_pack(fin.tax_pack_id, as_of=fin.financial_close)
         except PackNotFound as exc:
-            raise _422("tax_pack_not_found", str(exc)) from exc
+            raise _422("tax_pack_not_found", str(exc),
+                       needs=["tax_pack_not_found", *needs]) from exc
         packs = {fin.tax_pack_id: pack0.pack_hash}
     else:
         packs = {}
@@ -243,6 +345,8 @@ def start_investment_case(
         "stages": list(STAGES),
         "tax_pack_id": fin.tax_pack_id,
         "packs": dict(packs),
+        # The run the case values (DC coherence 04): "live", or the study run's id.
+        "source": source,
         "assumptions_hash": None,
         "error": None,
         "error_code": None,
@@ -273,6 +377,15 @@ def start_investment_case(
             return True
         return False
 
+    def store(report) -> bool:
+        """Store `report` unless the requester may no longer write the project."""
+        if project_write_gate.requester_may_not_write(*(requester or (None, None))):
+            finish("failed", error=project_write_gate.MESSAGE,
+                   error_code=project_write_gate.KIND)
+            return False
+        state_update(**{"investment_case_report": report.model_dump(mode="json")})
+        return True
+
     def worker():
         try:
             a_hash, a_parts = (assumptions() if assumptions is not None
@@ -283,17 +396,24 @@ def start_investment_case(
             if aborted():
                 return
             progress("build_case")
+            stats: dict = {}
+            stats_token = BUILD_STATS.set(stats)
             try:
                 case = build_case()
             except FinanceRefused as exc:
+                _keep_baseline_solves(record, stats, lock)
                 report = refused_finance_report(exc.code, exc.detail, case_id=case_id,
                                                 assumptions_hash=a_hash, packs=packs,
-                                                owner=body.owner)
+                                                owner=body.owner, network_fingerprint=build_fingerprint(stats))
                 if aborted():           # an aborted run stores nothing (review B5)
                     return
-                state_update(**{"investment_case_report": report.model_dump(mode="json")})
+                if not store(report):
+                    return
                 finish("refused", error=str(exc), error_code=exc.code)
                 return
+            finally:
+                BUILD_STATS.reset(stats_token)
+            _keep_baseline_solves(record, stats, lock)
             if aborted():
                 return
             progress("load_pack")
@@ -309,10 +429,11 @@ def start_investment_case(
             except FinanceRefused as exc:
                 report = refused_finance_report(exc.code, exc.detail, case_id=case_id,
                                                 assumptions_hash=a_hash, packs=packs,
-                                                owner=case.owner)
+                                                owner=case.owner, network_fingerprint=build_fingerprint(stats))
                 if aborted():           # an aborted run stores nothing (review B5)
                     return
-                state_update(**{"investment_case_report": report.model_dump(mode="json")})
+                if not store(report):
+                    return
                 finish("refused", error=str(exc), error_code=exc.code)
                 return
             if aborted():
@@ -326,11 +447,13 @@ def start_investment_case(
             report = assemble_finance_sections(
                 result, case, case_id=case_id, assumptions_hash=a_hash, packs=packs,
                 provenance={"inputs": a_parts, "finance_case_hash": c_hash,
-                            "owner": case.owner})
+                            "owner": case.owner},
+                network_fingerprint=build_fingerprint(stats))
             if aborted():
                 return
             progress("store")
-            state_update(**{"investment_case_report": report.model_dump(mode="json")})
+            if not store(report):
+                return
             finish("done", error=None, flags=list(result.flags),
                    completeness=dict(report.completeness))
         except Exception as exc:  # noqa: BLE001
@@ -343,12 +466,32 @@ def start_investment_case(
     record["thread"] = t
     publish_study(STUDY_KEY, record, t)
     return {"status": "running", "study": STUDY_KEY, "case_id": case_id, "owner": body.owner,
-            "tax_pack_id": fin.tax_pack_id}
+            "tax_pack_id": fin.tax_pack_id, "started_at": record["started_at"]}
+
+
+def _keep_baseline_solves(record: dict, stats: dict, lock) -> None:
+    """Study-harness issue 52: the baseline LPs this call of the build ran
+    (`stats["baseline_solves"]`: 0 on a cache hit or with no baseline) on the
+    record, where a run's case step settles its reserved solves from. Left
+    out when the build does not say (a seam's fake) or does not know (it
+    raised mid-solve), so the whole reservation stays charged."""
+    solves = stats.get("baseline_solves")
+    if type(solves) is int and solves >= 0:
+        with lock:
+            record["baseline_solves"] = solves
+
+
+def build_fingerprint(stats: dict) -> str | None:
+    """Study harness 53: the input fingerprint of the network this call of the
+    build read (`stats["network_fingerprint"]`), or None when it read none."""
+    fp = stats.get("network_fingerprint")
+    return fp if isinstance(fp, str) and fp else None
 
 
 def public_record(record: dict | None) -> dict | None:
-    """The record without the worker handle and the stop event."""
+    """The record without the worker handle, the stop event and the run-evidence token."""
     if not record:
         return None
-    return {k: (list(v) if isinstance(v, list) else v) for k, v in record.items()
-            if k not in ("thread", "stop_event")}
+    from services import run_evidence
+    return {k: (list(v) if isinstance(v, list) else v)
+            for k, v in run_evidence.wire_record(record).items()}

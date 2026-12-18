@@ -1,0 +1,411 @@
+"""
+The SSTI unit-interaction-factor screen (grid-compliance issue GC-08, TRGC 19).
+
+Sub-synchronous torsional interaction (SSTI) between a converter plant and a
+nearby synchronous machine's shaft is screened with the EPRI unit interaction
+factor:
+
+    UIF_i = (S_plant / S_i) * (1 - SC_i / SC_tot)^2
+
+* ``S_plant``: the converter plant's rating (MVA) at the evaluation bus;
+* ``S_i``: machine i's rating (MVA);
+* ``SC_tot``: the three-phase fault level (MVA) at the evaluation bus with
+  every machine in;
+* ``SC_i``: the same fault level with machine i out.
+
+A machine whose fault infeed at the bus is nil (SC_i = SC_tot) has UIF 0. A
+UIF above the threshold (the grid-code profile's ``ssti_uif_threshold``;
+without it ``DEFAULT_THRESHOLD``, marked ``assumed``) flags the machine for an
+EMT SSTI study; a UIF equal to the threshold clears.
+
+**Campus.** The machines are the campus's ``genset`` units. The evaluation
+buses are every bus where converter-interfaced units (BESS, PV, wind, fuel
+cell, UPS) or the rectifier-fed load connect, each with its own ``S_plant``:
+at the PCC the grid's infeed dominates SC_tot, which would understate UIF.
+The PCC row is kept for information and does not set the verdict. Fault
+levels come from ``campus_sc.campus_fault_levels`` (IEC 60909 through
+pandapower) with the machines alone energised, in its max and min cases (a
+converter's current-source infeed would raise SC_tot and understate UIF); the verdict is the worst over buses,
+cases and machines, since a weak grid raises a machine's share.
+
+**Island (GC-08b).** A campus whose PCC tie is normally open
+(``tie_normally_open``), or that declares island requirements
+(``campus.island["requirements"]``, GC-08e), is also screened with the grid out (``islands``), in the cases
+``ISLAND_CASES``: SC_i and SC_tot then come from the
+machines alone, so a lone genset has SC_i = 0 and UIF = S_plant / S_i. Counting
+the grid's infeed there would understate the islanded UIF many times over. The
+island rows carry their own case label, IEC 60909's c for that case and the role
+``ROLE_ISLAND``. The PCC information row is left out of the island cases: with no
+grid there is no infeed to dominate it, and the PCC is screened, if at all, as a
+converter bus. A
+bus no machine feeds islanded (SC_tot 0) reads "not evaluated", never clear.
+``UifStudy.island_verdict`` is the worst over the island rows (any "not
+evaluated" row keeps it from clearing); ``verdict`` and ``worst_uif`` stay the
+grid cases' alone. The scorecard and the pack judge the island rows from both
+(GC-08e).
+
+Screening only: the binding answer is the EMT study.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+
+import pandas as pd
+
+from gridspine.schema.contracts import ContractError
+
+LABEL = "screening; binding answer is the EMT study"
+DEFAULT_THRESHOLD = 0.1
+#: SC_i above SC_tot by at most this fraction of SC_tot is rounding: clamped and noted; beyond it, refused.
+SC_TOLERANCE = 1e-6
+PROFILE_KEY = "ssti_uif_threshold"
+CASES = ("max", "min")
+#: The island cases (grid out): their label and the IEC 60909 case they run.
+ISLAND_CASES = {"island max": "max", "island min": "min"}
+#: Unit kinds that connect through a converter (the load is rectifier-fed).
+CONVERTER_KINDS = ("bess", "pv", "wind", "fuel_cell", "ups", "load")
+MACHINE_KIND = "genset"
+ROLE_CONVERTER = "converter bus"
+ROLE_PCC = "PCC (information)"
+#: An island-case row at a converter bus, judged by the scorecard and the pack (GC-08e). GC-08b wrote it as
+#: "island converter bus (not judged)"; the readers accept both (``grid_readiness.UIF_ROLES_ISLAND``).
+ROLE_ISLAND = "island converter bus"
+NO_ISLAND_SOURCE = (
+    "no synchronous machine feeds this bus with the grid out: SC_tot is 0, so no UIF"
+)
+PLANT_NOTE = (
+    "S_plant is the sum at the bus of each converter-interfaced unit's s_mva and the rectifier-fed load's "
+    "p_mw / pf (conservative)"
+)
+NO_THRESHOLD = f"the grid code sets no UIF threshold: {DEFAULT_THRESHOLD:g} is an assumed screening value"
+NO_MACHINES = "no synchronous machine (genset) in the campus: no SSTI screen"
+NO_CONVERTERS = "no converter-interfaced unit or load in the campus: no SSTI screen"
+CLAMPED = "SC_i above SC_tot within the rounding tolerance: taken as SC_tot"
+COLUMNS = (
+    "bus",
+    "role",
+    "case",
+    "c",
+    "machine",
+    "s_plant_mva",
+    "s_machine_mva",
+    "sc_without_mva",
+    "sc_tot_mva",
+    "uif",
+    "threshold",
+    "verdict",
+    "assumed",
+    "note",
+    "label",
+)
+
+
+@dataclasses.dataclass
+class UifStudy:
+    rows: pd.DataFrame
+    verdict: str  # "flag", "clear" or "not evaluated": the grid cases (GC-08) alone
+    worst_uif: float
+    notes: list
+    #: The island cases' own verdict and worst UIF (GC-08b); "not evaluated" for a campus that does not
+    #: ``islands``. Kept apart from ``verdict``: the scorecard and the pack judge them from both (GC-08e).
+    island_verdict: str = "not evaluated"
+    island_worst_uif: float = math.nan
+
+
+def _finite(name: str, v) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise ContractError(f"UIF screen: {name} must be a number, got {v!r}") from None
+    if not math.isfinite(x):
+        raise ContractError(f"UIF screen: {name} must be finite, got {v!r}")
+    return x
+
+
+def uif(
+    s_plant_mva,
+    s_machine_mva,
+    sc_without_mva,
+    sc_tot_mva,
+    tolerance: float = SC_TOLERANCE,
+) -> tuple[float, bool]:
+    """
+    ``(UIF, clamped)`` for one machine. ``clamped`` when SC_i stood above SC_tot within ``tolerance``
+    (a fraction of SC_tot) and was taken as SC_tot; further above is refused.
+    """
+    s_plant = _finite("S_plant", s_plant_mva)
+    s_i = _finite("S_i", s_machine_mva)
+    sc_i = _finite("SC_i", sc_without_mva)
+    sc_tot = _finite("SC_tot", sc_tot_mva)
+    if s_plant <= 0:
+        raise ContractError(f"UIF screen: S_plant must be > 0, got {s_plant}")
+    if s_i <= 0:
+        raise ContractError(f"UIF screen: S_i must be > 0, got {s_i}")
+    if sc_tot <= 0:
+        raise ContractError(f"UIF screen: SC_tot must be > 0, got {sc_tot}")
+    if sc_i < 0:
+        raise ContractError(f"UIF screen: SC_i must be >= 0, got {sc_i}")
+    clamped = False
+    if sc_i > sc_tot:
+        if sc_i > sc_tot * (1.0 + tolerance):
+            raise ContractError(
+                f"UIF screen: SC_i {sc_i} above SC_tot {sc_tot}: a machine out cannot raise the "
+                f"fault level"
+            )
+        sc_i, clamped = sc_tot, True
+    return s_plant / s_i * (1.0 - sc_i / sc_tot) ** 2, clamped
+
+
+def judge(value: float, threshold: float) -> str:
+    """``flag`` when UIF is above ``threshold``; equal clears."""
+    return "flag" if value > threshold else "clear"
+
+
+def threshold_from_profile(profile: dict | None) -> tuple[float | None, list]:
+    """
+    The profile's ``ssti_uif_threshold`` and where it comes from: ``(value or None, [{"key", "clause",
+    "source"}])``.
+    """
+    lim = (profile or {}).get(PROFILE_KEY)
+    if not isinstance(lim, dict):
+        return None, []
+    return _finite(PROFILE_KEY, lim["value"]), [
+        {"key": PROFILE_KEY, "clause": lim.get("clause"), "source": lim.get("source")}
+    ]
+
+
+def screen(
+    s_plant_mva,
+    machines: dict,
+    sc_tot_mva,
+    threshold: float | None = None,
+    *,
+    assumed: bool = False,
+    bus: str = "",
+    role: str = ROLE_CONVERTER,
+    case: str = "",
+    c: float = math.nan,
+    notes=(),
+) -> pd.DataFrame:
+    """
+    One row per machine at one evaluation bus. ``machines`` is ``{name: (S_i MVA, SC_i MVA)}``.
+    ``threshold`` None takes ``DEFAULT_THRESHOLD`` and marks every row ``assumed``, as does ``assumed``
+    (a threshold that is not the code's).
+    """
+    limit = DEFAULT_THRESHOLD if threshold is None else _finite("threshold", threshold)
+    if limit <= 0:
+        raise ContractError(f"UIF screen: threshold must be > 0, got {limit}")
+    rows = []
+    for name, (s_i, sc_i) in machines.items():
+        value, clamped = uif(s_plant_mva, s_i, sc_i, sc_tot_mva)
+        note = [
+            *notes,
+            *([NO_THRESHOLD] if threshold is None else []),
+            *([CLAMPED] if clamped else []),
+        ]
+        rows.append(
+            {
+                "bus": bus,
+                "role": role,
+                "case": case,
+                "c": c,
+                "machine": name,
+                "s_plant_mva": float(s_plant_mva),
+                "s_machine_mva": float(s_i),
+                "sc_without_mva": min(float(sc_i), float(sc_tot_mva)),
+                "sc_tot_mva": float(sc_tot_mva),
+                "uif": value,
+                "threshold": limit,
+                "verdict": judge(value, limit),
+                "assumed": threshold is None or assumed,
+                "note": "; ".join(note),
+                "label": LABEL,
+            }
+        )
+    return pd.DataFrame(rows, columns=list(COLUMNS))
+
+
+def plant_mva_by_bus(units: pd.DataFrame) -> dict:
+    """``{bus: S_plant MVA}`` over the converter-interfaced units and loads (``PLANT_NOTE``)."""
+    out: dict = {}
+    for uid, u in units[units["kind"].isin(CONVERTER_KINDS)].iterrows():
+        if u["kind"] == "load":
+            pf = _finite(f"pf of {uid}", u["pf"])
+            if not 0 < pf <= 1:
+                raise ContractError(
+                    f"UIF screen: pf of {uid} must be in (0, 1], got {pf}"
+                )
+            s = _finite(f"p_mw of {uid}", u["p_mw"]) / pf
+        else:
+            s = _finite(f"s_mva of {uid}", u["s_mva"])
+        if s < 0:
+            raise ContractError(
+                f"UIF screen: the rating of {uid} must be >= 0, got {s}"
+            )
+        out[str(u["bus"])] = out.get(str(u["bus"]), 0.0) + s
+    return out
+
+
+def _s_mva(levels: pd.DataFrame, bus: str, case: str) -> float:
+    row = levels[levels["bus"] == bus].iloc[0]
+    return math.sqrt(3.0) * float(row["vn_kv"]) * float(row[f"ikss_{case}_ka"])
+
+
+def islands(campus) -> bool:
+    """
+    Whether the campus is screened islanded: its PCC tie is normally open, or it declares island
+    requirements (``campus.island["requirements"]``), so it can run with the grid out (GC-08e).
+    """
+    island = getattr(campus, "island", None) or {}
+    return bool(campus.tie_normally_open) or island.get("requirements") is not None
+
+
+def campus_uif(
+    campus, threshold: float | None = None, *, assumed: bool = False, fault_levels=None
+) -> UifStudy:
+    """
+    The UIF screen of a built campus (module docstring). ``fault_levels(campus, installed, island=False)``
+    defaults to ``campus_sc.campus_fault_levels``; it is called with ``island=True`` only for a campus that
+    ``islands``. Two gensets on one bus each take their own K_G there (GC-08f,
+    ``island_sc.fold_k_g_on_shared_buses``), so SC_tot is the IEC 60909 sum of their admittances.
+    """
+    from gridspine.static.harmonic_scan import grid_c
+
+    if fault_levels is None:
+        from gridspine.static.campus_sc import campus_fault_levels as fault_levels
+    units = campus.units
+    machines = units[units["kind"] == MACHINE_KIND]
+    plants = plant_mva_by_bus(units)
+    if machines.empty or not plants:
+        note = NO_MACHINES if machines.empty else NO_CONVERTERS
+        return UifStudy(
+            rows=pd.DataFrame(columns=list(COLUMNS)),
+            verdict="not evaluated",
+            worst_uif=math.nan,
+            notes=[note],
+        )
+    pcc = str(campus.net.bus.at[int(campus.net.ext_grid.iloc[0]["bus"]), "name"])
+    every = set(
+        machines.index
+    )  # the machines alone: a converter's infeed would understate UIF
+    evaluate = [(b, s, ROLE_CONVERTER) for b, s in sorted(plants.items())] + [
+        (pcc, sum(plants.values()), ROLE_PCC)
+    ]
+    full = fault_levels(campus, every)
+    out = {uid: fault_levels(campus, every - {uid}) for uid in machines.index}
+    states = [(full, out, {case: case for case in CASES}, evaluate)]
+    if islands(campus):
+        full_i = fault_levels(campus, every, island=True)
+        # with the grid out and no other machine, nothing feeds the fault
+        out_i = {
+            uid: fault_levels(campus, every - {uid}, island=True)
+            if every - {uid}
+            else None
+            for uid in machines.index
+        }
+        # islanded there is no grid to dominate the PCC: its information row is left out
+        states.append(
+            (
+                full_i,
+                out_i,
+                ISLAND_CASES,
+                [(b, s, ROLE_ISLAND) for b, s, _ in evaluate[:-1]],
+            )
+        )
+    frames = []
+    for levels, without, cases, buses in states:
+        for label, case in cases.items():
+            for bus, s_plant, role in buses:
+                vn = float(levels.loc[levels["bus"] == bus, "vn_kv"].iloc[0])
+                sc_tot = _s_mva(levels, bus, case)
+                if role == ROLE_ISLAND and not (math.isfinite(sc_tot) and sc_tot > 0):
+                    frames.append(
+                        _unevaluated(
+                            s_plant,
+                            machines,
+                            threshold,
+                            assumed,
+                            bus,
+                            label,
+                            grid_c(vn, case),
+                        )
+                    )
+                    continue
+                ms = {
+                    uid: (
+                        float(machines.at[uid, "s_mva"]),
+                        0.0
+                        if without[uid] is None
+                        else _s_mva(without[uid], bus, case),
+                    )
+                    for uid in machines.index
+                }
+                frames.append(
+                    screen(
+                        s_plant,
+                        ms,
+                        sc_tot,
+                        threshold,
+                        assumed=assumed,
+                        bus=bus,
+                        role=role,
+                        case=label,
+                        c=grid_c(vn, case),
+                        notes=[PLANT_NOTE],
+                    )
+                )
+    rows = pd.concat(frames, ignore_index=True)
+    judged = rows[rows["role"] == ROLE_CONVERTER]
+    worst = float(judged["uif"].max())
+    verdict = "flag" if (judged["verdict"] == "flag").any() else "clear"
+    island = rows[rows["role"] == ROLE_ISLAND]
+    island_verdict, island_worst = "not evaluated", math.nan
+    if not island.empty:
+        island_worst = float(
+            island["uif"].max()
+        )  # NaN rows (not evaluated) are skipped
+        if (island["verdict"] == "flag").any():
+            island_verdict = "flag"
+        elif (island["verdict"] == "clear").all():
+            island_verdict = "clear"
+    return UifStudy(
+        rows=rows,
+        verdict=verdict,
+        worst_uif=worst,
+        notes=[PLANT_NOTE],
+        island_verdict=island_verdict,
+        island_worst_uif=island_worst,
+    )
+
+
+def _unevaluated(s_plant, machines, threshold, assumed, bus, case, c) -> pd.DataFrame:
+    """The rows of an island bus that no machine feeds (``NO_ISLAND_SOURCE``): no UIF, not evaluated."""
+    limit = DEFAULT_THRESHOLD if threshold is None else _finite("threshold", threshold)
+    note = "; ".join(
+        [PLANT_NOTE, NO_ISLAND_SOURCE, *([NO_THRESHOLD] if threshold is None else [])]
+    )
+    return pd.DataFrame(
+        [
+            {
+                "bus": bus,
+                "role": ROLE_ISLAND,
+                "case": case,
+                "c": c,
+                "machine": uid,
+                "s_plant_mva": float(s_plant),
+                "s_machine_mva": float(machines.at[uid, "s_mva"]),
+                "sc_without_mva": 0.0,
+                "sc_tot_mva": 0.0,
+                "uif": math.nan,
+                "threshold": limit,
+                "verdict": "not evaluated",
+                "assumed": threshold is None or assumed,
+                "note": note,
+                "label": LABEL,
+            }
+            for uid in machines.index
+        ],
+        columns=list(COLUMNS),
+    )

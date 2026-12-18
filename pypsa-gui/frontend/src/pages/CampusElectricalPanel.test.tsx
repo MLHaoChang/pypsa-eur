@@ -15,18 +15,25 @@ import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOn
 import { useCampusRunNotice, useCampusSettingsDraft } from '../store/campusSettingsDraft'
 
 const store = vi.hoisted(() => ({ currentProject: 'Hub A' as string | null, requestRunSolve: (() => {}) as () => void,
-  activeSlidePanel: null as string | null }))
+  requestProjectRun: (() => {}) as () => void,
+  activeSlidePanel: null as string | null,
+  panelSectionRequest: null as { panel: string; section: string } | null }))
 vi.mock('../store/uiStore', () => ({
-  useUIStore: (sel: (s: { currentProject: string | null; requestRunSolve: () => void; setSlidePanel: (p: string | null) => void }) => unknown) =>
+  // improvePrefill subscribes to the store at import (#1757).
+  useUIStore: Object.assign((sel: (s: Record<string, unknown>) => unknown) =>
     sel({ currentProject: store.currentProject, requestRunSolve: () => store.requestRunSolve(),
-          setSlidePanel: (p: string | null) => { store.activeSlidePanel = p } } as never),
+          requestProjectRun: () => store.requestProjectRun(),
+          setSlidePanel: (p: string | null) => { store.activeSlidePanel = p },
+          panelSectionRequest: store.panelSectionRequest,
+          clearPanelSectionRequest: () => { store.panelSectionRequest = null } }), { subscribe: () => () => {} }),
 }))
 
 const api = vi.hoisted(() => ({
   state: vi.fn(), draft: vi.fn(), save: vi.fn(), run: vi.fn(), gridCodes: vi.fn(),
+  gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(),
   library: vi.fn(), saveLibrary: vi.fn(), resetLibrary: vi.fn(),
   startMilp: vi.fn(), milpStatus: vi.fn(), cancelMilp: vi.fn(),
-  island: vi.fn(), islandReport: vi.fn(),
+  island: vi.fn(), islandReport: vi.fn(), equipmentSchedule: vi.fn(),
 }))
 const queue = vi.hoisted(() => ({ abort: vi.fn() }))
 vi.mock('../api/solveQueue', async () => {
@@ -99,6 +106,7 @@ function renderPanel(Panel: typeof CampusElectricalPanel = CampusElectricalPanel
 
 beforeEach(() => {
   store.currentProject = 'Hub A'
+  store.panelSectionRequest = null
   useCampusSettingsDraft.setState({ drafts: {} })
   useCampusRunNotice.setState({ notices: {} })
   vi.clearAllMocks()
@@ -108,7 +116,9 @@ beforeEach(() => {
     mc_draws: { value: 500, source: 'default' }, site_archetype: { value: 'off_grid', source: 'stored' } })
   commercial.getCommercial.mockResolvedValue({ poc_link: 'grid_import' })
   api.gridCodes.mockResolvedValue({ shipped: {}, published: [], drafts: [], documents: [], extraction_available: false })
+  api.gridCodeSetting.mockResolvedValue({ id: 'eu_rfg_dcc_ce', title: 'EU', source: 'default', missing: false, unreadable: null, process: null, trgc: false })
   api.milpStatus.mockResolvedValue(null)
+  api.equipmentSchedule.mockResolvedValue({ rows: [], assumptions: [], missing: [], stale: false })
   api.library.mockResolvedValue({ yaml: 'discount_rate: {value: 0.07, source: assumed}\n', is_default: true })
 })
 afterEach(() => cleanup())
@@ -164,26 +174,55 @@ describe('CampusElectricalPanel', () => {
     // Guided has no header run button: the refusal is a state with the action (UX review N1).
     expect(await screen.findByTestId('campus-not-solved')).toBeTruthy()
     expect(screen.getByText('Not run yet')).toBeTruthy()
+    // The fix starts the project's one run (C#04, C#19), never the plain Run request.
     const requestRunSolve = vi.fn()
+    const requestProjectRun = vi.fn()
     store.requestRunSolve = requestRunSolve
+    store.requestProjectRun = requestProjectRun
     await userEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
-    expect(requestRunSolve).toHaveBeenCalled()
+    expect(requestProjectRun).toHaveBeenCalled()
+    expect(requestRunSolve).not.toHaveBeenCalled()
     api.draft.mockResolvedValueOnce({ campus_yaml: YAML, skipped: [] })
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     await userEvent.click(screen.getByRole('button', { name: 'Draft from project' }))
     await waitFor(() => expect(api.draft).toHaveBeenLastCalledWith('Hub A', false))
-    expect(await screen.findByLabelText('Campus file')).toBeTruthy()
+    expect(await screen.findByTestId('campus-file-form')).toBeTruthy()
+  })
+
+  it('Form is off, with its reason in view, while the text has no campus description', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: 'campus: [unclosed' })
+    renderPanel()
+    expect(await screen.findByText(/no readable campus description yet\. Fix it in the Text view\./)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Form' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByLabelText('Campus file')).toBeTruthy()
   })
 
   it('saves the edited campus file and shows the field a refusal names', async () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.save.mockRejectedValueOnce({ response: { status: 422, data: { detail: 'pcc: sk_min_mva (9) is above sk_max_mva (5)' } } })
     renderPanel()
+    await userEvent.click(await screen.findByRole('button', { name: 'Text' }))
     const editor = await screen.findByLabelText('Campus file')
     await userEvent.type(editor, '# edited')
     await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
     await waitFor(() => expect(api.save).toHaveBeenCalledWith('Hub A', `${YAML}# edited`))
     expect(await screen.findByText(/sk_min_mva/)).toBeTruthy()
+  })
+
+  it('edits the campus file as a form and saves it as YAML text', async () => {
+    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n'
+    api.state.mockResolvedValue({ ...empty, campus_yaml: rich })
+    api.save.mockResolvedValue({ campus_yaml: rich })
+    renderPanel()
+    const field = await screen.findByLabelText('Minimum short-circuit power (MVA)')
+    await userEvent.clear(field)
+    await userEvent.type(field, '1234')
+    await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalled())
+    const saved = String(api.save.mock.calls[0][1])
+    expect(saved).toMatch(/value: 1234\b/)
+    expect(saved).toMatch(/source: datasheet/)
+    expect(saved).toContain('# the grid bus') // a form edit keeps the file's comments
   })
 
   it('drafting again asks before overwriting the edits', async () => {
@@ -373,6 +412,15 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByTestId('compliance-limit-pcc_power_factor').textContent?.trim()).toBe('0.950')
   })
 
+  it('says "no limit set" in the Limit cell of a row with neither a limit nor a band', async () => {
+    const state = sized()
+    state.results!.compliance = [{ ...state.results!.compliance[0], limit: null } as never]
+    api.state.mockResolvedValue(state)
+    renderPanel()
+    await screen.findByTestId('compliance-pcc_reactive')
+    expect(screen.getByTestId('compliance-limit-pcc_reactive').textContent?.trim()).toBe('no limit set')
+  })
+
   it('shows an unknown check that lacks an input as "not checked", not "no limit"', async () => {
     const state = sized()
     state.results!.compliance = [...state.results!.compliance, {
@@ -451,6 +499,23 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByTestId('fault-IT_BUS-2030').textContent).toContain('23.41')
     expect(screen.getByText(/max_consumption_mw/)).toBeTruthy()
     expect(screen.getByText(/bess_new: built at 0 MW/)).toBeTruthy()
+  })
+
+  it('Short circuit: a bus with no declared rating reads "Not declared", and the switchgear chosen sits under it', async () => {
+    const st = sized()
+    st.results!.short_circuit = [{ ...st.results!.short_circuit[0], rated_ka: null, adequate: null }]
+    api.state.mockResolvedValue(st)
+    api.equipmentSchedule.mockResolvedValue({ rows: [{
+      kind: 'switchgear', kind_label: 'Switchgear', asset: 'IT_BUS switchgear', location: 'IT_BUS (11 kV)', rating: 31.5,
+      unit: 'kA', quantity: 3, governing: 'Thermal short-circuit current 21.4 kA', source: 'computed', declared_rating: null,
+      declared_unit: null, flag: null, library_id: 'sg', capex_eur: 1 }], assumptions: [], missing: [], stale: false })
+    renderPanel()
+    const row = await screen.findByTestId('fault-IT_BUS-2030')
+    expect(row.textContent).toContain('Not declared')
+    expect(row.textContent).not.toContain('—')
+    // the Verdict says what follows from it, not "not rated" a second time
+    expect(row.querySelector('td:last-child')!.textContent).toBe('nothing to judge against')
+    expect((await screen.findByTestId('switchgear-IT_BUS')).textContent).toContain('31.5 kA')
   })
 
   it('lets the compliance, transformer and short-circuit tables scroll sideways rather than clip', async () => {
@@ -818,15 +883,21 @@ describe('the study split over three panels (3 → 8 → 10)', () => {
     expect(screen.queryByLabelText('Grid code')).toBeNull()
   })
 
-  it('a grid code chosen in section 3 is the one the run in section 8 sends', async () => {
-    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML_, profiles: { eu_rfg_dcc_ce: 'EU', other_code: 'Other' } })
+  it('a grid code chosen in section 3 is the project setting, which the run in section 8 takes (GRID-04)', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML_ })
+    api.gridCodes.mockResolvedValue({ shipped: { eu_rfg_dcc_ce: 'EU', other_code: 'Other' }, published: [], drafts: [], documents: [], extraction_available: false })
+    api.setGridCodeSetting.mockResolvedValue({ id: 'other_code', title: 'Other', source: 'set', missing: false, unreadable: null, process: null, trgc: false })
     api.run.mockResolvedValue(undefined)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><OnePart /><StudyOnly /></QueryClientProvider>)
+    expect((await screen.findByTestId('grid-code-source')).textContent).toBe('Default: EU')
     const pick = await screen.findByLabelText('Grid code')
+    await waitFor(() => expect((pick as HTMLSelectElement).disabled).toBe(false))
     await userEvent.selectOptions(pick, 'other_code')
+    await waitFor(() => expect(api.setGridCodeSetting).toHaveBeenCalledWith('Hub A', 'other_code'))
+    await waitFor(() => expect(screen.getByTestId('grid-code-source').textContent).toBe('Set for this project'))
     await userEvent.click(await screen.findByRole('button', { name: /Run study/ }))
-    await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ profile: 'other_code' })))
+    await waitFor(() => expect(api.run).toHaveBeenCalled())
   })
 
   it('results show only in section 10, and each part links to the next', async () => {
@@ -858,4 +929,43 @@ it('words the bought transformer id and retains its raw identity in the tooltip'
   const verdict = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
   const asset = within(verdict).getByTitle('campus:TR_110_20_63')
   expect(asset.textContent).toBe('TR 110 20 63')
+})
+
+// LC-14 item 5: chat's panel_section scrolls a campus panel to a named section once its data is on screen.
+describe('campus panel_section', () => {
+  const scrolled: string[] = []
+  beforeEach(() => {
+    scrolled.length = 0
+    Element.prototype.scrollIntoView = function scroll(this: Element) {
+      scrolled.push(this.getAttribute('data-panel-section') ?? '')
+    }
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
+  })
+
+  it.each([
+    ['campusElectrical', 'grid_codes', OnePart], ['campusElectrical', 'connection_limits', OnePart],
+    ['campusElectrical', 'campus_file', OnePart], ['campusElectrical', 'grid_connection', OnePart],
+    ['campusElectrical', 'library', OnePart], ['campusStudy', 'island', StudyOnly], ['campusStudy', 'study_settings', StudyOnly],
+  ] as const)('%s scrolls to %s and clears the request', async (panel, section, Panel) => {
+    store.panelSectionRequest = { panel, section }
+    renderPanel(Panel)
+    await waitFor(() => expect(scrolled).toEqual([section]))
+    expect(store.panelSectionRequest).toBeNull()
+  })
+
+  it('clears a request for a section that is not rendered, without scrolling', async () => {
+    api.state.mockResolvedValue(empty)  // no results yet
+    store.panelSectionRequest = { panel: 'campusResults', section: 'grid_code_results' }
+    renderPanel(ResultsOnly)
+    await waitFor(() => expect(store.panelSectionRequest).toBeNull())
+    expect(scrolled).toEqual([])
+  })
+
+  it('leaves a request for another panel alone', async () => {
+    store.panelSectionRequest = { panel: 'gridspine', section: 'readback' }
+    renderPanel(StudyOnly)
+    await screen.findByText('Island')
+    expect(store.panelSectionRequest).not.toBeNull()
+    expect(scrolled).toEqual([])
+  })
 })

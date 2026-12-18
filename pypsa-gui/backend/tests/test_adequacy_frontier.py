@@ -403,3 +403,37 @@ def test_default_targets_are_ordered_and_within_the_budget():
     assert list(DEFAULT_TARGETS_PERMYRIAD) == sorted(DEFAULT_TARGETS_PERMYRIAD,
                                                      reverse=True)
     assert all(t > 0 for t in DEFAULT_TARGETS_PERMYRIAD)
+
+
+def test_a_point_whose_cost_was_not_established_is_not_an_ok_point(monkeypatch):
+    """★ AA 21 (never 0): a report with no established cost is a point the
+    frontier cannot place. It is kept with its reason, never plotted at a cost
+    of 0 and never fed to the knee's cost deltas.
+    Bite: read the null cost as 0.0 (or keep the point `ok`)."""
+    from services.adequacy import sweep as _sweep
+    from services import solver_service as _solver
+
+    seen = {"n": 0}
+
+    def fake_solve_once(cfg, network, lock, log_queue, sink):
+        seen["n"] += 1
+        rep = _fake_report()
+        if seen["n"] == 2:
+            rep["cost"].update(total_system_cost_eur=None,
+                               total_system_cost_reason="objective_not_finite")
+        sink["_status"] = "ok"
+        sink["adequacy_report"] = rep
+
+    monkeypatch.setattr(_sweep, "_solve_once", fake_solve_once)
+    monkeypatch.setattr(_solver, "run_simulation", lambda *a, **k: ("ok", None))
+    n = _network()
+    PyPSAService.set_network(n)
+    res = run_frontier_sweep(n, PyPSAService.get_lock(),
+                             SolverConfig(solver_name="highs", voll=VOLL),
+                             [200.0, 50.0, 20.0], log_queue=queue.SimpleQueue())
+    p = res["points"]
+    assert [x["status"] for x in p] == ["ok", "cost_not_established", "ok"], p
+    assert p[1]["point"] is None and p[1]["reason"] == "objective_not_finite"
+    assert all(x["point"]["total_system_cost_eur"] == 42.0 for x in p if x["status"] == "ok")
+    # The knee reads only the ok points; the dropped one cannot raise or bend it.
+    assert knee_index(p, VOLL) is None

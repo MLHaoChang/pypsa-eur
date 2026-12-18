@@ -5,11 +5,13 @@ requirements: tools still enforce their own ACL, lock, confirmation and limits.
 No prefix-based exemption or auto-populated gap hides a newly added route.
 """
 from collections import defaultdict
+from pathlib import Path
 
 import main
 from harness.catalogue import TOOLS, TOOL_ROUTES
 from routers import network_library_reference as reference_routes
 from services.not_via_chat import NOT_VIA_CHAT
+from smoke.json_fragments import extend, named_with_file, origin, route_key
 from tests.test_write_surface_lock_policy import _walk_routes
 
 # D declares preview_router when moving this one known read route. Select the
@@ -32,9 +34,14 @@ _LIBRARY_PREVIEW_PATH = (
 # Settings selects an existing profile only; secret editing stays NOT_VIA_CHAT.
 # get_file_delivery authorizes the upload and returns its exact native blob link.
 SERVED_BY_TOOL: dict[tuple[str, str], str] = {
-    ('GET', '/api/profiles/schema'): 'get_profile_parameters',
+    # Assistant memory (plan §3.5): the same store reads and writes; the route
+    # is the Memory page's, the tool the card-gated chat path.
+    ('GET', '/api/memory/items'): 'recall_memory',
+    ('POST', '/api/memory/items'): 'propose_memory',
+    ('GET', '/api/results/run-evidence.json'): 'export_run_evidence',  # one run_evidence.export_bytes
     ('GET', '/api/campus-electrical/{name}'): 'campus_get_study',
     ('GET', '/api/campus-electrical/{name}/grid-codes'): 'campus_list_grid_codes',
+    ('GET', '/api/campus-electrical/{name}/equipment-schedule'): 'campus_equipment_schedule',
     ('GET', '/api/campus-electrical/{name}/grid-readiness'): 'campus_grid_readiness',
     ('GET', '/api/campus-electrical/{name}/island'): 'campus_island_config',
     ('GET', '/api/campus-electrical/{name}/island/cuts'): 'campus_island_cuts',
@@ -85,8 +92,16 @@ UI_INTERNAL: dict[str, dict] = {
             ('GET', '/api/health'),
         }),
     },
+    'results_workbook_picker': {
+        "reason": ("The Export chooser's view ticks for the results workbook; chat names views through "
+                   'list_result_views and export_results_workbook(views, all).'),
+        "routes": frozenset({
+            ('GET', '/api/results/workbook/views'),
+        }),
+    },
     'chat_panel': {
-        "reason": 'The chat panel itself: stream, cards, history, checked-answer records and Activity.',
+        "reason": ('The chat panel itself: stream, cards, history, checked-answer records, Activity and the '
+                   "plan card's run monitor."),
         "routes": frozenset({
             ('GET', '/api/chat/access'),
             ('GET', '/api/chat/activity'),
@@ -105,16 +120,23 @@ UI_INTERNAL: dict[str, dict] = {
             ('GET', '/api/chat/reliability/capabilities'),
             ('GET', '/api/chat/reliability/context'),
             ('GET', '/api/chat/reliability/contracts'),
+            ('GET', '/api/chat/runs/{task_id}/view'),
             ('GET', '/api/chat/skills'),
             ('GET', '/api/chat/workflows'),
             ('GET', '/api/chat/{session_id}/continuations'),
             ('GET', '/api/chat/{session_id}/progress'),
             ('POST', '/api/chat/import'),
             ('POST', '/api/chat/operations/{operation_id}/reconcile'),
+            ('POST', '/api/chat/runs/{task_id}/pause'),
+            ('POST', '/api/chat/runs/{task_id}/present'),
+            ('POST', '/api/chat/runs/{task_id}/research'),
+            ('POST', '/api/chat/runs/{task_id}/resume'),
+            ('POST', '/api/chat/runs/{task_id}/stop'),
             ('POST', '/api/chat/skills/reload'),
             ('POST', '/api/chat/stream'),
             ('POST', '/api/chat/ui-ack'),
             ('POST', '/api/chat/{session_id}/abort'),
+            ('POST', '/api/chat/{session_id}/progress/stop'),
             ('POST', '/api/chat/{session_id}/confirm'),
             ('POST', '/api/chat/{session_id}/continuations/{job_id}/dismiss'),
             ('POST', '/api/chat/{session_id}/goal'),
@@ -129,6 +151,18 @@ UI_INTERNAL: dict[str, dict] = {
             ('POST', '/api/durable-conversations/{thread_id}/checkpoint'),
             ('POST', '/api/durable-conversations/{thread_id}/rebind'),
             ('POST', '/api/durable-conversations/{thread_id}/resume'),
+            ('POST', '/api/durable-conversations/{thread_id}/profile'),
+            # LV-09: the owner resolves unverified effects after a restart.
+            ('POST', '/api/durable-conversations/{thread_id}/reconcile'),
+            # LC-07: the speech session's own media lifecycle and bridge.
+            ('GET', '/api/durable-conversations/{thread_id}/speech'),
+            ('POST', '/api/durable-conversations/{thread_id}/speech/start'),
+            ('POST', '/api/durable-conversations/{thread_id}/speech/end'),
+            ('POST', '/api/durable-conversations/{thread_id}/speech/segment'),
+            ('POST', '/api/durable-conversations/{thread_id}/speech/usage'),
+            # LC-07 PR2: the bridge takes checked answers to speak and cancels playback.
+            ('POST', '/api/durable-conversations/{thread_id}/speech/output/claim'),
+            ('POST', '/api/durable-conversations/{thread_id}/speech/barge-in'),
         }),
     },
     'mcp': {
@@ -187,12 +221,11 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ('GET', '/api/results/energy_flows.csv'): 'Results panel',
     ('GET', '/api/results/investment_case/export.xlsx'): 'Results panel',
     ('GET', '/api/results/process_uc_check'): 'Results panel',
-    ('GET', '/api/results/process_view'): 'Results panel',
     ('POST', '/api/campus-electrical/{name}/island/preset'): 'Campus electrical panel',
     ('POST', '/api/projects/{name}/flow/ack'): 'Projects page / Workspace panel',
     ('POST', '/api/projects/{name}/profiles/shape'): 'Time series panel',
 }
-_KNOWN_GAPS_CEILING = 70
+_KNOWN_GAPS_CEILING = 12
 
 
 def _routes():
@@ -220,6 +253,44 @@ def _buckets():
     return buckets
 
 
+# A new route adds its disposition as a fragment instead of a row above
+# (RETRO-FRAG-1): `route_chat_disposition.d/<branch>.json`, format in that
+# folder's README. A fragment adds rows; one naming a row above fails.
+DISPOSITION_FILE = Path(__file__).with_name('route_chat_disposition.json')
+PYTHON_TABLES = (SERVED_BY_TOOL, UI_INTERNAL, KNOWN_GAPS)
+
+
+def _text(value) -> str:
+    if not (isinstance(value, str) and value.strip()):
+        raise ValueError(f'needs text, not {value!r}')
+    return value
+
+
+def _ui_bucket(name, row):
+    if not (isinstance(row, dict) and set(row) == {'reason', 'routes'} and isinstance(row['routes'], list)
+            and row['routes']):
+        raise ValueError(f'needs {{"reason": text, "routes": ["METHOD /path", ...]}}, not {row!r}')
+    return name, {'reason': _text(row['reason']), 'routes': frozenset(map(route_key, row['routes']))}
+
+
+def disposition_tables(base: Path = DISPOSITION_FILE) -> tuple[dict, dict, dict]:
+    """SERVED_BY_TOOL, UI_INTERNAL and KNOWN_GAPS: the rows above plus the fragments'."""
+    gaps = extend(PYTHON_TABLES[2], base, 'known_gaps', lambda k, v: (route_key(k), _text(v)))
+    return (
+        extend(PYTHON_TABLES[0], base, 'served_by_tool', lambda k, v: (route_key(k), _text(v))),
+        extend(PYTHON_TABLES[1], base, 'ui_internal', _ui_bucket),
+        dict(sorted(gaps.items())),
+    )
+
+
+SERVED_BY_TOOL, UI_INTERNAL, KNOWN_GAPS = disposition_tables()
+
+
+def known_gap_origin(route: tuple[str, str]) -> Path:
+    """Where a KNOWN_GAPS row lives: this file, or the JSON base or fragment that adds it."""
+    return origin(DISPOSITION_FILE, 'known_gaps', f'{route[0]} {route[1]}') or Path(__file__)
+
+
 def stale_known_gaps() -> list[tuple[str, str]]:
     """KNOWN_GAPS rows a tool now serves. They pass: the PR that serves a route
     leaves its row, so two such PRs never edit the same lines. The coordinator's
@@ -243,10 +314,12 @@ def _classification_message(missing, routes):
     return '\n'.join(rows) + '''
 Give each route exactly one chat disposition:
   a chat tool calls it over HTTP      -> its tool's entry in harness/catalogue.py TOOL_ROUTES
-  a _service_call_ tool reaches it    -> SERVED_BY_TOOL in tests/test_route_chat_disposition.py
-  chat must refuse or point elsewhere -> an entry's routes in services/not_via_chat.py (reason + page)
-  only the app's own screens call it  -> UI_INTERNAL in tests/test_route_chat_disposition.py (one-line reason)
-KNOWN_GAPS only shrinks: a new route without a tool is declared in services/not_via_chat.py as "unbuilt".
+  a _service_call_ tool reaches it    -> SERVED_BY_TOOL: "served_by_tool" in a tests/route_chat_disposition.d/<branch>.json fragment
+  chat must refuse or point elsewhere -> an entry in a services/not_via_chat.d/<branch>.json fragment (reason + page)
+  only the app's own screens call it  -> UI_INTERNAL: "ui_internal" in a tests/route_chat_disposition.d/<branch>.json fragment
+Each fragment folder's README has the format; rows already in tests/test_route_chat_disposition.py
+and services/not_via_chat.py are edited where they are.
+KNOWN_GAPS only shrinks: a new route without a tool is declared in services/not_via_chat.py's fragments as "unbuilt".
 '''
 
 
@@ -271,7 +344,8 @@ def test_no_disposition_names_a_missing_route():
     declared = set(SERVED_BY_TOOL) | set(KNOWN_GAPS)
     declared.update(r for entry in NOT_VIA_CHAT for r in entry['routes'])
     declared.update(r for entry in UI_INTERNAL.values() for r in entry['routes'])
-    assert not declared - _routes().keys(), f'Stale route dispositions: {sorted(declared - _routes().keys())}'
+    stale = sorted(declared - _routes().keys())
+    assert not stale, f'Stale route dispositions: {named_with_file(DISPOSITION_FILE, ("served_by_tool", "known_gaps"), stale)}'
 
 
 def test_served_by_names_real_tools():

@@ -65,7 +65,7 @@ describe('ask / delegate', () => {
   // P25 gate B1: true in each mode. Guided confirms every change; Expert
   // confirms runs and deletions, and applies edits directly.
   it('the button title says it sends, without attachments, and what confirms — per mode', () => {
-    const lead = /^Sends this request to the assistant — your attached files are not included\. /
+    const lead = /^Sends this request to the assistant: your attached files are not included\. /
     expect(delegateTitle('guided')).toMatch(lead)
     expect(delegateTitle('guided')).toMatch(/Nothing changes until you confirm it\.$/)
     expect(delegateTitle('expert')).toMatch(lead)
@@ -77,13 +77,13 @@ describe('ask / delegate', () => {
 describe('texts (§5.7, verbatim)', () => {
   it('site fixes', () => {
     expect(siteFixText('grid')).toBe(
-      'On the Site card, the grid connection is missing. Run suggest_eh_setup, then tag the import Link with eh_role = grid_import and the grid-side bus eh_poc = true, explaining each choice before the confirmation.')
+      "On the Site card, the grid connection is missing. Run suggest_eh_setup, then tag the import Link with the Energy Hub role Grid import and mark the grid-side bus as the Grid point of connection, explaining each choice before the confirmation.")
     expect(siteFixText('critical')).toBe(
-      'On the Site card, no critical load is tagged. Propose which buses must stay on (eh_critical = true) and tag them after I confirm.')
+      'On the Site card, no critical load is tagged. Propose which buses must stay on (Critical bus) and tag them after I confirm.')
     expect(siteFixText('strength')).toBe(
-      'On the Site card, grid-strength data is missing. Ask me for the short-circuit level (MVA) at the point of connection and set eh_sk_mva on that bus after I confirm.')
+      "On the Site card, grid-strength data is missing. Ask me for the fault level (MVA) at the point of connection and set it as that bus's Fault level at the connection point after I confirm.")
     expect(siteFixText('outage', 4)).toBe(
-      'On the Site card, 4 units have no outage data. List them and ask me for outage rate and repair time per unit, then set outage_rate_value and mttr_hours after I confirm.')
+      'On the Site card, 4 units have no outage data. List them and ask me for outage rate and repair time per unit, then set their Forced-outage rate and Mean time to repair after I confirm.')
   })
 
   it('improve: do uses the first action with its exact JSON arguments', () => {

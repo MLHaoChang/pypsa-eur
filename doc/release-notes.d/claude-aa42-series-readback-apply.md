@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant now reads back `apply_generated_profile`, `apply_generated_profiles`, `apply_default_series` and `confirm_unrecorded_series` from the series store and the network's tables, so a profile that did not land as requested no longer reads as done.

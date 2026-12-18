@@ -20,9 +20,21 @@ RUN = {'profile': 'eh_site@1', 'mode': 'stepwise'}
 BRIEF = {'objective': 'Size the own site supply through 2035.', 'cards': ['capacity']}
 
 
+def without_eh_study(profile):
+    """eh_site@1 without issue 07 B2's Energy Hub study and rules: the
+    baseline network is no Energy Hub site, so its readiness, its study and
+    the LOLE loop never pass there. `tests/test_harness_run_eh.py` drives the
+    shipped profile."""
+    stages = {**profile["stages"], **{k: copy.deepcopy(run_profiles.GENERIC[k])
+                                      for k in ("input_gate", "solve", "result_gate")}}
+    return {k: v for k, v in {**profile, "stages": stages}.items() if k != "eh_study"}
+
+
 @pytest.fixture
-def site(baseline):
-    """The baseline project, stamped as an eh_site project (its template file)."""
+def site(baseline, monkeypatch):
+    """The baseline project, stamped as an eh_site project (its template file).
+    The run mechanics run on eh_site@1 without its EH study (`without_eh_study`)."""
+    monkeypatch.setitem(run_profiles.PROFILES, 'eh_site@1', without_eh_study(run_profiles.EH_SITE))
     _, project_id, root = baseline
     (root / flow_service.TEMPLATE_FILE).write_text(json.dumps({'id': 'eh_site', 'site_type': 'industrial'}))
     return project_id, root
@@ -31,6 +43,37 @@ def site(baseline):
 def start(request_id='run-1', **kwargs):
     return chat_tools.start_task(title='Own site study', steps=[], request_id=request_id,
                                  brief=kwargs.pop('brief', BRIEF), run=kwargs.pop('run', RUN), **kwargs)
+
+
+def explore_turn(root, task):
+    """The runner's explore turn (issue 06), its model proposing no case."""
+    from harness import runner as harness_runner
+    from tests.test_harness_run_loops import Script, say
+    from tests.test_harness_runner import settle, task_path
+
+    settle(harness_runner.Runner('a', agent_provider=Script(say('No case is worth a fork here.'))),
+           task_path(root, task), task['task_id'],
+           lambda r: ((r['run'].get('explore') or {}).get('turn') is not None) or r['run']['stage'] != 'explore')
+
+
+def native_steps(monkeypatch, root, task):
+    """Issue 07: the report job and the hand-off are the runner's own steps,
+    never a chat call: tick the runner (a fake report provider) until each
+    native step settled."""
+    from harness import runner as harness_runner
+    from routers import report_jobs
+    from services.llm_fake import FakeProvider
+    from tests.test_harness_runner import settle, task_path
+    from tests.test_report_job import _PROFILE
+
+    monkeypatch.setattr(report_jobs, '_resolve_profile', lambda: _PROFILE)
+    from services.llm_provider import ProviderError
+    # Every section's prose send fails: the report stays code-only, and is saved.
+    monkeypatch.setattr(report_jobs, '_provider_or_400',
+                        lambda profile: FakeProvider([ProviderError('rate_limited', 'not in this test')] * 60))
+    settle(harness_runner.Runner('a'), task_path(root, task), task['task_id'],
+           lambda r: r['run']['status'] != 'running' or not any(
+               s.get('native') and s['status'] != 'completed' for s in r['steps']))
 
 
 def drive(session, monkeypatch, task, root, limit=20):
@@ -43,8 +86,14 @@ def drive(session, monkeypatch, task, root, limit=20):
             tasks.continue_at_card(session, task['task_id'])
             continue
         step = view.get('next_step')
+        if step is None and (view.get('run') or {}).get('stage') == 'explore' and view['status'] not in ('completed', 'needs_review'):
+            explore_turn(root, task)  # issue 06: the stage's one agent turn is the runner's
+            continue
         if view['status'] in ('completed', 'needs_review') or step is None:
             return view, carded
+        if step.get('native'):
+            native_steps(monkeypatch, root, task)
+            continue
         frames, _ = dispatch(session, monkeypatch, step['tool'], step['args'])
         assert not [p for e, p in frames if e == 'tool_error'], frames
         if [p for e, p in frames if e == 'tool_pending_confirmation']:
@@ -69,9 +118,9 @@ def test_eh_site_run_reaches_handoff_step_by_step_with_every_run_carded(session,
     assert view['status'] == 'completed' and view['run']['status'] == 'completed', view
     assert carded == ['solve_queue_enqueue']  # COP-1: the run step has its card; reads run without one
     by = stages(view)
-    for name in ('intake', 'setup', 'inputs', 'input_gate', 'solve', 'result_gate', 'handoff'):
+    for name in ('intake', 'setup', 'inputs', 'input_gate', 'solve', 'result_gate', 'explore', 'report', 'handoff'):
         assert by[name]['status'] == 'passed', by[name]
-    assert {s for s in by if by[s]['status'] == 'skipped'} == {'explore', 'report'}
+    assert {s for s in by if by[s]['status'] == 'skipped'} == set()  # issue 06 explores; issue 07 reports
     gate = {r['rule']: r for r in by['input_gate']['gate']}
     assert gate['in.validate.errors'] == {'rule': 'in.validate.errors', 'verdict': 'pass', 'fact': 'validate.errors',
                                           'value': 0, 'unit': 'count'}
@@ -79,7 +128,7 @@ def test_eh_site_run_reaches_handoff_step_by_step_with_every_run_carded(session,
     assert view['run']['scope'] == 'eh_site:industrial'
     record = stored(root, task['task_id'])
     assert record['version'] == 3 and [s['id'] for s in record['steps']] == \
-        ['inputs.1', 'input_gate.1', 'input_gate.2', 'input_gate.3', 'solve.1']
+        ['inputs.1', 'input_gate.1', 'input_gate.2', 'input_gate.3', 'solve.1', 'report.1', 'handoff.1']
     assert record['run']['stages']['input_gate']['gate']['rules'][0]['facts'][0]['source'] == \
         'services.chat_tools.validate_network:errors'
 
@@ -201,6 +250,7 @@ def test_version_1_and_2_files_read_unchanged(session, site):
 
 def big(stages):
     profile = copy.deepcopy(run_profiles.EH_SITE)
+    profile.pop('explore', None)  # issue 06: only a profile with an explore stage names levers
     profile['stages'] = {name: {'actions': [{'tool': 'validate_network', 'args': {}}] * count,
                                 'rules': run_profiles.GENERIC[name].get('rules', [])}
                          for name, count in stages.items()}
@@ -313,7 +363,8 @@ def test_solve_facts_read_the_queue_jobs_status_and_condition(session, site, mon
         project = project_registry.resolve_project(db, user, record['project_id'])
         job = run_gates._solve_job(run_gates.Env(task=record, ctx=None, project=project, project_dir=root))
         assert job['project_key'] == project_registry.registry_key(project)  # the run's project's job, by its stored id
-    assert {'status', 'condition'} <= set(job) and job['id'] == record['steps'][-1]['job']['job_id']
+    assert {'status', 'condition'} <= set(job) and job['id'] == next(
+        s for s in record['steps'] if s['id'] == 'solve.1')['job']['job_id']
 
 
 # ── §6.6 bound-context sweep ─────────────────────────────────────────────────
@@ -352,7 +403,114 @@ def enqueued_for(queued, project_id):
         return job['project_key'] == project_registry.registry_key(project_registry.resolve_project(db, user, project_id))
 
 
-def test_each_stage_tool_resolves_the_project_through_the_bound_context(session, site):
+def _report_reads_the_run_project(run_ctx, project_id, monkeypatch):
+    """Issue 07 (GK B C6): the report the run starts reads the run's project's
+    evidence, not the foreground's: the route's evidence read sees the run's
+    project. The read is stopped there (nothing is started)."""
+    from fastapi import HTTPException
+    from routers import report_jobs
+    from services.pypsa_service import PyPSAService
+    from services.study.runner import _on_ctx
+    seen = []
+
+    def evidence_for(project):  # the project the route resolved, and the network it would read
+        seen.append((str(project.uuid), str(PyPSAService.get_active_context().project_uuid)))
+        raise HTTPException(400, {"error_kind": "no_evidence", "message": "stopped by the test"})
+
+    monkeypatch.setattr(report_jobs, "_provider_or_400", lambda profile: object())
+    monkeypatch.setattr(report_jobs, "_resolve_profile", lambda: object())
+    monkeypatch.setattr(report_jobs, "_evidence_for", evidence_for)
+    try:
+        _on_ctx(run_ctx, chat_tools.generate_report)
+    except HTTPException:
+        pass
+    return seen == [(str(project_id), str(project_id))]
+
+
+def _eh_study_reads_the_run_project(run_ctx, project_id, monkeypatch):
+    """Issue 07 B2 (GK B C6): the run's EH study starts on the run's project,
+    not the foreground's. The start is stopped at the runner (nothing runs)."""
+    from services.adequacy import eh_study_runner
+    from services.pypsa_service import PyPSAService
+    from services.study.runner import _on_ctx
+    seen = []
+
+    def start(body, **kwargs):
+        seen.append(str(PyPSAService.get_active_context().project_uuid))
+        return {"status": "running"}
+
+    monkeypatch.setattr(eh_study_runner, "start_eh_study", start)
+    from routers import results  # the sweep's own queued solve may still hold the mesh
+    monkeypatch.setattr(results, "_refuse_if_mesh_busy", lambda study: None)
+    _on_ctx(run_ctx, chat_tools.run_eh_study)
+    return seen == [str(project_id)]
+
+
+def _solver_config_writes_the_run_project(run_ctx, front):
+    """Study harness 15 (SH15-PF-1): grid_only's setup switches Load flow on in the run's
+    project's solver config, a merge of that one key; the foreground's config is untouched."""
+    from services.study.runner import _on_ctx
+    run_ctx.solver_state["solver_config"].voll = 1234.0  # a non-default value the merge must keep
+    run_cfg = run_ctx.solver_state["solver_config"]
+    voll, was_front = run_cfg.voll, front.solver_state["solver_config"].run_ac_pf_after_lopf
+    assert run_cfg.run_ac_pf_after_lopf is False
+    _on_ctx(run_ctx, chat_tools.update_solver_config, {"run_ac_pf_after_lopf": True})
+    after = run_ctx.solver_state["solver_config"]
+    return (after.run_ac_pf_after_lopf is True and after.voll == voll == 1234.0
+            and front.solver_state["solver_config"].run_ac_pf_after_lopf is was_front)
+
+
+def _case_tools_read_the_run_project(run_ctx, monkeypatch):
+    """Study harness 14 (GK B (52) I1, #875): the investment case starts on the run's project, not the
+    foreground's, and `solve_ppa_price` reads the run's own network; neither takes a project argument.
+    The start and the dispatch check are stopped (nothing runs)."""
+    import inspect
+
+    from routers import results
+    from services.pypsa_service import PyPSAService
+    from services.study.runner import _on_ctx
+    seen = {}
+
+    def start(body=None, user=None):  # the handler's signature (viewer-role 02 added `user`)
+        seen["start"] = str(PyPSAService.get_active_context().project_uuid)
+        return {"status": "running"}
+
+    def not_solved(n):
+        seen["ppa"] = str(PyPSAService.get_active_context().project_uuid)
+        return False
+
+    monkeypatch.setattr(results, "post_investment_case", start)  # the tool imports it at call time
+    monkeypatch.setattr(results, "_dispatch_ready", not_solved)
+    monkeypatch.setattr(results, "_study_mesh_blocker", lambda tool: None)
+    _on_ctx(run_ctx, chat_tools.run_investment_case)
+    with pytest.raises(Exception):  # the unsolved network is refused after it was read
+        _on_ctx(run_ctx, chat_tools.solve_ppa_price, 0.08, 25)
+    names = {p for tool in (chat_tools.run_investment_case, chat_tools.solve_ppa_price)
+             for p in inspect.signature(tool).parameters}
+    uuid = str(run_ctx.project_uuid)
+    no_project_arg = not any("project" in p for p in names)
+    return {"run_investment_case": seen.get("start") == uuid and no_project_arg,
+            "solve_ppa_price": seen.get("ppa") == uuid and no_project_arg}
+
+
+def _scene_apply_on_the_run_project(run_ctx, root):
+    """SC-07 S3 (GK B G7, N7): a 3D site apply on the run's bound context
+    commits the run's project's scene; the foreground project has none. The
+    prepare is setup here: a profile never lists the apply (N2)."""
+    from services import site_service
+    from services.site_scene import proposals, store
+    from services.study.runner import _on_ctx
+    from tests.test_sc07_scene_tools import BOX, SITE
+    proposals.clear()
+    site_service.write_sites(root, {'version': 1, 'sites': [copy.deepcopy(SITE)]})
+    store.adopt(root, 'campus', store.legacy_site_digest(site_service.read_sites(root), 'campus'))
+    prep = _on_ctx(run_ctx, chat_tools.site_scene_prepare, 'campus', 'generate_native', 1, {'greenfield': [BOX]})
+    out = _on_ctx(run_ctx, chat_tools.site_scene_apply, **prep['apply_with']['args'])
+    proposals.clear()
+    return out['receipt']['revision'] == 2 and store.read_scene(root, 'campus')['revision'] == 2
+
+
+def test_each_stage_tool_resolves_the_project_through_the_bound_context(session, site, monkeypatch):
     """With another network in the foreground, each tool of the eh_site stage
     subsets, run on the run's bound context, reads the run's project (§6.6)."""
     from services import workflow_tools
@@ -361,8 +519,15 @@ def test_each_stage_tool_resolves_the_project_through_the_bound_context(session,
     project_id, _ = site
     run_ctx = PyPSAService.get_active_context()
     run_ctx.network.generators.at['G1', 'bus'] = 'nowhere'  # only the run's project has this error
-    tools = {a['tool'] for stage in run_profiles.resolve('eh_site@1')['stages'].values() for a in stage.get('actions', [])}
+    # Issue 07: the hand-off's native read-back is the harness's own code on the run's context, not a tool.
+    tools = {a['tool'] for stage in run_profiles.load(run_profiles.EH_SITE)['stages'].values()
+             for a in stage.get('actions', [])
+             if a.get('native') != 'handoff'}  # as shipped, with its EH study (`site` runs without it)
     assert tools <= run_profiles.BOUND_CONTEXT_TOOLS
+    from services import upload_service
+    demand = upload_service.add_upload(  # issue 21c: the planned write's upload, in the run's project
+        PyPSAService.get_loaded_project(), b"time,mw\n2026-01-01 00:00,7.5\n2026-01-01 01:00,9.0\n",
+        "demand.csv", "text/csv", project_dir=site[1]).file_id
     with foreground(two_buses()) as front:
         assert PyPSAService.get_network() is front.network
         assert chat_tools.diagnose_network()['bus_count'] == 2 and chat_tools.validate_network()['errors'] == 0
@@ -373,6 +538,15 @@ def test_each_stage_tool_resolves_the_project_through_the_bound_context(session,
                                  and _on_ctx(run_ctx, workflow_tools.project_readiness)['ready'] is False,
             'get_weather_choice': isinstance(_on_ctx(run_ctx, chat_tools.get_weather_choice, project_id), dict),
             'solve_queue_enqueue': enqueued_for(_on_ctx(run_ctx, chat_tools.solve_queue_enqueue, project_id), project_id),
+            'apply_demand_from_excel': _on_ctx(run_ctx, chat_tools.apply_demand_from_excel, demand, 'time', 'mw', 'L1')
+                                       ['applied'] and 'L1' not in front.network.loads_t.p_set.columns
+                                       and list(run_ctx.network.loads_t.p_set['L1']) == [7.5, 9.0]
+                                       and ('loads', 'p_set', 'L1') in run_ctx.user_ts,
+            'generate_report': _report_reads_the_run_project(run_ctx, project_id, monkeypatch),
+            'run_eh_study': _eh_study_reads_the_run_project(run_ctx, project_id, monkeypatch),
+            **_case_tools_read_the_run_project(run_ctx, monkeypatch),
+            'site_scene_apply': _scene_apply_on_the_run_project(run_ctx, site[1]),
+            'update_solver_config': _solver_config_writes_the_run_project(run_ctx, front),
         }
         assert PyPSAService.get_network() is front.network  # the foreground is untouched
     assert seen == {tool: True for tool in run_profiles.BOUND_CONTEXT_TOOLS}
@@ -385,7 +559,8 @@ def test_no_new_catalogue_tool():
     from harness.catalogue import TOOLS
     start_task = next(t for t in TOOLS if t['name'] == 'start_task')
     schema = start_task.get('input_schema') or start_task.get('parameters')
-    assert schema['properties']['run']['properties']['profile']['enum'] == sorted(run_profiles.PROFILES)
+    # Issue 07 B3b (GK B (33) P6): new runs are offered eh_site@2 only; every offered profile is a known one.
+    assert set(schema['properties']['run']['properties']['profile']['enum']) <= set(run_profiles.PROFILES)
     assert not any(t['name'].startswith(('run_profile', 'harness_run', 'evaluate_gate')) for t in TOOLS)
 
 
@@ -513,7 +688,7 @@ def test_a_profile_version_is_frozen_at_start(session, site, monkeypatch):
     task = start('run-v1')
     view, _ = drive(session, monkeypatch, task, root)
     assert view['run']['profile'] == 'eh_site@1' and view['run']['status'] == 'completed'
-    assert stages(view)['handoff']['gate'] == []
+    assert [r['rule'] for r in stages(view)['handoff']['gate']] == ['ho.kpis_read']  # v1's hand-off, not v2's
     refused('invalid_task', start, 'run-v9', run={'profile': 'eh_site@9', 'mode': 'stepwise'})
 
 
@@ -547,3 +722,71 @@ def test_another_projects_context_never_spends_a_gate(session, site):
     with foreground(two_buses()) as front:
         tasks._advance_run(path, front)
     assert stored(root, task['task_id']) == before
+
+
+def test_a_run_report_call_without_a_bound_context_never_reads_the_foreground(session, site, monkeypatch, client,
+                                                                             session_ctx, api_project):
+    """Issue 07 (GK B C6): a run's generate_report reached with the run's
+    context set (`RUN_CONTEXT`) but no request binding, while another project
+    is in the foreground, reads the run's project or is refused; it never
+    reads the foreground project's evidence."""
+    from fastapi import HTTPException
+    from routers import report_jobs
+    from services import assistant_tasks
+    from services.pypsa_service import PyPSAService
+    project_id, _ = site
+    run_ctx = PyPSAService.get_active_context()
+    api_project("Front Site")  # a real project the owner can read, now the session's foreground
+    front_ctx = session_ctx(client)
+    assert str(front_ctx.project_uuid) != str(project_id) and str(run_ctx.project_uuid) == str(project_id)
+    seen = []
+
+    def evidence_for(project):
+        seen.append({str(project.uuid), str(PyPSAService.get_active_context().project_uuid)})
+        raise HTTPException(400, {"error_kind": "no_evidence", "message": "stopped by the test"})
+
+    monkeypatch.setattr(report_jobs, "_provider_or_400", lambda profile: object())
+    monkeypatch.setattr(report_jobs, "_resolve_profile", lambda: object())
+    monkeypatch.setattr(report_jobs, "_evidence_for", evidence_for)
+    front_id = str(front_ctx.project_uuid)
+    binding = PyPSAService.bind_request_context(front_ctx)  # the foreground, as the request scope sees it
+    token = assistant_tasks.RUN_CONTEXT.set(run_ctx)
+    try:
+        with pytest.raises(HTTPException) as refused:
+            chat_tools.generate_report()
+    finally:
+        assistant_tasks.RUN_CONTEXT.reset(token)
+        PyPSAService.reset_request_context(binding)
+    assert all(front_id not in s for s in seen), (seen, front_id)
+    if seen:  # it read: the run's project and only it
+        assert seen == [{str(project_id)}]
+    else:  # it was refused before any read, naming why
+        assert refused.value.detail["error_kind"] == "project_changed"
+
+
+def test_a_run_report_call_whose_run_context_has_no_project_is_refused(session, site, monkeypatch):
+    """Issue 07 (GK B NOT OK @b5d23bb7, C6): a run context with no project id
+    is refused `project_changed`, even when the active context has none
+    either; nothing is read."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from routers import report_jobs
+    from services import assistant_tasks
+    from services.pypsa_service import PyPSAService
+
+    def evidence_for(project):
+        raise AssertionError("read evidence for a run with no project")
+
+    monkeypatch.setattr(report_jobs, "_evidence_for", evidence_for)
+    for active in ("", None):
+        monkeypatch.setattr(PyPSAService, "get_active_context",
+                            staticmethod(lambda a=active: SimpleNamespace(project_uuid=a)))
+        token = assistant_tasks.RUN_CONTEXT.set(SimpleNamespace(project_uuid=active))
+        try:
+            with pytest.raises(HTTPException) as refused:
+                chat_tools.generate_report()
+        finally:
+            assistant_tasks.RUN_CONTEXT.reset(token)
+        assert refused.value.status_code == 409
+        assert refused.value.detail["error_kind"] == "project_changed"

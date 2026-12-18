@@ -5,11 +5,13 @@
 // the anchor only admits "Create 3D site".
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchorDoc } from '../api/siteScene'
+import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchor, type SiteAnchorDoc, type SiteLocationOutcome } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
+import { invalidateNetworkQueries } from '../utils/projectActions'
 import { evaluateMutation } from '../utils/mutationGuard'
 import NumberField from './NumberField'
+import { PRIMARY_DISABLED, SECONDARY_DISABLED } from './buttonStyles'
 
 export const SITE_ANCHOR_ROOT = 'site-anchor'
 const SAVE_FIRST = 'Unsaved project: save it to keep site coordinates'
@@ -26,6 +28,8 @@ export function anchorInputErrors(lat: number, lng: number): { lat: string | nul
   }
 }
 
+const doc_tz = (d: SiteAnchorDoc | undefined) => d?.anchor?.timezone
+
 const fmt = (v: number) => v.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')
 
 /** "47.3769, 8.5417 · confirmed", or "Not set": the one-line summary a card shows. */
@@ -33,6 +37,30 @@ export function anchorSummary(doc: SiteAnchorDoc | undefined): string {
   const a = doc?.anchor
   if (!a) return 'Not set'
   return `${fmt(a.lat)}, ${fmt(a.lng)} · ${a.confirmed ? 'confirmed' : 'not confirmed'}`
+}
+
+export interface OutcomeLine { text: string; warn: boolean }
+
+/** What a confirm could not do (DC COH 06), one short sentence per part. A part that failed is a
+ *  warning; the buses waiting for the project to be opened is a deferral, not a failure. */
+export function outcomeNote(o: SiteLocationOutcome | undefined, current?: SiteAnchor | null): OutcomeLine[] {
+  if (!o) return []
+  const lines: OutcomeLine[] = []
+  if (o.buses === 'failed') lines.push({ text: 'Placing the buses failed.', warn: true })
+  if (o.buses === 'not_loaded') lines.push({ text: 'The buses are placed when you open this project.', warn: false })
+  if (o.ambient === 'failed') lines.push({ text: 'The ambient temperature was not re-derived.', warn: true })
+  if (o.ambient === 'skipped') {
+    lines.push({ text: o.ambient_reason ? `The ambient temperature was not re-derived: ${o.ambient_reason}` : 'The ambient temperature was not re-derived.', warn: true })
+  }
+  if (o.timezone === 'failed') lines.push({ text: 'The time zone could not be derived.', warn: true })
+  if (o.timezone === 'stale') {
+    // The anchor moved during this save. If the newer anchor is confirmed it derived its own zone (nothing to do);
+    // if not, the zone was not updated and Confirm coordinates is the way to update it.
+    lines.push(current?.confirmed
+      ? { text: 'The location changed during this save. The time zone follows the newer location.', warn: false }
+      : { text: 'The location changed during this save, so the time zone was not updated. Confirm coordinates to update it.', warn: true })
+  }
+  return lines.length ? [{ text: 'Coordinates saved.', warn: false }, ...lines] : []
 }
 
 export function useSiteAnchor() {
@@ -54,6 +82,7 @@ export default function SiteAnchorField() {
   const q = useSiteAnchor()
   const [lat, setLat] = useState(NaN)
   const [lng, setLng] = useState(NaN)
+  const [note, setNote] = useState<OutcomeLine[]>([])
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ copy: string; reload: boolean } | null>(null)
@@ -86,11 +115,22 @@ export default function SiteAnchorField() {
 
   const write = async (anchor: SiteAnchorDoc['anchor']) => {
     if (!project || !q.data || blocked) return
-    setBusy(true); setError(null)
+    setBusy(true); setError(null); setNote([])
     try {
       const doc = await siteSceneApi.putAnchor(project, anchor, q.data.revision)
       qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), doc)
       void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
+      // Placing the buses edits the network: the bus table and the Issues lists re-read it.
+      if (doc.site_location?.buses === 'placed') invalidateNetworkQueries(qc, project)
+      let current: SiteAnchor | null = doc.anchor
+      if (doc.site_location?.timezone === 'stale') {
+        // Read what is stored now: it is the anchor that moved ours, and the field must show it.
+        // This save's own anchor says nothing about it, so a failed read leaves it unknown (null).
+        current = null
+        const now = await siteSceneApi.getAnchor(project).catch(() => null)
+        if (now) { qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), now); current = now.anchor }
+      }
+      setNote(outcomeNote(doc.site_location, current))
       setTouched(false)
     } catch (e) {
       setError({ copy: sceneErrorCopy(e), reload: sceneErrorWantsReload(e) })
@@ -114,21 +154,21 @@ export default function SiteAnchorField() {
       <div className="flex flex-wrap items-start gap-3">
         <NumberField label="Latitude" unit="°" value={lat} testId="site-anchor-lat" min={-90} max={90}
           disabled={!!blocked || busy} error={errs.lat}
-          onChange={v => { setTouched(true); setLat(v) }} />
+          onChange={v => { setTouched(true); setNote([]); setLat(v) }} />
         <NumberField label="Longitude" unit="°" value={lng} testId="site-anchor-lng" min={-180} max={180}
           disabled={!!blocked || busy} error={errs.lng}
-          onChange={v => { setTouched(true); setLng(v) }} />
+          onChange={v => { setTouched(true); setNote([]); setLng(v) }} />
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <button type="button" data-testid="site-anchor-confirm" onClick={confirm}
           disabled={!!blocked || busy || !q.data || confirmedSame || !!confirmReason}
-          className="px-2.5 py-1 rounded bg-accent text-white font-semibold hover:bg-accent/90 disabled:opacity-50">
+          className={`px-2.5 py-1 rounded bg-accent text-white font-semibold hover:bg-accent/90 ${PRIMARY_DISABLED}`}>
           Confirm coordinates
         </button>
         {server && (
           <button type="button" data-testid="site-anchor-clear" onClick={() => void write(null)}
             disabled={!!blocked || busy}
-            className="px-2 py-1 rounded border border-border text-text hover:border-accent hover:text-accent disabled:opacity-50">
+            className={`px-2 py-1 rounded border border-border text-text hover:border-accent hover:text-accent disabled:hover:text-text ${SECONDARY_DISABLED}`}>
             Clear
           </button>
         )}
@@ -136,6 +176,16 @@ export default function SiteAnchorField() {
           {q.isError ? 'Site coordinates could not be read: reload to try again' : anchorSummary(q.data)}
         </span>
       </div>
+      {server?.confirmed && doc_tz(q.data) && (
+        <div data-testid="site-anchor-timezone" className="text-[11px] text-muted">
+          Site time zone from the location: <span className="text-text">{doc_tz(q.data)}</span>. A zone you set in Site connection takes precedence.
+        </div>
+      )}
+      {note.length > 0 && (
+        <div data-testid="site-anchor-note" className="text-[11px]">
+          {note.map(l => <div key={l.text} className={l.warn ? 'text-warn' : 'text-muted'}>{l.text}</div>)}
+        </div>
+      )}
       {blocked && <div data-testid="site-anchor-blocked" className="text-[11px] text-muted">{blocked}</div>}
       {!blocked && confirmReason && <div data-testid="site-anchor-confirm-reason" className="text-[11px] text-muted">{confirmReason}</div>}
       {error && (

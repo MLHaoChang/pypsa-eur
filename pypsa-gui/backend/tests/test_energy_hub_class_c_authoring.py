@@ -199,7 +199,16 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
                     "2026-10-24",                                            # refinery gap 2
                     "2026-10-25",                                            # MONEY-YEAR-1 relabel
                     "2026-10-26", "2026-10-26+ca_federal", "2026-10-26+uk",   # money-year 01
-                    "2026-10-26+us_federal"):
+                    "2026-10-26+us_federal",
+                    "2026-10-30",                                            # AS-02 split storage
+                    "2026-11-06",                                            # campus 220/110 kV
+                    "2026-11-07",                                            # DC-05 power architecture
+                    "2026-11-10",                                            # DC BC 02 cost defaults
+                    "2026-11-13",                                            # CLG 03 220/110 kV losses
+                    "2026-12-03",                                            # DC chain 02 CCGT
+                    "2026-12-04",                                            # DC chain 42 SCGT
+                    "2026-12-07",                                            # DC chain 03 fuel cell
+                    "2026-12-13"):                                           # DC coherence 19b IT hardware
         pack = root / "services" / "library" / "defaults_pack" / "versions" / version
         pack.mkdir(parents=True)
         (pack / "manifest.json").write_text("{}")
@@ -212,6 +221,10 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
     tariffs.mkdir(parents=True)
     for name in ("nl-tennet-2026-ehs.json", "nl-tennet-2026-hs.json"):
         (tariffs / name).write_text("{}")
+    # The shipped PPA contract defaults (SCU06 S2a) are probed the same way.
+    contracts = root / "services" / "library" / "common_items" / "contract"
+    contracts.mkdir(parents=True)
+    (contracts / "eu-ppa-pay-as-produced.json").write_text("{}")
     # The chat harness's Markdown (prompts, workflows, skills) is read
     # `__file__`-relative from the package too (chat harness issue 10).
     assert any("harness/prompts/base_identity.md" in m

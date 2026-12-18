@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The study report gains a display-only "Time base and fidelity" chapter: the linked representative days, their weights, the per-metric error, the fidelity score and the stress cases, printed as the time-base view returns them. A project that is not open, does not use linked days or cannot be read names that state and prints no figures.

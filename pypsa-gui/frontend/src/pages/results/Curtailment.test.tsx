@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
@@ -20,6 +21,20 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   }
 })
 
+// The tab reads curtailment and generators as one bound view (A5.2); it carries
+// what the two mocked routes return.
+vi.mock('../../api/displayedResults', async () => {
+  const { resultsApi } = await import('../../api/simulation')
+  return {
+    displayedResultsApi: {
+      curtailment: (range?: { from: number; to: number }) => Promise.all([
+        resultsApi.getCurtailment(range), resultsApi.getGeneratorResults(undefined, range),
+      ]).then(([curtailment, generators]) => curtailment && {
+        status: 'ok', data: { curtailment, generators: generators ?? null }, binding: { version: 1, project_id: 'p', scope: 'current', view: 'curtailment', data_sha256: 'a'.repeat(64) },
+      }),
+    },
+  }
+})
 vi.mock('../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/network')>()
   return {
@@ -30,6 +45,18 @@ vi.mock('../../api/network', async (importOriginal) => {
       getSnapshots: vi.fn(),
       getInvestmentPeriods: vi.fn(),
     },
+  }
+})
+
+// Count how often the over-time chart is drawn. The real ResponsiveContainer
+// draws nothing in jsdom (no size), so it passes its child through here.
+const areaChartRenders = vi.hoisted(() => ({ count: 0 }))
+vi.mock('recharts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('recharts')>()
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AreaChart: () => { areaChartRenders.count += 1; return <div data-testid="curtailment-over-time" /> },
   }
 })
 
@@ -83,6 +110,21 @@ function renderPage() {
   )
 }
 
+it('reads curtailment and generators as one bound view and marks its root with it (A5.2)', async () => {
+  const { container } = renderPage()
+  await waitFor(() => expect(container.querySelector('[data-result-tab="curtailment"]')).toBeTruthy())
+  const root = container.querySelector('[data-result-tab="curtailment"]')!
+  expect(JSON.parse(root.getAttribute('data-result-binding')!).view).toBe('curtailment')
+  expect(resultsApi.getGeneratorResults).toHaveBeenCalledWith(undefined, undefined)
+})
+
+it('a failed read says curtailment could not be read, never "has not run yet" (UX 31)', async () => {
+  vi.mocked(resultsApi.getCurtailment).mockRejectedValue(new Error('500'))
+  renderPage()
+  expect(await screen.findByTestId('curtailment-error')).toBeTruthy()
+  expect(screen.queryByText(/has not run yet/)).toBeNull()
+})
+
 it('renders a distinctive curtailed-energy KPI sourced from a single mocked snapshot', async () => {
   renderPage()
   // Curtailment.tsx's own local fmtEnergy (lines 199-205) rounds the MWh
@@ -97,7 +139,10 @@ it('renders a distinctive curtailed-energy KPI sourced from a single mocked snap
   // The by-carrier table keeps full precision ("424.2 MWh"); the KPI tile
   // rounds to the R1 standard (3 s.f.): "424 MWh".
   expect(await findKpiValue('424 MWh')).toBeTruthy()
-  expect(screen.getAllByText((text) => text.includes('424.2')).length).toBe(1)
+  // The hour-by-day map below (ui-modern 02 slice 3) also writes the hour's
+  // "424.2 MW" in its key and its text alternative; count only the table's
+  // <td>, which is what this test pins (as Prices.test.tsx does).
+  expect(screen.getAllByText((text) => text.includes('424.2')).filter(el => el.tagName === 'TD').length).toBe(1)
 })
 
 // ── Result states (UX overhaul S2) ──────────────────────────────────────────
@@ -134,4 +179,23 @@ it('shows the curtailment by cause above the hourly chart', async () => {
   const table = await screen.findByTestId('curtailment-by-cause')
   const chart = screen.getByText('Curtailment over time')
   expect(table.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('does not redraw the over-time chart when the tab re-renders with the same data', async () => {
+  // The app re-renders Results every few seconds while it polls. On a full
+  // year the over-time chart has 8760 x-axis ticks and Recharts measures each
+  // one per draw, so a redraw per poll leaves the tab busy most of the time.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = () => (
+    <QueryClientProvider client={client}>
+      <Curtailment />
+    </QueryClientProvider>
+  )
+  const { rerender } = render(page())
+  await screen.findByTestId('curtailment-over-time')
+  await findKpiValue('424 MWh')
+  const drawn = areaChartRenders.count
+  rerender(page())
+  rerender(page())
+  expect(areaChartRenders.count).toBe(drawn)
 })

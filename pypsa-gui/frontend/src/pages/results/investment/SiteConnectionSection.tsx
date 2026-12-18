@@ -17,7 +17,7 @@ export default function SiteConnectionSection({ config, needed, hideTitle }: { c
     return (
       <section className="space-y-2 border border-border rounded p-2" data-testid="ic-site-connection"
                aria-labelledby="ic-site-connection-title">
-        <h3 id="ic-site-connection-title" className={hideTitle ? 'sr-only' : 'text-[12px] font-semibold'}>Site connection</h3>
+        <h3 id="ic-site-connection-title" className={hideTitle ? 'sr-only' : 'text-h3 font-semibold'}>Site connection</h3>
         <p className="text-[11px] text-muted">
           Set the site's connection to the grid first: the bill, the participants and the
           investment case are all read at the point of connection.</p>

@@ -25,11 +25,16 @@ hourly dispatch move 52 hours of stored energy.
 """
 from __future__ import annotations
 
+import logging
+import math
+from datetime import date
 from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
 import pypsa
+
+_log = logging.getLogger(__name__)
 
 HOURS = 168
 SNAPSHOTS = pd.date_range("2030-07-01", periods=HOURS, freq="h")
@@ -44,11 +49,30 @@ PROVENANCE = ("synthetic illustrative data (P19 template) — representative "
               "before any decision")
 
 
+def _island_breakeven_item() -> str:
+    """The ledger row's item: the one display name, lowercase like its neighbours."""
+    from services.finance.breakeven import LABEL
+
+    return LABEL.lower()
+
+
+def _cpu_stable(x):
+    """Round a synthetic profile to 9 decimals, right after its np.exp/np.sin.
+
+    Array ``np.exp``/``np.sin`` use SIMD kernels whose last bit depends on the
+    CPU (AVX512 vs AVX2 runners). The exact input fingerprint hashes
+    ``float.hex``, so one ulp moved it between CI runners. 9 decimals is far
+    below any physical meaning here and far above an ulp, so every CPU rounds
+    to the same value.
+    """
+    return np.round(x, 9)
+
+
 def _solar(peak_hour: float = 13.0, width: float = 3.2,
            cloud: tuple[float, ...] = (1.0, 0.9, 0.55, 0.8, 1.0, 0.95, 0.7)
            ) -> np.ndarray:
     """Per-unit PV availability: a daylight bell times a daily cloud factor."""
-    bell = np.exp(-((_HOD - peak_hour) ** 2) / (2 * width ** 2))
+    bell = _cpu_stable(np.exp(-((_HOD - peak_hour) ** 2) / (2 * width ** 2)))
     bell[(_HOD < 6) | (_HOD > 20)] = 0.0
     return np.clip(bell * np.array(cloud)[_DAY], 0.0, 1.0)
 
@@ -56,20 +80,20 @@ def _solar(peak_hour: float = 13.0, width: float = 3.2,
 def _wind(mean: float = 0.38, seed: int = 7) -> np.ndarray:
     """Per-unit wind availability: a slow synoptic swing plus gusts."""
     rng = np.random.default_rng(seed)
-    synoptic = mean + 0.25 * np.sin(2 * np.pi * _H / 96.0 + 0.8)
+    synoptic = mean + 0.25 * _cpu_stable(np.sin(2 * np.pi * _H / 96.0 + 0.8))
     gust = rng.normal(0.0, 0.07, HOURS)
     return np.clip(synoptic + gust, 0.02, 0.98)
 
 
 def _day_shape(base: float, peak: float, peak_hour: float = 15.0,
                width: float = 4.5) -> np.ndarray:
-    return base + (peak - base) * np.exp(-((_HOD - peak_hour) ** 2) / (2 * width ** 2))
+    return base + (peak - base) * _cpu_stable(np.exp(-((_HOD - peak_hour) ** 2) / (2 * width ** 2)))
 
 
 def _base(name: str, snapshots=SNAPSHOTS) -> pypsa.Network:
     n = pypsa.Network()
     n.name = name
-    n.set_snapshots(snapshots)
+    n.set_snapshots(snapshots.copy())  # never the caller's index object (see `_week`)
     n.snapshot_weightings.loc[:, ["objective", "generators"]] = WEIGHT
     n.snapshot_weightings.loc[:, "stores"] = 1.0          # hours per snapshot (S0)
     return n
@@ -86,6 +110,63 @@ def _outage(n, component: str, name: str, rate: float, mttr_h: float) -> None:
     df.at[name, "mttr_hours"] = mttr_h
 
 
+# ── The upstream grid's outage data, assumed (DC 01, DC01-OUTAGE-1) ─────────
+#
+# Generic public data for the transmission grid behind the data-centre PoC, so
+# the reserve margin and the MC can judge the grid supply instead of refusing
+# it as unpriceable. Source: CEER-ECRB 7th Benchmarking Report on the Quality
+# of Electricity and Gas Supply (2022), Table 2-18, the one TSO-level SAIDI and
+# SAIFI pair in the report (Slovenia, HV and EHV, excluding exceptional events,
+# 2011-2018). They count interruptions on the TSO's network up to its delivery
+# points, so the site's own PoC Link (``grid_import``, with its own outage
+# data) is not in them and nothing is counted twice. The median year is used:
+# one ice-storm year (2014, 3,678.61 min) puts the mean over a hundred times
+# above the typical year.
+_CEER_TSO_SAIDI_MIN = (2.11, 3.07, 6.35, 3678.61, 4.82, 1.67, 73.40, 0.99)
+_CEER_TSO_SAIFI = (0.06, 0.19, 0.11, 0.25, 0.16, 0.05, 0.22, 0.04)
+#: Median minutes per year without supply, and interruptions per year.
+GRID_SUPPLY_SAIDI_MIN = float(np.median(_CEER_TSO_SAIDI_MIN))
+GRID_SUPPLY_SAIFI = float(np.median(_CEER_TSO_SAIFI))
+#: FOR = SAIDI / (60 * 8760); MTTR = SAIDI / (60 * SAIFI), in hours.
+GRID_SUPPLY_FOR = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * 8760.0), 9)
+GRID_SUPPLY_MTTR_H = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * GRID_SUPPLY_SAIFI), 4)
+_GRID_SUPPLY_SOURCE = (
+    "CEER-ECRB 7th Benchmarking Report on the Quality of Electricity and Gas "
+    "Supply (2022), Table 2-18: TSO SAIDI and SAIFI excluding exceptional "
+    "events, 2011-2018, median year")
+
+
+#: DC chain 04 (GK A Q1): what the load-side battery role costs the hourly study.
+BESS_ROLE_LEDGER_ROW = {
+    "item": "load-side BESS", "value": "no hourly discharge credited",
+    "source": "assumed",
+    "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the "
+            "hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing "
+            "schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following "
+            "and does not carry the island"}
+
+
+def grid_supply_outage_ledger() -> list[dict]:
+    """The two `assumed` rows for the grid supply's outage data."""
+    def row(item, label, value, unit, field, how):
+        return {"item": item, "label": label, "value": value, "unit": unit,
+                "source": "assumed",
+                "note": f"assumed: generic public data, not this site's: {how}; "
+                        f"{_GRID_SUPPLY_SOURCE}. The PoC Link's own outage data "
+                        "is separate and not in these figures",
+                "section": "connection", "panel": None, "component": "Generator",
+                "entity": "grid_supply", "field": field}
+    return [
+        row("grid_supply_outage_rate", "Grid supply forced-outage rate",
+            GRID_SUPPLY_FOR, "p.u. (FOR)", "outage_rate_value",
+            f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x 8760)"),
+        row("grid_supply_mttr", "Grid supply mean time to repair",
+            GRID_SUPPLY_MTTR_H, "h", "mttr_hours",
+            f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x SAIFI "
+            f"{GRID_SUPPLY_SAIFI:g} per yr)"),
+    ]
+
+
 def _tag_columns(n) -> None:
     """Typed EH tag columns (P14) with their defaults on every row."""
     n.buses["eh_poc"] = False
@@ -99,7 +180,7 @@ def _tag_columns(n) -> None:
 # Owner 2026-10-13: every candidate is priced from the pack through the asset
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
-TEMPLATE_PACK_VERSION = "2026-10-26"
+TEMPLATE_PACK_VERSION = "2026-12-07"
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
@@ -110,6 +191,412 @@ def _price(n, component: str, name: str, technology: str) -> None:
 
 
 # ── Data Center Energy Hub (weak_flexible) ─────────────────────────────────
+
+
+#: Grid carbon intensity of the supply (t CO2 per MWh el) by period. Assumed, not
+#: sourced: a flat 0.35 t/MWh as the template always carried, declining across the
+#: staged plan's periods; a period not listed reads ``DC_GRID_CO2_DEFAULT``.
+DC_GRID_CO2_DEFAULT = 0.35
+DC_GRID_CO2_T_PER_MWH = {2027: 0.35, 2030: 0.30, 2035: 0.22}
+_GRID_CO2_ATTR = "eh_co2_t_per_mwh"
+
+
+def _genset_efficiency(load_spec) -> float:
+    """Electric efficiency of a gas genset = 1 / heat rate (MWh fuel per MWh el).
+    The heat rate is the load spec's first genset entry, else the defaults pack's
+    ``gas-genset.investment.efficiency`` (the row the candidates are priced from
+    and the backup costing reads, ``services.adequacy.dc_backup``), else the
+    ``GensetSpec`` default (assumed). The carrier's ``co2_emissions`` is per MWh
+    of fuel, so t/MWh_el = intensity x heat rate; the marginal cost stays per MWh
+    el (PyPSA prices the output)."""
+    from models.flex_archetypes import GensetSpec
+    from services.adequacy.dc_backup import EFFICIENCY_KEY
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    gensets = getattr(load_spec, "gensets", None)
+    if gensets:
+        return 1.0 / gensets[0].heat_rate_mwh_fuel_per_mwh_el
+    row = next((r for r in load_defaults_pack(TEMPLATE_PACK_VERSION).cost_values
+                if r.key == EFFICIENCY_KEY), None)
+    if row is not None and row.value:
+        return float(row.value)
+    return 1.0 / GensetSpec.model_fields["heat_rate_mwh_fuel_per_mwh_el"].default
+
+
+# ── The committable CCGT candidate (DC study chain 02, owner decision DC-CHAIN-D4) ──
+
+#: The pack technology the CCGT reads every row from (`ccgt.investment.*`).
+CCGT_TECH = "ccgt"
+#: One CCGT module, MW. Assumed: a small combined cycle for a campus of this size; the candidate is
+#: built as 0 or 1 module (``p_nom_mod`` = ``p_nom_max``), so the size is a template input.
+CCGT_UNIT_MW = 20.0
+#: The gensets' marginal cost, EUR/MWh_el. The CCGT's fuel price is this at the pack's OCGT efficiency
+#: (`ccgt_fuel_price`), so both burn gas at one price.
+GENSET_MARGINAL_EUR_PER_MWH = 165.0
+
+
+def _ccgt_row(param: str) -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{CCGT_TECH}.investment.{param}").value)
+
+
+def ccgt_fuel_price() -> float:
+    """EUR per MWh of gas: the gensets' 165 EUR/MWh_el times the pack's OCGT efficiency (assumed)."""
+    from services.adequacy.dc_backup import EFFICIENCY_KEY
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return GENSET_MARGINAL_EUR_PER_MWH * float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(EFFICIENCY_KEY).value)
+
+
+def ccgt_heat_rate() -> tuple[float, float]:
+    """The two-segment heat rate (``fuel_curve_no_load``, ``fuel_curve_slope``) through the pack's full-load and
+    minimum-stable-load efficiencies: fuel = no_load × p_nom_mod × on + slope × p. At full load (a + b) = 1/η_full;
+    at min load m: a + b·m = m/η_min. So the CO2 per MWh_el is co2/η_full at full load and rises at part load."""
+    m, eta_full, eta_min = _ccgt_row("min_load"), _ccgt_row("efficiency"), _ccgt_row("efficiency_min_load")
+    slope = (1.0 / eta_full - m / eta_min) / (1.0 - m)
+    return 1.0 / eta_full - slope, slope
+
+
+def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
+    """One modular committable extendable CCGT on the MV bus: built as 0 or 1 module of ``CCGT_UNIT_MW``, with
+    the pack's minimum stable load and start cost (EUR/MW × module, per start), and its fuel through the fuel
+    curve (`services.fuel_curve`), so its cost and CO2 follow the two-segment heat rate.
+
+    No ramp or start-up ramp limit is set (owner decision DC-CHAIN-D4-RAMP). PyPSA 1.1.2's
+    ``define_ramp_limit_constraints``, with a plain extendable generator in the same component, drops a
+    committable unit's status terms and uses another generator's p_nom (on this template the 4 MW rooftop PV,
+    under the 8 MW minimum load), so with ramp rows set the unit is never built or started. The pack's
+    15 %/min reaches full load within one 1 h snapshot; without a start-up ramp the start hour may run at full
+    output, which is optimistic (a 0.5 h hot start caps it at about half). Follow-up: issue 53. The ramp and
+    start times are ledger rows (`ccgt_ledger`).
+
+    Off by default (`_ccgt_offered`). With it on, the CO2 limit goal is refused (the cap counts CO2 from the
+    efficiency, not the fuel curve; `fuel_curve.co2_cap_refusal`), and the solve is mixed-integer, so it has
+    no duals."""
+    from services import fuel_curve
+
+    no_load, slope = ccgt_heat_rate()
+    kw = {"build_year": build_year} if build_year is not None else {}
+    n.add("Generator", name, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
+          p_nom_mod=CCGT_UNIT_MW, p_nom_max=CCGT_UNIT_MW, committable=True,
+          p_min_pu=_ccgt_row("min_load"), up_time_before=0,
+          start_up_cost=_ccgt_row("start_cost") * CCGT_UNIT_MW,
+          efficiency=_ccgt_row("efficiency"), **kw)
+    gens = n.generators
+    for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
+                     (fuel_curve.PRICE, ccgt_fuel_price())):
+        if col not in gens.columns:
+            gens[col] = np.nan
+        gens.at[name, col] = val
+    fuel_curve.apply(n, [name], stamp=False)
+    _price(n, "generators", name, CCGT_TECH)
+    _outage(n, "generators", name, 0.03, 24.0)
+
+
+def _ccgt_offered(load_spec) -> bool:
+    """Off by default (GK A on #2310): only ``ccgt_candidate=True`` offers it, so every default DC study keeps
+    master's results and stays a linear solve (duals for the island study and the risk views)."""
+    return getattr(load_spec, "ccgt_candidate", None) is True
+
+
+def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
+    """The CCGT candidate's `assumed` rows (DC study chain 02; GK A C7): what the template chose, what the pack
+    marks illustrative, and the rows the LP does not read, each with its reason."""
+    no_load, slope = ccgt_heat_rate()
+    pack = f"defaults pack {TEMPLATE_PACK_VERSION}"
+
+    def row(item, label, value, unit, field, note):
+        return {"item": item, "label": label, "value": value, "unit": unit, "source": "assumed",
+                "note": f"assumed: {note}", "section": "assets", "panel": None, "component": "Generator",
+                "entity": entity, "field": field}
+
+    return [
+        row("ccgt_unit_mw", "CCGT module size", CCGT_UNIT_MW, "MW", "p_nom_mod",
+            "a small combined cycle for a campus of this size; the candidate is built as 0 or 1 module"),
+        row("ccgt_fuel_price", "CCGT gas price", round(ccgt_fuel_price(), 4), "EUR/MWh fuel", "fuel_price",
+            f"the gensets' {GENSET_MARGINAL_EUR_PER_MWH:g} EUR/MWh_el at the {pack} OCGT efficiency, so both "
+            "burn gas at one price"),
+        row("ccgt_heat_rate", "CCGT two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
+            "MWh fuel per MW on + per MWh", "fuel_curve_slope",
+            f"no-load fuel per MW while on plus a slope, through the {pack} full-load efficiency and the "
+            "efficiency at minimum stable load, so CO2 per MWh_el is co2/efficiency at full load and higher "
+            "at part load"),
+        row("ccgt_efficiency_min_load", "CCGT efficiency at minimum stable load",
+            _ccgt_row("efficiency_min_load"), "p.u.", "fuel_curve_no_load",
+            f"illustrative in the {pack}: the cited catalogue says only that efficiency is low at low load"),
+        row("ccgt_start_cost", "CCGT start-up cost", _ccgt_row("start_cost") * CCGT_UNIT_MW, "EUR per start",
+            "start_up_cost",
+            f"illustrative in the {pack} ({_ccgt_row('start_cost'):g} EUR/MW per warm start x the module); "
+            "the solve weights each start by the week's weighting"),
+        row("ccgt_start_time_hot", "CCGT hot start-up time", _ccgt_row("start_time_hot"), "h", None,
+            f"illustrative in the {pack}; not read by the LP: no start-up ramp is set (see the ramp row), so "
+            "the start hour may run at full output, which is optimistic: a 0.5 h hot start caps the start "
+            "hour at about half output"),
+        row("ccgt_start_times_warm_cold", "CCGT warm / cold start-up times",
+            f"{_ccgt_row('start_time_warm'):g} / {_ccgt_row('start_time_cold'):g}", "h", None,
+            "pack data only: PyPSA has no state-dependent start (a start's cost and time do not depend on "
+            "how long the unit was off), so every start is priced as a warm start"),
+        row("ccgt_ramp", "CCGT ramp rate", _ccgt_row("ramp"), "p.u. per minute", None,
+            "pack data only: no ramp or start-up ramp limit is set (owner decision DC-CHAIN-D4-RAMP). "
+            "PyPSA 1.1.2's define_ramp_limit_constraints, with a plain extendable generator in the same "
+            "component, drops a committable unit's status terms and takes another generator's p_nom (here the "
+            "4 MW rooftop PV, under the 8 MW minimum load), so with ramp rows set the unit is never built or "
+            "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
+        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
+            "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
+            "(about 5 % of it) is left out of the dispatch cost"),
+        row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
+            "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
+            "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
+        row("ccgt_unit_commitment", "CCGT unit commitment", "mixed-integer", "solve type", "committable",
+            "a committable modular unit makes the solve a mixed-integer one, which has no duals: the island "
+            "study shows its binding rows as not available rather than as none binding"),
+    ]
+
+
+# ── The committable simple-cycle gas turbine candidate (DC study chain 42, owner decision DC-CHAIN-SCGT) ──
+
+#: The pack technology the simple-cycle gas turbine reads every row from (`scgt.investment.*`).
+SCGT_TECH = "scgt"
+#: One gas turbine module, MW. Assumed: an aeroderivative unit (the cited sheet's note A: 20-100 MW); built
+#: as 0 or 1 module (``p_nom_mod`` = ``p_nom_max``), like the CCGT.
+SCGT_UNIT_MW = 20.0
+#: The template's snapshot length, h: the ramp and start-up ramp are per snapshot in PyPSA. The solve derives
+#: them again from the network's own snapshot length (`committable_ramp.limits`), so a resample keeps them right.
+_SNAPSHOT_H = 1.0
+
+
+def _scgt_row(param: str) -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{SCGT_TECH}.investment.{param}").value)
+
+
+def scgt_heat_rate() -> tuple[float, float]:
+    """``(fuel_curve_no_load, fuel_curve_slope)`` through the pack's full-load and minimum-stable-load
+    efficiencies, as `ccgt_heat_rate`: (a + b) = 1/η_full and a + b·m = m/η_min."""
+    m, eta_full, eta_min = _scgt_row("min_load"), _scgt_row("efficiency"), _scgt_row("efficiency_min_load")
+    slope = (1.0 / eta_full - m / eta_min) / (1.0 - m)
+    return 1.0 / eta_full - slope, slope
+
+
+def scgt_ramp(hours: float = _SNAPSHOT_H) -> tuple[float, float]:
+    """``(ramp_limit_up/down, ramp_limit_start_up)`` per snapshot of ``hours`` (`committable_ramp.limits`): the
+    pack's %/min over the snapshot's minutes, capped at 1, and the share of the start snapshot at output once
+    the warm start is done (1 − start time / snapshot), at least the minimum stable load. Every start is a
+    warm start (PyPSA has no state-dependent start)."""
+    from services.solver.committable_ramp import limits
+
+    return limits(_scgt_row("ramp"), _scgt_row("start_time_warm"), _scgt_row("min_load"), hours)
+
+
+def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
+    """One modular committable extendable simple-cycle gas turbine on the MV bus: 0 or 1 module of
+    ``SCGT_UNIT_MW``, with the pack's minimum stable load, start cost (EUR/MW × module, per start), ramp and
+    start-up ramp (`scgt_ramp` at 1 h; the per-minute ramp and the start-up time ride along as
+    ``eh_ramp_pu_per_min`` and ``eh_start_time_h``, and `services.solver.committable_ramp` writes the rows with
+    the status from the network's own snapshot length, since PyPSA 1.1.2 drops the status next to a plain
+    extendable generator), and its fuel through the fuel curve
+    at the CCGT's gas price. Off by default (`_scgt_offered`); with it on, the CO2 limit goal is refused and
+    the solve is mixed-integer, as for the CCGT."""
+    from services import fuel_curve
+    from services.solver import committable_ramp
+
+    no_load, slope = scgt_heat_rate()
+    ramp, start = scgt_ramp()
+    kw = {"build_year": build_year} if build_year is not None else {}
+    n.add("Generator", name, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
+          p_nom_mod=SCGT_UNIT_MW, p_nom_max=SCGT_UNIT_MW, committable=True,
+          p_min_pu=_scgt_row("min_load"), up_time_before=0,
+          ramp_limit_up=ramp, ramp_limit_down=ramp, ramp_limit_start_up=start,
+          start_up_cost=_scgt_row("start_cost") * SCGT_UNIT_MW,
+          efficiency=_scgt_row("efficiency"), **kw)
+    gens = n.generators
+    for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
+                     (fuel_curve.PRICE, ccgt_fuel_price()),
+                     (committable_ramp.RATE, _scgt_row("ramp")),
+                     (committable_ramp.START_H, _scgt_row("start_time_warm"))):
+        if col not in gens.columns:
+            gens[col] = np.nan
+        gens.at[name, col] = val
+    fuel_curve.apply(n, [name], stamp=False)
+    _price(n, "generators", name, SCGT_TECH)
+    _outage(n, "generators", name, 0.03, 24.0)
+
+
+def _scgt_offered(load_spec) -> bool:
+    """Off by default, like the CCGT: only ``scgt_candidate=True`` offers it."""
+    return getattr(load_spec, "scgt_candidate", None) is True
+
+
+def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
+    """The simple-cycle gas turbine's `assumed` rows (DC study chain 42), as `ccgt_ledger`."""
+    no_load, slope = scgt_heat_rate()
+    ramp, start = scgt_ramp()
+    pack = f"defaults pack {TEMPLATE_PACK_VERSION}"
+
+    def row(item, label, value, unit, field, note):
+        return {"item": item, "label": label, "value": value, "unit": unit, "source": "assumed",
+                "note": f"assumed: {note}", "section": "assets", "panel": None, "component": "Generator",
+                "entity": entity, "field": field}
+
+    return [
+        row("scgt_unit_mw", "Gas turbine (simple cycle) module size", SCGT_UNIT_MW, "MW", "p_nom_mod",
+            "an aeroderivative unit (the cited sheet gives 20-100 MW for these); built as 0 or 1 module"),
+        row("scgt_fuel_price", "Gas turbine (simple cycle) gas price", round(ccgt_fuel_price(), 4),
+            "EUR/MWh fuel", "fuel_price", "the CCGT's gas price, so every gas unit burns gas at one price"),
+        row("scgt_heat_rate", "Gas turbine (simple cycle) two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
+            "MWh fuel per MW on + per MWh", "fuel_curve_slope",
+            f"through the {pack} full-load efficiency and the efficiency at minimum stable load"),
+        row("scgt_min_load", "Gas turbine (simple cycle) minimum stable load", _scgt_row("min_load"), "p.u.",
+            "p_min_pu",
+            f"the {pack} central value from the cited sheet (20 %); its note I puts the minimum emissions-compliant "
+            "load at about 50 %, so the row's range is 20-50 % and a site under emission limits should raise it"),
+        row("scgt_start_cost", "Gas turbine (simple cycle) start-up cost", _scgt_row("start_cost") * SCGT_UNIT_MW,
+            "EUR per start", "start_up_cost",
+            f"the {pack} {_scgt_row('start_cost'):g} EUR/MW per start x the module: the cited sheet's 43 EUR/MW "
+            "in 2015 EUR x 1.3358, technology-data's own 2015-2025 factor for this sheet; priced per module "
+            "started and weighted by the week's weighting"),
+        row("scgt_efficiency_min_load", "Gas turbine (simple cycle) efficiency at minimum stable load",
+            _scgt_row("efficiency_min_load"), "p.u.", "fuel_curve_no_load",
+            f"illustrative in the {pack}: the cited catalogue says only that part-load efficiency is about 15 % "
+            "lower than at full load"),
+        row("scgt_ramp", "Gas turbine (simple cycle) ramp limit per hour", ramp, "p.u. per snapshot",
+            "ramp_limit_up",
+            f"the {pack} {_scgt_row('ramp'):g} p.u./min over a 1 h snapshot, capped at 1: it does not bind "
+            "between hours; the start-up ramp does"),
+        row("scgt_start_up_ramp", "Gas turbine (simple cycle) start-up ramp", round(start, 4), "p.u. per snapshot",
+            "ramp_limit_start_up",
+            f"1 − the {pack} warm start-up time ({_scgt_row('start_time_warm') * 60:g} min) over the 1 h snapshot: "
+            "no output while starting, full output after. Every start is a warm start: PyPSA has no "
+            f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
+        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
+            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT"),
+        row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
+            "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
+            "goal with it on is refused before the solve"),
+        row("scgt_unit_commitment", "Gas turbine (simple cycle) unit commitment", "mixed-integer", "solve type",
+            "committable", "a committable modular unit makes the solve a mixed-integer one, which has no duals"),
+    ]
+
+
+# ── The extendable fuel-cell candidate (DC study chain 03) ──
+
+#: The fuel-cell kinds the candidate offers: the pack technology, the carrier it burns and the unit's name.
+FUEL_CELLS = {
+    "sofc": {"technology": "sofc", "carrier": "gas", "label": "Fuel cell (solid oxide, natural gas)"},
+    "pem": {"technology": "pemfc", "carrier": "H2", "label": "Fuel cell (PEM, hydrogen)"},
+}
+#: The candidate's size cap, MW. Assumed: as the CCGT and gas-turbine modules, for a campus of this size.
+FUEL_CELL_MAX_MW = 20.0
+#: Delivered hydrogen, EUR per MWh of H2 (lower heating value). Assumed: about 5 EUR/kg at 33.3 kWh/kg; the
+#: template has no hydrogen supply of its own.
+DC_H2_PRICE_EUR_PER_MWH = 150.0
+#: Forced-outage rate (FOR basis) and mean time to repair, h. Assumed: the gensets' generic 3 % and one day; the
+#: cited sheets give none for the SOFC (the PEM sheet's 0.1 % is a single stack module's, not a site plant's).
+FUEL_CELL_FOR = 0.03
+FUEL_CELL_MTTR_H = 24.0
+
+
+def _fuel_cell_kind(load_spec) -> str | None:
+    """The offered kind (``"sofc"`` or ``"pem"``); None (the default) offers none, so every default DC study keeps
+    master's results."""
+    kind = getattr(load_spec, "fuel_cell_candidate", None)
+    return kind if kind in FUEL_CELLS else None
+
+
+def _fc_row(kind: str, param: str, part: str = "stack") -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    tech = FUEL_CELLS[kind]["technology"]
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{tech}.{part}.{param}").value)
+
+
+def fuel_cell_fuel_price(kind: str) -> float:
+    """EUR per MWh of fuel: the CCGT's gas price for the SOFC (every gas unit burns gas at one price), the assumed
+    delivered-hydrogen price for the PEM."""
+    return ccgt_fuel_price() if FUEL_CELLS[kind]["carrier"] == "gas" else DC_H2_PRICE_EUR_PER_MWH
+
+
+def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) -> None:
+    """One extendable fuel cell on the MV bus, up to ``FUEL_CELL_MAX_MW``: a linear unit (no unit commitment, no
+    fuel curve), so the solve keeps its duals and the CO2 limit goal counts it from its efficiency. Its marginal
+    cost is the fuel price over the pack's efficiency, and its CO2 follows the fuel: the SOFC burns ``gas``
+    (the carrier's intensity over the efficiency per MWh_el), the PEM ``H2`` (none; the carrier catalogue's hydrogen).
+
+    The efficiency is the pack's average over a stack's life, so the stack's efficiency loss is priced in the fuel
+    (`fuel_cell_ledger`). The SOFC runs at no less than its minimum load whenever built (``p_min_pu``): its cold
+    start takes about a day, so a hot SOFC is not cycled within the week. The PEM starts in seconds and has no
+    floor; its lower efficiency at low load is a ledger row only. Priced from the pack as two investment parts
+    (`pricing.COMPOSITE_TECHNOLOGIES`): the LP charges the stack's annuity over its own life, and the finance case
+    (`part_lifetimes`) re-buys the stack on that life."""
+    eta = _fc_row(kind, "efficiency")
+    carrier = FUEL_CELLS[kind]["carrier"]
+    if carrier not in n.carriers.index:
+        if carrier != "H2":  # gas must carry its CO2 factor, so only the zero-carbon fuel is added here
+            raise ValueError(f"fuel cell {kind}: carrier {carrier} is missing from the network")
+        n.add("Carrier", carrier, co2_emissions=0.0)
+    kw = {"build_year": build_year} if build_year is not None else {}
+    n.add("Generator", name, bus="dc_mv", carrier=carrier, p_nom=0.0, p_nom_extendable=True,
+          p_nom_max=FUEL_CELL_MAX_MW, efficiency=eta, marginal_cost=fuel_cell_fuel_price(kind) / eta,
+          p_min_pu=_fc_row(kind, "min_load") if kind == "sofc" else 0.0, **kw)
+    _price(n, "generators", name, FUEL_CELLS[kind]["technology"])
+    _outage(n, "generators", name, FUEL_CELL_FOR, FUEL_CELL_MTTR_H)
+
+
+def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
+    """The fuel cell's `assumed` rows (DC study chain 03), as `ccgt_ledger`."""
+    pack = f"defaults pack {TEMPLATE_PACK_VERSION}"
+    label = FUEL_CELLS[kind]["label"]
+    eta = _fc_row(kind, "efficiency")
+
+    def row(item, name, value, unit, field, note):
+        return {"item": f"fuel_cell_{item}", "label": f"{label} {name}", "value": value, "unit": unit,
+                "source": "assumed", "note": f"assumed: {note}", "section": "assets", "panel": None,
+                "component": "Generator", "entity": entity, "field": field}
+
+    fuel = ("the CCGT's gas price, so every gas unit burns gas at one price" if kind == "sofc" else
+            "delivered hydrogen at about 5 EUR/kg (33.3 kWh/kg, lower heating value); the template has no "
+            "hydrogen supply of its own")
+    rows = [
+        row("max_mw", "size cap", FUEL_CELL_MAX_MW, "MW", "p_nom_max",
+            "as the CCGT and gas-turbine modules; built anywhere from 0 to the cap (modules of well under 1 MW)"),
+        row("fuel_price", "fuel price", round(fuel_cell_fuel_price(kind), 4), "EUR/MWh fuel", "marginal_cost", fuel),
+        row("stack_share", "stack share of the overnight cost",
+            round(_fc_row(kind, "overnight") / (_fc_row(kind, "overnight") + _fc_row(kind, "overnight", "bop")), 4),
+            "p.u.", "inv_stack_overnight",
+            f"illustrative in the {pack}: the cited catalogue states the plant's investment, not the stack's"),
+        row("stack_life", "stack life", _fc_row(kind, "lifetime"), "years", "inv_stack_lifetime",
+            f"illustrative in the {pack} (about 40,000 operating hours at a data centre's capacity factor); the LP "
+            "charges the stack's annuity over this life and the finance case re-buys the stack on it, the "
+            f"balance of plant on the plant's {_fc_row(kind, 'lifetime', 'bop'):g} years"),
+        row("forced_outage", "forced-outage rate", FUEL_CELL_FOR, "p.u. (FOR)", "outage_rate_value",
+            "generic, as the gensets: the cited sheets give none for a site plant. The adequacy, reliability and "
+            "reserve-margin engines read it, so the unit is never credited as never failing"),
+        row("mttr", "mean time to repair", FUEL_CELL_MTTR_H, "h", "mttr_hours", "generic, as the gensets: one day"),
+    ]
+    if kind == "sofc":
+        loss = _fc_row(kind, "efficiency_degradation")
+        rows += [
+            row("efficiency_degradation", "efficiency over a stack's life",
+                f"{eta + loss / 2:.2f} new, {eta - loss / 2:.2f} at end of life", "p.u.", "efficiency",
+                f"the {pack} average {eta:g} is the LP's efficiency, so the stack's loss of {loss:g} over its life "
+                "is priced in the fuel and the CO2; a new stack restores it. The output is not derated"),
+            row("min_load", "minimum load", _fc_row(kind, "min_load"), "p.u.", "p_min_pu",
+                f"must-run: the {pack} value from the cited sheet, applied in every hour whenever the unit is "
+                "built (so the solve builds no more than the site load can absorb at that floor): its cold start-up "
+                f"time is {_fc_row(kind, 'start_time_cold'):g} h, so it is not cycled within the week. Between "
+                "the minimum and full load the efficiency is taken as flat"),
+        ]
+    else:
+        rows += [
+            row("part_load", "efficiency at minimum load", _fc_row(kind, "efficiency_min_load"), "p.u.", None,
+                f"pack data only: the LP uses the full-load {eta:g} at every load (the unit is linear), which is "
+                f"optimistic below about a third of full load; the minimum load ({_fc_row(kind, 'min_load'):g}) "
+                "and the start-up time (seconds) do not bind in hourly snapshots"),
+        ]
+    return rows
 
 
 def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Network:
@@ -136,11 +623,13 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.add("Bus", "it_bus", v_nom=11.0, carrier="AC", x=0.0, y=0.0)
 
     # Wholesale supply beyond the PoC (not firm capacity of the hub).
-    price = 70.0 + 40.0 * np.exp(-((_HOD - 19) ** 2) / 8.0)
+    price = 70.0 + 40.0 * _cpu_stable(np.exp(-((_HOD - 19) ** 2) / 8.0))
     n.add("Generator", "grid_supply", bus="grid", carrier="grid",
           p_nom=500.0, marginal_cost=0.0)
     n.generators_t.marginal_cost = pd.DataFrame(
         {"grid_supply": price}, index=snaps)
+    # The upstream grid can fail too (DC01-OUTAGE-1): generic, assumed data.
+    _outage(n, "generators", "grid_supply", GRID_SUPPLY_FOR, GRID_SUPPLY_MTTR_H)
 
     # The weak connection: 40 MW is the physical rating, so the FMEA
     # worksheet (saved network) and the EH study (pack cap) see one system.
@@ -163,7 +652,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     for i in range(1, 5):
         g = f"genset_{i}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=10.0,
-              marginal_cost=165.0)
+              marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, efficiency=_genset_efficiency(load_spec))
         _outage(n, "generators", g, 0.03, 24.0)
     n.add("Generator", "rooftop_pv", bus="dc_mv", carrier="solar", p_nom=4.0,
           marginal_cost=0.0)
@@ -178,24 +667,47 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
 
     # Candidates the ENS-capped expansion may build, priced from the pack.
     n.add("Generator", "genset_new", bus="dc_mv", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=165.0)
+          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH,
+          efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
     _outage(n, "generators", "genset_new", 0.03, 24.0)
+    if _ccgt_offered(load_spec):
+        _add_ccgt(n, "ccgt_new")
+    if _scgt_offered(load_spec):
+        _add_scgt(n, "scgt_new")
+    if _fuel_cell_kind(load_spec):
+        _add_fuel_cell(n, "fuel_cell_new", _fuel_cell_kind(load_spec))
     n.add("StorageUnit", "bess_new", bus="it_bus", carrier="battery",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=4.0,
           efficiency_store=0.95, efficiency_dispatch=0.95,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_new", "battery")
+    # The load-side candidate (DC chain 04): it smooths the IT load at the PoC, so
+    # it follows the smoothing schedule and holds no operating reserve
+    # (`services.solver.bess_roles`). Same pack price and efficiencies as the
+    # generation-side unit; an hour of storage, sized by the smoothing stage.
+    n.add("StorageUnit", "bess_smoothing_new", bus="it_bus", carrier="battery",
+          p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=1.0,
+          efficiency_store=0.95, efficiency_dispatch=0.95,
+          cyclic_state_of_charge=True)
+    _price(n, "storage_units", "bess_smoothing_new", "battery")
 
     _tag_columns(n)
+    # Battery roles (DC chain 04): the UPS rides through outages and the
+    # smoothing unit smooths the load (load-side); the new BESS shifts energy
+    # and holds reserve (generation-side).
+    n.storage_units["eh_bess_role"] = ""
+    n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
+    n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
     n.buses.at["grid", "eh_poc"] = True
-    # SCR gate inputs at the PoC: a 250 MVA fault level against ~30 MVA of
-    # inverter-based resources (PV + BESS inverters; the UPS feeds no fault
-    # upstream, its rectifier blocks it) → SCR ≈ 8, which passes. The connection is CAPACITY-weak (40 MW), not SCR-weak.
+    # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
+    # capacity is not stated: the SCR gate derives it from the converter-coupled
+    # assets (PV, the BESS and any backup strings), so added strings lower the
+    # SCR (DC grid-readiness walkthrough 05). Under a set power architecture the
+    # UPS and the critical bus sit behind it and are left out. The connection is
+    # CAPACITY-weak (40 MW), not SCR-weak.
     n.buses.at["grid", "eh_sk_mva"] = 250.0
-    n.buses.at["grid", "eh_ibr_mva"] = 30.0
     n.buses.at["dc_mv", "eh_sk_mva"] = 220.0
-    n.buses.at["dc_mv", "eh_ibr_mva"] = 25.0
     n.buses.at["it_bus", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
@@ -204,11 +716,41 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     # mode fmea_top should rank.
     _outage(n, "links", "site_transformer", 0.005, 72.0)
     if phases is not None:
-        return _staged_datacenter(n, phases, load_spec)
+        n = _staged_datacenter(n, phases, load_spec)
+        _dc_backup(n, "eh_datacenter_staged", load_spec, phases.planning)
+        return n
     if load_spec is not None:
-        _apply_dc_profile(n, load_spec, snaps, _single_year_phase(load_spec, planning).it_mw,
-                          timezone=_dc_timezone("eh_datacenter"))
+        apply_dc_profile_to_network(n, "eh_datacenter", load_spec, planning)
+        _dc_backup(n, "eh_datacenter", load_spec, planning)
+    # The campus as it stands is in service and sunk, as the staged campus's
+    # first period and the single-year H2 hub (WALK-IMPROVE-1 b): a typed
+    # overnight cost of 0 is an established 0, so the investment case has its
+    # capex (the candidates). None is extendable; the PoC meter stays untyped.
+    for frame in ("generators", "storage_units", "links"):
+        df = getattr(n, frame)
+        rows = [a for a in DC_EXISTING if a in df.index]
+        df.loc[rows, ["overnight_cost", "discount_rate"]] = [0.0, 0.07]
     return n
+
+
+def _dc_backup(n, template_id: str, load_spec, planning: Planning | None):
+    """Edit the built campus to ``load_spec.backup``'s mode (DC 03) and
+    return ``(island sidecar, sizing)``; the genset mode (the default)
+    leaves ``n`` as built. The strings are sized on the campus's hourly
+    critical load against its firm gensets, over the planning horizon
+    (``services.adequacy.dc_backup``)."""
+    from services.adequacy import dc_backup
+    from services.adequacy.site_peak import firm_genset_mw as firm, named_load
+
+    base = _base_island(template_id, planning)
+    if load_spec is None or load_spec.backup.mode == "genset" or base is None:
+        return base, None
+    plan = planning or NATIVE_PLANNING[template_id]
+    g, _ = firm(n, base)
+    sizing = dc_backup.size_bess(named_load(n, dc_backup.critical_loads(base)), firm_genset_mw=g,
+                                 backup=load_spec.backup, redundancy=load_spec.redundancy,
+                                 years=plan.analysis_years)
+    return dc_backup.apply_backup(n, base, sizing, load_spec.backup), sizing
 
 
 # ── Planning years (E1; workspace reconciliation §3.3, owner Q3 = B) ─────────
@@ -271,7 +813,7 @@ NATIVE_PLANNING: dict[str, Planning] = {
 #: The single-year examples (E1d): one period, the start year, which dates the
 #: modelled week (or year); the end year is the horizon. True where the
 #: example ships an investment case, which needs a later end year.
-SINGLE_YEAR: dict[str, bool] = {"eh_datacenter": False, "eh_h2_hub": True,
+SINGLE_YEAR: dict[str, bool] = {"eh_datacenter": True, "eh_h2_hub": True,
                                 "eh_microgrid": True}
 
 
@@ -279,7 +821,10 @@ def _week(planning: Planning | None = None) -> pd.DatetimeIndex:
     """The representative week: ``SNAPSHOTS``, or the same week (1 July on)
     in the entered start year of a single-year example (E1d)."""
     if planning is None or planning.start_year == SNAPSHOTS[0].year:
-        return SNAPSHOTS
+        # A copy: the builders index their frames by it, and a frame's index is named
+        # in place downstream, which must never rename the module's index for every
+        # later build (its exact fingerprint; CI shard order exposed it on #1874).
+        return SNAPSHOTS.copy()
     return pd.date_range(f"{planning.start_year}-07-01", periods=HOURS, freq="h")
 
 
@@ -342,7 +887,8 @@ def _single_year_planning(template_id: str, raw: dict, start: int, end: int) -> 
     if SINGLE_YEAR[template_id] and end <= start:
         raise PlanningError(f"planning.end_year: the investment case runs from the start year "
                             f"to the end year, so it must be after the start year ({start}), "
-                            f"got {end}", "planning.end_year")
+                            f"got {end}. Enter an end year of {start + 1} or later",
+                            "planning.end_year")
     if end < start:
         raise PlanningError(f"planning.end_year: the start year ({start}) or later, got {end}",
                             "planning.end_year")
@@ -456,7 +1002,9 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "escalation": {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")},
         # Every owned generator and battery needs an entry (the engine never reads
         # a missing one as 0): PV 0.5 %/yr, the gensets and batteries none (the
-        # batteries on the no-degradation basis, as the guided case).
+        # batteries on the no-degradation basis, as the guided case). The CCGT
+        # candidates' entries are added only where the toggle offers them
+        # (``_with_ccgt_degradation``), so the default build is master's.
         "degradation_by_asset": {
             **{a: 0.0 for a in DC_EXISTING if a not in ("rooftop_pv", "site_transformer")},
             "rooftop_pv": 0.005,
@@ -506,10 +1054,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
             for load in ("it_load", "cooling"):
                 p_set.loc[y, load] = (p_set.loc[y, load] * scale).to_numpy()
     else:
-        it_by_year = {p.cod.year: p.it_mw for p in load_spec.phases}
-        tz = _dc_timezone("eh_datacenter_staged")
-        for y in years:
-            _apply_dc_profile(n, load_spec, SNAPSHOTS, it_by_year[y], timezone=tz, period=y)
+        apply_dc_profile_to_network(n, "eh_datacenter_staged", load_spec, plan.planning)
     # The energization schedule in MW (`services.adequacy.energization`): a
     # solve turns it into p_max_pu = min(own, E / p_nom), so a lever or an
     # overlay that rewrites p_nom composes as min(E, cap) instead of
@@ -517,8 +1062,15 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     n.links_t["eh_energization_mw"] = pd.DataFrame(
         {"grid_import": np.repeat([plan.energization[y] for y in years], len(SNAPSHOTS))},
         index=snaps)
-    n.remove("Generator", "genset_new")
+    n.generators_t[_GRID_CO2_ATTR] = pd.DataFrame(
+        {"grid_supply": np.repeat(
+            [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
+        index=snaps)
+    n.remove("Generator", [g for g in ("genset_new", "ccgt_new", "scgt_new", "fuel_cell_new") if g in n.generators.index])
+    # The staged plan builds generation-side BESS per period (below); the
+    # load-side smoothing candidate is one unit, buildable from the first period.
     n.remove("StorageUnit", "bess_new")
+    n.storage_units.at["bess_smoothing_new", "build_year"] = years[0]
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
     # The investment case's counterfactual bill is the served load at the
     # meter (`finance_case._lossy_poc`): with a lossy PoC chain it is not the
@@ -538,13 +1090,21 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     for y in years:
         g, b = f"genset_new_{y}", f"bess_new_{y}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
-              p_nom_max=40.0, marginal_cost=165.0, build_year=y)
+              p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, build_year=y,
+              efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
         _outage(n, "generators", g, 0.03, 24.0)
+        if _ccgt_offered(load_spec):
+            _add_ccgt(n, f"ccgt_new_{y}", build_year=y)
+        if _scgt_offered(load_spec):
+            _add_scgt(n, f"scgt_new_{y}", build_year=y)
+        if _fuel_cell_kind(load_spec):
+            _add_fuel_cell(n, f"fuel_cell_new_{y}", _fuel_cell_kind(load_spec), build_year=y)
         n.add("StorageUnit", b, bus="it_bus", carrier="battery", p_nom=0.0, p_nom_extendable=True,
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
         _price(n, "storage_units", b, "battery")
+        n.storage_units.at[b, "eh_bess_role"] = "generation_side"
     # Storage cycles within each period: each period's week stands for 3-10
     # years, so no state of charge is carried into the next period
     # (gatekeeper review of #304; the same rule as eh_site.stage_network).
@@ -582,15 +1142,61 @@ def dc_load_preset(template_id: str, planning: Planning | None = None) -> dict:
     phases = ([{"cod": f"{y}-01-01", "it_mw": it} for y, it, _pue in DC_PHASES]
               if template_id == "eh_datacenter_staged"
               else [{"cod": f"{_week(planning)[0].year}-01-01", "it_mw": _DC_IT_MW}])
+    # DC 27: the staged example's project starts at its financial close (the
+    # time-to-power origin, `services.dc_time_to_power`); the single-year one states none.
+    start = ({"project_start": _dc_finance(_dc_plan(planning))["financial_close"]}
+             if template_id == "eh_datacenter_staged" else {})
     return {"phases": phases, "utilisation": "ai_training", "pue_at_design": 1.3,
             "pue_temperature_slope_per_k": 0.02, "redundancy": "N+1",
-            "critical_share": 0.75, "curtailable_share": 0.0}
+            "critical_share": 0.75, "curtailable_share": 0.0, **start}
 
 
 def _single_year_phase(spec, planning: Planning | None = None):
-    week = _week(planning)[0].date()
-    live = [p for p in spec.phases if p.cod <= week]
-    return live[-1] if live else None
+    from services.dc_it_energy import phase_in_service
+
+    return phase_in_service(spec, _week(planning)[0].date())
+
+
+def apply_dc_profile_to_network(n, template_id: str, spec, planning: Planning | None = None) -> None:
+    """Write the spec's facility load onto ``it_load`` and ``cooling`` of the
+    whole network: the single-year campus from its one phase, the staged
+    campus per period from the phase in service that year. The one writer:
+    creation and a later update of the spec both call it."""
+    tz = _dc_timezone(template_id)
+    if template_id == "eh_datacenter_staged":
+        from services.dc_it_energy import phase_in_service
+
+        # One phase per period by COD year (dc_load_spec checks it); the
+        # business case's IT energy reads the same rule (DC business case 03).
+        runs = [(y, SNAPSHOTS, phase_in_service(spec, date(y, 12, 31)))
+                for y in (int(y) for y in n.investment_periods)]
+    else:
+        runs = [(None, n.snapshots, _single_year_phase(spec, planning))]
+    if spec.cooling is not None:
+        _apply_cooling_plant(n, spec, runs, tz)
+        return
+    from services import dc_cooling_plant
+
+    dc_cooling_plant.remove(n)
+    for period, snapshots, phase in runs:
+        _apply_dc_profile(n, spec, snapshots, phase.it_mw, timezone=tz, period=period)
+
+
+def _apply_cooling_plant(n, spec, runs, tz) -> None:
+    """DC 13: the cooling plant instead of the PUE share. Every period's series
+    is built (and refused) before the network is touched; then ``it_load``
+    carries the IT heat as electricity and ``cooling`` the plant's electricity
+    (``dc_cooling_plant.apply``)."""
+    from services import dc_cooling_plant as plant
+
+    hours = n.snapshot_weightings["stores"]
+    parts = []
+    for period, snapshots, phase in runs:
+        rows = slice(None) if period is None else period
+        parts.append((rows, plant.phase_series(
+            spec, plant.phase_index(spec, phase), snapshots, phase.it_mw, tz,
+            store_hours=hours.loc[rows].to_numpy(), label="" if period is None else str(period))))
+    plant.apply(n, spec, parts)
 
 
 def _apply_dc_profile(n, spec, snapshots, it_mw: float, *, timezone, period=None) -> None:
@@ -601,6 +1207,52 @@ def _apply_dc_profile(n, spec, snapshots, it_mw: float, *, timezone, period=None
     rows = slice(None) if period is None else period
     p_set.loc[rows, "it_load"] = spec.critical_share * facility
     p_set.loc[rows, "cooling"] = (1.0 - spec.critical_share) * facility
+
+
+def _apply_ambient_source(merged: dict, raw: dict) -> None:
+    """Fill the ambient fields the body does not state from the site latitude's
+    climate zone, and record which it stated and where the rest came from.
+    The latitude is checked here (a string or a boolean is refused, not coerced)."""
+    from services.dc_load_profile import AMBIENT_FIELDS, DcLoadError, climate_preset
+
+    lat = raw.get("site_latitude")
+    if lat is not None:
+        if (isinstance(lat, bool) or not isinstance(lat, (int, float))
+                or not math.isfinite(lat) or not -90 <= lat <= 90):
+            raise DcLoadError("dc_load.site_latitude: must be a number from -90 to 90",
+                              "dc_load.site_latitude")
+        merged["site_latitude"] = float(lat)
+        for k, v in climate_preset(lat).items():
+            if k != "zone" and k not in raw:
+                merged[k] = v
+    entered = [k for k in AMBIENT_FIELDS if k in raw]
+    merged["ambient_entered"] = entered
+    merged["ambient_source"] = ("entered" if len(entered) == len(AMBIENT_FIELDS)
+                                else "site_location" if lat is not None else "default")
+
+
+def _refuse_removed_genset_keys(raw: dict) -> None:
+    """DC 05e: a new dc_load body names what the spec no longer takes (a stored spec that
+    carries them still loads; only a write is refused, never silently dropped)."""
+    from services.dc_load_profile import DcLoadError
+
+    # ``workload_shift_window_h: null`` is how a stored spec dumps (kept so it hashes as before);
+    # an edit sends the dump back, so only a value is a request for the removed field.
+    for key in ("workload_shift_window_h", "legacy_gensets_dropped"):
+        if raw.get(key) is not None:
+            raise DcLoadError(f"dc_load.{key}: not a field of the data-centre spec; leave it out",
+                              f"dc_load.{key}")
+    gensets = raw.get("gensets")
+    if isinstance(gensets, list):
+        if len(gensets) > 1:
+            raise DcLoadError("dc_load.gensets: at most one genset is modelled", "dc_load.gensets")
+        for i, g in enumerate(gensets):
+            for key in ("power_mw", "fuel_price_ref"):
+                if isinstance(g, dict) and key in g:
+                    raise DcLoadError(
+                        f"dc_load.gensets.{i}.{key}: not a field of a genset (its size comes from "
+                        "the template, its fuel price from the backup block); leave it out",
+                        f"dc_load.gensets.{i}.{key}")
 
 
 def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None = None):
@@ -614,7 +1266,13 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
 
     if not isinstance(raw, dict):
         raise DcLoadError("dc_load: must be an object", "dc_load")
+    if "assumed" in raw:
+        # te 20 S2, GK A P4: the server keeps which fields are the template's.
+        raise DcLoadError("dc_load.assumed: set by the server, never sent; leave it out",
+                          "dc_load.assumed")
+    _refuse_removed_genset_keys(raw)
     merged = {**dc_load_preset(template_id, planning), **raw}
+    _apply_ambient_source(merged, raw)
     merged.setdefault("ai_workload", None)
     if merged["ai_workload"] is None:
         merged["ai_workload"] = {}
@@ -624,12 +1282,40 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
         err = exc.errors()[0]
         field = ".".join(["dc_load", *(str(x) for x in err["loc"])])
         raise DcLoadError(f"{field}: {err['msg']}", field) from None
-    if spec.utilisation != "ai_training":
-        raise DcLoadError("dc_load.utilisation: only 'ai_training' is modelled",
-                          "dc_load.utilisation")
     if spec.critical_share <= 0:
         raise DcLoadError("dc_load.critical_share: must be > 0 (it_load is the critical load)",
                           "dc_load.critical_share")
+    if spec.cooling is not None:
+        from services.dc_cooling_plant import resolve
+
+        # Every phase, built or not: a field conflict is refused by name (C13-1).
+        for i in range(len(spec.phases)):
+            resolve(spec, i)
+    if spec.cooling is not None and spec.curtailable_share > 0:
+        # DC 13, GK A C13-9: curtailment caps itself on the cooling load, which
+        # with the plant on is the plant's electricity (heat ÷ efficiency);
+        # curtailing the plant is not modelled.
+        raise DcLoadError("dc_load.curtailable_share: curtailing cooling is not modelled with "
+                          "the cooling plant on; set the curtailable share to 0 or turn the "
+                          "plant off", "dc_load.curtailable_share")
+    if "architecture" in spec.model_fields_set and spec.cooling is None:
+        # DC 05, GK A C3: the stated PUE (this architecture's) must hold its own
+        # conversion chain plus a non-negative overhead; PUE(T) is lowest at design.
+        # With the cooling plant on (DC 13) the stated PUE is not read: PUE is the
+        # plant's output, so a refusal here would name a field that does nothing.
+        from services.dc_architecture import DcArchitectureError, chain, check_pue
+        eta = chain(spec.architecture)["eta_to_rack"]
+        try:
+            check_pue([spec.pue_at_design], eta, field="dc_load.pue_at_design")
+        except DcArchitectureError as exc:
+            # The create form names its fields (dc_load.*), as its other refusals do; the
+            # words are plain, and name only what the form's user can do (DC 22).
+            # Rounded up, so the stated minimum itself builds.
+            least = math.ceil(1.0 / eta * 1000) / 1000
+            raise DcLoadError(
+                f"{exc.field}: {spec.pue_at_design:g} is below what the architecture’s own "
+                f"conversion losses need (at least {least:.3f}). Raise the PUE or pick "
+                "another architecture.", exc.field) from None
     if template_id == "eh_datacenter_staged":
         expected = list(_dc_plan(planning).planning.years)
         got = [p.cod.year for p in spec.phases]
@@ -640,8 +1326,34 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
     elif _single_year_phase(spec, planning) is None:
         raise DcLoadError(f"dc_load.phases: no phase is in service by the modelled week "
                           f"({_week(planning)[0].date()})", "dc_load.phases")
-    _check_dc_peak(template_id, spec, planning)
+    n = _check_dc_peak(template_id, spec, planning)
+    if spec.layout is not None:
+        spec._layout_resolved = _resolve_layout(spec, n)
     return spec
+
+
+#: The lumped loads a DC 14 layout splits: IT, non-IT and offices.
+LAYOUT_SOURCES = ("it_load", "cooling", "offices")
+
+
+def _resolve_layout(spec, n):
+    """The DC 14 layout resolved against the built network's lumped load
+    series (every period: the staged campus is sized at build-out, owner C5),
+    or ``DcLoadError`` naming the field. A missing series is refused by name,
+    never split as zero (GK A (47) S1-3)."""
+    from services import dc_layout
+    from services.dc_load_profile import DcLoadError, build_out_it_mw
+
+    p_set = n.loads_t.p_set
+    missing = [k for k in LAYOUT_SOURCES if k not in p_set.columns]
+    if missing:
+        raise DcLoadError(f"dc_load.layout: the template has no {', '.join(missing)} load "
+                          "series to split", "dc_load.layout")
+    try:
+        return dc_layout.resolve(spec.layout, build_out_it_mw(spec),
+                                 *(p_set[k].to_numpy() for k in LAYOUT_SOURCES))
+    except dc_layout.DcLayoutError as exc:
+        raise DcLoadError(str(exc), exc.field) from None
 
 
 def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
@@ -654,34 +1366,182 @@ def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
     return firm(n, ISLAND_CONFIG.get(template_id, {"units": {}}))
 
 
-def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> None:
+def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> pypsa.Network:
     """Each hour's modelled load must fit the energized import (after the
     PoC Link's efficiency) plus the committed fleet's firm genset MW; above that
     the plan could only shed (gatekeeper review of DC grid readiness 01).
     The one check the grid-readiness scorecard also reports
-    (``services.adequacy.site_peak.peak_check``)."""
-    from services.adequacy.site_peak import describe, peak_check, unset_periods
+    (``services.adequacy.site_peak.peak_check``). Returns the network it built."""
+    from services.adequacy.site_peak import describe
     from services.dc_load_profile import DcLoadError
+
+    n, over = _peak_over(template_id, spec, planning)
+    if not over:
+        return n
+    row = over[0]
+    # The staged plan reuses one modelled week for every phase (walkthrough 02).
+    week = " of the modelled week" if isinstance(n.snapshots, pd.MultiIndex) else ""
+    words = (f"dc_load.phases: the {row['period']} peak is {row['load_mw']:.1f} MW (at "
+             f"{row['binding_snapshot']}{week}), above {describe(row)}.")
+    # One modelled year: its IT load is the form's one field (the staged plan's
+    # phases are read-only there, so no number is searched).
+    single = not week
+    bess = spec.backup.mode == "bess"
+    most = _search_fitting_it(template_id, spec, planning) if single and bess else None
+    # Name another backup mode only where it builds (GK A review).
+    alts = tuple(
+        m for m in (("hybrid",) if single else ("hybrid", "genset"))
+        if bess and _mode_builds(template_id, spec, m, planning)
+    )
+    raise DcLoadError(words + _peak_ways_out(spec, most, single=single, alts=alts),
+                      "dc_load.phases")
+
+
+def _search_fitting_it(template_id: str, spec, planning: Planning | None) -> float | None:
+    """``_largest_fitting_it``, or None when the search raises: the refusal
+    stands without its "at most N MW" way out, and the error is logged, never
+    shown as the user's (GK A review)."""
+    try:
+        return _largest_fitting_it(template_id, spec, planning)
+    except Exception:
+        _log.warning("DC peak IT load search failed; not naming a number", exc_info=True)
+        return None
+
+
+def _mode_builds(template_id: str, spec, mode: str, planning: Planning | None) -> bool:
+    """Whether ``spec`` with backup ``mode`` passes the same peak check. A probe
+    that raises counts as "doesn't build": the mode is not named, and the
+    error is logged, never shown as the user's (GK A review)."""
+    try:
+        return not _peak_over(template_id, _with_backup(spec, mode), planning)[1]
+    except Exception:
+        _log.warning("DC peak probe with %s backup failed; not naming it", mode,
+                     exc_info=True)
+        return False
+
+
+def _with_backup(spec, mode: str):
+    """``spec`` with another backup mode, the rest as entered."""
+    return spec.model_copy(update={"backup": spec.backup.model_copy(update={"mode": mode})})
+
+
+def _peak_over(template_id: str, spec, planning: Planning | None = None):
+    """The built network and the periods whose peak is above the cap
+    (``site_peak.peak_check``; an unset energization is unknown, never over)."""
+    from services.adequacy.site_peak import peak_check, unset_periods
 
     if planning is None:
         n = BUILDERS[template_id](load_spec=spec)
     else:
         n = BUILDERS[template_id](load_spec=spec, planning=planning)
-    # A period whose energization is a placeholder is unknown, never refused.
     unset = unset_periods(template_meta(template_id, planning, load_spec=spec))
-    for row in peak_check(n, island_config(template_id, planning), unset=unset):
-        if row["headroom_mw"] is not None and row["headroom_mw"] < -1e-9:
-            raise DcLoadError(
-                f"dc_load.phases: the {row['period']} peak is {row['load_mw']:.1f} MW (at "
-                f"{row['binding_snapshot']}), above {describe(row)}", "dc_load.phases")
+    rows = peak_check(n, island_config(template_id, planning, load_spec=spec), unset=unset)
+    return n, [r for r in rows if r["headroom_mw"] is not None and r["headroom_mw"] < -1e-9]
 
 
-def dc_load_meta(template_id: str, spec) -> dict:
+#: The New project form's backup mode words (frontend ``MODE_LABEL``).
+_MODE_WORD = {"hybrid": "Hybrid", "genset": "Gensets"}
+
+#: The New project form takes the IT load in decimals; the way out names it to this step (MW).
+IT_STEP_MW = 0.1
+
+#: The bisection's step cap: far above log2 of any IT load the form takes.
+_BISECT_CAP = 64
+
+
+def _largest_fitting_it(template_id: str, spec, planning) -> float:
+    """The largest IT load, on the form's 0.1 MW step, whose peak fits: a bisection
+    on the same check (GK A D1: the load is not exactly proportional to the IT
+    load, so the linear IT × cap / load is no bound). 0 when none fits. The
+    bracket is proven: 0 MW fits, and the current IT load is refused (GK A
+    review), so ~9 builds of the network."""
+    import math
+
+    def fits(it_mw: float) -> bool:
+        phase = spec.phases[0].model_copy(update={"it_mw": it_mw})
+        return not _peak_over(template_id, spec.model_copy(update={"phases": [phase]}), planning)[1]
+
+    it = float(spec.phases[0].it_mw)
+    lo, hi = 0, int(math.ceil(it / IT_STEP_MW - 1e-9))  # lo fits (0 MW), hi refused
+    # A bisection ends in ceil(log2(hi)) steps; the cap makes a regression
+    # that stops shrinking the bracket fail fast instead of hanging (GK A review).
+    for _ in range(_BISECT_CAP):
+        if hi - lo <= 1:
+            return round(lo * IT_STEP_MW, 1)
+        mid = (lo + hi) // 2
+        if fits(mid * IT_STEP_MW):
+            lo = mid
+        else:
+            hi = mid
+    raise RuntimeError(f"IT load search did not converge in {_BISECT_CAP} steps")
+
+
+def _peak_ways_out(spec, most: float | None, *, single: bool,
+                   alts: tuple[str, ...] = ()) -> str:
+    """Why the peak is refused and each way out (DC grid-readiness walkthrough 01).
+    ``most`` is the largest IT load that fits (``_largest_fitting_it``), searched for
+    Battery backup only: with gensets the firm cap may move with the IT load, so no
+    number is given (GK A D1). 0 says no IT load fits. ``alts`` are the other
+    backup modes that build with the same spec: only those are named (GK A
+    review: Hybrid is refused too at a high IT load)."""
+    bess = spec.backup.mode == "bess"
+    out = (" Battery strings carry outages only, so the normal peak must fit the import."
+           if bess else "")
+    ways = []
+    if most is not None:
+        if most > 0:
+            ways.append(f"set IT load to at most {most:g} MW")
+        else:
+            out += " No IT load fits the energized import."
+    named = [_MODE_WORD[m] for m in ("hybrid", "genset") if m in alts]
+    if bess and named:
+        ways.append(f"pick {' or '.join(named)} backup")
+    ways.append("raise the connection after you create the project" if single
+                else "change the build plan after you create the project")
+    said = ways[0] if len(ways) == 1 else ", ".join(ways[:-1]) + ", or " + ways[-1]
+    return f"{out} {said[0].upper()}{said[1:]}."
+
+
+def dc_load_create(template_id: str, raw, planning: Planning | None = None):
+    """``(spec, assumed)`` for a create body's ``dc_load``: the checked spec
+    and the fields the body left to the template (te 20 S2). An omitted
+    architecture is the declared default "ac", set, so an untouched create
+    builds what the form's prefilled "ac" built (GK A 41, option C). A
+    single-year phase without a COD is in service from the modelled week's year."""
+    from services.dc_assumed import assumed_fields
+
+    body = raw
+    if isinstance(raw, dict) and "architecture" not in raw:
+        body = {**raw, "architecture": "ac"}
+    phases = body.get("phases") if isinstance(body, dict) else None
+    if (template_id != "eh_datacenter_staged" and isinstance(phases, list) and len(phases) == 1
+            and isinstance(phases[0], dict) and "cod" not in phases[0]):
+        # The form sends the single-year IT load alone; its COD is the
+        # modelled week's year, never a fixed one (GK A 41 D2).
+        cod = dc_load_preset(template_id, planning)["phases"][0]["cod"]
+        body = {**body, "phases": [{**phases[0], "cod": cod}]}
+    spec = dc_load_spec(template_id, body, planning)
+    return spec, assumed_fields(raw)
+
+
+def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None,
+                 workload_stated: list[str] | None = None) -> dict:
     """The ``dc_load`` block a project created with the spec carries in its
-    ``eh_template.json`` (spec, dynamic envelope, ledger)."""
+    ``eh_template.json`` (spec, dynamic envelope, ledger, and at creation
+    the ``assumed`` fields). A DC 14 layout passes through with its
+    resolution from ``dc_load_spec``."""
     from services.dc_load_profile import meta_block
 
-    return meta_block(spec, _dc_timezone(template_id))
+    block = meta_block(spec, _dc_timezone(template_id), spec._layout_resolved)
+    if assumed is not None:
+        block["assumed"] = list(assumed)
+    if workload_stated is not None:
+        block["user_set"] = list(workload_stated)  # DC COH 05a
+    if spec.backup.mode != "genset":
+        # The saved network carries the backup strings: the backup
+        # assessment refuses it (DC-03, GK A Q1) and the card says so.
+        block["network_backup_mode"] = spec.backup.mode
+    return block
 
 
 # ── Industrial Hydrogen Hub (strong_grid) ──────────────────────────────────
@@ -708,7 +1568,7 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.add("Bus", "hub", v_nom=110.0, carrier="AC", x=0.0, y=0.0)
     n.add("Bus", "h2", carrier="H2", x=0.0, y=0.0)
 
-    price = 60.0 + 35.0 * np.exp(-((_HOD - 18) ** 2) / 10.0)
+    price = 60.0 + 35.0 * _cpu_stable(np.exp(-((_HOD - 18) ** 2) / 10.0))
     n.add("Generator", "grid_supply", bus="grid", carrier="grid",
           p_nom=1000.0, marginal_cost=0.0)
     n.generators_t.marginal_cost = pd.DataFrame(
@@ -882,7 +1742,7 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
     n.add("Load", "hospital_load", bus="hospital", carrier="AC")
     n.loads_t.p_set = pd.DataFrame({
         "residential": _day_shape(3.5, 7.5, peak_hour=19.0, width=3.5),
-        "hospital_load": 1.5 + 0.2 * np.sin(2 * np.pi * _HOD / 24.0),
+        "hospital_load": 1.5 + 0.2 * _cpu_stable(np.sin(2 * np.pi * _HOD / 24.0)),
     }, index=snaps)
 
     _tag_columns(n)
@@ -926,14 +1786,14 @@ H2_ISLAND_LEDGER = [
      "value": "seamless: the batteries form the island and carry the 40 MW process load; "
               "no genset, no UPS",
      "source": "assumed",
-     "note": "the campus run's island checks and the report's islanding chapter read it"},
+     "note": "the run's island checks and the report's islanding chapter read it"},
     {"item": "island unit data",
-     "value": "batteries: the data center's bess_new block (droop 4 %, tau_f 0.1 s, i_max "
-              "1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: gridspine's drafted "
-              "grid-following default (Q(U), pf 0.95); the data center's frequency limits; "
+     "value": "batteries: the default grid-forming battery block (droop 4 %, tau_f 0.1 s, i_max "
+              "1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: the drafted "
+              "grid-following default (Q(U), pf 0.95); the default frequency limits; "
               "sustained 1 h, bridge 600 s",
      "source": "assumed",
-     "note": "demo values copied from the data center and gridspine, not from a datasheet or "
+     "note": "demo values from the default battery and grid-following settings, not from a datasheet or "
              "a grid code"},
 ]
 
@@ -1082,6 +1942,7 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
             f"{' → '.join(f'{shown_it[y]:g}' for y in years)} MW over {_years_text(years)} while "
             f"the utility energizes a {_DC_POC_MW:g} MW connection in steps "
             f"({until}). "
+            "The site peak is the IT load times PUE, so it is above the IT figures. "
             "Genset and battery candidates per period, so the plan says what "
             "to build when. Multi-period; tagged for an Energy Hub study."),
         "recommended_archetype": "weak_flexible",
@@ -1123,6 +1984,13 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
                      "models one July week, so a monthly item would be billed for one month); "
                      "replace with the site's tariff; synthetic, illustrative; no money year of "
                      "its own; read in the case's money (2025)"},
+            {"item": "grid carbon intensity",
+             "value": ", ".join(f"{y}: {DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT):g}"
+                                for y, _it, _pue in plan.phases) + " t CO2/MWh el",
+             "source": "assumed",
+             "note": "one figure per period, not a measured grid mix; the Emissions view "
+                     "counts grid imports at it. Gas gensets emit at the carrier's 0.20 t/MWh "
+                     "of fuel times the heat rate (the load spec's, else the pack's gas-genset efficiency)"},
             {"item": "tariff clock", "value": "UTC",
              "source": "assumed",
              "note": "the representative week's hours are the site clock; stating them as UTC "
@@ -1285,8 +2153,8 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
              "note": "eh_staged_hubs._mg_island_single_year (UX review N2, decision F); the "
                      "island checks and the report's islanding chapter read it"},
             {"item": "island unit data",
-             "value": "the staged microgrid's: diesel droop 4 %, H 1.5 s; batteries droop 4 %, "
-                      "tau_f 0.1 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), "
+             "value": "the staged microgrid's: diesel droop 4 %, H 1.5 s; batteries droop 2 %, "
+                      "tau_f 0.3 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95; PV and wind Q(U), "
                       "pf 0.95; sustained 24 h, bridge 600 s",
              "source": "assumed",
              "note": "demo values copied from the staged microgrid, not from a datasheet or a "
@@ -1302,7 +2170,7 @@ def _mg_single_meta(planning: Planning | None = None) -> dict:
              "note": "the plan is not sized for the island requirements; the island checks "
                      "report what islanding would need. Turn them on to plan for it (owner: "
                      "island data on, rows off, the user opts in)"},
-            {"item": "island break-even", "value": "not applicable",
+            {"item": _island_breakeven_item(), "value": "not applicable",
              "source": "assumed",
              "note": "the island rows are off, so the comparison is not relaxed for them and the "
                      "case does not price an island capability"},
@@ -1439,6 +2307,16 @@ STRESS_SCENARIOS: dict[str, list[dict]] = {
     ],
 }
 
+
+def _stress_bundle(template_id: str) -> dict:
+    """The data-centre templates' stress-bundle defaults (DC chain issue 11)."""
+    if not template_id.startswith("eh_datacenter"):
+        return {}
+    from services.adequacy.stress_bundle import DEFAULT_BUNDLE
+
+    return {"bundle": DEFAULT_BUNDLE}
+
+
 # Solver settings a project from these templates starts with: frontier and
 # fmea_top need VOLL > 0 (a template otherwise starts from the default 0).
 SOLVER_CONFIG: dict = {"voll": 5000.0}
@@ -1459,17 +2337,25 @@ def _staged_commercial_and_finance(planning: Planning | None = None) -> dict:
     ``planning`` (None: the example's years), stored as the routes store them
     (validated, dumped): the value flows are the `single_owner` template
     built on the template's network."""
+    plan = _dc_plan(planning)
+    return _dc_blocks(build_eh_datacenter_staged(planning=planning), _dc_finance(plan), _dc_tariff(plan))
+
+
+def _dc_blocks(n, finance: dict, tariff: dict) -> dict:
+    """A campus's `commercial` and `finance` blocks on its network ``n``: the
+    grid import as the PoC, the campus ``tariff`` and the `single_owner` value
+    flows, stored as the routes store them (validated, dumped)."""
     from models.commercial import CommercialConfig
     from models.finance import FinanceInputs
     from services.commercial import value_flow_templates as VFT
 
-    plan = _dc_plan(planning)
     base = CommercialConfig.model_validate(
-        {"poc_link": "grid_import", "import_tariff": _dc_tariff(plan), "timezone": "UTC"})
-    vf = VFT.build("single_owner", build_eh_datacenter_staged(planning=planning), base).config
+        {"poc_link": "grid_import", "timezone": "UTC",
+         "import_tariff": tariff})
+    vf = VFT.build("single_owner", n, base).config
     commercial = base.model_copy(update={"value_flows": vf.model_dump(mode="json")})
     return {"commercial": commercial.model_dump(mode="json"),
-            "finance": FinanceInputs.model_validate(_dc_finance(plan)).model_dump(mode="json")}
+            "finance": FinanceInputs.model_validate(finance).model_dump(mode="json")}
 
 
 def _microgrid_commercial_and_finance(planning: Planning | None = None) -> dict:
@@ -1489,9 +2375,150 @@ def _microgrid_commercial_and_finance(planning: Planning | None = None) -> dict:
                                     .model_dump(mode="json")}
 
 
+def _dc_single_commercial_and_finance(planning: Planning | None = None) -> dict:
+    """The single-year campus's `commercial` and `finance` blocks
+    (WALK-IMPROVE-1 b): the staged campus's basis (`_dc_finance`, the
+    `single_owner` value flows) on one period, with the campus tariff dated
+    from the start year: the sizing loop and intent comparison apply it per
+    solve as the project solve does (AS-20; #1711 shipped none while they did
+    not). Every asset's COD is the start year, close a year before it, the
+    case to the end year, as the single-year H2 hub."""
+    p = planning or NATIVE_PLANNING["eh_datacenter"]
+    n = build_eh_datacenter(planning=planning)
+    first = f"{p.start_year}-01-01"
+    owned = [*n.generators.index.drop("grid_supply"), *n.storage_units.index, *n.links.index]
+    fin = {**_dc_finance(_dc_plan()),
+           "financial_close": f"{p.start_year - 1}-01-01",
+           "cod_by_asset": {a: first for a in owned if a != "grid_import"},
+           "degradation_by_asset": {a: (0.005 if a == "rooftop_pv" else 0.0)
+                                    for a in (*n.generators.index.drop("grid_supply"),
+                                              *n.storage_units.index)},
+           "analysis_years": p.analysis_years}
+    return _dc_blocks(n, fin, {**DC_TARIFF, "valid_from": first})
+
+
+# ── Finance defaults every template ships (WALK-IMPROVE-1 b) ────────────────
+#
+# A template's case runs on its shipped inputs; each input it ships is an
+# assumption the screens mark, with its source (`finance_assumed`). Filled
+# only where the template states nothing: a template's own value wins.
+
+#: German corporate tax (the DE pack). The Hebesatz is the municipality's:
+#: Destatis's 2023 average over all municipalities is 407 %, rounded to the
+#: IPP's 400 %.
+TAX_DEFAULT: dict = {"tax_pack_id": "eu_de", "hebesatz_pct": 400.0}
+_AFA = "BMF AfA-Tabelle AV (BMF-Schreiben vom 15.12.2000, BStBl. I 2000 S. 1532)"
+#: Depreciation class by asset carrier: the AfA table's where it lists the
+#: asset, else stated (the pack never guesses one, so the case would stop).
+#: Straight line throughout: the degressive AfA is an election (§7 Abs. 2 EStG),
+#: and a staged build after the COD cannot take it (P5).
+_AFA_BY_CARRIER: dict[str, str] = {"solar": "afa_20", "wind": "afa_16", "onwind": "afa_16",
+                                   "gas": "afa_19", "diesel": "afa_19",
+                                   "battery": "afa_10"}   # 3.1.6, 3.1.5, 3.1.2, 3.1.3
+#: An asset the AfA table does not list and the network gives no finite life.
+_AFA_UNLISTED = "afa_20"
+
+#: Where each shipped finance input comes from (`models.finance.FinanceAssumedValue`
+#: without its value). Keys are `FinanceInputs` fields.
+FINANCE_SOURCES: dict[str, dict] = {
+    "wacc_nominal": {"source": "assumed, no primary source",
+                     "note": "nominal, post-tax: a planning value. Set your own"},
+    "cost_of_equity": {"source": "assumed, no primary source", "note": "Set your own"},
+    "escalation": {"source": "ECB monetary policy strategy (2 % inflation target)",
+                   "source_year": 2021, "note": "every cost and price class at 2 %/yr"},
+    "inflation": {"source": "ECB monetary policy strategy (2 % inflation target)",
+                  "source_year": 2021},
+    "tax_pack_id": {"source": "German corporate tax: KStG §23 (15 %), SolZG (5.5 %), GewStG "
+                    "§11 (3.5 % × Hebesatz)", "source_year": 2025,
+                    "note": "a stand-in: every template is priced in EUR on German data. "
+                            "Pick your country's tax rule"},
+    "hebesatz_pct": {"source": "Destatis, Realsteuervergleich 2023: average trade-tax "
+                     "Hebesatz of all municipalities 407 %", "source_year": 2023,
+                     "note": "rounded to 400 %; set your municipality's"},
+    "depreciation_class_by_asset": {"source": _AFA, "source_year": 2000,
+                                    "note": "straight line: 3.1.2 Stromerzeugung (Gleichrichter, "
+                                            "Ladeaggregate, Notstromaggregate, Stromgeneratoren, "
+                                            "Stromumformer usw.) 19 years; 3.1.3 Akkumulatoren 10; "
+                                            "3.1.5 Windkraftanlagen 16; 3.1.6 "
+                                            "Photovoltaikanlagen 20. Assets the table does not "
+                                            "list (electrolysers, H2 storage, links): assumed, "
+                                            "network lifetime, else 20 years"},
+    "acquisition_date": {"source": "assumed", "note": "the first commercial operation date"},
+    "degradation_by_asset": {"source": "Jordan & Kurtz, Photovoltaic Degradation Rates: An "
+                             "Analytical Review, Prog. Photovolt. 21 (2013)",
+                             "source_year": 2013,
+                             "note": "PV 0.5 %/yr (median of field data); other assets none, "
+                                     "assumed"},
+    "cod_by_asset": {"source": "assumed", "note": "every asset in service in the first "
+                     "modelled year"},
+    "financial_close": {"source": "assumed", "note": "before the first operation date"},
+    "analysis_years": {"source": "assumed", "note": "the template's planning horizon"},
+    "terminal_value": {"source": "assumed", "note": "each asset's remaining life valued as "
+                       "an annuity of its last year"},
+    "tax_losses": {"source": "assumed", "note": "a sponsor with other taxable income"},
+}
+
+
+def _afa_class(n, component: str, asset: str) -> str:
+    df = n.components[component].static
+    if asset not in df.index:
+        return _AFA_UNLISTED
+    cls = _AFA_BY_CARRIER.get(str(df.at[asset, "carrier"]))
+    if cls is not None:
+        return cls
+    life = float(df.at[asset, "lifetime"]) if "lifetime" in df else math.inf
+    return f"afa_{int(round(life))}" if math.isfinite(life) and life >= 1 else _AFA_UNLISTED
+
+
+def _with_finance_defaults(template_id: str, built: dict,
+                           planning: Planning | None = None) -> dict:
+    """``built`` with the tax inputs the template leaves unset filled in and
+    the `finance_assumed` record of what it ships (WALK-IMPROVE-1 b)."""
+    fin = built.get("finance")
+    if not fin:
+        return built
+    fin = dict(fin)
+    for k, v in TAX_DEFAULT.items():
+        if fin.get(k) is None:
+            fin[k] = v
+    if fin.get("acquisition_date") is None and fin.get("cod_by_asset"):
+        fin["acquisition_date"] = min(fin["cod_by_asset"].values())
+    owners = ((built.get("commercial") or {}).get("value_flows") or {}).get("asset_owners") or []
+    classes = dict(fin.get("depreciation_class_by_asset") or {})
+    if fin["tax_pack_id"] == "eu_de" and owners:
+        n = BUILDERS[template_id](planning=planning)
+        for o in owners:
+            a, comp = o["asset_id"], o["component"]
+            if a not in classes:
+                classes[a] = _afa_class(n, comp, a)
+    fin["depreciation_class_by_asset"] = classes
+    from models.finance import FinanceInputs
+
+    fin = FinanceInputs.model_validate(fin).model_dump(mode="json")
+    return {**built, "finance": fin, "finance_assumed": finance_assumed(fin)}
+
+
+def finance_assumed(fin: dict) -> dict:
+    """The `finance_assumed` record of the shipped finance inputs ``fin``
+    (validated, as dumped): each `FINANCE_SOURCES` key ``fin`` sets."""
+    from models.finance import parse_finance_assumed
+
+    assumed = {k: {"value": fin[k], **src} for k, src in FINANCE_SOURCES.items()
+               if fin.get(k) not in (None, {}, [])}
+    parse_finance_assumed(assumed)
+    return assumed
+
+
 #: Template blocks that need the backend's models (built on first use).
 _SOLVER_CONFIG_BUILT = {"eh_datacenter_staged": _staged_commercial_and_finance,
-                        "eh_microgrid": _microgrid_commercial_and_finance}
+                        "eh_microgrid": _microgrid_commercial_and_finance,
+                        "eh_datacenter": _dc_single_commercial_and_finance}
+#: Template id → a function that completes its ``eh_template.json`` from its built network (its
+#: argument, the metadata, changed in place). Called when the metadata is written, not at import: a
+#: template built while this module loads would load ``eh_site``, which loads this module.
+_META_BUILT: dict = {}
+
+
 #: Built blocks by template id, or by (id, Planning) for entered years.
 _BUILT_CACHE: dict[str | tuple, dict] = {}
 
@@ -1505,10 +2532,49 @@ def solver_config(template_id: str, planning: Planning | None = None) -> dict:
     key = template_id if _planned(template_id, planning) is None else (template_id, planning)
     if template_id in _SOLVER_CONFIG_BUILT:
         if key not in _BUILT_CACHE:
-            _BUILT_CACHE[key] = (_SOLVER_CONFIG_BUILT[template_id]() if key == template_id
-                                 else _SOLVER_CONFIG_BUILT[template_id](planning))
+            _BUILT_CACHE[key] = _with_finance_defaults(
+                template_id, _SOLVER_CONFIG_BUILT[template_id]() if key == template_id
+                else _SOLVER_CONFIG_BUILT[template_id](planning), _planned(template_id, planning))
         built = copy.deepcopy(_BUILT_CACHE[key])
     return {**SOLVER_CONFIG, **SOLVER_CONFIG_EXTRA.get(template_id, {}), **built}
+
+
+def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
+    """``cfg`` with a 0 %/yr degradation entry per staged CCGT (and, DC study chain 42, simple-cycle gas
+    turbine) candidate, where its toggle offers it (DC study chain 02, GK A N1 on #2310): the engine never reads a missing entry as 0, and the
+    default build keeps master's settings."""
+    offered = [u for u, on in (("ccgt", _ccgt_offered(load_spec)), ("scgt", _scgt_offered(load_spec))) if on]
+    if template_id != "eh_datacenter_staged" or not offered or "finance" not in cfg:
+        return cfg
+    keys = {f"{u}_new_{y}": 0.0 for u in offered for y in (planning or NATIVE_PLANNING[template_id]).years}
+    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"], **keys}}
+    return {**cfg, "finance": fin, "finance_assumed": finance_assumed(fin)}
+
+
+def _with_fuel_cell_owned(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
+    """``cfg`` with the offered fuel cell owned by the gensets' owner (DC study chain 03), so the finance case
+    carries it, its stack re-bought on its own life (`part_lifetimes`): an asset-owner entry, a 0 %/yr degradation
+    entry (the stack's efficiency loss is in its efficiency, not its output) and, under the German tax pack, its
+    depreciation class. Unchanged when the toggle offers none, so the default build keeps master's settings."""
+    kind = _fuel_cell_kind(load_spec)
+    vf = ((cfg.get("commercial") or {}).get("value_flows") or {})
+    if template_id not in ("eh_datacenter", "eh_datacenter_staged") or kind is None or "finance" not in cfg \
+            or not vf.get("asset_owners"):
+        return cfg
+    names = (["fuel_cell_new"] if template_id == "eh_datacenter" else
+             [f"fuel_cell_new_{y}" for y in (planning or NATIVE_PLANNING[template_id]).years])
+    owner = next((o["owner"] for o in vf["asset_owners"] if o["asset_id"].startswith("genset_new")), None)
+    if owner is None:  # no genset owner to give the fuel cell to
+        return cfg
+    owners = [*vf["asset_owners"], *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
+    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"],
+                                                      **{a: 0.0 for a in names}}}
+    if fin.get("tax_pack_id") == "eu_de":
+        n = BUILDERS[template_id](planning=planning, load_spec=load_spec)
+        fin["depreciation_class_by_asset"] = {**(fin.get("depreciation_class_by_asset") or {}),
+                                              **{a: _afa_class(n, "Generator", a) for a in names}}
+    commercial = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
+    return {**cfg, "commercial": commercial, "finance": fin, "finance_assumed": finance_assumed(fin)}
 
 
 def _planned(template_id: str, planning: Planning | None) -> Planning | None:
@@ -1549,6 +2615,9 @@ ISLAND_CONFIG: dict[str, dict] = {
             "bess_new": {"kind": "bess", "control": "gfm_droop", "pf_rated": _a(0.95),
                          "droop_pct": _a(4.0), "q_droop_pct": _a(4.0), "tau_f_s": _a(0.1),
                          "i_max_pu": _a(1.2), "k_gfm_min": _a(1.0)},
+            # The load-side smoothing candidate (DC chain 04) follows the load:
+            # grid-following, never forming the island or riding it through.
+            "bess_smoothing_new": {"kind": "bess", "control": "gfl_pq", "pf_rated": _a(0.95)},
             "ups_battery": {"kind": "ups", "it_load": ["it_load"], "walk_in_s": _a(15.0),
                             "f_window_hz": _a(2.0)},
             # Plan Q1: the critical load is the IT and the cooling it needs.
@@ -1676,6 +2745,25 @@ def _register_ammonia() -> None:
 
 _register_ammonia()
 
+
+def _register_concentrator() -> None:
+    """The mining concentrator (``eh_concentrator.py``, grid-to-process ticket 10) adds itself to the
+    registries."""
+    import importlib.util
+    import pathlib
+    import types
+
+    path = pathlib.Path(__file__).resolve().with_name("eh_concentrator.py")
+    if not path.is_file():           # this module copied on its own (a test's tmp dir)
+        return
+    spec = importlib.util.spec_from_file_location("_eh_concentrator", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.register(types.SimpleNamespace(**globals()))
+
+
+_register_concentrator()
+
 #: Templates that ship price series (`price_series/`, minted at create; IPP ticket 02): id →
 #: a writer of the directory, called by `write_sidecars`.
 PRICE_SERIES: dict = {}
@@ -1741,13 +2829,21 @@ def _gr_row(item, label, value, unit, note, section, component=None, entity=None
             "field": field or item}
 
 
+def lole_goal_row(lole: float) -> dict:
+    """The assumed reliability-goal row: the recommended pack's target_lole_h."""
+    return _gr_row("lole_goal", "Reliability goal (LOLE)", lole, "h/yr",
+                   f"assumed: the recommended pack's target_lole_h ({lole:g} h/yr); the "
+                   "reliability study certifies the site against it", "scenarios",
+                   None, None, "target_lole_h", panel="simparams")
+
+
 def grid_readiness_ledger(template_id: str) -> list[dict]:
     """The template's grid-readiness ledger rows."""
     link, mw, eff, bus, sk, lole = _GRID_READINESS_SITE[template_id]
     rows = [
         _gr_row("connection_ramp", "Connection ramp limit", round(RAMP_SHARE_PER_MIN * mw, 6), "MW/min",
                 f"assumed: {RAMP_SHARE_PER_MIN:.0%} of the {mw:g} MW connection per minute; RfG/DCC "
-                "set no ramp limit for a demand facility, so this is a placeholder of the order a "
+                "set no ramp limit for a load connection, so this is a placeholder of the order a "
                 "network operator writes into a connection offer for large loads", "connection",
                 "Link", link),
         _gr_row("oscillation", "Power oscillation limit", OSCILLATION_LIMIT_PCT, "% of connection, peak-to-peak",
@@ -1761,21 +2857,34 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
                 "connection", "Link", link, "efficiency"),
     ]
     if sk is not None:
-        rows.append(_gr_row("fault_level", "Fault level at the PoC", sk, "MVA",
+        rows.append(_gr_row("fault_level", "Fault level at the connection point", sk, "MVA",
                             f"assumed: short-circuit power at the PoC ({bus}); the SCR and "
                             "rapid-voltage-change screenings read it", "connection", "Bus", bus,
                             "eh_sk_mva"))
     if lole is not None:
-        rows.append(_gr_row("lole_goal", "Reliability goal (LOLE)", lole, "h/yr",
-                            f"assumed: the recommended pack's target_lole_h ({lole:g} h/yr); the "
-                            "reliability study certifies the site against it", "scenarios",
-                            None, None, "target_lole_h", panel="simparams"))
+        rows.append(lole_goal_row(lole))
     return rows
 
 
 for _tid in _GRID_READINESS_SITE.keys() & TEMPLATE_META.keys():   # staged hubs: when registered
     TEMPLATE_META[_tid]["ledger"] = [*(TEMPLATE_META[_tid].get("ledger") or []),
                                      *grid_readiness_ledger(_tid)]
+
+if "eh_concentrator_staged" in TEMPLATE_META:
+    # Registered outside _GRID_READINESS_SITE, but its Goal card and study use the pack's
+    # target too (template-e2e 41): read it from the pack, not a copy.
+    from services.reliability_goal import pack_target_lole_h as _pack_lole
+
+    _meta = TEMPLATE_META["eh_concentrator_staged"]
+    _lole = _pack_lole(_meta["recommended_archetype"])
+    if _lole is not None:
+        _meta["ledger"] = [*_meta["ledger"], lole_goal_row(_lole)]
+
+for _tid in ("eh_datacenter", "eh_datacenter_staged"):
+    if _tid in TEMPLATE_META:
+        TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
+                                         *grid_supply_outage_ledger(),
+                                         BESS_ROLE_LEDGER_ROW]
 
 # Sidecar file names copied by POST /api/projects/from_template/<id>.
 META_FILE = "eh_template.json"
@@ -1796,19 +2905,124 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
 
     p = _planned(template_id, planning)
     if p is None:
-        return copy.deepcopy(TEMPLATE_META[template_id])
-    meta = _PLANNED_META[template_id](p, load_spec)
-    if template_id in _GRID_READINESS_SITE:
-        meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
+        meta = copy.deepcopy(TEMPLATE_META[template_id])
+    else:
+        meta = _PLANNED_META[template_id](p, load_spec)
+        if template_id in _GRID_READINESS_SITE:
+            meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
+    if template_id in _META_BUILT:
+        _META_BUILT[template_id](meta)
+    meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
+    meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta
 
 
-def island_config(template_id: str, planning: Planning | None = None) -> dict | None:
-    """The template's island sidecar for ``planning``, or None when it has none."""
+def _finance_ledger(template_id: str, planning: Planning | None, meta: dict) -> list[dict]:
+    """The ledger rows for the finance defaults a template ships
+    (WALK-IMPROVE-1 b) that its own ledger does not state already."""
+    fin = solver_config(template_id, planning).get("finance")
+    if not fin:
+        return []
+    have = {r.get("item") for r in meta.get("ledger", [])}
+    rows = []
+    if template_id == "eh_datacenter":
+        first = min(fin["cod_by_asset"].values())[:4]
+        rows += [
+            {"item": "import tariff", "value": f"{DC_TARIFF['id']}: network energy charge "
+                                               "35 EUR/MWh 08-20 h, 20 EUR/MWh otherwise",
+             "source": "synthetic",
+             "note": "as the staged campus: an illustrative network-use charge on the metered "
+                     "import, on top of the wholesale price the grid supply carries; no demand "
+                     "charge (the template models one week); clock UTC; replace with the site's "
+                     "tariff; synthetic, illustrative"},
+            {"item": "finance inputs",
+             "value": f"this template's own: nominal EUR, escalation 2 %/yr, all equity at "
+                      f"{fin['wacc_nominal'] * 100:g} %, close {fin['financial_close']}, "
+                      f"{fin['analysis_years']} years",
+             "source": "assumed",
+             "note": f"every asset in service on {first}-01-01; the week weighs a year and "
+                     f"stands for each operating year, so nothing is annualised"},
+            {"item": "existing campus",
+             "value": ", ".join(a for a in DC_EXISTING) + ": overnight cost 0",
+             "source": "assumed",
+             "note": "in service and sunk: no capex in the case; the candidates the plan "
+                     "builds are the investments. The solve is unchanged"}]
+    if "tax" not in have and fin.get("tax_pack_id") == TAX_DEFAULT["tax_pack_id"]:
+        rows.append({
+            "item": "tax",
+            "value": f"German corporate tax (pack eu_de), Hebesatz {fin['hebesatz_pct']:g} %",
+            "source": "assumed",
+            "note": "a stand-in: the template is priced in EUR on German data; pick your "
+                    "country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV "
+                    "(2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 "
+                    "Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list "
+                    "assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average "
+                    "407 %, rounded to 400 %"})
+    return rows
+
+
+def _base_island(template_id: str, planning: Planning | None = None) -> dict | None:
     p = _planned(template_id, planning)
     if p is not None and template_id in _PLANNED_ISLAND:
         return _PLANNED_ISLAND[template_id](p)
     return ISLAND_CONFIG.get(template_id)
+
+
+def island_config(template_id: str, planning: Planning | None = None,
+                  load_spec=None) -> dict | None:
+    """The template's island sidecar for ``planning``, or None when it has
+    none. A ``load_spec`` whose backup is not ``genset`` (DC 03) gets the
+    sidecar of the campus built in that mode (``_dc_backup``)."""
+    if load_spec is None or getattr(load_spec, "backup", None) is None \
+            or load_spec.backup.mode == "genset":
+        return _base_island(template_id, planning)
+    genset = load_spec.model_copy(update={"backup": load_spec.backup.model_copy(
+        update={"mode": "genset"})})
+    n = (BUILDERS[template_id](load_spec=genset) if planning is None
+         else BUILDERS[template_id](load_spec=genset, planning=planning))
+    island, _sizing = _dc_backup(n, template_id, load_spec, planning)
+    return island
+
+
+def candidate_ledger(template_id: str, planning: Planning | None, load_spec) -> list[dict]:
+    """The assumed rows of the candidates ``load_spec`` offers, only on a data centre (DC study chains 02, 42
+    and 03; off by default): the create path's rows, and the ones a candidate edit puts back (DC COH 12b). A
+    staged plan names the first period's unit."""
+    if template_id not in ("eh_datacenter", "eh_datacenter_staged"):
+        return []
+    first = (planning or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
+
+    def entity(unit: str) -> str:
+        return unit if first is None else f"{unit}_{first}"
+
+    rows: list[dict] = []
+    if _ccgt_offered(load_spec):
+        rows += ccgt_ledger(entity("ccgt_new"))
+    if _scgt_offered(load_spec):
+        rows += scgt_ledger(entity("scgt_new"))
+    if _fuel_cell_kind(load_spec):
+        rows += fuel_cell_ledger(_fuel_cell_kind(load_spec), entity("fuel_cell_new"))
+    return rows
+
+
+#: The pack row each candidate's cost comes from (DC COH 12b): its overnight cost.
+_CANDIDATE_COST_ROW = {"ccgt": f"{CCGT_TECH}.investment.overnight", "scgt": f"{SCGT_TECH}.investment.overnight",
+                       "sofc": "sofc.stack.overnight", "pem": "pemfc.stack.overnight"}
+
+
+def candidate_cost_source(unit: str, kind: str | None = None) -> dict:
+    """Where a candidate's assumed cost comes from (DC COH 12b), for the Backup and power card:
+    ``{"text", "illustrative"}``, the text being the defaults pack, the cost row's own label and the
+    publisher it cites with that row's year, separated by "·" (the card adds the source word). ``kind`` picks
+    the fuel cell's row (the solid oxide one while it is off)."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    key = _CANDIDATE_COST_ROW[(kind or "sofc") if unit == "fuel_cell" else unit]
+    row = load_defaults_pack(TEMPLATE_PACK_VERSION).value(key)
+    cited = str(row.source or "").split(",")[0].strip() or "no source named"
+    year = f" ({row.source_year})" if row.source_year else ""
+    return {"text": " · ".join([f"Defaults pack {TEMPLATE_PACK_VERSION}", str(row.label), f"{cited}{year}"]),
+            "illustrative": bool(row.illustrative)}
 
 
 def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, *,
@@ -1825,15 +3039,17 @@ def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, 
         template_meta(template_id, planning, load_spec=load_spec), indent=2,
         sort_keys=True) + "\n")
     (out_dir / STRESS_FILE).write_text(json.dumps(
-        {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id]},
+        {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id], **_stress_bundle(template_id)},
         indent=2, sort_keys=True) + "\n")
-    (out_dir / SOLVER_FILE).write_text(
-        json.dumps(solver_config(template_id, planning), indent=2, sort_keys=True) + "\n")
+    (out_dir / SOLVER_FILE).write_text(json.dumps(
+        _with_fuel_cell_owned(_with_ccgt_degradation(solver_config(template_id, planning), template_id, planning,
+                                                     load_spec), template_id, planning, load_spec),
+        indent=2, sort_keys=True) + "\n")
     if template_id in PRICE_SERIES:
         PRICE_SERIES[template_id](out_dir, _planned(template_id, planning))
     if template_id in CASES:
         (out_dir / CASES_FILE).write_text(
             json.dumps(CASES[template_id](), indent=1, ensure_ascii=False) + "\n")
-    island = island_config(template_id, planning)
+    island = island_config(template_id, planning, load_spec=load_spec)
     if island is not None:
         (out_dir / ISLAND_FILE).write_text(json.dumps(island, indent=2, sort_keys=True) + "\n")

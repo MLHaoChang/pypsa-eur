@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Any, Literal
@@ -43,6 +44,7 @@ from db.models import Project, User
 from db.session import get_db
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from services import project_meta
 from services import solve_queue as sq
 from services.profile_gen import engine, presets, shape, tuning, weather_prefs
 from services.profile_gen.tuning import InvalidTuningError
@@ -81,6 +83,7 @@ from services.profile_gen.availability import (
 )
 from services.profile_gen.refine import (
     AnnualEnergyOnWindowSourceError,
+    connection_share,
     InvalidRefineOpError,
     RefineError,
     RefineReplayError,
@@ -111,6 +114,7 @@ from services.profile_gen.load_archetypes import (
     resolve_defaults as load_archetype_defaults,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()          # global: /api/profiles/…
 project_router = APIRouter()  # scoped: /api/projects/{name}/profiles/…
 
@@ -245,11 +249,25 @@ class DefaultsApplyRequest(BaseModel):
     job_ids: list[str] = Field(min_length=1)
 
 
+class UnrecordedItem(BaseModel):
+    component: str
+    # The fingerprint the card showed (`readiness` row `digest`).
+    digest: str
+
+
+class UnrecordedConfirmRequest(BaseModel):
+    items: list[UnrecordedItem] = Field(min_length=1)
+
+
 class RefineRequest(BaseModel):
     # A pending artifact to refine by deterministic ops
     # (services/profile_gen/refine.py); the result is a new pending artifact.
+    # Or, with ``undo_index``, the artifact re-refined without that recorded
+    # op (TSG 05). Exactly one of the two (`refine_profile` refuses both or
+    # neither; `refine.undo_base` an index out of range).
     job_id: str
-    ops: list[dict[str, Any]] = Field(min_length=1)
+    ops: list[dict[str, Any]] = Field(default_factory=list)
+    undo_index: int | None = Field(default=None, strict=True)
 
 
 class ShapeRequest(BaseModel):
@@ -517,6 +535,7 @@ def list_profile_presets(technology: str | None = None):
             {
                 "name": p.name,
                 "technology": p.technology,
+                "source_type": p.source_type,
                 "description": getattr(p, "description", ""),
                 "params": dict(p.params),
             }
@@ -707,7 +726,8 @@ def generate_profiles(
     return sq.solve_queue.get_job(job.id) or job.to_public(None)
 
 
-def _refine_frame(ctx, frame: pd.DataFrame, meta: dict, ops: list, *, replaying: bool):
+def _refine_frame(ctx, frame: pd.DataFrame, meta: dict, ops: list, *, replaying: bool,
+                  **undo):
     """Refine (or replay a recorded list over) every column of an artifact;
     one meta (the ops are the same for every column), stats per column, and
     the warnings."""
@@ -718,7 +738,7 @@ def _refine_frame(ctx, frame: pd.DataFrame, meta: dict, ops: list, *, replaying:
     run = refine.replay if replaying else refine.refine_series
     cols, stats, warnings, new_meta = {}, {}, [], meta
     for col in frame.columns:
-        out = run(ctx, frame[col], meta, ops, component_type=ct, attribute=attr)
+        out = run(ctx, frame[col], meta, ops, component_type=ct, attribute=attr, **undo)
         cols[col], stats[col], new_meta = out.series, out.stats, out.meta
         warnings += [w for w in out.warnings if w not in warnings]
     return pd.DataFrame(cols, index=frame.index), new_meta, stats, warnings
@@ -911,6 +931,13 @@ def _preview_week(n, prepared) -> dict:
     }
 
 
+def _with_connection_share(ctx, stats: dict[str, dict]) -> None:
+    """The peak's share of the grid connection beside each peak_mw (omitted
+    with no connection link)."""
+    for st in stats.values():
+        st.update(connection_share(ctx, st["peak_mw"]))
+
+
 def _load_stats(frame: pd.DataFrame, scale: float, year: int) -> dict[str, dict]:
     hours = 8784 if pd.Timestamp(year=year, month=1, day=1).is_leap_year else 8760
     return {col: {"peak_mw": float(frame[col].max()) * scale,
@@ -976,6 +1003,7 @@ def generate_load_profiles(
 
     stats = _load_stats(result.series, float(record.get("scale_mw") or 1.0),
                         int(record["weather_year"]))
+    _with_connection_share(ctx, stats)
     warnings = _preview_load_energy(ctx, result.series, record, stats)
     dry, weeks = _dry_run(ctx, result.series, record)
     replayed = record.get("replay_warnings") or []
@@ -1032,6 +1060,7 @@ async def upload_load_profiles(
     record["qa_warnings"] = up.warnings  # timeseries_qa findings, per column
     write_pending(str(proj.directory), job_id, frame, record)
     stats = _load_stats(frame, 1.0, int(record["weather_year"]))
+    _with_connection_share(ctx, stats)
     preview = _preview_load_energy(ctx, frame, record, stats)
     dry, weeks = _dry_run(ctx, frame, record)
     return {**record, "unmatched": unmatched, "stats": stats,
@@ -1194,6 +1223,15 @@ def generate_series_profiles(
         tz = commercial_timezone(ctx)
         if tz:
             params["timezone"] = tz
+    if body.kind == "cop" and "sink_c" not in params and "sink_c_by_id" not in params:
+        # Each heat pump's COP reads the sink temperature of the band it serves (grid-to-process
+        # issue 16); a pump on no heat band keeps the constant `sink_c`.
+        from services.process_heat import served_sink_c
+
+        by_id = {c: t for c in body.components
+                 if (t := served_sink_c(ctx.network, c)) is not None}
+        if by_id:
+            params["sink_c_by_id"] = by_id
     # An air-source COP draws the project's own ambient (its data-centre
     # load spec) unless the ambient is stated; with neither it is refused.
     from services.dc_load_profile import AMBIENT_FIELDS, read_ambient
@@ -1340,6 +1378,7 @@ def _pending_series_response(ctx, proj, component_type: str, component: str,
                                           day=1).is_leap_year else 365)
         stats[component].update(peak_mw=float(v.max()),
                                 annual_mwh=float(v.mean()) * hours)
+        stats[component].update(connection_share(ctx, stats[component]["peak_mw"]))
         if component_type == "loads":
             _preview_load_energy(ctx, frame, record, stats)  # modelled_mwh, as generated loads show
     warnings, weeks = _dry_run(ctx, frame, record)
@@ -1431,6 +1470,59 @@ def apply_default_series(
             "undo": "one undo reverts every series applied here"}
 
 
+@project_router.post("/{name}/profiles/unrecorded/confirm")
+def confirm_unrecorded_series(
+    body: UnrecordedConfirmRequest,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """RP-18: the user says these series with no provenance record are the
+    network's own. Writes ONLY the provenance meta (never the values), under
+    one undo step. All or nothing: a series that is not unrecorded now, or
+    whose values changed since the card showed its digest, refuses the whole
+    batch, so nothing is stamped unseen."""
+    from services.profile_gen import unrecorded
+
+    _check_lock(proj, db, user)
+    ctx = _foreground_ctx(proj, "confirm unrecorded series")
+    try:
+        result = unrecorded.confirm(ctx, body.items)
+    except unrecorded.UnrecordedRefused as exc:
+        raise HTTPException(status_code=409, detail=exc.detail()) from None
+    return {"confirmed": result["confirmed"], "undo": result["undo"]}
+
+
+def _pending_frame(nc: Path, meta: dict) -> pd.DataFrame:
+    with pending_io_lock(), xr.open_dataset(nc) as ds:
+        frame = ds.to_dataframe()
+    frame.index = pd.DatetimeIndex(frame.index)
+    return frame[[c for c in meta.get("points", frame.columns) if c in frame.columns]]
+
+
+def _undo_frame(ctx, proj: AuthorizedProject, meta: dict, k: int):
+    """Undo op ``k`` (TSG 05): replay the later recorded ops but ``k`` on the
+    base (`refine.undo_base`, read from this project's pending store only).
+    Returns (base job id, frame, meta, stats, warnings)."""
+    from services.profile_gen import refine
+
+    def load(job_id: str):
+        try:
+            nc, m = _pending_artifact(proj, job_id)
+        except HTTPException:  # malformed, another project's, or pruned
+            return None
+        return _pending_frame(nc, m), m
+
+    base_id, base, base_meta = refine.undo_base(meta, k, load)
+    carried = list(base_meta.get("refinements") or [])
+    ops, numbers = refine.undo_plan(list(meta["refinements"]), k, carried)
+    if not ops:  # undoing the last op: the base, as it is
+        return base_id, base, dict(base_meta), {}, []
+    new, new_meta, stats, warnings = _refine_frame(ctx, base, base_meta, ops, replaying=True,
+                                                   numbers=numbers, after=carried)
+    return base_id, new, new_meta, stats, warnings
+
+
 @project_router.post("/{name}/profiles/refine")
 def refine_profile(
     body: RefineRequest,
@@ -1445,24 +1537,35 @@ def refine_profile(
     _check_lock(proj, db, user)
     ctx = _foreground_ctx(proj, "refine")
     nc, meta = _pending_artifact(proj, body.job_id)
-    with pending_io_lock(), xr.open_dataset(nc) as ds:
-        frame = ds.to_dataframe()
-    frame.index = pd.DatetimeIndex(frame.index)
-    frame = frame[[c for c in meta.get("points", frame.columns) if c in frame.columns]]
+    frame = _pending_frame(nc, meta)
+    based_on = body.job_id
     try:
-        new, new_meta, stats, warnings = _refine_frame(ctx, frame, meta, body.ops,
-                                                       replaying=False)
+        if bool(body.ops) == (body.undo_index is not None):
+            raise InvalidRefineOpError("send either a non-empty ops list or undo_index")
+        if body.undo_index is None:
+            new, new_meta, stats, warnings = _refine_frame(ctx, frame, meta, body.ops,
+                                                           replaying=False)
+        else:
+            based_on, new, new_meta, stats, warnings = _undo_frame(ctx, proj, meta,
+                                                                   body.undo_index)
     except ProfileGenError as exc:
+        from services.profile_gen.refine import _echo
+
+        named = ({"op": _echo(exc.op, 20), "index": exc.index}
+                 if isinstance(exc, RefineReplayError) else {})
         raise HTTPException(
             status_code=422,
-            detail={**_apply_refusal_kind(exc),
+            detail={**_apply_refusal_kind(exc), **named,
                     "message": public_message(exc, route="refine",
                                               job_id=body.job_id)},
         ) from exc
     job_id = str(uuid.uuid4())
-    record = {k: v for k, v in new_meta.items() if k != "replay_warnings"}
+    record = {k: v for k, v in new_meta.items() if k not in ("replay_warnings", "undone")}
+    if body.undo_index is not None:
+        record["undone"] = {"index": body.undo_index,
+                            "op": meta["refinements"][body.undo_index].get("op")}
     record["job_id"] = job_id
-    record["based_on"] = body.job_id
+    record["based_on"] = based_on
     record["project_id"] = proj.name
     record["points"] = list(new.columns)
     write_pending(str(proj.directory), job_id, new, record)
@@ -1572,7 +1675,9 @@ def _weather_answer(proj: AuthorizedProject) -> dict[str, Any]:
     except ProfileGenError as exc:
         window = {"unsupported": public_message(exc, route="weather")}
     return {**weather_prefs.resolved(proj.directory, snapshots), "window": window,
-            "time_basis": {"value": recorded, "assumed": "assumed" in recorded}}
+            "time_basis": {"value": recorded, "assumed": "assumed" in recorded},
+            # Where the current profiles came from (project-io 03), read-only.
+            "cutouts": weather_prefs.recorded_cutouts(proj.directory)}
 
 
 @project_router.get("/{name}/profiles/weather")
@@ -1597,6 +1702,8 @@ def put_weather_choice(
     except weather_prefs.WeatherChoiceError as exc:
         raise HTTPException(status_code=422, detail={"error_kind": "weather_choice",
                                                      "message": str(exc)}) from exc
+    except project_meta.MetadataBusy as exc:
+        raise _metadata_busy() from exc
     return _weather_answer(proj)
 
 
@@ -1608,8 +1715,16 @@ def clear_weather_choice(
 ):
     """Forget the saved choice: back to the snapshots' year."""
     _check_lock(proj, db, user)
-    weather_prefs.clear_choice(proj.directory)
+    try:
+        weather_prefs.clear_choice(proj.directory)
+    except project_meta.MetadataBusy as exc:
+        raise _metadata_busy() from exc
     return _weather_answer(proj)
+
+
+def _metadata_busy() -> HTTPException:
+    """The answer when metadata.json's lock stays busy past its bound."""
+    return HTTPException(status_code=409, detail=project_meta.busy_detail())
 
 
 @project_router.get("/{name}/profiles/compare")
@@ -1706,12 +1821,32 @@ def apply_profile(
                     "message": public_message(exc, route="apply", job_id=body.job_id)},
         ) from exc
 
+    _record_cutouts(proj, ctx, meta, [(component_type, body.component, attribute)])
+
     from routers.simulation import _state_update
 
     _state_update(status="idle")
     if warning:
         summary["warning"] = warning
     return summary
+
+
+def _record_cutouts(proj, ctx, meta: dict, targets: list[tuple[str, str, str]]) -> None:
+    """Record, in the project's metadata, the cutout the applied series came
+    from, or forget it when there was none (project-io 03). One write per
+    apply, under `ctx.mutation_lock`, the lock a save's metadata.json rewrite
+    and the settings PATCH hold, so neither can write back what it read before
+    this. The network write has happened, so a metadata failure is logged,
+    never raised."""
+    cutout = meta.get("cutout") if isinstance(meta.get("cutout"), dict) else None
+    try:
+        with ctx.mutation_lock:
+            weather_prefs.record_cutouts(
+                proj.directory, targets, cutout,
+                _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
+    except OSError:
+        logger.warning("profile apply: cutout record for %s not written",
+                       proj.name, exc_info=True)
 
 
 @project_router.post("/{name}/profiles/apply-batch")
@@ -1788,6 +1923,7 @@ def apply_profile_batch(
 
     push_undo_snapshot()
     applied: list[dict[str, Any]] = []
+    written: list[tuple[str, str, str]] = []
     for i, (component, series, component_type, attribute, member_meta) in enumerate(prepared):
         try:
             summary = assign_profile(ctx, component, series, member_meta,
@@ -1797,6 +1933,7 @@ def apply_profile_batch(
             kind = (_apply_refusal_kind(exc)["error_kind"]
                     if isinstance(exc, ProfileApplyError) else "write_failed")
             message = public_message(exc, route="apply", job_id=body.job_id)
+            _record_cutouts(proj, ctx, meta, written)
             raise HTTPException(status_code=409, detail={
                 "error_kind": "batch_partially_applied",
                 "message": f"{len(applied)} of {len(prepared)} written before "
@@ -1812,6 +1949,9 @@ def apply_profile_batch(
         if warning:
             summary["warning"] = warning
         applied.append(summary)
+        written.append((component_type, component, attribute))
+
+    _record_cutouts(proj, ctx, meta, written)
 
     from routers.simulation import _state_update
 

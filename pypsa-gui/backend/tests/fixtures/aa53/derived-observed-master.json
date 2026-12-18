@@ -1,0 +1,307 @@
+{
+ "derived": {
+  "answer_id": "fb7e5381-7aa9-40ac-b4dc-e00eb5ae1d48",
+  "owner_id": "d156005e-42a7-47b3-a1be-389562c0c6c5",
+  "project_id": "94390c60-8d51-4f46-baf4-e1abab6724df",
+  "records": {
+   "977311ee-960b-4beb-aa9d-24e2c47dd29e": {
+    "adapter_version": "capacity/1",
+    "definition_hash": "sha256:3209e6bdd7c12d06a0e6cf9b9a45dcb87334c00dc5014b94be3e7db7a5c94b94",
+    "evidence_id": "977311ee-960b-4beb-aa9d-24e2c47dd29e",
+    "expires_at": 1796578383.6549532,
+    "facts": [
+     {
+      "entity_id": "G1",
+      "formula_id": "observed-nominal-capacity/1",
+      "metric": "optimal_capacity",
+      "path": "/optimal_capacity",
+      "unit": "MW",
+      "value": 1000000.0
+     },
+     {
+      "entity_id": "G1",
+      "formula_id": "configured-nominal-capacity/1",
+      "metric": "configured_capacity",
+      "path": "/configured_capacity",
+      "unit": "MW",
+      "value": 20.0
+     }
+    ],
+    "org_id": "cff6f900-eeb9-4df1-a380-07de148344ef",
+    "owner_id": "d156005e-42a7-47b3-a1be-389562c0c6c5",
+    "project_id": "94390c60-8d51-4f46-baf4-e1abab6724df",
+    "raw": {
+     "component_class": "Generator",
+     "entity_id": "G1",
+     "extendable": true,
+     "index": [
+      "2026-01-01T00:00:00",
+      "2026-01-01T01:00:00"
+     ],
+     "maximum": 1000000.0,
+     "nominal": 20.0,
+     "optimal": 1000000.0,
+     "profile": "capacity/1",
+     "solve": {
+      "disclosure": null,
+      "gap": 0.0,
+      "kind": "lp",
+      "objective": 100.0,
+      "optimal": true
+     },
+     "valid_solve": true,
+     "version": 1
+    },
+    "record_kind": "evidence",
+    "request_scope": {
+     "component_class": "Generator",
+     "entity_id": "G1",
+     "metrics": [
+      "optimal_capacity",
+      "configured_capacity"
+     ],
+     "profile": "capacity/1",
+     "project_id": "94390c60-8d51-4f46-baf4-e1abab6724df",
+     "retain": false,
+     "version": 1
+    },
+    "scope": {
+     "end": "2026-01-01T01:00:00",
+     "entity_id": "G1",
+     "kind": "current_run",
+     "start": "2026-01-01T00:00:00"
+    },
+    "slots": [
+     {
+      "disposition": "answered",
+      "metric": "optimal_capacity",
+      "requested_snapshots": 1
+     },
+     {
+      "disposition": "answered",
+      "metric": "configured_capacity",
+      "requested_snapshots": 1
+     }
+    ],
+    "solve_stamp": {
+     "exact": "5ab0970843503183b1092b735605a259d5b70b5141cf9b56321f196b2624a9ab",
+     "input": "5d1b89f8e65bbaa1d76f4543d1ed8002cb695771e0468cf612dfec66b8adb3b2"
+    },
+    "source_kind": "scoped_result",
+    "source_sha256": "a89a32f48d338747499dca429775c5680702ecf83e040a8103b7c91653420e27",
+    "validity": {
+     "as_of": 1796491983.6549416,
+     "coverage": "requested_population",
+     "warnings": [
+      "The capacity after the solve is the nominal capacity in the solve, optimised where the asset is extendable. The configured capacity is the input nominal capacity before the solve. The availability limits are not applied to either figure."
+     ]
+    },
+    "version": 1,
+    "window": {
+     "end": "2026-01-01T01:00:00",
+     "snapshots": 2,
+     "start": "2026-01-01T00:00:00",
+     "weight_basis": {
+      "configured_capacity": "none",
+      "optimal_capacity": "none"
+     }
+    }
+   },
+   "fb7e5381-7aa9-40ac-b4dc-e00eb5ae1d48": {
+    "answer_id": "fb7e5381-7aa9-40ac-b4dc-e00eb5ae1d48",
+    "blocks": [
+     {
+      "entity_id": "G1",
+      "formula_id": "observed-nominal-capacity/1",
+      "id": "optimal_capacity",
+      "kind": "computed",
+      "metric": "optimal_capacity",
+      "path": "/optimal_capacity",
+      "source": {
+       "evidence_id": "977311ee-960b-4beb-aa9d-24e2c47dd29e",
+       "path": "/optimal_capacity"
+      },
+      "unit": "MW",
+      "value": 1000000.0
+     },
+     {
+      "entity_id": "G1",
+      "formula_id": "configured-nominal-capacity/1",
+      "id": "configured_capacity",
+      "kind": "computed",
+      "metric": "configured_capacity",
+      "path": "/configured_capacity",
+      "source": {
+       "evidence_id": "977311ee-960b-4beb-aa9d-24e2c47dd29e",
+       "path": "/configured_capacity"
+      },
+      "unit": "MW",
+      "value": 20.0
+     }
+    ],
+    "definition_hash": "sha256:3209e6bdd7c12d06a0e6cf9b9a45dcb87334c00dc5014b94be3e7db7a5c94b94",
+    "derived": [
+     {
+      "formula_id": "difference/1",
+      "id": "built",
+      "kind": "derived",
+      "operands": [
+       "optimal_capacity",
+       "configured_capacity"
+      ],
+      "unit": "MW",
+      "value": 999980.0
+     }
+    ],
+    "expires_at": 1796578383.9989762,
+    "interpretations": [],
+    "owner_id": "d156005e-42a7-47b3-a1be-389562c0c6c5",
+    "project_id": "94390c60-8d51-4f46-baf4-e1abab6724df",
+    "receipt": {
+     "checked_block_ids": [
+      "optimal_capacity",
+      "configured_capacity"
+     ],
+     "content_sha256": "7d0371ff7744bbe60ea36cf60af7d02095a16b479b75f2b5a806a97c7b8cf892",
+     "derived": [
+      {
+       "formula_id": "difference/1",
+       "id": "built",
+       "operands": [
+        "optimal_capacity",
+        "configured_capacity"
+       ],
+       "unit": "MW",
+       "value": 999980.0
+      }
+     ],
+     "evidence_ids": [
+      "977311ee-960b-4beb-aa9d-24e2c47dd29e"
+     ],
+     "limitations": [],
+     "policy_version": "2",
+     "request_complete": true,
+     "request_scope": {
+      "component_class": "Generator",
+      "entity_id": "G1",
+      "metrics": [
+       "optimal_capacity",
+       "configured_capacity"
+      ],
+      "profile": "capacity/1",
+      "project_id": "94390c60-8d51-4f46-baf4-e1abab6724df",
+      "retain": false,
+      "version": 1
+     },
+     "result_slots": [
+      {
+       "disposition": "answered",
+       "metric": "optimal_capacity",
+       "requested_snapshots": 1
+      },
+      {
+       "disposition": "answered",
+       "metric": "configured_capacity",
+       "requested_snapshots": 1
+      }
+     ],
+     "reviewed_claim_ids": [],
+     "reviewer_status": "not_required"
+    },
+    "record_kind": "answer",
+    "text": "Generator G1. Requested time steps (1 Jan 2026, 00:00\u201301:00).\nThe capacity of a generator is its nominal active power, in MW.\nThe configured capacity is the input nominal capacity before the solve. The solve may build a different capacity.\nThe capacity is built to its upper bound.\nCapacity after the solve: 1,000,000 MW.\nConfigured input capacity (before the solve): 20 MW.\nThe capacity after the solve is the nominal capacity in the solve, optimised where the asset is extendable. The configured capacity is the input nominal capacity before the solve. The availability limits are not applied to either figure.\nDerived built (difference/1 of optimal_capacity, configured_capacity): 999980 MW.",
+    "turn_id": "aa9d3f3f-a6d5-42a3-ad53-7c4654765d8c",
+    "verdict": "passed",
+    "version": 1
+   }
+  }
+ },
+ "observed": {
+  "answer_id": "cb218c3a-0854-44f5-a4b4-3d884c910890",
+  "owner_id": "38c3656a-b037-4069-b85c-8c9eabb40637",
+  "project_id": "1d1a2aa4-8390-4ba8-bf10-70d72c3e5fa4",
+  "records": {
+   "2fc1ebfb-9148-4fe6-8ab7-3e190d65dfe6": {
+    "adapter_version": "static-input/1",
+    "evidence_id": "2fc1ebfb-9148-4fe6-8ab7-3e190d65dfe6",
+    "expires_at": 1796578404.5262134,
+    "facts": [
+     {
+      "entity_id": "L1",
+      "metric": "p_set",
+      "path": "/p_set",
+      "unit": "MW",
+      "value": 5.0
+     },
+     {
+      "entity_id": "L1",
+      "metric": "q_set",
+      "path": "/q_set",
+      "unit": "MVar",
+      "value": 0.0
+     }
+    ],
+    "org_id": "11aa47d1-a1e0-4dd1-8ad9-2b9210eabe49",
+    "owner_id": "38c3656a-b037-4069-b85c-8c9eabb40637",
+    "project_id": "1d1a2aa4-8390-4ba8-bf10-70d72c3e5fa4",
+    "record_kind": "evidence",
+    "scope": {
+     "component_class": "Load",
+     "entity_id": "L1",
+     "kind": "static"
+    },
+    "source_kind": "configured_input",
+    "source_sha256": "cd0b27a32fca108f169b3e105d91bd79746fd476b1fc57ef2b64f1b816f6d3a4",
+    "validity": {
+     "as_of": 1796492004.5262125,
+     "coverage": "static_input",
+     "outcome": "completed",
+     "warnings": [
+      "Static configured input; time-series overrides are not checked."
+     ]
+    },
+    "version": 1
+   },
+   "cb218c3a-0854-44f5-a4b4-3d884c910890": {
+    "answer_id": "cb218c3a-0854-44f5-a4b4-3d884c910890",
+    "blocks": [
+     {
+      "entity_id": "L1",
+      "id": "load-input",
+      "kind": "observed",
+      "metric": "p_set",
+      "path": "/p_set",
+      "source": {
+       "evidence_id": "2fc1ebfb-9148-4fe6-8ab7-3e190d65dfe6",
+       "path": "/p_set"
+      },
+      "unit": "MW",
+      "value": 5.0
+     }
+    ],
+    "expires_at": 1796578404.5542872,
+    "interpretations": [],
+    "owner_id": "38c3656a-b037-4069-b85c-8c9eabb40637",
+    "project_id": "1d1a2aa4-8390-4ba8-bf10-70d72c3e5fa4",
+    "receipt": {
+     "checked_block_ids": [
+      "load-input"
+     ],
+     "content_sha256": "d3b3fe3cf8fcb430d4ac46b5f610418e3bde7a7397499463818d703c1fde4086",
+     "evidence_ids": [
+      "2fc1ebfb-9148-4fe6-8ab7-3e190d65dfe6"
+     ],
+     "limitations": [],
+     "policy_version": "1",
+     "reviewed_claim_ids": [],
+     "reviewer_status": "not_required"
+    },
+    "record_kind": "answer",
+    "text": "Configured Load input L1: p_set = 5 MW.\nStatic inputs; time-series overrides are not checked.",
+    "turn_id": "cbb9fea7-76c6-4e8a-8b10-e052e690b4d9",
+    "verdict": "passed",
+    "version": 1
+   }
+  }
+ }
+}

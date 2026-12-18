@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The edit-lock banner no longer uses an em dash; the load-flow "Dispatch saved from load flow" warning no longer shows after an LP-only re-solve of a project that once ran a flow; the Load flow "Transmission losses" card is hidden on a network with no lines or transformers instead of advising a Solver settings switch that changes nothing.

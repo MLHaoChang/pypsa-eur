@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The checked-answer card text for the emissions, system-cost, bus-price, branch-loading and AC branch-loading profiles now reads as plain sentences, with the CO2 price in the app's notation and no raw engine terms.

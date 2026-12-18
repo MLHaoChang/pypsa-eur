@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): "Download request list" and "Upload answers" on the data-gap card (Guided and Expert): the data-request workbook route pair, a read-back log of refused cells, and supplied rows shown with their provenance and status.

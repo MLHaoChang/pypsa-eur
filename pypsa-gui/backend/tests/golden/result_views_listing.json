@@ -37,7 +37,7 @@
    },
    {
     "id": "capex",
-    "label": "Capacity Expansion",
+    "label": "Capacity expansion",
     "data": "available",
     "shown": false,
     "card": "capacity"
@@ -68,8 +68,7 @@
     "label": "Load Flow",
     "data": "available",
     "shown": true,
-    "card": "grid",
-    "verification": "displayed_data"
+    "card": "grid"
    },
    {
     "id": "grid_code",
@@ -154,6 +153,34 @@
     "data": "available",
     "shown": false,
     "card": "reliability"
+   },
+   {
+    "id": "grid_risk",
+    "label": "Grid risk to production",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
+    "id": "products",
+    "label": "Products",
+    "data": "available",
+    "shown": false,
+    "card": "capacity"
+   },
+   {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
    },
    {
     "id": "investment",
@@ -216,7 +243,7 @@
    },
    {
     "id": "capex",
-    "label": "Capacity Expansion",
+    "label": "Capacity expansion",
     "data": "available",
     "shown": false,
     "card": "capacity"
@@ -325,6 +352,34 @@
     "data": "available",
     "shown": false,
     "card": "reliability"
+   },
+   {
+    "id": "grid_risk",
+    "label": "Grid risk to production",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
+    "id": "products",
+    "label": "Products",
+    "data": "available",
+    "shown": false,
+    "card": "capacity"
+   },
+   {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
    },
    {
     "id": "investment",
@@ -407,6 +462,34 @@
     "card": "reliability"
    },
    {
+    "id": "grid_risk",
+    "label": "Grid risk to production",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
+    "id": "products",
+    "label": "Products",
+    "data": "available",
+    "shown": false,
+    "card": "capacity"
+   },
+   {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
     "id": "overview",
     "label": "Overview (advanced)",
     "data": "available",
@@ -415,7 +498,7 @@
    },
    {
     "id": "capex",
-    "label": "Capacity Expansion (advanced)",
+    "label": "Capacity expansion (advanced)",
     "data": "available",
     "shown": false,
     "card": "capacity"
@@ -432,8 +515,7 @@
     "label": "Load Flow (advanced)",
     "data": "available",
     "shown": true,
-    "card": "grid",
-    "verification": "displayed_data"
+    "card": "grid"
    },
    {
     "id": "grid_code",
@@ -586,6 +668,34 @@
     "card": "reliability"
    },
    {
+    "id": "grid_risk",
+    "label": "Grid risk to production",
+    "data": "available",
+    "shown": false,
+    "card": "reliability"
+   },
+   {
+    "id": "products",
+    "label": "Products",
+    "data": "available",
+    "shown": false,
+    "card": "capacity"
+   },
+   {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
     "id": "overview",
     "label": "Overview (advanced)",
     "data": "available",
@@ -594,7 +704,7 @@
    },
    {
     "id": "capex",
-    "label": "Capacity Expansion (advanced)",
+    "label": "Capacity expansion (advanced)",
     "data": "available",
     "shown": false,
     "card": "capacity"

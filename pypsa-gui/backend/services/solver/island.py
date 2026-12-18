@@ -37,7 +37,10 @@ lifetime), as the reserve margin does.
 grid-forming storage also holds B(t) = ΔP⁺(t)·(start_s + sync_s)/3600, the
 energy until the slowest genset has joined. B enters (a)'s row for storage
 in both RT and the GFM set, so one MWh is not counted twice; otherwise it is
-its own row. ΔP⁺ is I2b's step below, as a linear expression, unless a
+its own row. Each fixed grid-forming battery also holds its own share of
+B(t) above its floor (``Island-gfm-bridge-<s>``, SH 40): its droop split
+K_s/ΣK_fixed over the fixed ones; an extendable one has the aggregate rows
+only (``_gfm_shares``; the facts' ``gfm_bridge_share`` names each). ΔP⁺ is I2b's step below, as a linear expression, unless a
 caller passes ``delta_p_plus``. B carries max(ΔP⁺, 0) through a variable
 b ≥ ΔP⁺, b ≥ 0 in the same row. The UPS bridge applies when islanding is
 unplanned (``seamless`` or ``ups_bridged``), not to a ``planned`` transfer.
@@ -60,7 +63,8 @@ X_u enters only rows a larger X loosens, so it settles at min(L_it, p_nom_u).
 By scenario (the plan's matrix): every scenario gets the steady-island GFM
 MVA row (GFM s_nom plus every genset's) and the spinning minimum load
 p_g ≥ p_min_pu·p_nom_g. ``seamless`` adds upward headroom (GFM storage plus
-spinning gensets ≥ ΔP⁺), downward power (GFM p_s + p_nom ≥ ΔP⁻), SoC room
+spinning gensets, each at min(its headroom, its load step) ≥ ΔP⁺),
+downward power (GFM p_s + p_nom ≥ ΔP⁻), SoC room
 (GFM max_hours·p_nom − e(t−1) ≥ ΔP⁻·t_curt/3600, t_curt from the ``gfl_fw``
 units; none, and the exporting hours are reported by
 ``not_islandable_hours`` instead), the GFM MVA at 0⁺ (GFM plus spinning
@@ -95,9 +99,9 @@ a unit that cannot run (p_nom 0, not extendable) cannot trip. In these rows a
 genset is credited at min(its (b↑) share, its load step,
 load_step_max_pct·P_n: gridspine frequency.py:632, ``step_mw``), what it
 gives inside I6's window; its ramp after the step is not credited
-(conservative). **Known gap:** E1's own rows still credit a genset's full
-headroom, so a spinning genset counts for more at the islanding step than in
-the event rows (``.scratch/guided-smoke-2026-10-16/issues/04-e1-genset-credit.md``).
+(conservative). E1's own up row (Island-headroom-up) credits a genset the
+same way, so a spinning genset counts the same at the islanding step as in
+the event rows.
 
 **Ledgered:** PV is left out (conservative); the site is a copperplate (the
 hub's one-way site transformer is not seen here; I4 catches it at the island
@@ -145,11 +149,17 @@ import pathlib
 import numpy as np
 import pandas as pd
 
+from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
 
 
 class IslandRefusal(ValueError):
     """The island rows cannot be built as asked; the message says why."""
+
+
+class IslandLinearisedModularRefusal(IslandRefusal, LinearisedModularRefusal):
+    """The island's linearised UC with a modular committable unit (GK A G1 on #2310): an
+    ``IslandRefusal`` for the island callers, a ``LinearisedModularRefusal`` for the plan's."""
 
 
 def strategy_refusal(*, solve_strategy: str, sclopf: bool) -> str | None:
@@ -321,19 +331,20 @@ def _wrap_with_island(network, user_fn, cfg, island=_UNSET, log_queue=None,
 
 
 def island_extra_functionality(island, *, user_fn=None, delta_p_plus=None, emit=None,
-                               event_rows=True):
+                               event_rows=True, check=False):
     """The ``extra_functionality`` callback that adds the island rows.
 
     ``delta_p_plus`` overrides the ``seamless`` step ΔP⁺ in MW (a number, a
     Series on the snapshots, or ``callable(n, sns)`` returning either); None,
     the default, builds it from the PCC Links and the late UPSs (I2b).
     ``event_rows`` is a test seam: False keeps the islanding step (E1) rows
-    alone; production never passes it."""
+    alone; production never passes it. ``check`` adds the rows to a solve
+    that sizes nothing (``add_island_rows``)."""
     def fn(n, snapshots):
         if user_fn is not None:
             user_fn(n, snapshots)
         add_island_rows(n, snapshots, island, delta_p_plus=delta_p_plus, emit=emit,
-                        event_rows=event_rows)
+                        event_rows=event_rows, check=check)
     return fn
 
 
@@ -428,6 +439,10 @@ OPERATIONAL_ATTR = "_ic_operational"
 # A fixed-size run (F1; = sweep.FIXED_DESIGN_ATTR): nothing is sized, but the
 # linearised UC still runs (it is a real dispatch).
 FIXED_DESIGN_ATTR = "_fixed_design"
+# The gensets the project's own solve sized, on the island survival check's
+# fixed copy (``services.adequacy.island_survival``): never committed there
+# either, so the check has the own solve's rows.
+AS_SIZED_ATTR = "_island_as_sized"
 
 
 def _sizable(n, island) -> list[tuple[str, str]]:
@@ -475,9 +490,14 @@ def uc_gensets(n, island, gensets=None) -> tuple[list[str], dict[str, str]]:
         gensets = [u for u, s in island["units"].items() if s["kind"] == "genset"
                    and (u in n.generators.index or u in n.links.index)]
     committed, skipped = [], {}
+    as_sized = getattr(n, AS_SIZED_ATTR, None) or ()
     for g in gensets:
         frame = n.generators if g in n.generators.index else n.links
-        if bool(frame.at[g, "p_nom_extendable"]):
+        if g in as_sized:
+            # The island survival check's copy: the own solve sized this
+            # genset, so it never committed it; the check keeps its rows.
+            skipped[g] = "not committed: extendable in the project's own solve"
+        elif bool(frame.at[g, "p_nom_extendable"]):
             # Owner, 2026-10-13 (option A): never committed, not refused; it
             # keeps I2b's spinning rule.
             skipped[g] = "not committed: extendable (big-M bilinear)"
@@ -514,6 +534,11 @@ def linearised_uc(n, island):
             saved.append((frame, g, frame.at[g, "committable"], frame.at[g, "p_min_pu"]))
             frame.at[g, "committable"] = True
             frame.at[g, "p_min_pu"] = float(p_min)
+        if committed:
+            # Every island caller (the plan, the campus island study, the survival check) passes
+            # this keyword to PyPSA, which rejects it with a modular committable unit (the DC CCGT).
+            refuse_linearised_modular(n, {"linearized_unit_commitment": True},
+                                      error=IslandLinearisedModularRefusal)
         yield {"linearized_unit_commitment": True} if committed else {}
     finally:
         for frame, g, was_committable, was_p_min in saved:
@@ -539,6 +564,9 @@ def solve_uc(network, cfg, island=_UNSET):
 
 
 def _default_solve(n, extra_functionality, **kw):
+    from services.solver.link_ports import ensure_link_port_frames
+
+    ensure_link_port_frames(n)  # the disposable copy; study harness #42
     return n.optimize(solver_name="highs", extra_functionality=extra_functionality, **kw)
 
 
@@ -565,13 +593,24 @@ def binding_rows(n, tol=1e-6) -> list[dict]:
     return out
 
 
+BINDING_NOT_AVAILABLE = ("not available: a unit-commitment (mixed-integer) solve has no duals, so the "
+                         "binding island rows cannot be read")
+
+
+def _integer_solve(n) -> bool:
+    """The solved model has integer or binary variables (committable or modular units)."""
+    m = getattr(n, "model", None)
+    return m is not None and (len(m.binaries) > 0 or len(m.integers) > 0)
+
+
 def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     """The islanding variants as separate solves of copies of ``n`` (Q3):
     a baseline with no island rows, and one solve per scenario (the
     sidecar's, or ``scenarios``). Reports each objective (the annualised
     cost), the **cost of island capability** (scenario − baseline), the
     **cost of seamless islanding** (seamless − ups_bridged), and the binding
-    rows with their hours and duals. A refused or failed variant is recorded
+    rows with their hours and duals (None, with ``binding_note``, after a
+    mixed-integer solve, which has no duals). A refused or failed variant is recorded
     with its reason and has no cost. ``solve(n, extra_functionality, **kw)``
     returns (status, condition); HiGHS by default."""
     import copy
@@ -619,6 +658,11 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         variants[sc] = {"status": "ok", "condition": cond, "objective": float(c.objective),
                         "binding": binding_rows(c, tol),
                         "facts": getattr(c, "_island_facts", None)}
+        if _integer_solve(c):
+            # A unit-commitment (mixed-integer) solve has no duals: "none binding" would be a check that
+            # compared nothing (DC study chain 02, GK A on #2310), so the rows are not available.
+            variants[sc]["binding"] = None
+            variants[sc]["binding_note"] = BINDING_NOT_AVAILABLE
         # Ticket 08: the tiers set the order only where the sidecar gives no explicit blocks.
         if "pickup_blocks" not in one["requirements"]["values"]:
             variants[sc]["pickup_sequence"] = pickup_sequence(c)
@@ -640,16 +684,21 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
 
 
 def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
-                    event_rows=True) -> dict:
+                    event_rows=True, check=False) -> dict:
     """Add (a), (b) and (c) to ``n.model`` and record what was built on
     ``n._island_facts``. ``event_rows`` is a test seam: False keeps the
-    islanding step (E1) rows alone; production never passes it."""
+    islanding step (E1) rows alone; production never passes it.
+
+    ``check`` (study harness 12, ``island_survival``): the rows are added to
+    a dispatch-only solve too, where they size nothing and test the plan as
+    built; a row the fixed sizes cannot hold is then an ``IslandRefusal`` or
+    an infeasible LP, never a skipped row. Every other caller leaves it off."""
     # gridspine through the guarded seam (a build without it then says so).
     from services.adequacy.activity import active_mask
     from services.adequacy.island_config import GFM_CONTROLS
 
     emit = emit or (lambda msg: None)
-    skipped = dispatch_only(n, island)
+    skipped = None if check else dispatch_only(n, island)
     if skipped:
         n._island_facts = {"skipped": skipped}
         emit(f"island rows skipped ({skipped}); they size the site, and this solve cannot")
@@ -704,6 +753,7 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     facts = {"n_plus_k": k, "ride_through_storage": rt, "critical_loads": critical,
              "truncated": False, "periods": {}, "fuel": {"status": "not checked"},
              "seamless_bridge": None, "missing": missing, "surplus": None,
+             "gfm_bridge_share": {},
              "uc": ({"status": "linearised (u may be fractional)", "committed": committed,
                      "not_committed": not_committed} if req.get("linearised_uc")
                     else {"status": "off"}),
@@ -822,6 +872,11 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
         own = [s for s in gfm_p if s not in rt_p]
         if own and not bridge.is_zero():
             _reserve_row(n, m, sns, sns_p, coord, own, bridge, f"Island-gfm-bridge{tag}")
+        # SH 40 (SH40-BRIDGE): each grid-forming battery also holds its own
+        # share of B(t), as gridspine's screen judges each battery on its own.
+        if gfm_p and not bridge.is_zero():
+            facts["gfm_bridge_share"][str(period)] = _gfm_share_rows(
+                n, m, sns, sns_p, coord, tag, units, gfm_p, bridge, _f0(island))
 
         # (b) every UPS holds its IT load for bridge_s, when islanding is
         # unplanned (the matrix: a planned transfer needs no bridge).
@@ -912,8 +967,10 @@ def _row(m, lhs: _Lin, rhs: _Lin, name, coord, refuse=None, facts=None) -> bool:
     if not terms:
         short = float(np.max(np.asarray(const, dtype=float))) if np.size(const) else 0.0
         if short > 1e-6:
-            raise IslandRefusal(f"{refuse or name}: short by {short:.4g} with nothing this "
+            exc = IslandRefusal(f"{refuse or name}: short by {short:.4g} with nothing this "
                                 "solve can size")
+            exc.row, exc.short = refuse or name, short   # a fixed check that failed, not a bad input
+            raise exc
         return False
     expr = terms[0]
     for t in terms[1:]:
@@ -986,7 +1043,13 @@ def _cut_coefficients(n, island) -> dict:
     extendable units and what one MW of each adds to the quantity a cut
     bounds, as the I2b rows count it (M: a droop GFM's τ_f/(2R), a VSM's
     H_v/pf, a spinning genset's H/cos φ·η; ΣK: 1/(R·f0), ·η for a genset;
-    headroom: 1 for GFM storage, η for a spinning genset upward)."""
+    headroom: 1 for GFM storage; upward, a spinning genset's credit per MW,
+    η·min(max p_max_pu − p_min_pu, load_step_max_pct/100), as the rows
+    credit it).
+
+    A non-spinning genset has no inertia or headroom_up coefficient (not
+    online at 0⁺, I2b); it keeps its droop_gain (ΣK counts gensets once
+    joined)."""
     from services.adequacy.island_config import GFM_CONTROLS
 
     units, f0 = island["units"], _f0(island)
@@ -1010,7 +1073,7 @@ def _cut_coefficients(n, island) -> dict:
                 out["droop_gain"].append((name, comp, eta / (v["droop_pct"] / 100.0 * f0)))
             if u.get("spinning"):                    # online at 0⁺
                 out["inertia"].append((name, comp, v["H_s"] / v["cos_phi_r"] * eta))
-                out["headroom_up"].append((name, comp, eta))
+                out["headroom_up"].append((name, comp, _genset_credit_per_mw(n, name, v)))
     return out
 
 
@@ -1058,6 +1121,85 @@ def _reserve_row(n, m, sns, sns_p, coord, names, need: _Lin, cname):
     for s in names:
         _add_soc_before(lhs, n, sns, sns_p, s, float(n.storage_units.at[s, "efficiency_dispatch"]))
     _row(m, lhs, need, cname, coord)
+
+
+#: The per-battery bridge share rule (SH 40, GK A R1), as the facts name it,
+#: and what an extendable battery's entry says.
+GFM_SHARE_RULE = "droop split K_s/ΣK_fixed over the fixed grid-forming batteries"
+GFM_AGGREGATE_ONLY = "aggregate row only"
+
+
+def _gfm_shares(n, units, gfm, f0) -> dict:
+    """``{battery: share of B(t)}`` (GK A R1). A fixed grid-forming battery:
+    its droop gain over the fixed ones', K_s/ΣK_fixed with K = p_nom/(R·f0),
+    as gridspine's frequency model splits a step between them
+    (``frequency.Unit.k``, a VSM on its droop as well). Exact when none is
+    extendable; with an extendable one built, ΣK_fixed is smaller than the
+    island's ΣK, so the share is larger (conservative) and stays linear. ΣK
+    leaves gensets out: a genset online at 0⁺ takes part too, but its
+    governor lags (T_g) and is held to its load step, so leaving it out keeps
+    each share at or above what the battery gives. A fixed battery at 0 MW:
+    share 0. An extendable battery: ``GFM_AGGREGATE_ONLY`` (a share of 1
+    would force it built; K_s/ΣK is bilinear), held by the aggregate rows
+    only; the screen still judges it. ΣK_fixed 0: every fixed share 0, no
+    division."""
+    su = n.storage_units
+    fixed = [s for s in gfm if not bool(su.at[s, "p_nom_extendable"])]
+    k = {s: float(su.at[s, "p_nom"]) / (units[s]["values"]["droop_pct"] / 100.0 * f0) for s in fixed}
+    total = sum(k.values())
+    return {s: (k[s] / total if total > 0.0 else 0.0) if s in k else GFM_AGGREGATE_ONLY for s in gfm}
+
+
+def _e_min_pu(n, s) -> float:
+    """The battery's floor as a share of its energy capacity: PyPSA's
+    StorageUnit has no minimum state of charge, so 0, unless the network
+    carries an ``e_min_pu`` column on its storage units (a reserve floor the
+    project states), which the bridge never draws below."""
+    series = n.storage_units_t.get("e_min_pu") if hasattr(n.storage_units_t, "get") else None
+    if series is not None and s in getattr(series, "columns", ()):
+        raise IslandRefusal(f"storage unit {s} has a time-varying e_min_pu, which the grid-forming "
+                            "bridge row does not read per hour; state one value")
+    if "e_min_pu" not in n.storage_units.columns:
+        return 0.0
+    v = n.storage_units.at[s, "e_min_pu"]
+    if v is None or v != v:
+        return 0.0
+    v = float(v)
+    if v < 0.0:
+        raise IslandRefusal(f"storage unit {s}: e_min_pu {v:g} is below 0, which would count "
+                            "energy below empty toward the grid-forming bridge")
+    if v >= 1.0:
+        raise IslandRefusal(f"storage unit {s}: e_min_pu {v:g} is 1 or more, which leaves no "
+                            "energy above the floor for the grid-forming bridge")
+    return v
+
+
+def _gfm_share_rows(n, m, sns, sns_p, coord, tag, units, gfm, bridge: _Lin, f0) -> dict:
+    """One row per fixed grid-forming battery s with a share above 0 (SH 40,
+    GK A R1):
+
+        η_s·(e_s(t−1) − e_min_pu,s·max_hours_s·p_nom_s) ≥ share_s·B(t)
+
+    named ``Island-gfm-bridge-<s>{tag}``. η is ``efficiency_dispatch``,
+    e(t−1) and its first-snapshot term are ``_add_soc_before``'s, and B(t) is
+    the aggregate rows' own MWh (ΔP⁺·(start_s + sync_s)/3600), as in
+    ``Island-energy`` / ``Island-gfm-bridge``; those rows stay. Unlike them,
+    this row reads the energy above the battery's floor (``_e_min_pu``).
+    Grid-forming storage is a StorageUnit here (the GFM set is read from
+    ``storage_units``), so there is no Store split's discharge Link to read
+    η from. Returns the facts: the rule and each share."""
+    shares = _gfm_shares(n, units, gfm, f0)
+    su = n.storage_units
+    for s in gfm:
+        if shares[s] == GFM_AGGREGATE_ONLY or not shares[s] > 0.0:
+            continue
+        eta = float(su.at[s, "efficiency_dispatch"])
+        lhs = _add_soc_before(_Lin(sns_p), n, sns, sns_p, s, eta)
+        floor = _e_min_pu(n, s)
+        if floor:
+            _add_nominal(lhs, n, "StorageUnit", s, -eta * floor * float(su.at[s, "max_hours"]))
+        _row(m, lhs, bridge.scaled(shares[s]), f"Island-gfm-bridge-{s}{tag}", coord)
+    return {"rule": GFM_SHARE_RULE, "shares": shares}
 
 
 def _it_load(n, units, u, sns_p) -> pd.Series:
@@ -1342,7 +1484,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
 
     def headroom_up(without=None, credit=None):
         """(b↑) less ``without``'s own share; ``credit``: a genset's share
-        replaced (the event rows' step credit)."""
+        replaced by its step credit (E1's up row and the event rows)."""
         up = _Lin(sns_p)
         for s in gfm:
             if s == without:
@@ -1355,17 +1497,18 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
             up.add(credit[g] if credit is not None else genset_room(g))
         return up
 
-    # The event rows credit a genset at min(its (b↑) share, its load step):
-    # inside I6's window a joined genset gives at most its step,
-    # load_step_max_pct·P_n (gridspine frequency.py:632, ``step_mw``), before
-    # its ramp (not credited). x_g ≤ both and enters only rows a larger x_g
-    # loosens, so it settles at the min (as Island-ups-relief does).
+    # Every up row (E1's and the event rows) credits a genset at min(its (b↑)
+    # share, its load step): inside I6's window a joined genset gives at most
+    # its step, load_step_max_pct·P_n (gridspine frequency.py:632,
+    # ``step_mw``), before its ramp (not credited). x_g ≤ both and enters only
+    # rows a larger x_g loosens, so it settles at the min (as
+    # Island-ups-relief does).
     credit = {}
-    for g in (online + spinning) if event_rows else ():
-        x = m.add_variables(lower=0.0, coords=[coord], name=f"Island-event-genset-credit-{g}{tag}")
-        _row(m, genset_room(g), _Lin(sns_p).var(x), f"Island-event-genset-room-{g}{tag}", coord)
+    for g in online + spinning:
+        x = m.add_variables(lower=0.0, coords=[coord], name=f"Island-genset-credit-{g}{tag}")
+        _row(m, genset_room(g), _Lin(sns_p).var(x), f"Island-genset-room-{g}{tag}", coord)
         _row(m, on_out(_Lin(sns_p), g, spec(g)["load_step_max_pct"] / 100.0), _Lin(sns_p).var(x),
-             f"Island-event-genset-step-{g}{tag}", coord)
+             f"Island-genset-step-{g}{tag}", coord)
         credit[g] = _Lin(sns_p).var(x)
 
     # (b↓) downward power: the GFM storage absorbs the surplus.
@@ -1378,7 +1521,7 @@ def _seamless_rows(n, m, sns, sns_p, coord, tag, *, units, gensets, spinning, gf
             p_store(down, s, 1.0)
         return down
 
-    up, down = headroom_up(), headroom_down()
+    up, down = headroom_up(credit=credit), headroom_down()
     _row(m, up, dp_up, f"Island-headroom-up{tag}", coord, facts=facts)
     _row(m, down, dp_down, f"Island-headroom-down{tag}", coord, facts=facts)
     if event_rows:
@@ -1467,15 +1610,22 @@ def _rating_max(n, comp, name) -> float:
     return float(static.at[name, "p_nom"])
 
 
-def _genset_credit_max(n, g, values) -> float:
-    """The most a genset's event credit can be (the infeasibility hint's
-    bound): min(its room at full commitment and its minimum load, its load
-    step), at its largest rating and availability."""
+def _genset_credit_per_mw(n, g, values) -> float:
+    """The most one MW of a genset's rating adds to its up credit (E1 and the
+    event rows), on the delivered side: η·min(its room at full commitment
+    and its minimum load, max p_max_pu − p_min_pu; its load step,
+    load_step_max_pct/100), at its largest availability."""
     comp, eta = _genset_out(n, g)
-    p_nom = _rating_max(n, comp, g) * eta
     avail = float(_dense(n, comp, "p_max_pu", n.snapshots, [g])[g].max())
-    room = p_nom * (avail - float(values.get("p_min_pu", 0.0) or 0.0))
-    return max(0.0, min(room, p_nom * values["load_step_max_pct"] / 100.0))
+    room = avail - float(values.get("p_min_pu", 0.0) or 0.0)
+    return max(0.0, eta * min(room, values["load_step_max_pct"] / 100.0))
+
+
+def _genset_credit_max(n, g, values) -> float:
+    """The most a genset's up credit can be (the infeasibility hint's bound):
+    its credit per MW at its largest rating."""
+    comp, _ = _genset_out(n, g)
+    return _rating_max(n, comp, g) * _genset_credit_per_mw(n, g, values)
 
 
 def _event_rows(n, m, sns_p, coord, tag, *, units, gfm, gensets, active, period, p_out, p_store,
@@ -1696,10 +1846,27 @@ def _period_label(period, sns_p) -> int:
     return int(first.year) if hasattr(first, "year") else 0
 
 
+#: How a split unit (DC 14b) takes each value column of the unit table from
+#: its element: ``additive`` (MW, MWh) scaled by its ``pypsa_share``, so the
+#: units sum back to the element; ``state`` copied to every unit. Every
+#: column must be listed, so a new one is classified before it is split.
+UNIT_COLUMN_SPLIT = {
+    "soc_start_mwh": "additive",
+    "online": "state",
+    "headroom_up_mw": "additive",
+    "headroom_down_mw": "additive",
+    "p_ups_it_mw": "additive",
+}
+
+
 def island_hourly(n, island, unit_ids=None):
     """``(island_unit_hourly, island_hourly)`` for a solved hub network and
     its validated sidecar, as gridspine's contracts (I3a). ``unit_ids`` maps
-    a PyPSA name to the campus unit id (default: the PyPSA name).
+    a PyPSA name to the campus unit id (default: the PyPSA name), or to
+    ``[(unit id, share), ...]`` for an element a DC 14 layout splits over
+    several units (``units_by_pypsa_name``): each unit gets its share of the
+    element's rows (e(t−1), headroom and a UPS's IT load scaled by it; the
+    online state copied), so the units' rows sum back to the element's.
 
     Per period, hour and scenario, with the I2b/I2c definitions:
     ΔP⁺ = p_imp − Σ_late min(L_it, p_nom), ΔP⁻ = −p_imp + Σ_transferring L_it
@@ -1721,6 +1888,20 @@ def island_hourly(n, island, unit_ids=None):
     units, req, f0 = island["units"], island["requirements"], _f0(island)
     vals = req["values"]
     unit_ids = dict(unit_ids or {})
+
+    def shares(x) -> list:
+        ids = unit_ids.get(x, x)
+        return [(ids, 1.0)] if isinstance(ids, str) else list(ids)
+
+    def unit_frames(key, hours, x, cols) -> list:
+        unknown = set(cols) - set(UNIT_COLUMN_SPLIT)
+        if unknown:
+            raise IslandRefusal(f"island_hourly: the unit column(s) {sorted(unknown)} are neither "
+                                "additive nor a state; classify them in UNIT_COLUMN_SPLIT")
+        return [pd.DataFrame({"period": key, "hour": hours, "unit_id": uid,
+                              **{c: v * share if UNIT_COLUMN_SPLIT[c] == "additive" else v
+                                 for c, v in cols.items()}})
+                for uid, share in shares(x)]
     solved = any(len(getattr(getattr(n, ts), attr, pd.DataFrame()).columns)
                  for ts, attr in (("generators_t", "p"), ("storage_units_t", "p"),
                                   ("storage_units_t", "state_of_charge"), ("links_t", "p0")))
@@ -1830,10 +2011,10 @@ def island_hourly(n, island, unit_ids=None):
                 p_min = float(getattr(n, _LIST_NAMES[comp]).at[g, "p_min_pu"])
             up = (d["u"] * d["avail"] * d["nom"] - d["p"]).clip(lower=0.0)
             down = (d["p"] - d["u"] * p_min * d["nom"]).clip(lower=0.0) * (d["u"] > 0)
-            unit_rows.append(pd.DataFrame({
-                "period": key, "hour": hours, "unit_id": unit_ids.get(g, g), "soc_start_mwh": nan,
-                "online": d["u"].to_numpy(dtype=float), "headroom_up_mw": up.to_numpy(dtype=float),
-                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan}))
+            unit_rows += unit_frames(key, hours, g, {
+                "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
+                "headroom_up_mw": up.to_numpy(dtype=float),
+                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
@@ -1845,9 +2026,7 @@ def island_hourly(n, island, unit_ids=None):
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
                        "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
-            unit_rows.append(pd.DataFrame({"period": key, "hour": hours,
-                                           "unit_id": unit_ids.get(s, s), "soc_start_mwh": soc,
-                                           **row}))
+            unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))
     return (validate_island_unit_hourly(unit_df),

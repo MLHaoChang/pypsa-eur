@@ -198,21 +198,60 @@ def adopt(project_dir: pathlib.Path, site_id: str, expected_legacy_digest: str,
         return _commit(project_dir, site_id, gen, 1, None, crash)
 
 
-def _chain_receipt(project_dir: pathlib.Path, site_id: str, pointer: dict[str, Any],
-                   proposal_id: str) -> dict[str, Any] | None:
-    """The committed receipt of `proposal_id` anywhere in the pointed chain, else None."""
-    gen_id: str | None = pointer["generation"]
+def _chain(project_dir: pathlib.Path, site_id: str, gen_id: str | None):
+    """
+    The generations from `gen_id` back through their parents, newest first.
+    The walk ends at a missing file: a copy carries only the pointed
+    generation (the closure), so its history ends there and older receipts
+    belong to the source project.
+    """
     while gen_id and GENERATION_ID_RE.match(gen_id):
         path = scene_dir(project_dir, site_id) / GENERATIONS / gen_id / GENERATION_FILE
         if not path.exists():
-            # A copy carries only the pointed generation (the closure), so its
-            # history ends there: older receipts belong to the source project.
-            return None
+            return
         gen = json.loads(path.read_text(encoding="utf-8"))
+        yield gen
+        gen_id = gen.get("parent")
+
+
+def _chain_receipt(project_dir: pathlib.Path, site_id: str, pointer: dict[str, Any],
+                   proposal_id: str) -> dict[str, Any] | None:
+    """The committed receipt of `proposal_id` anywhere in the pointed chain, else None."""
+    for gen in _chain(project_dir, site_id, pointer["generation"]):
         receipt = gen.get("receipt")
         if receipt and receipt["proposal_id"] == proposal_id:
             return receipt
-        gen_id = gen.get("parent")
+    return None
+
+
+PROPOSAL_ID_RE = re.compile(r"^p-[0-9a-f]{32}$")
+
+
+def detach_record(project_dir: pathlib.Path, site_id: str, proposal_id: Any) -> dict[str, Any] | None:
+    """
+    SC-02d: what the detach `proposal_id` removed, read from this site's own
+    pointed chain: its receipt's keys and their parent generation's
+    placements, groups and associations. None for an id of the wrong form,
+    one not in this chain, a proposal that is not a detach, or a chain that no
+    longer holds the parent (a copy carries only the pointed generation).
+    """
+    if not isinstance(proposal_id, str) or not PROPOSAL_ID_RE.match(proposal_id):
+        return None
+    with project_lock(project_dir):
+        pointer = _read_pointer(project_dir, site_id)
+        if pointer is None:
+            return None
+        # The detach's generation is followed by its parent: the state before it.
+        chain = _chain(project_dir, site_id, pointer["generation"])
+        for gen in chain:
+            receipt = gen.get("receipt") or {}
+            if receipt.get("proposal_id") != proposal_id:
+                continue
+            parent = next(chain, None)
+            if not isinstance(receipt.get("detached"), dict) or parent is None:
+                return None
+            return {"keys": receipt["detached"], "placements": (parent.get("site") or {}).get("placements") or {},
+                    "groups": parent.get("groups") or [], "associations": parent.get("associations") or []}
     return None
 
 
@@ -257,6 +296,11 @@ def apply(project_dir: pathlib.Path, site_id: str, proposal: dict[str, Any], exp
         revision = pointer["revision"] + 1
         receipt = {"proposal_id": proposal["id"], "input_hash": proposal["input_hash"],
                    "revision": revision, "changed": sorted(changes)}
+        if proposal.get("detached"):
+            # SC-02d: key -> the uid it was bound to, so an undo finds the same instances.
+            receipt["detached"] = copy.deepcopy(proposal["detached"])
+        if proposal.get("route_only"):
+            receipt["route_only"] = True  # GK B G1: never read back through the chat
         gen.update(parent=pointer["generation"], receipt=receipt)
         _commit(project_dir, site_id, gen, revision, receipt, crash)
         return receipt

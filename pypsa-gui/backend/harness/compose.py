@@ -77,6 +77,10 @@ _UNTRUSTED_DATA_CLAUSE = _prompts.load("untrusted_data_clause")["text"].format(
     open=_UNTRUSTED_OPEN, close=_UNTRUSTED_CLOSE,
 )
 
+# project-viewer-role 01: appended per turn, after the cached prefix, only
+# when the caller may view but not change the active project.
+_VIEW_ONLY = _prompts.load("view_only")["text"]
+
 # Deixis, prompt half: stable policy, so it rides the cached system block;
 # the per-turn context does NOT (see _format_ui_context).
 _p = _prompts.load("assistant_stance")
@@ -287,6 +291,18 @@ def _results_card_addendum(session: Any) -> str | None:
     return "\n".join(lines)
 
 
+def _requirements_addendum(session: Any) -> str | None:
+    """Study harness issue 23: the durable thread's active requirements,
+    fenced as data. A read that fails leaves the block out; the dispatch
+    check reads the thread again and refuses on its own."""
+    from harness import requirements
+
+    try:
+        return requirements.addendum(session)
+    except Exception:  # noqa: BLE001 — per-turn context never fails a turn
+        return None
+
+
 def _format_ui_context(ui_context: dict[str, Any] | None) -> str | None:
     """
     Render what the user is looking at, for the USER turn.
@@ -339,6 +355,26 @@ def _format_ui_context(ui_context: dict[str, Any] | None) -> str | None:
         # with no class is ambiguous across component tables.
         if klass and name:
             lines.append(f"  selected component: {klass} '{name}'")
+
+    # SC-07 S1 (D11, GK B G5): the open Site, re-read on the server. The
+    # browser's `site_scene` hint only names the Site; every value below comes
+    # from the owned scene and /flow verdicts, inside this same untrusted fence.
+    if isinstance(ui_context.get("site_scene"), dict):
+        from services.site_scene import chat as site_scene_chat
+
+        scene_block = site_scene_chat.context_block(ui_context["site_scene"])
+        for line in (scene_block or "").split("\n")[1:]:
+            add("site 3d", line.lstrip("- "))
+
+    # project-io 05 S3: the model-import preview the user is asking about, by its
+    # sha only (checked as 64 lowercase hex); the rows come from read_import_preview.
+    from services.model_import_previews import valid_sha
+
+    preview = ui_context.get("model_import_preview")
+    if valid_sha(preview):
+        lines.append(f"  model import preview: {preview} (read it with read_import_preview)")
+    elif preview is not None:
+        logger.info("model_import_preview hint dropped: not a sha256")
 
     # Guided only (§6.2). An Expert context — `ui_mode: 'expert'` or no key —
     # adds nothing here, so its block is byte-identical to before P25.
@@ -421,6 +457,7 @@ def _build_system_prompt(
     session: ChatSession,
     live_meta: str | None = None,
     include_tools: bool = True,
+    memory: str | None = None,
 ) -> str:
     """
     Build the system prompt for one turn. Kept small — the agent learns the
@@ -484,6 +521,11 @@ def _build_system_prompt(
         # bodies arrive through use_skill). TOOLS-ON ONLY: it names a tool.
         # A NEW part, the sanctioned way past the pinned constants.
         *( [_skills_block()] if include_tools else [] ),
+        # Assistant memory (plan §3.1) — the standing block, built by
+        # `harness.memory_recall.standing_block`: FACTS in a fence, in both
+        # modes; its one tool hint is there only when tools are offered.
+        # Byte-stable until memory changes. "" or None adds nothing.
+        memory or "",
         _DOMAIN_GUIDE if include_tools else _DOMAIN_GUIDE_FACTS,
         _SOLVER_ERROR_DECODER if include_tools else _SOLVER_ERROR_DECODER_FACTS,
         _PRICE_CONGESTION_GUIDE if include_tools else _PRICE_CONGESTION_GUIDE_FACTS,

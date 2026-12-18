@@ -56,6 +56,8 @@ def test_it_is_registered_with_its_sidecars_and_series():
     assert json.loads((TPL_DIR / TID / T.SOLVER_FILE).read_text()) == \
         json.loads(json.dumps(T.solver_config(TID)))
     shipped = json.loads((TPL_DIR / TID / "price_series" / "meta.json").read_text())
+    for entry in shipped["series"]:  # the generator adds each file's hash (study harness 14)
+        assert entry.pop("sha256")
     assert shipped == json.loads(json.dumps(M.series_meta()))
 
 
@@ -78,9 +80,11 @@ def test_the_network_matches_the_spec():
     n = T.BUILDERS[TID]()
     assert len(n.snapshots) == 8760 and n.snapshots[0] == pd.Timestamp("2030-01-01")
     assert n.links.at["grid_export", "p_nom"] == 70.0 and n.links.at["grid_import", "p_nom"] == 20.0
-    for g, mw in (("wind_farm", 60.0), ("pv_plant", 50.0)):
+    for g, mw in (("wind_farm", 60.0), ("pv_plant", 50.0 / 1.2)):  # TCU06-AC-1: p_nom is the AC rating
         assert n.generators.at[g, "p_nom_extendable"]
-        assert n.generators.at[g, "p_nom_min"] == n.generators.at[g, "p_nom_max"] == mw
+        assert n.generators.at[g, "p_nom_min"] == n.generators.at[g, "p_nom_max"] == pytest.approx(mw)
+        if g == "pv_plant":
+            assert n.generators.at[g, "dc_ac_ratio"] == 1.2
         assert n.generators.at[g, "overnight_cost"] > 0
     assert n.storage_units.at["bess", "p_nom_max"] == 50.0
     assert n.storage_units.at["bess", "max_hours"] == 2.0
@@ -225,6 +229,22 @@ def test_curtailment_splits_by_cause_on_the_base_case(solved):
     causes = {c: sum(p["by_cause_mwh"][c] for p in out["plants"].values())
               for c in ("export_limit", "negative_price")}
     assert causes["export_limit"] > 0 and causes["negative_price"] > 0, causes
+
+
+def test_curtailment_by_cause_without_the_export_flow_is_not_established(solved):
+    """Study harness 50: a project saved before link flows were kept reloads with its
+    link ports emptied; the split then names why, it never raises."""
+    from services.results.curtailment import curtailment_by_cause
+
+    n, cfg, _da = solved
+    kept = n.links_t.p0
+    try:
+        n.links_t.p0 = kept.iloc[:, 0:0]
+        out = curtailment_by_cause(n, cfg.commercial)
+    finally:
+        n.links_t.p0 = kept
+    assert out["status"] == "not_established" and out["reason"] == "export_flow_missing"
+    assert set(out["plants"]) == set(curtailment_by_cause(n, cfg.commercial)["plants"])
 
 
 @pytest.mark.live_solve
@@ -606,3 +626,59 @@ def test_revenue_by_stream_on_the_base_case(solved):
     assert (rows["om"][on] < 0).all()
     payload = assemble_finance_sections(res, case).sections["project"].payload
     assert payload["revenue_streams"]["rows"][0]["id"] == "ppa"
+
+
+def test_the_pv_profile_is_scaled_to_the_ac_rating():
+    """TCU06-AC-1: p_nom is the AC rating, so p_max_pu is the DC capacity factor times the DC/AC
+    ratio, capped at 1 (the inverter clips)."""
+    n = T.BUILDERS[TID]()
+    _wind, sun = M.profiles()
+    pu = n.generators_t.p_max_pu["pv_plant"].to_numpy()
+    assert pu == pytest.approx((sun.to_numpy() * 1.2).clip(max=1.0))
+    assert pu.max() <= 1.0
+    assert (pu > sun.to_numpy() + 1e-9).any()
+
+
+def test_the_arbitrage_warning_reads_in_plain_words(client, tmp_projects_dir):
+    """Template-e2e 14: the readiness warning names the grid trade in plain words, with the
+    import and export prices, and no raw code as its title."""
+    _create(client)
+    issues = client.post("/api/simulation/preflight").json()["issues"]
+    hit = [i for i in issues if i["code"] == "commercial.arbitrage_loop_via_storage"]
+    assert len(hit) == 1
+    title, msg = hit[0]["title"], hit[0]["message"]
+    assert "." not in title and "_" not in title, title
+    assert msg.startswith("With the storage bess, the site can buy electricity from the grid at -31.44 per MWh"), msg
+    assert "sell it back at 184.46 per MWh" in msg and "193.74 per MWh" in msg
+    assert "snapshot" not in msg and "Link" not in msg and "LP" not in msg, msg
+    # Walk process 05: the template charges from the grid on purpose, so the warning says so.
+    assert "that is intended" in msg and "limit its grid charging" in msg, msg
+    assert "really pays this" not in msg, msg
+
+
+@pytest.mark.live_solve
+def test_the_app_run_never_retires_the_fixed_plants(client, tmp_projects_dir):
+    """Template-e2e 14: through the app's own routes (create, run, read the generators as the
+    results page does), the wind and PV plants the IPP owns keep their nameplate."""
+    import time
+
+    _create(client)
+    assert client.post("/api/simulation/run").status_code == 200
+    t0 = time.time()
+    while client.get("/api/simulation/status").json().get("status") == "running":
+        assert time.time() - t0 < 500, "the run did not finish"
+        time.sleep(0.5)
+    assert client.get("/api/simulation/status").json()["condition"] == "optimal"
+    name = "ipp"
+
+    def kept(when):
+        rows = {r["name"]: r for r in client.get("/api/network/generators").json()}
+        for g, mw in (("wind_farm", M.WIND_MW), ("pv_plant", M.PV_MW_AC)):
+            assert rows[g]["p_nom"] == pytest.approx(mw), (when, g)
+            assert rows[g]["p_nom_opt"] == pytest.approx(rows[g]["p_nom"]), (when, g)
+
+    kept("after the solve")
+    # The walk's path (GK B2 (3) c): saved, then reopened from disk.
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    assert client.get(f"/api/projects/{name}").status_code == 200
+    kept("after save and reopen")

@@ -8,6 +8,8 @@ set NODE=%ROOT%\pypsa-gui\.nodeenv\Scripts\node.exe
 set NPM=%ROOT%\pypsa-gui\.nodeenv\Scripts\npm.cmd
 set BACKEND=%ROOT%\pypsa-gui\backend
 set FRONTEND=%ROOT%\pypsa-gui\frontend
+rem A local development run: a per-install SECRET_KEY unless one is set.
+set PYPSAGUI_DEV=1
 
 echo Starting PyPSA GUI...
 echo Backend:  http://localhost:8000

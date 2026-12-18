@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect } from 'vitest'
 import { buildSiteLayout, objectKey, type SiteInput, type SiteObject } from './layout'
 import { DEFAULT_LIBRARY, PACKING, type AssetType } from './assetLibrary'
 import { rectOf, rectDistance, rectsOverlap, betweenSegment, segmentRectDistance, bearingDeg, angleDiffDeg } from './placementCheck'
@@ -538,3 +538,52 @@ describe('buildSiteLayout — placement rules (S2)', () => {
   })
 })
 
+
+describe('native scene buildings (SC-02)', () => {
+  const site: SiteInput = { ...empty, generators: [gen({ name: 'G1' }), gen({ name: 'SUN', carrier: 'solar', p_nom: 1 })], storageUnits: [su({ name: 'BESS' })] }
+
+  it('no buildings: the layout is exactly what it was', () => {
+    expect(buildSiteLayout({ ...site, buildings: [] }).objects).toEqual(buildSiteLayout(site).objects)
+  })
+
+  it('packed objects go around a building in their way', () => {
+    const before = buildSiteLayout(site).objects.find(o => o.name === 'BESS')!
+    const [x, y] = before.origin
+    const ring: [number, number][] = [[x - 20, y - 20], [x + 20, y - 20], [x + 20, y + 20], [x - 20, y + 20]]
+    const after = buildSiteLayout({ ...site, buildings: [{ id: 'b', label: 'Building 1', footprint: ring, height_m: 8 }] }).objects
+    for (const o of after.filter(o => o.type !== 'Bus')) {
+      expect(rectsOverlap(rectOf(o), { x0: x - 20, x1: x + 20, y0: y - 20, y1: y + 20 })).toBe(false)
+    }
+  })
+
+  it('a roof placement on a building without a height stays on the ground', () => {
+    const ring: [number, number][] = [[100, 100], [140, 100], [140, 140], [100, 140]]
+    const layout = buildSiteLayout({
+      ...site, buildings: [{ id: 'flat', label: 'Building 1', footprint: ring, height_m: 0 }],
+      placements: { 'Generator:SUN': { x: 120, y: 120, heading: 0, on: 'roof:flat' } },
+    })
+    const sun = layout.objects.find(o => o.name === 'SUN')!
+    expect(sun.roof).toBeUndefined()
+    expect(sun.elevation).toBeUndefined()
+    expect(objectKey(sun)).toBe('Generator:SUN')
+  })
+})
+
+// UX 37 A3 (expert-catalogue 04b): three.js cannot read var(), so an object's
+// colour is its type token resolved for the current theme; a rebuild after a
+// theme toggle (SiteCanvas re-lays out on useThemeTick) carries the new value.
+describe('object colours follow the theme', () => {
+  afterEach(() => {
+    document.documentElement.style.removeProperty('--color-asset-bess')
+    delete document.documentElement.dataset.theme
+  })
+  it('a rebuilt layout reads the type token of the theme it is built in', () => {
+    const root = document.documentElement
+    const bess = () => buildSiteLayout({ ...empty, storageUnits: [su({ name: 'BESS 1' })] }).objects.find(o => o.kind === 'bess')!
+    root.dataset.theme = 'light'; root.style.setProperty('--color-asset-bess', '#5b21b6')
+    expect(bess().color).toBe('#5b21b6')
+    root.dataset.theme = 'dark'; root.style.setProperty('--color-asset-bess', '#a78bfa')
+    expect(bess().color).toBe('#a78bfa')
+    expect(DEFAULT_LIBRARY.find(t => t.id === 'bess')!.color).toBe('#a78bfa')
+  })
+})

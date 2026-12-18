@@ -73,8 +73,12 @@ def test_c1_lost_load_voll() -> None:
     _step("voll_eur_per_mwh in /results/lost_load payload", ok)
     ok2 = _has_in("frontend/src/api/simulation.ts", "voll_eur_per_mwh: number")
     _step("voll_eur_per_mwh in API client type", ok2)
-    ok3 = _has_in("frontend/src/pages/results/AggregatedOverview.tsx",
-                  "voll_eur_per_mwh")
+    # The Overview reads it through `vollOf` (results/summary.ts), which
+    # takes the payload's VOLL and never derives 0 from a null total.
+    ok3 = (_has_in("frontend/src/pages/results/summary.ts",
+                   "ll?.voll_eur_per_mwh")
+           and _has_in("frontend/src/pages/results/AggregatedOverview.tsx",
+                       "vollOf("))
     _step("Overview reads voll_eur_per_mwh", ok3)
 
 
@@ -84,7 +88,7 @@ def test_c2_lines_table_s_nom_opt() -> None:
     # component rather than inspecting the removed duplicate table.
     parent = (REPO / "frontend/src/pages/results/LoadFlow.tsx").read_text(encoding="utf-8")
     text = (REPO / "frontend/src/pages/results/BranchLoading.tsx").read_text(encoding="utf-8")
-    has_header = '<BranchLoading ' in parent and 'Optimized MVA (s_nom_opt)' in text
+    has_header = '<BranchLoading ' in parent and 'Optimised MVA' in text
     has_expansion_class = "text-accent font-semibold" in text and "expanded" in text
     _step("s_nom_opt column header present", has_header)
     _step("expanded-line callout (class change)", has_expansion_class)

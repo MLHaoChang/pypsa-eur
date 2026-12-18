@@ -14,8 +14,9 @@ each period reports its binding hour (least headroom), where
   (``electric_loads``: all but those on a product bus or a non-electric
   energy carrier such as H2, gas or heat, which are offtakes; a flexible
   conversion unit such as an electrolyser is a decision and is not counted;
-  the in-hour peak of an AI-training load is a few per cent higher, which the
-  scorecard reports separately);
+  the in-hour peak of an AI-training load, or of a mixed load's training part,
+  is a few per cent higher, which the scorecard reports separately; inference
+  and flat loads have no in-hour step modelled, DC 05c);
 * the energized import is min(p_nom × the Link's p_max_pu(t), the
   energization schedule's E(t)) per import Link and hour
   (``services.adequacy.energization.capped_mw``); a normally open tie supplies 0;
@@ -34,7 +35,8 @@ each period reports its binding hour (least headroom), where
   full (the optimistic dispatch), discharging min(shortfall, Σ p_nom,
   energy above R) and recharging from the headroom at ≤ Σ p_nom. Only power
   is free twice (on grid loss the shaving stops); energy is counted once.
-  Committed ``ride_through_storage`` StorageUnits only; a UPS bridges
+  Committed ``ride_through_storage`` StorageUnits and split storages (a
+  Store named, AS-11) only; a UPS bridges
   seconds and is not firm.
 
 ``firm`` is a list of contributions, one entry per source of firm MW, at the
@@ -46,6 +48,8 @@ unknown: its ``headroom_mw`` is None and ``unset`` names the inputs, so
 neither the 422 nor the scorecard reads the placeholder as a number.
 """
 from __future__ import annotations
+
+import datetime
 
 import numpy as np
 import pandas as pd
@@ -89,19 +93,100 @@ def in_service(df, name: str, year: int | None) -> bool:
     return built <= 0 or built <= year < built + life
 
 
+def _storages(n) -> dict:
+    """Every storage by name, in either layout (AS-11): a StorageUnit, or a
+    split storage (a ``Store`` with charger and discharger ``Link``s) named
+    by its Store, from ``storage_inventory.list_storages``."""
+    from services.solver.storage_inventory import list_storages
+    return {e.name: e for e in list_storages(n)}
+
+
+def _rows(n, e) -> list[tuple]:
+    """The ``(frame, row)`` pairs of one storage: the StorageUnit, or the
+    split storage's charger, discharger and Store."""
+    if e.charger is None:
+        return [(n.storage_units, e.name)]
+    return [(n.links, e.charger), (n.links, e.discharger), (n.stores, e.name)]
+
+
+def _extendable(n, e) -> bool:
+    """Sized by the run: the StorageUnit, or any of a split storage's three rows."""
+    def flag(df, row):
+        col = "e_nom_extendable" if df is n.stores else "p_nom_extendable"
+        return col in df.columns and bool(df.at[row, col])
+    return any(flag(df, row) for df, row in _rows(n, e))
+
+
+def storage_sizes(n, u: str, entries: dict | None = None) -> tuple[float, float, float, float]:
+    """``(p_mw, stored_mwh, eta_store, eta_dispatch)`` of storage ``u`` from
+    its inventory entry, one rule for both layouts: AC-side P, store-side E
+    (a StorageUnit's p_nom × max_hours, a split storage's Store)."""
+    e = (_storages(n) if entries is None else entries)[u]
+    return e.p_nom_mw, e.e_nom_mwh, e.eff_store, e.eff_dispatch
+
+
 def committed_storage(n, names, year: int | None = None) -> tuple[list[str], list[str]]:
-    """(committed, unsized) StorageUnits among ``names`` in service in
-    ``year``: committed is fixed with a rating; unsized is extendable, sized
-    by the run, which counts 0 as an extendable genset does."""
-    su = n.storage_units
-    live = [u for u in names if u in su.index and in_service(su, u, year)]
-    unsized = [u for u in live if bool(su.at[u, "p_nom_extendable"])]
-    return [u for u in live if u not in unsized and float(su.at[u, "p_nom"]) > 0], unsized
+    """(committed, unsized) storages among ``names`` in service in ``year``:
+    StorageUnits, and split storages named by their Store, in service only
+    while all three of their rows (charger, discharger, Store) are, so the
+    latest build year and the earliest end of life decide; a row whose own
+    ``active`` is false is out of service. Committed is
+    fixed with a rating; unsized is extendable, sized by the run, which
+    counts 0 as an extendable genset does."""
+    entries = _storages(n)
+
+    def in_use(e) -> bool:   # a missing ``active`` column means active
+        return all(in_service(df, row, year) and ("active" not in df.columns or bool(df.at[row, "active"]))
+                   for df, row in _rows(n, e))
+
+    live = [u for u in names if u in entries and in_use(entries[u])]
+    unsized = [u for u in live if _extendable(n, entries[u])]
+    return [u for u in live if u not in unsized and entries[u].p_nom_mw > 0], unsized
 
 
-def deliverable_mwh(su, u: str) -> float:
-    """A StorageUnit's deliverable energy: efficiency_dispatch × p_nom × max_hours."""
-    return float(su.at[u, "efficiency_dispatch"]) * float(su.at[u, "p_nom"]) * float(su.at[u, "max_hours"])
+def deliverable_mwh(n, u: str, entries: dict | None = None) -> float:
+    """A storage's deliverable energy: efficiency_dispatch × stored energy,
+    the same rule for both layouts."""
+    _p, e, _s, d = storage_sizes(n, u, entries)
+    return d * e
+
+
+#: The DC-03 backup strings' name prefix (``services.adequacy.dc_backup``).
+BACKUP_STRING_PREFIX = "backup_bess_"
+#: The redundant backup strings' prefix (beyond the N the rule needs).
+BACKUP_SPARE_PREFIX = f"{BACKUP_STRING_PREFIX}spare_"
+
+
+def without_backup(island: dict | None) -> dict | None:
+    """``island`` with the backup strings (``BACKUP_STRING_PREFIX``) taken out
+    of the ride-through set: they hold their charge for an outage and never
+    shave the site peak (DC-03, GK A ruling 3); the reserve the shaving
+    batteries keep is net of the strings' own deliverable energy
+    (``backup_strings_mwh``, GK A 3). The sidecar itself keeps them for the
+    island study."""
+    if not island:
+        return island
+    req = island.get("requirements") or {}
+    names = req.get("ride_through_storage")
+    if names is None:
+        names = [u for u, d in (island.get("units") or {}).items() if d.get("kind") == "bess"]
+    kept = [u for u in names if not str(u).startswith(BACKUP_STRING_PREFIX)]
+    if len(kept) == len(names) and "ride_through_storage" in req:
+        return island
+    return {**island, "requirements": {**req, "ride_through_storage": kept}}
+
+
+def backup_strings_mwh(n, island: dict | None, year: int | None = None) -> float:
+    """The outage energy the backup strings hold for the island (GK A Q2):
+    the N strings in the ride-through set and in service in ``year`` (not
+    the spares, ``BACKUP_SPARE_PREFIX``) × their MW × the sustained time."""
+    rt = ride_through_batteries(n, island, year)
+    strings = [u for u in rt["names"] if str(u).startswith(BACKUP_STRING_PREFIX)
+               and not str(u).startswith(BACKUP_SPARE_PREFIX)]
+    if not strings or not rt["sustained_h"]:
+        return 0.0
+    entries = _storages(n)
+    return sum(storage_sizes(n, u, entries)[0] for u in strings) * rt["sustained_h"]
 
 
 def ride_through_batteries(n, island: dict | None, year: int | None = None) -> dict:
@@ -118,7 +203,6 @@ def ride_through_batteries(n, island: dict | None, year: int | None = None) -> d
     names = req.get("ride_through_storage")
     if names is None:
         names = [u for u, d in (island.get("units") or {}).items() if d.get("kind") == "bess"]
-    su = n.storage_units
     names, unsized = committed_storage(n, names, year)
     if not names:
         return {**none, "unsized": unsized, "reason": "no committed ride-through battery"}
@@ -127,12 +211,14 @@ def ride_through_batteries(n, island: dict | None, year: int | None = None) -> d
         return {**none, "unsized": unsized,
                 "reason": "no sustained ride-through time in the island requirements: "
                           "no battery is counted as firm"}
-    stored = {u: float(su.at[u, "p_nom"]) * float(su.at[u, "max_hours"]) for u in names}
+    entries = _storages(n)
+    sizes = {u: storage_sizes(n, u, entries) for u in names}
+    stored = {u: sizes[u][1] for u in names}
     total = sum(stored.values()) or 1.0
-    eta_d = sum(float(su.at[u, "efficiency_dispatch"]) * stored[u] for u in names) / total
-    eta_s = sum(float(su.at[u, "efficiency_store"]) * stored[u] for u in names) / total
-    return {"names": names, "unsized": unsized, "p_mw": sum(float(su.at[u, "p_nom"]) for u in names),
-            "e_mwh": sum(deliverable_mwh(su, u) for u in names), "eta_store": eta_s,
+    eta_d = sum(sizes[u][3] * stored[u] for u in names) / total
+    eta_s = sum(sizes[u][2] * stored[u] for u in names) / total
+    return {"names": names, "unsized": unsized, "p_mw": sum(sizes[u][0] for u in names),
+            "e_mwh": sum(deliverable_mwh(n, u, entries) for u in names), "eta_store": eta_s,
             "eta_dispatch": eta_d, "sustained_h": float(d), "reason": None}
 
 
@@ -177,6 +263,19 @@ def outage_reserve_mwh(n, island: dict | None, mask=None, delivered=None,
     return r, words
 
 
+def shaving_reserve_mwh(n, island: dict | None, mask=None, delivered=None,
+                        year: int | None = None) -> tuple[float, str]:
+    """The outage reserve the shaving batteries keep: the whole set's
+    (``outage_reserve_mwh``, backup strings included) net of the in-service
+    backup strings' own deliverable energy (GK A 3), and the words."""
+    reserve, words = outage_reserve_mwh(n, island, mask, delivered, year)
+    held = backup_strings_mwh(n, island, year)
+    if held > 0:
+        reserve = max(0.0, reserve - held)
+        words += f", less {held:.4g} MWh held in the backup strings"
+    return reserve, words
+
+
 def _shave(short: np.ndarray, spare: np.ndarray, rt: dict, reserve: float, hours: float) -> np.ndarray:
     """The batteries' discharge MW per hour of one period: a state-of-charge
     walk that starts full, discharges min(shortfall, Σ p_nom, energy above
@@ -207,20 +306,30 @@ def _non_electric(carrier: str) -> bool:
     return bool(words) and (words[0] in NON_ELECTRIC_CARRIERS or "heat" in carrier.lower())
 
 
+def bus_carrier(n, bus) -> str:
+    return str(n.buses.at[bus, "carrier"]) if bus in n.buses.index and "carrier" in n.buses.columns else ""
+
+
+def electric_bus(n, bus) -> bool:
+    """A bus whose power is electric MW: not a product bus
+    (``process_products.is_product_bus``) nor a non-electric energy carrier
+    (``NON_ELECTRIC_CARRIERS``)."""
+    from services.process_products import is_product_bus
+
+    return not (is_product_bus(n, bus) or _non_electric(bus_carrier(n, bus)))
+
+
 def load_split(n) -> tuple[list[str], list[tuple[str, str, str]]]:
     """(electric Loads, left out as ``(load, bus, carrier)``): every Load
     counts except one on a product bus (``process_products.is_product_bus``)
     or on a non-electric energy carrier (``NON_ELECTRIC_CARRIERS``)."""
-    from services.process_products import is_product_bus
-
     electric, out = [], []
     for load in n.loads.index:
         bus = n.loads.at[load, "bus"]
-        carrier = str(n.buses.at[bus, "carrier"]) if bus in n.buses.index and "carrier" in n.buses.columns else ""
-        if is_product_bus(n, bus) or _non_electric(carrier):
-            out.append((str(load), str(bus), carrier))
-        else:
+        if electric_bus(n, bus):
             electric.append(load)
+        else:
+            out.append((str(load), str(bus), bus_carrier(n, bus)))
     return electric, out
 
 
@@ -267,11 +376,43 @@ def _energized(n, link: str) -> np.ndarray:
     hour without a schedule value is not capped by it (``capped_mw``)."""
     from services.adequacy.energization import capped_mw
 
+    return capped_mw(n, link, _own_mw(n, link))
+
+
+def _own_mw(n, link: str) -> np.ndarray:
+    """p_nom × the Link's own p_max_pu(t) in MW per snapshot, before the schedule."""
     ts = n.links_t.p_max_pu
     pu = (ts[link].reindex(n.snapshots).to_numpy(dtype=float) if link in ts.columns
           else np.full(len(n.snapshots), float(n.links.at[link, "p_max_pu"])))
-    own = float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
-    return capped_mw(n, link, own)
+    return float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
+
+
+def limit_cause(n, sched: dict, t: int) -> tuple[str | None, float, int]:
+    """Why the energized import at snapshot ``t`` sits under the schedule, over the
+    scheduled Links (``sched``: {Link: E(t) array}, finite at ``t`` where it is called):
+    ("envelope", 0, 0) when every Link under its schedule value E(t) has p_nom ≥ E(t) >
+    p_nom × p_max_pu(t); ("rating", Σ p_nom, how many Links) when each has p_nom < E(t)
+    and p_max_pu(t) = 1; ("mixed", 0, 0) when the causes differ or both apply to a Link;
+    (None, 0, 0) when no Link is under its schedule value."""
+    kinds, rating, count = set(), 0.0, 0
+    for l, e in sched.items():
+        sched_l = max(float(e[t]), 0.0)
+        own = float(_own_mw(n, l)[t])
+        if own >= sched_l - 1e-9:
+            continue
+        p_nom = float(n.links.at[l, "p_nom"])
+        if p_nom >= sched_l - 1e-9:
+            kinds.add("envelope")
+        elif own < p_nom - 1e-9:
+            kinds.add("mixed")   # the rating and p_max_pu(t) both hold it under
+        else:
+            kinds.add("rating")
+            rating += p_nom
+            count += 1
+    if not kinds:
+        return None, 0.0, 0
+    kind = next(iter(kinds)) if len(kinds) == 1 else "mixed"
+    return (kind, rating, count) if kind == "rating" else (kind, 0.0, 0)
 
 
 def delivered_mw(n) -> np.ndarray | None:
@@ -315,7 +456,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     are at the binding hour; ``peak_mw`` is the period's highest load and
     ``energized_max_mw`` its highest energized import. An empty list when the
     network has no import Link (an island-only site has no connection to check)."""
-    from services.adequacy.energization import energized_links
+    from services.adequacy.energization import energization_mw, energized_links
 
     links = import_links(n)
     if not links:
@@ -326,20 +467,23 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     eff = {l: float(n.links.at[l, "efficiency"]) for l in links}
     energized = {l: _energized(n, l) for l in links}
     total_e = sum(energized.values())
+    sched = {l: energization_mw(n, l) for l in links if l in scheduled}
     delivered = sum(energized[l] * eff[l] for l in links)
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
     not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
     snaps = list(n.snapshots)
+    multi = len(_periods(n)) > 1
     out = []
+    shaving = without_backup(island)
     for label, mask in _periods(n):
         idx = np.flatnonzero(mask)
         if not idx.size:
             continue
         shave = np.zeros(idx.size)
-        rt = ride_through_batteries(n, island, period_year(label))
+        rt = ride_through_batteries(n, shaving, period_year(label))
         if rt["names"]:
-            reserve, words = outage_reserve_mwh(n, island, mask, delivered, period_year(label))
+            reserve, words = shaving_reserve_mwh(n, island, mask, delivered, period_year(label))
             free = max(0.0, rt["e_mwh"] - reserve)
             shave = _shave(load[idx] - cap0[idx], cap0[idx] - load[idx], rt, reserve, hours)
             bess_rule = (f"{rt['p_mw']:g} MW / {rt['e_mwh']:.4g} MWh, {free:.4g} MWh above the "
@@ -353,7 +497,22 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         missing = list((unset or {}).get(label, []))
         firm = [{"source": "gensets", "mw": firm_mw, "rule": rule},
                 {"source": "ride-through batteries", "mw": float(shave[j]), "rule": bess_rule}]
-        out.append({"period": label, "binding_snapshot": str(snaps[t]), "load_mw": float(load[t]),
+        sched_t = None
+        if sched and all(e is not None and np.isfinite(e[t]) for e in sched.values()):
+            sched_t = float(sum(max(float(e[t]), 0.0) for e in sched.values()))
+        # Only the scheduled Links are compared with the schedule (an unscheduled
+        # import Link adds to ``e_t`` but not to ``sched_t``).
+        sched_e = float(sum(energized[l][t] for l in sched)) if sched else 0.0
+        below = sched_t is not None and sched_e < sched_t - 1e-9
+        cause, rating_mw, rating_links = limit_cause(n, sched, t) if below else (None, 0.0, 0)
+        out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
+                    "binding_when": snapshot_words(snaps[t], period=label if multi else None),
+                    "binding_hour": snapshot_words(snaps[t], period=label if multi else None,
+                                                   label_period=False),
+                    "schedule_mw": sched_t, "below_schedule": below,
+                    "limit_cause": cause, "rating_mw": rating_mw,
+                    "rating_links": rating_links,
+                    "load_mw": float(load[t]),
                     "energized_mw": e_t,
                     "efficiency": float(delivered[t]) / e_t if e_t > 0 else min(eff.values()),
                     "delivered_mw": float(delivered[t]), "cap_mw": float(cap[j]),
@@ -366,12 +525,43 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     return out
 
 
+def snapshot_words(snap, period: str | None = None, *, label_period: bool = True) -> str:
+    """A snapshot as ISO date and minute ("2030-07-07 13:00"); a multi-period
+    ``(period, timestamp)`` snapshot gives its timestamp (DC walkthrough 02:
+    never the tuple's Python text). With ``period`` (a multi-period network) it
+    reads "period 2027, 2030-01-15 00:00 (weather-year date)", so the weather-year
+    date is never taken for the period's year; ``label_period=False`` drops the
+    "period 2027, " prefix where the caller already names the period."""
+    ts = snap[-1] if isinstance(snap, tuple) else snap
+    if not isinstance(ts, (pd.Timestamp, np.datetime64, datetime.datetime)):
+        return str(ts)   # an integer or text snapshot index (GK A D3)
+    ts = pd.Timestamp(ts)
+    if period is not None:
+        head = f"period {period}, " if label_period else ""
+        return f"{head}{ts.strftime('%Y-%m-%d %H:%M')} (weather-year date)"
+    return ts.strftime("%Y-%m-%d %H:%M")
+
+
 def describe(row: dict) -> str:
     """The cap in words, as the 422 and the scorecard both say it."""
     eff = row["efficiency"]
-    shown = f" (× {eff:.4g} efficiency)" if abs(eff - 1.0) > 1e-12 else ""
-    # A source that adds nothing beyond the first is left out of the words.
-    sources = [f for i, f in enumerate(row["firm"]) if i == 0 or f["mw"] > 0]
-    firm = " plus ".join(f"{f['mw']:g} MW of firm {f['source']} ({f['rule']})" for f in sources)
-    return (f"the {row['energized_mw']:g} MW energized import{shown} plus {firm} "
+    # A source that adds nothing is left out of the words (no gensets on a
+    # Battery-backup site: DC walkthrough 02).
+    # An unknown (NaN) size is said, not dropped (GK A D4).
+    sources = [f for f in row["firm"] if not f["mw"] <= 0]
+    firm = "".join(
+        f" plus {'an unknown amount' if f['mw'] != f['mw'] else format(f['mw'], 'g') + ' MW'} "
+        f"of firm {f['source']} ({f['rule']})" for f in sources)
+    notes = []
+    if row.get("below_schedule") and row.get("schedule_mw") is not None:
+        what = {"envelope": f"the {row['period']} non-firm envelope",
+                "rating": (f"the Link's {row.get('rating_mw', 0):g} MW rating"
+                           if row.get("rating_links", 1) == 1
+                           else f"the Links' {row.get('rating_mw', 0):g} MW combined rating")
+                }.get(row.get("limit_cause"), "the import Links' own limits")
+        notes.append(f"{what}, below the {row['schedule_mw']:g} MW schedule")
+    if abs(eff - 1.0) > 1e-12:
+        notes.append(f"× {eff:.4g} efficiency")
+    shown = f" ({' · '.join(notes)})" if notes else ""
+    return (f"the {row['energized_mw']:g} MW energized import{shown}{firm} "
             f"= {row['cap_mw']:.4g} MW")

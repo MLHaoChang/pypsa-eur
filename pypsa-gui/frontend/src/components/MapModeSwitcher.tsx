@@ -36,7 +36,7 @@ export default function MapModeSwitcher() {
             title={tip}
             onClick={() => setCanvasView(id)}
             className={`flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium border-r last:border-r-0 border-border transition-colors
-              ${active ? 'bg-accent text-white' : 'bg-bg text-muted hover:text-text hover:bg-accent/5'}`}
+              ${active ? 'bg-accent text-on-accent' : 'bg-bg text-muted hover:text-text hover:bg-accent/5'}`}
           >
             <Icon size={11} />
             {label}

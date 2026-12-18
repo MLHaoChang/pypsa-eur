@@ -81,6 +81,19 @@ def follow_job(ctx, run_token, task_path, ticket, job_id, *, prior_worker=None, 
     return settled
 
 
+def _capture_of(job_id):
+    """A queue job's HH-10 capture record, or None (no capture, or no such job)."""
+    import uuid
+
+    from services import solve_queue
+    try:
+        job = solve_queue.solve_queue.get_job(uuid.UUID(str(job_id)))
+    except Exception:  # noqa: BLE001 — an unreadable job is read below from its run record
+        return None
+    capture = (job or {}).get("capture")
+    return capture if isinstance(capture, dict) else None
+
+
 def settle_from_record(ctx, run_token, task_path, ticket, job_id, status, *, solve_ctx=None):
     """Settle from the job's own terminal record, never from live state.
 
@@ -127,6 +140,34 @@ QUEUE_POLL_SECONDS = 1.0
 MAX_QUEUE_FOLLOW_SECONDS = 6 * 3600  # then the step settles uncertain; nothing polls on
 
 
+STUDY_STAGE_KINDS = {"options": "study_options", "tornado": "study_tornado"}
+
+
+def plan_jobs(tool, args, result) -> list[dict]:
+    """The jobs a plan step waits on (LC-45): a sweep or enqueue's queue jobs, a
+    profile generation's queued job, or a decision study's run record.
+
+    A profile job carries the project and the source and technology it was
+    asked for, so its artifact is matched to that request (L1). A study job's
+    `job_id` is `study:<study_id>:<stage>` and its `attempt` is the
+    `started_at` of the record the step's own call started, so a later re-run's
+    record never settles this step (L3)."""
+    args = args if isinstance(args, dict) else {}
+    if tool == "generate_renewable_profile":
+        return [{**job, "kind": "profile_gen", "project_ref": str(args.get("project_id", "")),
+                 "source": str(args.get("source") or "synthetic"), "technology": str(args.get("technology", ""))}
+                for job in queue_jobs(result)]
+    if tool != "run_decision_study":
+        return queue_jobs(result)
+    if not isinstance(result, dict) or not args.get("study_id"):
+        return []
+    stage = result.get("stage") if result.get("stage") in STUDY_STAGE_KINDS else "options"
+    job = {"job_id": f"study:{args['study_id']}:{stage}", "kind": STUDY_STAGE_KINDS[stage],
+           "project_id": str(args.get("project", "")), "study_id": str(args["study_id"])}
+    job["attempt"] = _study_record(job).get("started_at")
+    return [job]
+
+
 def queue_jobs(result) -> list[dict]:
     """The queue jobs a sweep or enqueue result started, as {job_id, project_id},
     with the sweep case's `name` (LC-17: each case is reported by its name).
@@ -144,10 +185,102 @@ def queue_jobs(result) -> list[dict]:
             for job, name in found if isinstance(job, dict) and job.get("id")]
 
 
+KNOWN_KINDS = frozenset({None, "profile_gen", *STUDY_STAGE_KINDS.values()})
+
+
+def _study_state(job) -> tuple[str, str | None]:
+    """(native status, reason) of a decision-study step's own run record.
+
+    The mapping follows what the runners save (`runner._worker`,
+    `tornado_runner._save`): a run is `completed` only when every option (and
+    every tornado variant) solved. A stop by the solve budget or the solve
+    deadline is `partial` with the reason; a user's abort is `aborted`; a run
+    that raised is `failed` with its error (L4). A tornado that ran to its end
+    and found nothing to test (`skipped`: no battery candidate, or its NPV is
+    not positive at the centre) is `completed`: that is the study's answer, and
+    the verdict reads it. A record that is gone, unreadable, malformed or no
+    longer the one this step started is `unknown` (L3, L5, N1)."""
+    rec = _study_record(job)
+    try:
+        return _study_state_of(rec, job)
+    except (TypeError, ValueError, AttributeError, KeyError):
+        return (
+            "unknown",
+            None,
+        )  # a malformed record proves nothing, and never raises into the follower
+
+
+def _study_state_of(rec, job) -> tuple[str, str | None]:
+    from services.study.tornado_runner import DEADLINE_NOTE
+
+    status = rec.get("status")
+    if (
+        not isinstance(status, str)
+        or rec.get("started_at") is None
+        or rec.get("started_at") != job.get("attempt")
+    ):
+        return "unknown", None
+    options, solved, pending = (
+        rec.get("options") or [],
+        rec.get("solved") or [],
+        rec.get("pending") or [],
+    )
+    robustness = rec.get("robustness") or {}
+    if not (
+        isinstance(options, list)
+        and isinstance(solved, list)
+        and isinstance(pending, list)
+        and isinstance(robustness, dict)
+        and all(isinstance(x, str) for x in options + solved + pending)
+    ):
+        return "unknown", None
+    error = str(rec["error"])[:200] if rec.get("error") else None
+    tornado = job.get("kind") == "study_tornado"
+    deadline = (
+        robustness.get("note") == DEADLINE_NOTE
+        or bool(rec.get("deadline_exceeded"))
+        or "solve_deadline_exceeded" in (error or "")
+    )
+    if status in (
+        "running",
+        "aborting",
+    ):  # the runners keep `running` while a stop is pending
+        return "running", None
+    if status in ("failed", "aborted") and deadline:
+        return "partial", error or "the run stopped at the solve deadline"
+    if status in ("failed", "aborted") and rec.get("budget_exhausted"):
+        return "partial", "the solve budget ran out"
+    if status == "aborted":
+        return "aborted", error or "aborted"
+    if status != "done":
+        return status, error
+    if tornado:
+        if robustness.get("status") in ("ok", "skipped"):
+            return "completed", None
+        return (
+            "partial",
+            f"tornado not established: {robustness.get('note') or 'no robustness result'}"[
+                :200
+            ],
+        )
+    unreached = [o for o in options if o not in set(solved)]
+    if unreached or pending or error:
+        return "partial", (
+            f"{len(unreached)} of {len(options)} options did not solve"
+            if unreached
+            else error or "options not reached"
+        )
+    return "completed", None
+
+
 def _queue_job_status(job) -> str:
     """The job's own status from the solve queue, as the acting user sees it."""
     from routers.solve_queue import _visible_job_or_404
     from services import chat_tools
+    if job.get("kind") not in KNOWN_KINDS:
+        return "unknown"  # L2: a kind this code does not know is never completed
+    if job.get("kind") in STUDY_STAGE_KINDS.values():
+        return _study_state(job)[0]
     try:
         with chat_tools._acting() as (db, user):
             return _visible_job_or_404(db, user, job["job_id"]).get("status") or "unknown"
@@ -155,8 +288,42 @@ def _queue_job_status(job) -> str:
         return "unknown"
 
 
+def _study_record(job) -> dict:
+    """A decision study's run (or tornado) record, read as the acting user;
+    {} when unreadable (an unreadable record proves nothing)."""
+    from routers import studies as R
+    from services import chat_tools
+    handler = R.get_findings_tornado if job.get("kind") == "study_tornado" else R.get_study_run
+    try:
+        rec = chat_tools._route(handler, job["study_id"], project=chat_tools._authorized_project(job["project_id"]))
+    except Exception:  # noqa: BLE001
+        return {}
+    return rec if isinstance(rec, dict) else {}
+
+
+def _profile_artifact(job) -> dict | None:
+    """The pending profile THIS `profile_gen` job wrote, or None (L1).
+
+    The artifact must name the job's id and carry the source and technology the
+    call asked for; it is read from the project the call named, so an earlier
+    job's artifact or another project's never counts."""
+    from services import chat_tools
+    try:
+        pending = chat_tools.list_pending_profiles(job["project_ref"]).get("pending") or []
+    except Exception:  # noqa: BLE001 — unreadable evidence is no evidence
+        return None
+    found = next((r for r in pending if isinstance(r, dict) and r.get("job_id") == job["job_id"]), None)
+    if found is None or found.get("source") != job.get("source"):
+        return None
+    if job.get("technology") and found.get("technology") != job["technology"]:
+        return None
+    return {"job_id": job["job_id"], "project_id": job["project_ref"], "source": found.get("source")}
+
+
 def _queue_job_error(job) -> str | None:
     """A failed job's own error line, bounded; None when unreadable."""
+    if job.get("kind") in STUDY_STAGE_KINDS.values():
+        return _study_state(job)[1]
     from routers.solve_queue import _visible_job_or_404
     from services import chat_tools
     try:
@@ -165,6 +332,23 @@ def _queue_job_error(job) -> str | None:
     except Exception:  # noqa: BLE001 — an unreadable job names no cause
         return None
     return str(error)[:200] if error else None
+
+
+def saved_queue_total(saved) -> float | None:
+    """The queue's own total (`_compute_run_objective`: the LP's objective plus
+    its constant, which carries existing-capacity CAPEX) recomputed on a saved
+    network with the project's saved solver config; None when it cannot be told.
+
+    No saved config (the function would price with the foreground's), inputs
+    edited since the solve, or no LP objective is no total (GK B 38, A1). Shared
+    by the plan-step settle and the experiment refresh (SH-39)."""
+    from routers.simulation import _compute_run_objective
+    from services import workflow_tools as wt
+    cfg = saved.solver_state.get("solver_config")
+    if (cfg is None or wt.solve_freshness(saved)["inputs_changed_since_solve"] is not False
+            or getattr(saved.network, "objective", None) is None):
+        return None
+    return _compute_run_objective(saved.network, cfg)
 
 
 def _queue_run(job) -> dict | None:
@@ -197,11 +381,13 @@ def _queue_run(job) -> dict | None:
         return None
     except Exception:  # noqa: BLE001 — unreadable evidence is no evidence
         return None
-    # The manifest stores the job's objective unrounded, the same float the
-    # solve saved on the network: compared exactly.
-    if (isinstance(objective, bool) or not isinstance(objective, (int, float))
-            or wt.solve_freshness(saved)["inputs_changed_since_solve"] is not False
-            or getattr(saved.network, "objective", None) != objective):
+    # The manifest stores the job's objective unrounded: the queue's own total,
+    # recomputed on the saved network and compared exactly (`saved_queue_total`).
+    # No total is no evidence (GK B 38, A1).
+    if isinstance(objective, bool) or not isinstance(objective, (int, float)):
+        return None
+    total = saved_queue_total(saved)
+    if total is None or total != objective:
         return None
     return {"job_id": job["job_id"], "run_id": run_id, "project_id": job["project_id"], "objective": objective}
 
@@ -224,14 +410,26 @@ def queue_outcome(jobs) -> tuple[str, str, dict]:
     for job in jobs:
         native = _queue_job_status(job)
         natives.append(native)
-        case = {k: job[k] for k in ("name", "project_id", "job_id") if job.get(k)}
+        case = {k: job[k] for k in ("name", "project_id", "job_id", "kind") if job.get(k)}
         if native == "completed":
-            run = _queue_run(job)
+            # HH-10 (issue 05, C6f): the capture is read first. A harness run's captured
+            # solve that was not applied ran, and its result is not the project's, whatever
+            # the evidence says. The step is done; the run's solve gate reads why
+            # (`run_gates._not_applied`) and the run stops `inputs_changed`.
+            capture = None if job.get("kind") else _capture_of(job.get("job_id"))
+            if job.get("kind") == "profile_gen":
+                run = _profile_artifact(job)
+            elif job.get("kind") in STUDY_STAGE_KINDS.values():
+                run = {"job_id": job["job_id"], "study_id": job["study_id"]}
+            elif capture is not None and capture.get("applied") is not True:
+                run = {"job_id": job.get("job_id"), "capture": {"applied": False, "reason": capture.get("reason")}}
+            else:
+                run = _queue_run(job)
             runs.append(run)
-            case["status"] = "completed" if run else "unverified"
+            case["status"] = ("not_applied" if run and "capture" in run else "completed") if run else "unverified"
         else:
             case["status"] = native
-            if native == "failed":
+            if native == "failed" or job.get("kind") in STUDY_STAGE_KINDS.values():
                 case["error"] = _queue_job_error(job)
         cases.append(case)
     if natives and all(n == "completed" for n in natives) and all(runs):
@@ -293,4 +491,161 @@ def follow_queue_job(task_path, ticket) -> threading.Event:
 
     context = contextvars.copy_context()
     threading.Thread(target=context.run, args=(run,), name=f"plan-queue-{ticket[1][:8]}", daemon=True).start()
+    return settled
+
+
+# ── Engine loops (study harness issue 05, PR C) ──────────────────────────────
+# A result rule's `run_margin_loop` / `run_coupling_loop` step waits on the
+# loop's own record in the run context's solver state (`_state[study]`), not
+# on a queue job. One follower per step, settled once, from that record only.
+
+ENGINE_POLL_SECONDS = 0.5
+ENGINE_LOCK_SECONDS = 5.0
+MAX_ENGINE_FOLLOW_SECONDS = 24 * 3600  # then the step settles `timed_out` (H2): `deadline_at` on the step
+_ENGINE_FOLLOWERS: dict = {}  # ticket -> this process's live follower thread
+
+
+def following(ticket) -> bool:
+    """Whether this process has a live follower for the engine step `ticket`."""
+    thread = _ENGINE_FOLLOWERS.get(tuple(ticket))
+    return thread is not None and thread.is_alive()
+
+
+def expire_engine(task_path, ticket, *, instance, now, lapsed_ok=False) -> bool:
+    """H2: settle a waiting engine step `timed_out` once its wall-clock
+    `deadline_at` (recorded at start) has passed. Under `runner._file_lock`,
+    by the run's lease holder only; the boot sweep (`lapsed_ok`) may also act
+    on a lapsed lease, never on another instance's live one. True when it
+    settled the step."""
+    from harness import runner
+    from services import assistant_tasks as tasks
+    with runner._file_lock(task_path):
+        task = runner._read(task_path) or {}
+        lease = (task.get("run") or {}).get("runner") or {}
+        if lease.get("lease_owner") != instance and not (lapsed_ok and lease.get("lease_until", 0) <= now):
+            return False
+        step = next((s for s in task.get("steps", []) if s["id"] == ticket[1]), None)
+        if step is None or step.get("attempt_id") != ticket[2] or step["status"] != "waiting":
+            return False
+        deadline = (step.get("job") or {}).get("deadline_at")
+        if not isinstance(deadline, (int, float)) or now < deadline:
+            return False
+        # The loop must not hold `restore="final"` after its step settled: stop it
+        # (GK A (12)). Stopped BEFORE the settle, so a reader that sees the step
+        # settled `timed_out` always sees the loop stopped.
+        tasks._abort_engine(task, step)
+        if tasks.settle_engine(task_path, ticket, None, "timed_out") is None:
+            return False
+    return True
+
+
+def engine_record(ctx, study, job):
+    """(state, record) of the step's own loop: "running", "ended" or "lost".
+
+    The slot is read under the solver-state lock and is the step's only when
+    its `started_at` is the step's and, while the study handle is registered,
+    its origin is that handle's (C8, #1038). A stranger loop in the slot, an
+    empty slot (the process restarted) or a running record whose worker died
+    is "lost": its status is never this step's."""
+    from services.adequacy.coupling import LOOP_STATUSES
+    from services.run_gates import LOOP_FIELDS
+    lock = getattr(ctx, "solver_state_lock", None)
+    if lock is None:
+        return "lost", None
+    with lock:
+        record = ctx.solver_state.get(study)
+        if not isinstance(record, dict) or record.get("started_at") is None \
+                or record.get("started_at") != job.get("started_at"):
+            return "lost", None
+        binding = job_adapters._ACTIVITY_BINDINGS.get(job.get("job_id"))
+        if binding is not None and (binding[0] != id(ctx) or not job_adapters._same_origin(record, binding[2],
+                                                                                         binding[3])):
+            return "lost", None
+        status = record.get("status")
+        thread = record.get("thread")
+        copy = {k: record[k] for k in LOOP_FIELDS if k in record}
+    if status in LOOP_STATUSES:
+        return "ended", copy
+    if status == "running" and (not isinstance(thread, threading.Thread) or thread.is_alive()
+                                or thread.ident is None):
+        return "running", copy
+    return "lost", None  # a running record whose worker is gone, or a status no loop sets
+
+
+def settle_engine(task_path, ticket, *, instance, ctx):
+    """Settle a waiting engine step from its loop's record, once (C7): only
+    while the step still waits on this attempt, only by the process holding
+    the run's live lease (H1), under the lease's file lock. Returns the state
+    read, or None when nothing was written."""
+    from harness import runner
+    from services import assistant_tasks as tasks
+    with runner._file_lock(task_path):
+        task = runner._read(task_path)
+        if task is None:
+            return None
+        lease = (task.get("run") or {}).get("runner") or {}
+        if lease.get("lease_owner") != instance:
+            return None  # a stale process writes nothing
+        step = next((s for s in task["steps"] if s["id"] == ticket[1]), None)
+        if step is None or step.get("attempt_id") != ticket[2] or step["status"] != "waiting":
+            return None
+        state, record = engine_record(ctx, step["job"]["study"], step["job"])
+        if state == "running":
+            return state
+        if state != "ended":
+            tasks.settle_engine(task_path, ticket, None, "lost")
+            return state
+        # H3: whether the loop's result is still the project's is decided under the project's
+        # mutation lock, and a held setting joins the chain there; busy now, the next poll retries.
+        if not ctx.mutation_lock.acquire(timeout=ENGINE_LOCK_SECONDS):
+            return "running"
+        try:
+            from harness import run_loops
+            record["applied"] = run_loops.engine_applied(task_path, ctx, step, record)
+            tasks.settle_engine(task_path, ticket, record, "ended")
+        finally:
+            ctx.mutation_lock.release()
+        return state
+
+
+def follow_engine(task_path, ticket, ctx, *, instance) -> threading.Event:
+    """Follow a waiting engine step on its own thread until its loop ends,
+    then settle it (`settle_engine`). The step's wall-clock `deadline_at`
+    settles it `timed_out` (H2, `expire_engine`); a restart does not reset it.
+    A cancelled run is settled by the cancel path's abort; this thread then
+    finds the step no longer waiting and stops. A follower that dies leaves
+    the step to the next tick (`run_loops.recover_engines`)."""
+    import contextvars
+    settled = threading.Event()
+
+    def run():
+        from harness import runner
+        try:
+            while True:
+                task = runner._read(task_path)
+                step = next((s for s in (task or {}).get("steps", []) if s["id"] == ticket[1]), None)
+                if step is None or step.get("attempt_id") != ticket[2] or step["status"] != "waiting":
+                    return
+                deadline = (step.get("job") or {}).get("deadline_at")
+                deadline = deadline if isinstance(deadline, (int, float)) else time.time() + MAX_ENGINE_FOLLOW_SECONDS
+                if time.time() >= deadline:
+                    expire_engine(task_path, ticket, instance=instance, now=time.time())
+                    return
+                state = settle_engine(task_path, ticket, instance=instance, ctx=ctx)
+                if state not in (None, "running"):
+                    return
+                if state is None and ((task.get("run") or {}).get("runner") or {}).get("lease_owner") != instance:
+                    return  # taken over: the new holder follows it
+                _WAKE.wait(min(ENGINE_POLL_SECONDS, max(0.0, deadline - time.time())))
+        except Exception:  # noqa: BLE001 — a lost settlement leaves the step to the next tick's re-follow
+            logger.exception("engine step %s could not be settled", ticket[1])
+        finally:
+            settled.set()
+
+    context = contextvars.copy_context()
+    thread = threading.Thread(target=context.run, args=(run,), name=f"engine-{ticket[1][:12]}", daemon=True)
+    for key in [k for k, t in _ENGINE_FOLLOWERS.items() if not t.is_alive()]:
+        _ENGINE_FOLLOWERS.pop(key, None)
+    _ENGINE_FOLLOWERS[tuple(ticket)] = thread
+    thread.start()
     return settled

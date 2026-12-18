@@ -71,7 +71,7 @@ describe('EditableEdge flow animation', () => {
     const { container } = renderEdge('line-L1', 'line', results({ L1: { p0: 60, loadingPct: 60, sNom: 100 } }))
     expect(movingDash(container)).toBeNull()
     const paths = Array.from(container.querySelectorAll('path'))
-    expect(paths.some(p => (p.getAttribute('stroke') ?? '').startsWith(loadingColor(60)))).toBe(true)
+    expect(paths.some(p => (p.getAttribute('stroke') ?? '').includes(loadingColor(60)))).toBe(true)
   })
 
   it('a transformer edge takes its flow from the transformer map, not the Lines map (plan 1, the known bug)', () => {
@@ -80,7 +80,7 @@ describe('EditableEdge flow animation', () => {
     expect(dash).not.toBeNull()
     expect(dash.classList.contains('flow-b2')).toBe(true)
     const paths = Array.from(container.querySelectorAll('path'))
-    expect(paths.some(p => (p.getAttribute('stroke') ?? '').startsWith(loadingColor(30)))).toBe(true)
+    expect(paths.some(p => (p.getAttribute('stroke') ?? '').includes(loadingColor(30)))).toBe(true)
   })
 
   it('a transformer with no row in the transformer map shows no flow, whatever a same-named line carries', () => {

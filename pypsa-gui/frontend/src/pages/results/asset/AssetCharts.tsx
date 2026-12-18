@@ -27,7 +27,7 @@ export function groupColumnsByUnit(columns: ColumnSpec[]):
   const order: string[] = []
   const byUnit = new Map<string, ColumnSpec[]>()
   for (const c of columns) {
-    const unit = c.unit || '–'
+    const unit = c.unit || '—'
     if (!byUnit.has(unit)) { byUnit.set(unit, []); order.push(unit) }
     byUnit.get(unit)!.push(c)
   }
@@ -168,7 +168,7 @@ export default function AssetCharts(
       <p className="p-4 text-[11px] text-muted">
         No time series selected.{' '}
         {onShowAll && (
-          <button onClick={onShowAll} className="text-accent hover:underline">
+          <button onClick={onShowAll} className="text-link underline underline-offset-2">
             Show all
           </button>
         )}

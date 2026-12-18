@@ -49,19 +49,29 @@ VERSION = 1
 SETTINGS_EDITS = frozenset({
     "update_solver_config", "set_site_connection", "attach_tariff", "import_urdb_tariff",
     "define_participants", "put_stress_scenarios", "record_asset_health", "set_study_parameter",
+    # DC chain 38 (PR B): the study basis's writes (project metadata, carded every time).
+    "set_study_criterion", "reset_study_criterion", "set_study_boundary",
     "apply_generated_profile", "apply_generated_profiles", "apply_default_series",
     "update_project_layout", "set_project_sites",
     "gridspine_update_config", "gridspine_edit_template_param", "gridspine_set_dispatch_source",
     "campus_set_island_config", "campus_set_library", "campus_apply_gfm_settings", "campus_draft_campus",
+    # DC 12 slice 12b: the proposed GFM/GFL controls into the same island data.
+    "campus_apply_control_strategy",
     "set_report_mapping", "set_report_template", "import_edited_report",
     "apply_commercial_document_values",
     # live-voice 08 B3: the weather source/year every profile generate takes
     "set_weather_choice",
+    # template-e2e 02: one period of the connection's energization schedule
+    "set_energization_period",
     # LV08 B1: a study's intake/settings and the project's scope, labels and settings.
     "update_decision_study", "update_project_flow_scope", "update_project_scenario_metadata",
     "update_project_settings",
     # LV08 B2a: Library writes (as import_urdb_tariff) and the finance inputs.
     "import_library_series", "import_meter_data", "put_library_item", "set_finance_inputs",
+    # Business case 08b: the business-case lines (a diff card with each price's source).
+    "set_business_case_lines",
+    # Business case 14: the template's preset, every default filled by the server.
+    "apply_business_case_preset",
     # LV08 B2b: routes, sites and (setting on) Line/Link lengths from an uploaded file
     "import_map_geometry",
     # LV08 B-campus: the campus file, the readiness limits, the study's dispatch, grid-code drafts
@@ -69,6 +79,14 @@ SETTINGS_EDITS = frozenset({
     "campus_save_campus", "campus_set_grid_limit", "campus_reset_grid_limit",
     "gridspine_upload_external_dispatch", "campus_extract_grid_code", "campus_new_grid_code_draft",
     "campus_save_grid_code_draft",
+    # LV08 R2: the site anchor (Site 3D coordinates), through anchor.write_anchor
+    "set_site_anchor",
+    # SC-07 S1: one exact 3D site preview, through proposals.apply (edit_card_site.py)
+    "site_scene_apply",
+    # RP-20: the record of series with none, every series and its digest (edit_card_unrecorded.py)
+    "confirm_unrecorded_series",
+    # Study harness issue 23: a user-confirmed requirement on the durable thread
+    "set_requirement",
 })
 
 # Destructive- and execution-tier tools that show a content card too (owner decision
@@ -93,8 +111,9 @@ NOT_EDITS = {
     "preview_project_changes": "a preview record; apply_project_changes is the edit",
     "create_chart": "a chart file", "build_delivery": "a delivery file",
     "create_project_snapshot": "a backup of the current inputs",
-    "export_asset_results": "an export", "export_chat_summary": "an export",
+    "export_asset_results": "an export", "export_results_workbook": "an export", "export_chat_summary": "an export",
     "export_eh_report_docx": "an export", "export_experiment_comparison": "an export",
+    "export_sensitivity_comparison": "an export",
     "export_preview_png": "an export", "export_report_docx": "an export", "export_report_pdf": "an export",
     "export_run_evidence": "an export", "export_to_csv": "an export", "export_to_excel": "an export",
     "gridspine_export_handoff_bundle": "an export", "generate_study_report": "a report from a finished study",
@@ -114,14 +133,25 @@ NOT_EDITS = {
     # LV08 B-campus
     "campus_cancel_milp": "stops a running job; it keeps its best point",
     "campus_cancel_island_cuts": "stops a running job after the trial in hand",
+    "campus_rejudge_emt_pack": "judges the pack again on the result files it already holds; no campus input changes",
     "gridspine_upload_readback": "compares an uploaded export with a bundle; no input changes",
     "campus_upload_grid_code_document": "stores a source document; a draft is the edit",
+    # assistant-memory 02a
+    "propose_memory": "saves a memory item on its own always-shown card; no project input changes",
     # live-voice 08 B3
     "solve_queue_clear_finished": "drops finished jobs from the queue listing",
     "solve_queue_dismiss": "hides a finished job from your own queue listing",
     "pending_profile_from_current": "a pending profile; apply_generated_profile is the edit",
     "upload_load_profiles_file": "pending profiles; apply_generated_profiles is the edit",
     "upload_series_file": "a pending profile; apply_generated_profile is the edit",
+    # SC-07 S1
+    "site_scene_cancel": "discards your own unapplied 3D site preview; site_scene_apply is the edit",
+    "grid_compliance_set_status": "a status the user declares in the compliance tracker file; no network input changes",
+    "grid_compliance_set_data": "the compliance tracker's data list; no network input changes",
+    "grid_compliance_freeze": "stamps a model-set id on the compliance tracker; the campus input is read, not changed",
+    "grid_compliance_log_comment": "a TSO comment record in the compliance tracker",
+    "grid_compliance_answer_comment": "a TSO comment record in the compliance tracker",
+    "grid_compliance_build_pack": "a report pack file and its version record",
 }
 
 
@@ -148,6 +178,8 @@ class Adapter:
     # The card's one-line `says` from the args and rows, for an action whose effect an
     # old → new phrase does not state (a delete, a publish, a started job).
     says: Callable[[dict, list[dict]], str] | None = None
+    # False: the rows do not read back everything the call writes (an arguments card).
+    complete: bool = True
 
 
 ADAPTERS: dict[str, Adapter] = {}
@@ -220,6 +252,7 @@ def _says(rows: list[dict], sets: list[dict] = ()) -> str:
         return f"{what} {old} → {new}{unit}{stored}"
     grouped = {(g["component_class"], name, g["attribute"]) for g in sets for name in g["names"]}
     return "; ".join([phrase(g) for g in sets] + [one(row) for row in rows if row["role"] == "typed"
+                                                   and not row.get("unchanged")
                                                    and (row.get("component_class"), row["name"], row["field"]) not in grouped])
 
 
@@ -239,13 +272,9 @@ def _digest(card: dict) -> str:
 
 
 def _fingerprint() -> str | None:
-    from services import workflow_tools
-    from services.pypsa_service import PyPSAService
-
-    try:
-        return workflow_tools._network_input_fingerprint(PyPSAService.get_active_context())
-    except Exception:  # noqa: BLE001 — a network the fingerprint cannot read binds nothing
-        return None
+    """The active project's input fingerprint, or None: a network it cannot read binds nothing."""
+    from services.provenance_graph.runs import active_input_fingerprint
+    return active_input_fingerprint()
 
 
 def preview(tool_name: str, args: dict, *, with_state: bool = True) -> dict:
@@ -255,7 +284,7 @@ def preview(tool_name: str, args: dict, *, with_state: bool = True) -> dict:
     rows = adapter.preview(args or {})
     sections = _attach_targets(rows)
     card = {"version": VERSION, "kind": adapter.kind, "tool": tool_name, "rows": rows,
-            "says": _says(rows), "complete": adapter is not _ARGUMENTS}
+            "says": _says(rows), "complete": adapter is not _ARGUMENTS and adapter.complete}
     sets = adapter.sets(args or {}) if adapter.sets is not None else []
     if sets:
         card["sets"] = sets
@@ -376,11 +405,16 @@ def approved_digest() -> str | None:
 
 
 def _results_stale() -> bool:
-    from services.pypsa_service import PyPSAService
+    """The optimisation's verdict on the provenance graph is stale (`provenance_graph.runs`). Results no solve
+    recorded the inputs of (a loaded network) compared nothing and are not claimed stale, as before."""
+    from services.provenance_graph import runs
 
-    network = PyPSAService.get_network()
-    solved = network.meta.get("assistant_solve_input_fingerprint") if hasattr(network, "meta") else None
-    return bool(solved) and solved != _fingerprint()
+    return runs.results_verdicts(runs.read())["optimisation"].state == "stale"
+
+
+# Tools whose route pushes their own one undo step (not a turn snapshot, so the
+# turn pushes none and an approval costs exactly one): RP-20, GK B C7.
+SELF_UNDO_TOOLS: frozenset[str] = frozenset({"confirm_unrecorded_series"})
 
 
 def _undo(tool_name: str) -> dict:
@@ -390,7 +424,9 @@ def _undo(tool_name: str) -> dict:
         depth = int(chat_tools.undo_status().get("depth") or 0)
     except Exception:  # noqa: BLE001 — unknown undo state offers nothing
         depth = 0
-    return {"tool": "undo_last", "available": tool_name in chat_tools.UNDO_CAPTURED_TOOLS and depth > 0}
+    captured = tool_name in chat_tools.UNDO_CAPTURED_TOOLS or tool_name in SELF_UNDO_TOOLS
+    return {"tool": "undo_last", "available": captured and depth > 0}
+
 
 
 def receipt(card: dict, args: dict) -> dict:
@@ -420,7 +456,7 @@ def reread(tool_name: str, args: dict, earlier: dict) -> dict | None:
     value; None when a row differs or the tool has no native adapter."""
     adapter = ADAPTERS.get(tool_name)
     rows = [{k: v for k, v in row.items() if k != "readback"} for row in earlier.get("rows") or []]
-    if adapter is None or not rows:
+    if adapter is None or not adapter.complete or not rows:
         return None
     values = adapter.readback(args or {}, rows)
     rows = [{**row, "readback": _scalar(value)} for row, value in zip(rows, values)]
@@ -911,6 +947,7 @@ def _mapped_rows(p: dict, counter: str) -> list[dict]:
         cell = lineage.get((row["name"], row["field"])) if row["role"] == "typed" else None
         if cell is not None:
             row["source"] = cell["source"]
+            row["says_name"] = f"{klass} \u201c{row['name']}\u201d: {cell['label']}"
             if cell["money_year"] is not None:
                 row["money"] = {"currency": cell["currency"], "money_year": cell["money_year"]}
             notes += [_note(klass, row["name"], row["field"], text) for text in cell.get("notes", ())]
@@ -986,8 +1023,31 @@ _SOLVER_WORDS: dict[str, tuple[str, str, dict | None]] = {
     "site_archetype": ("Site type", "", {
         "strong_grid": "Strong \u2014 import whenever needed", "weak_flexible": "Weak or limited",
         "off_grid": "None \u2014 the site runs as an island"}),
+    # homer-parity 01a. Shown in % (a share, below), as the Solver Settings field
+    # `MIN_RENEWABLE_FRACTION_LABEL` (pages/solver/OffGridConstraints.tsx) says it.
+    "min_renewable_fraction": ("Minimum renewable fraction", "", None),
+    # DC study chain 24, shown in %, as the Goal card's `CFE_TARGET_LABEL` says it.
+    "min_cfe_share": ("Carbon-free energy target", "", None),
+    # homer-parity 01b, shown in %, as `RESERVE_LABELS` in the same file says them.
+    "reserve_share_load": ("Reserve for load", "", None),
+    "reserve_share_pv": ("Reserve for solar output", "", None),
+    "reserve_share_wind": ("Reserve for wind output", "", None),
+    # homer-parity 04a, as Model Horizon's period-economics step says them.
+    "load_growth_pct_per_year": ("Load growth", "% per year", None),
+    "load_growth_base_year": ("Growth from year", "", None),
+    "load_scalers_by_carrier": ("Load multiplier", "\u00d7", None),
 }
-_SHARES = frozenset({"discount_rate", "inflation_rate"})
+# The load-growth inputs derive `load_scalers_by_carrier` (homer-parity 04a): the
+# card shows the multipliers they change; the derived-entry bookkeeping is no
+# setting and gets no row.
+from services.solver.load_growth import CARD_INPUTS as _LOAD_GROWTH_INPUTS, RATE_FIELDS as _LOAD_GROWTH_PAIR, plain_carrier as _plain_carrier  # noqa: E402
+# A change of the rate or its start year shows both, the one it leaves as it is too
+# (unchanged), so the card states the whole input the multipliers are derived from.
+_NO_ROW = frozenset({"load_scalers_derived"})
+_SHARES = frozenset({
+    "discount_rate", "inflation_rate", "min_renewable_fraction", "min_cfe_share",
+    "reserve_share_load", "reserve_share_pv", "reserve_share_wind",
+})
 _ROLLING = frozenset({"rolling_horizon", "rolling_overlap"})
 # Settings with their own route (validation and If-Match): never through this card. The
 # commercial config stays: chat_tools steers the model here for its poc_link and contracts.
@@ -1042,20 +1102,53 @@ def _settle(row: dict, value):
     return _setting(value)
 
 
-def _solver_row(key: str, old, new, *, applies: bool = True) -> dict:
+def _solver_row(key: str, old, new, *, applies: bool = True, unchanged: bool = False) -> dict:
     base = key.split(".")[0]
     label, unit, words = _SOLVER_WORDS.get(base, (key, "", None))
-    if base != key:
+    if base == "load_growth_pct_per_year" and base != key:  # the carrier as Model Horizon names it
+        label = f"{label} \u00b7 {_plain_carrier(key.split('.', 1)[1])}"
+    elif base != key:
         label = f"{label} {key.split('.', 1)[1]}"
     row = {"component_class": "Settings", "name": "Solver settings", "field": key, "label": label,
            "old": _setting(old), "new": _setting(new), "unit": unit, "role": "typed"}
     if not applies:
         row["old_applies"] = False
+    if unchanged:  # shown beside a changed growth input; no arrow, not in the headline
+        row["unchanged"] = True
     if words:
         row["words"] = {"old": words.get(old, old), "new": words.get(new, new)}
     if base in _SHARES and _numeric(new):
         row["display"] = {"old": old * 100 if _numeric(old) else None, "new": new * 100, "unit": "%"}
     return row
+
+
+_SCALERS = "load_scalers_by_carrier"
+
+
+
+def _scaler_rows(old: dict, new: dict) -> list[dict]:
+    """The load multipliers a change moves, one row per carrier and period it changes
+    ("Load multiplier \u00b7 Electrical \u00b7 2035: 1.104 → 1.159"), never the stored map as JSON (UX #1604)."""
+    rows = []
+    for carrier in dict.fromkeys([*old, *new]):
+        before, after = old.get(carrier) or {}, new.get(carrier) or {}
+        for period in dict.fromkeys([*before, *after]):
+            was, now = before.get(period), after.get(period)
+            if _same(was, now):
+                continue
+            row = _solver_row(f"{_SCALERS}.{carrier}.{period}", was, now)
+            row["label"] = f"{_SOLVER_WORDS[_SCALERS][0]} \u00b7 {_plain_carrier(carrier)} \u00b7 {period}"
+            row["says_name"] = f"{row['label']}:"
+            row["display"] = {"old": round(was, 3) if _numeric(was) else None,
+                              "new": round(now, 3) if _numeric(now) else None, "unit": row["unit"]}
+            rows.append(row)
+    return rows
+
+
+def _scaler_at(scalers: dict, field: str):
+    """The stored multiplier a `load_scalers_by_carrier.<carrier>.<period>` row names."""
+    carrier, _, period = field.partition(".")[2].rpartition(".")
+    return ((scalers or {}).get(carrier) or {}).get(period)
 
 
 def _solver_preview(args: dict) -> list[dict]:
@@ -1085,14 +1178,28 @@ def _solver_preview(args: dict) -> list[dict]:
     after = asdict(after) if not isinstance(after, dict) else dict(after)
     rolling_before = current.get("solve_strategy") == "rolling"
     rows = []
-    for key in partial:
+    keys = [k for k in partial if k not in _NO_ROW]
+    shown = set()  # a growth input the change leaves: every entry, unchanged
+    if set(_LOAD_GROWTH_PAIR) & partial.keys():
+        shown = {k for k in _LOAD_GROWTH_PAIR if k not in keys}
+        keys += [k for k in _LOAD_GROWTH_PAIR if k in shown]
+    if _LOAD_GROWTH_INPUTS & partial.keys() and "load_scalers_by_carrier" not in keys:
+        keys.append("load_scalers_by_carrier")
+    for key in keys:
         old, new = current.get(key), after.get(key)
+        if key == _SCALERS:
+            rows += _scaler_rows(old or {}, new or {})
+            continue
         if isinstance(old, dict) or isinstance(new, dict):
             old, new = old or {}, new or {}
-            subs = [k for k in dict.fromkeys([*old, *new]) if not _same(old.get(k), new.get(k))]
-            rows += [_solver_row(f"{key}.{k}", old.get(k), new.get(k)) for k in subs]
+            subs = [k for k in dict.fromkeys([*old, *new])
+                    if key in shown or not _same(old.get(k), new.get(k))]
+            rows += [_solver_row(f"{key}.{k}", old.get(k), new.get(k),
+                                 unchanged=key in shown and _same(old.get(k), new.get(k)))
+                     for k in subs]
             continue
-        rows.append(_solver_row(key, old, new, applies=key not in _ROLLING or rolling_before))
+        rows.append(_solver_row(key, old, new, applies=key not in _ROLLING or rolling_before,
+                                unchanged=key in shown and _same(old, new)))
     if after.get("solve_strategy") == "rolling" and not rolling_before:
         rows.append(_note("", "", "solve_strategy", ROLLING_NOTE))
     if not rows:
@@ -1109,6 +1216,9 @@ def _solver_readback(args: dict, rows: list[dict]) -> list[Any]:
             continue
         key, _, sub = row["field"].partition(".")
         value = current.get(key)
+        if key == _SCALERS:
+            out.append(_setting(_scaler_at(value, row["field"])))
+            continue
         out.append(_setting((value or {}).get(sub) if sub else value))
     return out
 
@@ -1185,6 +1295,104 @@ def _weightings_readback(args: dict, rows: list[dict]) -> list[Any]:
 
 
 register("set_investment_period_weightings", Adapter("settings_edit", _weightings_preview, _weightings_readback))
+
+
+# template-e2e 02: one period of a Link's energization schedule, the MW the
+# route writes flat across it. The preview is the writer's own check
+# (`plan_period_mw`, nothing written), so a card is never offered for an edit
+# the route refuses, and its refusal keeps the route's kind.
+def _energization_row(args: dict) -> tuple[str, str]:
+    link = args.get("link")
+    if not isinstance(link, str) or not link:
+        _refuse("energization_invalid_request", "Send {link, period, mw}: the link's name, the period and the MW.")
+    return link, args.get("period")
+
+
+def _energization_preview(args: dict) -> list[dict]:
+    from services.adequacy import energization as E
+    from services.pypsa_service import PyPSAService
+
+    link, period = _energization_row(args)
+    if "mw" not in args:
+        _refuse("energization_invalid_request", "Send {link, period, mw}: the link's name, the period and the MW.")
+    try:
+        plan = E.plan_period_mw(PyPSAService.get_network(), link, period, args["mw"])
+    except E.EnergizationEditError as exc:  # the writer's typed kind, as the route raises it
+        raise HTTPException(422, {"error_kind": exc.error_kind, "message": exc.message}) from exc
+    when = "" if plan["period"] == E.ALL else f" for {plan['period']}"
+    rows = [{"component_class": "Settings", "name": link, "field": f"energization.{plan['period']}",
+             "label": f"Energized capacity{when}", "says_name": f"{link} energized capacity{when}",
+             "old": plan["previous_mw"], "new": plan["mw"], "unit": "MW", "role": "typed"}]
+    if plan["note"]:  # MW above p_nom is accepted; the card says it raises no capacity
+        rows.append(_note("Settings", link, "p_nom", plan["note"]))
+    return rows
+
+
+def _energization_readback(args: dict, rows: list[dict]) -> list[Any]:
+    from services.adequacy import energization as E
+    from services.pypsa_service import PyPSAService
+
+    read = E.by_period(PyPSAService.get_network(), rows[0]["name"]) if rows else None
+    values = (read or {}).get("by_period") or {}
+    return [None if row["role"] == "note" else values.get(row["field"].partition(".")[2]) for row in rows]
+
+
+register("set_energization_period", Adapter("settings_edit", _energization_preview, _energization_readback,
+                                            section_id="connection"))
+
+
+# ── The network's periods: set_snapshots / set_multi_period_snapshots / set_investment_periods
+# The card stays the call's arguments (the network rebuild is not read back), plus the load
+# multipliers the new periods re-derive from a stored load growth rate (homer-parity 04a), worked
+# out as the route's own check does (`load_growth.refreshed_config`), so the card refuses what the
+# route refuses.
+
+def _new_periods(tool: str, args: dict) -> list[int] | None:
+    if tool == "set_snapshots":
+        return []
+    periods = args.get("periods")
+    if not isinstance(periods, list) or not all(isinstance(p, int) and not isinstance(p, bool)
+                                                for p in periods):
+        return None  # the route refuses it; the card shows the arguments
+    return sorted(set(periods))
+
+
+def _time_axis_preview(tool: str) -> Callable[[dict], list[dict]]:
+    def preview(args: dict) -> list[dict]:
+        from services.pypsa_service import PyPSAService
+        from services.solver import load_growth as LG
+
+        rows = _arguments_preview(args)
+        periods = _new_periods(tool, args)
+        current = PyPSAService.get_active_context().solver_state.get("solver_config")
+        if periods is None:
+            return rows
+        try:
+            grown = LG.refreshed_config(current, periods)
+        except LG.LoadGrowthError as exc:
+            # The route's own refusal (`_check_load_growth`), its kind kept.
+            raise HTTPException(422, {**exc.detail, "message": f"{exc.detail['message']}; change it first"}) \
+                from None
+        if grown is current:
+            return rows
+        old = getattr(current, "load_scalers_by_carrier", None) or {}
+        new = grown.load_scalers_by_carrier or {}
+        rows += [{**row, "role": "derived"} for row in _scaler_rows(old, new)]
+        return rows
+    return preview
+
+
+def _time_axis_readback(args: dict, rows: list[dict]) -> list[Any]:
+    from services.pypsa_service import PyPSAService
+
+    scalers = getattr(PyPSAService.get_active_context().solver_state.get("solver_config"),
+                      "load_scalers_by_carrier", None) or {}
+    return [_setting(_scaler_at(scalers, row["field"]))
+            if row["field"].startswith(f"{_SCALERS}.") else None for row in rows]
+
+
+for _tool in ("set_snapshots", "set_multi_period_snapshots", "set_investment_periods"):
+    register(_tool, Adapter("arguments", _time_axis_preview(_tool), _time_axis_readback, complete=False))
 
 
 # ── Undo: the snapshot it restores, against the project now ────────────────
@@ -1323,6 +1531,79 @@ def _profile_readback(args: dict, rows: list[dict]) -> list[Any]:
 register("apply_generated_profile", Adapter("series_edit", _profile_preview, _profile_readback))
 
 
+# ── A load's demand series from an upload: apply_demand_from_excel (21c) ────
+# The tool's own parse and alignment (`chat_tools.demand_series`), so the
+# card shows the series the tool writes: peak, energy and load factor old
+# against new, and a binding of the load's uid, the upload's bytes, its sheet
+# and columns, and the aligned series' sha256 (in the digest).
+
+
+def _demand_parsed(args: dict) -> tuple[Any, dict]:
+    from services import chat_tools
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    return ctx, chat_tools.demand_series(ctx, args)
+
+
+def _demand_stats(n, values) -> dict[str, float]:
+    """The one stats computation the preview and the readback share."""
+    from services.profile_gen import card
+
+    return card._stats(n, values, True, "generators")
+
+
+def _demand_preview(args: dict) -> list[dict]:
+    import numpy as np
+
+    from services.profile_gen import card
+
+    ctx, parsed = _demand_parsed(args)
+    n, name = ctx.network, str(args.get("load_name"))
+    old_v = card._current(n, "loads", "p_set", name)
+    new_v = parsed["series"].to_numpy(dtype=float)
+    old, new = _demand_stats(n, old_v), _demand_stats(n, new_v)
+    units = {"peak": "MW", "energy_mwh": "MWh", "load_factor": ""}
+    rows = [{"component_class": "Load", "name": name, "field": f"p_set.{k}",
+             "label": (f"Load factor ({card.LOAD_FACTOR_BASIS})" if k == "load_factor"
+                       else f"Load {k.replace('_mwh', '')}"),
+             "old": round(old[k], 6), "new": round(new[k], 6), "unit": units[k], "role": "typed"} for k in new]
+    differ = int((~np.isclose(old_v, new_v)).sum())
+    rows.append(card._note("Load", name, "hours", f"{differ} of {len(new_v)} snapshots change"))
+    if parsed["auto_tiled"]:
+        rows.append(card._note("Load", name, "tiled",
+                               f"one year tiled {parsed['tile_factor']}x across investment periods"))
+    return rows
+
+
+def _demand_binding(args: dict) -> dict:
+    from services import chat_tools, component_identity
+
+    ctx, parsed = _demand_parsed(args)
+    name = str(args.get("load_name"))
+    # Read, never minted here: a card writes nothing (the pin mints it, 21c).
+    return {"load_uid": component_identity.get(ctx.network, "Load", name), "load_name": name,
+            "file_id": args.get("file_id"), "upload_sha256": parsed["upload_sha256"], "sheet": parsed["sheet"],
+            "time_col": args.get("time_col"), "value_col": args.get("value_col"),
+            "series_sha256": chat_tools.series_sha256(parsed["series"]),
+            # What the write overwrites, as the solver reads it now.
+            "replaces_sha256": chat_tools.series_sha256(
+                ctx.network.get_switchable_as_dense("Load", "p_set", inds=[name])[name])}
+
+
+def _demand_readback(args: dict, rows: list[dict]) -> list[Any]:
+    from services.profile_gen import card
+    from services.pypsa_service import PyPSAService
+
+    n = PyPSAService.get_network()
+    stats = _demand_stats(n, card._current(n, "loads", "p_set", str(args.get("load_name"))))
+    return [round(stats[row["field"].split(".", 1)[1]], 6) if row["role"] == "typed" else None for row in rows]
+
+
+register("apply_demand_from_excel", Adapter("series_edit", _demand_preview, _demand_readback,
+                                            binding=_demand_binding))
+
+
 def _defaults_preview(args: dict) -> list[dict]:
     from services.profile_gen import card
 
@@ -1411,12 +1692,31 @@ def _gfm_readback(args: dict, rows: list[dict]) -> list[Any]:
     return _campus(args, lambda project: cit.card_readback(project, rows))
 
 
+def _gfm_binding(args: dict) -> dict:
+    """The network the recommendation was made on (ticket 28): the saved file, and the in-memory
+    network when this project is the active one (an unsaved edit leaves the file as it was). Another
+    project's network is not this card's input."""
+    from services import campus_electrical_service as ce
+    from services import project_registry
+    from services.pypsa_service import PyPSAService
+
+    def network(project) -> dict:
+        nc = project_registry.project_dir(project) / ce.NETWORK_FILE
+        active = PyPSAService.get_active_context().registry_key == project_registry.registry_key(project)
+        return {"network_file": ce._file_digest(nc) if nc.is_file() else None,
+                "network_live": _fingerprint() if active else None}
+
+    return _campus(args, network)
+
+
 # Section 5: the Controls block of each converter-coupled asset (card-workspaces.md §3.3).
-register("campus_apply_gfm_settings", Adapter("settings_edit", _gfm_preview, _gfm_readback, section_id="assets"))
+register("campus_apply_gfm_settings", Adapter("settings_edit", _gfm_preview, _gfm_readback, section_id="assets",
+                                              binding=_gfm_binding))
 
 
 # The campus and grid-code cards register themselves on this module.
 from harness import campus_cards  # noqa: E402,F401
+from harness import control_strategy_card  # noqa: E402,F401
 
 
 # ── Project settings and scope: LV08 B1 (Q3-CARDS-1) ───────────────────────
@@ -1499,7 +1799,12 @@ register("update_project_flow_scope", Adapter("settings_edit", _flow_scope_previ
 
 # update_project_settings: the `settings` table in metadata.json.
 
-def _stored_project_setting(args: dict):
+_SETTINGS_LABELS = {"derive_lengths_from_geometry": "Derive lengths from geometry",
+                    "backup_autonomy_h": "Backup autonomy", "poc_xr": "Point-of-connection X/R"}
+_SETTINGS_UNITS = {"backup_autonomy_h": "h"}
+
+
+def _stored_project_settings(args: dict) -> dict:
     from services import chat_tools, project_registry, project_settings
 
     with chat_tools._acting() as (db, user):
@@ -1511,26 +1816,50 @@ def _stored_project_setting(args: dict):
     except (OSError, ValueError):
         _refuse("project_unsaved", f"Save '{project.name}' before changing its settings.", 409)
     table = meta.get(project_settings.SETTINGS_KEY) if isinstance(meta, dict) else None
-    return table.get(project_settings.DERIVE_LENGTHS) if isinstance(table, dict) else None
+    return table if isinstance(table, dict) else {}
 
 
 def _project_settings_preview(args: dict) -> list[dict]:
-    from services import project_settings
+    from pydantic import ValidationError
 
-    flag = args.get("derive_lengths_from_geometry")
-    if not isinstance(flag, bool):
-        _refuse("invalid_edit_value", "Derive lengths from geometry takes true or false.")
-    old = _stored_project_setting(args)
-    if old is flag:
-        _refuse("empty_edit", "Derive lengths from geometry is already " + ("on." if flag else "off."))
-    row = _settings_row("Project settings", project_settings.DERIVE_LENGTHS, "Derive lengths from geometry", old, flag,
-                        says_name="Derive lengths from geometry")
-    row["words"] = {"old": "not set" if old is None else "On" if old else "Off", "new": "On" if flag else "Off"}
-    return [row]
+    from models.schemas import UpdateProjectSettingsRequest
+
+    sent = {k: args[k] for k in _SETTINGS_LABELS if k in args}
+    if not sent:
+        _refuse("empty_edit", "Send at least one setting to change.")
+    # The router's own request model validates: one rule, not a copy of it here.
+    try:
+        checked = UpdateProjectSettingsRequest(**sent).model_dump(exclude_unset=True)
+    except ValidationError as exc:
+        field = str(exc.errors()[0]["loc"][0]) if exc.errors() else "settings"
+        _refuse("invalid_edit_value", f"{_SETTINGS_LABELS.get(field, field)} was refused: {exc.errors()[0]['msg']}.")
+    stored = _stored_project_settings(args)
+    rows = []
+    for key, new in checked.items():
+        old = stored.get(key)
+        if old == new and type(old) is type(new):
+            continue
+        label = _SETTINGS_LABELS[key]
+        row = _settings_row("Project settings", key, label, old, new, _SETTINGS_UNITS.get(key, ""), says_name=label)
+        if new is None:  # null resets the key to its default
+            row["unit"] = ""  # "default", not "default h"
+            row["words"] = {"new": "default"}
+            if isinstance(old, bool):
+                row["words"]["old"] = "On" if old else "Off"
+        elif isinstance(new, bool):
+            row["words"] = {"old": "not set" if old is None else "On" if old else "Off", "new": "On" if new else "Off"}
+        rows.append(row)
+    if not rows:
+        only = next(iter(checked)) if len(checked) == 1 else None
+        if isinstance(checked.get(only), bool):
+            _refuse("empty_edit", f"{_SETTINGS_LABELS[only]} is already " + ("on." if checked[only] else "off."))
+        _refuse("empty_edit", "Those settings already hold these values.")
+    return rows
 
 
 def _project_settings_readback(args: dict, rows: list[dict]) -> list[Any]:
-    return [_setting(_stored_project_setting(args))]
+    stored = _stored_project_settings(args)
+    return [_setting(stored.get(row["field"])) for row in rows]
 
 
 register("update_project_settings", Adapter("settings_edit", _project_settings_preview,
@@ -1747,3 +2076,7 @@ register("update_decision_study", Adapter("settings_edit", _decision_study_previ
 # Q3-CARDS-1 slice 2: the adapters of the remaining settings edits, one module per area.
 from harness import (  # noqa: E402,F401
     edit_card_campus, edit_card_library, edit_card_records, edit_card_reports, edit_card_site)
+from harness import requirements  # noqa: E402,F401 — issue 23: set_requirement's card
+from harness import edit_card_unrecorded  # noqa: E402,F401 — RP-20: confirm_unrecorded_series's card
+from harness import edit_card_business_case  # noqa: E402,F401 — BC 08b: set_business_case_lines's card
+from harness import study_basis_card  # noqa: E402,F401 — DC chain 38: the study basis's write cards

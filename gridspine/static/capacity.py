@@ -60,12 +60,17 @@ from gridspine.static.contingency import (
     gridmodel_for,
 )
 from gridspine.static.loadflow import branch_keys
-from gridspine.static.lodf import dc_base
+from gridspine.static.lodf import RESONANCE_MARGIN, dc_base
 
 PROBE_NAME = "CAPACITY_PROBE"
 
 #: What every capacity number in a bundle rests on; the study ledger carries it.
 CAPACITY_LEDGER = (
+    "a series capacitor's N-1 is its BYPASS, never its opening: its DC column is "
+    "-D[l,k]/D[k,k] and its own row the corridor's flow, (1/D[k,k] - 1) x its own; "
+    "a capacitor is unrated, so its loading is not monitored and each row names it "
+    "(not_evaluated); a capacitor whose loop's DC reactance |x_k + Z_par| falls "
+    f"below {RESONANCE_MARGIN:g} of the parallel path's, intact or after an outage, is refused",
     "connection capacity: the most MW at a bus that creates no new violation and "
     "worsens no existing one (by more than 0.5 % loading / 0.002 pu), intact and "
     "under every N-1 outage, on the N-1 screen's criteria (100 % loading, "
@@ -173,14 +178,13 @@ def _evaluate(work, cset):
         pp.runpp(work)
     except pp.LoadflowNotConverged:
         return None
-    nl = len(work.line)
     loading = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
     vm = work.res_bus["vm_pu"].to_numpy(dtype=float)
     gm = gridmodel_for(work)
     v0 = work._ppc["internal"]["V"]
     n1 = {}
-    n1.update(_branch_outcomes(work, gm, v0, cset[cset["kind"] == "branch"], nl))
-    n1.update(_unit_outcomes(work, gm, v0, cset[cset["kind"] == "unit"], nl))
+    n1.update(_branch_outcomes(work, gm, v0, cset[cset["kind"] == "branch"]))
+    n1.update(_unit_outcomes(work, gm, v0, cset[cset["kind"] == "unit"]))
     return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1)
 
 
@@ -305,7 +309,10 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
 
     Index: bus name. Columns: ``dc_estimate_mw`` (capped at ``cap_mw``),
     ``dc_binding_element``, ``dc_binding_contingency`` (None when the intact
-    case binds, and both None when nothing binds up to the cap).
+    case binds, and both None when nothing binds up to the cap), and
+    ``dc_not_evaluated``: the series capacitors whose loading is not monitored
+    (no rating in the net), by branch id, or None. A capacitor's outage is its
+    bypass (``lodf``), screened like any other.
     """
     _check_kind(kind)
     for b in buses:
@@ -327,6 +334,8 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     sign = -1.0 if kind == "load" else 1.0  # a load withdraws at B
 
     F0, R = state.flows_mw, state.rating_mva
+    unrated = [ids[k] for k in np.flatnonzero(state.bypass)]  # a series capacitor's rating is NaN
+    unmonitored = f"series capacitor(s) {', '.join(unrated)} unrated: loading not monitored" if unrated else None
     live = np.flatnonzero(~state.islanding)
     Lk = state.lodf[:, live]
     Fk = F0[:, None] + Lk * F0[None, live]
@@ -349,7 +358,8 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
         if not math.isfinite(best[0]) or best[0] >= criteria.cap_mw:
             best = (criteria.cap_mw, None, None, False)
         rows[b] = {"dc_estimate_mw": float(best[0]), "dc_binding_element": best[1],
-                   "dc_binding_contingency": best[2], "dc_binding_preexisting": best[3]}
+                   "dc_binding_contingency": best[2], "dc_binding_preexisting": best[3],
+                   "dc_not_evaluated": unmonitored}
     out = pd.DataFrame.from_dict(rows, orient="index")
     out.index.name = "bus"
     return out
@@ -371,5 +381,6 @@ def dc_rows(net, hour: int, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
                 "binding_element": r["dc_binding_element"],
                 "binding_contingency": r["dc_binding_contingency"],
                 "binding_preexisting": bool(r["dc_binding_preexisting"]), "method": "dc",
+                "not_evaluated": r["dc_not_evaluated"],
             })
     return validate_capacity(pd.DataFrame(rows))

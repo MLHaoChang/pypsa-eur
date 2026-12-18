@@ -32,7 +32,7 @@ import math
 
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from models.schemas import (
     InvestmentPeriods,
     SampleWeeksConfig,
@@ -106,7 +106,45 @@ from services.user_timeseries import (  # noqa: F401
     _user_ts_meta,
     _user_ts_rename_asset,
     _reject_nonfinite_timeseries,
+    _reject_out_of_range_timeseries,
 )
+
+# Zone abbreviations refused like zone names. Day, month and AM/PM words are
+# deliberately absent so naive "Mon", "Jan" or "PM" text stays naive.
+_ZONE_ABBREVIATIONS = frozenset({
+    "UTC", "GMT", "Z", "UT", "BST", "IST", "CET", "CEST", "EET", "EEST", "WET",
+    "WEST", "MSK", "EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT",
+    "AKST", "AKDT", "HST", "AST", "ADT", "NST", "NDT", "JST", "KST", "HKT",
+    "SGT", "AEST", "AEDT", "ACST", "ACDT", "AWST", "NZST", "NZDT", "SAST",
+    "CAT", "EAT", "WAT",
+})
+# Abbreviations that are ordinary words or data tokens once lower-cased ("cat", "west",
+# "z", "ist"): they match upper-case only. Every other curated abbreviation matches in
+# any case ("cet", "Est").
+_CASE_SENSITIVE_ZONES = frozenset({"CAT", "EAT", "WAT", "WET", "WEST", "UT", "Z", "IST"})
+_ZONE_ABBREVIATIONS_FOLDED = _ZONE_ABBREVIATIONS - _CASE_SENSITIVE_ZONES
+# Upper-case spellings of these are naive text, never an unlisted zone.
+_NAIVE_UPPER_TOKENS = frozenset({
+    "AM", "PM", "MON", "TUE", "TUES", "WED", "THU", "THUR", "THURS", "FRI", "SAT", "SUN", "JAN", "FEB", "MAR", "APR",
+    "MAY", "JUN", "JUL", "AUG", "SEP", "SEPT", "OCT", "NOV", "DEC",
+})
+
+
+def _is_zone_token(token: str, named_zones: frozenset) -> bool:
+    return (token in named_zones or token in _ZONE_ABBREVIATIONS
+            or token.upper() in _ZONE_ABBREVIATIONS_FOLDED)
+
+
+def _looks_like_unlisted_zone(token: str) -> bool:
+    """3-5 letters, mostly capitals ("ChST"), and not AM/PM or a day/month word.
+
+    A 2-letter token ("Hr", "LT") is never a zone candidate (LC-33e)."""
+    if not (token.isascii() and token.isalpha() and 3 <= len(token) <= 5):
+        return False
+    if token.upper() in _NAIVE_UPPER_TOKENS:
+        return False
+    return sum(c.isupper() for c in token) * 2 >= len(token) + (len(token) % 2)
+
 
 
 # This module's own router; `routers/network.py` includes it, so every path
@@ -485,6 +523,30 @@ def update_snapshot_weightings(body: dict):
         "count": len(n.snapshot_weightings),
         "weightings": df_to_json(n.snapshot_weightings),
     }
+def _check_load_growth(periods: list[int]) -> None:
+    """Refuse, before anything is written, a period change that the stored load
+    growth cannot follow (homer-parity 04a: the growth start year after the new
+    first period, or a multiplier that is not finite and above 0)."""
+    from services.solver import load_growth as LG
+
+    try:
+        LG.refreshed_config(PyPSAService.get_active_context().solver_state.get("solver_config"),
+                            periods)
+    except LG.LoadGrowthError as exc:
+        raise HTTPException(422, {**exc.detail,
+                                  "message": f"{exc.detail['message']}; change it first"}) from None
+
+
+def _apply_load_growth(periods: list[int]) -> None:
+    """Re-derive the stored load-growth multipliers for the network's new
+    periods (homer-parity 04a), so none is left from the old period set. A
+    refusal here (a config changed since `_check_load_growth`) leaves the
+    config as it is; the solve's pre-flight check then names it."""
+    from services.solver.load_growth import follow_network
+
+    follow_network(PyPSAService.get_active_context(), periods)
+
+
 @router.post("/snapshots")
 def set_snapshots(config: SnapshotConfig):
     import pandas as pd
@@ -522,6 +584,7 @@ def set_snapshots(config: SnapshotConfig):
             n.snapshot_weightings[col] = float(w_all)
         # Re-apply full profiles (from _user_ts) aligned to the new snapshot range.
         _reapply_user_ts_to_network(n)
+        _apply_load_growth([])  # flat: no period keeps a derived multiplier
     change_log_service.log(
         "update", "Network", "snapshots",
         f"Updated snapshots: {config.start} → {config.end} at {config.freq} ({len(n.snapshots)} steps)",
@@ -564,6 +627,7 @@ def set_multi_period_snapshots(body: dict):
     if len(set(periods_int)) != len(periods_int):
         raise HTTPException(400, "`periods` must be unique.")
     periods_sorted = sorted(periods_int)
+    _check_load_growth(periods_sorted)
 
     per_period = body.get("per_period")
     if per_period is not None:
@@ -630,6 +694,7 @@ def set_multi_period_snapshots(body: dict):
         # MultiIndex's level-0 values. Set snapshots first, then sync periods.
         n.set_snapshots(mi)
         n.investment_periods = periods_sorted
+        _apply_load_growth(periods_sorted)
         # Re-broadcast the captured weights under each new period — or, after
         # a resolution change, set every row to its block's step length.
         per_row = pd.Series(
@@ -876,6 +941,7 @@ def set_investment_periods(body: InvestmentPeriods):
     n = PyPSAService.get_network()
 
     new_periods = sorted({int(p) for p in body.periods})
+    _check_load_growth(new_periods)
 
     # Pair every weight with the period the CALLER submitted it beside, and do
     # it before anything is mutated. `new_periods` is sorted and de-duplicated,
@@ -921,6 +987,7 @@ def set_investment_periods(body: InvestmentPeriods):
             else:
                 # Already flat. PyPSA accepts an empty pd.Index for this.
                 n.investment_periods = pd.Index([], dtype="int64")
+            _apply_load_growth([])
             return {"count": 0}
 
         # Determine each period's operational block. A period that exists both
@@ -959,6 +1026,7 @@ def set_investment_periods(body: InvestmentPeriods):
 
         # Set / re-set the periods list. PyPSA validates it matches level-0.
         n.investment_periods = new_periods
+        _apply_load_growth(new_periods)
 
         # By label, never by position — see `pending_weights` above.
         ipw = n.investment_period_weightings
@@ -1139,14 +1207,25 @@ def index_labels(index):
     return idx, periods
 
 @router.get("/timeseries/{component}/{attribute}")
-def get_timeseries(component: str, attribute: str, columns: str | None = None):
+def get_timeseries(
+    component: str,
+    attribute: str,
+    columns: str | None = None,
+    start: int | None = Query(None, ge=0),
+    end: int | None = Query(None, ge=1),
+):
     """
     Return a time-series DataFrame as JSON.
 
     Optional ``columns`` query param: comma-separated list of column names to
     return (e.g. ``?columns=Wind+BE,Solar+BE``). Prefer user-uploaded data
     (from _user_ts) for any requested column that was uploaded by the user.
+
+    Optional ``start``/``end`` (given together): return only snapshot rows
+    ``[start, end)``; an ``end`` past the last row is refused, never clipped.
     """
+    if (start is None) != (end is None) or (start is not None and start >= end):
+        raise HTTPException(422, "start and end must be given together, with start < end")
     n = PyPSAService.get_network()
     ts_store = getattr(n, f"{component}_t", None)
     if ts_store is None:
@@ -1193,6 +1272,10 @@ def get_timeseries(component: str, attribute: str, columns: str | None = None):
         df = df[keep_cols]
     if df.empty or len(df.columns) == 0:
         return {"index": [], "columns": [], "data": []}
+    if start is not None:
+        if end > len(df):
+            raise HTTPException(422, f"end {end} is past the last of {len(df)} rows")
+        df = df.iloc[start:end]
 
     # Vectorised conversion. The previous nested Python loop with per-cell
     # isinstance/math.isfinite calls took 30+ s for tables in the 8760 × 100
@@ -1235,6 +1318,7 @@ def set_timeseries(component: str, attribute: str, body: dict):
         # Phase 12f: refuse before the store is touched, so a rejected write
         # leaves nothing behind.
         _reject_nonfinite_timeseries(df, component, attribute)
+        _reject_out_of_range_timeseries(df, component, attribute, stored=ts_store.get(attribute))
         prior = growth_placeholders.before(n, component, attribute, df.columns)
         ts_store[attribute] = df
         # Persist edits in _user_ts so they survive project reload.
@@ -1267,9 +1351,16 @@ async def upload_timeseries(
     attribute: str,
     file: UploadFile = File(...),
     period: int | None = None,
+    replace_horizon: bool = False,
 ):
     """
     Upload a CSV of time-series data for one (component, attribute) pair.
+
+    Guards on a flat-snapshot network (no ``period``): a repeated timestamp is
+    refused (``timeseries_duplicate_timestamp``); a CSV sharing no timestamp
+    with the current snapshots is refused (``timeseries_outside_horizon``)
+    unless ``replace_horizon=true`` confirms the snapshots are to be replaced;
+    snapshots the CSV skips are forward-filled and named in ``filled_snapshots``.
 
     Behaviour by network snapshot type:
 
@@ -1333,10 +1424,115 @@ async def upload_timeseries(
         )
         df.index = new_mi
 
+    # Snapshots are zone-free wall clock. A CSV carrying UTC offsets (or mixed
+    # offsets, which pandas leaves as strings) cannot be aligned to them
+    # without guessing the zone, so it is refused typed rather than surfacing
+    # as a misleading off-horizon error.
+    csv_ts = df.index.get_level_values(-1)
+    offset_strings = csv_ts.dtype == object and csv_ts.astype(str).str.contains(
+        r"(?:[+-]\d{2}:?\d{2}|Z)$", regex=True).any()
+    # pandas cannot parse a named-zone suffix ("2025-01-01 00:00 Europe/Berlin"),
+    # so the index stays strings: strip a zone name and see whether a
+    # real timestamp is left, so "Q1 Peak" style labels are not misread as zones.
+    named_zone = False
+    unlisted: list[str] = []
+    if not offset_strings and getattr(csv_ts, "tz", None) is None:
+        # pandas silently drops an unrecognised abbreviation ("... 00:00 CEST") and
+        # returns a naive index, so the guard reads the raw first column instead.
+        raw_ts = pd.read_csv(io.BytesIO(content), index_col=0, dtype=str).index.astype(str)
+        # The zone may lead or trail the timestamp ("Europe/Berlin 2025-01-01 00:00",
+        # "2025-01-01 00:00 CET"). Only a real zone name or a common zone
+        # abbreviation is stripped, from either end: "Mon 2025-01-01",
+        # "Jan 1 2025 00:00", "2025-01-01 00:00 Mon" or "1/1/2025 12:00 PM" are
+        # naive timestamps, not zones.
+        from zoneinfo import available_timezones
+        _zones = frozenset(available_timezones())
+
+        def _strip_zone(text: str, unlisted_ok: bool = False) -> str:
+            head, _, rest = text.partition(" ")
+            if rest and (_is_zone_token(head, _zones) or (unlisted_ok and _looks_like_unlisted_zone(head))):
+                return rest
+            rest, _, tail = text.rpartition(" ")
+            if rest and (_is_zone_token(tail, _zones) or (unlisted_ok and _looks_like_unlisted_zone(tail))):
+                return rest
+            return text
+
+        bare = raw_ts.map(_strip_zone)
+        named_zone = bool((bare != raw_ts).any()) and bool(
+            pd.to_datetime(bare, errors="coerce").notna().all())
+        if not named_zone:
+            # An unlisted abbreviation ("ChST") is silently dropped by pandas: refuse it
+            # when it is all that stands between the column and real timestamps.
+            loose = raw_ts.map(lambda t: _strip_zone(t, True))
+            if bool((loose != raw_ts).any()) and bool(pd.to_datetime(loose, errors="coerce").notna().all()):
+                unlisted = sorted({a for t, b in zip(raw_ts, loose) if t != b
+                                   for a in (t.partition(" ")[0], t.rpartition(" ")[2])
+                                   if _looks_like_unlisted_zone(a)})
+                named_zone = True
+    if getattr(csv_ts, "tz", None) is not None or offset_strings or named_zone:
+        raise HTTPException(422, {
+            "error_kind": "timeseries_timezone_aware",
+            "message": ("The CSV's timestamps carry a zone abbreviation this app does not recognise "
+                        f"({', '.join(unlisted[:5])}"
+                        f"{f', +{len(unlisted) - 5} more' if len(unlisted) > 5 else ''}). "
+                        if unlisted else "")
+                       + "The CSV's timestamps carry a UTC offset or zone name. Snapshots are zone-free wall clock: convert "
+                       "the timestamps to local wall time without an offset and "
+                       "upload again. Nothing was stored.",
+        })
+    # A repeated timestamp has no single value to align on (pandas fails deep
+    # inside the reindex with an untyped InvalidIndexError), so it is refused
+    # here, typed, before anything is stored.
+    if not df.index.is_unique:
+        dup = [str(t) for t in df.index[df.index.duplicated()].unique()[:5]]
+        raise HTTPException(422, {
+            "error_kind": "timeseries_duplicate_timestamp",
+            "message": f"The CSV repeats timestamp(s) {', '.join(dup)}: each "
+                       "timestamp may appear once. Nothing was stored.",
+        })
+    filled: list[str] = []
+    # Only a real horizon is guarded: a blank or reset network still holds
+    # PyPSA's placeholder 'now' snapshot (not a DatetimeIndex), and its first
+    # upload legitimately adopts the CSV's range.
+    if (period is None and not is_multi and isinstance(n.snapshots, pd.DatetimeIndex)
+            and len(n.snapshots) and len(df.index)):
+        overlap = df.index.intersection(n.snapshots)
+        if not len(overlap):
+            if not replace_horizon:
+                raise HTTPException(422, {
+                    "error_kind": "timeseries_outside_horizon",
+                    "message": f"The CSV runs {df.index.min()} to {df.index.max()}, "
+                               "outside the network's snapshots "
+                               f"({n.snapshots[0]} to {n.snapshots[-1]}): storing it "
+                               "would replace the snapshots. Nothing was stored. Set "
+                               "the horizon first with set_snapshots, then upload again.",
+                })
+        else:
+            lo, hi = df.index.min(), df.index.max()
+            filled = [str(t) for t in n.snapshots
+                      if lo <= t <= hi and t not in df.index]
+
+    # MultiIndex (period) networks: the stored series is aligned on the
+    # timestep level, so a CSV sharing no timestep with it would be stored
+    # but never applied. Replacing a period horizon is not offered here.
+    if is_multi and len(n.snapshots) and len(df.index):
+        steps = n.snapshots.get_level_values(-1)
+        if not len(df.index.get_level_values(-1).intersection(steps)):
+            raise HTTPException(422, {
+                "error_kind": "timeseries_outside_horizon",
+                "message": f"The CSV runs {csv_ts.min()} to {csv_ts.max()}, outside "
+                           f"the network's snapshots ({steps.min()} to {steps.max()}). "
+                           "Nothing was stored. Rebuild the periods with "
+                           "/snapshots/multi_period, then upload again.",
+            })
+
     # Phase 12f: refuse before the lock is taken and before `_user_ts` is
     # written. A CSV's blank cell is a NaN by the time `read_csv` is done, and
     # an entry that reaches `_user_ts` is re-injected on every solve.
     _reject_nonfinite_timeseries(df, component, attribute)
+    _reject_out_of_range_timeseries(
+        df, component, attribute,
+        stored=getattr(PyPSAService.get_network(), f"{component}_t", {}).get(attribute))
 
     # Partition the columns before anything is stored. A column naming no row
     # on the component's frame cannot be applied to anything, and storing it
@@ -1413,6 +1609,9 @@ async def upload_timeseries(
         "unmatched_columns": unmatched,
         "period": period,
         "mode": "per_period" if period is not None else ("broadcast" if is_multi else "flat"),
+        # Snapshots inside the CSV's range that it has no row for; the
+        # series holds the previous value there (forward fill).
+        "filled_snapshots": filled,
     }
 # ── User-uploaded time-series delete ─────────────────────────────────────────
 # Single endpoint that drops `(component, attribute, name)` entries from

@@ -19,7 +19,8 @@
 // `fromStudy` keeps a figure the reliability study produced and marks it "From
 // the study" while the project has no solve of its own (owner decision G5);
 // `study_only` stays for a figure that does not exist without that solve.
-import { kpiFigure, splitValueUnit } from '../utils/format'
+import type { ReactNode } from 'react'
+import { joinFigure, kpiFigure, splitValueUnit } from '../utils/format'
 import { StateAction, StatePill, type ResultAction, type ResultStateKind } from './ResultState'
 
 export type KpiTone = 'good' | 'warn' | 'bad'
@@ -31,10 +32,12 @@ const TONE: Record<KpiTone, string> = {
 }
 
 export default function Kpi({
-  label, value, unit, basis, hint, delta, deltaTone, headline, testId,
-  state = 'ready', reason, action, fromStudy,
+  label, lead, value, unit, basis, hint, delta, deltaTone, headline, testId,
+  state = 'ready', reason, action, link, fromStudy, valueLabel, dimmed, trend, caveat,
 }: {
   label: string
+  /** A plain lead line above the label, e.g. Guided's "What the design is worth" over the NPV's name. */
+  lead?: string
   value: string
   unit?: string
   /** What the figure covers: "annualised · whole horizon", "vs 3 h/yr goal". */
@@ -49,8 +52,19 @@ export default function Kpi({
   /** One plain sentence saying why, for any state but ready / zero. */
   reason?: string
   action?: ResultAction
+  /** The view the figure comes from ("Emissions ›"), shown with the figure; `action` is for a missing one. */
+  link?: ResultAction
   /** The figure is the study's; the project itself is not solved (G5). Keeps the figure, adds the pill. */
   fromStudy?: boolean
+  /** Hover text and accessible name for the figure itself, e.g. what a "—" means. */
+  valueLabel?: string
+  /** Dim the figure without a pill: its group already says "Out of date" once. */
+  dimmed?: boolean
+  /** A small trend under the figure (the headline strip's periods); shown with the figure only. */
+  trend?: ReactNode
+  /** One muted sentence about a valid figure, e.g. that it is high for the site (te-24); shown
+   *  with the figure only, never warn-coloured (the value is not wrong). */
+  caveat?: string | null
 }) {
   const raw = unit !== undefined ? { value, unit } : splitValueUnit(value)
   const parts = kpiFigure(raw.value, raw.unit)
@@ -64,11 +78,15 @@ export default function Kpi({
       className={`@container flex h-full min-w-0 flex-col gap-1 rounded-[8px] border px-3 py-2.5
         ${headline ? 'border-border-2 bg-panel-2' : 'border-border bg-bg-2'}`}
     >
+      {lead && <div className="text-[11px] leading-snug text-muted [overflow-wrap:anywhere]">{lead}</div>}
       <div className="text-[12px] leading-snug text-muted [overflow-wrap:anywhere]">{label}</div>
       {showsFigure ? (
         <div
-          data-kpi-value={parts.unit ? `${parts.value} ${parts.unit}` : parts.value}
-          className={`flex items-baseline gap-1 whitespace-nowrap ${state === 'stale' ? 'opacity-60' : ''}`}
+          data-kpi-value={joinFigure(parts)}
+          role={valueLabel ? 'img' : undefined}
+          title={valueLabel}
+          aria-label={valueLabel}
+          className={`flex items-baseline ${parts.unit?.startsWith('/') ? '' : 'gap-1'} whitespace-nowrap ${state === 'stale' || dimmed ? 'opacity-60' : ''}`}
         >
           <span
             className={`font-semibold leading-none tabular-nums text-text
@@ -82,17 +100,22 @@ export default function Kpi({
       {state !== 'ready' && state !== 'zero' && <StatePill state={state} />}
       {fromStudy && showsFigure && <StatePill state="study_only" />}
       {delta && showsFigure && (
-        <div className={`text-[11px] font-medium tabular-nums ${deltaTone ? TONE[deltaTone] : 'text-muted'}`}>
+        <div className={`text-[11px] font-medium tabular-nums ${deltaTone ? TONE[deltaTone] : 'text-muted'} ${dimmed ? 'opacity-60' : ''}`}>
           {delta}
         </div>
       )}
+      {trend && showsFigure && <div className={state === 'stale' || dimmed ? 'opacity-60' : undefined}>{trend}</div>}
       {reason && state !== 'ready' && state !== 'zero' && (
         <div className="text-[11.5px] leading-snug text-muted">{reason}</div>
+      )}
+      {caveat && showsFigure && (
+        <div data-testid={testId ? `${testId}-caveat` : undefined} className="text-[11px] leading-snug text-muted">{caveat}</div>
       )}
       {basis && showsFigure && <div className="mt-auto text-[11px] leading-snug text-muted">{basis}</div>}
       {action && state !== 'ready' && state !== 'zero' && (
         <div className="mt-auto"><StateAction action={action} /></div>
       )}
+      {link && showsFigure && <div><StateAction action={link} /></div>}
     </div>
   )
 }

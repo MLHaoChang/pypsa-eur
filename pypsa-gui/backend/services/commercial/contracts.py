@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from services.commercial import placeholders
 from services.commercial.tariff_engine import _HOURS_PER_YEAR
 
 
@@ -114,6 +115,24 @@ def is_financial_ppa(contract) -> bool:
     """A PPA settled as (price − ref) × share × gen (IPP ticket 01, `settlement: financial`)."""
     return getattr(contract, "type", None) == "ppa" and \
         getattr(contract, "settlement", "physical") == "financial"
+
+
+def offsite_ppa_kind(contract) -> str | None:
+    """The party board's offsite PPA card a contract gets (SCU04 K7b, design §7b C9):
+    "financial" for a financial or virtual PPA (`is_financial_ppa`, or a baseload PPA,
+    financial on its fixed shape by the table above), "sleeved" for a sleeved PPA,
+    None for any other contract. A CfD is not one: it stays in 7b."""
+    if getattr(contract, "type", None) != "ppa":
+        return None
+    if getattr(contract, "kind", None) == "sleeved":
+        return "sleeved"
+    if is_financial_ppa(contract) or getattr(contract, "kind", None) == "baseload":
+        return "financial"
+    return None
+
+
+def is_offsite_ppa(contract) -> bool:
+    return offsite_ppa_kind(contract) is not None
 
 
 def _hours_in_year(year: int) -> float:
@@ -489,7 +508,11 @@ def retail_parties(contract, tariff) -> tuple[str, str]:
 
 def settle(contract, inputs: SettlementInputs) -> list[Line]:
     """The contract's settlement lines for one period (see module docstring).
-    A retail contract has none of its own (`retail_parties`)."""
+    A retail contract has none of its own (`retail_parties`). A contract still holding a
+    Library template's placeholder is refused (`placeholders`, SCU06 S2a)."""
+    unfilled = placeholders.problem(contract)
+    if unfilled:
+        raise ContractError(unfilled)
     kind = getattr(contract, "type", None)
     if kind == "ppa":
         return _ppa(contract, inputs)

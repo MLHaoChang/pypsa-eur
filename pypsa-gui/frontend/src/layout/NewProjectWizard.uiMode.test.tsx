@@ -55,7 +55,7 @@ async function drive(tab: 'template' | 'file' | 'clone') {
     await userEvent.upload(input, new File(['x'], 'grid.nc'))
   } else {
     await userEvent.click(await screen.findByRole('button', { name: /^src/ }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Clone project' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplicate project' }))
   }
   await waitFor(() => expect(order).toContain('navigate'))
 }

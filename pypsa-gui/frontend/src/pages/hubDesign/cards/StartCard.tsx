@@ -8,8 +8,8 @@
 // decision-study questions and starts one through the wizard's own entry hook
 // (`useDecisionEntry`): the intake opens in the decision panel, and the study
 // builds its own project, so the open one is not changed.
-import { useEffect, useState } from 'react'
-import { FolderOpen, Hexagon, Scale, SlidersHorizontal } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
+import { FileSpreadsheet, FolderOpen, Hexagon, Scale, SlidersHorizontal } from 'lucide-react'
 import { GUIDED_QUESTIONS, useDecisionEntry } from '../../decision/useDecisionEntry'
 import { TEMPLATES } from '../../../layout/NewProjectWizard'
 import { useCreateFromTemplate } from '../../../hooks/useCreateFromTemplate'
@@ -20,9 +20,12 @@ import { CardShell } from '../shared/CardShell'
 import { Term } from '../shared/Term'
 import { useHubStudy, useHubTemplate } from '../useHubData'
 import { STUDY_RUNNING_SWITCH } from '../../../hooks/useCreateFromTemplate'
-import { GenericSiteForm } from './GenericSiteForm'
+import { GenericSiteForm, OWN_SITE_TILE } from './GenericSiteForm'
+import { DcLoadForm } from './DcLoadForm'
+import { DC_TEMPLATES } from '../dcLoadForm'
 import { plainIds } from '../plainWords'
 import SiteSetupSection from '../../../site3d/SiteSetupSection'
+import { START_TILE_DESC, START_TILE_TITLE } from '../../../components/workbook/workbookWords'
 
 // The generic site (`eh_site`) is not in the table: it has its own tile and form.
 const HUB_TEMPLATES = TEMPLATES.filter(t => t.id.startsWith('eh_'))
@@ -36,6 +39,7 @@ const PURPOSE: Record<string, string> = {
   eh_datacenter_staged: 'A data center that grows over the years: plan what to build, and when, as its load and grid connection grow.',
   eh_h2_hub_staged: 'A hydrogen-making industrial site whose customers buy more each year: plan what to build, and when.',
   eh_ammonia_staged: 'An industrial site that makes ammonia from wind and solar power for a delivery contract that grows: plan what to build, and when.',
+  eh_concentrator_staged: 'A mine that grinds its ore into concentrate for export, on a weak grid connection while its output grows: plan what to build, and when.',
   eh_ipp_hybrid: 'A wind and solar plant with an optional battery behind one grid connection: size the battery and weigh PPA against merchant revenue.',
   eh_microgrid_staged: 'An island whose demand grows over the years: plan what to build, and when, without the mainland link.',
 }
@@ -54,7 +58,9 @@ export function plainProvenance(text: string): string {
 }
 
 export function StartCard() {
+  const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const project = useUIStore(s => s.currentProject)
+  const requestWorkbookImport = useUIStore(s => s.requestWorkbookImport)
   const setStep = useHubDesignStore(s => s.setStep)
   const create = useCreateFromTemplate()
   const { template } = useHubTemplate()
@@ -66,13 +72,9 @@ export function StartCard() {
   const siteSeed = useHubDesignStore(s => s.siteSeed)
   const setSiteSeed = useHubDesignStore(s => s.setSiteSeed)
   const [formToggled, setSiteFormOpen] = useState(false)
-  const siteFormRequested = useHubDesignStore(s => s.siteFormRequested)
-  useEffect(() => {
-    if (!siteFormRequested) return
-    setSiteFormOpen(true)
-    useHubDesignStore.getState().setSiteFormRequested(false)
-  }, [siteFormRequested])
   const siteFormOpen = formToggled || siteSeed !== null
+  // A data-centre tile opens its own form under it instead of creating at once (DC 22).
+  const [dcForm, setDcForm] = useState<string | null>(null)
 
   return (
     <CardShell step="start" testId="hub-card-start" title="Start">
@@ -99,18 +101,30 @@ export function StartCard() {
           <div data-testid="hub-start-templates" className="grid gap-2 sm:grid-cols-3">
             {HUB_TEMPLATES.map(t => {
               const creating = create.isPending && create.variables === t.id
+              const hasForm = DC_TEMPLATES.includes(t.id)
               return (
-                <button key={t.id} type="button" data-testid={`hub-start-template-${t.id}`}
-                  onClick={() => create.mutate(t.id)}
-                  disabled={create.isPending || running}
-                  title={running ? STUDY_RUNNING_SWITCH : `Create a new project from the ${t.name} example`}
-                  className="flex flex-col gap-1 rounded-lg border border-border p-3 text-left hover:border-accent/60 hover:bg-accent/5 disabled:opacity-50">
-                  <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text">
-                    <Hexagon size={12} className="text-accent" /> {t.name}
-                    {creating && <span className="text-[10px] font-normal text-accent animate-pulse">creating…</span>}
-                  </span>
-                  <span className="text-[11px] leading-relaxed text-muted">{purpose(t.id, t.description)}</span>
-                </button>
+                <Fragment key={t.id}>
+                  <button type="button" data-testid={`hub-start-template-${t.id}`}
+                    aria-expanded={hasForm ? dcForm === t.id : undefined}
+                    onClick={() => (hasForm ? setDcForm(dcForm === t.id ? null : t.id) : create.mutate(t.id))}
+                    disabled={create.isPending || running || viewerReadOnly}
+                    title={running ? STUDY_RUNNING_SWITCH
+                      : hasForm ? `Set up the ${t.name} example` : `Create a new project from the ${t.name} example`}
+                    className={`flex flex-col gap-1 rounded-lg border p-3 text-left hover:border-accent/60 hover:bg-accent/5 disabled:opacity-50
+                      ${hasForm && dcForm === t.id ? 'border-accent bg-accent/5' : 'border-border'}`}>
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text">
+                      <Hexagon size={12} className="text-accent" /> {t.name}
+                      {creating && <span className="text-[10px] font-normal text-accent animate-pulse">creating…</span>}
+                    </span>
+                    <span className="text-[11px] leading-relaxed text-muted">{purpose(t.id, t.description)}</span>
+                  </button>
+                  {hasForm && dcForm === t.id && (
+                    <div className="col-span-full">
+                      <DcLoadForm templateId={t.id} templateName={t.name} create={create}
+                        onCancel={() => setDcForm(null)} disabledReason={running ? STUDY_RUNNING_SWITCH : null} />
+                    </div>
+                  )}
+                </Fragment>
               )
             })}
             <button type="button" data-testid="hub-start-own-site"
@@ -119,11 +133,21 @@ export function StartCard() {
               className={`flex flex-col gap-1 rounded-lg border p-3 text-left hover:border-accent/60 hover:bg-accent/5
                 ${siteFormOpen ? 'border-accent bg-accent/5' : 'border-border'}`}>
               <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text">
-                <SlidersHorizontal size={12} className="text-accent" /> Your own site
+                <SlidersHorizontal size={12} className="text-accent" /> {OWN_SITE_TILE}
               </span>
               <span className="text-[11px] leading-relaxed text-muted">
                 A factory, hospital, office or campus: set its load and grid connection, and plan what to build.
               </span>
+            </button>
+            {/* Excel input workbook (S3): the dialog previews before it creates, and opens the new project. */}
+            <button type="button" data-testid="hub-start-workbook"
+              onClick={() => requestWorkbookImport()} disabled={running || viewerReadOnly}
+              className="flex flex-col gap-1 rounded-lg border border-border p-3 text-left hover:border-accent/60 hover:bg-accent/5 disabled:opacity-50">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text">
+                <FileSpreadsheet size={12} className="text-accent" /> {START_TILE_TITLE}
+              </span>
+              <span className="text-[11px] leading-relaxed text-muted">{START_TILE_DESC}</span>
+              {running && <span data-testid="hub-start-workbook-why" className="text-[11px] text-warn">{STUDY_RUNNING_SWITCH}</span>}
             </button>
           </div>
           {siteFormOpen && (
@@ -151,6 +175,7 @@ export function StartCard() {
 
 /** "Is this investment worth it?": the decision-study questions (U3). */
 function InvestQuestions({ project }: { project: string | null }) {
+  const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const { reason, ready, start } = useDecisionEntry(project)
   return (
     <section data-testid="hub-start-invest" aria-labelledby="hub-start-invest-h"
@@ -164,7 +189,7 @@ function InvestQuestions({ project }: { project: string | null }) {
       <div className="grid gap-2 sm:grid-cols-3">
         {GUIDED_QUESTIONS.map(q => (
           <button key={q.id} type="button" data-testid={`hub-start-question-${q.id}`}
-            onClick={() => start(q)} disabled={!ready}
+            onClick={() => start(q)} disabled={!ready || viewerReadOnly}
             title={reason ?? `Start the study: ${q.title}`}
             className="flex flex-col gap-1 rounded-lg border border-border p-3 text-left hover:border-accent/60 hover:bg-accent/5 disabled:opacity-50">
             <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text">

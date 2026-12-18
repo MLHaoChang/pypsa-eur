@@ -1,14 +1,16 @@
 // Shared helpers used by every Results sub-tab. Includes a tiny KPI card
 // component used at the top of each tab's overview row, hence the .tsx ext.
 
+import { createPortal } from 'react-dom'
 import { useMemo, useState, type RefObject, type ReactNode, type CSSProperties } from 'react'
 import {
   ResponsiveContainer, LineChart, Line,
-  XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Legend,
+  XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Legend, DefaultLegendContent,
+  type DefaultLegendContentProps,
 } from 'recharts'
-import { Download } from 'lucide-react'
+import { Check, Download, FilePlus } from 'lucide-react'
 import Kpi from '../../components/Kpi'
-import { kpiFigure } from '../../utils/format'
+import { joinFigure, kpiFigure } from '../../utils/format'
 import type { ResultAction, ResultStateKind } from '../../components/ResultState'
 import toast from 'react-hot-toast'
 import { useQuery } from '@tanstack/react-query'
@@ -17,6 +19,18 @@ import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
 import { networkApi } from '../../api/network'
+import { CHART_TICK, carrierColour, seriesDash, useChartFrame, useChartNoteSlot, useChartSource } from '../../components/charts/chartTheme'
+import { REPORT_CHART_LIMIT_TEXT, reportChartErrorMessage } from '../../api/reports'
+import { svgToPngBlob } from '../../utils/chartPng'
+import { csvExportMark, OUT_OF_DATE_EXPORT_LINE } from '../../store/resultsOutOfDate'
+import {
+  MAX_CELL_CHARS, addChart, findSnapshot, removeChart, sanitizeRows, useReportCharts,
+} from './reportCharts'
+export {
+  CHART_HEIGHT, CHART_TICK, LABEL_PASS, bandLabelIndices, chartFigure, ChartFrame, ChartSourceLine, ChartSourceProvider, carrierColour, directLabel, seriesDash,
+  thickestIndex, useChartSource, SERIES_TOKENS, SERIES_COLOURS,
+} from '../../components/charts/chartTheme'
+export type { ChartSource } from '../../components/charts/chartTheme'
 
 // ── Asset-group categorisation (mirrors TopologyCanvas / MapCanvas) ──────────
 export type Group = 'Thermal' | 'Renewables' | 'Storage' | 'Load'
@@ -127,6 +141,11 @@ export function isTruncatedPayload(
 // version of "unavailable" is exactly the drift this module exists to stop.
 export const COST_UNAVAILABLE = 'unavailable'
 
+// The reason a figure reads unavailable when its compute failed (ui-modern 06);
+// the headline strip's `FIGURE_NOT_COMPUTED` (services/results/headline_kpis.py)
+// says the same.
+export const FIGURE_NOT_COMPUTED = 'This figure could not be computed for this solve.'
+
 // The inline cell rendering of the above. The word was already centralised;
 // its PRESENTATION was not — CompareView carried 19 verbatim copies of this
 // exact span, so the tooltip copy could drift on an edit to any one of them
@@ -157,8 +176,8 @@ export function UnavailableCell() {
 // The classes travel with the component for the same reason the word does:
 // `text-[11px] text-muted py-2` repeated at six call sites is six chances for
 // one of them to be edited alone.
-export function UnavailableBlock() {
-  return <p className="text-[11px] text-muted py-2">{COST_UNAVAILABLE}</p>
+export function UnavailableBlock({ text = COST_UNAVAILABLE }: { text?: string } = {}) {
+  return <p className="text-[11px] text-muted py-2">{text}</p>
 }
 
 // Drop-in warning banner for the six windowing tabs — renders nothing unless
@@ -782,10 +801,19 @@ export function csvCell(v: unknown): string {
 }
 export function downloadCSV(filename: string, header: string[], rows: unknown[][]): void {
   const lines = [header.map(csvCell).join(',')]
+  // A stale run's figures never leave the app unmarked (provenance-graph 14, UX 42).
+  if (csvExportMark.outOfDate) {
+    lines.unshift(OUT_OF_DATE_EXPORT_LINE) // a comment line, left unquoted so readers skip it
+    filename = filename.replace(/(\.csv)?$/i, '_out_of_date$1')
+  }
   for (const r of rows) lines.push(r.map(csvCell).join(','))
   // CRLF per RFC 4180 — Excel on Windows expects \r\n, and \n alone produces
   // a single-line file when opened in some Excel versions.
-  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+  downloadBlob(filename, new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }))
+}
+
+/** Save `blob` as `filename` through a temporary link. */
+export function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url; a.download = filename; a.click()
@@ -810,10 +838,19 @@ export function downloadJSON(filename: string, data: unknown): void {
 // renders correctly outside the React DOM. Falls back to a toast-style
 // console warning if no svg is found (e.g. user clicked before the chart
 // mounted, or the container is an HTML heatmap).
-export function downloadSVG(container: HTMLElement | null, filename: string): boolean {
-  if (!container) return false
+export interface SerializedSVG { source: string; width: number; height: number }
+export function serializeSVG(container: HTMLElement | null, background = '#ffffff', panels = false): SerializedSVG | null {
+  if (!container) return null
+  if (panels) {
+    const grid = serializePanels(container, background)
+    if (grid) return grid
+  }
   const svg = container.querySelector('svg')
-  if (!svg) return false
+  if (!svg) return null
+  return serializeOne(svg, background)
+}
+
+function serializeOne(svg: SVGSVGElement, background: string): SerializedSVG {
   const clone = svg.cloneNode(true) as SVGSVGElement
   // Recharts omits the namespace on the inner SVG when the parent <div> is
   // mounted — re-add so the file opens standalone in browsers / Illustrator.
@@ -832,18 +869,81 @@ export function downloadSVG(container: HTMLElement | null, filename: string): bo
     const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
     bg.setAttribute('width', '100%')
     bg.setAttribute('height', '100%')
-    bg.setAttribute('fill', '#ffffff')
+    bg.setAttribute('fill', background)
     bg.setAttribute('data-bg', 'true')
     clone.insertBefore(bg, clone.firstChild)
   }
+  resolveCssVars(clone)
   const serializer = new XMLSerializer()
   const source = '<?xml version="1.0" standalone="no"?>\r\n' + serializer.serializeToString(clone)
-  const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' })
+  const w = Number(clone.getAttribute('width')) || 0
+  const h = Number(clone.getAttribute('height')) || 0
+  return { source, width: w, height: h }
+}
+
+/** Every `[data-report-panel]` (its value is the panel's title) drawn into one picture, two to a row. */
+function serializePanels(container: HTMLElement, background: string): SerializedSVG | null {
+  const NS = 'http://www.w3.org/2000/svg'
+  const cells = Array.from(container.querySelectorAll<HTMLElement>('[data-report-panel]'))
+    .map(el => ({ title: el.getAttribute('data-report-panel') ?? '', svg: el.querySelector('svg') }))
+    .filter((c): c is { title: string; svg: SVGSVGElement } => !!c.svg)
+  if (!cells.length) return null
+  const GAP = 12, HEAD = 18
+  const parts = cells.map(c => ({ ...c, one: serializeOne(c.svg, background) }))
+  const cw = Math.max(...parts.map(p => p.one.width), 1)
+  const ch = Math.max(...parts.map(p => p.one.height), 1)
+  const cols = Math.min(2, parts.length)
+  const rows = Math.ceil(parts.length / cols)
+  const W = cols * cw + (cols - 1) * GAP
+  const H = rows * (ch + HEAD) + (rows - 1) * GAP
+  const out = document.createElementNS(NS, 'svg')
+  out.setAttribute('xmlns', NS)
+  out.setAttribute('width', String(W))
+  out.setAttribute('height', String(H))
+  const bg = document.createElementNS(NS, 'rect')
+  bg.setAttribute('width', '100%'); bg.setAttribute('height', '100%'); bg.setAttribute('fill', background)
+  out.appendChild(bg)
+  const text = getComputedStyle(document.documentElement).getPropertyValue('--color-text').trim() || '#111'
+  parts.forEach((p, i) => {
+    const x = (i % cols) * (cw + GAP)
+    const y = Math.floor(i / cols) * (ch + HEAD + GAP)
+    const t = document.createElementNS(NS, 'text')
+    t.setAttribute('x', String(x + 4)); t.setAttribute('y', String(y + 13))
+    t.setAttribute('font-size', '12'); t.setAttribute('font-weight', '600'); t.setAttribute('fill', text)
+    t.textContent = p.title
+    out.appendChild(t)
+    const inner = p.svg.cloneNode(true) as SVGSVGElement
+    inner.setAttribute('x', String(x)); inner.setAttribute('y', String(y + HEAD))
+    inner.setAttribute('width', String(p.one.width || cw)); inner.setAttribute('height', String(p.one.height || ch))
+    out.appendChild(inner)
+  })
+  resolveCssVars(out)
+  const source = '<?xml version="1.0" standalone="no"?>\r\n' + new XMLSerializer().serializeToString(out)
+  return { source, width: W, height: H }
+}
+export function downloadSVG(container: HTMLElement | null, filename: string): boolean {
+  const out = serializeSVG(container)
+  if (!out) return false
+  const blob = new Blob([out.source], { type: 'image/svg+xml;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url; a.download = filename; a.click()
   URL.revokeObjectURL(url)
   return true
+}
+
+
+// A saved SVG opens outside the app, where `var(--color-…)` means nothing:
+// swap each theme token in a fill / stroke / style for its current value.
+export function resolveCssVars(root: Element): void {
+  const css = getComputedStyle(document.documentElement)
+  const swap = (v: string) => v.replace(/var\((--[\w-]+)\)/g, (m, name: string) => css.getPropertyValue(name).trim() || m)
+  for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
+    for (const attr of ['fill', 'stroke', 'style', 'stop-color', 'color']) {
+      const v = el.getAttribute(attr)
+      if (v && v.includes('var(')) el.setAttribute(attr, swap(v))
+    }
+  }
 }
 
 // ── Chart action buttons ───────────────────────────────────────────────────
@@ -857,15 +957,85 @@ export function downloadSVG(container: HTMLElement | null, filename: string): bo
 //     with the chart's data. Caller owns the data shape so each chart can
 //     emit a sensibly-named header row.
 // Filename is shared between both formats (different extensions).
+/** What a chart tells the report: the spec minus what the frame and server know. */
+export interface ChartReportSpec {
+  /** Stable short slug of the chart, e.g. "dispatch-stack". */
+  view: string
+  /** Which of the view's charts, e.g. "profit"; the carrier / bus for a per-bus chart. */
+  figure: string
+  unit?: string | null
+  period?: string | null
+  columns: string[]
+  rows: readonly (readonly unknown[])[]
+  /** Rows the chart's data holds when `rows` is a cut of it. */
+  rowsTotal?: number
+  /** A thinning or demo-data note: kept in the saved source line. */
+  note?: string
+  /** Draws the picture itself, for a chart that is not one <svg> (an HTML grid). */
+  picture?: () => SerializedSVG | null
+  /** The chart is several framed <svg> panels (`data-report-panel`): one picture of all. */
+  panels?: boolean
+}
 export interface ChartActionsProps {
   chartRef?: RefObject<HTMLDivElement | null>
   onExportCSV?: () => void
   filename: string  // base without extension; .svg / .csv appended by the helper
   className?: string
+  /** Offers "Add to report" next to SVG / CSV (needs `chartRef` with an svg). */
+  report?: ChartReportSpec
 }
-export function ChartActions({ chartRef, onExportCSV, filename, className }: ChartActionsProps) {
+export function ChartActions({ chartRef, onExportCSV, filename, className, report }: ChartActionsProps) {
+  const project = useUIStore(s => s.currentProject)
+  const frame = useChartFrame()
+  const source = useChartSource()
+  const noteSlot = useChartNoteSlot()
+  const offered = !!(report && (chartRef || report.picture) && frame.title && project)
+  const { charts, limit } = useReportCharts(project, offered)
+  const [busy, setBusy] = useState(false)
+  const saved = offered && report
+    ? findSnapshot(charts, report.view, report.figure, frame.title as string) : undefined
+  const full = !saved && charts.length >= limit
+
+  const toggleReport = async () => {
+    if (!offered || !report || !project || busy) return
+    setBusy(true)
+    try {
+      if (saved) {
+        await removeChart(project, saved.id)
+        toast.success('Removed from report')
+        return
+      }
+      // The picture keeps the theme's own background: a dark chart's pale text and
+      // dark gridlines are unreadable on the white the standalone SVG export adds.
+      const out = report.picture
+        ? report.picture()
+        : serializeSVG(chartRef!.current, getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim() || undefined, report.panels)
+      if (!out) { toast.error('Chart not ready — try again after it renders'); return }
+      const png = await svgToPngBlob(out.source, out.width || 600, out.height || 300)
+      const columns = report.columns.map(c => String(c).slice(0, MAX_CELL_CHARS))
+      const rows = sanitizeRows(columns, report.rows)
+      await addChart(project, {
+        view: report.view,
+        title: frame.title as string,
+        figure: report.figure,
+        unit: report.unit ?? null,
+        source_line: [source.line, frame.basis, report.note].filter(Boolean).join(' · ').slice(0, MAX_CELL_CHARS),
+        period: report.period ?? null,
+        out_of_date_when_added: source.stale,
+        columns,
+        rows,
+        rows_total: Math.max(report.rowsTotal ?? report.rows.length, rows.length),
+      }, png)
+      toast.success('Added to report')
+    } catch (e) {
+      toast.error(reportChartErrorMessage(e, limit))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <span className={`flex items-center gap-2 text-[11px] text-muted ${className ?? ''}`}>
+    <span className={`flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[11px] text-muted ${className ?? ''}`}>
       {chartRef && (
         <button
           onClick={(e) => {
@@ -889,6 +1059,28 @@ export function ChartActions({ chartRef, onExportCSV, filename, className }: Cha
           <Download size={11} /> CSV
         </button>
       )}
+      {offered && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); void toggleReport() }}
+          aria-pressed={!!saved}
+          aria-label={saved ? 'Remove from report' : 'Add to report'}
+          title={saved ? 'Remove from report' : 'Add this chart, as shown, to the study report'}
+          disabled={busy || full}
+          className={`flex items-center gap-1 whitespace-nowrap hover:text-accent disabled:opacity-60 disabled:hover:text-muted ${saved ? 'text-accent font-medium' : ''}`}
+        >
+          {saved ? <Check size={11} /> : <FilePlus size={11} />} {saved ? 'In report' : 'Add to report'}
+        </button>
+      )}
+      {offered && full && (() => {
+        // Under the header, full width: beside the actions it squeezed the title and hint.
+        const note = (
+          <span className={noteSlot ? '' : 'ml-auto max-w-[15rem] basis-full text-right text-[10.5px]'} data-testid="report-chart-cap">
+            {REPORT_CHART_LIMIT_TEXT(limit)}
+          </span>
+        )
+        return noteSlot ? createPortal(note, noteSlot) : note
+      })()}
     </span>
   )
 }
@@ -899,7 +1091,7 @@ export function ChartActions({ chartRef, onExportCSV, filename, className }: Cha
 // strip's headline tile, and `hint` (often a full-sentence formula) stays a
 // hover title so the strip reads calmly.
 export function KPI({
-  label, value, unit, hint, delta, deltaState, sub, accent, state, reason, action,
+  label, value, unit, hint, delta, deltaState, sub, accent, state, reason, action, valueLabel,
 }: {
   label: string
   value: string
@@ -912,6 +1104,7 @@ export function KPI({
   state?: ResultStateKind
   reason?: string
   action?: ResultAction
+  valueLabel?: string
 }) {
   return (
     <Kpi
@@ -926,6 +1119,7 @@ export function KPI({
       state={state}
       reason={reason}
       action={action}
+      valueLabel={valueLabel}
     />
   )
 }
@@ -948,12 +1142,12 @@ export function ChartCard({
 }) {
   return (
     <section
-      className={`rounded-[10px] border border-border bg-bg overflow-hidden
+      className={`rounded-card border border-border bg-bg overflow-hidden
         shadow-[0_1px_0_rgba(10,14,20,0.04)] ${className ?? ''}`}
     >
       <header className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border bg-bg-2">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] [overflow-wrap:anywhere]">{title}</h3>
+          <h3 className="text-h3 font-semibold text-text [overflow-wrap:anywhere]">{title}</h3>
           {count != null && <span className="font-mono text-[11px] text-muted shrink-0">{count}</span>}
           {hint && <span className="text-[11px] text-muted [overflow-wrap:anywhere]">{hint}</span>}
         </div>
@@ -1019,9 +1213,98 @@ export const CHART_GRID = {
 
 export const CHART_AXIS = {
   // `tick` here is a set of SVG <text> presentation props (not CSSProperties).
-  tick: { fontSize: 10, fill: 'var(--color-axis)' },
+  // Mono with tabular figures (chart theme, ui-modern 02).
+  tick: CHART_TICK,
   stroke: 'var(--color-grid)',
   tickLine: false,
+}
+
+/** X-axis props for a time-series chart over `n` snapshots. Past a day of
+ *  hourly stamps the axis gets a numeric `interval`: Recharts then picks every
+ *  k-th tick by index and never measures a label, where its default measures
+ *  every one of a full year's 8760 (77 % of a Curtailment draw, ui-modern 06).
+ *  Spread after CHART_AXIS: `<XAxis dataKey="snapshot" {...CHART_AXIS} {...timeAxis(rows.length)} />`. */
+export const FULL_YEAR_TICKS = 6
+export function timeAxis(n: number): { interval?: number } {
+  return n > 200 ? { interval: Math.ceil(n / FULL_YEAR_TICKS) - 1 } : {}
+}
+
+/** Most rows a time-series chart draws. A full year of hourly rows is 8760
+ *  points per series, far more than the ~1000 px plot has columns; drawing them
+ *  all is what kept Dispatch > Full timeframe busy for 12 s (ui-modern 06). */
+export const MAX_CHART_POINTS = 1500
+
+/** `rows` thinned for drawing: whole rows, so stacked bands stay consistent,
+ *  keeping the first and last row and, per bucket, the row with the largest
+ *  summed magnitude, so peaks survive. Returns `rows` itself when short. Use
+ *  for the chart's `data` only; exports and totals read the full rows. */
+export function thinRows<T extends object>(rows: readonly T[], max = MAX_CHART_POINTS): T[] {
+  const n = rows.length
+  if (n <= max) return rows as T[]
+  const size = Math.ceil(n / max)
+  const out: T[] = [rows[0]]
+  for (let start = 1; start < n - 1; start += size) {
+    const end = Math.min(start + size, n - 1)
+    let best = start, bestW = -1
+    for (let i = start; i < end; i++) {
+      let w = 0
+      for (const v of Object.values(rows[i])) if (typeof v === 'number' && Number.isFinite(v)) w += Math.abs(v)
+      if (w > bestW) { bestW = w; best = i }
+    }
+    out.push(rows[best])
+  }
+  out.push(rows[n - 1])
+  return out
+}
+
+/** "hour" when the first two rows of `rows` are exactly an hour apart (the
+ *  usual stamp key is `snapshot` or `t`), else "time step": a 3-hourly or
+ *  15-minute project has no "hours" to count (ui-modern 06b). */
+export function stepWord(rows: readonly object[]): 'hour' | 'time step' {
+  const stamp = (r: object | undefined): number => {
+    const o = (r ?? {}) as Record<string, unknown>
+    const v = o.snapshot ?? o.t
+    if (typeof v !== 'string') return NaN
+    const iso = v.replace(' ', 'T')
+    // ReserveCommitments and Energy flows key rows by shortStamp (`MM-DD HH:MM`).
+    return Date.parse(/^\d{2}-/.test(iso) ? `2001-${iso}` : iso)
+  }
+  const d = stamp(rows[1]) - stamp(rows[0])
+  return d === 3_600_000 ? 'hour' : 'time step'
+}
+
+/** ThinNote's sentence as plain text for a saved chart's source line; undefined when nothing was thinned. */
+/** The seasonal grid's table for the report: the averaged week / month of each season. */
+export function seasonalReportTable(
+  rows: ReadonlyArray<Record<string, unknown>>, cols: readonly string[], mode: 'weekly' | 'monthly',
+): { columns: string[]; rows: (string | number | null)[][] } {
+  const data = aggregateSeasonalRows(rows, cols, mode)
+  return {
+    columns: ['season', mode === 'weekly' ? 'hour_of_week' : 'hour_of_month', ...cols],
+    rows: SEASONS.flatMap(season => (data[season] ?? []).map(r => [
+      season, r.bucket, ...cols.map(c => (typeof r[c] === 'number' ? r[c] : null)),
+    ])),
+  }
+}
+
+export function thinNoteText(rows: readonly object[]): string | undefined {
+  if (rows.length <= MAX_CHART_POINTS) return undefined
+  const drawn = thinRows(rows).length
+  const w = stepWord(rows)
+  return `Drawn: ${drawn.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')} ${w}s, the largest ${w} of each stretch kept`
+}
+
+/** The muted line under a chart whose rows were thinned by `thinRows`; renders
+ *  nothing when the chart shows every row. Says "hours" only on hourly rows. */
+export function ThinNote({ rows }: { rows: readonly object[] }) {
+  const drawn = rows.length > MAX_CHART_POINTS ? thinRows(rows).length : rows.length
+  if (drawn >= rows.length) return null
+  const w = stepWord(rows)
+  return (
+    <p data-testid="thin-note" className="px-1 pt-1 text-[10px] text-muted">
+      Drawn: {drawn.toLocaleString('en-US')} of {rows.length.toLocaleString('en-US')} {w}s · the largest {w} of each stretch is kept · totals use every {w}
+    </p>
+  )
 }
 
 /** A legend entry in plain words: no `Gen:` prefix, no snake_case id
@@ -1031,12 +1314,21 @@ export const legendName = (v: unknown): string =>
 
 // Chart standard: the legend sits top-left, with display names.
 export const CHART_LEGEND = {
-  wrapperStyle: { fontSize: 10.5, color: 'var(--color-legend)' } as CSSProperties,
+  // paddingBottom leaves the axis-unit caption (yAxisLabel, drawn just above
+  // the plot) its own line under the legend instead of under the legend text.
+  wrapperStyle: { fontSize: 10.5, color: 'var(--color-legend)', paddingBottom: 14 } as CSSProperties,
   iconType: 'circle' as const,
   iconSize: 8,
   verticalAlign: 'top' as const,
   align: 'left' as const,
   formatter: legendName,
+  // `iconType` above would otherwise give a series that asked for
+  // legendType="none" (the chart theme's LABEL_PASS, ReserveCommitments'
+  // helper bands) a legend entry anyway.
+  content: ({ ref: _ref, ...props }: DefaultLegendContentProps & { ref?: unknown }) => (
+    <DefaultLegendContent {...props}
+      payload={props.payload?.filter(e => (e.payload as { legendType?: string } | undefined)?.legendType !== 'none')} />
+  ),
 }
 
 // `cursor` is intentionally left at Recharts' per-chart-type default — a line
@@ -1049,7 +1341,7 @@ export const CHART_TOOLTIP = {
     borderRadius: 8,
     fontSize: 11,
     boxShadow: '0 6px 16px rgba(10,14,20,0.10), 0 2px 5px rgba(10,14,20,0.06)',
-    fontFamily: 'var(--font-family-mono)',
+    fontFamily: 'var(--font-mono)',
     padding: '6px 9px',
   } as CSSProperties,
   separator: ': ',
@@ -1096,7 +1388,7 @@ export function refLine(tone: RefTone, name: string, value: number, unit: string
     strokeWidth: 1,
     ifOverflow: 'extendDomain' as const,
     label: {
-      value: `${name} ${f.value}${f.unit ? ` ${f.unit}` : ''}`,
+      value: `${name} ${joinFigure(f)}`,
       position: 'insideTopRight' as const,
       fontSize: 10.5,
       fill: stroke,
@@ -1125,7 +1417,7 @@ export function extremeDot(x: string | number, y: number, name: string, unit: st
     stroke: 'var(--color-bg)',
     ifOverflow: 'extendDomain' as const,
     label: {
-      value: `${name} ${f.value}${f.unit ? ` ${f.unit}` : ''}`,
+      value: `${name} ${joinFigure(f)}`,
       position: 'top' as const,
       fontSize: 10.5,
       fill: 'var(--color-danger)',
@@ -1154,46 +1446,13 @@ export function ChartZero({ children }: { children: ReactNode }) {
 // divergent copy). Anchored on the design system's category hues —
 // thermal=red, renewables=green, storage=purple, load=amber, carriers=h2/gas —
 // with finer per-fuel variation inside each family.
-const CARRIER_PALETTE: Record<string, string> = {
-  coal:        '#57534e',
-  lignite:     '#78716c',
-  oil:         '#1f2937',
-  gas:         '#0369a1',  // design --carrier-gas
-  ocgt:        '#0369a1',
-  ccgt:        '#0ea5e9',
-  nuclear:     '#b91c1c',
-  biomass:     '#65a30d',
-  geothermal:  '#0d9488',
-  hydro:       '#2563eb',
-  ror:         '#38bdf8',
-  wind:        '#16a34a',  // design --cat-renew
-  onwind:      '#16a34a',
-  offwind:     '#15803d',
-  solar:       '#f59e0b',
-  pv:          '#f59e0b',
-  rooftop:     '#fbbf24',
-  load:        '#d97706',  // design --cat-load
-  battery:     '#7c3aed',  // design --cat-storage
-  storage:     '#7c3aed',
-  electricity: '#2563eb',
-  heat:        '#ea580c',  // design --carrier-heat
-  h2:          '#7c3aed',  // design --carrier-h2
-  hydrogen:    '#7c3aed',
-}
-const FALLBACK_PALETTE = [
-  '#6a7384', '#97a0ae', '#0369a1', '#16a34a',
-  '#f59e0b', '#7c3aed', '#dc2626', '#0d9488',
-]
-// Resolve a carrier name to a stable colour. Exact match wins; then a substring
-// match (so "offwind-ac" still reads as wind); finally a hashed fallback so any
-// custom carrier still gets a deterministic colour.
+// The colours now live as CSS tokens (`--color-carrier-*` in index.css) behind
+// the chart theme's carrierColour(), so they follow light / dark. Exact match
+// wins; then a substring match (so "offwind-ac" still reads as wind); finally
+// a series token picked by `hashSeed`, so any custom carrier still gets a
+// deterministic colour.
 export function colourForCarrier(carrier: string, hashSeed = 0): string {
-  const k = (carrier ?? '').toLowerCase()
-  if (CARRIER_PALETTE[k]) return CARRIER_PALETTE[k]
-  for (const [match, hex] of Object.entries(CARRIER_PALETTE)) {
-    if (k.includes(match)) return hex
-  }
-  return FALLBACK_PALETTE[Math.abs(hashSeed) % FALLBACK_PALETTE.length]
+  return carrierColour(carrier, hashSeed)
 }
 
 // ── Seasonal view mode ────────────────────────────────────────────────────────
@@ -1378,7 +1637,7 @@ export function seasonalLabelFmt(mode: 'weekly' | 'monthly') {
 // profile" view of a multi-line time series.
 export function SeasonalLineCardGrid({
   mode, rows, cols, colors, unit, valueFormatter, headerNote, height = 190,
-  showLegendThreshold = 8,
+  showLegendThreshold = 8, dashed = false,
 }: {
   mode: 'weekly' | 'monthly'
   rows: ReadonlyArray<Record<string, unknown>>
@@ -1389,6 +1648,8 @@ export function SeasonalLineCardGrid({
   headerNote?: string         // appears in muted text next to "averaged week/month"
   height?: number
   showLegendThreshold?: number  // hide legend when cols.length > threshold
+  /** Lines with no carrier (buses): tell them apart by dash as well as colour. */
+  dashed?: boolean
 }) {
   const data = useMemo(
     () => aggregateSeasonalRows(rows, cols, mode),
@@ -1404,8 +1665,8 @@ export function SeasonalLineCardGrid({
         const seasonRows = data[season] ?? []
         const present = cols.filter(c => seasonRows.some(r => r[c] != null))
         return (
-          <div key={season}
-            className="rounded-[10px] border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
+          <div key={season} data-report-panel={season}
+            className="rounded-card border border-border bg-bg overflow-hidden shadow-[0_1px_0_rgba(10,14,20,0.04)]">
             <header className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-bg-2">
               <span className="w-2 h-2 rounded-full shrink-0"
                 style={{ background: SEASON_ACCENT[season] }} />
@@ -1434,6 +1695,7 @@ export function SeasonalLineCardGrid({
                     {present.map((c, i) => (
                       <Line key={c} type="monotone" dataKey={c} name={c}
                         stroke={colors[i % colors.length]}
+                        strokeDasharray={dashed ? seriesDash(i + Math.floor(i / colors.length)) : undefined}
                         strokeWidth={1.4} dot={false} connectNulls />
                     ))}
                   </LineChart>

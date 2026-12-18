@@ -1,14 +1,20 @@
 import { manualNavigation } from '../utils/navigationEpoch'
+import StudyChainWorkspace from '../components/studyChain/StudyChainWorkspace'
 import RunBoundView from './results/RunBoundView'
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Gauge, TrendingUp, Activity, Network as NetworkIcon, Filter, ChevronDown, ChevronRight, Layers, DollarSign, Cloud, Wallet, Scissors, AlertTriangle, BatteryCharging, PanelRightOpen, PanelRightClose, Crosshair, ShieldAlert, ShieldCheck, Briefcase, Workflow, CalendarClock, Zap } from 'lucide-react'
-import { simulationApi, resultsApi } from '../api/simulation'
+import { Filter, ChevronDown, ChevronRight, Layers, PanelRightOpen, PanelRightClose } from 'lucide-react'
+import { TABS, ALL_TABS, GUIDED_TABS, tabShown } from './results/resultTabs'
+import { resultsApi } from '../api/simulation'
+import { displayedResultsApi } from '../api/displayedResults'
 import { networkApi } from '../api/network'
+import { getObjectiveDecomposition } from '../api/results'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { readableWindow } from '../utils/readableTime'
 import { ResultsFilterProvider, defaultWindow } from './results/filterContext'
+import { ChartSourceProvider, type ChartSource } from '../components/charts/chartTheme'
+import { solveWords } from './results/solveWords'
 import { type TSPayload, type WeightCtx } from './results/shared'
 import CompareView, { type Tab as CompareTab } from './CompareView'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -24,15 +30,20 @@ import LostLoadTab from './results/LostLoadTab'
 import AdequacyTab from './results/AdequacyTab'
 import FmeaTab from './results/FmeaTab'
 import InvestmentTab from './results/InvestmentTab'
+import BillTab from './results/BillTab'
+import ContractsRevenueTab from './results/ContractsRevenueTab'
 import StorageCycling from './results/StorageCycling'
 import EnergyFlowsTab from './results/EnergyFlowsTab'
 import LoadShapeTab from './results/LoadShapeTab'
 import { GridCodeTab, ElectricalDesignTab } from './results/GridStudyTabs'
 import { IslandTab, GridFormingTab } from './results/ControlStudyTabs'
+import GridRiskTab from './results/GridRiskTab'
+import ProductsTab from './results/ProductsTab'
 import AssetDetail from './results/asset/AssetDetail'
 import SummaryTab from './results/SummaryTab'
 import type { SimulationStatus } from '../api/types'
 import { PageHeader } from '../components/PageKit'
+import { activityModeWord, activityStatusWord } from '../components/activityWords'
 import {
   desiredFromDrag,
   renderedRailWidth as constrainRailWidth,
@@ -47,8 +58,10 @@ import {
 // All three share the same status query (objective / solve_time / condition)
 // at the top so the user always sees solve metadata regardless of tab.
 
+import { sectionWords } from './results/sectionWords'
 import { CARD_GROUPS, cardPlaceOf, type CardGroupId, type ResultsTab } from './results/groups'
 import GroupHeader from './results/GroupHeader'
+import { useRunStartedAt } from './results/runWhen'
 import { ScopeGate } from '../components/flowScope/ScopeGate'
 import { useFlowScope } from '../components/flowScope/useFlowScope'
 import { inScope, type ScopeCardId } from '../api/flow'
@@ -57,6 +70,18 @@ import { openFlowTarget, openSectionInGuided } from '../layout/flowNavigation'
 import type { FlowTarget } from '../api/flow'
 
 import BackToHubResults from '../components/BackToHubResults'
+import ReportsPanel from './ReportsPanel'
+import ExportsTab from './results/ExportsTab'
+import SpecialistPacketTab from './results/SpecialistPacketTab'
+import { useOpenProjectKind } from '../hooks/useOpenProjectKind'
+import { STUDY_KIND } from '../utils/projectActions'
+import EquipmentScheduleTab from './results/EquipmentScheduleTab'
+import ResultsOutOfDate from '../components/ResultsOutOfDate'
+import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../hooks/useResultsOutOfDate'
+import { useResultsStatus } from '../hooks/useResultsStatus'
+
+// A planning → dynamics study shows only what it hands off.
+const STUDY_TABS: ReadonlySet<string> = new Set(['reports', 'exports', 'specialist_packet'])
 
 // What an empty card group points to (one line each to re-point).
 // Mode-aware, through the shared navigation.
@@ -65,7 +90,6 @@ const flowTarget = (section: FlowTarget['section'], panel: string): FlowTarget =
 const EMPTY_GROUP_NEXT: Record<string, { note: string; label: string; section: FlowTarget['section']; panel: string }> = {
   control: { note: 'Control results come from the island study. ', label: 'Run the island study in Grid study',
     section: 'scenarios', panel: 'campusStudy' },
-  handoff: { note: 'Reports and exports are made from Reports. ', label: 'Open Reports', section: 'results', panel: 'reports' },
 }
 const RESULTS_TAB_KEY = 'results:active-tab'
 
@@ -73,7 +97,7 @@ const VALID_TABS: ReadonlySet<ResultsTab> = new Set<ResultsTab>([
   'summary', 'overview', 'capex', 'dispatch', 'loadflow', 'prices', 'emissions',
   'economics', 'curtailment', 'lostload', 'adequacy', 'storage', 'asset',
   'fmea', 'investment', 'flows', 'loadshape', 'grid_code', 'electrical_design',
-  'island', 'grid_forming',
+  'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
 ])
 
 function loadInitialTab(): ResultsTab {
@@ -95,39 +119,7 @@ function solveSignature(s: SimulationStatus | undefined): string | null {
   return `${s.condition ?? ''}|${s.objective}|${s.solve_time ?? ''}`
 }
 
-// `multiOnly` tabs appear only for multi-period results — the Overview
-// consolidates per-period economics / generation mix, which is meaningless
-// on a flat single-period run. `expertOnly` tabs are hidden in Guided mode
-// (guided-mode spec §3.5): Guided keeps adequacy and FMEA, the two the
-// hub-design flow reads.
-const TABS: Array<{ id: ResultsTab; label: string; Icon: typeof TrendingUp; tip: string; multiOnly?: boolean; expertOnly?: boolean }> = [
-  { id: 'summary',    label: 'Summary',            Icon: Gauge,            tip: 'The solve at a glance: cost, emissions, adequacy and the key capacities, each linking to its tab' },
-  { id: 'overview',   label: 'Overview',           Icon: Layers,           tip: 'Per-period economics, generation mix & storage — the whole horizon at a glance', multiOnly: true, expertOnly: true },
-  { id: 'capex',      label: 'Capacity Expansion', Icon: TrendingUp,       tip: 'CAPEX, OPEX, sized assets', expertOnly: true },
-  { id: 'dispatch',   label: 'Dispatch',           Icon: Activity,         tip: 'Per-snapshot generation, storage, loads', expertOnly: true },
-  { id: 'loadflow',   label: 'Load Flow',          Icon: NetworkIcon,      tip: 'Line flows, voltages, losses', expertOnly: true },
-  { id: 'grid_code',  label: 'Grid code & connection', Icon: ShieldCheck, tip: 'The grid study: campus PCC compliance against the grid code, and a planning → dynamics study\'s connection capacity and connection-point assessment', expertOnly: true },
-  { id: 'electrical_design', label: 'Electrical design', Icon: Zap, tip: 'The campus study: transformer sizing, reactive compensation, short circuit, critical hours and the investment that meets them', expertOnly: true },
-  { id: 'island',     label: 'Island & ride-through', Icon: ShieldAlert, tip: 'The island study: ride-through hours, the instant of islanding, the cost of island capability, the pickup sequence and the frequency cuts', expertOnly: true },
-  { id: 'grid_forming', label: 'Grid-forming',   Icon: Zap,              tip: 'The recommended grid-forming settings per unit, the cases before and after, and the capacity needed when no setting passes', expertOnly: true },
-  { id: 'flows',      label: 'Energy flow',        Icon: Workflow,         tip: 'Where the site\'s energy came from, what it passed through and where it went — Source → Via → Destination in MWh, with a CSV export' },
-  { id: 'loadshape',  label: 'Load shape',         Icon: CalendarClock,    tip: 'How the site\'s load and grid exchange are shaped in time — import and export heatmaps, a one-week profile, monthly and annual site energy' },
-  { id: 'prices',     label: 'Prices',             Icon: DollarSign,       tip: 'Marginal prices, duration curve, drivers', expertOnly: true },
-  { id: 'economics',  label: 'Asset economics',    Icon: Wallet,           tip: 'Per-asset revenue, profit, LCOE/LCOS — by group or by individual asset', expertOnly: true },
-  { id: 'emissions',  label: 'Emissions',          Icon: Cloud,            tip: 'CO₂ totals, cap shadow price, per-carrier breakdown', expertOnly: true },
-  { id: 'curtailment',label: 'Curtailment',        Icon: Scissors,         tip: 'Renewable energy rejected by the LP — total + per-carrier + time series', expertOnly: true },
-  { id: 'lostload',   label: 'Lost load',          Icon: AlertTriangle,    tip: 'VOLL slack dispatch (unserved demand) — per-carrier and per-bus breakdown', expertOnly: true },
-  { id: 'adequacy',   label: 'Adequacy',           Icon: ShieldCheck,      tip: 'Reliability targets, COPT screening, the cost-vs-availability frontier, sequential Monte Carlo and the reliability-targeted planning loop' },
-  { id: 'storage',    label: 'Storage cycling',    Icon: BatteryCharging,  tip: 'Equivalent full-cycle count per storage unit + carrier rollup', expertOnly: true },
-  { id: 'fmea',       label: 'FMEA',               Icon: ShieldAlert,      tip: 'Failure modes ranked by €/yr criticality — computed rows + expert class-D rows, mitigability, CSV export' },
-  { id: 'investment', label: 'Investment case',    Icon: Briefcase,        tip: 'The investment case: the site bill, participants and value flows, the Library, tariffs and contracts', expertOnly: true },
-  { id: 'asset',      label: 'Asset Detail',       Icon: Crosshair,        tip: 'One asset in full — every applicable result, as numbers or charts, exportable', expertOnly: true },
-]
-
-// The tabs Guided mode shows (every other row is `expertOnly`).
-const GUIDED_TABS: ReadonlySet<ResultsTab> = new Set<ResultsTab>(
-  TABS.filter(t => !t.expertOnly).map(t => t.id),
-)
+export { TABS }
 
 // Maps the Results tab the user is viewing → the equivalent CompareView tab,
 // so opening the docked comparison rail starts on the same metric. Most IDs
@@ -156,14 +148,24 @@ const RESULTS_TO_COMPARE_TAB: Record<ResultsTab, CompareTab> = {
   asset: 'overview',
   // No FMEA compare tab exists (yet) — alias to overview like `asset`.
   fmea: 'overview',
+  products: 'overview',        // no compared frame for the product view: alias to overview like `asset`
+  grid_risk: 'lost_load',      // G2P-13: the nearest compared frame is the lost production
   // No investment compare tab exists (IC P3 WP3.5) — alias to overview.
   investment: 'overview',
+  bill: 'overview',            // no compared frame for the bill or the contracts: alias to overview
+  contracts_revenue: 'overview',
+  // Hand-off tabs are not result frames the rail can compare.
+  reports: 'overview',
+  exports: 'overview',
+  equipment_schedule: 'overview',
+  specialist_packet: 'overview',
   // The grid studies are not result frames the rail can compare.
   grid_code: 'overview',
   electrical_design: 'overview',
   island: 'overview',
   grid_forming: 'overview',
 }
+
 
 export default function Results() {
   const [tab, setTabState] = useState<ResultsTab>(loadInitialTab)
@@ -213,14 +215,20 @@ export default function Results() {
   const resultsWindowRequest = useUIStore(s => s.resultsWindowRequest)
   const clearResultsWindowRequest = useUIStore(s => s.clearResultsWindowRequest)
   const discussedRun = useUIStore(s => s.discussedRun)
+  const figuresOutOfDate = useOutOfDateFiguresServed()
+  // Hand-off reads no figures of its own, yet its exports carry the run's: it says the run is out of date (UX 42).
+  const runOutOfDate = useResultsOutOfDate()
   const clearDiscussedRun = useUIStore(s => s.clearDiscussedRun)
+  const requestIoModal = useUIStore(s => s.requestIoModal)
+  const discussedRunStartedAt = useRunStartedAt(discussedRun?.runId)
   const uiMode = useUIStore(s => s.uiMode)
   // Guided (spec §3.7): a STORED tab Guided does not show is displayed as
   // adequacy. Display only — `tab` and `results:active-tab` keep the user's
   // choice, so switching back to Expert restores it. An explicitly requested
-  // hidden tab is shown (§10 addendum, B3) as `advancedTab`.
+  // hidden tab is shown (§10 addendum, B3) as `advancedTab`. So is the tab of a
+  // past run on screen (LC-03 c): the run stays as it was across the mode switch.
   const advancedTab: ResultsTab | null =
-    (uiMode === 'guided' && requestedTab === tab && !GUIDED_TABS.has(tab)) ? tab : null
+    (uiMode === 'guided' && (requestedTab === tab || discussedRun?.resultsTab === tab) && !GUIDED_TABS.has(tab)) ? tab : null
   const effectiveTab: ResultsTab =
     (uiMode === 'guided' && !GUIDED_TABS.has(tab) && advancedTab == null) ? 'adequacy' : tab
   const splitWrapRef = useRef<HTMLDivElement>(null)
@@ -245,7 +253,7 @@ export default function Results() {
   // the last tab is ever shown.
   if (
     resultsTabRequest
-    && TABS.some((item) => item.id === resultsTabRequest)
+    && ALL_TABS.some((item) => item.id === resultsTabRequest)
   ) {
     if (resultsTabRequest !== tab) setTab(resultsTabRequest as ResultsTab)
     if (requestedTab !== resultsTabRequest) setRequestedTab(resultsTabRequest as ResultsTab)
@@ -414,12 +422,16 @@ export default function Results() {
     ? desiredWidth
     : constrainRailWidth(desiredWidth, wrapWidth)
   // Used by every tab — fetched once here, propagated via props so they don't
-  // each issue their own poll.
-  const { data: status } = useQuery({
-    queryKey: nk(currentProject, 'simulationStatus'),
-    queryFn: simulationApi.getStatus,
-    refetchInterval: (q) => (q.state.data?.running ? 1500 : false),
+  // each issue their own poll. It also polls while idle, so a solve this page
+  // did not start refreshes the results (template-e2e 51).
+  const { data: status, refreshed } = useResultsStatus(currentProject)
+  // Which solve the results answer from (template-e2e 58): the Summary's own read, shared by its key, so
+  // the header names the study's solve when the results are the study's, never "not run yet" beside them.
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+    enabled: status != null, retry: false,
   })
+  const fromStudySolve = decomposition?.served_from === 'study'
 
   // A solve not seen on this page yet opens Summary, unless a tab was asked
   // for explicitly (the assistant's results_tab, an asset link): that wins.
@@ -447,6 +459,13 @@ export default function Results() {
   const { data: snap } = useQuery({
     queryKey: nk(currentProject, 'snapshots'), queryFn: networkApi.getSnapshots, staleTime: 5_000,
   })
+  // G2P-13: Grid risk to production shows only on a network with process units (the Summary's own read).
+  const { data: processView } = useQuery({
+    queryKey: nk(currentProject, 'results', 'process_view'), queryFn: resultsApi.getProcessView, retry: false,
+  })
+  const hasProcessUnits = (processView?.process_units?.length ?? 0) > 0
+  // Products shows on the read path's own predicate: the process view lists a product bus (empty_key `products`).
+  const hasProducts = (processView?.products?.length ?? 0) > 0
   const firstSnap = snap?.snapshots?.[0]
   const lastSnap = snap?.snapshots?.[snap.count - 1]
   // datetime-local input format: "YYYY-MM-DDTHH:mm".
@@ -509,6 +528,10 @@ export default function Results() {
       ? { start: snap?.snapshots?.[resultsWindowRequest.fromIndex], end: snap?.snapshots?.[resultsWindowRequest.toIndex] }
       : resultsWindowRequest
     const whose = byIndex ? "The assistant's window" : "The chart's window"
+    const periods = snap?.periods
+    const periodAt = (i: number) => (periods && periods.length === snap?.snapshots?.length ? periods[i] : null)
+    const periodOfFrom = byIndex ? periodAt(resultsWindowRequest.fromIndex) : null
+    const periodOfTo = byIndex ? periodAt(resultsWindowRequest.toIndex) : null
     if (!request.start || !request.end) {
       if (byIndex) setWindowNote(`${whose} (snapshots ${resultsWindowRequest.fromIndex + 1}–${resultsWindowRequest.toIndex + 1}) is outside this network's horizon (${snap?.snapshots?.length ?? 0} snapshots), so Results shows the horizon as loaded.`)
       clearResultsWindowRequest()
@@ -520,13 +543,18 @@ export default function Results() {
     const clampedTo = to16 > lastSnap16 ? lastSnap16 : to16
     const chartWindow = readableWindow(request.start, request.end)
     const horizon = readableWindow(firstSnap16, lastSnap16)
-    if (from16 > to16) {
+    if (byIndex && periodOfFrom !== periodOfTo) {
+      setWindowNote(`${whose} (snapshots ${resultsWindowRequest.fromIndex + 1}–${resultsWindowRequest.toIndex + 1}) spans more than one investment period, which the Horizon filter cannot show as one window, so Results shows the horizon as loaded.`)
+    } else if (from16 > to16) {
       setWindowNote(`${whose} (${chartWindow}) ends before it starts, so Results shows the horizon as loaded.`)
     } else if (clampedFrom > clampedTo) {
       setWindowNote(`${whose} (${chartWindow}) is outside this network's horizon (${horizon}), so Results shows the horizon as loaded.`)
     } else {
       setFromIso(clampedFrom)
       setToIso(clampedTo)
+      // A timestep repeats in every investment period, so the timestamps alone
+      // would match the window in each of them: pin the period the positions are in.
+      if (byIndex && periodOfFrom != null) setSelectedPeriod(periodOfFrom)
       setWindowNote(clampedFrom !== from16 || clampedTo !== to16
         ? `${whose} (${chartWindow}) reaches past this network's horizon (${horizon}); Results shows the part inside it.`
         : null)
@@ -633,6 +661,18 @@ export default function Results() {
   // through `controls` rather than keeping a second copy — one filter for the
   // whole panel, so the strip above and the in-tab control can never diverge.
   // Values are pre-translated into the display year; see toDisplay/toStore.
+  // What every run chart reads, for its source line and "Out of date" mark
+  // (chart theme, ui-modern 02; VISUALS-1).
+  // Plain words, no solver terms (#1194): "solved", "all periods".
+  const stamp = (iso: string) => toDisplay(iso).replace('T', ' ')
+  // The page header and every source line say the solve, window and period in the same words.
+  const solved = solveWords(status?.condition)
+  const windowWords = `${stamp(fromIso || firstSnap16 || '') || 'start'} → ${stamp(toIso || lastSnap16 || '') || 'end'}`
+  const periodWords = selectedPeriod === 'all' ? 'all periods' : `period ${selectedPeriod}`
+  const chartSource: ChartSource = {
+    line: status?.condition ? `Latest solve · ${solved} · ${windowWords} · ${periodWords}` : null,
+    stale: status?.dispatch === 'stale',
+  }
   const filterValue = {
     fromIso: normIso(fromIso),
     toIso: normIso(toIso),
@@ -653,9 +693,14 @@ export default function Results() {
   }
 
   // ── UX overhaul S3: groups ───────────────────────────────────────────
-  const tabVisible = (t: (typeof TABS)[number]) =>
-    (!t.multiOnly || uniquePeriods.length > 0) && (!t.expertOnly || uiMode === 'expert' || t.id === advancedTab)
-  const visibleTabIds = new Set<ResultsTab>(TABS.filter(tabVisible).map(t => t.id))
+  // An advanced tab (asked for in Guided) is shown as Expert shows it.
+  // A planning → dynamics study has no network: its results are what it hands off (Hand-off
+  // › Reports, Exports, Specialist packet) and nothing else.
+  const isStudy = useOpenProjectKind() === STUDY_KIND
+  const tabVisible = (t: (typeof ALL_TABS)[number]) =>
+    isStudy ? STUDY_TABS.has(t.id) : tabShown(t, t.id === advancedTab ? 'expert' : uiMode, uniquePeriods.length > 0 ? 'multi' : 'single',
+      { processUnits: hasProcessUnits, products: hasProducts })
+  const visibleTabIds = new Set<ResultsTab>(ALL_TABS.filter(tabVisible).map(t => t.id))
   // The drawer sits over the last non-asset tab; a first load on 'asset' falls back to Summary.
   const bodyTab: ResultsTab = effectiveTab === 'asset' ? lastBodyTab.current : effectiveTab
   if (effectiveTab !== 'asset') lastBodyTab.current = effectiveTab
@@ -669,7 +714,7 @@ export default function Results() {
   const activeCardTab = place?.cardTab ?? null
   const subViews = (() => {
     const ct = shownGroup?.tabs.find(t => t.id === activeCardTab)
-    return ct ? ct.views.filter(v => visibleTabIds.has(v)).map(id => TABS.find(t => t.id === id)!) : []
+    return ct ? ct.views.filter(v => visibleTabIds.has(v)).map(id => ALL_TABS.find(t => t.id === id)!) : []
   })()
   if (activeGroup && emptyGroup == null) lastInGroup.current[activeGroup] = bodyTab
   const { scope: flowScope, isSuccess: scopeRead } = useFlowScope()
@@ -691,16 +736,20 @@ export default function Results() {
     pickTab(views.includes(lastInGroup.current[shownGroup!.id] as ResultsTab)
       ? lastInGroup.current[shownGroup!.id]! : views[0])
   }
-  const renderTab = ({ id, label, Icon, tip }: (typeof TABS)[number]) => {
+  const renderTab = ({ id, label, Icon, tip }: (typeof ALL_TABS)[number]) => {
     const active = effectiveTab === id
     const advanced = id === advancedTab
     return (
       <button
         key={id}
         onClick={() => pickTab(id)}
-        title={advanced ? `${tip} — an advanced tab, shown because it was asked for; it leaves the strip when you pick another tab.` : tip}
+        title={!advanced ? tip
+          : discussedRun?.resultsTab === id
+            ? `${tip}. Advanced tab: shown because the past run on screen was opened here; it leaves when you pick another tab or clear the run.`
+            : `${tip}. Advanced tab: shown because it was asked for; it leaves the strip when you pick another tab.`}
         data-testid={`results-tab-${id}`}
         data-advanced={advanced ? 'true' : undefined}
+        aria-current={active ? 'true' : undefined}
         className={`h-8 px-3 shrink-0 flex items-center gap-1.5 text-[12px] font-medium border-b-2 -mb-px transition-colors
           ${active
             ? 'border-accent text-accent'
@@ -746,10 +795,18 @@ export default function Results() {
       {t === 'flows'       && <EnergyFlowsTab />}
       {t === 'loadshape'   && <LoadShapeTab />}
       {t === 'investment'  && <InvestmentTab />}
+      {t === 'bill'        && <BillTab />}
+      {t === 'contracts_revenue' && <ContractsRevenueTab />}
       {t === 'grid_code'   && <GridCodeTab />}
       {t === 'electrical_design' && <ElectricalDesignTab />}
       {t === 'island'      && <IslandTab />}
       {t === 'grid_forming' && <GridFormingTab />}
+      {t === 'grid_risk'   && <GridRiskTab />}
+      {t === 'products'    && <ProductsTab />}
+      {t === 'reports'     && <ReportsPanel />}
+      {t === 'exports'     && <ExportsTab />}
+      {t === 'equipment_schedule' && <EquipmentScheduleTab />}
+      {t === 'specialist_packet' && <SpecialistPacketTab />}
     </>
   )
 
@@ -761,7 +818,7 @@ export default function Results() {
       data-assurance-tab={effectiveTab}
     >
       <PageHeader
-        eyebrow={discussedRun ? 'RESULTS · RETAINED EVIDENCE' : uiMode === 'guided' ? 'HUB DESIGN · RESULTS' : 'RESULTS · OPTIMIZATION'}
+        eyebrow={uiMode === 'guided' && !discussedRun ? 'Hub design · results' : undefined}
         title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : 'Optimization results'}
         subtitle={discussedRun ? `Recorded evidence for run ${discussedRun.runId}. Live inputs remain unchanged.` : uiMode === 'guided'
           ? guidedSubtitle
@@ -771,13 +828,17 @@ export default function Results() {
             {/* Guided reaches these tabs from the hub design's "Open the
                 detail"; this is the way back to the step it came from (UX
                 template audit M10, owner decision D2). */}
-            {uiMode === 'guided' && <BackToHubResults />}
-            {status && !discussedRun && (
-              <span className="font-mono text-[11px] text-muted">
-                {status.condition ?? '—'}
+            {uiMode === 'guided' && !isStudy && <BackToHubResults />}
+            {status && !discussedRun && !isStudy && (
+              <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
+                {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
               </span>
             )}
+            {/* A solve this page did not run refreshed the figures (template-e2e 51). */}
+            <span role="status" className="text-[11px] text-muted" data-testid="results-refreshed-cue">
+              {!discussedRun && refreshed}
+            </span>
           </>
         }
       />
@@ -788,8 +849,11 @@ export default function Results() {
         <div className="mx-4 text-xs text-muted" data-testid="results-source-context">
           Current project: {currentProject ?? 'unsaved'}
           {selectedEntity && <> · selected {selectedEntity.type}: {selectedEntity.name}</>}
-          {!discussedRun && <> · window {toDisplay(fromIso) || 'start'} → {toDisplay(toIso) || 'end'} · period {selectedPeriod}</>}
+          {!discussedRun && <> · window {windowWords} · {periodWords}</>}
         </div>
+      )}
+      {uiMode !== 'guided' && (
+        <div className="mx-4 mt-2"><StudyChainWorkspace /></div>
       )}
       {discussedRun && (
         <div
@@ -797,13 +861,13 @@ export default function Results() {
           data-testid="discussed-run-chrome"
           data-run-id={discussedRun.runId}
         >
-          <span className="font-mono text-foreground">
+          <span className="font-mono text-text">
             Discussed run {discussedRun.runId}
-            {discussedRun.status ? ` · ${discussedRun.status}` : ''}
-            {discussedRun.mode ? ` · ${discussedRun.mode}` : ''}
+            {discussedRun.status ? ` · ${activityStatusWord(discussedRun.status)}` : ''}
+            {discussedRun.mode ? ` · ${activityModeWord(discussedRun.mode)}` : ''}
           </span>
           {discussedRun.section && (
-            <span className="text-muted">section {discussedRun.section}</span>
+            <span className="text-muted">Section: {sectionWords(discussedRun.section, id => ALL_TABS.find(t => t.id === id)?.label)}</span>
           )}
           {discussedRun.baselineRunId && (
             <span className="text-muted">baseline {discussedRun.baselineRunId}</span>
@@ -811,9 +875,19 @@ export default function Results() {
           <span className="text-muted">
             Results below read only retained evidence for this run. Live inputs remain unchanged.
           </span>
+          {/* The one Export chooser (SAVE-1), on the results workbook: its
+              note names this run and offers its kept results. */}
           <button
             type="button"
-            className="ml-auto text-muted underline-offset-2 hover:underline"
+            data-testid="discussed-run-export"
+            className="ml-auto inline-flex items-center gap-1 text-link underline underline-offset-2"
+            onClick={() => requestIoModal('export', 'workbook')}
+          >
+            Export…
+          </button>
+          <button
+            type="button"
+            className="text-muted underline-offset-2 hover:underline"
             onClick={() => { manualNavigation(); clearDiscussedRun() }}
           >
             Clear
@@ -827,7 +901,7 @@ export default function Results() {
           results_tab are unchanged. Asset detail is an inspector, not a
           category: it sits on the right of the group row. */}
       <div className="flex items-center shrink-0 border-b border-border bg-panel px-2 gap-0 overflow-x-auto">
-        {CARD_GROUPS.filter(g => g.id === 'summary' || uiMode === 'expert' || visibleCardTabs(g).length > 0).map(g => {
+        {CARD_GROUPS.filter(g => isStudy ? visibleCardTabs(g).length > 0 : g.id === 'summary' || uiMode === 'expert' || visibleCardTabs(g).length > 0).map(g => {
           const active = activeGroup === g.id
           const off = groupOutside(g.id)
           return (
@@ -837,7 +911,7 @@ export default function Results() {
               title={off ? `${g.question}. Outside scope: add ${g.label} to the scope to run it.` : g.question}
               data-testid={`results-group-${g.id}`}
               data-outside-scope={off ? 'true' : undefined}
-              aria-pressed={active}
+              aria-current={active ? 'true' : undefined}
               className={`h-9 px-3 shrink-0 flex items-center text-[12.5px] font-semibold border-b-2 -mb-px transition-colors
                 ${active ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text'}
                 ${off ? 'opacity-50' : ''}`}
@@ -847,10 +921,10 @@ export default function Results() {
           )
         })}
         <div className="flex-1" />
-        {visibleTabIds.has('asset') && renderTab(TABS.find(t => t.id === 'asset')!)}
+        {visibleTabIds.has('asset') && renderTab(ALL_TABS.find(t => t.id === 'asset')!)}
         {/* Docked comparison rail toggle — keeps the live results visible while
             an A-vs-B scenario comparison sits alongside on the right. */}
-        <button
+        {!isStudy && <button
           onClick={toggleCompareRail}
           title="Compare with another saved project, side-by-side"
           className={`h-7 px-2.5 ml-1 mr-1 flex items-center gap-1.5 text-[11px] font-medium rounded transition-colors
@@ -860,10 +934,11 @@ export default function Results() {
         >
           {compareRailOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
           Compare
-        </button>
+        </button>}
       </div>
       {shownGroup && (
-        <GroupHeader group={shownGroup} status={status} outsideScope={outside} />
+        <GroupHeader group={shownGroup} status={status} outsideScope={outside}
+          pastRun={discussedRun ? { runId: discussedRun.runId, startedAt: discussedRunStartedAt } : null} />
       )}
       {shownGroup && groupTabs.length > 0 && !(shownGroup.id === 'summary') && (
         <div className="flex items-center shrink-0 border-b border-border bg-bg px-2 gap-0 overflow-x-auto"
@@ -872,6 +947,7 @@ export default function Results() {
             const tabActive = activeCardTab === ct.id
             return (
               <button key={ct.id} onClick={() => pickCardTab(ct.id)} data-testid={`results-cardtab-${ct.id}`}
+                aria-current={tabActive ? 'true' : undefined}
                 data-views={ct.views.filter(v => visibleTabIds.has(v)).join(',')}
                 className={`h-8 px-3 shrink-0 flex items-center text-[12px] font-medium border-b-2 -mb-px transition-colors
                   ${tabActive ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-text'}`}>
@@ -1005,11 +1081,18 @@ export default function Results() {
           whichever tab the user clicked. */}
       <div ref={splitWrapRef} className="flex flex-1 min-h-0 overflow-hidden">
         <ResultsFilterProvider value={filterValue}>
-          <div className="flex-1 min-w-0 overflow-hidden">
+          <ChartSourceProvider value={chartSource}>
+          <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
+          {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
+          {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
+            && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
+          <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on
               // a single-period run, fall back to Dispatch.
-              if (discussedRun) return <RunBoundView run={discussedRun} tab={effectiveTab} />
+              // Hand-off holds no result view: a past run on screen leaves its tabs as they are (the
+              // Exports picker reads the discussed run itself).
+              if (discussedRun && activeGroup !== 'handoff') return <RunBoundView run={discussedRun} tab={effectiveTab} tabLabel={id => ALL_TABS.find(t => t.id === id)?.label} />
               const t = (bodyTab === 'overview' && uniquePeriods.length === 0) ? 'dispatch' : bodyTab
               // A group with no tab yet, or a card outside the scope (RC3 A):
               // the scope gate says so, the earlier results stay below, dimmed
@@ -1030,7 +1113,7 @@ export default function Results() {
                             if (useUIStore.getState().uiMode === 'guided') openSectionInGuided(n.section)
                             else openFlowTarget(flowTarget(n.section, n.panel))
                           }}
-                          className="text-accent hover:underline">
+                          className="text-link underline underline-offset-2">
                           {EMPTY_GROUP_NEXT[g]?.label} ›
                         </button>
                       </p>
@@ -1051,6 +1134,17 @@ export default function Results() {
               return renderBody(t)
             })()}
           </div>
+          {/* The last card tab of every group but Hand-off ends on the way out of the tool. */}
+          {activeGroup && activeGroup !== 'handoff' && emptyGroup == null && !outside && !discussedRun
+            && groupTabs.length > 0 && groupTabs[groupTabs.length - 1].id === activeCardTab && (
+            <div data-testid="results-next-handoff" className="shrink-0 border-t border-border px-4 py-1.5 text-[11px] text-muted">
+              Next:{' '}
+              <button type="button" className="text-link underline underline-offset-2"
+                onClick={() => pickTab('reports')}>Hand-off › Reports ›</button>
+            </div>
+          )}
+          </div>
+          </ChartSourceProvider>
         </ResultsFilterProvider>
         {effectiveTab === 'asset' && (
           <aside data-testid="asset-drawer" aria-label="Asset detail"
@@ -1113,8 +1207,10 @@ function AggregatedResultsBody() {
   const { data: inv }  = useQuery({ queryKey: nk(currentProject, 'investmentPeriods'),   queryFn: networkApi.getInvestmentPeriods })
   // Use generators TS as the reference for the `periods` parallel array —
   // matches what Dispatch.tsx does. Falls back to /snapshots.periods if
-  // generators TS hasn't loaded yet.
-  const { data: gensTS } = useQuery({ queryKey: nk(currentProject, 'results', 'generators'), queryFn: () => resultsApi.getGeneratorResults() })
+  // generators TS hasn't loaded yet. It is the Overview's bound generators
+  // part (A5.2), the same query AggregatedOverview reads, so one fetch.
+  const { data: overview } = useQuery({ queryKey: nk(currentProject, 'results', 'displayed', 'overview'), queryFn: displayedResultsApi.overview })
+  const gensTS = overview?.data.generators
   const weightCtx: WeightCtx = useMemo(() => {
     const refTs = gensTS as TSPayload | null
     return {

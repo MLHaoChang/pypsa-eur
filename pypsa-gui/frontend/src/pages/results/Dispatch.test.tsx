@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
@@ -8,7 +8,7 @@ import Dispatch, { linkFlowTotals, type LinkPort } from './Dispatch'
 import {
   buildMultiPeriodWindowFixture, COLUMNS, WINDOW, TIMESTEPS_PER_PERIOD,
 } from './__fixtures__/multiPeriodWindow'
-import { findAllKpiValues } from '../../test/kpi'
+import { findAllKpiValues, getKpiValueWithin } from '../../test/kpi'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -31,6 +31,39 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   }
 })
 
+// The tab reads its eleven parts as one bound view (A5.2 S3b-2); it carries
+// what the mocked routes return for the same source and window, and answers
+// null when none of the series the tab counts as solved has data, as the view does.
+vi.mock('../../api/displayedResults', async () => {
+  const { resultsApi } = await import('../../api/simulation')
+  const dispatch = vi.fn(async (source?: 'lopf' | 'ac_pf', range?: { from: number; to: number }) => {
+    const [cost_breakdown, generators, curtailment, storage, storage_dispatch, store_dispatch,
+      store_energy, loads, links, lost_load, economics_by_carrier] = await Promise.all([
+      resultsApi.getCostBreakdown(), resultsApi.getGeneratorResults(source, range),
+      resultsApi.getCurtailment(range), resultsApi.getStorageResults(source, range),
+      resultsApi.getStorageDispatchResults(source, range), resultsApi.getStoreDispatchResults(source, range),
+      resultsApi.getStoreEnergyResults(source, range), resultsApi.getLoadResults(source, range),
+      resultsApi.getLinkResults(source, range), resultsApi.getLostLoad(range), resultsApi.getEconomicsByCarrier(),
+    ])
+    if ([generators, storage, storage_dispatch, store_dispatch, store_energy, loads].every(p => p == null)) return null
+    return {
+      status: 'ok',
+      data: { cost_breakdown, generators, curtailment, storage, storage_dispatch, store_dispatch,
+        store_energy, loads, links, lost_load, economics_by_carrier },
+      binding: { version: 1, project_id: 'p', scope: 'current', view: 'dispatch', source: source ?? 'lopf',
+        window_from: range?.from ?? null, window_to: range?.to ?? null, data_sha256: 'a'.repeat(64) },
+    }
+  })
+  return { displayedResultsApi: { dispatch } }
+})
+
+// The error toast is spied: the source_not_available tests below send the
+// read through the real client and its interceptor.
+vi.mock('react-hot-toast', () => ({
+  default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), dismiss: vi.fn(), loading: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), dismiss: vi.fn(), loading: vi.fn() }),
+}))
+
 vi.mock('../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/network')>()
   return {
@@ -42,6 +75,16 @@ vi.mock('../../api/network', async (importOriginal) => {
       listVintageResults: vi.fn(), getSnapshots: vi.fn(), getInvestmentPeriods: vi.fn(),
     },
   }
+})
+
+// Count draws of the dispatch group charts (transparent wrapper: the real chart
+// still renders).
+const chartDraws = vi.hoisted(() => ({ count: 0 }))
+vi.mock('recharts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('recharts')>()
+  const counted = <P extends object>(C: React.ComponentType<P>) =>
+    (props: P) => { chartDraws.count += 1; return <C {...props} /> }
+  return { ...actual, AreaChart: counted(actual.AreaChart as never), LineChart: counted(actual.LineChart as never) }
 })
 
 afterEach(() => cleanup())
@@ -250,4 +293,160 @@ it('linkFlowTotals: whole-horizon totals are unchanged (positional == keyed here
   }
   expect(all.linkGen).toBeCloseTo(gen, 4)
   expect(all.linkOutflow).toBeCloseTo(out, 4)
+})
+
+// A1.7: a shed series whose VOLL is unknown has an unknown cost ('—'), not €0.
+it('shows the lost-load cost as — when the VOLL is unknown', async () => {
+  vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue({
+    index: ['2026-01-01T00:00:00'], columns: ['Bus 0'], data: [[42]],
+    total_mwh: null, total_cost_eur: null, voll_eur_per_mwh: null,
+  })
+  renderPage()
+  const label = await screen.findByText('Lost-load cost')
+  expect(getKpiValueWithin(label.parentElement as HTMLElement, '—')).toBeTruthy()
+})
+
+// UX review: Dispatch explains "—" once for the whole page, however many
+// sections (carrier KPI panel, lost-load chart header) show one.
+it('shows one — note for the page when a carrier panel and the lost-load header both show —', async () => {
+  vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue({
+    index: ['2026-01-01T00:00:00'], columns: ['Bus 0'], data: [[42]],
+    total_mwh: null, total_cost_eur: null, voll_eur_per_mwh: null,
+    bus_carriers: { 'Bus 0': 'AC' },
+  })
+  const flow = { total: 0, by_period: {} }
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockReset().mockResolvedValue({
+    by_carrier: { gas: {
+      revenue_meur: flow, opex_meur: flow, capex_meur: flow,
+      dispatch_gwh: flow, lcoe_eur_per_mwh: flow,
+    } },
+  })
+  // A second bus carrier, so Dispatch draws one KPI panel per carrier.
+  const [bus] = await networkApi.getBuses()
+  vi.mocked(networkApi.getBuses).mockReset().mockResolvedValue([
+    bus, { ...bus, name: 'H2 Bus', carrier: 'H2' },
+  ])
+  vi.mocked(networkApi.getLoads).mockReset().mockResolvedValue([
+    { name: 'Demand', bus: 'Bus 0', carrier: 'AC', p_set: 10, q_set: 0, sign: -1 } as never,
+    { name: 'H2 demand', bus: 'H2 Bus', carrier: 'H2', p_set: 5, q_set: 0, sign: -1 } as never,
+  ])
+  vi.mocked(resultsApi.getLoadResults).mockReset().mockResolvedValue({
+    index: ['2026-01-01T00:00:00'], columns: ['Demand'], data: [[50]],
+  })
+  renderPage()
+  // The carrier panel's lost-load cost is "—" …
+  await waitFor(() => expect(
+    screen.getAllByText('Lost-load cost').some(l =>
+      l.parentElement?.querySelector('[aria-label="Not recorded by this solve"]')),
+  ).toBe(true))
+  // … and so is the lost-load chart header's cost once it is open (its MWh
+  // is summed from the series, so known).
+  fireEvent.click((await screen.findAllByTitle(/Toggle a sibling chart of unmet load/))[0])
+  await waitFor(() => expect(screen.getByText(/MW unmet per snapshot/)
+    .querySelectorAll('[aria-label="Not recorded by this solve"]').length).toBe(1))
+  expect(screen.getAllByTestId('not-recorded-note').length).toBe(1)
+  expect(screen.queryByText(/\(—: not recorded by this solve\)/)).toBeNull()
+})
+
+it('does not redraw the group charts when the page re-renders with the same data', async () => {
+  // The app re-renders Results every few seconds while it polls. A full year
+  // is 8760 points per chart, so a redraw per poll blocks the tab (ui-modern 06).
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = () => (
+    <QueryClientProvider client={client}><Dispatch /></QueryClientProvider>
+  )
+  const { rerender } = render(page())
+  await waitFor(() => expect(chartDraws.count).toBeGreaterThan(0))
+  await new Promise(r => setTimeout(r, 50))
+  const drawn = chartDraws.count
+  rerender(page())
+  rerender(page())
+  expect(chartDraws.count).toBe(drawn)
+})
+
+it('reads every part as one bound view at the chosen source and marks its root with it (A5.2)', async () => {
+  const { displayedResultsApi } = await import('../../api/displayedResults')
+  useUIStore.setState({ resultSource: 'ac_pf' })
+  try {
+    const { container } = renderPage()
+    await waitFor(() => expect(container.querySelector('[data-result-tab="dispatch"]')).toBeTruthy())
+    const root = container.querySelector('[data-result-tab="dispatch"]')!
+    const binding = JSON.parse(root.getAttribute('data-result-binding')!)
+    expect(binding.view).toBe('dispatch')
+    expect(binding.source).toBe('ac_pf')
+    expect(vi.mocked(displayedResultsApi.dispatch).mock.calls.at(-1)?.[0]).toBe('ac_pf')
+    // The bound generators part still renders: the same 424.24 the old route gave.
+    expect(vi.mocked(resultsApi.getGeneratorResults)).toHaveBeenCalledWith('ac_pf', undefined)
+  } finally {
+    useUIStore.setState({ resultSource: 'lopf' })
+  }
+})
+
+it('a failed read says the dispatch could not be read, never "has not run yet" (UX 31)', async () => {
+  vi.mocked(resultsApi.getGeneratorResults).mockRejectedValue(new Error('500'))
+  renderPage()
+  expect(await screen.findByTestId('dispatch-error')).toBeTruthy()
+  expect(screen.getByText(/The dispatch could not be read/)).toBeTruthy()
+  expect(screen.queryByText(/has not run yet/)).toBeNull()
+})
+
+it('keeps the not-solved branch: no series is "not run", not "could not be read" (UX 31)', async () => {
+  vi.mocked(resultsApi.getGeneratorResults).mockResolvedValue(null)
+  renderPage()
+  expect(await screen.findByText(/has not run yet/)).toBeTruthy()
+  expect(screen.queryByTestId('dispatch-error')).toBeNull()
+})
+
+// The bound view read through the real client, its interceptor and an adapter
+// that answers with `status` and `detail`, so the toast is the interceptor's own.
+async function failRealRead(status: number, detail: unknown) {
+  const { displayedResultsApi } = await import('../../api/displayedResults')
+  const actual = await vi.importActual<typeof import('../../api/displayedResults')>('../../api/displayedResults')
+  const { client } = await import('../../api/client')
+  const adapter: import('axios').AxiosAdapter = async (config) => Promise.reject(Object.assign(
+    new Error(`Request failed with status code ${status}`),
+    { config, response: { status, data: { detail }, headers: {}, config } }))
+  vi.mocked(displayedResultsApi.dispatch).mockImplementation((source, range) => {
+    const was = client.defaults.adapter
+    client.defaults.adapter = adapter
+    try { return actual.displayedResultsApi.dispatch(source, range) } finally { client.defaults.adapter = was }
+  })
+}
+
+const AC_PF_NOT_RUN = 'The AC power flow has not run yet. Run it, or show the LP dispatch.'
+
+it('no AC power flow on record is "not run yet" with the LP switch, never a toast or "could not be read" (UX 31)', async () => {
+  const toast = (await import('react-hot-toast')).default
+  vi.mocked(toast.error).mockClear()
+  await failRealRead(422, { error_kind: 'source_not_available', message: AC_PF_NOT_RUN })
+  useUIStore.setState({ resultSource: 'ac_pf' })
+  try {
+    renderPage()
+    expect(await screen.findByText(AC_PF_NOT_RUN)).toBeTruthy()
+    expect(screen.getByText('Not run yet')).toBeTruthy()
+    expect(screen.queryByText(/could not be read/)).toBeNull()
+    expect(screen.queryByTestId('dispatch-error')).toBeNull()
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the LP dispatch' }))
+    expect(useUIStore.getState().resultSource).toBe('lopf')
+  } finally {
+    useUIStore.setState({ resultSource: 'lopf' })
+    vi.mocked((await import('../../api/displayedResults')).displayedResultsApi.dispatch).mockReset()
+  }
+})
+
+it('a 500 still toasts and shows the unavailable state (UX 31)', async () => {
+  const toast = (await import('react-hot-toast')).default
+  vi.mocked(toast.error).mockClear()
+  await failRealRead(500, 'Internal Server Error')
+  try {
+    renderPage()
+    expect(await screen.findByTestId('dispatch-error')).toBeTruthy()
+    expect(screen.getByText(/The dispatch could not be read/)).toBeTruthy()
+    expect(screen.getByText('Not available for this run')).toBeTruthy()
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Internal Server Error', expect.anything())
+    expect(screen.queryByText(AC_PF_NOT_RUN)).toBeNull()
+  } finally {
+    vi.mocked((await import('../../api/displayedResults')).displayedResultsApi.dispatch).mockReset()
+  }
 })

@@ -13,6 +13,10 @@ stated before any solver time is spent.
     export price or envelope, a tariff on a non-datetime axis, and the
     refusals that depend on the strategy that will run (demand, tiers or a
     capacity fee with a rolling or multi-period myopic solve).
+  * `commercial.currency_mismatch` (error, gridspine-library-eu 01): the import
+    tariff (inline or resolved from a Library ref) is priced in another currency
+    than the project's finance inputs state. Nothing is converted; an unstated
+    currency on either side is not checked.
   * `commercial.arbitrage_loop` (warning): in some snapshots exporting pays
     more than importing costs, net of the import Link's efficiency, so the LP
     can lower its cost by circulating power through the grid (both PoC Links
@@ -117,11 +121,13 @@ def demand_resolution_warnings(n, cfg) -> list[tuple[str, str]]:
 
 
 def commercial_findings(n, commercial, *, solve_strategy: str = "full",
-                        multi_period: bool = False, dsr: dict | None = None
+                        multi_period: bool = False, dsr: dict | None = None,
+                        currency: str | None = None
                         ) -> list[tuple[str, str, str, str, str]]:
     """`solve_strategy` is the strategy that will RUN
     (`lp_bindings.effective_strategy`), so a refusal that depends on it is
-    stated here too (review #1)."""
+    stated here too (review #1). `currency`: the project's stated currency
+    (`binding.project_currency`)."""
     if not commercial:
         return []
     try:
@@ -149,12 +155,40 @@ def commercial_findings(n, commercial, *, solve_strategy: str = "full",
                 return [("error", code, "", "", str(exc))]
         return [("error", "commercial.binding_invalid", "", "",
                  f"The commercial config cannot bind to this network: {exc}")]
+    from services.commercial.binding import tariff_currency_mismatch
+
+    clash = tariff_currency_mismatch(cfg.import_tariff, currency)
+    found = [("error", "commercial.currency_mismatch", "", "", clash)] if clash else []
+    found += _reserve_currency_findings(n, cfg, currency)
     try:
-        return _warnings(n, cfg, adders, price, demand) + _contract_warnings(n, cfg, dsr or {})
+        return found + _warnings(n, cfg, adders, price, demand) \
+            + _contract_warnings(n, cfg, dsr or {})
     except Exception as exc:  # noqa: BLE001 — preflight never takes validation down
-        return [("warning", "commercial.preflight_incomplete", "", "",
-                 f"Some commercial preflight checks could not run ({type(exc).__name__}: "
-                 f"{exc}); the solve applies its own checks.")]
+        return found + [("warning", "commercial.preflight_incomplete", "", "",
+                         f"Some commercial preflight checks could not run "
+                         f"({type(exc).__name__}: {exc}); the solve applies its own checks.")]
+
+
+def _reserve_currency_findings(n, cfg, currency: str | None) -> list[tuple[str, str, str, str, str]]:
+    """A reserve price bound in another currency than the project's, e.g. after the
+    finance currency changed (DC grid readiness 06, GK B L2): the currency the
+    binding recorded on the network."""
+    from services.commercial.binding import reserve_price_currency_mismatch
+    from models import reserve_products as RP
+
+    if not currency or not cfg.reserve_products:
+        return []
+    bound = (getattr(n, "meta", None) or {}).get(RP.CURRENCY_META) or {}
+    out = []
+    for p in cfg.reserve_products:
+        if p.capacity_price is None or bound.get(p.id) is None:
+            # No price now (a currency left from an earlier bind is stale) or unbound:
+            # the solve refuses it (`reserve_price_missing`); nothing to compare.
+            continue
+        clash = reserve_price_currency_mismatch(p, bound[p.id], currency)
+        if clash:
+            out.append(("error", "commercial.currency_mismatch", "", "", clash))
+    return out
 
 
 def _connection_double_count(n, fee) -> list[tuple[str, str, str, str, str]]:
@@ -550,14 +584,15 @@ def _materialised_cross_interval(n, cfg, adders, price):
     if not gain > _GAIN_EPS:
         return None
     return ("warning", "commercial.arbitrage_loop_via_storage", "Link", member,
-            f"No single snapshot pays, but with storage {name!r} behind the meter, energy "
-            f"imported through {member!r} ({imp[member][cheap]:,.2f} per MWh at "
-            f"{n.snapshots[cheap]}) and exported through {cfg.export_link!r} at the highest "
-            f"credit ({credit[best]:,.2f} per MWh, first at {n.snapshots[best]}), after the "
-            f"import Link's efficiency and the storage's round trip "
-            f"({float(eff[member][cheap]) * eta:.2f}), earns up to {gain:,.2f} per MWh, and "
-            "the LP will do it. Check the export price against the tariff's energy rates; "
-            "if the tariff really pays this, the result is real.")
+            f"With the storage {name}, the site can buy electricity from the grid at "
+            f"{imp[member][cheap]:,.2f} per MWh (through {member}, {n.snapshots[cheap]}) "
+            f"and sell it back at {credit[best]:,.2f} per MWh (through {cfg.export_link}, "
+            f"first at {n.snapshots[best]}). After the storage's and the import's losses "
+            f"({float(eff[member][cheap]) * eta:.2f} of each MWh comes back) that earns up to "
+            f"{gain:,.2f} per MWh, so the run may charge the storage from the grid and not only "
+            "from the site's own output. For a battery meant to earn from price spreads that "
+            "is intended. If it should only store the site's own output, limit its grid "
+            "charging; if the prices look wrong, check them against the tariff.")
 
 
 # ── without a commercial config: the Links' own marginal cost ─────────────

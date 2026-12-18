@@ -126,7 +126,7 @@ def parse_spectrum(text) -> dict:
         items = []
         for part in str(text).split(","):
             if ":" not in part:
-                raise ContractError(f"Harmonic spectrum: expected order:% pairs such as 5:20, got {part.strip()!r}.")
+                raise ContractError(f"Harmonic spectrum: expected order:% pairs such as 5:20, got “{part.strip()}”.")
             k, v = part.split(":", 1)
             items.append((k.strip(), v.strip()))
     out = {}
@@ -134,7 +134,7 @@ def parse_spectrum(text) -> dict:
         try:
             h = int(k)
         except ValueError:
-            raise ContractError(f"Harmonic spectrum: order {k!r} is not a whole number.") from None
+            raise ContractError(f"Harmonic spectrum: order “{k}” is not a whole number.") from None
         if h < H_MIN:
             raise ContractError(f"Harmonic spectrum: order {h} is below {H_MIN}.")
         if h > H_MAX:
@@ -218,6 +218,11 @@ def _judge(u: dict, limits: Limits) -> dict:
         "worst_limit_pct": orders.get(worst) if worst is not None else None,
         "failing_orders": failing, "verdict": verdict, "notes": notes,
     }
+
+
+#: The per-order and THD judgement of a U_h spectrum, public for callers that
+#: build their own spectrum (the "with background" row, GC-05).
+judge = _judge
 
 
 def _empty_judgement() -> dict:

@@ -12,15 +12,15 @@ describe('fmtNum', () => {
     expect(fmtNum(1234567.891)).toBe('1,234,567.89')
   })
 
-  it('renders exact zero as 0.00, not exponential', () => {
+  it('renders exact zero as 0.00', () => {
     expect(fmtNum(0)).toBe('0.00')
     expect(fmtNum(-0)).toBe('0.00')
   })
 
-  it('escapes to exponential for a real value that would round to zero', () => {
+  it('shows a bound, not zero, for a real value that would round to zero', () => {
     // Otherwise a barely-running asset is indistinguishable from an idle one.
-    expect(fmtNum(0.0008)).toBe('8.00e-4')
-    expect(fmtNum(-0.0008)).toBe('-8.00e-4')
+    expect(fmtNum(0.0008)).toBe('<0.01')
+    expect(fmtNum(-0.0008)).toBe('>-0.01')
     // …but 0.005 rounds cleanly and stays decimal.
     expect(fmtNum(0.006)).toBe('0.01')
   })

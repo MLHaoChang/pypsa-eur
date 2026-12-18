@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CheckedEvidenceCard, loadflowLine } from './CheckedEvidenceCard'
-import { parseApproval, type AnswerReceipt } from '../utils/answerAssurance'
+import { parseApproval, WARNED_LABEL, warningText, WARNING_REASON_CODES, type AnswerReceipt } from '../utils/answerAssurance'
 
 afterEach(cleanup)
 const receipt: AnswerReceipt = {
@@ -16,7 +16,7 @@ it('displays the declared cost basis and rejects malformed basis metadata', () =
     currency: 'EUR' as const, price_year: 2026, annual_fixed_cost_fraction: 0.5,
   } } }
   render(<CheckedEvidenceCard answerId="answer-1" receipt={scoped} sourceLabel="Recorded evidence" />)
-  expect(screen.getByText(/Cost basis: EUR, price year 2026; annual fixed cost fraction 0.5/)).toBeTruthy()
+  expect(screen.getByText(/Cost basis: EUR, price year 2026, annual fixed cost fraction 0.5/)).toBeTruthy()
   expect(screen.getByText(/Recorded evidence/)).toBeTruthy()
   const frame = { version: 1, answer_id: 'a', turn_id: 't', verdict: 'limited', receipt: scoped }
   expect(parseApproval(frame)).not.toBeNull()
@@ -96,4 +96,103 @@ describe('the Load flow line (S3b)', () => {
     for (const forged of [[{ ...base, shows: 'checked_evidence' }], [{ ...base, shows: 'different_view', reason: 'made_up' }],
       [{ ...base, shows: 'shown' }]]) expect(parseApproval(frame(forged))).toBeNull()
   })
+})
+
+it('shows a required warning slot and reads the request incomplete (AA-13)', () => {
+  const warned: AnswerReceipt = {
+    ...receipt, policy_version: '5', reviewer_status: 'not_required', limitations: [],
+    request_scope: { profile: 'ac-branch-loading/1', entity_id: 'L12' },
+    result_slots: [
+      { metric: 'ac_pf_convergence', disposition: 'warning', reason: 'ac_pf_not_converged (1 of 2 snapshots in the window converged)',
+        valid_snapshots: 1, requested_snapshots: 2, excluded_indices: ['2026-01-01T01:00:00'] },
+      { metric: 'branch_rating', disposition: 'answered', valid_snapshots: 1, requested_snapshots: 2 },
+    ],
+  }
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={warned} />)
+  expect(screen.getByText(WARNED_LABEL)).toBeTruthy()
+  const row = screen.getByTestId('checked-warning-slot')
+  expect(row.textContent).toBe(
+    'Warning: AC power flow did not converge for 1 of 2 snapshots in the window. The values cover 1 of 2 snapshots.')
+  expect(row.className).toContain('text-warn')
+  // Listed first, above the metric slots.
+  expect(row.parentElement!.firstElementChild).toBe(row)
+  expect(screen.queryByText('Requested results checked')).toBeNull()
+})
+
+it("keeps a partly converged run's warning row on its key results (AA-25)", () => {
+  // run-metrics/2: a run read has no request scope; the receipt carries the warning alone.
+  const warned: AnswerReceipt = {
+    ...receipt, policy_version: '5', reviewer_status: 'not_required', request_complete: false,
+    limitations: ['ac_pf_convergence: partly_converged (5 of 8 snapshots converged)'],
+    result_slots: [
+      { metric: 'ac_pf_convergence', disposition: 'warning', reason: 'partly_converged (5 of 8 snapshots converged)',
+        valid_snapshots: 5, requested_snapshots: 8,
+        excluded_indices: ['2026-01-01T02:00:00', '2026-01-01T05:00:00', '2026-01-01T06:00:00'] },
+    ],
+  }
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={warned} />)
+  expect(screen.getByText(WARNED_LABEL)).toBeTruthy()
+  const rows = screen.getAllByTestId('checked-warning-slot')
+  expect(rows).toHaveLength(1)
+  expect(rows[0].textContent).toBe(
+    "Warning: the run's AC power flow did not converge for 3 of 8 snapshots. Results from the AC power flow cover 5 of 8 snapshots.")
+  // The run's key results are not a window, and its LOPF numbers cover every snapshot.
+  expect(rows[0].textContent).not.toContain('window')
+  expect(rows[0].textContent).not.toContain('The values cover')
+  expect(screen.getByTestId('checked-evidence-card').textContent).not.toContain('partly_converged')
+})
+
+it('shows a warning once, as its worded row, with no raw slot key or reason code (AA-13)', () => {
+  const warned: AnswerReceipt = {
+    ...receipt, policy_version: '5', reviewer_status: 'not_required',
+    // The backend's receipt lists the warning slot again as a limitation.
+    limitations: [
+      'ac_pf_convergence: ac_pf_not_converged (2 of 3 snapshots in the window converged)',
+      'Interpretation withheld: unavailable',
+    ],
+    request_scope: { profile: 'ac-branch-loading/1', entity_id: 'Line_BC' },
+    result_slots: [
+      { metric: 'ac_pf_convergence', disposition: 'warning', reason: 'ac_pf_not_converged (2 of 3 snapshots in the window converged)',
+        valid_snapshots: 2, requested_snapshots: 3, excluded_indices: ['2030-01-01T02:00:00'] },
+      { metric: 'ac_branch_rating', disposition: 'answered', valid_snapshots: 2, requested_snapshots: 3 },
+    ],
+  }
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={warned} />)
+  const card = screen.getByTestId('checked-evidence-card')
+  expect(card.textContent).not.toContain('ac_pf_')
+  expect(screen.getAllByTestId('checked-warning-slot')).toHaveLength(1)
+  // Any other limitation is still shown.
+  expect(screen.getByText('Limitation: Interpretation withheld: unavailable')).toBeTruthy()
+})
+
+it('words each warning reason in plain text, with no slot key or dash (AA-13)', () => {
+  // Parity with the backend's warning states (tests/test_ac_branch_loading_assurance.py reads this list).
+  expect(WARNING_REASON_CODES).toEqual(['ac_pf_not_converged', 'ac_pf_convergence_unknown', 'partly_converged'])
+  const slot = { metric: 'ac_pf_convergence', disposition: 'warning' as const, valid_snapshots: 2, requested_snapshots: 3 }
+  expect(warningText({ ...slot, reason: 'ac_pf_convergence_unknown (2 of 3 snapshots in the window converged)' })).toBe(
+    'Warning: AC power flow convergence is unknown for 1 of 3 snapshots in the window. The values cover 2 of 3 snapshots.')
+  expect(warningText({ ...slot, reason: 'other_reason' })).toBe(
+    'Warning: 1 of 3 snapshots in the window are excluded. The values cover 2 of 3 snapshots.')
+  for (const code of WARNING_REASON_CODES) {
+    const text = warningText({ ...slot, reason: `${code} (2 of 3)` })
+    expect(text).not.toMatch(/[—_]|ac pf/)
+  }
+})
+
+it('RAW-NAMES-1: a single fact reads "1 fact", an answered slot reads as words', () => {
+  const one: AnswerReceipt = { ...receipt, checked_block_ids: ['energy'],
+    result_slots: [{ metric: 'energy', disposition: 'answered' }] }
+  const { unmount } = render(<CheckedEvidenceCard answerId="answer-1" receipt={one} />)
+  expect(screen.getByText(/^1 fact checked against evidence/)).toBeTruthy()
+  expect(screen.getByText('energy: checked and answered')).toBeTruthy()
+  unmount()
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={{ ...one, checked_block_ids: ['a', 'b'] }} />)
+  expect(screen.getByText(/^2 facts checked against evidence/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/;/)
+})
+
+it('AA 36: the card says the answer rounds and the download has the exact values', () => {
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={receipt} />)
+  expect(screen.getByText(/The answer rounds its figures\. The download below has the exact values\.$/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Download checked values and evidence' })).toBeTruthy()
 })

@@ -259,6 +259,62 @@ def _refuse_outside_mvp1(settings: StudySettingsPatch | None) -> None:
             "subsidy."))
 
 
+def _variant_error(exc) -> HTTPException:
+    return HTTPException(exc.status, {"error_kind": exc.kind, "message": exc.message})
+
+
+def ranking_for_study(project: AuthorizedProject, study_id: str, db: DBSession,
+                      variant: str, n: int | None):
+    """The option ranking of a stored study report (business-case 19): the study's own
+    figures, refused when the compare is stale (409 ``option_compare_stale``)."""
+    from services.study import option_ranking as OR
+
+    try:
+        OR.check_request(variant, n)
+    except OR.VariantError as exc:
+        raise _variant_error(exc) from None
+    study, report, cases, _ledger, _cash = _report_record(project, study_id)
+    reasons = _report_stale(report, study, project, db)
+    if reasons:
+        raise HTTPException(409, {
+            "error_kind": "option_compare_stale",
+            "message": ("Out of date: the inputs changed after the last option compare. "
+                        "Run the compare again to rank the options."),
+            "stale_reasons": list(reasons)})
+    try:
+        ranking = OR.rank(OR.option_figures(report, cases), variant, n)
+    except OR.VariantError as exc:
+        raise _variant_error(exc) from None
+    from dataclasses import replace
+    from services.study import report as study_report
+    return replace(ranking, study_id=study_id, money=study_report.money_unit(report))
+
+
+def report_variants(project: AuthorizedProject = ProjectAccessDep,
+                    db: DBSession = Depends(get_db)) -> dict:
+    """What the Reports dialog may offer: the newest study with an assembled report, how many
+    of its options carry an NPV or an IRR, and whether its compare is stale."""
+    from services.study import option_ranking as OR
+
+    out: dict = {"study_id": None, "rankable_npv": 0, "rankable_irr": 0,
+                 "stale": False, "stale_reasons": []}
+    if not decision_studies_enabled():
+        return out
+    for study in sorted(store.list_studies(_project_dir(project)),
+                        key=lambda s: s.updated_at, reverse=True):
+        try:
+            _study, report, cases, _l, _c = _report_record(project, study.study_id)
+        except HTTPException:
+            continue
+        figs = OR.option_figures(report, cases)
+        reasons = _report_stale(report, _study, project, db)
+        return {"study_id": study.study_id,
+                "rankable_npv": sum(f["npv"] is not None for f in figs),
+                "rankable_irr": sum(f["irr"] is not None for f in figs),
+                "stale": bool(reasons), "stale_reasons": list(reasons)}
+    return out
+
+
 @router.get("/")
 def list_studies(project: AuthorizedProject = ProjectAccessDep) -> list[dict]:
     _refuse_unless_enabled()
@@ -462,6 +518,15 @@ def _patched_study(study: DecisionStudy, body: StudyPatch) -> DecisionStudy:
             # its tariff rows (the demand-charge price, the energy level)
             # follow the new tariff; a user value that no longer applies
             # is flagged `needs_attention`, and the run refuses it.
+            if (study.currency_year is not None
+                    and not (body.settings and body.settings.currency_year is not None)
+                    and updated.currency_year == study.currency_year
+                    and study_ledger.money_years(study.ledger) == [study.currency_year]):
+                # Money-year 03: as the ledger PUT re-seed (02), a study year
+                # that followed the old ledger's money rows follows the pin;
+                # a year the user set apart, or this PATCH sets, stays.
+                updated = updated.model_copy(update={
+                    "currency_year": int(_library_or_500().finance["currency_year"])})
             try:
                 updated = updated.model_copy(update={
                     "ledger": study_ledger.reseed_ledger(
@@ -1001,7 +1066,7 @@ def _current_ledger(study: DecisionStudy):
     return study_ledger.with_study_currency_year(seeded, study.currency_year), False
 
 
-def _ledger_out(study: DecisionStudy, ledger, stored: bool, maturity=None) -> dict:
+def _ledger_out(study: DecisionStudy, ledger, stored: bool, maturity=None, stale=None, unchecked=None) -> dict:
     maturity = maturity or study_ledger.maturity_from_ledger(
         ledger, study_ledger.load_provenance(study.intake))
     return {
@@ -1009,6 +1074,12 @@ def _ledger_out(study: DecisionStudy, ledger, stored: bool, maturity=None) -> di
         "stored": stored,
         "ledger": ledger.model_dump(mode="json", by_alias=True),
         "maturity": maturity.model_dump(mode="json", by_alias=True),
+        # provenance-graph 02 (TCU-07): rows whose asset field is out of date on an option fork, as the
+        # asset card says it. Beside the ledger, not on its rows, so a stored ledger and its hash stay as they are.
+        "stale": stale or {},
+        # GK B F1 (P1): the option forks whose costs could not be checked (unreadable, or the graph build
+        # raised). Named, never read as fresh, never a 500; their rows get no made-up `stale` verdict.
+        "stale_unchecked": unchecked or [],
     }
 
 
@@ -1032,12 +1103,14 @@ def _fork_snapshot(row):
     key = (str(path), st.st_mtime_ns, st.st_size)
     snap = _SNAPSHOTS.get(key)
     if snap is None:
+        # The snapshot's graph build sits under the same catch as the read (GK B F1): a fork that cannot be
+        # read or checked is logged and left out (the ledger names it in `stale_unchecked`), never a 500.
         try:
             n, _hash = study_runner.fork_network_from_disk(row)
+            snap = asset_view.asset_snapshot(n)
         except Exception:  # noqa: BLE001 — an unreadable fork shows no edit, never a 500
             logger.warning("rule 5: could not read fork %s", row.name, exc_info=True)
             return None
-        snap = asset_view.asset_snapshot(n)
         if len(_SNAPSHOTS) >= _SNAPSHOTS_MAX:
             _SNAPSHOTS.pop(next(iter(_SNAPSHOTS)))
         _SNAPSHOTS[key] = snap
@@ -1065,6 +1138,39 @@ def _with_expert_edits(study: DecisionStudy, ledger, project: AuthorizedProject,
     return asset_view.mark_expert_edits(ledger, edits)
 
 
+def _ledger_stale(study: DecisionStudy, ledger, project: AuthorizedProject,
+                  db: DBSession, user: User | None) -> tuple[dict[str, list[dict]], list[dict]]:
+    """Per ledger row, each owned fork whose asset field the row compiles to reads out of date (the provenance
+    graph's verdict, the one the fork's asset card shows):
+    `{key: [{option_id, option_label, component, name, field, stale}]}`. The label names the option the
+    person opens to re-price, since the cost lives on that fork, not on the base (UX, provenance-graph 02).
+    Second, the forks it could not check, `[{option_id, option_label}]` (GK B F1): an unreadable fork is
+    named there and contributes nothing to the first, so it never reads as fresh."""
+    from services.study import asset_view
+
+    question = study_questions.get_question(study.question_id)
+
+    def label(option_id: str) -> str:
+        try:
+            return study_questions.option(question, option_id).label if question else option_id
+        except KeyError:
+            return option_id
+
+    out: dict[str, list[dict]] = {}
+    unchecked: list[dict] = []
+    for row in _owned_fork_rows(study, project, db, user):
+        snap = _fork_snapshot(row)
+        if snap is None:
+            # No network meta to read the option from: the fork's name carries it (`forks.fork_name`).
+            option_id = row.name.rsplit(study_forks.FORK_SEPARATOR, 1)[-1]
+            unchecked.append({"option_id": option_id, "option_label": label(option_id)})
+            continue
+        option_id = snap.option_id or row.name
+        for key, hit in sorted(asset_view.ledger_stale(snap, ledger).items()):
+            out.setdefault(key, []).append({"option_id": option_id, "option_label": label(option_id), **hit})
+    return out, sorted(unchecked, key=lambda u: u["option_id"])
+
+
 @router.get("/{study_id}/ledger")
 def get_ledger(study_id: str,
                project: AuthorizedProject = ProjectAccessDep,
@@ -1078,7 +1184,41 @@ def get_ledger(study_id: str,
     maturity = study_ledger.maturity_from_ledger(
         ledger, study_ledger.load_provenance(study.intake))
     return _ledger_out(study, _with_expert_edits(study, ledger, project, db, user), stored,
-                       maturity)
+                       maturity, *_ledger_stale(study, ledger, project, db, user))
+
+
+@router.get("/{study_id}/ledger/{key}/why")
+def get_ledger_row_why(study_id: str, key: str, option_id: str,
+                       project: AuthorizedProject = ProjectAccessDep,
+                       db: DBSession = Depends(get_db),
+                       user: User | None = Depends(optional_user)) -> dict:
+    """Why a Guided ledger row's value is what option `option_id`'s fork holds (provenance-graph 03): the
+    provenance graph's walk for each asset field the row compiles to, read from the fork's file as saved (the
+    network the ledger's out-of-date note reads). Reads only (COPILOT-1). `why_target_unknown` (404) for a
+    row the ledger does not hold, an option with no fork this study owns, or a row with no recorded field."""
+    from services.provenance_graph.explain import TargetUnknown, explain_ledger_row, ledger_fields
+    from services.provenance_graph.memory import reader_for
+
+    _refuse_unless_enabled()
+    study = _load(project, study_id)
+
+    def unknown(message: str, status: int = 404) -> HTTPException:
+        return HTTPException(status, detail={"error_kind": "why_target_unknown", "message": message})
+
+    try:
+        ledger_fields(key)
+    except TargetUnknown as exc:
+        raise unknown(str(exc)) from exc
+    fork = next((r for r in _owned_fork_rows(study, project, db, user)
+                 if r.name.rsplit(study_forks.FORK_SEPARATOR, 1)[-1] == option_id), None)
+    if fork is None:
+        raise unknown(f"option {option_id} has no fork this study owns")
+    network, _hash = study_runner.fork_network_from_disk(fork)
+    try:
+        out = explain_ledger_row(network, key, reader_for(db, user))
+    except TargetUnknown as exc:
+        raise unknown(str(exc), exc.status) from exc
+    return {**out, "target": {**out["target"], "study_id": study_id, "option_id": option_id}}
 
 
 def _ledger_after(study: DecisionStudy, ledger, body: "LedgerPut", changed_by: str | None, now):
@@ -1117,6 +1257,13 @@ def put_ledger(study_id: str, body: LedgerPut,
     with _WRITE_LOCK:
         study = _load(project, study_id)
         ledger, _stored = _current_ledger(study)
+        if body.reseed and study.currency_year is not None \
+                and study_ledger.money_years(ledger) == [study.currency_year]:
+            # Money-year 02: a study year that followed the old ledger's
+            # money rows follows the re-seed onto the pin; a year the user
+            # set to something else stays (BC-S2-4 then names it).
+            study = study.model_copy(update={
+                "currency_year": int(_library_or_500().finance["currency_year"])})
         try:
             ledger = _ledger_after(study, ledger, body, str(user.id) if user is not None else None, _now())
         except (study_ledger.LedgerEditError, study_library.LibraryError) as exc:
@@ -1127,7 +1274,8 @@ def put_ledger(study_id: str, body: LedgerPut,
             "ledger": ledger, "ledger_version": ledger.ledger_version,
             "maturity": maturity, "updated_at": _now()})
         _save(project, updated)
-        return _ledger_out(updated, ledger, True, maturity)
+        return _ledger_out(updated, ledger, True, maturity,
+                           *_ledger_stale(updated, ledger, project, db, user))
 
 
 @router.get("/{study_id}/ledger.csv")
@@ -1451,6 +1599,200 @@ def abort_findings_tornado(study_id: str,
         raise _run_error(exc) from None
 
 
+# ── homer-parity 03a: the best system per supply architecture ─────────────
+
+class SupplyArchitecturesRequest(BaseModel):
+    """``architectures`` names the ones to compare (all when omitted);
+    ``budget_solves`` caps the comparison's own campaign when none is open."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    architectures: list[str] | None = Field(default=None, min_length=1, max_length=16)
+    budget_solves: int | None = Field(default=None, ge=1, le=120)
+
+
+@router.post("/{study_id}/supply-architectures", status_code=202)
+def start_supply_architectures(study_id: str, body: SupplyArchitecturesRequest | None = None,
+                               project: AuthorizedProject = ProjectAccessDep,
+                               db: DBSession = Depends(get_db),
+                               user: User | None = Depends(optional_user)) -> dict:
+    """
+    Compare the study base project's supply architectures (homer-parity 03a):
+    one throw-away fork per architecture with the other assets omitted, each
+    sized by the LP, so each row is that architecture's best system
+    (`supply_architecture_runner.start`). 409 while any study or a solve
+    holds the base project or it has unsaved edits, or when the budget is too
+    small; 422 for an architecture the network does not have.
+    """
+    from routers.projects import _enforce_project_lock
+    from services.study import supply_architecture_runner
+
+    _refuse_unless_enabled()
+    body = body or SupplyArchitecturesRequest()
+    base = _base_row(project, db, user)
+    if base is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    _enforce_project_lock(db, base, user)
+    _load(project, study_id)
+    try:
+        return supply_architecture_runner.start(
+            study_id, base_row=base, db=db, user_id=user.id,
+            architecture_ids=body.architectures, budget_solves=body.budget_solves)
+    except study_runner.RunRefused as exc:
+        raise _run_error(exc) from None
+
+
+@router.get("/{study_id}/supply-architectures")
+def get_supply_architectures(study_id: str,
+                             project: AuthorizedProject = ProjectAccessDep,
+                             db: DBSession = Depends(get_db),
+                             user: User | None = Depends(optional_user)) -> dict:
+    """The running comparison's progress, else the last one's table with
+    ``stale`` when the base project changed since (404 if never run)."""
+    from services.study import supply_architecture_runner
+
+    _refuse_unless_enabled()
+    _load(project, study_id)
+    base = _base_row(project, db, user)
+    if base is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    rec = supply_architecture_runner.get(study_id, base_row=base,
+                                         base_dir=_project_dir(project))
+    if rec is None:
+        raise HTTPException(404, detail={
+            "error_kind": "supply_architectures_never_run",
+            "message": "the supply-architecture comparison has not been run"})
+    return rec
+
+
+@router.post("/{study_id}/supply-architectures/abort")
+def abort_supply_architectures(study_id: str,
+                               project: AuthorizedProject = ProjectAccessDep,
+                               db: DBSession = Depends(get_db),
+                               user: User | None = Depends(optional_user)) -> dict:
+    """Stop a running comparison before its next solve; the rows not reached
+    read ``not_reached`` and every throw-away fork is removed. Idempotent;
+    404 when it never ran."""
+    from routers.projects import _enforce_project_lock
+    from services.study import supply_architecture_runner
+
+    _refuse_unless_enabled()
+    base = _base_row(project, db, user)
+    if base is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    _enforce_project_lock(db, base, user)
+    _load(project, study_id)
+    try:
+        return supply_architecture_runner.abort(study_id, base_row=base,
+                                                base_dir=_project_dir(project))
+    except study_runner.RunRefused as exc:
+        raise _run_error(exc) from None
+
+
+# ── homer-parity 03b: the optimal system type map ──────────────────────────
+
+class SystemTypeMapAxis(BaseModel):
+    """One axis: a variable id and the multipliers to try (3 when omitted)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    variable: str = Field(min_length=1, max_length=64)
+    # Any JSON values: `system_type_map.check_axes` judges type, finiteness,
+    # range and length, so every refusal carries an error kind (never a bare
+    # pydantic 422, and never a coerced True or "1.5").
+    values: list[Any] | None = None
+
+
+class SystemTypeMapRequest(BaseModel):
+    """Two different variables, each a multiplier on the base project's own
+    value; ``architectures`` names the ones to compare (all when omitted)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    x: SystemTypeMapAxis
+    y: SystemTypeMapAxis
+    architectures: list[str] | None = Field(default=None, min_length=1, max_length=16)
+    budget_solves: int | None = Field(default=None, ge=1, le=120)
+
+
+@router.post("/{study_id}/system-type-map", status_code=202)
+def start_system_type_map(study_id: str, body: SystemTypeMapRequest,
+                          project: AuthorizedProject = ProjectAccessDep,
+                          db: DBSession = Depends(get_db),
+                          user: User | None = Depends(optional_user)) -> dict:
+    """
+    The optimal system type map (homer-parity 03b): over two variables, the
+    cheapest supply architecture in each cell, each cell one 03a comparison on
+    a copy of the saved base (`system_type_map_runner.start`). 409 while any
+    study or a solve holds the base project or it has unsaved edits; 422 for
+    a variable the project cannot vary, a bad axis or a budget over the
+    campaign's limit.
+    """
+    from routers.projects import _enforce_project_lock
+    from services.study import system_type_map_runner
+
+    _refuse_unless_enabled()
+    base = _base_row(project, db, user)
+    if base is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    _enforce_project_lock(db, base, user)
+    _load(project, study_id)
+    try:
+        return system_type_map_runner.start(
+            study_id, base_row=base, db=db, user_id=user.id,
+            x=body.x.model_dump(), y=body.y.model_dump(),
+            architecture_ids=body.architectures, budget_solves=body.budget_solves)
+    except study_runner.RunRefused as exc:
+        raise _run_error(exc) from None
+
+
+@router.get("/{study_id}/system-type-map")
+def get_system_type_map(study_id: str,
+                        project: AuthorizedProject = ProjectAccessDep,
+                        db: DBSession = Depends(get_db),
+                        user: User | None = Depends(optional_user)) -> dict:
+    """The running map's progress, else the last one's cells with ``stale``
+    when the base project changed since (404 if never run)."""
+    from services.study import system_type_map_runner
+
+    _refuse_unless_enabled()
+    _load(project, study_id)
+    base = _base_row(project, db, user)
+    if base is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    rec = system_type_map_runner.get(study_id, base_row=base,
+                                     base_dir=_project_dir(project))
+    if rec is None:
+        raise HTTPException(404, detail={
+            "error_kind": "system_type_map_never_run",
+            "message": "the system type map has not been run"})
+    return rec
+
+
+@router.post("/{study_id}/system-type-map/abort")
+def abort_system_type_map(study_id: str,
+                          project: AuthorizedProject = ProjectAccessDep,
+                          db: DBSession = Depends(get_db),
+                          user: User | None = Depends(optional_user)) -> dict:
+    """Stop a running map before its next solve; the cells not reached read
+    ``not_reached`` and every throw-away fork is removed. Idempotent; 404
+    when it never ran."""
+    from routers.projects import _enforce_project_lock
+    from services.study import system_type_map_runner
+
+    _refuse_unless_enabled()
+    base = _base_row(project, db, user)
+    if base is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    _enforce_project_lock(db, base, user)
+    _load(project, study_id)
+    try:
+        return system_type_map_runner.abort(study_id, base_row=base,
+                                            base_dir=_project_dir(project))
+    except study_runner.RunRefused as exc:
+        raise _run_error(exc) from None
+
+
 # ── S7: the decision report — JSON, HTML, DOCX, XLSX ─────────────────────
 #
 # POST assembles the report from the last run's findings and cases (no
@@ -1503,9 +1845,14 @@ def _report_record(project: AuthorizedProject, study_id: str):
 def _report_stale(report, study: DecisionStudy, project: AuthorizedProject,
                   db: DBSession) -> list[str]:
     """Live stale reasons: the study's own, the ledger, each option fork (one hash rule)."""
+    return _report_read(report, study, project, db)[1]
+
+
+def _report_read(report, study: DecisionStudy, project: AuthorizedProject, db: DBSession):
+    """The report's verdict on the provenance graph and its reasons (PG-05)."""
     from db.models import Project
+    from services.provenance_graph import studies
     from services.study import findings as study_findings
-    from services.study import report as study_report
 
     def owned(fork_uuid: str):
         try:
@@ -1525,16 +1872,21 @@ def _report_stale(report, study: DecisionStudy, project: AuthorizedProject,
         row = owned(fork_uuid)
         return None if row is None else run_hashes.fork_engine_digest(row)
 
-    return study_report.stale_reasons(report, study, study_findings.study_ledger(study),
-                                      fork_hash_now, fork_engine_now=fork_engine_now)
+    return studies.report_verdict(report, study, study_findings.study_ledger(study),
+                                  fork_hash_now, fork_engine_now=fork_engine_now)
 
 
-def _report_out(report, reasons: list[str]) -> dict:
+def _report_out(report, read) -> dict:
+    """The report as the routes send it: ``stale`` and ``stale_reasons`` as before, and ``verdict`` (its state and
+    broken edges, each with ``needs_run``) so the client never parses the reasons."""
+    from services.provenance_graph import studies
     from services.study import report as study_report
 
+    verdict, reasons = read
     return {"available": study_report.report_available(report),
             **report.model_dump(mode="json", by_alias=True),
-            "stale": bool(reasons), "stale_reasons": reasons}
+            "stale": bool(reasons), "stale_reasons": reasons,
+            "verdict": studies.verdict_wire(verdict)}
 
 
 @router.post("/{study_id}/report")
@@ -1580,7 +1932,7 @@ def assemble_report(study_id: str,
         current = _load(project, study_id)
         _save(project, current.model_copy(update={
             "report_ref": store.aux_ref(study_id, REPORT_AUX), "updated_at": _now()}))
-    return _report_out(report, _report_stale(report, current, project, db))
+    return _report_out(report, _report_read(report, current, project, db))
 
 
 @router.get("/{study_id}/report")
@@ -1594,7 +1946,7 @@ def get_report(study_id: str,
     """
     _refuse_unless_enabled()
     study, report, _cases, _ledger, _cash = _report_record(project, study_id)
-    return _report_out(report, _report_stale(report, study, project, db))
+    return _report_out(report, _report_read(report, study, project, db))
 
 
 def _render_headers(filename: str) -> dict[str, str]:

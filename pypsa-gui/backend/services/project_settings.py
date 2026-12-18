@@ -12,38 +12,98 @@ must not import a router, and a bus drag needs to know whether lengths follow
 geometry (plan M2).
 
 Defaults are the fallback for every failure: a missing file, a corrupt one,
-a `settings` that is not an object, a flag that is not a boolean. A setting
-that cannot be read is a setting that is off.
+a `settings` that is not an object, a flag that is not a boolean, an autonomy
+that is not a finite number in (0, 720] h, a PoC X/R that is not a finite
+number in (0, 100]. A setting that cannot be read is its default; the PoC X/R's
+default is None (none entered: the scorecard assumes one).
 """
 from __future__ import annotations
 
 import json
+import math
 import pathlib
+
+from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 
 SETTINGS_KEY = "settings"
 DERIVE_LENGTHS = "derive_lengths_from_geometry"
-DEFAULTS: dict[str, bool] = {DERIVE_LENGTHS: False}
+#: AS-AUTONOMY-1: the intent-A backup autonomy in hours (owner decision
+#: AS10-AUTONOMY-2), the value the intent comparison starts from.
+BACKUP_AUTONOMY = "backup_autonomy_h"
+#: AS-17 (owner decision FILL-10-2): the point-of-connection X/R the network
+#: operator gives. None = not entered: the grid-readiness scorecard then assumes
+#: `flicker_inputs.DEFAULT_XR` and says so.
+POC_XR = "poc_xr"
+POC_XR_MAX = 100.0
+DEFAULTS: dict[str, object] = {DERIVE_LENGTHS: False, BACKUP_AUTONOMY: BACKUP_AUTONOMY_DEFAULT_H, POC_XR: None}
+
+
+def _bounded(value: object, upper: float) -> float | None:
+    """A finite number in (0, upper] as a float, else None.
+    A bool is refused explicitly: it is an int to Python."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    # The bound check first: NaN fails both comparisons and +inf fails the
+    # upper one, and a huge int never reaches float().
+    if not 0 < value <= upper:
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _hours(value: object) -> float | None:
+    """A backup autonomy in (0, BACKUP_AUTONOMY_MAX_H] h, else None."""
+    return _bounded(value, BACKUP_AUTONOMY_MAX_H)
+
+
+def _xr(value: object) -> float | None:
+    """A PoC X/R in (0, POC_XR_MAX], else None."""
+    return _bounded(value, POC_XR_MAX)
+
+
+def _flag(value: object) -> bool | None:
+    # A boolean flag stays a boolean: "yes" or 1 is not a setting.
+    return value if isinstance(value, bool) else None
+
+
+#: One check per setting: the value as stored, or None when it is not valid.
+_CHECKS = {DERIVE_LENGTHS: _flag, BACKUP_AUTONOMY: _hours, POC_XR: _xr}
+
+
+def settings_from_table(table: object) -> dict:
+    """
+    The settings `table` (the `settings` entry of a metadata.json) with every
+    known key checked and defaults filled in; never raises. The one validator
+    both readers use: `read_settings` below and the projects router's
+    `ProjectInfo.settings`, so a route and the UI agree on every stored value.
+    """
+    out = dict(DEFAULTS)
+    if isinstance(table, dict):
+        for key, check in _CHECKS.items():
+            if key in table:
+                value = check(table[key])
+                if value is not None:
+                    out[key] = value
+    return out
 
 
 def read_settings(project_dir: pathlib.Path | str | None) -> dict:
     """The project's settings table, defaults filled in; never raises."""
-    out = dict(DEFAULTS)
     if not project_dir:
-        return out
+        return dict(DEFAULTS)
     path = pathlib.Path(project_dir) / "metadata.json"
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
-        return out
-    table = meta.get(SETTINGS_KEY) if isinstance(meta, dict) else None
-    if isinstance(table, dict):
-        for key, default in DEFAULTS.items():
-            value = table.get(key, default)
-            # A boolean flag stays a boolean: "yes" or 1 is not a setting.
-            out[key] = value if isinstance(value, bool) else default
-    return out
+        return dict(DEFAULTS)
+    return settings_from_table(meta.get(SETTINGS_KEY) if isinstance(meta, dict) else None)
 
 
 def derive_lengths_enabled(project_dir: pathlib.Path | str | None) -> bool:
     """"Derive lengths from geometry" for this project; False when unknown."""
     return read_settings(project_dir)[DERIVE_LENGTHS]
+
+
+def poc_xr(project_dir: pathlib.Path | str | None) -> float | None:
+    """The PoC X/R entered for this project; None when none is (or it is not valid)."""
+    return read_settings(project_dir)[POC_XR]

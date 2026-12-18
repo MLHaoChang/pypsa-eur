@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import pathlib
 
+from smoke.json_fragments import extend, named_with_file
 from tests.golden import coverage as cov
 
 
@@ -114,6 +115,10 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     ("routers/results.py", "get_loadflow_view"): frozenset(),  # loading, no economics
     # Retained metrics/sections are verbatim evidence, not a new economics roll-up.
     ("routers/results.py", "get_run_view"): frozenset(),
+    # The run view's kept evidence as a file (LC-03 past-run parity): the
+    # same bytes as export_run_evidence, re-serialised by no one, so no own
+    # economics surface.
+    ("routers/results.py", "get_run_evidence_file"): frozenset(),
     # Native physics/VoLL screening; no CAPEX or fixed-cost economics roll-up.
     ("routers/results.py", "get_plausibility"): frozenset(),
     ("routers/results.py", "get_cost_breakdown"):          frozenset({"cost_breakdown"}),
@@ -130,6 +135,8 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     ("routers/results.py", "get_lcoh"):                       frozenset({"lcoh"}),
     # Grid-to-process ticket 04: product tonnes and lost-production EUR; no CAPEX or fixed cost.
     ("routers/results.py", "get_process_view"):               frozenset(),
+    # Grid-to-process ticket 13: grid risks in lost tonnes and lost-production EUR; no CAPEX or fixed cost.
+    ("routers/results.py", "get_grid_risk_production"):       frozenset(),
     ("routers/results.py", "get_ac_pf_status"):               frozenset(),
     ("routers/results.py", "get_losses_summary"):             frozenset(),
     ("routers/results.py", "get_carrier_kpis"):               frozenset(),
@@ -171,8 +178,9 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     ("routers/results.py", "post_margin_loop"):                frozenset(),
     ("routers/results.py", "post_margin_loop_abort"):          frozenset(),
     ("routers/results.py", "get_eh_study"):                    frozenset(),
-    ("routers/results.py", "post_eh_study"):                   frozenset(),
+    ("routers/results.py", "post_eh_study_http"):               frozenset(),
     ("routers/results.py", "post_eh_study_abort"):             frozenset(),
+    ("routers/results.py", "get_eh_study_why"):                frozenset(),  # guided-results 02a: quotes the record's figures, derives no €
     # EH reference-design fragments (report / tables). No economics SURFACES —
     # same adequacy-style € derivation as get_adequacy / get_frontier above.
     ("routers/results.py", "get_eh_reference_design"):         frozenset(),
@@ -188,6 +196,10 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     # config (204), covered by tests/test_results_billing.py instead.
     ("routers/results.py", "get_billing"):                     frozenset(),
     ("routers/results.py", "get_cfe_score"):                   frozenset(),
+    # homer-parity 01a: an energy share, not an economics figure.
+    ("routers/results.py", "get_renewable_fraction"):          frozenset(),
+    # homer-parity 01b: headroom in MW, not an economics figure.
+    ("routers/results.py", "get_operating_reserve"):           frozenset(),
     ("routers/results.py", "get_value_flows"):                 frozenset(),   # P3 WP3.4
     # Site commercial UX A1: physical energy (MWh), not an economics figure.
     ("routers/results.py", "get_energy_flows"):                frozenset(),
@@ -205,6 +217,24 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     ("routers/results.py", "post_investment_case_abort"):      frozenset(),
     ("routers/results.py", "get_investment_case_report"):      frozenset(),
     ("routers/results.py", "get_investment_case_export"):      frozenset(),
+    # Business case 08a: its figures are checked by tests/test_business_case_engine.py
+    # (the engine's own tie-outs, BC4/BC5), not a coverage SURFACE.
+    ("routers/results.py", "get_business_case"):                frozenset(),
+    ("routers/results.py", "post_business_case"):               frozenset(),
+    ("routers/results.py", "post_business_case_abort"):         frozenset(),
+    ("routers/results.py", "get_business_case_inputs"):         frozenset(),
+    ("routers/results.py", "put_business_case_inputs"):         frozenset(),
+    ("routers/results.py", "get_business_case_preset"):         frozenset(),
+    # Business case 09: the line table's select lists and refusals; no figure.
+    ("routers/results.py", "get_business_case_options"):        frozenset(),
+    # Results workbook (RW-01): re-reports cost_breakdown / economics_by_carrier
+    # and the stored case report in Excel; it computes no figure of its own.
+    ("routers/results.py", "get_results_workbook"):            frozenset(),
+    # RW-03: lists the views a workbook can hold, with availability; no figures.
+    ("routers/results.py", "get_results_workbook_views"):      frozenset(),
+    # ui-modern 03: the headline strip re-reports cost_breakdown and the
+    # checked facts; it computes no figure of its own.
+    ("routers/results.py", "get_headline_kpis"):               frozenset(),
     # ── routers/simulation.py ───────────────────────────────────────────
     ("routers/simulation.py", "get_solver_config"):    frozenset(),
     ("routers/simulation.py", "update_solver_config"):  frozenset(),
@@ -246,6 +276,11 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
         "compare_loading", "compare_prices", "compare_emissions",
         "compare_curtailment", "compare_lost_load", "compare_storage_cycling",
     }),
+    # AS-10: the intent comparison job routes report sizing-loop results, not CAPEX/fixed-cost economics.
+    ("routers/compare.py", "post_intent_comparison"):         frozenset(),
+    ("routers/compare.py", "get_intent_comparison"):          frozenset(),
+    ("routers/compare.py", "post_intent_comparison_abort"):   frozenset(),
+    ("routers/compare.py", "get_intent_comparison_defaults"): frozenset(),
     # ── routers/asset_results.py ────────────────────────────────────────
     ("routers/asset_results.py", "list_assets"):                frozenset(),
     ("routers/asset_results.py", "export_asset_results_xlsx"):   frozenset({"asset_results_xlsx"}),
@@ -264,6 +299,7 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     ("routers/studies.py", "get_ledger"):            frozenset(),
     ("routers/studies.py", "put_ledger"):            frozenset(),
     ("routers/studies.py", "get_ledger_csv"):        frozenset(),
+    ("routers/studies.py", "get_ledger_row_why"):    frozenset(),
     ("routers/studies.py", "get_option_case"):       frozenset({"investment_case"}),
     ("routers/studies.py", "get_option_case_xlsx"):  frozenset({"investment_case_xlsx"}),
     # S6: the findings report the battery's value; the tornado routes start,
@@ -272,6 +308,15 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     ("routers/studies.py", "start_findings_tornado"): frozenset(),
     ("routers/studies.py", "get_findings_tornado"):   frozenset(),
     ("routers/studies.py", "abort_findings_tornado"): frozenset(),
+    # homer-parity 03a: the supply-architecture table reads each fork's LP
+    # objective and overnight capex, not an investment-case figure, so it
+    # reports no economics surface.
+    ("routers/studies.py", "start_supply_architectures"): frozenset(),
+    ("routers/studies.py", "get_supply_architectures"):   frozenset(),
+    ("routers/studies.py", "abort_supply_architectures"): frozenset(),
+    ("routers/studies.py", "start_system_type_map"): frozenset(),
+    ("routers/studies.py", "get_system_type_map"):   frozenset(),
+    ("routers/studies.py", "abort_system_type_map"): frozenset(),
     # S7: the decision report — assembled once, then rendered; every
     # rendering shows the same verdict facts and case KPIs.
     ("routers/studies.py", "assemble_report"):        frozenset({"decision_report"}),
@@ -317,13 +362,38 @@ def _scan_route_handlers() -> set[tuple[str, str]]:
     return found
 
 
+# A new route handler declares its surfaces as a fragment instead of a row in
+# ROUTE_SURFACES above (RETRO-FRAG-1): `golden_route_surfaces.d/<branch>.json`,
+# format in that folder's README. A fragment adds rows; one naming a row above fails.
+ROUTE_SURFACES_FILE = pathlib.Path(__file__).with_name("golden_route_surfaces.json")
+PYTHON_ROUTE_SURFACES = ROUTE_SURFACES
+
+
+def _surface_row(key, surfaces):
+    file, sep, fn = key.partition("::")
+    if not (sep and file.startswith("routers/") and file.endswith(".py") and fn.isidentifier()):
+        raise ValueError(f'a key is "routers/<file>.py::<handler>", not {key!r}')
+    if not (isinstance(surfaces, list) and all(isinstance(x, str) for x in surfaces)):
+        raise ValueError("surfaces is a list of coverage.SURFACES ids ([] for none)")
+    return (file, fn), frozenset(surfaces)
+
+
+def route_surfaces(base: pathlib.Path = ROUTE_SURFACES_FILE) -> dict[tuple[str, str], frozenset[str]]:
+    """ROUTE_SURFACES: the rows above plus the fragments'."""
+    return extend(PYTHON_ROUTE_SURFACES, base, "routes", _surface_row)
+
+
+ROUTE_SURFACES = route_surfaces()
+
+
 def test_every_route_handler_is_declared_in_the_surfaces_allowlist():
     scanned = _scan_route_handlers()
     declared = set(ROUTE_SURFACES)
     assert scanned == declared, (
         "routers/{results,simulation,compare,asset_results}.py route "
         "handlers drifted from ROUTE_SURFACES in this file -- new routes: "
-        f"{scanned - declared}, routes removed/renamed: {declared - scanned}. "
+        f"{scanned - declared}, routes removed/renamed: "
+        f"{named_with_file(ROUTE_SURFACES_FILE, ('routes',), [f'{f}::{n}' for f, n in sorted(declared - scanned)])}. "
         "Add (or remove) the entry, and if it's a new economics endpoint "
         "give it a coverage.SURFACES id (or an empty frozenset with a "
         "reason if it deliberately reports none)."

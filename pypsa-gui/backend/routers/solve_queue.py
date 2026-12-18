@@ -38,6 +38,7 @@ import local_mode
 from db.models import User
 from db.session import get_db
 from deps import optional_user
+from services import project_acl, project_write_gate
 from services.pypsa_service import PyPSAService
 from services.solve_queue import _TERMINAL, _row_epoch, solve_queue
 
@@ -49,6 +50,11 @@ class EnqueueRequest(BaseModel):
 
 
 def _config_snapshot_for(project_key: str, project_dir) -> str | None:
+    """The solver config this enqueue should freeze (see `config_snapshot`)."""
+    return config_snapshot(project_key, project_dir)
+
+
+def config_snapshot(project_key: str, project_dir) -> str | None:
     """
     The solver config this enqueue should freeze onto the job, as JSON.
 
@@ -78,6 +84,15 @@ def _config_snapshot_for(project_key: str, project_dir) -> str | None:
     return None
 
 
+def _refuse_unlocated(project_key, project_dir) -> None:
+    """422 `site_location_missing` for a queued project with no site location."""
+    from services import site_location
+
+    refusal = site_location.queued_refusal(project_key, project_dir)
+    if refusal:
+        raise HTTPException(422, refusal)
+
+
 @router.post("")
 def enqueue_solve(
     req: EnqueueRequest,
@@ -101,9 +116,12 @@ def enqueue_solve(
     no request and no user and cannot authorize anything itself.
     """
     from services import project_registry
+    from services.gridspine_service import PLANNING_DYNAMICS
 
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, req.project_id)
+    # A viewer may not solve (and so save) the project (project-viewer-role 01).
+    project_write_gate.require_writable(db, user, project)
     # TWO INDEPENDENT PRE-CONDITIONS, both 409, checked in this order.
     #
     # The lock check goes first because its refusal is the more actionable one:
@@ -143,12 +161,23 @@ def enqueue_solve(
         if _detail:
             raise HTTPException(409, _detail)
     project_dir = project_registry.project_dir(project)
+    # A planning -> dynamics Study has no network to solve; its solve is Run study
+    # (project-io 11). The UI hides Run LOPF; this refuses the chat tool's path too.
+    if project.project_kind == PLANNING_DYNAMICS:
+        raise HTTPException(409, {
+            "error_kind": "study_not_solvable_by_queue",
+            "message": f"'{project.name}' is a Study: it has no network for the solve "
+                       "queue. Use Run study instead.",
+        })
     if not (project_dir / "network.nc").exists():
         raise HTTPException(
             404,
             f"Project '{project.name}' has no saved network on disk. Save the "
             "project before queuing it to solve.",
         )
+    # STUDY-GATE-1 (issue 48): an unlocated project is refused here, on the
+    # enqueued project's own network and directory (not the foreground's).
+    _refuse_unlocated(project_registry.registry_key(project), project_dir)
     # Idempotent by project: a second enqueue of a project that already has a
     # queued or running job returns THAT job with `already_queued: true` and
     # creates nothing. 200, not 409 — the caller's intent ("this project should
@@ -169,6 +198,16 @@ def enqueue_solve(
     # wrong: `enqueue_unique` discards it for an idempotent re-enqueue and the
     # existing job keeps the config IT was created with.
     snapshot = _config_snapshot_for(project_registry.registry_key(project), project_dir)
+    # HH-10 (study harness 05): an envelope-admitted solve captures the input
+    # its gate checked, under the locks its admission holds, and solves that.
+    from services import solve_capture
+    request = solve_capture.request()
+    capture = None
+    if request is not None:
+        if str(request["ctx"].project_uuid) != str(project.id):
+            raise HTTPException(409, {"error_kind": "capture_project_mismatch",
+                                      "message": "The run's queued solve names another project."})
+        capture = solve_capture.capture(request["ctx"], project_dir, snapshot)
     # `enqueued_by_user_id` stamps the ACTING user alongside the org-scoped
     # directory this route already resolved. Keying per-user dismiss on project
     # access instead would let two users sharing a project dismiss each other's
@@ -177,13 +216,35 @@ def enqueue_solve(
     # the dispatcher — inserting here, after it returned, left a window where a
     # fast-failing job went terminal against a missing row and boot
     # reconciliation re-ran it (see `enqueue_unique`'s docstring).
-    job, created = solve_queue.enqueue_unique(
-        project.name,
-        project_key=project_registry.registry_key(project),
-        storage_dir=str(project_dir),
-        solver_config_json=snapshot,
-        enqueued_by_user_id=user.id,
-    )
+    try:
+        job, created = solve_queue.enqueue_unique(
+            project.name,
+            project_key=project_registry.registry_key(project),
+            storage_dir=str(project_dir),
+            solver_config_json=snapshot,
+            enqueued_by_user_id=user.id,
+            capture=capture,
+            refuse_config_conflict=True,
+        )
+    except BaseException as exc:
+        if capture is not None:
+            solve_capture.remove(capture)  # no job names it: never left for the sweep
+        from services.solve_queue import SolveConfigConflict
+        if isinstance(exc, SolveConfigConflict):
+            raise HTTPException(409, {
+                "error_kind": "solve_config_conflict",
+                "message": "This project already has a queued or running solve with "
+                "other settings; wait for it, abort it, or keep its settings.",
+                "job_id": str(exc.existing.id),
+            })
+        raise
+    if capture is not None and not created:
+        # Another active job of this project solves other input: the run's
+        # solve would not be its capture. Refused, never merged into it.
+        solve_capture.remove(capture)
+        raise HTTPException(409, {"error_kind": "solve_already_queued",
+                                  "message": f"'{project.name}' already has a queued or running solve; "
+                                             "the run's solve waits until it settles."})
     return {**(solve_queue.get_job(job.id) or job.to_public(None)), "already_queued": not created}
 
 
@@ -297,7 +358,6 @@ def _may_abort(db: DBSession, user: User, job: dict) -> bool:
         return False
 
     from db.models import Project
-    from services import project_acl
 
     project = db.get(Project, project_id)
     if project is None:
@@ -305,6 +365,20 @@ def _may_abort(db: DBSession, user: User, job: dict) -> bool:
     if f"{project.org_id}:" != prefix:
         return False  # the key's org half lied about the row's real owner
     return project_acl.can_access_project(db, user, project)
+
+
+def _job_view_only(db: DBSession, user: User, job: dict) -> bool:
+    """True when `job`'s project is one the caller only views."""
+    from db.models import Project
+
+    project_id = _project_uuid(job, _org_prefix(db, user))
+    project = db.get(Project, project_id) if project_id is not None else None
+    return project is not None and project_acl.project_role(db, user, project) == project_acl.VIEW
+
+
+def _require_job_writable(db: DBSession, user: User, job: dict) -> None:
+    if _job_view_only(db, user, job):
+        raise project_write_gate.refusal()
 
 
 def _parse_job_id(job_id: str) -> uuid.UUID | None:
@@ -336,7 +410,6 @@ def _visible_job_or_404(db: DBSession, user: User, job_id: str) -> dict:
     about stopping work, not about reading the deleted project's log, so the
     listing predicate is the right one here.
     """
-    from services import project_acl
 
     not_found = HTTPException(404, f"No solve job with id {job_id}.")
     parsed = _parse_job_id(job_id)
@@ -408,6 +481,29 @@ def job_log_history(
     q = solve_queue.get_log_queue(parsed)
     lines = q.history() if q is not None else []
     return {"lines": lines, "status": job["status"]}
+
+
+@router.get("/{job_id}/estimate")
+def job_estimate(
+    job_id: str,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """
+    How long this job is likely to run, from its project's past runs of the
+    same kind and settings (`services.run_estimate`; run progress spec §2).
+
+    `seconds` is None when fewer than two such runs exist: the estimate is
+    unknown, never 0. `samples` and `run_ids` are its basis. A read: anyone who
+    may see the job may ask, whoever holds the project's edit lock. Same
+    visibility and the same byte-for-byte 404 as `/log_history`.
+    """
+    from services import project_registry, run_estimate
+
+    project_registry.require_user(user)
+    job = _visible_job_or_404(db, user, job_id)
+    # One source with the assistant's status tools (run progress slice 6).
+    return run_estimate.for_queue_job(job_id, job)
 
 
 @router.get("/{job_id}/log_stream")
@@ -563,6 +659,17 @@ def _can_dismiss(job: dict, owner, user: User) -> bool:
     """
     if job.get("status") not in _TERMINAL:
         return False
+    return _started_by(owner, user)
+
+
+def _started_by(owner, user: User) -> bool:
+    """
+    Whether this caller queued the job: the one ownership test behind both
+    `can_dismiss` and `started_by_me` (run progress slice 3, GK B3 N1).
+
+    `owner` comes from the `owners` map `list_queue` pops, never from the job
+    dict. A NULL owner (a legacy row) is false for everybody.
+    """
     return owner is not None and str(owner) == str(user.id)
 
 
@@ -723,7 +830,7 @@ def list_queue(
     a hot path — and answering on org membership instead would leak names that
     `GET /api/projects/` already hides from the same caller.
     """
-    from services import project_acl, project_registry
+    from services import project_registry
 
     project_registry.require_user(user)
     prefix = _org_prefix(db, user)
@@ -765,6 +872,11 @@ def list_queue(
                 # never have been queued by this caller, so it is already
                 # false for every redacted row.
                 "can_dismiss": _can_dismiss(job, owners.get(job["id"]), user),
+                # The finish/fail notification fires only for runs this caller
+                # started (run progress slice 3). A capability, like
+                # `can_dismiss`: true in every status, and false for every
+                # redacted row for the same reason.
+                "started_by_me": _started_by(owners.get(job["id"]), user),
             }
             for job, ok in zip(jobs, seen)
         ],
@@ -813,6 +925,8 @@ def abort_job(
         return persisted
     if not _may_abort(db, user, job):
         raise not_found
+    # Stopping a live solve undoes an editor's work: a viewer may not.
+    _require_job_writable(db, user, job)
     res = solve_queue.abort(parsed)
     if res is None:
         # Cleared by a concurrent clear_finished between the two lookups.
@@ -921,6 +1035,9 @@ def requeue_job(
         project = db.get(Project, project_uuid)
         if project is None:
             raise not_found
+        # Requeue solves and saves this project; `_visible_job_or_404` above
+        # already hid it from anyone who cannot see it. A viewer may not.
+        project_write_gate.require_writable(db, user, project)
         project_name = project.name
         # HOLDER CHECK — the precondition for this route's foreign-lock
         # exemption (`main._FOREIGN_LOCK_GATE_EXEMPT_PATTERNS`), not an
@@ -967,6 +1084,8 @@ def requeue_job(
             f"Project '{project_name}' has no saved network on disk. Save the "
             "project before queuing it to solve.",
         )
+
+    _refuse_unlocated(old["project_key"], pathlib.Path(storage_dir))
 
     job, created = solve_queue.enqueue_unique(
         project_name,
@@ -1168,6 +1287,8 @@ def cancel_queued(
             continue
         if not _may_abort(db, user, job):
             continue
+        if _job_view_only(db, user, job):
+            continue  # a viewer's sweep leaves an editor's queued work alone
         parsed = _parse_job_id(job["id"])
         if parsed is None:
             continue

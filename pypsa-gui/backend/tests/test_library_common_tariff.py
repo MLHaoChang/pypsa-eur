@@ -11,6 +11,7 @@ names it and has no total; it is never presented as complete.
 from __future__ import annotations
 
 import json
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -147,6 +148,12 @@ def test_a_pinned_ref_to_a_common_item_stays_resolvable_and_a_wrong_hash_is_stal
         I.resolve(db, org_id, ref.model_copy(update={"hash": "0" * 64}))
 
 
+def test_a_pinned_ref_to_another_version_of_a_common_item_is_not_found(db, org_id):
+    ref = common.ref("tariff", HS)
+    with pytest.raises(I.LibraryRefNotFound, match="shipped common item"):
+        I.resolve(db, org_id, ref.model_copy(update={"version": ref.version + 1}))
+
+
 def test_routes_list_get_and_refuse_a_put(client):
     names = [r["id"] for r in client.get("/api/library/items/tariff").json()]
     assert HS in names and EHS in names
@@ -203,3 +210,15 @@ def test_the_site_bill_charges_the_tennet_items_and_marks_the_bill_incomplete():
     assert res.per_item["vastrecht"] > 0
     assert res.total is None
     assert any(f.startswith("tariff_incomplete:kw_max_gewogen_per_maand") for f in bill.flags)
+
+
+def test_a_listed_ref_dumps_as_exactly_kind_id_version_hash(db):
+    """Held-tariff detection (`run_envelope._library_tariffs`) tells a shipped
+    tariff from an own one by whole-ref equality, which holds only while each
+    listed ref dumps as exactly these four fields. Adding a field to
+    `LibraryItemRef` must fail here, not break detection silently."""
+    refs = I.list_items(db, uuid.uuid4(), "tariff")
+    assert refs, "the shipped tariffs are listed for every organisation"
+    for ref in refs:
+        assert set(ref.model_dump(mode="json")) == {"kind", "id", "version", "hash"}
+    assert set(M.LibraryItemRef.model_fields) == {"kind", "id", "version", "hash"}

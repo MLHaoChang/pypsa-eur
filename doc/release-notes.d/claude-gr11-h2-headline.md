@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Guided section 10's headline strip shows the hydrogen cost (€/kg) and output (kg/h) for projects with an electrolyser, read from the lcoh result.

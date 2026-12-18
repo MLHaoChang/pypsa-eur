@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): An all-zero weekday-by-hour export map now shows visible neutral cells and says it is 0 MW, and the time-series library's load list is wider so load names are no longer cut to two letters.

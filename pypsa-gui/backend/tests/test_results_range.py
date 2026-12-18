@@ -309,6 +309,13 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         "/cost_breakdown", "/objective_decomposition", "/economics_by_carrier",
         "/statistics", "/lcoh", "/ac_pf/status", "/losses", "/carrier_kpis",
         "/emissions", "/line_duals", "/price_drivers", "/asset_economics",
+        # The Results headline strip's cards (ui-modern 03): one figure each.
+        "/headline_kpis",
+        # homer-parity 01a: one share per period, not a series.
+        "/renewable_fraction",
+        # homer-parity 01b: per-snapshot records and the binding list, not a
+        # windowed index/columns/data frame.
+        "/operating_reserve",
         # Grid-to-process process view (ticket 04): per-product and per-unit
         # records; each inventory carries its own level list, not index/columns/data.
         "/process_view",
@@ -358,6 +365,13 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         "/investment_case/report",
         # IC P4 WP4.6d — the report as a workbook (annual rows, no snapshot axis).
         "/investment_case/export.xlsx",
+        # Business-case 20 — the sensitivities' NPV and IRR per step, no snapshot axis.
+        "/investment_case/sensitivities",
+        # Results workbook (RW-01): the whole horizon by design; a snapshot range
+        # would cut the Overview's per-period KPIs.
+        "/workbook.xlsx",
+        # The picker's view list: ids and labels, no series.
+        "/workbook/views",
         # The ELCC candidate list for the panel's asset picker (Phase 6) — one
         # row per eligible asset with its nameplate, no snapshot axis at all.
         "/mc/elcc_candidates",
@@ -380,6 +394,8 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         # Energy Hub reference-design surfaces — structured reports /
         # comparison tables / study lifecycle status, no snapshot series.
         "/eh_study",
+        # guided-results 02a: the provenance walk of one study figure, steps not a series.
+        "/eh_study/why/{figure}",
         "/eh_reference_design",
         "/eh_readiness",
         "/eh_review",
@@ -390,6 +406,8 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         # Grid-to-process 03: the binary operational check, one row per
         # period (cost gap, extra shortfall, flag) and its ledger.
         "/process_uc_check",
+        # Grid-to-process 13: grid risk to production, one row per product.
+        "/grid_risk_production",
     }
 
     # Typed native projections do not use index/columns/data or from/to:
@@ -397,7 +415,20 @@ def test_the_endpoint_list_covers_every_series_endpoint():
     # run-view serves an immutable recorded section without slicing it.
     # Their window/no-fallback behavior is exercised by
     # test_results_source_navigation.py and test_loadflow_summary.py.
-    aggregates.update({"/loadflow-view", "/run-view"})
+    # run-evidence.json serves that same section as a file (LC-03 past-run parity).
+    aggregates.update({"/loadflow-view", "/run-view", "/run-evidence.json"})
+    aggregates.add("/front")  # DC 01: the front study record, not a series
+    # Business case (business-case 08a): the inputs state, the preset variants
+    # and the stored case are structured documents, not index/columns/data.
+    aggregates.update({"/business_case", "/business_case/inputs", "/business_case/preset",
+                       "/business_case/options"})
+    # CO2 limit goal (DC review 02): the goal's limit, per-period caps and refusal.
+    aggregates.add("/co2_limit")
+    # FMECA worksheet (DC chain 16): a table of failure modes and its workbook.
+    aggregates.update({"/fmeca", "/fmeca.xlsx"})
+    aggregates.add("/fmeca/common_cause")  # DC chain 72: the stored groups
+    aggregates.add("/fmeca/maintenance")  # DC chain 72 PR 2a: the stored windows
+    aggregates.add("/running_study")  # te 59 item 3: which studies run now, not a series
     unclassified = declared - ranged - aggregates
     assert not unclassified, (
         f"unclassified /results endpoints: {sorted(unclassified)} — add each to "

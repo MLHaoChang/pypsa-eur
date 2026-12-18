@@ -56,6 +56,7 @@ from tests.test_write_surface_lock_policy import (
     _OUR_MODULES,
     _function_ast,
     _local_imports,
+    _proxied,
     _resolve,
 )
 
@@ -70,6 +71,7 @@ NAME_MEANS: dict[str, str] = {
     "/api/projects/": "project",
     "/api/gridspine/": "project",  # a planning_dynamics study is a project
     "/api/campus-electrical/": "project",  # #79: the hub project the campus study runs on
+    "/api/grid-compliance/": "project",  # GC-09: the project whose connection is tracked
     "/api/network/": "component on the active project",
     "/api/results/": "component on the active project",
     "/api/library/": "org library item",
@@ -130,6 +132,10 @@ def _reaches_acl(fn, depth: int = 0, seen: set | None = None) -> list[str] | Non
     if depth > 7 or key in seen:
         return None
     seen.add(key)
+    target = _proxied(fn)
+    if target is not None:
+        chain = _reaches_acl(target, depth + 1, seen)
+        return [fn.__name__, *chain] if chain else None
     try:
         node = _function_ast(fn)
     except (OSError, TypeError, SyntaxError):
@@ -295,6 +301,12 @@ def test_the_verifier_sees_each_way_the_acl_is_reached():
     assert via_handler, "in-handler `project_registry.resolve_project` (module call)"
     via_projectdep = _route_acl_chain(*by_key[("GET", "/api/projects/{project_id}/network/meta")])
     assert via_projectdep, "ProjectDep / resolve_project_context"
+    from services import chat_tools
+
+    via_proxy = _reaches_acl(inspect.unwrap(chat_tools.DISPATCHERS["campus_cancel_milp"]))
+    assert via_proxy and via_proxy[1] == "_campus_route", (
+        f"a moved dispatcher through its chat_tools proxy: {via_proxy}"
+    )
 
 
 # ── chat tools ──────────────────────────────────────────────────────────────

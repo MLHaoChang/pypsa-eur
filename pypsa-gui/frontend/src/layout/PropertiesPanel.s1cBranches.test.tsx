@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
+import { seedRows } from '../test/seedRows'
 
 vi.mock('../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/network')>()
@@ -16,7 +17,9 @@ vi.mock('../api/network', async (importOriginal) => {
     ...actual,
     networkApi: {
       ...actual.networkApi,
-      getBuses: empty, getCarriers: empty, getLines: empty, getTransformers: empty,
+      getBuses: empty, getCarriers: empty,
+      getLines: vi.fn(async () => (await import('../test/seedRows')).servedRows('lines')),
+      getTransformers: vi.fn(async () => (await import('../test/seedRows')).servedRows('transformers')),
       updateLine: vi.fn(async () => ({ name: 'L1' })),
       updateTransformer: vi.fn(async () => ({ name: 'T1' })),
       getCatalog: vi.fn(async (component: string) => ({ component, attributes: [] })),
@@ -55,7 +58,7 @@ async function openEdit(node: React.ReactNode, seed: Array<[string, unknown]>) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
   })
-  for (const [key, value] of seed) qc.setQueryData(nk('Demo', key), value)
+  for (const [key, value] of seed) seedRows(qc, 'Demo', key, value as unknown[])
   render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>)
   await userEvent.click(await screen.findByRole('button', { name: 'Edit Parameters' }))
 }
@@ -90,9 +93,11 @@ describe('the Line panel', () => {
     const body = await sent(networkApi.updateLine)
     expect(body.inv_per_km_overnight).toBe(500)
     expect(body.inv_per_km_fom_share).toBeCloseTo(0.02, 12)
-    // The PUT carries the whole row: the derived columns go back unchanged and
-    // the backend re-derives them from the part and the length.
-    expect(body.capital_cost).toBe(3240.4)
+    // The derived costs stay out of the PUT (TCU 09); the backend re-derives
+    // them from the part and the length. The line's lifetime is an input.
+    expect(body.capital_cost).toBeUndefined()
+    expect(body.fom_cost).toBeUndefined()
+    expect(body.lifetime).toBe(40)
   })
 
   it('scales r, x and b typed per km by the length being saved', async () => {
@@ -104,6 +109,13 @@ describe('the Line panel', () => {
     expect(body.length).toBe(50)
     expect(body.r).toBeCloseTo(1.5, 12)
     expect(body.x).toBeCloseTo(20, 12)
+  })
+
+  it('shows r, x and b once, per km, not also as total catalogue rows', async () => {
+    await openEdit(<LinePanel name="L1" />, [['lines', [LINE]]])
+    expect(screen.getAllByLabelText(/^Resistance/)).toHaveLength(1)
+    expect(screen.getAllByLabelText(/^Reactance/)).toHaveLength(1)
+    expect(screen.getAllByLabelText(/^(Shunt )?[Ss]usceptance/)).toHaveLength(1)
   })
 
   it('keeps the topology read-only', async () => {

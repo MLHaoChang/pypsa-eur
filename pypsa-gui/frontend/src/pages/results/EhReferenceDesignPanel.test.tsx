@@ -31,6 +31,7 @@ import {
   normalisedVerdict,
   lcohChip,
   leverCsvRows,
+  leverNote,
   multiEnergyCarrierEntries,
   multiEnergyLoadEntries,
   notEstablishedNotes,
@@ -39,6 +40,7 @@ import {
   statusTone,
   verdictTone,
 } from './EhReferenceDesignPanel'
+import { ownerWord } from '../../catalogue/fieldWords'
 import { downloadCSV, downloadJSON } from './shared'
 import { goal } from '../../test/fixtures/reliabilityGoal'
 
@@ -102,6 +104,10 @@ const REPORT = {
 
 const READINESS = {
   archetype: 'weak_flexible',
+  pack_values: {
+    import_p_nom_mw: 40, import_energy_mwh_per_year: null, mc_seed: 7, dsr_buses: [],
+    levers: { storage_duration: true, import_cap: false, import_energy: false, redundancy: false },
+  },
   import: { rule: 'eh_role', links: ['import'], applied: true },
   critical_buses: ['hub'],
   dtc: { derivable: true, reason: null },
@@ -207,7 +213,19 @@ describe('frontier / fmea CSV rows', () => {
       [5, 'infeasible', '', '', '', '', '', 'yes'],
     ])
     expect(fmeaTopCsvRows(rep as never)).toEqual(
-      [[1, 'B', 'Link', 'a', 9, 1, 1, 9, '']])
+      [[1, 'B', 'Link', 'a', 9, 1, '', 1, 9, '']])
+    // C#14: the ΔEUE basis rides beside the ΔEUE.
+    expect(fmeaTopCsvRows([{ rank: 1, mode_id: 'm', name: 'tx', failure_class: 'B', component_class: 'Link',
+      delta_eue_mwh: 43.8, delta_eue_basis: 'expected_per_year' }])[0].slice(5, 7))
+      .toEqual([43.8, 'expected_per_year'])
+  })
+})
+
+describe('lever names', () => {
+  it('every offered lever key has its catalogue name, import_energy included', () => {
+    const names = new Set(['strong_grid', 'weak_flexible', 'off_grid'] as const)
+    for (const a of names) for (const k of leverKeysFor(a)) expect(ownerWord(k, 'levers')).toBeTruthy()
+    expect(ownerWord('import_energy', 'levers')).toBe('Import energy')
   })
 })
 
@@ -333,8 +351,8 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-abort')).toBeNull()
     // The goal, read-only, with "›" links to its editors (W3b-R).
     await waitFor(() => expect(screen.getByTestId('eh-goal-values').textContent)
-      .toBe('grid connection: strong — import whenever needed (default) · allowed shortfall not set · '
-        + 'ENS target off · MC draws 500 (default)'))
+      .toBe('grid connection: strong Assumed · allowed shortfall not set · '
+        + 'ENS target off · MC draws 500 Assumed'))
     expect(screen.getByTestId('eh-archetype').textContent).toMatch(/^Strong grid: /)
     expect(screen.queryByRole('combobox', { name: /archetype/i })).toBeNull()
     expect(screen.getByTestId('eh-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
@@ -354,6 +372,53 @@ describe('EhReferenceDesignPanel', () => {
     await user.click(screen.getByTestId('eh-goal-site'))
     expect(useUIStore.getState()).toMatchObject({ uiMode: 'expert', activeSlidePanel: 'campusElectrical' })
     expect(useUIStore.getState().flowReturn?.panel).toBe('results')
+  })
+
+  it('every blank pack field shows the pack\'s own value with its unit (template-e2e 65)', async () => {
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue({
+      ...READINESS, pack_values: {
+        import_p_nom_mw: 40, import_energy_mwh_per_year: 5000, mc_seed: 7, dsr_buses: [],
+        levers: { storage_duration: true, import_cap: false, import_energy: false, redundancy: true },
+      } } as never)
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const ph = async (id: string, want: string) => await waitFor(() =>
+      expect((screen.getByTestId(id) as HTMLInputElement).placeholder).toBe(want))
+    await ph('eh-pack-import-mw', '40 MW')
+    await ph('eh-pack-import-energy', '5000 MWh/yr')
+    await ph('eh-pack-seed', '7')
+    await ph('eh-pack-dsr-buses', 'none')
+    const sel = (k: string) => (screen.getByTestId(`eh-pack-lever-${k}`) as HTMLSelectElement)
+      .options[0].textContent
+    expect(sel('storage_duration')).toBe('pack: on')
+    expect(sel('import_cap')).toBe('pack: off')
+    expect(sel('import_energy')).toBe('pack: off')
+    expect(sel('redundancy')).toBe('pack: on')
+  })
+
+  it('pack placeholders: no cap, a pack without an import cap, and named DSR buses (template-e2e 65)', async () => {
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue({
+      ...READINESS, pack_values: {
+        import_p_nom_mw: null, import_energy_mwh_per_year: null, mc_seed: 3,
+        dsr_buses: ['it_bus', 'cool_bus'],
+        levers: { storage_duration: false, import_cap: true, import_energy: true, redundancy: false },
+      } } as never)
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const ph = async (id: string, want: string) => await waitFor(() =>
+      expect((screen.getByTestId(id) as HTMLInputElement).placeholder).toBe(want))
+    await ph('eh-pack-import-energy', 'no cap')
+    await ph('eh-pack-import-mw', 'pack value')
+    await ph('eh-pack-seed', '3')
+    await ph('eh-pack-dsr-buses', 'it_bus, cool_bus')
+    const sel = (k: string) => (screen.getByTestId(`eh-pack-lever-${k}`) as HTMLSelectElement)
+      .options[0].textContent
+    expect(sel('storage_duration')).toBe('pack: off')
+    expect(sel('import_cap')).toBe('pack: on')
+    expect(sel('import_energy')).toBe('pack: on')
+    expect(sel('redundancy')).toBe('pack: off')
   })
 
   it('sends pack settings and blocks Run on an invalid value', async () => {
@@ -376,6 +441,49 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(resultsApi.startEhStudy).toHaveBeenCalledWith({
       pack_overrides: { import_p_nom_mw: 80 },
     }))
+  })
+
+  it('a blank pack field shows the pack\'s value with its unit and an Assumed chip; typing hides it, clearing brings it back (template-e2e 20)', async () => {
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const budget = await screen.findByTestId('eh-pack-budget') as HTMLInputElement
+    await waitFor(() => expect(budget.placeholder).toBe('30 solves'))
+    expect(screen.getByTestId('eh-pack-budget-label').textContent).toContain('Budget (LP solves)')
+    expect(screen.getByTestId('eh-pack-budget-assumed').dataset.state).toBe('assumed')
+    // the pack's own seed from the readiness read (template-e2e 65), still with the chip
+    await waitFor(() => expect((screen.getByTestId('eh-pack-seed') as HTMLInputElement).placeholder).toBe('7'))
+    expect(screen.getByTestId('eh-pack-seed-assumed')).toBeTruthy()
+    await user.type(budget, '12')
+    expect(screen.queryByTestId('eh-pack-budget-assumed')).toBeNull()
+    await user.clear(budget)
+    expect(screen.getByTestId('eh-pack-budget-assumed')).toBeTruthy()
+    await waitFor(() => expect(budget.placeholder).toBe('30 solves'))
+  })
+
+  it('the unchosen DtC attribution, levers and stages read as assumed, never "(default)", under one key line (template-e2e 20)', async () => {
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const settings = await screen.findByTestId('eh-pack-settings')
+    expect(settings.textContent).not.toContain('(default)')
+    expect(screen.getByTestId('eh-pack-key').textContent)
+      .toBe("Assumed the archetype pack's own value, used while a field is blank. Type a value to set your own.")
+    const dtc = screen.getByTestId('eh-pack-dtc-attribution') as HTMLSelectElement
+    expect(dtc.selectedOptions[0].textContent).toBe('By bus')
+    expect(screen.getByTestId('eh-pack-dtc-attribution-assumed')).toBeTruthy()
+    await user.selectOptions(dtc, 'per_load')
+    expect(screen.queryByTestId('eh-pack-dtc-attribution-assumed')).toBeNull()
+    expect(screen.getByTestId('eh-pack-lever-redundancy-assumed')).toBeTruthy()
+    const leverRow = screen.getByTestId('eh-pack-levers').textContent ?? ''
+    const levers = screen.getByTestId('eh-pack-levers')
+    for (const k of ['storage_duration', 'import_cap', 'redundancy'] as const) {
+      expect(levers.textContent).toContain(ownerWord(k, 'levers')!)
+    }
+    expect(leverRow).not.toMatch(/storage_duration|import_cap|import_energy|redundancy/)
+    await user.selectOptions(screen.getByTestId('eh-pack-lever-redundancy'), 'on')
+    expect(screen.queryByTestId('eh-pack-lever-redundancy-assumed')).toBeNull()
+    expect(screen.getByTestId('eh-pack-stages-assumed')).toBeTruthy()
+    await user.click(screen.getByTestId('eh-pack-stages-default'))
+    expect(screen.queryByTestId('eh-pack-stages-assumed')).toBeNull()
   })
 
   it('shows readiness for the stored site type before Run', async () => {
@@ -807,6 +915,54 @@ describe('EH sibling table CSV helpers', () => {
   })
 })
 
+describe('leverNote — a row the pack does not permit (te 49)', () => {
+  const NOTE = "above the connection's current 40 MW rating: the pack does not permit this plan"
+  const MEETS = `Meets, but ${NOTE}.`
+  const MISSES = `Misses, and is ${NOTE}.`
+  const capped = {
+    kind: 'import_cap', value: 50, unit: 'MW', status: 'ok',
+    cost_at_target_eur: 31.8e6, achieved_ens_mwh: 0, meets_target: true,
+    exceeds_pack_cap: true, autonomy_note: NOTE,
+  }
+
+  it('says in the Note column that the pack does not permit a meeting row', () => {
+    expect(leverNote(capped)).toBe(
+      "Meets, but above the connection's current 40 MW rating: the pack does not permit this plan.")
+  })
+
+  it('says it for a missing row', () => {
+    expect(leverNote({ ...capped, meets_target: false })).toBe(
+      "Misses, and is above the connection's current 40 MW rating: the pack does not permit this plan.")
+  })
+
+  it('says it without the engine note or a verdict', () => {
+    expect(leverNote({ ...capped, autonomy_note: null })).toBe('Meets, but the pack does not permit this plan.')
+    expect(leverNote({ ...capped, autonomy_note: null, meets_target: false }))
+      .toBe('Misses, and the pack does not permit this plan.')
+    expect(leverNote({ ...capped, meets_target: null })).toBe(`A${NOTE.slice(1)}.`)
+  })
+
+  it('keeps meets / miss / ineffective for permitted rows', () => {
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, autonomy_note: null })).toBe('meets')
+    expect(leverNote({ ...capped, exceeds_pack_cap: null, meets_target: false })).toBe('miss')
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, meets_target: null })).toBe('')
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, ineffective: true, ineffective_reason: 'no-op' }))
+      .toBe('no-op')
+  })
+
+  it('says it on an ineffective row too', () => {
+    expect(leverNote({ ...capped, ineffective: true, ineffective_reason: 'no-op' })).toBe(`no-op, and ${NOTE}.`)
+  })
+
+  it('writes the same sentence in the CSV note column', () => {
+    const rows = leverCsvRows({ options: [capped, { ...capped, meets_target: false }] })
+    expect(rows[0][6]).toBe('yes')
+    expect(rows[0][7]).toBe(MEETS)
+    expect(rows[1][7]).toBe(MISSES)
+    expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }] })[0][7]).toBe('')
+  })
+})
+
 describe('EhReferenceDesignPanel — sibling tables', () => {
   const RED = {
     options: [
@@ -861,6 +1017,35 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
     expect(screen.getByTestId('eh-dtc-attribution').textContent)
       .toMatch(/bus_aggregate/)
     expect(screen.getByTestId('eh-dtc-planning')).toBeTruthy()
+  })
+
+  it('says what the base design costs and which lever rows tie (template-e2e 22 S3)', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue({
+      kind: 'storage_duration',
+      base_cost_eur: 34_700_616,
+      options: [4, 24, 72].map(h => ({ kind: 'storage_duration', value: h, unit: 'h',
+        status: 'ok', cost_at_target_eur: 34_700_616, meets_target: true })),
+    } as never)
+    await openPanel()
+    const base = await screen.findByTestId('eh-levers-base')
+    expect(base.textContent).toBe('Base design: €34.7m at the same target. Each row changes '
+      + 'one lever from the base, so its cost differs by what that change saves or adds.')
+    expect(screen.getByTestId('eh-levers-same-cost').textContent)
+      .toBe('Same cost at every duration: the study does not use the extra hours.')
+  })
+
+  it('shows no base line without a base cost, nor a tie line when costs differ', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhLevers).mockResolvedValue(LEV as never)
+    await openPanel()
+    expect(await screen.findByTestId('eh-levers')).toBeTruthy()
+    expect(screen.queryByTestId('eh-levers-base')).toBeNull()
+    expect(screen.queryByTestId('eh-levers-same-cost')).toBeNull()
   })
 
   it('shows per-Load DtC results with the disclosed VOLL premium (P16)', async () => {
@@ -1140,18 +1325,46 @@ describe('P18 — pipeline table and whole-report export', () => {
       'eh-reference-design-strong_grid-01234567.json', exportBody))
   })
 
-  it('refuses both exports together when the stored report was cleared', async () => {
-    // A later foreground solve clears the stored report while the study
-    // record keeps its copy: the panel still shows it, but neither export
-    // may disagree with GET /eh_reference_design.
+  it('keeps both exports on after a later solve cleared the stored report (TE2E-16)', async () => {
+    // The study record keeps its copy and the route serves it, so the panel
+    // shows the report and both exports stay available.
     done()
-    vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(null)
     await openPanel()
-    expect((await screen.findByTestId('eh-report-not-stored')).textContent)
-      .toMatch(/cleared by a later solve/)
-    expect((screen.getByTestId('eh-report-json') as HTMLButtonElement).disabled).toBe(true)
+    expect(await screen.findByTestId('eh-report-json')).toBeTruthy()
+    expect(screen.queryByTestId('eh-report-not-stored')).toBeNull()
+    expect((screen.getByTestId('eh-report-json') as HTMLButtonElement).disabled).toBe(false)
     expect((screen.getByTestId('eh-report-summary-csv') as HTMLButtonElement).disabled)
-      .toBe(true)
+      .toBe(false)
+  })
+
+  it('says the export is the last run when a later solve cleared the stored report', async () => {
+    done()
+    vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+      { ...WITH_PIPE, stale: true, edited_since_study: true } as never)
+    await openPanel()
+    const note = await screen.findByTestId('eh-report-stale')
+    expect(note.textContent).toMatch(/^Out of date: the network changed after the study ran/)
+    expect(note.className).toMatch(/text-warn/)
+  })
+
+  it('words the not-edited stale export as muted, without the edit warning', async () => {
+    done()
+    vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+      { ...WITH_PIPE, stale: true, edited_since_study: false } as never)
+    await openPanel()
+    const note = await screen.findByTestId('eh-report-stale')
+    expect(note.textContent).toMatch(/^From the last study run, before the latest solve\./)
+    expect(note.className).toMatch(/text-muted/)
+    expect(note.className).not.toMatch(/text-warn/)
+  })
+
+  it('shows no stale note while the stored report is present', async () => {
+    done()
+    vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+      { ...WITH_PIPE, stale: false, edited_since_study: false } as never)
+    await openPanel()
+    await screen.findByTestId('eh-report-json')
+    expect(screen.queryByTestId('eh-report-stale')).toBeNull()
   })
 
   it('says so if the stored report vanished between render and click', async () => {
@@ -1468,6 +1681,10 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(screen.getByTestId('eh-fmea-top-row-2').getAttribute('data-class')).toBe('A')
     expect(screen.getByTestId('eh-fmea-top-note').textContent).toMatch(/Link-primary/)
     expect(screen.getByTestId('eh-fmea-top-note').textContent).toMatch(/SCLOPF/)
+    // C#14: the ΔEUE column's basis is visible text under the table.
+    expect(screen.getByTestId('eh-fmea-delta-eue-basis').textContent).toBe(
+      'ΔEUE is the expected unserved energy a failure mode adds. Class B rows are per year. '
+      + 'Class A rows are over the study horizon, which is per year on a one-year horizon.')
 
     await user.click(screen.getByTestId('eh-frontier-csv'))
     await user.click(screen.getByTestId('eh-fmea-top-csv'))
@@ -1742,6 +1959,11 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
     expect(fmeaCoptNotes(report)).toEqual([
       'may over- or under-state LOLE against the MC', 'areas [6] held UP'])
     expect(fmeaCoptNotes(REPORT)).toEqual([])
+    // C#14: a study saved before the expected ΔEUE says so first, on its own line.
+    const old = { ...REPORT, sections: { fmea_top: { status: 'ok' as const, note: null,
+      payload: { top: [], copt_fidelity_note: 'areas [6] held UP',
+        delta_eue_caveat: 'Saved before the expected basis.' } } } }
+    expect(fmeaCoptNotes(old)).toEqual(['Saved before the expected basis.', 'areas [6] held UP'])
   })
 
   it('does not call a zero-rate event an event, and keeps ignored entries', () => {
@@ -1926,4 +2148,25 @@ describe("owner's Q3 rule: the knee needs three solved points", () => {
     expect(screen.getByTestId('eh-frontier-row-0').getAttribute('data-knee')).toBe('true')
     expect(screen.queryByTestId('eh-frontier-knee-note')).toBeNull()
   })
+})
+
+describe('no reliability verdict for this site type (template-e2e 11)', () => {
+  for (const id of ['eh_h2_hub', 'eh_h2_hub_staged', 'eh_ammonia_staged', 'eh_ipp_hybrid']) {
+    it(`${id}: plain statement; no ENS figures or certification chip`, async () => {
+      vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({
+        id, name: id, recommended_archetype: 'strong_grid' } as never)
+      vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+        status: 'done', study: 'eh_study', archetype: 'strong_grid',
+        report: { ...REPORT, ens_cap_permyriad: 10, achieved_ens_permyriad: 0,
+          completeness: { ...(REPORT.completeness ?? {}), certification: 'skipped' } },
+      } as never)
+      await openPanel()
+      const note = await screen.findByTestId('eh-no-verdict')
+      expect(note.textContent).toContain('No reliability verdict for this site type.')
+      expect(note.textContent).toContain('Check instead:')
+      expect(screen.queryByTestId('eh-report-ens-cap')).toBeNull()
+      expect(screen.queryByTestId('eh-report-ens-achieved')).toBeNull()
+      expect(screen.queryByTestId('eh-section-certification')).toBeNull()
+    })
+  }
 })

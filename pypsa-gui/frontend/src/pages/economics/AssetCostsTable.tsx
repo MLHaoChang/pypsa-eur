@@ -6,7 +6,7 @@
 // branch money stays per MVA (the units catalogues publish).
 import { useQuery } from '@tanstack/react-query'
 import { assetSchemaApi, type AssetCostRow } from '../../api/assetSchema'
-import { ProvenanceChip } from '../../components/ProvenanceChip'
+import { ProvenanceChip, StaleChip, staleBody } from '../../components/ProvenanceChip'
 import { useGlobalDefaultLifetime } from '../../layout/properties/cardKit'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
@@ -16,14 +16,27 @@ const DISPLAY: Record<AssetCostRow['basis'], { unit: string; scale: number }> = 
   'EUR/MWh': { unit: '€/kWh', scale: 1e-3 },
   'EUR/MVA': { unit: '€/MVA', scale: 1 },
 }
+/** An asset on a tonne bus: money per t/h or per t, scale 1 (stored as entered; no kW or kWh factor). */
+const TONNE_DISPLAY: Partial<Record<AssetCostRow['basis'], { unit: string; scale: number }>> = {
+  'EUR/MW': { unit: '€/(t/h)', scale: 1 },
+  'EUR/MWh': { unit: '€/t', scale: 1 },
+}
+
+/** The money fields a scale input can price (backend `provenance_graph.money.SCALED_FIELDS`). */
+const SCALED = ['overnight_cost', 'fom_cost']
 const OVERNIGHT_FIELDS = ['overnight_cost', 'inv_power_overnight', 'inv_energy_overnight', 'inv_per_km_overnight']
 
 function money(v: number | null, scale: number): string {
   return v == null ? '—' : (v * scale).toLocaleString(undefined, { maximumFractionDigits: v * scale >= 100 ? 0 : 2 })
 }
 
+/** The first scaled money field of an asset that is out of date, if any. */
+function staleOf(a: AssetCostRow) {
+  return SCALED.map(k => a.provenance[k]).find(e => e?.stale)
+}
+
 function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; defaultLife?: number }) {
-  const d = DISPLAY[a.basis]
+  const d = a.tonne_bus ? TONNE_DISPLAY[a.basis] ?? DISPLAY[a.basis] : DISPLAY[a.basis]
   const priced = a.parts.length > 0
   // A part with no lifetime of its own inherits the project default.
   const life = [...new Set(a.parts.map(p => p.lifetime != null ? `${p.lifetime} y`
@@ -41,11 +54,12 @@ function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; 
           ? `${money(a.parts[0].upfront_per_unit, d.scale)} ${d.unit}`
           : a.parts.map(p => `${p.name} ${money(p.upfront_per_unit, d.scale)}`).join(' + ') + ` ${d.unit}`}
         {a.parts.some(p => p.derived_from_capital_cost) && (
-          <span className="ml-1 text-[9px] text-warning" title="Back-calculated from a typed annual capital cost at the global discount rate">
+          <span className="ml-1 text-[9px] text-warn" title="Back-calculated from a typed annual capital cost at the global discount rate">
             from capital cost
           </span>
         )}
         <ProvenanceChip entry={stamp} testId={`asset-cost-prov-${a.component}-${a.name}`} />
+        {!stamp?.stale && <StaleChip entry={staleOf(a)} testId={`asset-cost-prov-${a.component}-${a.name}-stale`} />}
       </td>
       <td className="px-2 py-1 text-xs font-mono">{priced ? life : '—'}</td>
       <td className="px-2 py-1 text-xs font-mono">{priced ? `${money(a.capital_cost, d.scale)} ${d.unit}/yr` : '—'}</td>
@@ -65,6 +79,7 @@ export default function AssetCostsTable() {
   if (isLoading) return <p className="p-3 text-xs text-muted">Loading…</p>
   if (isError || !data) return <p className="p-3 text-xs text-danger">Could not load the asset costs.</p>
   if (!data.assets.length) return <p className="p-3 text-xs text-muted">No generators, links, storage, stores, lines or transformers yet.</p>
+  const outOfDate = data.assets.filter(a => staleOf(a))
   const unpriced = data.assets.filter(a => !a.parts.length).length
   return (
     <div className="p-3 flex flex-col gap-2">
@@ -78,7 +93,7 @@ export default function AssetCostsTable() {
             <th className="px-2 py-1 text-left">Asset</th>
             <th className="px-2 py-1 text-left">Overnight cost</th>
             <th className="px-2 py-1 text-left">Lifetime</th>
-            <th className="px-2 py-1 text-left">Capital cost (annualised)</th>
+            <th className="px-2 py-1 text-left">Yearly capital cost</th>
             <th className="px-2 py-1 text-left">Fixed O&amp;M</th>
           </tr>
         </thead>
@@ -91,6 +106,15 @@ export default function AssetCostsTable() {
           ))}
         </tbody>
       </table>
+      {outOfDate.length > 0 && (
+        <div className="text-[10px] text-muted flex flex-col gap-0.5" data-testid="asset-costs-out-of-date">
+          {outOfDate.map(a => (
+            <p key={`${a.component}:${a.name}`}>
+              <span className="text-muted">{a.component} · {a.name}</span> is out of date: {staleBody(staleOf(a), 'table')}
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

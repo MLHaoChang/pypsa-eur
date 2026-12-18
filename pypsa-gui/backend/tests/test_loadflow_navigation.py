@@ -59,7 +59,8 @@ def _kind(exc):
 # ── Argument rules ───────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("kwargs", [
-    {"panel_id": "results", "results_tab": "dispatch", "loadflow_source": "lopf"},
+    # AA 33: Dispatch takes a source and a window, never a highlight.
+    {"panel_id": "results", "results_tab": "dispatch", "highlight_branch": HOT},
     {"panel_id": "Issues", "highlight_branch": HOT},
     {"panel_id": "results", "results_tab": "loadflow", "loadflow_source": "dc"},
     {"panel_id": "results", "results_tab": "loadflow", "window_from": 1},

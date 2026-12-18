@@ -1,11 +1,11 @@
 # Session brief
 
-The coordinator sends this as a new session's first message. `scripts/coord/brief.py` fills the first block from flags, appends the stream block when `--stream` names one, and writes the brief to a file for `create_session`; edit this file and the script reads the change. Fields the script leaves unset read "none".
+The coordinator sends this as a new session's first message. `scripts/coord/brief.py` fills the first block from flags, appends the stream block when `--stream` names one, and writes the brief to a file for `create_session`; edit this file and the script reads the change. Fields the script leaves unset read "none". `@COORDINATOR@` becomes the `--coordinator` id (default: the caller's own).
 
 ```markdown
-You are a session for MLHaoChang/pypsa-eur, commissioned by the owner through the coordinator session (the id in `docs/agents/coordinator.md`).
+You are a session for MLHaoChang/pypsa-eur, commissioned by the owner through the coordinator session `@COORDINATOR@`.
 
-**Task.** <What to build or fix, and the outcome that marks it done.>
+**Task.** <What to build or fix, and the outcome that marks it done. One reviewer area, about 1,500 changed lines at most (PR-SIZE-1).>
 
 **Owner decisions.** <keys only, e.g. `USE-1`, `OWN-PR`. Look each up with `grep -F '| KEY |' docs/agents/owner-decisions.md`; never read the whole file.>
 
@@ -18,9 +18,9 @@ You are a session for MLHaoChang/pypsa-eur, commissioned by the owner through th
 
 **Review.** <Who reviews it: the gatekeeper for engine code, else "none required".>
 
-**Context budget.** Hand off at 300k context (owner decision USE-2). Keep tool output short: `| tail -8`, `grep -n` then `sed -n` of at most 60 lines, never whole files or whole diffs; background runs under 580 s.
+**Context budget.** Hand off at 300k context (owner decision USE-2). Keep tool output short: `| tail -8`, `grep -n` then `sed -n` of at most 60 lines, never whole files or whole diffs; background runs under 580 s. Before reading a big file, have an Explore subagent return a file:line map, then read only those line ranges, several per call; aim for under 120 turns to your first PR. Never load a full-size screenshot: run `scripts/coord/shots.sh` on the image and Read the `.small` file it prints. Builders and reviewers alike run reviews, mutant runs and long log reads in a subagent that returns a short summary.
 
-**Process.** Follow `.claude/skills/steward/SKILL.md`: one PR on its own `claude/*` branch, a release-note fragment if the repo's guard requires one for the path, drive its CI, report `premerge ok <full head SHA>` and the `scripts/coord/premerge.sh` output to the coordinator (`docs/agents/coordinator.md`) once green, and send questions to the coordinator as 2–4 options. A clean master merge carries a reviewer's OK, so do not ask for a re-OK (owner decision RETRO-QUIET-1).
+**Process.** Follow `.claude/skills/steward/SKILL.md`: one PR on its own `claude/*` branch, a release-note fragment if the repo's guard requires one for the path, drive its CI, report `premerge ok <full head SHA>` and the `scripts/coord/premerge.sh` output to the coordinator `@COORDINATOR@` once green, and send questions to the coordinator as 2–4 options. A clean master merge carries a reviewer's OK, so do not ask for a re-OK (owner decision RETRO-QUIET-1).
 ```
 
 ## Stream DC

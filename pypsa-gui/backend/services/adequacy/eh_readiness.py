@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from models.energy_hub import EH_PIPELINE_STAGES, ArchetypePack
+from models.energy_hub import EH_PIPELINE_STAGES, ArchetypePack, stage_has_row
 from services.adequacy import archetypes as arch
 from services.adequacy import eh_study as S
 
@@ -49,6 +49,31 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
         return (len(S.frontier_targets(pack.availability.ens_cap_permyriad, n,
                                        ladder=tuple(pack.frontier_ladder))),
                 "exact", None)
+    if stage == "front":
+        # The stage's own rule: the lever read off the pack-applied copy, its
+        # base, then frontier_point_count points of the pack ladder, uncapped
+        # CO2 column only (no reference solve).
+        from services.adequacy import front as fr
+        n = S.frontier_point_count(ctx["remaining"], ctx["budget"])
+        if n < 2:
+            return 0, "exact", "budget leaves room for fewer than two points"
+        lever, _why = fr.choose_lever(net, None)
+        if lever == "ens_cap" and not ctx["voll_ok"]:
+            return 0, "exact", (f"the front's ENS lever needs VOLL > 0 (the "
+                                f"session VOLL is {ctx['voll']:g})")
+        try:
+            # readiness has no session margin: the assumed base stands in, and
+            # the point count of a positive base does not depend on its value
+            levels = fr.front_levels(
+                lever, n_points=n, ladder=pack.frontier_ladder,
+                ens_cap=pack.availability.ens_cap_permyriad,
+                margin_base=fr.FRONT_MARGIN_BASE)
+        except fr.FrontConfigError as exc:
+            return 0, "exact", f"front not established: {exc}"
+        # the margin lever's preflight and the session margin are read at run
+        # time, so its count is a ceiling
+        return (len(levels), "exact" if lever == "ens_cap" else "upper_bound",
+                None)
     if stage == "fmea_top":
         k = ctx["class_b"]["k"]
         if ctx["class_b"].get("error"):
@@ -71,7 +96,7 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
                 and ctx["storage_units"]:
             total += len(lev.DEFAULT_STORAGE_HOURS)
         if total == 0:
-            return 0, "exact", "no applicable lever (no StorageUnits / import Links)"
+            return 0, "exact", "no applicable lever (no storage / import Links)"
         return total, "upper_bound", None
     if stage in ("dtc_stress", "dtc_planning"):
         if not ctx["dtc"]["derivable"]:
@@ -97,10 +122,49 @@ _NOT_EQUIPMENT_KW = ("slack", "sink", "dump", "spill")
 
 def _outage_units(net, import_links) -> dict[str, Any]:
     """P24: units with usable outage data, per class, and the thermal-like
-    units without it (see ``outage_scan``), the list capped for the card."""
+    units without it (see ``outage_scan``), the list capped for the card.
+    ``by_class["StorageUnit"]`` counts storage in either layout: a split
+    storage (AS-11: Store + charger/discharger Links) counts there through
+    its Store, and the payload's ``storage_units`` counts both layouts too."""
     by_class, missing = outage_scan(net, import_links)
     return {"count": sum(by_class.values()), "by_class": by_class,
             "missing": missing[:_OUTAGE_MISSING_CAP]}
+
+
+def _bess_roles(net) -> dict[str, Any] | None:
+    """Each battery's role on an electrical bus (DC chain 04), in either layout (a StorageUnit, or a split
+    storage's Store, which carries the role through migration), or None when the network uses no roles (no
+    ``eh_bess_role`` column on either: every battery then takes reserve and shifting, as before roles existed).
+    Once the column is there (the DC template sets it), a battery with no role is a gap: ``missing`` names it.
+    ``flagged`` names a role the engine does not apply as a battery role (`bess_roles.notes`)."""
+    from services.solver.bess_roles import COLUMN, is_battery, notes, role_of
+    from services.solver.operating_reserve import _electrical_buses
+    from services.solver.storage_inventory import SPLIT, list_storages
+
+    if COLUMN not in net.storage_units.columns and COLUMN not in net.stores.columns:
+        return None
+    elec = _electrical_buses(net)
+    units: dict[str, str | None] = {}
+    for e in list_storages(net):
+        if str(e.bus) not in elec or not is_battery(e.carrier):
+            continue
+        try:
+            units[str(e.name)] = role_of(net.stores if e.layout == SPLIT else net.storage_units, e.name) or None
+        except ValueError:
+            units[str(e.name)] = None  # a stale value is no role: the fix sets one
+    return {"units": units, "missing": [s for s, r in units.items() if r is None], "flagged": notes(net)}
+
+
+def _is_open_tie(net, name) -> bool:
+    """True when a Link carries nothing: its static ``p_max_pu`` is 0 and no
+    ``links_t.p_max_pu`` series overrides it with a non-zero value."""
+    df = net.links
+    if "p_max_pu" not in df.columns or float(df.at[name, "p_max_pu"]) != 0.0:
+        return False
+    series = net.links_t.p_max_pu
+    if name in series.columns:
+        return bool((series[name].fillna(0.0) == 0.0).all())
+    return True
 
 
 def outage_scan(net, import_links) -> tuple[dict[str, int], list[dict[str, str]]]:
@@ -142,9 +206,23 @@ def outage_scan(net, import_links) -> tuple[dict[str, int], list[dict[str, str]]
                                        for k in _NOT_EQUIPMENT_KW))
             else:
                 thermal = cls == "Link" and name in imports
+                # A normally-open tie (p_max_pu 0) carries nothing: the study runs
+                # the site as an island, so its outage rate never enters it.
+                if thermal and _is_open_tie(net, name):
+                    thermal = False
             if thermal:
                 missing.append({"class": cls, "name": str(name)})
         by_class[cls] = count
+    # AS-11: a split storage (Store + charger/discharger Links) takes its
+    # outage rate from its Store, as the Monte Carlo does; it counts under
+    # "StorageUnit" (storage, either layout).
+    from services.solver.storage_inventory import SPLIT, list_storages
+    split = [e.name for e in list_storages(net) if e.layout == SPLIT]
+    if split:
+        params = resolve_outage_params(net, "stores")
+        by_class["StorageUnit"] = by_class.get("StorageUnit", 0) + sum(
+            int(finite(params.at[s, "rate"]) and finite(params.at[s, "mttr_hours"]))
+            for s in split if s in params.index)
     return by_class, missing
 
 
@@ -159,6 +237,26 @@ def _finite_or_none(v) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _pack_values(pack: ArchetypePack, net, links) -> dict[str, Any]:
+    """The pack's effective value for each blank Expert-panel field."""
+    ov = pack.import_overlay
+    cap = ov.import_p_nom_mw
+    if cap is None and links:
+        cap = _finite_or_none(net.links.loc[list(links), "p_nom"].sum())
+    lv = pack.levers
+    return {
+        "import_p_nom_mw": cap,
+        "import_energy_mwh_per_year": ov.import_energy_mwh_per_year,
+        "mc_seed": pack.mc_seed,
+        # A pack never names DSR buses; the study runs with none until asked.
+        "dsr_buses": [],
+        "levers": {"storage_duration": bool(lv.storage_duration),
+                   "import_cap": bool(lv.import_cap),
+                   "import_energy": bool(getattr(lv, "import_energy", False)),
+                   "redundancy": bool(lv.redundancy)},
+    }
+
+
 def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
                  stages=None, voll: float | None = None,
                  dtc_attribution: str | None = None) -> dict[str, Any]:
@@ -166,6 +264,7 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     from services.adequacy import levers as lev
     from services.adequacy import scr_gate as scr_mod
     from services.adequacy import sweep as sw
+    from services.solver.storage_inventory import list_storages
 
     requested = (S.validate_stages(stages) if stages is not None
                  else S.default_stages_for(pack))
@@ -242,7 +341,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     ctx = {"remaining": budget_solves, "budget": budget_solves,
            "class_b": class_b, "dtc": dtc_block, "mc_boundary": mc_boundary,
            "voll": voll_v, "voll_ok": voll_v > 0,
-           "storage_units": int(len(net.storage_units)),
+           # Storage in either layout (AS-11: StorageUnits and split storages).
+           "storage_units": len(list_storages(net)),
            # The levers stage selects with its OWN rule, not the pack's §6.
            "lever_import_links": lev._import_link_ids(net),
            "metered_links": metered}
@@ -250,6 +350,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     total = 0
     after_upper = False
     for stage in EH_PIPELINE_STAGES:
+        if not stage_has_row(stage, requested):
+            continue  # no row unless asked for, as in the study's pipeline
         if stage not in requested:
             rows.append({"stage": stage, "prediction": "not_requested",
                          "solves": 0, "basis": "exact", "reason": None})
@@ -283,7 +385,7 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         rows.append({"stage": stage, "prediction": pred, "solves": solves,
                      "basis": basis, "reason": reason})
 
-    return {
+    out = {
         "archetype": pack.archetype,
         "pack_hash": arch.pack_hash(pack),
         "import": {"rule": rule, "links": list(links),
@@ -304,6 +406,11 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             "ens_cap_permyriad": pack.availability.ens_cap_permyriad,
             "certification_metric": pack.availability.certification_metric,
         },
+        # The pack's own values for the Expert panel's blank fields
+        # (template-e2e 65): what a blank field falls back to, with the unit
+        # carried by the client. An override the form sends for another field
+        # leaves these alone, so they stay the archetype's own.
+        "pack_values": _pack_values(pack, net, links),
         "outage_units": _outage_units(net, links),
         "import_p_nom_mw": _finite_or_none(
             net.links.loc[list(links), "p_nom"].sum()) if links else None,
@@ -311,6 +418,12 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         # every period, so the Site card never reads the full rating as firm.
         "import_firm_mw": _import_firm_mw(net, links),
     }
+    # DC chain 04: the Site card's battery-role row; left out when the network
+    # uses no roles, so a network without them keeps master's payload.
+    roles = _bess_roles(net)
+    if roles is not None:
+        out["bess_roles"] = roles
+    return out
 
 
 def _import_firm_mw(net, links) -> float | None:

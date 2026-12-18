@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { saveFailedToast } from '../../utils/toasts'
 import { networkApi } from '../../api/network'
 import type { Bus, ShuntImpedance } from '../../api/types'
 import { useAssetProvenance } from '../../hooks/useAssetProvenance'
@@ -52,7 +53,7 @@ export default function ShuntPanel({ name }: { name: string }) {
       const newName = form.name?.trim() || name
       if (newName !== name) setSelectedComponent({ type: 'ShuntImpedance', name: newName })
     },
-    onError: (e: Error) => toast.error(`Save failed: ${blockerMessage(e)}`),
+    onError: (e: Error) => saveFailedToast(blockerMessage(e)),
   })
 
   if (!shunt) return <p className="p-3 text-xs text-muted">Loading…</p>
@@ -85,7 +86,7 @@ export default function ShuntPanel({ name }: { name: string }) {
       <Section title="Shunt Properties">
         {/* The conductance and susceptance, with their provenance chips. */}
         {assetReadoutItems(schema, asset, undefined, provenance).map(i => (
-          <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} />
+          <Row key={i.label} label={i.label} value={i.value} unit={i.unit} tip={i.tip} badge={i.badge} note={i.note} />
         ))}
         <p className="text-[10px] text-muted mt-1">Read by the AC power flow only; the optimisation ignores it.</p>
         <button onClick={startEdit}

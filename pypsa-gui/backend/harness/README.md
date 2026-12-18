@@ -8,9 +8,12 @@ assistant behave the same whichever one is active.
 ```
 harness/
   protocol.py     the provider seam: LLMProvider, LLMRequest, LLMEvent, ERROR_KINDS
-  catalogue.py    the tool declarations, their Safety tiers, TOOL_ROUTES
+  catalogue.py    the tool declarations, their Safety tiers, TOOL_ROUTES (merges catalogue_tools/)
+  catalogue_base.py  the `_t` / `_empty` builders and route sentinels fragments share
+  catalogue_tools/   per-tool schema fragments: TOOLS, ROUTES, ORDER (RETRO-FRAG-1)
+  tool_fragments.py  discovers and merges the fragment pairs; refuses clashes
   toolsets.py     ordered provider-neutral catalogue views and always-available controls
-  events.py       the closed vocabulary of frames the turn loop yields to the UI
+  events.py       the closed vocabulary of frames the turn loop yields to the UI; (live-voice 11c) `PROGRESS_FRAMES`, the separate vocabulary of the /progress stream (`tool_progress`, `job_snapshot`, `job_terminal`; live-voice 20 adds `progress_end`, the id-less last frame of every close the server makes, reason `monitor_ended`, `shutdown` or `error`)
   assurance.py    opt-in checked input/result drafts and publication gate
   assurance_scope.py  typed requested metrics, windows, cost basis and retained/comparison IDs
   assurance_conversation.py  bounded checked-scope carryover, cost clarification and previous-run selection
@@ -20,19 +23,27 @@ harness/
   storage_costs.py  declared-basis direct StorageUnit discharge, holding and fixed costs
   durable.py      bounded network locks and cross-process owner-store transactions
   effects.py      exact confirmed input-write reservations, read-back and reconciliation
+  guards.py       issue 04 S4a: REQUIRED_GUARDS (a schema guard per write/destructive tool, fail closed), the confirmation's args fingerprint and the no-progress stop; S4b: lock_refusal, the edit-lock check before any effect seam (denied project_locked / project_lock_unavailable)
+  job_holds.py    issue 04 S5: holds on a job call (execution tiers) whose outcome is unknown, per session, keyed by project binding + tool: a later call is denied operation_pending (same G3 fingerprint) or operation_conflict before any effect seam; cleared only on evidence (worker future, job status, solve thread), a failed read keeps it; a repeat card bound to the hold id + fingerprint runs once; solve_queue_enqueue also reads the solve-queue store; issue 16 S1: a hold on a saved project is also an `assistant_job_holds` row plus a process registry of its evidence, so a new chat or tab of this process is denied too; issue 16 S2: another replica or a restart reads a row by its owner's lease (below, "Job holds across replicas"); a hold that could not be recorded adds `hold_note` to the result
+  job_hold_store.py  issue 16: the one DB seam of the job-hold records (write, set_job, delete, exists, get, active; S2: renew, delete_if, foreign, and the strict solve_jobs reads solve_job_status, live_solve_jobs); every function raises, the caller decides
+  effect_map.py   issue 11 S1: every effectful operation -> its postcondition (read_back/snapshot/job/unverified); the required guards are keyed on it, and each fragment declares EFFECTS
+  outcomes.py     issue 04: each tool result's `_outcome` (completed/partial/failed/uncertain/denied; issue 11 S2, version 2: unverified, an effect with no read-back adapter) from an independent read, never the handler's word: jobs (S1), row writes, imports and exports against the whole-state map with extra_edits (S2, S4b), undo_last (S3), the raise and timeout paths (S4b)
   navigation.py   issued view actions and owner/project/turn/generation-bound browser ACKs
+  displayed_adapters.py  per-results-tab displayed-data adapters: a tab ACKs `browser_displayed_data` only through one (A5.2); `check_registry` keeps result_views in step. Load flow, Emissions, Grid risk, Energy flow, Load shape, Curtailment, Prices, Capacity expansion and Storage cycling today; all but Load flow render `routers/results_displayed.py` views, which call their tab's route function (a windowed view binds the source, period, window and week it was called with; a multi-payload view binds `{part: payload}` read under one guard; a withheld MIP price binds as withheld and the words say `unavailable: <reason>`)
   reviewer.py     optional single bounded read-only review of qualitative interpretations
   publication.py  JSON/ZIP from the same validated answer, facts and evidence
   rollout.py      capabilities, profile/effect rollback and bounded shadow observation
   pilot_evaluation.py  independent finite-suite cases, release scoring and live resource ceilings
+  trajectory_evaluation.py  issue 07b: closed suite of harness trajectories (positive + refusal control) scored from native state only; no runtime authority
   workflows/      the start menu and the step-by-step flows (Markdown + front matter)
   skills/         procedures the model loads on demand (<name>/SKILL.md)
   prompts/        the system-prompt fragments as Markdown, byte-identical to the old constants
   providers/      anthropic, openai_compat, openai_responses, usage (one token-usage meaning for both OpenAI wires), fake, and wiring (profile → provider, tools payload, history portability) — the only place a wire is named
-  loop.py         the turn loop: the stream seam and tool dispatch (the former services/chat_service.py); `dispatch_tool_call` is the one per-call path (allowlist → guard → validators → card → handler) every caller drives
+  loop.py         the turn loop: the stream seam and tool dispatch (the former services/chat_service.py); `dispatch_tool_call` is the one per-call path (allowlist → guard → validators → card → handler) every caller drives; an allowlist refusal is `tool_not_offered`, or for a viewer's tool the role kept off the offer `project_view_only` with the unnamed view-only sentence (project-viewer-role 09)
   run_lifecycle.py  LC-19: a re-solve of current results is asked about before its card (`results_current`), and a failed solve names its triage reads; nothing re-runs by itself
-  solver_bridge.py  the solver log → tool_progress bridge for a running run_simulation / run_ac_pf_stage call
-  job_adapters.py foreground (fg:…) and later domain job handles for wait_for_job without holding the turn
+  solver_bridge.py  the solver log → tool_progress bridge for a running run_simulation / run_ac_pf_stage call; (live-voice 11b) each bridge ends when its session's `monitor_generation` moves (Stop monitoring, `POST /api/chat/{id}/progress/stop`, `ChatSession.stop_monitoring`), which ends this session's observation only, never the job (cancelling is the `cancel_job` tool). The generation is per session and is not the 11c event-ring epoch
+  progress_ids.py (live-voice 11c) /progress event ids `<epoch>:<seq>`: an epoch is a nonce signed with the server key and the session id, so a past epoch still verifies for its session after a restart (resumed with a `job_snapshot`) and another session's does not (409 `progress_cursor_foreign`)
+  job_adapters.py the fg:/ad:/rpt: job handles for wait_for_job without holding the turn, and (live-voice 11a) `job_status` / `cancel_job`: one neutral view of every job family, solve queue and GridSpine included, with a cursor, start revision, outcome and a cancel that reports only what it verified. Cancel verdicts: `cancelled` (outcome cancelled and the worker exited), `cancel_requested` (sent, not yet confirmed within the settle bound, capped at `CANCEL_SETTLE_MAX_SECONDS`), `already_finished`, `finished_first`, `origin_lost` (a newer run took the record, the worker exited without a status, or the project was reopened as a new context: nothing is stopped; a switch to another project is 409 `job_project_mismatch`), `refused` (with `refusal.error_kind`: the queue refused the abort, or `not_stoppable`); a native handle with no owner is 409 `job_owner_unknown` on cancel. The stop is set on the handle's own record in the same solver-state-lock hold that checked its origin
   activity_history.py bounded owned job-origin/status observations across worker loss; no execution, numerical or approval authority
   completion_observer.py bounded weak native-worker status observation while Activity is closed; no advancement or retry
   continuation.py  LC-12: a plan's finished job continues its conversation once; no approval authority
@@ -43,6 +54,7 @@ harness/
   attention.py    bounded owned question/confirmation observations and versioned read-only inspection; no restored approval or answer authority
   owned_snapshots.py private atomic bounded snapshot storage shared by job and decision observations; schemas remain separate
   compose.py      the system prompt for a turn, the live network line, and the per-turn ui-context / Guided / workflow-step blocks
+  memory_recall.py assistant memory in the prompt: the standing block (system prompt, after the skill catalogue; byte-stable until memory changes) and the turn block (next to the ui-context block); none in a headless run's turn
   budget.py       the per-turn / per-session / daily caps, the task caps that lower them for a bounded task (the card explanation), the retry schedule, the per-tool timeout, the budget gate
   stub.py         the scripted stub loop behind StreamRequest.script
   session.py      ChatSession, PendingConfirmation, the session registry with its TTL and cap
@@ -50,13 +62,13 @@ harness/
   access.py       authenticated read-only current scope, confirmation policy, locks and configured limits
   restrictions.py revisioned personal saved-project tool restrictions; fresh admission/pickup checks, no grants
   approvals.py    every card's asked/decided record per owner and session; an approval that cannot be recorded does not run
-  eventlog.py     the session event log: every model-visible input, append-only per owner and session; derive_messages, fork, torn-tail repair; the source of truth (the deque is its fold, a chat not in memory is rebuilt from it, interrupted turns are read off it, chat.jsonl is its projection)
+  eventlog.py     the session event log: every model-visible input, append-only per owner and session; derive_messages, fork, torn-tail repair; the source of truth (the deque is its fold, a chat not in memory is rebuilt from it, interrupted turns are read off it, also read-only by the durable thread's restart reconcile, chat.jsonl is its projection)
   replay.py       fork a recorded session before one turn and run that turn again on another provider (smoke/replay_session.py)
   mcp_server.py   local MCP exposure (issue 11): the protocol behind /api/mcp (routers/mcp.py), the exposed catalogue, one `mcp-` chat session per agent, the per-launch token, the cards waiting in the panel
   mcp_client.py   external tools from admin-listed MCP servers (issue 19): the server list, the stdio and HTTP JSON-RPC client, the per-session tool list and tiers, the dispatcher
   goals.py        a goal with a round budget: set/pause/complete, what stops it after a turn, the per-turn goal block (rounds run in loop.run_turn)
   ratelimit.py    the /stream token bucket
-  sse.py          the SSE framing of a yielded (event, payload)
+  sse.py          the SSE framing of a yielded (event, payload); an optional `id:` line, written only on the /progress stream (live-voice 11c); that stream also sends a `: keepalive` comment while idle (live-voice 20)
   fence.py        the untrusted-content delimiters and the neutraliser
   results.py      tool-result shaping: coercion, truncation, the per-turn result budget, error content
   spill.py        oversized results kept whole per owner and session; the model gets a preview and a locator for `read_result`
@@ -131,7 +143,17 @@ See `.scratch/chat-companion/issues/06d-companion-access-summary.md`.
    `catalogue.TOOL_ROUTES`. The `Safety: <tier>` text in the description IS
    the tier declaration (`catalogue.safety_tier_for`). The parity tests
    (`test_chat_tools_schema_match.py`, `test_chat_tools_endpoint_map.py`)
-   keep the three in step.
+   keep the three in step. A NEW tool is a fragment pair, not a row in those
+   files (RETRO-FRAG-1): `harness/catalogue_tools/<stem>.py` (TOOLS, ROUTES,
+   optional NETWORK_WRITES / NON_NETWORK_WRITES, `ORDER = YYYYMMDDNN`, and
+   `EFFECTS = {name: postcondition}` for each tool of an effect tier, which
+   `harness/effect_map.py` requires (issue 11); imports only
+   `harness.catalogue_base`) and `services/chat_dispatchers/<stem>.py`
+   (DISPATCHERS, optional PRE_DISPATCH_VALIDATORS and LOCK_GATED, the routeless
+   tools that write the project folder). `harness/tool_fragments.py`
+   discovers both at import and merges them before the chat_tools gates wrap
+   DISPATCHERS; a duplicate name or key, an ORDER clash or an unpaired module
+   refuses the import with both module names (`tests/test_tool_fragments.py`).
 3. **Frames are closed.** Every `(event, payload)` the loop yields is named
    in `events.FRAMES`; the tripwire test fails on a new name.
 4. **Behaviour is Markdown.** A workflow or a skill is a file; adding one
@@ -231,195 +253,45 @@ Personal read-only rules remain authoritative even for a field marked editable;
 the strict checked pilot continues to refuse this unmapped tool. Non-component
 service/domain schemas and exact target resolution remain LC-01 follow-ups.
 
-## Edit cards (LC-04)
+## Site 3D scene tools (SC-07)
 
-Owner decision Q3: every chat edit shows an old → new card before it applies,
-in Expert as in Guided, settings included. `harness/edit_card.py` is the one
-preview → confirm → receipt contract; the dispatcher (`loop.py`) calls it for
-every tool `edit_card.is_edit` names, and the browser renders it with one
-component (`frontend/src/components/EditCard.tsx`).
-
-- **What is an edit.** A tool that writes the live network
-  (`catalogue.tool_edits_network`) or a project setting (`SETTINGS_EDITS`).
-  Every other write-tier tool is in `NOT_EDITS` with its reason;
-  `tests/test_edit_card.py` fails on an unclassified new write tool. An edit
-  is gated as Guided gates a write, so Expert shows the card too. The reverse
-  holds for `confirm.GUIDED_UNCARDED` (`preview_project_changes`): it stores a
-  record and changes nothing, so Guided gates it as Expert does and the apply
-  card is the one approval (OJ-21).
-- **Preview.** `preview(tool, args)` returns `{version, kind, tool, rows,
-  says, complete, binding, sets, digest}`, or refuses before any card (`unknown_field`,
-  `derived_field`, `read_only_field`, `invalid_edit_value`,
-  `component_not_found`, `edit_refused`). Component rows come from running the
-  NATIVE handler on an isolated copy (`workflow_tools._isolated`, change log
-  suppressed), so derived columns are exactly what the native derive writes;
-  they appear as `role: 'derived'` rows. Values are in stored units; a field
-  with a display scale also carries `display` (e.g. EUR/MWh stored, EUR/kWh
-  shown). Nothing in the seam converts or annualises a value.
-- **Approval binding.** The card rides the ordinary
-  `tool_pending_confirmation` frame as `edit_card`. Just before the handler
-  runs, `require_current` re-previews; a different digest (the inputs moved)
-  refuses with `edit_preview_stale` and applies nothing.
-- **Receipt.** The tool result gains `_edit_receipt`: each row read back
-  natively, `outcome: verified` only when every value equals the card's `new`
-  (otherwise `uncertain`), `results_stale` (the last solve's input fingerprint
-  differs from now) and `undo: {tool: 'undo_last', available}`. A card with
-  `sets` passes them on, so Guided words the receipt as the card did; each set
-  also lists `inactive_names`, which the table marks "(inactive)".
-- **Adding an edit kind** (TS-04's series refinement, a new settings tool):
-  `edit_card.register(tool, Adapter(kind, preview, readback))`, where
-  `preview(args)` returns rows `{component_class, name, field, label, old,
-  new, unit, role}` and `readback(args, rows)` the stored values in row order.
-  An optional `Adapter.binding(args)` returns a dict the card carries as
-  `binding` and its digest covers (a stored record the edit applies).
-  An optional `Adapter.sets(args)` returns the set lines the card carries as
-  `sets` (LC-16 OJ-22), also under its digest; `says` then names each set
-  once ("selector · N assets · field × 1.2 (+20 %)") instead of its members.
-  An edit without an adapter still gets a card of kind `arguments`
-  (`complete: false`): the requested values, no old value claimed, and its
-  receipt is never `verified`.
-- **Multi-asset routing (LC-16 slice C, `harness/edit_routing.py`).** Before
-  dispatching a model response, the loop computes `session.turn_redirects`:
-  `bulk_update_components` on two or more names, and `update_component` when
-  the response holds another such single edit or one was already applied this
-  turn, are refused with `use_project_preview` when the preview takes every
-  field (`assistant_tools.preview_kind`, the preview's own test, per class).
-  The refusal is model-only: no frame, one `is_error` tool_result per call,
-  its message carrying the names-form `changes` for `preview_project_changes`
-  (calls of that response only, never an applied edit). A text field, a flag
-  the preview cannot take or a rename keeps its own card. An applied single
-  edit counts until an execution-tier success (a run, an applied preview);
-  assurance turns and external tools are not routed. HTTP routes are unchanged.
-- **Project settings cards (Q3-CARDS-1).** `update_project_flow_scope`,
-  `update_project_settings`, `update_project_scenario_metadata` and
-  `update_decision_study` write to files and rows, not the network, so their
-  adapters read the old value from the store the tool writes and take the new
-  value from its validator; a preview writes nothing and checks the caller's
-  access first. A value the user names always shows (old = new when unchanged,
-  "not set" when absent); a whole-document payload (scope, study intake) shows
-  only what differs. Study intake shows at most `STUDY_LEAF_CAP` rows plus a
-  note, summarises lists and objects, and shows a secret-like key only as "set".
-  `tests/test_edit_card.py` pins the tools still without an adapter (none today; a new
-  settings edit tool needs its adapter in the same change).
-  The rest live one module per area: `edit_card_site` (connection, sites, finance, tariffs,
-  participants), `edit_card_library` (Library items, series, meter data, weather choice, map
-  geometry), `edit_card_reports`, `edit_card_campus` (gridspine and campus) and
-  `edit_card_records` (stress scenarios, asset health, study ledger, layout). Where a handler had
-  no pure validator the card needs, the handler's check was extracted (`_patched_study`,
-  `planned_config_update`, `prepare_item`, …) so the write and the card call one function.
-  `_edit_receipt` is the first key of the result, so a spilled or truncated result keeps it.
-- **Settings cards (LC-16 slice C, OJ-44).** `update_solver_config`,
-  `update_meta` and `set_investment_period_weightings` run their own handler on
-  an isolated copy (`edit_card._sandbox`), so the card refuses what the route
-  refuses (`invalid_edit_value` for a schema error, `edit_refused` for a route
-  refusal). Solver rows carry the Settings panel's `label`, `unit` and, for
-  enumerated values, `words` (Guided shows them); shares carry a `%` `display`;
-  `old_applies: false` marks an old value the old settings did not use (the
-  card shows "—"); a dict setting is one row per key (`load_scalers.<key>`).
-  A move to rolling dispatch adds an asset-less `note`, which the card shows
-  under its table. `finance` and `commercial` refuse with `settings_own_route`.
-  Weightings are one row per period and column (`years.<period>`), by period.
-- **Campus island: `campus_apply_gfm_settings` (W10 R3).** The grid-forming
-  recommendation's apply, one card for the Control › Grid-forming tab and the
-  copilot. The adapter names its section (`Adapter.section_id="assets"`, rows
-  of class `Settings` carry no component), and takes the project from the call's
-  `project_id`, or from `edit_card.for_project(project)` where a route has
-  already authorised it (never from a model argument). Rows are each changed
-  setting current → recommended, then notes (the recommendation's time, the
-  island study discarded, the hub re-solve). The digest binds the recommendation's
-  time and values; the loop rechecks it before the handler, and the handler once
-  more right before the write. The panel reads the card at
-  `GET /api/campus-electrical/{name}/island/gfm-settings/card` and sends its
-  digest to `POST …/gfm-settings/apply` (which then answers with the `receipt`;
-  without a digest the route applies as before). `apply_settings`' refusals
-  map to the card's kinds: 409 `edit_preview_stale`, nothing to change
-  `nothing_to_change`, a refused value `invalid_edit_value`.
-- **Flow section (PR-2).** Each component row carries a FlowTarget
-  `{section, panel, component, entity, field}` from
-  `flow_service.section_for_component` (the flow's own class rule), and the
-  card names its `section`. The section's flow state before the write rides
-  the card outside the digest (`section_state`); the receipt adds `section`
-  with the state after the write and whether it `changed`. The browser's
-  "Show in Properties" selects the component in place; the chat stays open.
-- **Equipment tables (data-to-model slice 1).** `apply_equipment_mapping`
-  writes a mapped CSV/XLSX table onto assets of one class
-  (`services/equipment_table.py`). Each typed row also carries `source`
-  (upload id, filename, full sha256, sheet, row, column, cell, raw value and
-  unit) and, for a cost, `money`; left-out cells ride as `note` rows with
-  `gap`. The digest binds each row's source cell but not its `raw` text.
-  Changed table bytes refuse (`source_changed`); an XLSX zip bomb or DOCTYPE
-  refuses before parsing (`table_unsafe`); time-series fields stay out
-  (`time_series_not_supported_here`). The live write holds the mutation lock
-  across the loop and writes exactly the card's typed cells, refusing
-  (`edit_preview_stale`) before the first write if any `old` moved. It loops
-  the native update per asset, so a native refusal part-way returns `partial`
-  with `written`, `failed` and `not_attempted`; one undo snapshot (the turn's,
-  or the HTTP middleware's) reverts the whole table. Provenance source:
-  `upload:<id>#<sha16> <sheet>!<cell>`. The in-lock check also compares each
-  value written with its row's `new`. The route always compares the approved
-  digest: the turn loop binds the shown card's digest
-  (`edit_card.approved`) around the handler, and the tool passes it on. The
-  Expert manual-mapping form (asset table › "Import values from a file…")
-  previews through `POST /api/equipment_table/preview`, a read outside
-  `/api/network` (no undo snapshot, no results cleared), and applies through
-  the same route with the card's digest.
-- **PDF datasheets (data-to-model slice 2).** `apply_document_values` writes
-  values cited from an uploaded PDF onto assets of one class
-  (`services/document_values.py`). The model cites `{names, field, page, quote,
-  unit, value_text?}` and never a value: the server finds the quote on that page
-  (NFKC and whitespace only; `quote_not_found` names the pages where it is), reads
-  the one number in it (`ambiguous_value` for several, a range or any ±;
-  `ambiguous_number` for `1.250` until `decimal_mark` is stated; spaces group
-  thousands only with a stated mark; a negative needs a field whose schema states a
-  negative minimum, `negative_not_allowed`), takes the unit from the field's schema
-  as slice 1 does, and checks a cost's currency against the quote and the project's
-  finance currency (`currency_mismatch`; `money_basis_missing` when none is stated).
-  The plan has slice 1's shape, so `equipment_table.apply` writes it, with the same
-  in-lock check, `partial` and one undo. Each typed row's `source` holds the upload,
-  full sha256, page, raw quote, number text, unit, scale and decimal mark; the
-  digest binds all but the number text (the value is the row's `new`). Provenance:
-  `pdf:<id>#<sha16> p<page> "<quote>"`. The PDF is parsed in a child process
-  (`services/pdf_text_worker.py`) killed at `PARSE_SECONDS`, under an address-space
-  limit: over budget or unparseable refuses `pdf_unreadable`, an encrypted file
-  `pdf_encrypted`, a cited page with no text layer `no_text_layer` (no OCR). Text in
-  the document is data: it is only matched and parsed. The dialog's preview is
-  `POST /api/document_values/preview` (a read, as slice 1's). With `find`, the
-  preview also lists `candidates` per field (`document_values.find`): lines of at
-  most `MAX_QUOTE_CHARS` holding a number followed by one of the field's units as
-  whole words, each offered only if its own citation would pass `locate` and
-  `_value`; label matches first. `find` is left out of the card's arguments. The
-  dialog (asset table › "Import values from a file…", a PDF upload) shows them as a
-  quote picker; the model cites on its own.
-- **PDF tariffs and PPAs (data-to-model slice 2, PR-B).**
-  `apply_commercial_document_values` (a `SETTINGS_EDITS` tool) writes values cited
-  from a PDF onto the import tariff's items (`periods[<name>].rate`,
-  `periods[<name>].tier_rates[<j>]`, `tiers[<j>].rate`) and PPA contracts
-  (`services/document_values_commercial.py`), with PR-A's citation checks. Values
-  only, onto items and contracts that exist (`component_not_found`: "Add it in
-  Import tariff / Contracts first"); a library-pinned tariff or contract is
-  `library_pinned`. A tariff value takes its item's unit, with one declared scale
-  (/MWh into `per_kwh`, ×1/1000; the row keeps the raw value and unit). Every rate
-  and price states its currency (`money_basis_missing`, `currency_mismatch`); a PPA
-  price also its money year, written as the contract's `base_year` when unset, a
-  different one `money_year_mismatch`, never adjusted. Each typed row carries the
-  stored commercial config's sha256 (`basis`), so the digest binds it; the apply
-  (`POST /api/simulation/document_values/apply`, behind the foreign-lock gate)
-  holds the network and solver-state locks from the compare-and-set through the
-  readback, refuses a new preflight error (`commercial_preflight_failed`; older
-  ones are card notes) and saves through the solver-config route.
-  `commercial.provenance` records each value's source, value, unit, currency and
-  money year; it is outside the library item hashes and the assumptions digest, and
-  `document_source` speaks for a value only while it is unchanged. The solver
-  config is not on the network undo stack: `undo.available` is false and the card
-  and receipt say to set the old values back. Preview: `POST
-  /api/document_values/commercial/preview` (a read); its `find` keys candidates
-  by `tariff:<item>` and `ppa:<field>` (`document_values_commercial.wanted`). The
-  dialog opens from section 7's Import tariff and Contracts blocks ("Fill values
-  from a PDF…").
-- **Prompt.** `prompts/edit_card.md` (tools-on): ambiguity asks one Choice of
-  component and app-described field with unit and basis; never a derived field.
-- **Not covered here.** Checked-assurance turns keep their own effect path
-  (`effects.py`) and do not get a card from this seam.
+`site_scene_read`, `site_scene_prepare`, `site_scene_apply` and `site_scene_cancel`
+(`services/site_scene/chat.py`) run the functions the scene routes run, on the
+caller's foreground project, re-authorized on every call. A `site_id` is only a
+key: an unknown, deleted or foreign one is the route's `not_found`.
+- **Read** is capped in items and bytes, names every cut (`truncated`) and gap
+  (`unavailable`), lists its user-authored fields (`data_fields`) and returns
+  no coordinates, footprints or meshes. `my_previews` lists the caller's own
+  `open` and `outcome_unknown` previews (`chat.my_previews`: owner-scoped,
+  status from the chain first, capped at `MAX_LIVE_PER_OWNER`); the scene GET
+  lists the same, `applied` included. The client drops the cached scene when
+  the signed-in user changes (`USER_SCOPED_ROOTS`).
+- **Prepare** is read-tier with no card, but checks the edit lock and the saved
+  chat rule. A caller holds at most `MAX_LIVE_PER_OWNER` open previews, and a
+  chat preview never evicts another one (`proposals._admit_owned`); the route
+  keeps its evicting behaviour.
+- **Apply** needs `proposal_id`, `input_hash` and `expected_revision`, and its
+  card (`edit_card_site.py`) binds them with the owner, project and Site. Each
+  target the card maps is a typed row with a `check`; the receipt reads every
+  target back from disk under the network lock and is `verified` only when each
+  matches the plan, else `uncertain`. A row's `not_compared` names the fields
+  its check does not compare (model-facing only). Features are named in words
+  (`chat.feature_words`), never by scene id. An apply whose outcome is unknown is
+  the `scene_apply_outcome_unknown` error kind, never a receipt.
+- **Cancel** reaches only the caller's own preview and carries no card
+  (`GUIDED_UNCARDED`).
+- **Results** (`site_scene_results`, `chat_results.py`, S6a) runs the scene
+  results route's own `parse_query`, `gate` and `project` in the route's lock
+  order: the store lock for the scene read, released, then the network lock.
+  The gate alone decides whether a number is shown, so out-of-date results
+  carry only the gate's reason. Buildings and groups are named in
+  `feature_words`, never by scene id or model uid. `building` narrows to one,
+  matched exactly, and an ambiguous or unknown word is `invalid_input`. Whole
+  items are cut to `MAX_ITEMS` and the answer to `MAX_READ_BYTES`, with every
+  cut named in `truncated`.
+- **Per-turn block.** The browser's `ui_context.site_scene` hint only names the
+  Site. The `[site 3d]` lines in the per-turn block (`compose._format_ui_context`,
+  D11's frozen block) come from a server re-read.
 
 ## Target and reference resolution (LC-01B, LC-10)
 
@@ -460,221 +332,6 @@ user connects an HTTP-capable client with the endpoint file instead.
 * The endpoint file is written with mode 0600. **On Windows `chmod` does not
   restrict it**: there it relies on the per-user app-data folder's ACL
   (`%LOCALAPPDATA%`, readable by the user and administrators only).
-
-## The harness tools
-
-### Checked-answer contracts
-
-`PYPSA_GUI_ANSWER_ASSURANCE_MODE=strict` withholds model prose/thinking and gates
-publication through `assurance.py`; the default remains `disabled`. `pilot`
-admits an explicit version-1 strict request. The chat's **Check answers** option
-uses the shared harness when the server enables pilot
-mode. Checking defaults off for new pilot chats and project bindings; strict
-server mode requires it. Browser publication is armed before dispatch and refuses
-an omitted/downgraded acknowledgement. Retries, edits and clarification choices
-preserve checked policy, including a conservative history hint when an earlier
-answer is unavailable. That hint is never approval. Read the
-[pilot activation and rollback guide](../../../.scratch/assistant-assurance/checked-opt-in-runbook.md).
-The repeatable CI pilot evaluation runs 292 independent positive/adversarial cases
-and rejects missing coverage or nonzero errors. `pixi run gui-pilot-evaluation`
-writes a versioned report; optional live generation has fixed pre-send ceilings.
-See the [evaluation runbook](../../../.scratch/assistant-assurance/pilot-evaluation-runbook.md).
-This finite-suite result does not confer production or independent domain approval.
-Offline `review_calibration.py` prepares blind interpretation judgments and
-reconciles two independently attested domain reviewers. Incomplete/disputed
-labels and provider errors prevent complete measurement. Synthetic cases cannot
-produce population error estimates; identity and sampling attestations require
-external verification. See the [calibration and review guide](../../../.scratch/assistant-assurance/calibration-runbook.md).
-Shared scope and calculation modules own project/entity/window/metric constraints, required-slot dispositions, units,
-formulas and coverage. Five bounded profiles support generator dispatch,
-declared-basis generator costs, a linear network subset, StorageUnit dispatch
-and declared-basis direct StorageUnit costs. A sixth, `carrier-energy/1`
-(`carrier_calculations.py`), sums one exact carrier's generator energy, combined
-peak and StorageUnit charge/discharge; it is opt-in (`calculations.OPT_IN_PROFILES`
-run only when listed in `PYPSA_GUI_ANSWER_ASSURANCE_PROFILES`), excludes Links and
-Stores and always discloses how many it excluded. `branch-loading/1` and
-`network-loading/1` (`branch_calculations.py`, also opt-in) check one Line or
-Transformer, or the whole network, against `loadflow_summary`'s LOPF definition:
-P-only flow max(|p0|, |p1|) over rating·s_max_pu(t), overload above 1 + 1e-6. They
-refuse whenever AC power-flow results exist. `lost-load/1` (`lost_load_calculations.py`,
-opt-in) rebuilds one Load's or the network's unserved energy, peak, weighted shed
-hours and VoLL cost from the solve's own VoLL-slack capture, which every solve
-claim wipes and rewrites beside the input fingerprints. Monte Carlo LOLE (and
-the EH study's per-year LOLE) stays withheld: no per-sample series is retained.
-`bus-price/1`, `generator-emissions/1`, `network-emissions/1` and `curtailment/1`
-(opt-in, `price_calculations.py`, `emissions_calculations.py`,
-`curtailment_calculations.py`, sharing `profile_common.py`) check one bus's
-time-weighted price, generator CO2 over the time-varying efficiency with the cap's
-dual as −mu, and curtailment of generators with a time-varying availability. Every
-profile refuses once an AC power flow has overwritten the LP outputs.
-`capacity/1` (opt-in) reports one named-class component's `*_nom_opt` and its
-change, and says when it was built to its bound; `storage-cycles/1` divides window
-discharge (store weights) by energy capacity, sharing the StorageUnit profile's
-per-snapshot bounds helper; cyclic units are checked against their bounds only.
-`tests/test_profile_registry.py` keeps every metric name to one module.
-`energy-balance/1` (opt-in) gives the Energy flow tab's totals (generation, served,
-unserved, storage change and the unsplit remainder of export, losses and conversion),
-gated by a per-bus balance; the tab's Source -> Via -> Destination rows are its own
-attribution and stay withheld. `site-import/1` (opt-in) gives the Load shape tab's
-grid import, peak import and export as that tab measures them, and the weighted hours at
-the grid_import Link's p_nom_opt x p_max_pu; the tab's heatmap, week and monthly views stay
-unchecked. `investment-case/1` (opt-in) rebuilds the post-tax equity and project NPV and IRR
-from the stored report's cash rows at the rates it records, with the engine's timing; an IRR
-only for one sign change, and every figure must match the report's headline. The report's own
-staleness key is read outside the network lock before and after the read.
-`investment-lcoe/1` (opt-in) rebuilds the engine's nominal and real LCOE from the per-year
-generation and value the report retains (reports stored before that read
-`lcoe_inputs_not_retained`); payback, cover ratios and the solved PPA stay withheld.
-`copt-screening/1` (opt-in) reconvolves the COPT's two-state fleet in plain numpy on the
-1 MW grid (strict LOLP, the engine's 1e-12 snap, generator weights, horizon totals) against a
-residual it recomputes; profiled, period-varying, folded or off-grid fleets are refused.
-`grid-readiness/1` (opt-in) checks the grid-readiness scorecard as the route reads it: a row
-is checked when it declares the code's rule for its id and its stored value, judged by that
-rule against its stored limit, gives its verdict; boundary disagreements are withheld, and
-unknown, non-scalar and categorical rows are named. Only the counts are facts; the harness
-writes one line per row.
-A checked request may add `chart` (or end with "; chart <series>, ..."): `services/checked_charts.py`
-draws only per-snapshot series the request's evidence holds (generator `p`; StorageUnit `p_store`,
-`p_dispatch`, `state_of_charge`; bus `marginal_price`; branch `p0`, `p1`, and `loading` from the branch
-profile's own `utilisation_series`), every value as stored, and binds the PNG to the answer's receipt
-(`receipt.chart`: series slots, the not-drawn list, the evidence id). The evidence is re-checked at render
-time, and `verify_chart` re-extracts the dataset from the evidence on every download.
-The storage profile validates separate charging/discharging power and the complete
-predecessor state chain before calculating exact-window energy, peaks and final
-stored energy. It uses storage duration weights and refuses cyclic units,
-nonzero inflow/spill. The separate storage-cost profile uses objective weights
-for discharge and end-of-snapshot holding expenditure, and an explicit allocation
-of the annual installed-power charge. It excludes charging-electricity purchases,
-revenues, overnight/FOM derivations, nonlinear costs and other storage models.
-Missing cost basis,
-unsupported components and quantities receive unavailable slots. Software renders
-exact checked values; a model cannot replace them with narrative or its own numbers.
-
-Live sessions retain at most two distinct checked run references for bounded
-repeat/window/comparison follow-ups. Material cost ambiguity prompts a software
-question with no provider call; only successfully checked results seed context.
-Project/generation/selection changes, rewind, expiration or missing context
-require a fresh explicit scope. Historical repeats keep their retained run.
-A freshly recreated session can recover the same bounded scope from a private
-owned checkpoint tied to its latest native approved history record. Recovery
-revalidates every retained reference and admits one new browser generation;
-subsequent generation changes retain the ordinary refusal. Imported histories,
-gaps, source drift, unavailable checkpoints and unmatched anchors cannot resume
-scope. Strict admission revokes the old checkpoint before execution; rewind
-revokes it before dropping messages. Existing live history reads do not replace
-context. Default/shadow modes do not recover checked context.
-Queued corrections resolve their own checked scope; the previous utterance's
-explicit scope is never forwarded to silently discard new constraints.
-
-Immutable retained evidence and exact same-basis comparison IDs support replay
-without rerunning a model. Optional qualitative interpretations need one bounded
-read-only review; quantitative prose is withheld before review. The separately
-opt-in effect adapter requires an exact confirmed static-input update contract,
-durable ID reservation and independent input read-back. Live/uncertain writes
-never silently retry. Supported navigation stays submitted until an issued,
-current browser ACK arrives. Legacy version-1 ACKs certify a mounted view only.
-Version-2 load-flow ACKs additionally require fetched/rendered matching source
-binding and a current raw-data/input read-back; neither grants domain approval.
-Authenticated JSON/ZIP exports and the
-evidence card consume the same answer/receipt; existing PNG integrity is separate.
-
-Profile rollback, effect rollback and bounded shadow observations live in the
-shared harness. No new stream vocabulary or provider-specific guard path is used.
-The actor-owned record store uses bounded cross-process transactions, but the live
-project runtime still supports one application worker. These checks do not certify
-all engineering domains, arbitrary request completeness or independent expert
-approval. Unmapped strict tools fail closed: a checked turn runs only
-`assurance.CHECKED_TOOLS`, and `tests/test_checked_results_dispositions.py` proves
-every other catalogue tool is refused before its handler runs. Each result view
-declares `checked_profiles` and a `checked_gap` (`services/result_views.py`; plan in
-`.scratch/checked-results/audit.md`). Deployment remains opt-in. Read the
-[implemented API and settings](../../../.scratch/assistant-assurance/harness-contracts.md),
-[implementation boundary](../../../.scratch/assistant-assurance/implementation-status.md)
-and [reliability design](../../../.scratch/assistant-assurance/reliability-contract.md)
-before extending adapters.
-
-### Existing workflow controls
-
-Read-tier tools exist only for the harness (catalogue banner "Harness"):
-`ask_user` (a Choice card; the pick is the next user message, the turn does
-not block; optional `multi_select`, a Markdown `detail`, and `intent`
-`choice` or `plan_review`), `use_skill` (a skill's body on demand), `start_workflow`,
-`advance_workflow`, `end_workflow` (the session's `{id, step}`; the current
-step's body rides each turn as per-turn user content, after the context
-block and outside the untrusted fence), `read_result` (pages a result that
-was too large to show whole: `spill.py` keeps it under the app-data dir per
-owner and session and gives the model a preview and a locator; never in a
-checked turn, never for a tool with its own `offset`/`page`/`cursor`, whose
-cut names that argument instead; a control tool, so every toolset view and
-the OpenAI tool selection keep it). `use_toolset` changes the session's
-catalogue view for the next model request, including within the same turn.
-`set_goal`, `pause_goal`, `complete_goal` (issue 17) keep a goal with a round
-budget on the session (default 5, ceiling 20); after a turn, `run_turn` runs
-the next round itself on the same stream, as the user message `Continue toward
-the goal (round n of N).` admitted through utterance admission (a queued
-correction goes first). It stops when the turn showed a Choice card (the
-user's answer is the next turn, then rounds go on), a declined or lapsed card
-(paused), an error, a budget refusal, a task step needing review, a changed
-admission generation or a checked turn (blocked), or when the rounds are used
-up (paused). Only a person resumes, at `POST /api/chat/{id}/goal`, with fresh
-rounds. `goal_state` frames carry it to the panel's goal strip, before the
-`error` or `session_done` that closes the stream; the event log has
-`goal/set`, `goal/round` and `goal/phase`.
-These controls do not change project access or confirmation rules.
-
-The workflow helpers in `services/workflow_tools.py` reuse existing services:
-`project_readiness` checks prerequisites; `wait_for_job` waits locally for an
-authorized queue job for at most 25 seconds and emits existing progress frames;
-`get_study_evidence` returns bounded, filtered evidence and software-computed
-counts before paging/status filtering, cached by project/run/config/source
-fingerprints. Stale or active study results are unavailable. Source freshness
-uses file timestamps and saved config, not a scientific validity certificate.
-Simulation mode reads saved results and optional baseline comparisons.
-Wide study rows are explicitly clipped, retaining counts and page cursors;
-simulation comparisons expose saved headline deltas, with detailed tables
-available through existing result tools.
-
-`run_sensitivity_sweep` is execution-tier: one normal confirmation authorizes
-1–4 new scenarios and their queued solves. It preflights all typed component
-changes on isolated contexts, preserves the baseline and active binding, and
-reuses solved cases only with matching provenance and canonical model inputs.
-PyPSA's deterministic slack-control assignment is normalized in the fingerprint;
-solver outputs are excluded. It refuses dirty/conflicting cases, rechecks saved
-baseline files before writes, and reports partial failures without deleting work.
-Investment-period weights participate in reuse checks; active case jobs are
-returned through queue deduplication rather than reported as completed reuse.
-It changes static parameters; existing time-series overrides remain in force.
-Large preparations remain subject to the standard per-tool execution deadline.
-The `project-refinement` skill teaches the whole sequence on demand.
-
-All five workflow tools use the shared catalogue and dispatcher. They are
-available to any tool-capable agent using this harness: Claude through the
-Anthropic adapter, or a configured remote/local model through the compatible
-adapter. A new agent adapter implements `protocol.LLMProvider`; it receives
-the same neutral tool schemas and returns neutral tool-call events to the
-existing turn loop. The tool handlers do not construct model clients. Toolset
-views belong to each chat session, so one agent's selection does not change
-another agent's view. Project eligibility, authentication, confirmations and
-dispatch allowlists apply on every provider.
-
-`tests/test_workflow_provider_parity.py` exercises all five tools through the
-real Anthropic SDK adapter and compatible remote/local adapters with mocked
-HTTP streams, real project/queue handlers and HiGHS solves. It checks streamed
-arguments, tool-result IDs, continuation, confirmation denial and independent
-session views without API credentials or spending. These transport tests do
-not certify that an arbitrary endpoint/model supports tool calling.
-
-### Single network experiment advancement
-
-`advance_experiment` arms one prepared case and offers an ordinary call; it does
-not execute it. The confirmed sensitivity/queue handler is wrapped by
-`experiment_execution.py` with an owner/project/input-bound durable reservation,
-attempt/time caps and no automatic resubmission. `refresh_experiment` requires
-terminal job success, exact saved/solver input identities and intact run evidence
-before returning the recorded objective. `cancel_experiment` stops advancement,
-not jobs. Explicit case activation and native evidence export remain ordinary
-tools. Strict checked policy stays unchanged. See the
-[case contract](../../../.scratch/live-voice/experiment-case-advancement.md).
 
 ## Splitting the loop
 
@@ -717,19 +374,37 @@ merge in either order. The inventory, route parity
 (`smoke/assistant_route_parity.py`) and control matrix
 (`smoke/assistant_control_matrix.py`) are built in memory by their `--check`s and
 are not committed; `--write` saves a copy under `.scratch/live-voice/` (git
-ignores it) for reading. New entries in the shared hand-written JSON go in a new
-fragment file per PR: error kinds in `pypsa-gui/tool-error-kinds.d/`, route-parity
-declarations in `smoke/assistant_route_parity_declarations.d/`
-(`smoke/json_fragments.py` merges them and fails on a duplicate). A declaration or
+ignores it) for reading. New entries in a shared list go in a new fragment file
+per PR, never a new row in the shared file (RETRO-COST-1, RETRO-FRAG-1): error
+kinds in `pypsa-gui/tool-error-kinds.d/`, route-parity declarations in
+`smoke/assistant_route_parity_declarations.d/`, a write route's or tool's lock
+decision in `tests/write_surface_lock_policy.d/`, a route's chat disposition in
+`tests/route_chat_disposition.d/`, a feature chat cannot do (and its refusal
+goals) in `services/not_via_chat.d/`, a tool's LC-06 family, variant or evidence
+in `smoke/family_manifest.d/`, and a results route's golden surfaces in
+`tests/golden_route_surfaces.d/`. Each folder's README has the format.
+`smoke/json_fragments.py` merges them after the Python rows and fails on a key
+defined twice, so a fragment adds rows and never overrides one; every check
+(stale or unknown route, unknown tool, ceilings) runs on the merged table. A declaration or
 `KNOWN_GAPS` row whose route a tool now serves stays in place and passes as stale;
-the coordinator's sweep deletes it (`smoke/prune_stale_declarations.py`). New tool
-blocks go at the end of TOOLS (and of the matching chat_tools section). Existing tools then keep their selection tie-breaks, which `wiring._bounded_tools` resolves toward the earlier index. Two PRs that append at the same anchor conflict as text: resolve it by keeping both blocks, the earlier-merged PR's first, then run `assistant_inventory.py --check` and the tool-selection tests at the merge.
+the coordinator's sweep deletes it (`smoke/prune_stale_declarations.py`). A new
+tool is a new fragment pair (contract item 2), never a block appended to TOOLS or
+to chat_tools: unspliced fragments are appended after the monolith in `ORDER`
+(the day the tool was added, then a counter), so existing tools keep their
+selection tie-breaks, which `wiring._bounded_tools` resolves toward the earlier
+index. Two PRs that pick the same ORDER fail the import on the trial merge; the
+later one takes the next counter. A family moved out of the monolith is spliced
+back at its old place in TOOLS (`_FRAGMENTS.splice("<stem>")`), TOOL_ROUTES
+(`**_FRAGMENTS.splice_routes("<stem>")`) and DISPATCHERS
+(`**_DISPATCH_FRAGMENTS.splice("<stem>")`), and declares no ORDER;
+the move PR shows `smoke/tool_registry_digest.py` equal on master and the branch.
 The assistant can navigate all current Results tabs and panel targets, including
 adequacy/FMEA, workspace/settings/GridSpine/reports/campus electrical. Invalid
 navigation IDs/types are refused by the shared handler before a UI event emits.
 It also sets the canvas snapshot (refusing one not on the time axis), opens a
 component's Edit form with `open_editor` at read tier without saving, and switches
-to every canvas view.
+to every canvas view. `ui_open_panel` with `guided_step` opens one Guided card, and with `panel_section` scrolls the
+grid connection, grid study, grid study results or GridSpine panel to one section.
 
 Official OpenAI requests offer at most 128 tools per turn. Wiring selects from
 the eligible registry using always-available controls, pending plan tools,
@@ -833,631 +508,86 @@ never breaks the package skills. The listing shows each skill's provenance
 | `events` | the tripwire test; `choice_request` is what `ask_user` emits, `workflow_state` what the workflow tools emit | — |
 | `workflows` | `GET /api/chat/workflows` (the start menu the panel renders), the `start_workflow` / `advance_workflow` / `end_workflow` tools, `chat_service._workflow_addendum` (the per-turn step), `_guided_mode_addendum` (the `hub-design` preamble) | — |
 | `skills` | `chat_service._skills_block` (the catalogue in the tools-on prompt), the `use_skill` tool | — |
-
-## Durable assistant tasks and file delivery
-
-Dictation is independent of the turn loop and chat profiles. Authenticated
-`/api/dictation/config` and `/api/dictation/transcribe` accept temporary recorded
-audio through ordinary session/CSRF checks; the isolated `providers/transcription`
-adapter reads a server-managed credential at call time. The neutral validation
-service bounds bytes, language/glossary inputs, concurrency and per-user attempts.
-No audio, glossary or project context enters tool dispatch or chat history.
-Only the user's reviewed insertion enters the composer, then the normal chat
-provider receives it. Browser dictation remains an explicit fallback. See
-`docs/superpowers/plans/2026-10-10-multilingual-dictation.md` and the results
-assessment for the automated, real-browser and live-API validation boundaries.
-
-`find_capabilities(goal)` searches the shared catalogue and explains required
-arguments, safety, project eligibility and reduced-toolset visibility.
-Discovery is advisory: dispatch still checks the exact catalogue offered to
-that model request. Metadata searches cache the catalogue index; normal tool
-selection keeps original catalogue order for prefix reuse.
-
-Goal-mode discovery can also carry matching `not_via_chat` entries (title,
-disposition, reason, page, panel) from `services/not_via_chat.py`. They are
-advisory, never offered, dispatched or added to `discovered_tools`, and use
-only space left by tools under the 3800-character budget. Guidance may therefore
-be absent; native access checks still enforce permissions. Provider names alone
-do not imply secret editing, and pausing a plan/goal is distinct from pausing
-the instance queue. `tests/test_route_chat_disposition.py` assigns every live
-method/path exactly one chat disposition; service coverage does not promise
-identical tool arguments, output size or access policy.
-
-`start_experiment` persists bounded version-2 plans without executing cases.
-`prepare_experiment` checks current static network targets, schema units/ranges,
-private candidate validity and authorized baseline evidence, then stores an exact
-input preflight digest. Corrupt checkpoints and changed-payload request retries
-refuse. Legacy plans remain readable; unsupported domains stay persistence-only.
-Preparation is not execution approval: `execution_available` remains false and
-Guided write confirmation still applies. See the
-[prerequisite contract](../../../.scratch/live-voice/experiment-prerequisites.md).
-
-`start_task(title, steps, request_id)` persists an owner/project-scoped plan
-with 1–12 ordinary calls (1–24 with a study brief, below). Create/activate/import a project first: rebinding
-and task-control tools cannot be steps. `list_tasks`, `get_task` and
-`resume_task` discover and recover plans across chat sessions and providers.
-`resume_task` returns the next exact call; it does not execute hidden actions.
-The normal dispatch seam reserves and checkpoints matching calls. Completed
-steps are retained, and `$earlier_step.path` references resolve their results.
-Defaults compare canonically. Each step's arguments are limited to 1800
-characters; large results should be referenced through existing file/result
-IDs. Task views stay within the ordinary result budget.
-
-A denied confirmation leaves a step pending. An interrupted effectful call
-requires review; native exports count as effectful despite their legacy read
-tier. Each step can be retried at most twice; `resolve_task_step` requires
-ordinary destructive confirmation to record verified completion or an explicit
-retry; completion comes from native evidence only (LC-23 SC-12, below), never from the caller's `result`. Reconciliation refuses a
-still-running originating session or detached timeout worker. `cancel_task`
-stops future task steps and retains checkpoints; it never aborts a queued job.
-Tasks live in the authorized project directory, are atomically replaced,
-and recheck project access/account status/owner on every operation.
-
-`inspect_import` samples CSV/Excel columns, missing values and time axes.
-Units and mappings are not guessed. `import_uploaded_network` reads native
-network files by upload ID and invokes the existing NC/CSV/Excel/MATPOWER
-importers through normal destructive confirmation and project rebinding.
-Native binary files are tool-accessible attachments, represented as metadata.
-
-`preview_project_changes` validates typed engineering inputs on an isolated
-copy and stores an owner/project-bound preview. `apply_project_changes`
-requires normal execution confirmation, unchanged inputs, an idle project,
-and the existing foreign-lock/study/undo gates. It commits a validated private
-candidate, retains unsaved work, and refuses interrupted application replay.
-LC-16: one preview spans several assets of the eight component classes, each
-change an `attribute` that `get_component_schema` types as a number or
-boolean in its stored unit; derived, read-only, negative and non-finite values
-refuse, and one missing name refuses everything (`change_component_missing`,
-naming it and up to five existing names). The rows come from the native bulk
-handler on a copy (`edit_card._sandbox_rows`), and a number column the asset
-never set is created there, as a single edit does. `apply_project_changes` is
-an edit card (`parameter_edit`) whose `binding` is `{preview_id,
-review_sha256}`; the loop refuses `invalid_preview` when the approved card's
-binding is not the record the handler applies. Records are version 2 (with
-`rows`); older records fail closed. One apply is one `undo_last` step.
-A change may give `select` (`carrier`, `bus` — any `bus*` port — and/or
-`all: true`, inactive members included) instead of `names`, and `operation
-{scale: f}` (0 < f ≤ 1000) instead of `value`; `_resolve_changes` resolves
-both on the server into per-name absolute changes before the ordinary checks,
-so the record stores resolved rows and the input fingerprint refuses an apply
-after a member was added or removed. Refusals, all before any record:
-`change_selection_empty`, `invalid_change_selector`, `invalid_change_value`
-(non-whole integer, unset old value, per-unit share scaled above 1 except Link
-efficiencies) and `change_series_shadowed` (a member's field has a time
-series; absolute rows too). The record keeps `sets` for the card.
-Previews are limited to a complete review of at most 20 values fitting a
-3800-character card; larger changes must be split. Legacy/clipped records need
-a new preview. The card renders an old/new/unit table on both surfaces and
-disables approval when its review is incomplete. A server-only execution context
-binds the reviewed record's digest to the handler. The handler rechecks the
-record, source fingerprint and independently reconstructed diff under the
-network lock before committing; a consistent replacement checksum cannot
-substitute for the approved record. Checksums detect drift, not storage trust
-or domain correctness. Other effect families retain their existing cards;
-their exact-preview adapters remain separate work. See
-`.scratch/chat-companion/issues/06b-bound-confirmations.md`.
-Candidate preparation also reads each assigned native scalar back as a Python
-value and refuses rounding or overflow before a preview is saved. A finite JSON
-integer is not necessarily exactly representable in a native floating-point
-field; representable large values remain supported.
-Topology operations remain the existing CRUD/batch tools.
-
-`create_chart` renders bounded numeric input/result data as PNG. Result
-charts require aligned dispatch and matching solve-input provenance;
-parameter edits invalidate the fingerprint even when component axes match.
-The solve service records that provenance under the existing solve lock and
-netCDF preserves it. Older imported solved files need a new solve before
-result charting. Private cloning skips the native solver model without
-changing the live model. `build_delivery` bundles selected authorized
-artifacts and a content-hash/provenance manifest within the 25 MB limit.
-All existing agent exports now include authenticated download metadata.
-The frontend renders task progress, ordinary resume/cancel requests and safe
-file links from existing `tool_result` frames; no new stream vocabulary or
-provider-specific handlers are introduced.
-
-A terminal failed/aborted job leaves its wait step incomplete. Explicit failure
-payloads are not counted as successful steps, and partial writes require
-review. Verified failed/uncertain steps may be explicitly reconciled through
-the normal confirmation gate. Interactive `ask_user` answers are user messages,
-so choice requests run outside durable action steps. Preview application
-confirmation includes the immutable old/new/unit diff while the actual handler
-still receives only its catalogue arguments; chat renders the preview table,
-or, when the confirmation carries a complete edit card, the card alone.
-
-### Plan jobs and continuation (LC-05, LC-12)
-
-A plan runs in order. Before any card, `assistant_tasks.admit` refuses a call
-that matches a later pending step (`task_step_out_of_order`) or the step
-waiting on its job (`task_step_waiting`); other calls pass. An edit step
-completes only when its `_edit_receipt` is `verified`, otherwise it is
-`uncertain`. An edit card refuses a negative rating (`s_nom`, `p_nom`,
-`e_nom` and their `_min`/`_max`) as `invalid_edit_value`.
-
-A `run_simulation`/`run_ac_pf_stage` step is `waiting` on its `fg:` job, the
-plan `waiting_job`, durably in the task file. Its own thread
-(`continuation.follow_job`, not the session's progress monitor, which stops
-when the chat closes) follows the job and settles the step from that job's own
-record, never from live state, and without the network lock: `completed` only
-when the job's identity-bound native status is `completed` before and after its
-run manifest is published and the manifest carries its objective and input
-fingerprint, and that fingerprint is the one the solve recorded under its lock
-(the step keeps `run_id`, `objective` and `fingerprint`, so a later step can
-reference `$run.run_id`); `publish_foreground_run` records the solve's own
-fingerprint, and when an edit queued on the lock already landed it warns
-`inputs_changed_before_publish` and captures no load-flow section; `failed` for failed, aborted or unknown
-(including a job bound to no new worker); `uncertain` when it completed but its
-record cannot be verified, or this process never registered it (a restart). The
-turn waits up to `continuation.GRACE_SECONDS` (10 s): a quick solve settles and
-the plan goes on in the same turn, with no separate continuation; a longer one
-releases the turn like an ordinary foreground solve. Nothing re-runs by itself;
-`resolve_task_step` stays the only reconciliation. A start or contradictory
-still-running receipt without a job still cannot complete a step.
-
-When the job ends, one continuation is due to the session that started it
-(`continuation.py`). `GET /api/chat/{session_id}/continuations` lists them;
-`/stream` with `continuation_job_id` (no message, attachments, script or
-checked fields) claims one, at most once per job, and runs an ordinary turn
-whose user message the harness writes: `job <id> finished: <status> (plan:
-<title>)`, plus, for a failed job, LC-19's one-line triage rule
-(`run_lifecycle.continuation_note`). None is due after `cancel_task` or a user abort, and none for
-another session or project. The continuation approves nothing: every card in
-that turn still needs its click. `POST /api/chat/{session_id}/continuations/
-{job_id}/dismiss` ("Stop waiting") withdraws it; the job runs on.
-
-The chat panel (`hooks/usePlanContinuation.ts`) checks the listing every 3 s
-while a task card waits on a job, and every 15 s otherwise, so a reopened chat
-still gets it. It sends at most once per job and holds a due continuation while
-a turn streams, the composer has text, or a card or Choice waits for an answer;
-the card then offers "Continue now". The transcript shows a muted marker ("The
-solve finished · continuing"), never a user bubble and never the job id, also
-when the history is replayed. `get_task` names the plan's verified edits in
-`changes`, and the OpenAI tool selection favours every tool the plan still
-has to run.
-
-### Stale result reads (LC-12)
-
-A parameter-only edit keeps the dispatch axes aligned, so `dispatch_status`'s
-`state` can still say `fresh`. `dispatch_status` and every dict answer of
-`get_results` therefore also carry `workflow_tools.solve_freshness()`:
-`inputs_changed_since_solve` compares both recorded solve fingerprints with
-the current inputs (`null` when no solve recorded them), and `results_current`
-is Check answers' own guard (`calculations.solve_matches_inputs`), so the reads
-never disagree with it, also after an AC power flow. `get_results` adds a
-`freshness_note`: stale when the inputs changed, not current when the guard
-fails for another reason.
-
-### Study brief (LC-23)
-
-Owner decisions AI-567b and COP-1; design in
-`.scratch/live-copilot/issues/23-study-copilot.md`. The user states a goal,
-the model drafts a decision study brief and shows it on a plan-review Choice
-card; on approval it calls `start_task(..., brief=)`. The brief is the plan's
-label, not a second system: `objective` (≤ 240 chars), `cards` (≤ 6 of
-`assistant_tasks.CARDS`), `cases` (≤ 8 names) and `phases`, which split the
-step ids in step order, one declared card each (`invalid_brief` otherwise).
-A plan with a brief admits 1–24 steps and 32 000 chars (plain plans keep
-12 and 16 000); the excluded tools are unchanged. Such a task file is
-version 2; version-1 files are read and saved as they are. Approving the
-brief grants nothing: every write or run step keeps its own card.
-
-- **View.** `get_task` condenses a brief to its objective, cards, case names,
-  the current phase (`phase`, `phases` counts) and that phase's steps. Every
-  step names its server-derived `limit` (`args_chars`, `result_chars` = the
-  model-facing result cap, `wait`); resolved arguments over the limit are
-  refused before dispatch (`task_reference_too_large`).
-- **Card pause (COP-1).** When a step completes and the next step belongs to
-  another card, the task is `paused_at_card` (`paused_at_card` names the
-  card). `admit`/`begin_step` refuse the next step (`task_paused_at_card`),
-  and `resume_task` refuses too (`task_pause_needs_user`). Only the user's
-  "Continue to <card>" clears it: `/stream` with `continue_task_id` (no
-  message, attachments or checked fields) calls
-  `assistant_tasks.continue_at_card`, and the harness writes the turn's
-  message. A refused continue is `plan_continue_unavailable`. Reads inside a
-  card run without stopping.
-- **Freshness (SC-11).** The task keeps the input fingerprint
-  (`workflow_tools._network_input_fingerprint`) the brief was approved on;
-  each completed effectful step replaces it with the inputs after it. When
-  the current inputs differ (an edit by the user or an off-plan call), the
-  view says `brief_stale: "inputs_changed_outside_plan"` and the next
-  effectful step is refused (`task_brief_stale`); the model drafts a new
-  brief for the user to review. A reconcile never advances the chain, so a
-  reconciled effectful step leaves the brief stale (fail closed). An edit
-  that lands during a plan step's own call is taken into the chain with that
-  step; the window is one call long.
-- **Reconciliation (SC-12, all plans).** `resolve_task_step(completed)`
-  ignores `result`. The step resolves from its late worker receipt (a timed
-  out call whose worker went on to succeed, recorded by `register_worker`),
-  its job's published run (`run_evidence`, status, job id, objective and
-  fingerprint, no `inputs_changed_before_publish`), or a fresh read-back of
-  its edit receipt (`edit_card.reread`). Without one it is
-  `task_resolution_unverifiable` and the step stays to review; `retry`
-  stays the explicit way on. `resume_task` settles a waiting job this
-  process never registered as uncertain first.
-- **Queued run steps (slice 2, all plans).** `run_sensitivity_sweep` and
-  `solve_queue_enqueue` steps wait on their solve-queue jobs
-  (`assistant_tasks.QUEUE_WAIT_TOOLS`). `harness/loop.py` hands the jobs
-  (`continuation.queue_jobs`) to `await_job` and releases the turn at once;
-  one follower per step (`continuation.follow_queue_job`, its own thread with
-  the caller's identity, a fixed poll and a 6 h cap) settles it from native
-  records only (`continuation.queue_outcome`). A job is evidence when its
-  `q-<id>` manifest is completed with its job id, kind `solve_queue`, an
-  objective and intact sections, and the child's saved network carries the
-  solve's input fingerprints unchanged (`workflow_tools.solve_freshness`,
-  the stamp `_record_solve_inputs` wrote under the solve lock; the
-  experiment refresh uses the same check). All jobs evidenced: completed.
-  None completed (each failed or aborted): failed. A mix, drift or the cap:
-  uncertain, since a retry would re-enqueue what landed. A cancelled plan
-  stops the follower quietly. After a restart a waiting queued step has no
-  follower and settles uncertain (SC-09); nothing is re-enqueued. Queue
-  steps write no parent inputs, so they never advance the SC-11 chain;
-  `_gate_brief` still runs before every effectful step after one settles.
-  The evidence read takes the network lock the refresh takes; a busy lock is
-  retried at the next poll, never judged. A receipt that started a job never
-  completes the step by itself; a sweep whose every case was reused from a
-  solved child (no job) completes from its receipt.
-  A queued step that ends a card's phase pauses the plan; the continuation
-  turn cannot pass `paused_at_card`.
-- **What a brief can run (SC-10).** `start_task` refuses
-  `brief_cases_not_runnable` unless the brief's cases and every
-  `start_experiment` and `run_sensitivity_sweep` step fit `experiment_execution.runnable` (1 or 2
-  network cases), the rule `advance_experiment` applies. Under a brief
-  `wait_for_job` is no step (`invalid_task_tool`): run steps wait by
-  themselves. A `refresh_experiment` step completes only on a `completed`
-  case; a case still running is `failed` with "Case not finished; retry
-  after it completes", an unavailable one names its native `last_error`.
-- **Correction (SC-14, LC-19).** Under a brief, a failed or uncertain next
-  step carries `next_step.correction`: the triage reads to draft a fix from
-  (`get_simulation_log_history`, `diagnose_network`, `validate_network`) for
-  a run step, the read-back for an edit. It runs nothing. A failed effectful
-  step is refused (`task_step_needs_retry`) until `resolve_task_step(retry)`.
-  After two retries, `task_step_retry_limit` leaves the failed step unchanged
-  and the correction tells the assistant to stop and let the user decide.
-
-### Harness runs (study harness issue 01)
-
-A harness run is a task of file version 3 with a `run` block
-(`.scratch/study-harness/design.md` §3–§5, §9). Issue 01 is step-by-step
-only: no runner, no envelope, no loops.
-
-- **Start.** `start_task(title, steps=[], request_id, brief, run={"profile":
-  "eh_site@1", "mode": "stepwise"})`. The brief has `objective`, `cards` and
-  optional `cases`, no `phases`: the profile's stages replace them. Any other
-  mode, an unknown profile or caller steps is `invalid_task`. Version 1 and 2
-  files are read as before and have no `run` block.
-- **Profiles** (`services/run_profiles.py`) are data: per stage the actions
-  the harness materialises on entry (`<stage>.<n>`, ≤ 24 steps and 32 000
-  characters per stage) and the exit gate's rules. Stages a profile leaves out
-  take `GENERIC` (§9.2); `skip` carries a reason. A stage a profile does
-  set keeps every generic rule unchanged (refused at load): it may add rules,
-  never drop or loosen one. The card scope is read from
-  `flow_scope.preset_for` at setup. `load` refuses an unknown fact, a wildcard,
-  a unit that is not the fact's, a never-tunable attr (§6.0, `NEVER_TUNABLE`)
-  and a stage tool outside `BOUND_CONTEXT_TOOLS` (the §6.6 sweep test).
-- **Gates** (`services/run_gates.py`). A closed registry (`FACTS`,
-  `FACTS_VERSION`) maps each fact to one native reader and the key it reads;
-  every gate result carries that source. Fail closed: a reader that raises
-  or reads None or NaN is `not_evaluated`, which fails a `block` rule; so is
-  a reading the reader marks `NoEvidence` (state and reason kept, e.g.
-  `ic.counterfactual` reading `not_established` with the case's flags).
-  `gate(rules, env)` takes the run project's context explicitly (`Env.ctx`;
-  readers without a context argument run through `run_gates._on`, the turn
-  cell cleared). A context of another project makes every rule
-  `not_evaluated`. The gate is pinned to the inputs it judged: the input
-  fingerprint is read before and after the readers, and a difference makes
-  every rule `not_evaluated` ("inputs changed during evaluation").
-- **Who writes the run block.** Only `assistant_tasks._advance_run`: it enters
-  the stage, adds its steps, and once they completed evaluates the gate from
-  native facts, outside the task lock, writing it only if the stage, its
-  attempts and the inputs did not move meanwhile (racing evaluations advance
-  once). It writes only for a caller who may edit the project (ACL, no other
-  user's edit lock); otherwise `get_task` shows `run.gate_due`. It runs after
-  `start_task`, `finish_step`, `resolve_task_step`, `continue_at_card` and in
-  `get_task` and `resume_task` (a job settled on its follower thread is gated
-  on the next `get_task`). `resolve_task_step(completed,
-  result=…)` never reaches a gate (SC-12). A read step in a run completes once
-  it returns: what it found is the gate's to judge.
-- **Pass and fail.** A passed gate enters the next stage that is not skipped;
-  the last one completes the task. A failed gate stops the run at that stage
-  (`run.status: needs_user`, task `needs_review`), and no later stage's step
-  exists, so nothing is enqueued. `resume_task` checks the failed gate again
-  (attempts + 1) once the user fixed the inputs; no loop budget yet (issue 04).
-- **The input gate holds until the solve.** Before a later stage's write or
-  run step, the input gate's fingerprint is compared with the current inputs
-  (on stage entry and after the user's Continue). An edit since then checks
-  the input gate again; if it now fails, the later stage's unstarted steps are
-  dropped and the run stops at the input gate.
-- **Profiles are immutable once shipped.** A run keeps the `id@version` it
-  started on; a changed rule set is a new version beside the old one.
-- **COP-1.** Every step is an ordinary offered call with its own card, and
-  the plan pauses (`paused_at_card`, the card is the stage id) before each
-  stage holding a write or run step; only the user's Continue goes on.
-- **`get_task`** returns `run`: profile, mode, status, current and next stage,
-  the scope preset, and per stage its status and each rule's verdict, fact and
-  value.
-
-## Recorded runs, load flow, and experiment plans
-
-These tools live in `services/run_evidence.py`, `services/loadflow_summary.py`,
-`services/experiments.py`, and `services/durable_conversation.py`. Each is a
-catalogue entry dispatched from `services/chat_tools.py`. Each name except
-`get_loadflow_summary` is in `toolsets.CONTROL_TOOLS`, so a reduced toolset
-still offers it; `get_loadflow_summary` reaches a reduced toolset only through
-the `results` domain (keyword `loadflow`). They require
-an activated saved project (`run_project_required` or
-`experiment_project_required` otherwise). The model supplies ids and typed
-fields. It does not supply filesystem paths, and it does not supply the
-numbers these tools publish.
-
-### Run evidence
-
-One run is the directory `<project>/run_evidence/<run_id>/`. Section artifacts
-are written first, under `sections/<name>.json`, at most 16 KiB each. The
-terminal `manifest.json` is written last, atomically, and is not rewritten.
-Its presence is what makes the run terminal. A crash before that write leaves
-at most a `running.json` marker and orphan sections. Each manifest section
-entry stores a SHA-256 and a byte length. A later read re-checks both. A
-mismatch, a missing file, an unknown section, or a still-running run returns
-`evidence_unavailable` for **that** `run_id`, with a reason
-(`artifact_missing`, `artifact_corrupt`, `section_not_recorded`,
-`run_not_finished`). The answer stays on the requested id. The newest run and
-the live network stay out of it.
-
-Retention keeps section artifacts for the 20 newest manifests and manifest
-records for 200 runs. Older section directories are removed; a later read of
-a pruned section is `evidence_unavailable`. Orphaned running markers (below)
-count toward the 200 and are removed with the rest. Runs are ordered by
-`started_at`, or by the file's mtime when that is missing or unparsable.
-
-A running marker is live only while the process that wrote it still owes the
-manifest. The app runs one worker, so after a restart or crash every leftover
-marker is read as `interrupted` with the warning `process_exited`. It has no
-`finished_at` and no evidence. That reading is derived when the marker is read.
-Nothing is written, so reads stay read-only. A queued job restored at boot
-claims its run id again and is live once more.
-
-A session abort ends the foreground solver monitor's log bridge, but not the
-solve. The monitor keeps waiting for that solve, identified by the log queue
-and thread the solver state held when the monitor started, and publishes it
-once. If another solve replaces it first, the run is published `interrupted`
-with `outcome_superseded`; the other solve's outcome is never attached to it.
-
-Publishers are best-effort. An unsaved scratch network produces no record, and
-a recording failure does not fail the solve.
-
-| Source | When a record opens | Run id |
-|---|---|---|
-| Foreground `run_simulation` / `run_ac_pf_stage` | `start_foreground_run`, then `publish_foreground_run` | `fg-<job hex>` |
-| Solve queue / GridSpine | `start_queue_run` on claim, `publish_queue_run` on terminal finish | `q-<job id, dashes removed>` |
-| Adequacy / study mesh | `watch_study_run` from `routers/results.py` `_publish_study` | `ad-<study key>-<nonce>` |
-| Report jobs | `start_report_run` when the report job starts running, `publish_report_run` on terminal finish | `rpt-<report id>` |
-
-The study watcher polls for up to six hours. If the study is still running at
-the deadline, the running marker stays and no terminal status is invented.
-
-Statuses are `running`, `completed`, `failed`, and `interrupted`.
-`list_project_runs` pages newest first (default 10, maximum 50) and accepts
-an optional status filter. `get_run_evidence` returns warnings, the error,
-software-computed metrics as `{value, unit}`, and each section's
-availability. Pass `section` (lowercase snake_case, from that list) for the
-stored JSON. An unknown id is `run_not_found`.
-
-`compare_project_runs` computes `delta = run − baseline` from recorded
-metrics only. Both runs must be `completed`, share a mode, and share an
-input fingerprint. `allow_input_changes=true` still compares when the
-fingerprints differ and sets `inputs_differ=true`. Any other mismatch
-returns `comparable=false`, an empty `deltas` object, and
-`incomparable_reasons` (`run_not_completed`, `mode_mismatch`,
-`mode_unknown`, `fingerprint_mismatch`, `fingerprint_unknown`). A metric
-missing on one side, or stored in different units, is listed in
-`unmatched_metrics` and left unestimated. `delta_pct` is null when the
-baseline value is zero. The two ids must differ. Optional `metrics` accepts
-1–20 recorded names. Comparing a run whose section artifacts fail
-verification returns `evidence_unavailable` for that run.
-
-### Discussed run
-
-`discuss_project_run` binds the chat session's `discussed_refs` after
-`get_run_evidence` succeeds for `run_id` (and for `baseline_run_id` when
-that argument is set). The binding stores project, run, status, mode,
-fingerprint, and whether evidence is still available. Optional `results_tab`
-is stored as `source`. Optional `section` is stored as given.
-
-`open_ui` defaults to true and emits a `ui_event` with `kind=open_run_result`
-so the Results chrome selects that run and the optional tab. The event
-carries identifiers. It leaves the live network's inputs where they are.
-`open_ui=false` returns `{ok: true, discussed, ui_navigated: false}`.
-
-When the episode has a durable parent thread, the same identifiers are
-patched onto `refs.discussed` with generation compare-and-swap
-(`durable_conversation.set_discussed_run`). That patch does not bump the
-thread generation. Omitting `baseline_run_id` clears a baseline previously
-stored on the thread.
-
-`resume_episode` drops the previous episode and its approvals, mints a new
-session, and copies `refs.discussed` onto that session's `discussed_refs`.
-When the run is still readable under the current project ACL, status, mode,
-fingerprint, and `evidence_available` are refreshed from `get_run_evidence`.
-When that read fails, the durable identifiers alone are restored. Export and
-later turns keep that run without another `discuss_project_run`.
-
-`export_run_evidence` writes one run as a JSON agent-export chip. Omit
-`run_id` to export the discussed run. With no `run_id` and no discussed run
-the error is `discussed_run_required`. Download the chip with
-`get_file_delivery`.
-
-`discuss_project_run` and `export_run_evidence` are write-tier. Expert mode
-leaves write-tier tools uncarded. Guided mode cards every write, and
-`AUTO_APPROVE_TIERS` never includes `write`.
-
-### Current load flow
-
-`get_loadflow_summary` ranks lines and transformers on the current solve. It
-uses the same source selection, dispatch-freshness gate, rating (`s_nom_opt`
-for an extendable branch, otherwise `s_nom`), and snapshot weights as the
-Load flow tab. The default list is 5 branches, the maximum is 25, and the
-payload is trimmed to stay under 3800 characters.
-
-The native `GET /api/results/loadflow-view` uses this same oracle for branch
-tables, loading chart points and CSV. It requires recorded exact solve-input
-provenance; input drift or missing provenance requires a new solve. Both ordinary
-chat summaries and native projections refuse that drift. The UI projection caps
-rows and unavailable entries at 500 and chart series at ten branches × the first
-800 selected snapshots, with visible truncation; full-window statistics are not
-downsampled. Unknown ratings and unaligned AC convergence are unavailable.
-
-`GET /api/results/run-view` reads owned retained evidence and an optional owned
-baseline reference. Missing/corrupt sections remain unavailable; no live fallback,
-input restore, arbitrary historical slicing or implicit comparison is performed.
-The Results chrome shows the source; per-turn UI context carries only source
-identifiers/window positions, fenced as untrusted hints. Tools re-read evidence.
-The source-bound current walkthrough adapter covers branch loading in Expert;
-historical walks use available sections and explicit Next. Other current tabs and
-historical harness completion ACKs need their own source adapters. Guided tours
-report that gap without switching modes. See the
-[CP-03 implementation boundary](../../../.scratch/chat-companion/issues/03-source-navigation.md).
-
-Peak utilisation is the larger terminal flow divided by `rating * s_max_pu`.
-`source=lopf` (the default) is an active-power proxy: the larger of `|p0|`
-and `|p1|`. `source=ac_pf` uses apparent power where reactive flows exist
-and excludes unconverged snapshots. `claims.full_ac_thermal_compliance` is
-false: the summary has no N-1 check and no voltage limits. An unsolved,
-stale, running, infeasible, or failed solve returns `status: unavailable`
-with a typed `unavailable_kind`. Branches with a missing or zero rating, or
-with no flow data, appear in `skipped` and stay out of the ranking.
-
-`ui_open_panel(panel_id='results', results_tab='loadflow')` takes optional
-`loadflow_source`, `window_from`/`window_to` (both or neither) and
-`highlight_branch` `{component: Line|Transformer, name}`, normally copied from
-the summary's `ui_reference`. With any of them, `harness/navigation.loadflow_target`
-reads the view once: an unavailable view refuses `loadflow_view_unavailable`
-(with its `unavailable_kind`) and a branch outside the network refuses
-`unknown_branch`, both with no event. The model's result says whether the
-branch is ranked and shown; a skipped branch (no rating, no flow data) is
-neither loaded nor unloaded. `navigation.issue` repeats that read under the
-guard that issues the ACK, binds the view's `binding` verbatim and adds the
-highlight to the ACK `target`. Without these arguments the call is unchanged.
-
-A `run_id` argument reads a stored `loadflow` section when that artifact
-exists. With no such section the result is
-`unavailable_kind=historical_loadflow_unavailable`. Omit `run_id` for the
-live results. `window_from` and `window_to` are snapshot indexes;
-`window_from` must not exceed `window_to`.
-
-### Current energy flows
-
-`get_energy_flows` (`services/energy_flows_read.py`) reads the current solve's
-Energy flow tab through the same `services/results/energy_flows.py` payload
-the tab draws: Source → Via → Destination MWh, the largest rows first (default
-12, maximum 40, trimmed under 3800 characters), the conservation check and the
-window. It computes nothing of its own. `not_delivered` carries
-`unserved_product_mwh` (process shortfall per load) and `unserved_mwh` (shed
-load) as energy NOT delivered; neither is ever a row or a source. Before a
-solve it is `unavailable_kind=not_solved`; an attribution the module cannot
-prove to conserve energy is `not_established`, with no rows. Current results
-only; `inputs_changed_since_solve` says when the inputs moved after the solve.
-The `flows` result view (`services/result_views.py`) goes live with this tool.
-
-### Current load shape
-
-`get_load_shape` (`services/load_shape_read.py`) reads the current solve's Load
-shape tab through the same `services/results/load_shape.py` payload the tab
-draws, one view per call (`summary`, `heatmap`, `week`, `monthly`, `annual`),
-trimmed under 3800 characters; `period`, `window_from` / `window_to` (the
-heatmaps), `week` and `series` pick what is returned. It computes nothing of
-its own. A group the network does not model, or the run cannot establish,
-keeps its `not_modelled` / `unavailable` state and reason, never a missing key
-that reads as zero. Before a solve it is `unavailable_kind=not_solved`; a run
-whose dispatch cannot be read as energy is `not_established`. Current results
-only. The `loadshape` result view (`services/result_views.py`) goes live with
-this tool.
-
-### Experiment plans
-
-`start_experiment` writes `<project>/experiments/<uuid>.json` plus
-`experiments/index.json`. The returned view has `status: "planned"`,
-`executed: false`, `execution_available: false`, empty `job_ids`, and no case-execution receipts. The call
-does not queue a solve or apply a change. A later slice is what advances a
-case, through ordinary harness tools and approvals.
-
-- `domain` is one of `network`, `commercial`, `reliability`, `gridspine`.
-- One to eight cases. Each `id` matches `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and is unique inside the plan. An optional `label` is 1–120 characters.
-- Each case has 1–12 changes: `{path, value, value_type}` and an optional `unit` of 1–24 characters.
-- `value_type` is `number` (finite, and not a boolean), `boolean`, `string`, or `enum`. String and enum values are 1–120 characters.
-- `path` starts with an identifier of at most 32 characters, then one to six dotted segments.
-- `title` is 1–120 characters. `request_id` is 1–64 characters. The same owner/project/request returns the existing canonical plan; changed payloads return `experiment_request_conflict`.
-- `baseline_run_id`, when set, is stored as a string of 1–64 characters. This call does not look the run up.
-- `limits` contains bounded `max_cases`, `max_tool_attempts`, `max_elapsed_seconds`, `max_cost_usd` and `failure_policy`; omitted fields receive explicit defaults. Unknown fields and invalid caps refuse. These are caps, not permission to run cases or incur charges; see the prerequisite contract above.
-- `list_experiments` (`limit` 1–20) returns the newest owned plans, without case bodies, and the complete owned count. The project store caps at 100 records without discarding old plans. `get_experiment` returns cases, limits, `job_ids` and preflight state. Bad ids/missing or foreign records return `experiment_not_found`; corrupt/uncertain checkpoints or inconsistent indexes return `experiment_checkpoint_unreadable` rather than creating replacements.
-
-```json
-{
-  "title": "Battery sensitivity",
-  "request_id": "req-1",
-  "domain": "network",
-  "baseline_run_id": "run-base",
-  "cases": [
-    {
-      "id": "case-hi",
-      "label": "Higher battery cap",
-      "changes": [
-        {"path": "Generator.battery.p_nom", "value": 7.5, "value_type": "number", "unit": "MW"}
-      ]
-    }
-  ]
-}
-```
-
-`prepare_experiment` validates supported network prerequisites on private copies,
-stores exact current/candidate input digests and warning counts, and leaves
-execution unavailable. Legacy reads remain compatible; successful explicit
-preflight upgrades compatible records. Old ambiguous caps must be replanned.
-
-`start_experiment` and `prepare_experiment` are write-tier, with the same Guided confirmation rule as
-`discuss_project_run`. `list_experiments` and `get_experiment` are read-tier.
-
-New single-case submissions also carry a native fence and bounded submission
-checkpoints. `reconcile_experiment` is a destructive-tier, exact-receipt-bound
-metadata control: current owner/project access precedes edit-lock checks and
-ordinary confirmation is mandatory. Software derives the outcome by reading
-the matching native child/job/input/evidence records. A native child receipt
-binds the original job/attempt; a later same-input job cannot substitute.
-No-effect settlement requires a positive handler-close checkpoint before the
-first effect; a free lease alone cannot prove it. Legacy/missing/corrupt proof,
-lost queue receipts and source drift stay unresolved. The original reservation
-and caps remain; no retry, solve, abort, activation or deletion is executed.
-This does not add a checked-answer profile or a two-case adapter. See
-`.scratch/chat-companion/issues/05a-uncertain-case-reconciliation.md` and the
-single-case contract for the native proof and remaining-scope boundaries.
-
-`compare_experiments` reads two distinct owned single-network-case plans in the
-active baseline project without executing or refreshing their receipts. Each
-current result must pass the existing exact saved/job/run oracle. Deltas require
-intact referenced baseline evidence matching the frozen preflight digest and
-the same prepared baseline, full horizon, snapshot/investment weights, solver
-configuration, mode and objective units. Declared candidate changes are included;
-failed/unavailable sources retain their own state without a fabricated delta.
-The sole metric is the recorded solver objective, not certified full cost.
-`export_experiment_comparison` re-reads sources and requires the inspected report
-SHA256, then uses the ordinary write/lock/authenticated-download contract. An old
-export is a historical report; it does not certify current evidence. No strict
-profile expansion, shared two-case advancement or stop/continue scheduling is
-added. See `.scratch/chat-companion/issues/05b1-case-comparison.md`.
-
-
-Two prepared network cases can now share one explicitly armed plan. The version-2
-parent execution ledger binds two version-1 case receipts without migrating old
-single-case ledgers. Each next_call is still one separately admitted ordinary
-sweep or bounded wait, never an internal execution loop. Combined attempts and
-one start time/cancellation cover both cases and survive recreated chats.
-A verified terminal job failure follows the frozen stop/continue policy;
-uncertain, partial or unavailable effects block both policies. Explicit fenced
-case reconciliation can establish matching native receipts or positive no-effects
-proof, but never resets a reservation or authorizes retry. Native submissions
-share one parent lease; separate case proof files preserve their exact origins.
-
-For two-case plans, reconcile_experiment requires the inspected case_id, and
-compare_experiments/export_experiment_comparison require explicit case_id and
-baseline_case_id selectors for their respective two-case plans. Two distinct
-cases of the same plan are allowed. The existing exact source/basis/digest export
-checks still apply. No strict checked-profile expansion or broader domain adapter
-is introduced. See `.scratch/chat-companion/issues/05b2-shared-two-case.md`.
+| `memory_recall` | `_build_system_prompt(memory=...)` and the per-turn user content in `run_turn`; the `propose_memory` / `recall_memory` tools (`services/memory_tools.py`) | `services/memory_store.py`, `confirm.ALWAYS_CARD_TOOLS` |
+
+### Assistant memory (assistant-memory plan, slice 02a)
+
+- **Standing block**: `memory_recall.standing_block(session, turn_ctx, include_tools)`, passed as
+  `_build_system_prompt(memory=...)` and placed right after the skill catalogue in both modes. It is
+  cached on the session under (owner, org, bound project's org, project kind, user revision, org
+  revision, include_tools) and ranked on a per-session snapshot of the counters, so it changes only
+  when memory does (plan §9 M5). An empty block adds nothing, so the default prompt bytes are
+  unchanged.
+- **Turn block**: `memory_recall.turn_block(...)`, appended to the ui-context slot and logged as the
+  `memory` context event: items whose concept keys meet `memory_store.concepts_for(ui_context)` and
+  that the standing block does not carry. It builds the (cached) standing block first, so a chat's
+  first turn never lists an item twice. Each block's text, tools hint included, stays within its cap.
+- Item text is always inside one `fence.fenced(...)`; the one hint naming the two tools is added only
+  when tools are offered. A runner or agent-stage turn (`session.task_id` or `session.stage_tools`)
+  gets neither block and neither tool (M3).
+- `propose_memory` is in `confirm.ALWAYS_CARD_TOOLS`: no auto-approve tier, saved rule, task or run
+  envelope admits it (M4). `memory_tools.precheck` runs before its card (validation, one card per
+  turn and three per chat, a dismissal younger than 30 days); a precheck that cannot run refuses
+  closed with `memory_check_unavailable`. A `lesson` saved from a bound project takes that project's
+  org, so a lesson saved in another org's shared project recalls only there and cannot be suggested
+  to the user's own org; `preference` and `chart_spec` items keep the user's own org (M1).
+
+## Job holds across replicas
+
+Assistant-assurance issue 16 S2 (GK B (35) H1-H3, H9; K1-K6), in
+`harness/job_holds.py`:
+
+- The lease. The process that owns a hold record (`owner_replica_id`,
+  `security.replica_id()`: pid plus boot nonce, so a restart is a new owner)
+  writes `lease_until` = now + `runner.LEASE_SECONDS` (90 s). One renewer
+  thread per process (`ensure_renewer`, started on the first hold write and
+  keyed by pid, never at import, so a preload fork starts its own) renews every
+  30 s with `UPDATE ... WHERE id AND owner`: a row cleared elsewhere is logged
+  "job hold lost" and never written again. Every exception in a tick is caught;
+  the next tick tries again.
+- Another owner's row holds while its lease runs. Once lapsed, it clears by its
+  tool's worker kind (`JOB_KINDS`, one entry per job tool): `inproc` and
+  `inproc+solver` work died with its owner and clears; `queue` work (a
+  `solve_jobs` row) clears only when that row is terminal (a restart's
+  `reconcile_on_boot` marks a dead owner's running job `interrupted`), or, with
+  no job id, when no live row of its kinds was enqueued from a tool timeout
+  plus one lease before the hold opened. A missing job row, an unknown tool or
+  a failed read holds; the repeat card still releases it.
+- Every clear of another owner's row is a compare-and-delete on (id, owner,
+  lease_until), so a renewal that lands first wins. The renewer also sweeps
+  other owners' lapsed rows by the same rules. Nothing clears on boot.
+- A NULL lease is an S1 replica's row, live during a rolling deploy. It lapses
+  `NULL_LEASE_BOUND_SECONDS` (1 h) after the later of its opening and this
+  process's start: an S1 hold has no finite end, so the bound rests on how long
+  a deploy keeps an S1 replica running, not on hold length.
+- Clock. Renewal and lapse compare `time.time()` on different replicas, so the
+  replicas must share wall time (NTP). A replica whose clock runs ahead by more
+  than the 60 s between the last renewal and the lapse can clear a live
+  owner's in-process row early; the queue window allows one lease of skew.
+- Renewer stall. A renewal that hangs longer than 60 s (a stuck DB call, a
+  long GIL stall) lets a peer read the lease as lapsed and clear a live owner's
+  in-process row; the owner's own chat keeps its hold. On SQLite a renewal waits
+  at most the 30 s busy timeout (`db/session.py`); on Postgres nothing bounds
+  it: no `statement_timeout` is set, only the pool's 30 s checkout wait.
+- A queue record whose job id names no `solve_jobs` row (the row was deleted,
+  or the id is no queue id) holds until its repeat card is approved.
+- Residuals. A lapsed in-process solve may leave its cbc/glpk child running:
+  CPU spent with no one to read the result (K1). A dead orchestrator thread
+  (run_decision_study, campus_apply_island_cuts) may leave the per-case solves
+  it queued to run out. Neither writes the held operation's result.
+- Timed-out writes (issue 46). An issue 11 S3 write hold on a saved project is
+  a record too. Another chat's call of that tool on the project is denied, and
+  the hold is never adopted there, so its late result and ids stay with the
+  chat that made the call. The worker's done-callback deletes the record for
+  every chat, and time alone never does. A record whose owner stopped renewing
+  it (a restart) clears once its lease lapses, because a write is in-process
+  work.
+
+## Feature reference
+
+Read the section a change touches, not the whole set. Each file is one feature's reference, moved out of this README so the contract stays short:
+
+- [`docs/edit-cards.md`](docs/edit-cards.md): Edit cards (LC-04).
+- [`docs/harness-tools.md`](docs/harness-tools.md): The harness tools.
+- [`docs/durable-tasks.md`](docs/durable-tasks.md): Durable assistant tasks and file delivery.
+- [`docs/recorded-runs.md`](docs/recorded-runs.md): Recorded runs, load flow, and experiment plans.

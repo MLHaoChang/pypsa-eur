@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
   Search, X, FolderOpen, Camera, Save as SaveIcon, Settings2,
   TrendingUp, Clock, Zap, RotateCcw, LayoutDashboard,
   Sun, Moon, Rows2, Rows3, GitBranch, Layers, ListChecks, LayoutGrid, Users,
-  SlidersHorizontal, MessageSquare, Compass,
+  SlidersHorizontal, MessageSquare, Compass, Gauge,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import { Dialog } from './Dialog'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useUIStore } from '../store/uiStore'
@@ -19,13 +20,23 @@ import { invalidateNetworkQueries, saveProjectQuietly, formatRelativeTime, switc
 import { nk } from '../utils/queryKeys'
 import { useLocalSettingsAvailable } from '../hooks/useLocalSettings'
 import { useLLMSettingsAvailable } from '../hooks/useLLMSettings'
+import { useOpenProjectIsStudy } from '../hooks/useOpenProjectKind'
+import { useCatalogue } from '../catalogue/useCatalogue'
+import { buildParameterIndex } from '../catalogue/searchIndex'
+import { parameterRows, type PaletteAsset } from '../catalogue/parameterRows'
+import { openParameter, takePaletteSeed } from '../catalogue/openParameter'
+import { openGuide } from '../catalogue/guideStore'
+import { shiftEnterLabel } from '../utils/platformKeys'
 import type { Bus, Generator, Load, Line, Link, StorageUnit, Store, Transformer } from '../api/types'
+
+/** "guided" -> "Guided": store values read as words in the "Currently: ..." subtitles. */
+const capitalise = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
 // Command "kinds" determine the row icon + group heading. They also drive
 // the ⌘P pre-filter (only kind='project' commands shown).
-type CommandKind = 'action' | 'project' | 'snapshot' | 'asset'
+type CommandKind = 'action' | 'project' | 'snapshot' | 'asset' | 'parameter'
 
 interface Command {
   id: string                    // stable key for the row
@@ -43,6 +54,13 @@ interface Command {
   // the single chokepoint, and makes the next destructive command opt IN by
   // description instead of by remembering.
   confirm?: { title: string; message: string; confirmLabel: string }
+  // A row that only informs (a parameter with no asset in the project): muted,
+  // aria-disabled, and Enter or a click does nothing.
+  disabled?: boolean
+  // A Parameters row: Shift+Enter opens its entry in the Parameter guide. A row
+  // marked `guideOnly` has no field to open, so Enter opens the guide too.
+  guide?: () => void
+  guideOnly?: boolean
 }
 
 // Open mode — drives the placeholder + result filter. The 'projects' mode is
@@ -97,7 +115,8 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
   onClose: () => void
   onRequestConfirm: (cmd: Command) => void
 }) {
-  const [query, setQuery] = useState('')
+  // A jump that needs the user to pick an asset opens the palette on its query.
+  const [query, setQuery] = useState(() => takePaletteSeed())
   const [selectedIdx, setSelectedIdx] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -110,36 +129,11 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
     inputRef.current?.focus()
   }, [])
 
-  // Reset selection when the filtered set changes — otherwise the highlight
-  // can land on an invalid index after typing narrows the list.
-  useEffect(() => { setSelectedIdx(0) }, [query, mode])
-
   // Build commands. useCommands hook pulls from the various caches and
   // returns a flat, already-grouped list. We then fuzzy-filter on the query.
   const all = useCommands(mode)
-  const filtered = useMemo(() => fuzzyFilter(all, query), [all, query])
-
-  // Single dispatch chokepoint for BOTH the Enter path and the click path.
-  // A destructive command is refused here or nowhere.
-  const runCommand = useCallback((cmd: Command) => {
-    if (cmd.confirm) { onRequestConfirm(cmd); return }
-    void cmd.run()
-    onClose()
-  }, [onRequestConfirm, onClose])
-
-  const onKey = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setSelectedIdx(i => Math.min(filtered.length - 1, i + 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setSelectedIdx(i => Math.max(0, i - 1))
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      const cmd = filtered[selectedIdx]
-      if (cmd) runCommand(cmd)
-    }
-  }, [filtered, selectedIdx, runCommand])
+  const parameters = useParameterCommands(mode, query)
+  const filtered = useMemo(() => [...fuzzyFilter(all, query), ...parameters], [all, query, parameters])
 
   // Group results by kind for visual separation. Order is fixed to match
   // user expectations: actions first, then projects, then snapshots, then
@@ -147,7 +141,7 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
   const groups = useMemo(() => {
     const order: CommandKind[] = mode === 'projects'
       ? ['project']
-      : ['action', 'project', 'snapshot', 'asset']
+      : ['action', 'project', 'snapshot', 'asset', 'parameter']
     const out: Array<{ kind: CommandKind; rows: Command[] }> = []
     for (const k of order) {
       const rows = filtered.filter(c => c.kind === k)
@@ -155,6 +149,46 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
     }
     return out
   }, [filtered, mode])
+  // The rows in the order they render: the selection index and Enter both read this.
+  const ordered = useMemo(() => groups.flatMap(g => g.rows), [groups])
+
+  // Selection starts on the first row that can run: a disabled "None in this project"
+  // row never starts selected. Typing or a mode change resets it there; rows arriving
+  // later move it only off a row that is gone or disabled, so an arrow-key choice stays.
+  const firstEnabled = (rows: Command[]) => Math.max(0, rows.findIndex(c => !c.disabled))
+  const orderedRef = useRef(ordered)
+  orderedRef.current = ordered
+  useEffect(() => { setSelectedIdx(firstEnabled(orderedRef.current)) }, [query, mode])
+  useEffect(() => {
+    setSelectedIdx(i => (ordered[i] && !ordered[i].disabled ? i : firstEnabled(ordered)))
+  }, [ordered])
+
+  // Single dispatch chokepoint for BOTH the Enter path and the click path.
+  // A destructive command is refused here or nowhere.
+  const runCommand = useCallback((cmd: Command) => {
+    if (cmd.disabled) return
+    if (cmd.confirm) { onRequestConfirm(cmd); return }
+    void cmd.run()
+    onClose()
+  }, [onRequestConfirm, onClose])
+
+  const listId = useId()
+  const optionId = (idx: number) => `${listId}-opt-${idx}`
+
+  const onKey = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSelectedIdx(i => Math.min(ordered.length - 1, i + 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSelectedIdx(i => Math.max(0, i - 1))
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const cmd = ordered[selectedIdx]
+      if (cmd && e.shiftKey && cmd.guide) { cmd.guide(); onClose(); return }
+      if (cmd) runCommand(cmd)
+    }
+  }, [ordered, selectedIdx, runCommand, onClose])
 
   return (
     <Dialog
@@ -175,6 +209,13 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={onKey}
+          role="combobox"
+          aria-expanded
+          aria-haspopup="listbox"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-activedescendant={ordered[selectedIdx] ? optionId(selectedIdx) : undefined}
+          aria-label={mode === 'projects' ? 'Switch project' : 'Search commands'}
           placeholder={mode === 'projects'
             ? 'Switch project…'
             : 'Type a command, project, snapshot, or asset name…'}
@@ -190,7 +231,7 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
       </div>
 
       {/* Results body */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div id={listId} role="listbox" aria-label={mode === 'projects' ? 'Projects' : 'Commands'} className="flex-1 min-h-0 overflow-y-auto">
         {filtered.length === 0 && (
           <div className="text-xs text-muted text-center py-8 px-6">
             No matches. Try a different query.
@@ -201,8 +242,8 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
           // groups maps to the right row in the rendered list.
           let runningIdx = 0
           return groups.map(g => (
-            <div key={g.kind}>
-              <div className="text-[9px] font-semibold uppercase tracking-wide text-muted/70 px-3 pt-2 pb-1">
+            <div key={g.kind} role="group" aria-label={GROUP_LABELS[g.kind]}>
+              <div aria-hidden="true" className="text-[9px] font-semibold uppercase tracking-wide text-muted/70 px-3 pt-2 pb-1">
                 {GROUP_LABELS[g.kind]}
               </div>
               {g.rows.map(cmd => {
@@ -211,11 +252,16 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
                 return (
                   <button
                     key={cmd.id}
+                    id={optionId(idx)}
+                    role="option"
+                    aria-selected={active}
+                    tabIndex={-1}
                     onClick={() => runCommand(cmd)}
-                    onMouseEnter={() => setSelectedIdx(idx)}
+                    onMouseEnter={() => { if (!cmd.disabled) setSelectedIdx(idx) }}
+                    aria-disabled={cmd.disabled || undefined}
                     className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left transition-colors ${
-                      active ? 'bg-accent/10' : 'hover:bg-panel'
-                    }`}
+                      active ? 'bg-accent/10' : cmd.disabled ? '' : 'hover:bg-panel'
+                    }${cmd.disabled ? ' opacity-60 cursor-default' : ''}`}
                   >
                     <span className={`shrink-0 ${active ? 'text-accent' : 'text-muted'}`}>
                       {cmd.icon}
@@ -242,7 +288,10 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
       {/* Footer hint */}
       <div className="flex items-center gap-3 px-3 py-1.5 border-t border-border text-[10px] text-muted/70 font-mono shrink-0">
         <span>↑↓ navigate</span>
-        <span>⏎ select</span>
+        {ordered[selectedIdx]?.guideOnly
+          ? <span>⏎ open guide</span>
+          : !ordered[selectedIdx]?.disabled && <span>⏎ select</span>}
+        {ordered[selectedIdx]?.guide && !ordered[selectedIdx]?.guideOnly && <span>{shiftEnterLabel()} guide</span>}
         <span>esc close</span>
         <span className="ml-auto">{filtered.length} result{filtered.length === 1 ? '' : 's'}</span>
       </div>
@@ -255,6 +304,57 @@ const GROUP_LABELS: Record<CommandKind, string> = {
   project: 'Projects',
   snapshot: 'Snapshots',
   asset: 'Assets',
+  parameter: 'Parameters',
+}
+
+// Asset queries — only fetched when user opens palette in 'all' mode so
+// first-load isn't paying for them. Each component class is a separate
+// query so they hit the React Query cache shared with the asset tables.
+// The asset rows and the Parameters rows read the same lists.
+function usePaletteAssets(mode: PaletteMode, currentProject: string | null) {
+  const enableAssets = mode === 'all'
+  const { data: buses = [] }        = useQuery({ queryKey: nk(currentProject, 'buses'),         queryFn: networkApi.getBuses,         enabled: enableAssets, staleTime: 30_000 })
+  const { data: generators = [] }   = useQuery({ queryKey: nk(currentProject, 'generators'),    queryFn: networkApi.getGenerators,    enabled: enableAssets, staleTime: 30_000 })
+  const { data: loads = [] }        = useQuery({ queryKey: nk(currentProject, 'loads'),         queryFn: networkApi.getLoads,         enabled: enableAssets, staleTime: 30_000 })
+  const { data: lines = [] }        = useQuery({ queryKey: nk(currentProject, 'lines'),         queryFn: networkApi.getLines,         enabled: enableAssets, staleTime: 30_000 })
+  const { data: links = [] }        = useQuery({ queryKey: nk(currentProject, 'links'),         queryFn: networkApi.getLinks,         enabled: enableAssets, staleTime: 30_000 })
+  const { data: storageUnits = [] } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits,  enabled: enableAssets, staleTime: 30_000 })
+  const { data: stores = [] }       = useQuery({ queryKey: nk(currentProject, 'stores'),        queryFn: networkApi.getStores,        enabled: enableAssets, staleTime: 30_000 })
+  const { data: transformers = [] } = useQuery({ queryKey: nk(currentProject, 'transformers'),  queryFn: networkApi.getTransformers,  enabled: enableAssets, staleTime: 30_000 })
+  return { buses, generators, loads, lines, links, storageUnits, stores, transformers }
+}
+
+// The "Parameters" source (expert-catalogue §4.3): catalogue entries ranked by
+// `searchIndex`, not the fuzzy scorer, each shown on the project's assets of its
+// class. Only for a typed query; Enter opens the field in either mode, Shift+Enter
+// the entry in the Parameter guide.
+function useParameterCommands(mode: PaletteMode, query: string): Command[] {
+  const currentProject = useUIStore(s => s.currentProject)
+  const { buses, generators, loads, lines, links, storageUnits, stores, transformers } = usePaletteAssets(mode, currentProject)
+  const catalogue = useCatalogue(mode === 'all')
+  const index = useMemo(() => (catalogue ? buildParameterIndex(catalogue.entries) : null), [catalogue])
+  const rows = useMemo(() => {
+    if (mode !== 'all' || !catalogue || !index || !query.trim()) return []
+    const byClass: Record<string, readonly PaletteAsset[]> = {
+      Bus: buses, Generator: generators, Load: loads, Line: lines, Link: links,
+      StorageUnit: storageUnits, Store: stores, Transformer: transformers,
+    } as unknown as Record<string, readonly PaletteAsset[]>
+    return parameterRows(query, index, catalogue, byClass)
+  }, [mode, catalogue, index, query, buses, generators, loads, lines, links, storageUnits, stores, transformers])
+  // Shift+Enter records the row's field as where the guide came from (its "Open on" hides over it).
+  const fieldOf = useMemo(() => new Map((catalogue?.entries ?? []).map(e => [e.id, e.model_name])), [catalogue])
+  return useMemo(() => rows.map(r => ({
+      id: r.id,
+      kind: 'parameter' as const,
+      title: r.title,
+      subtitle: r.subtitle,
+      hint: r.hint,
+      icon: <Gauge size={12} />,
+      disabled: !r.target && !r.guideOnly,
+      guideOnly: r.guideOnly,
+      guide: () => openGuide(r.entryId, null, fieldOf.get(r.entryId)),
+      run: () => { if (r.target) openParameter(r.target); else if (r.guideOnly) openGuide(r.entryId) },
+    })), [rows, fieldOf])
 }
 
 // ── Command sources ──────────────────────────────────────────────────────────
@@ -310,18 +410,8 @@ function useCommands(mode: PaletteMode): Command[] {
     staleTime: 5_000,
   })
 
-  // Asset queries — only fetched when user opens palette in 'all' mode so
-  // first-load isn't paying for them. Each component class is a separate
-  // query so they hit the React Query cache shared with the asset tables.
-  const enableAssets = mode === 'all'
-  const { data: buses = [] }        = useQuery({ queryKey: nk(currentProject, 'buses'),         queryFn: networkApi.getBuses,         enabled: enableAssets, staleTime: 30_000 })
-  const { data: generators = [] }   = useQuery({ queryKey: nk(currentProject, 'generators'),    queryFn: networkApi.getGenerators,    enabled: enableAssets, staleTime: 30_000 })
-  const { data: loads = [] }        = useQuery({ queryKey: nk(currentProject, 'loads'),         queryFn: networkApi.getLoads,         enabled: enableAssets, staleTime: 30_000 })
-  const { data: lines = [] }        = useQuery({ queryKey: nk(currentProject, 'lines'),         queryFn: networkApi.getLines,         enabled: enableAssets, staleTime: 30_000 })
-  const { data: links = [] }        = useQuery({ queryKey: nk(currentProject, 'links'),         queryFn: networkApi.getLinks,         enabled: enableAssets, staleTime: 30_000 })
-  const { data: storageUnits = [] } = useQuery({ queryKey: nk(currentProject, 'storage_units'), queryFn: networkApi.getStorageUnits,  enabled: enableAssets, staleTime: 30_000 })
-  const { data: stores = [] }       = useQuery({ queryKey: nk(currentProject, 'stores'),        queryFn: networkApi.getStores,        enabled: enableAssets, staleTime: 30_000 })
-  const { data: transformers = [] } = useQuery({ queryKey: nk(currentProject, 'transformers'),  queryFn: networkApi.getTransformers,  enabled: enableAssets, staleTime: 30_000 })
+  const { buses, generators, loads, lines, links, storageUnits, stores, transformers } = usePaletteAssets(mode, currentProject)
+  const isStudy = useOpenProjectIsStudy()
 
   return useMemo(() => {
     const cmds: Command[] = []
@@ -399,6 +489,8 @@ function useCommands(mode: PaletteMode): Command[] {
           icon: <TrendingUp size={14} />,
           run: () => setSlidePanel('results'),
         },
+        // A Study has no network: these four act on one (pio/12).
+        ...(isStudy ? [] : [
         {
           id: 'act-solvequeue',
           kind: 'action',
@@ -429,6 +521,7 @@ function useCommands(mode: PaletteMode): Command[] {
           icon: <Zap size={14} />,
           run: () => setSlidePanel('issues'),
         },
+        ] as Command[]),
         {
           id: 'act-projects-home',
           kind: 'action',
@@ -455,7 +548,7 @@ function useCommands(mode: PaletteMode): Command[] {
           // Title describes the NEXT state so the user understands what
           // pressing Enter will do, not just what's currently selected.
           title: theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme',
-          subtitle: `Currently: ${theme}`,
+          subtitle: `Currently: ${capitalise(theme)}`,
           icon: theme === 'light' ? <Moon size={14} /> : <Sun size={14} />,
           run: () => {
             toggleTheme()
@@ -466,7 +559,7 @@ function useCommands(mode: PaletteMode): Command[] {
           id: 'act-toggle-density',
           kind: 'action',
           title: density === 'comfortable' ? 'Switch to compact density' : 'Switch to comfortable density',
-          subtitle: `Currently: ${density}`,
+          subtitle: `Currently: ${capitalise(density)}`,
           icon: density === 'comfortable' ? <Rows3 size={14} /> : <Rows2 size={14} />,
           run: () => {
             toggleDensity()
@@ -479,7 +572,7 @@ function useCommands(mode: PaletteMode): Command[] {
           id: 'act-ui-mode',
           kind: 'action',
           title: uiMode === 'guided' ? 'Switch to Expert mode' : 'Switch to Guided mode',
-          subtitle: `Currently: ${uiMode}`,
+          subtitle: `Currently: ${capitalise(uiMode)}`,
           icon: uiMode === 'guided' ? <SlidersHorizontal size={14} /> : <Compass size={14} />,
           run: () => {
             const next = uiMode === 'guided' ? 'expert' : 'guided'
@@ -515,7 +608,7 @@ function useCommands(mode: PaletteMode): Command[] {
         subtitle: isCurrent ? 'Currently open' : 'Switch to this project',
         hint: formatRelativeTime(p.created_at) ?? undefined,
         icon: <FolderOpen size={14} className={isCurrent ? 'text-accent' : ''} />,
-        run: async () => {
+        run: async function openProject() {
           if (isCurrent) {
             toast('Already on this project', { icon: '·' })
             return
@@ -523,14 +616,14 @@ function useCommands(mode: PaletteMode): Command[] {
           // B8 instant switch: activate (pointer swap) + re-key reactive
           // queries to the target's RETAINED cache — no component-table
           // refetch. switchToProject owns the abort + outgoing-save + swap.
-          const tId = toast.loading(`Opening '${p.name}'…`)
+          const tId = toast.loading(`Opening “${p.name}”…`)
           setProjectSwitchInProgress(true)
           try {
             const r = await switchToProject(p.name, qc)
             switch (r.status) {
               case 'switched':
                 appLog('INFO', `Opened '${p.name}' via command palette`)
-                toast.success(`Opened '${p.name}'`, { id: tId })
+                toast.success(`Opened “${p.name}”`, { id: tId })
                 break
               case 'noop':
                 toast.dismiss(tId)
@@ -539,16 +632,16 @@ function useCommands(mode: PaletteMode): Command[] {
                 toast.error('Could not abort the running simulation. Try again in a moment.', { id: tId })
                 break
               case 'busy-solve':
-                toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
+                toast.error(`Finish or abort the running solve on “${currentProject}” first.`, { id: tId })
                 break
               case 'busy-study':
-                toast.error(r.message, { id: tId })
+                toastBusyStudy(r, openProject, tId)
                 break
               case 'not-found':
-                toast.error(`'${p.name}' no longer exists`, { id: tId })
+                toast.error(`“${p.name}” no longer exists`, { id: tId })
                 break
               case 'error':
-                toast.error(`Could not open '${p.name}'`, { id: tId })
+                toast.error(`Could not open “${p.name}”`, { id: tId })
                 appLog('ERROR', `Palette open '${p.name}': ${r.message}`)
                 break
             }
@@ -572,19 +665,19 @@ function useCommands(mode: PaletteMode): Command[] {
         icon: <RotateCcw size={14} />,
         confirm: {
           title: 'Restore snapshot?',
-          message: `'${s.label || s.id}' will REPLACE the current network. `
+          message: `“${s.label || s.id}” will REPLACE the current network. `
             + 'Any unsaved changes are lost.',
           confirmLabel: 'Restore',
         },
         run: async () => {
           if (!currentProject) return
-          const tId = toast.loading(`Restoring '${s.label || s.id}'…`)
+          const tId = toast.loading(`Restoring “${s.label || s.id}”…`)
           try {
             await projectsApi.restoreSnapshot(currentProject, s.id)
             invalidateNetworkQueries(qc, currentProject)
             qc.invalidateQueries({ queryKey: ['snapshots-list', currentProject] })
             markProjectSaved(currentProject)
-            toast.success(`Restored '${s.label || s.id}'`, { id: tId })
+            toast.success(`Restored “${s.label || s.id}”`, { id: tId })
           } catch (e) {
             toast.error('Restore failed', { id: tId })
             appLog('ERROR', `Palette restore: ${String((e as Error).message ?? e)}`)
@@ -648,7 +741,7 @@ function useCommands(mode: PaletteMode): Command[] {
     setProjectSwitchInProgress,
     theme, density, toggleTheme, toggleDensity,
     uiMode, setUiMode,
-    settingsAvailable,
+    settingsAvailable, isStudy,
   ])
 }
 

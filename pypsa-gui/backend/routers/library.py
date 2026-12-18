@@ -317,8 +317,19 @@ def put_item(kind: ItemKind, name: str, body: ItemIn, org_id: UUID | None = None
                           created_by=user.id)
     except I.LibraryItemCommonReadonly as exc:
         raise HTTPException(409, {"code": "library_item_common_readonly", "message": str(exc)}) from exc
+    except I.TariffCurrencyRequired as exc:
+        raise HTTPException(422, _currency_required(exc)) from exc
+    except I.TariffStampUnreadable as exc:
+        raise HTTPException(422, {"code": exc.code, "message": str(exc)}) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _currency_required(exc) -> dict:
+    """The typed 422 (GK B C4): `errors` in the field-error shape the tariff builder
+    shows beside its currency input."""
+    return {"code": exc.code, "message": str(exc),
+            "errors": [{"loc": ["currency"], "msg": str(exc)}]}
 
 
 @router.get("/items/{kind}/{name}", response_model=ItemOut)
@@ -339,6 +350,12 @@ def get_item(kind: ItemKind, name: str, version: int | None = None,
         raise HTTPException(404, str(exc)) from exc
     except S.LibraryRefStale as exc:
         raise HTTPException(409, {"code": "library_ref_stale", "message": str(exc)}) from exc
+    if kind == ItemKind.tariff:
+        # The stored form leaves out a currency the jurisdiction implies; a read states it
+        # (GK B C2, gridspine-library-eu 01), and a generic pack copy's stamped one (05).
+        from services.commercial.binding import tariff_payload_read
+
+        payload = tariff_payload_read(payload)
     return ItemOut(ref=ref, payload=payload, meta=I.item_meta(db, org, ref))
 
 
@@ -364,6 +381,8 @@ def import_urdb(body: UrdbImportIn, org_id: UUID | None = None,
     try:
         ref = I.put_item(db, org, "tariff", name, tariff.model_dump(mode="json"), meta,
                          created_by=user.id)
+    except I.TariffCurrencyRequired as exc:
+        raise HTTPException(422, _currency_required(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, {"code": "urdb_invalid", "message": str(exc)}) from exc
     return UrdbImportOut(ref=ref, notes=notes, refusals=refusals,

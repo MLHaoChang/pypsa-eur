@@ -1,0 +1,340 @@
+{
+ "composed": {
+  "note": "LOLE fails the target although the ENS target is met (spec decision 2)",
+  "payload": {
+   "below_floor": false,
+   "by_period": {
+    "ALL": {
+     "eue_ci": [
+      876.0,
+      876.0
+     ],
+     "eue_mwh": 876.0,
+     "lole_ci": [
+      87.6000000000001,
+      87.6000000000001
+     ],
+     "lole_hours": 87.6000000000001
+    }
+   },
+   "certification_metric": "mc_lole",
+   "confident": false,
+   "converged": true,
+   "cov_target": 0.05,
+   "critical_feeder_note": "Must-stay-on feeders: added in closed form for crit_feeder: must-stay-on buses fed by one path inside the hub: their loss of supply while every feeder is out is added to the expected shortfall in closed form (independent outages at each feeder's unavailability); the confidence interval covers the simulation only, not the outage-rate inputs; the hub simulation still counts the cut-off load as demand, so its own shortfall is conservative in those hours.",
+   "critical_feeders": [
+    {
+     "buses": [
+      "crit"
+     ],
+     "chained": false,
+     "eue_mwh": 875.9999999999998,
+     "feeders": [
+      "crit_feeder"
+     ],
+     "lole_h": 87.60000000000008,
+     "model": "composed",
+     "mttr_hours": 8.0,
+     "name": "crit_feeder",
+     "no_data_feeders": [],
+     "own_units": false,
+     "pocket_buses": [
+      "crit"
+     ],
+     "pocket_unavailability": 0.01,
+     "q": 0.01,
+     "reason": null,
+     "upper_bound": false
+    }
+   ],
+   "critical_pocket_bound_h_per_year": null,
+   "critical_pocket_eue_overlap_bound_mwh": 0.0,
+   "critical_pocket_lole_h_per_year": 87.60000000000008,
+   "draws": 200,
+   "draws_requested": 200,
+   "dsr_note": null,
+   "engine": "mc",
+   "ens_met": true,
+   "eue_ci": [
+    876.0,
+    876.0
+   ],
+   "eue_mwh": 876.0,
+   "feeder_bound": null,
+   "fidelity": "sequential_mc",
+   "fleet_boundary": {
+    "excluded_import_links": [
+     {
+      "link": "import_poc",
+      "reason": "no outage data on the Link \u2014 import is a planning limit, not firm capacity (decision 6)"
+     }
+    ],
+    "hub_buses": [
+     "crit",
+     "island"
+    ],
+    "import_links": [
+     "import_poc"
+    ],
+    "import_units": [],
+    "removed_buses": [
+     "grid"
+    ],
+    "removed_generators": [],
+    "rule": "eh_role"
+   },
+   "fleet_scope": {
+    "copt_common_mode": null,
+    "copt_import_model": null,
+    "copt_import_note": null,
+    "critical_feeders": [
+     {
+      "buses": [
+       "crit"
+      ],
+      "chained": false,
+      "eue_mwh": 875.9999999999998,
+      "feeders": [
+       "crit_feeder"
+      ],
+      "lole_h": 87.60000000000008,
+      "model": "composed",
+      "mttr_hours": 8.0,
+      "name": "crit_feeder",
+      "no_data_feeders": [],
+      "own_units": false,
+      "pocket_buses": [
+       "crit"
+      ],
+      "pocket_unavailability": 0.01,
+      "q": 0.01,
+      "reason": null,
+      "upper_bound": false
+     }
+    ],
+    "excluded_buses": [
+     "grid"
+    ],
+    "excluded_units": [],
+    "grid_areas": [],
+    "import_cap_mw_max": 0.0,
+    "import_common_mode": [],
+    "import_common_mode_sampled": false,
+    "import_firm_mw_max": 0.0,
+    "import_firmness": "planning_limit_only",
+    "import_link_models": [
+     {
+      "basis": null,
+      "cap_mw_max": 0.0,
+      "model": "islanded",
+      "mttr_hours": null,
+      "name": "import_poc",
+      "q": null,
+      "reason": null,
+      "source": "missing"
+     }
+    ],
+    "import_links": [
+     "import_poc"
+    ],
+    "import_model": "islanded",
+    "import_units": {},
+    "mode": "hub_side",
+    "note": "MC / COPT fleet restricted to the hub side of import Link(s) import_poc: 1 grid-side bus(es) and 0 unit(s) excluded from the hub area; import peak 0 MW \u2014 import_poc: islanded (0 MW) (import_model=islanded, import_firmness=planning_limit_only)"
+   },
+   "horizon_years": 1.0000000000000002,
+   "import_firmness": "planning_limit_only",
+   "import_model": "islanded",
+   "lole_ci": [
+    87.6000000000001,
+    87.6000000000001
+   ],
+   "lole_h_per_horizon": 87.6000000000001,
+   "lole_h_per_year": 87.60000000000008,
+   "mc_lole_h": 87.60000000000008,
+   "met_on_mean": false,
+   "metric": "mc_lole",
+   "min_draws": null,
+   "n_samples": 200,
+   "resolution_floor_h": 0.26071428571428573,
+   "seed": 0,
+   "solves_charged": 0,
+   "target_basis": "h_per_year",
+   "target_lole_h": 3.0,
+   "target_lole_h_per_horizon": 3.000000000000001,
+   "target_unit": "h",
+   "time_basis": "hours_per_year",
+   "verdict": "fail",
+   "warning": "Sequential MC results rest on ONE weather realisation (the modelled horizon's profiles \u2014 no inter-annual variability); unit outages are drawn INDEPENDENT of one another (no common-mode or cold-snap-correlated derating); and demand response is EXCLUDED as a resource (DSR slacks are excluded as slacks here, but in the LP they serve demand \u2014 so part of any MC-vs-LP-proxy gap is a missing resource, not foresight)."
+  }
+ },
+ "reliable": {
+  "note": null,
+  "payload": {
+   "below_floor": false,
+   "by_period": {
+    "ALL": {
+     "eue_ci": [
+      0.8759999999999999,
+      0.8759999999999999
+     ],
+     "eue_mwh": 0.8759999999999999,
+     "lole_ci": [
+      0.08759999999960136,
+      0.08759999999960136
+     ],
+     "lole_hours": 0.08759999999960136
+    }
+   },
+   "certification_metric": "mc_lole",
+   "confident": true,
+   "converged": true,
+   "cov_target": 0.05,
+   "critical_feeder_note": "Must-stay-on feeders: added in closed form for crit_feeder: must-stay-on buses fed by one path inside the hub: their loss of supply while every feeder is out is added to the expected shortfall in closed form (independent outages at each feeder's unavailability); the confidence interval covers the simulation only, not the outage-rate inputs; the hub simulation still counts the cut-off load as demand, so its own shortfall is conservative in those hours.",
+   "critical_feeders": [
+    {
+     "buses": [
+      "crit"
+     ],
+     "chained": false,
+     "eue_mwh": 0.8759999999999997,
+     "feeders": [
+      "crit_feeder"
+     ],
+     "lole_h": 0.08759999999960134,
+     "model": "composed",
+     "mttr_hours": 8.0,
+     "name": "crit_feeder",
+     "no_data_feeders": [],
+     "own_units": false,
+     "pocket_buses": [
+      "crit"
+     ],
+     "pocket_unavailability": 1e-05,
+     "q": 1e-05,
+     "reason": null,
+     "upper_bound": false
+    }
+   ],
+   "critical_pocket_bound_h_per_year": null,
+   "critical_pocket_eue_overlap_bound_mwh": 0.0,
+   "critical_pocket_lole_h_per_year": 0.08759999999960134,
+   "draws": 200,
+   "draws_requested": 200,
+   "dsr_note": null,
+   "engine": "mc",
+   "ens_met": true,
+   "eue_ci": [
+    0.8759999999999999,
+    0.8759999999999999
+   ],
+   "eue_mwh": 0.8759999999999999,
+   "feeder_bound": null,
+   "fidelity": "sequential_mc",
+   "fleet_boundary": {
+    "excluded_import_links": [
+     {
+      "link": "import_poc",
+      "reason": "no outage data on the Link \u2014 import is a planning limit, not firm capacity (decision 6)"
+     }
+    ],
+    "hub_buses": [
+     "crit",
+     "island"
+    ],
+    "import_links": [
+     "import_poc"
+    ],
+    "import_units": [],
+    "removed_buses": [
+     "grid"
+    ],
+    "removed_generators": [],
+    "rule": "eh_role"
+   },
+   "fleet_scope": {
+    "copt_common_mode": null,
+    "copt_import_model": null,
+    "copt_import_note": null,
+    "critical_feeders": [
+     {
+      "buses": [
+       "crit"
+      ],
+      "chained": false,
+      "eue_mwh": 0.8759999999999997,
+      "feeders": [
+       "crit_feeder"
+      ],
+      "lole_h": 0.08759999999960134,
+      "model": "composed",
+      "mttr_hours": 8.0,
+      "name": "crit_feeder",
+      "no_data_feeders": [],
+      "own_units": false,
+      "pocket_buses": [
+       "crit"
+      ],
+      "pocket_unavailability": 1e-05,
+      "q": 1e-05,
+      "reason": null,
+      "upper_bound": false
+     }
+    ],
+    "excluded_buses": [
+     "grid"
+    ],
+    "excluded_units": [],
+    "grid_areas": [],
+    "import_cap_mw_max": 0.0,
+    "import_common_mode": [],
+    "import_common_mode_sampled": false,
+    "import_firm_mw_max": 0.0,
+    "import_firmness": "planning_limit_only",
+    "import_link_models": [
+     {
+      "basis": null,
+      "cap_mw_max": 0.0,
+      "model": "islanded",
+      "mttr_hours": null,
+      "name": "import_poc",
+      "q": null,
+      "reason": null,
+      "source": "missing"
+     }
+    ],
+    "import_links": [
+     "import_poc"
+    ],
+    "import_model": "islanded",
+    "import_units": {},
+    "mode": "hub_side",
+    "note": "MC / COPT fleet restricted to the hub side of import Link(s) import_poc: 1 grid-side bus(es) and 0 unit(s) excluded from the hub area; import peak 0 MW \u2014 import_poc: islanded (0 MW) (import_model=islanded, import_firmness=planning_limit_only)"
+   },
+   "horizon_years": 1.0000000000000002,
+   "import_firmness": "planning_limit_only",
+   "import_model": "islanded",
+   "lole_ci": [
+    0.08759999999960136,
+    0.08759999999960136
+   ],
+   "lole_h_per_horizon": 0.08759999999960136,
+   "lole_h_per_year": 0.08759999999960134,
+   "mc_lole_h": 0.08759999999960134,
+   "met_on_mean": true,
+   "metric": "mc_lole",
+   "min_draws": null,
+   "n_samples": 200,
+   "resolution_floor_h": 0.26071428571428573,
+   "seed": 0,
+   "solves_charged": 0,
+   "target_basis": "h_per_year",
+   "target_lole_h": 3.0,
+   "target_lole_h_per_horizon": 3.000000000000001,
+   "target_unit": "h",
+   "time_basis": "hours_per_year",
+   "verdict": "pass",
+   "warning": "Sequential MC results rest on ONE weather realisation (the modelled horizon's profiles \u2014 no inter-annual variability); unit outages are drawn INDEPENDENT of one another (no common-mode or cold-snap-correlated derating); and demand response is EXCLUDED as a resource (DSR slacks are excluded as slacks here, but in the LP they serve demand \u2014 so part of any MC-vs-LP-proxy gap is a missing resource, not foresight)."
+  }
+ }
+}

@@ -216,6 +216,11 @@ def serialise_block(content_block: Any) -> dict[str, Any]:
         out[name] = value
     return out
 
+# The only stop reasons that mean the model finished its message. Anything else
+# (max_tokens, context window, refusal, pause_turn, a missing or new reason)
+# marks it truncated, so a checked answer fails closed.
+_COMPLETE_STOPS = frozenset({"end_turn", "stop_sequence", "tool_use"})
+
 
 class AnthropicProvider:
     name = "anthropic"
@@ -290,11 +295,17 @@ class AnthropicProvider:
                 "cache_create_tokens": int(
                     getattr(usage, "cache_creation_input_tokens", 0) or 0),
             }
+            server = getattr(usage, "server_tool_use", None)
+            if server is not None:
+                # Server search and fetch calls, billed per request (issue 09).
+                usage_out["search_requests"] = int(getattr(server, "web_search_requests", 0) or 0)
+                usage_out["fetch_requests"] = int(getattr(server, "web_fetch_requests", 0) or 0)
         yield LLMEvent(
             type="message_done",
             blocks=[serialise_block(b)
                     for b in (getattr(final, "content", []) or [])],
             usage=usage_out,
+            truncated=getattr(final, "stop_reason", None) not in _COMPLETE_STOPS,
         )
 
     def probe(self, model: str) -> tuple[str, float | None]:

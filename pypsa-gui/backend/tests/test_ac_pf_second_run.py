@@ -1,9 +1,10 @@
 """A second `/run_ac_pf` on a network where AC PF already ran is refused by name.
 
-The first PF overwrites the LP flows and voltages in place and keeps the LP's
-aside in `lopf_results`. The claim nulls `lopf_results`, so a second PF would
-snapshot the PF-overwritten network as the "LOPF" baseline and fix dispatch from
-the slack-adjusted p. Until a new LOPF, the route, the load-flow verdict and the
+Since PF-SAVE-1 the first PF leaves the LP's tables live on the network and
+holds the flow's tables only in `solver_state["ac_pf_results"]`; the LP's
+record stays in `lopf_results`. The claim nulls `lopf_results`, so a second PF
+would snapshot a network whose LP record is gone and fix dispatch from the
+slack-adjusted p. Until a new LOPF, the route, the load-flow verdict and the
 chat tool refuse with `ac_pf_already_run`.
 """
 from __future__ import annotations

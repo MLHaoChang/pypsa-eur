@@ -1,0 +1,1 @@
+* Bug(pypsa-gui): The concentrator and ammonia template builds no longer depend on which networks the process built earlier, so their input fingerprints are the same in a fresh process. Experiment preflight reads both input fingerprints in one walk of the inputs.

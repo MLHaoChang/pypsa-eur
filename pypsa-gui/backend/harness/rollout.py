@@ -14,7 +14,14 @@ def profile_enabled(profile):
         return False
     if value is None:
         return profile not in calculations.OPT_IN_PROFILES
-    return profile in value.split(",")
+    listed = value.split(",")
+    # a /2 profile runs when its /1 predecessor is listed: the operator opted into the checked figure (AA 28)
+    # a /3 runs when its /2 or that one's /1 is listed (AA 35)
+    while profile is not None:
+        if profile in listed:
+            return True
+        profile = calculations.PREDECESSORS.get(profile)
+    return False
 
 
 def effects_enabled():

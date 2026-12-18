@@ -1,13 +1,22 @@
-"""Bounded, raw-source generator calculations; never a total-system-cost alias."""
+"""Bounded, raw-source generator calculations; never a total-system-cost alias.
+
+A profile's definition hash (`definition_hash`) covers each metric's label, unit
+and formula_id and the checked-answer renderer's version, not the formula code.
+A change to a formula's arithmetic must bump its formula_id (``x/1`` -> ``x/2``),
+or a record checked under the old formula reads as if nothing changed.
+"""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from numbers import Real
 
 import pandas as pd
 
 from services import workflow_tools
+from harness import ac_branch_calculations as ac_branch
 from harness import branch_calculations as branch
 from harness import capacity_calculations as capacity
 from harness import carrier_calculations as carrier
@@ -17,12 +26,19 @@ from harness import emissions_calculations as emissions
 from harness import energy_balance_calculations as balance
 from harness import grid_readiness_calculations as readiness
 from harness import investment_calculations as investment
+from harness import losses_calculations as losses
 from harness import lost_load_calculations as lost_load
 from harness import price_calculations as price
 from harness import site_import_calculations as site_import
 from harness import storage_cycles_calculations as cycles
 from harness import storage_calculations as storage
 from harness import storage_costs
+from harness import solve_validity
+from harness import time_to_power_calculations as time_to_power
+from harness import system_cost_calculations as system_cost
+from harness import renewable_share_calculations as renewable_share
+from harness import link_flow_calculations as link_flow
+from harness import store_dispatch_calculations as store_dispatch
 
 PROFILE = "generator-dispatch/1"
 MAX_SNAPSHOTS = 512
@@ -81,13 +97,19 @@ COMPARISON_METRICS = {
     },
 }
 DEFINITIONS = {**METRICS, **COST_METRICS, **COMPARISON_METRICS, **storage.METRICS, **storage_costs.METRICS,
-               **carrier.METRICS, **branch.METRICS, **branch.NETWORK_METRICS,
+               **carrier.METRICS, **branch.METRICS, **branch.NETWORK_METRICS, **ac_branch.METRICS,
                **lost_load.METRICS, **price.METRICS, **emissions.GENERATOR_METRICS,
                **emissions.NETWORK_METRICS, **curtailment.METRICS, **capacity.METRICS,
                **cycles.METRICS, **balance.METRICS, **site_import.METRICS, **investment.METRICS,
                **investment.LCOE_METRICS, **copt_screen.METRICS,
-               **readiness.METRICS}
+               **readiness.METRICS, **time_to_power.METRICS, **losses.METRICS, **system_cost.METRICS,
+               **renewable_share.METRICS, **link_flow.METRICS, **store_dispatch.METRICS}
 COST_PROFILES = frozenset({"generator-cost/1", "network-linear-cost/1", storage_costs.PROFILE})
+# AA-09 S2: a retained baseline is comparable only on these scope keys, the same
+# window identity (fact_identity.window: boundaries, snapshot count, weight basis)
+# and the compared metric's unit. The conversation and the calculation share them.
+COMPARISON_KEYS = ("profile", "project_id", "entity_id", "start", "end", "cost_basis")
+COMPARED_METRIC = "total_cost"
 STORAGE_PROFILES = frozenset({storage.PROFILE, storage_costs.PROFILE})
 PROFILES = {
     PROFILE: tuple(METRICS),
@@ -97,28 +119,42 @@ PROFILES = {
     storage_costs.PROFILE: tuple(storage.METRICS) + tuple(storage_costs.METRICS) + tuple(COST_METRICS),
     carrier.PROFILE: tuple(carrier.METRICS),
     branch.PROFILE: tuple(branch.METRICS),
+    branch.PROFILE_V2: tuple(branch.METRICS_V2),
     branch.NETWORK_PROFILE: tuple(branch.NETWORK_METRICS),
+    ac_branch.PROFILE: tuple(ac_branch.METRICS),
+    ac_branch.PROFILE_V2: tuple(ac_branch.METRICS_V2),
     lost_load.PROFILE: tuple(lost_load.METRICS),
     price.PROFILE: tuple(price.METRICS),
     emissions.GENERATOR_PROFILE: tuple(emissions.GENERATOR_METRICS),
     emissions.NETWORK_PROFILE: tuple(emissions.NETWORK_METRICS),
     curtailment.PROFILE: tuple(curtailment.METRICS),
-    capacity.PROFILE: tuple(capacity.METRICS),
+    losses.PROFILE: tuple(losses.METRICS),
+    capacity.PROFILE: capacity.DEFAULT_METRICS,
     cycles.PROFILE: tuple(cycles.METRICS),
     balance.PROFILE: tuple(balance.METRICS),
     site_import.PROFILE: tuple(site_import.METRICS),
     investment.PROFILE: tuple(investment.METRICS),
     investment.LCOE_PROFILE: tuple(investment.LCOE_METRICS),
     copt_screen.PROFILE: tuple(copt_screen.METRICS),
+    investment.PROFILE_V2: tuple(investment.METRICS_V2),
+    investment.PROFILE_V3: tuple(investment.METRICS_V3),
+    investment.LCOE_PROFILE_V2: tuple(investment.LCOE_METRICS_V2),
+    copt_screen.PROFILE_V2: tuple(copt_screen.METRICS_V2),
     readiness.PROFILE: tuple(readiness.METRICS),
+    time_to_power.PROFILE: tuple(time_to_power.METRICS),
+    system_cost.PROFILE: tuple(system_cost.METRICS),
+    renewable_share.PROFILE: tuple(renewable_share.METRICS),
+    link_flow.PROFILE: tuple(link_flow.METRICS),
+    store_dispatch.PROFILE: tuple(store_dispatch.METRICS),
 }
 # Profiles added after the pilot's first five run only when listed explicitly
 # in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES (`rollout.profile_enabled`).
-OPT_IN_PROFILES = frozenset({carrier.PROFILE, *branch.PROFILES, lost_load.PROFILE, price.PROFILE,
+OPT_IN_PROFILES = frozenset({carrier.PROFILE, *branch.PROFILES, *ac_branch.PROFILES, lost_load.PROFILE, price.PROFILE,
                              *emissions.PROFILES, curtailment.PROFILE, capacity.PROFILE,
                              cycles.PROFILE, balance.PROFILE, site_import.PROFILE,
-                             *investment.PROFILES, copt_screen.PROFILE,
-                             readiness.PROFILE})
+                             *investment.PROFILES, *copt_screen.PROFILES,
+                             readiness.PROFILE, time_to_power.PROFILE, losses.PROFILE, system_cost.PROFILE,
+                             renewable_share.PROFILE, link_flow.PROFILE, store_dispatch.PROFILE})
 DISCLOSURE = (
     "Energy uses generator snapshot weights; expenditure uses objective snapshot weights. "
     "Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. "
@@ -145,21 +181,44 @@ def _series(component, attribute, entity, index):
     return [_number(component.static.at[entity, attribute])] * len(index)
 
 
-def solve_matches_inputs(ctx):
+def solve_matches_inputs(ctx, after_pf=False):
     """Both recorded solve fingerprints match the current inputs: the lossy one
     and the exact one the Load flow tab requires. After an AC power flow the
-    live outputs are PF values (ac_pf_service overwrites them and keeps the LP
-    aside), so the live network no longer holds the LP solve."""
+    live network keeps the LP's tables (owner decision PF-SAVE-1: the flow's
+    live only in `ac_pf_results`), so the LP solve stays current through a
+    flow chained to it (`lopf+ac_pf_ok`) and through a failed one; a flow
+    record needs the LP's record beside it. A standalone flow (condition
+    `ac_pf_ok`) reads not current to an LP-only reader: it fails closed.
+    `after_pf` (study harness 15) also asks that a flow there ran on the
+    current edit counter and succeeded (a PF result, never an LP one)."""
     n, state = ctx.network, ctx.solver_state
+    flowed = state.get("ac_pf_results") is not None
+    condition = state.get("condition")
+    if after_pf and flowed and (
+        state.get("ac_pf_network_revision") != int(getattr(ctx, "network_revision", 0) or 0)
+        or condition != "lopf+ac_pf_ok"
+    ):
+        return False
+    from services.run_grid_pf import AC_PF_FAILED
+
+    # A flow that failed restores the LP's tables too (`ac_pf_service.run_ac_pf_stage`): the
+    # failure is judged by the PF rules alone (GK B SH-15 (1)); no other suffix is accepted.
+    lp_kept = (
+        condition == "optimal"
+        or (flowed and condition == "lopf+ac_pf_ok")
+        or (isinstance(condition, str) and condition.startswith(AC_PF_FAILED))
+    )
     return (
-        state.get("ac_pf_results") is None
-        and state.get("lopf_results") is None
+        # A flow keeps the LP's record beside its own; an LP record alone is no solve's.
+        flowed == (state.get("lopf_results") is not None)
         and state.get("status") == "completed"
-        and state.get("condition") == "optimal"
+        and lp_kept
+        # Matched under every recipe (FP-OLD-1).
         and n.meta.get("assistant_solve_input_fingerprint")
-        == workflow_tools._network_input_fingerprint(ctx)
+        == workflow_tools.matching_input_fingerprint(ctx, n.meta.get("assistant_solve_input_fingerprint"))
         and n.meta.get("assistant_solve_exact_input_fingerprint")
-        == workflow_tools._network_input_fingerprint(ctx, exact=True)
+        == workflow_tools.matching_input_fingerprint(
+            ctx, n.meta.get("assistant_solve_exact_input_fingerprint"), exact=True)
     )
 
 
@@ -209,7 +268,9 @@ def source(ctx, entity):
         "p_min": _series(generators, "p_min_pu", entity, index),
         "p_max": _series(generators, "p_max_pu", entity, index),
     }
-    fingerprint = workflow_tools._network_input_fingerprint(ctx)
+    # Matched against the solve's recorded fingerprint under every recipe (FP-OLD-1).
+    fingerprint = workflow_tools.matching_input_fingerprint(
+        ctx, n.meta.get("assistant_solve_input_fingerprint"))
     state = ctx.solver_state
     valid_solve = solve_matches_inputs(ctx)
     return {
@@ -307,16 +368,126 @@ def calculate(raw, entity):
     return facts, slots
 
 
+# The version of the checked-answer text renderer (`assurance.Turn.validate_profile`).
+# Bump it when that renderer changes how a checked value is worded; every
+# profile's definition hash then changes with it.
+RENDERER_VERSION = 1
+
+
+def _no_floats(value):
+    """Refuse a float anywhere in the hash input: its JSON spelling is not canonical."""
+    if isinstance(value, float):
+        raise TypeError("definition_hash_float")
+    if isinstance(value, dict):
+        for item in value.values():
+            _no_floats(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _no_floats(item)
+
+
+def definition_hash(profile, metrics=None):
+    """``"sha256:<hex>"`` over the profile's metrics in order (or `metrics`,
+    the ones a scope requested, in their requested order), each metric's
+    label, unit and formula_id (as `definition` gives them for this profile) and
+    `RENDERER_VERSION`; canonical JSON (sorted keys, no spaces, UTF-8).
+
+    The hash covers formula ids, not formula code: a formula change must bump
+    its formula_id. A metric without a definition (the "unsupported" fallback)
+    and an unknown profile are refused, never hashed; so is a float input.
+    """
+    rows = []
+    for metric in PROFILES[profile] if metrics is None else metrics:
+        d = definition(metric, profile)
+        if d["formula_id"] == "unsupported":
+            raise ValueError("unsupported_metric_definition")
+        rows.append({"metric": metric, "label": d["label"], "unit": d["unit"],
+                     "formula_id": d["formula_id"]})
+    payload = {"metrics": rows, "renderer_version": RENDERER_VERSION}
+    _no_floats(payload)
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# A /2 profile names the same metrics as its /1 predecessor with the ruled figure labels (AA 28).
+PROFILE_DEFINITIONS = {
+    investment.PROFILE_V2: investment.METRICS_V2,
+    investment.PROFILE_V3: investment.METRICS_V3,
+    investment.LCOE_PROFILE_V2: investment.LCOE_METRICS_V2,
+    copt_screen.PROFILE_V2: copt_screen.METRICS_V2,
+    branch.PROFILE_V2: branch.METRICS_V2,
+    ac_branch.PROFILE_V2: ac_branch.METRICS_V2,
+}
+# successor -> predecessor: listing the /1 id in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES enables its /2, and
+# listing the /2 (or /1) enables investment-case/3 (rollout.profile_enabled walks the chain).
+PREDECESSORS = {
+    investment.PROFILE_V2: investment.PROFILE,
+    investment.PROFILE_V3: investment.PROFILE_V2,
+    investment.LCOE_PROFILE_V2: investment.LCOE_PROFILE,
+    copt_screen.PROFILE_V2: copt_screen.PROFILE,
+    branch.PROFILE_V2: branch.PROFILE,
+    ac_branch.PROFILE_V2: ac_branch.PROFILE,
+}
+
+
 def definition(metric, profile=None):
+    if metric == "cost_delta":
+        # AA-09 S2: a delta keeps the compared metric's unit; a change of a
+        # percentage is in percentage points.
+        unit = definition(COMPARED_METRIC, profile)["unit"]
+        return {**DEFINITIONS[metric], "unit": "pp" if unit == "%" else unit}
     if profile == storage_costs.PROFILE and metric == "total_cost":
         return storage_costs.TOTAL_DEFINITION
+    if profile in PROFILE_DEFINITIONS and metric in PROFILE_DEFINITIONS[profile]:
+        return PROFILE_DEFINITIONS[profile][metric]
     return DEFINITIONS.get(
         metric, {"label": metric, "unit": "", "formula_id": "unsupported"}
     )
 
 
+def slot_warnings(slots):
+    """The "<metric>: <reason>" line for each slot not answered: the answer's
+    receipt limitations and the checked chart's warnings (AA-05 S5b B3)."""
+    return [s["metric"] + ": " + s["reason"] for s in slots if s["disposition"] != "answered"]
+
+
+# Result slots a receipt admits (`assurance_shapes.Receipt.result_slots`).
+MAX_RESULT_SLOTS = 20
+
+
+def required_warnings(raw, scope):
+    """The required warning slots of a profile's evidence (AA-13, A2.8): [] for
+    every profile but `ac-branch-loading/1`. Each one stays in the receipt's
+    `result_slots`, before the metric slots, whatever metrics were requested,
+    so `request_complete` stays false while it is there.
+
+    The cap rule: a warning counts toward the twenty result slots and is never
+    dropped. So a request whose metrics plus its warnings exceed twenty is
+    refused at capture (`too_many_metrics_for_warnings`), before any slot is
+    built: with one warning, nineteen metrics are checked and twenty refused.
+    """
+    from harness.assurance_scope import every_entity
+
+    if every_entity(scope) or scope["profile"] not in ac_branch.PROFILES:
+        return []
+    warnings = ac_branch.required_warnings(raw, scope)
+    if warnings and len(requested_metrics(scope)) + len(warnings) > MAX_RESULT_SLOTS:
+        raise ValueError("too_many_metrics_for_warnings")
+    return warnings
+
+
 def requested_metrics(scope):
     return scope.get("metrics", PROFILES[scope["profile"]])
+
+
+def scope_definition_hash(scope):
+    """`definition_hash` over the metrics `scope` requests (comparison and
+    optional metrics included), or None when one has no definition: such a
+    record is captured with its hash not recorded, never refused here."""
+    try:
+        return definition_hash(scope["profile"], requested_metrics(scope))
+    except ValueError:
+        return None
 
 
 def _window(raw, scope):
@@ -337,8 +508,61 @@ def _window(raw, scope):
     }
 
 
+def _every_source(ctx, scope):
+    """Every entity of the scope's class, sorted, counted against the answer bound
+    before any entity is read or calculated (issue 10 K1, K4)."""
+    from harness import answer_sections
+
+    names = sorted(str(name) for name in ctx.network.components[scope["component_class"]].static.index)
+    if not names:
+        raise ValueError("empty_population")
+    # A receipt slot names its entity in at most 128 characters (UTF-16 units in the
+    # browser); refuse before any calculation rather than publish an answer that fails read-back.
+    if any(len(name.encode("utf-16-le")) // 2 > 128 for name in names):
+        raise ValueError("population_name_too_long")
+    answer_sections.admit(len(names), len(requested_metrics(scope)))
+    if scope["profile"] == PROFILE:
+        members = {name: {"generators": {name: source(ctx, name)}, "passive_costs": [],
+                          "unsupported_cost_components": []} for name in names}
+        index = members[names[0]]["generators"][names[0]]["index"]
+    else:
+        members = {name: branch.source(ctx, name, False, scope["component_class"], scope["profile"])
+                   for name in names}
+        index = members[names[0]]["index"]
+    population = {"version": 1, "component_class": scope["component_class"], "entities": names,
+                  "index": index, "members": members}
+    if scope["profile"] != PROFILE:
+        # branch-loading/1 and /2 "*" cover Lines; Transformers are named as excluded.
+        population["transformers_excluded"] = len(ctx.network.components["Transformer"].static)
+    return population
+
+
+def _every_calculate(raw, scope):
+    """Each member through its own one-entity profile; a fact's path names its member."""
+    if raw.get("version") != 1 or raw.get("component_class") != scope["component_class"]:
+        raise ValueError("population_source_identity")
+    facts, slots = [], []
+    for i, name in enumerate(raw["entities"]):
+        member_facts, member_slots = scoped_calculate(raw["members"][name], {**scope, "entity_id": name})
+        facts += [{**f, "path": f"/{i}{f['path']}"} for f in member_facts]
+        slots += member_slots
+    return facts, slots
+
+
 def scoped_source(ctx, scope, owner=None, investment_state=None):
-    """Capture complete raw populations under the existing project lock."""
+    """Capture complete raw populations under the existing project lock, with
+    the solve's LP/MIP classification and gap (assistant-assurance 10, S2)."""
+    raw = _scoped_source(ctx, scope, owner, investment_state)
+    if isinstance(raw, dict):
+        raw["solve"] = solve_validity.capture(ctx)
+    return raw
+
+
+def _scoped_source(ctx, scope, owner=None, investment_state=None):
+    from harness.assurance_scope import every_entity
+
+    if every_entity(scope):
+        return _every_source(ctx, scope)
     if scope["profile"] == carrier.PROFILE:
         return carrier.source(ctx, scope["entity_id"])
     if scope["profile"] == lost_load.PROFILE:
@@ -349,6 +573,8 @@ def scoped_source(ctx, scope, owner=None, investment_state=None):
         return emissions.source(ctx, scope["entity_id"], scope["profile"] == emissions.NETWORK_PROFILE)
     if scope["profile"] == curtailment.PROFILE:
         return curtailment.source(ctx, scope["entity_id"])
+    if scope["profile"] == losses.PROFILE:
+        return losses.source(ctx, scope["entity_id"])
     if scope["profile"] == capacity.PROFILE:
         return capacity.source(ctx, scope["entity_id"], scope.get("component_class"))
     if scope["profile"] == cycles.PROFILE:
@@ -357,15 +583,27 @@ def scoped_source(ctx, scope, owner=None, investment_state=None):
         return balance.source(ctx, scope["entity_id"])
     if scope["profile"] == site_import.PROFILE:
         return site_import.source(ctx, scope["entity_id"])
-    if scope["profile"] == copt_screen.PROFILE:
-        return copt_screen.source(ctx, scope["entity_id"])
+    if scope["profile"] in copt_screen.PROFILES:
+        return copt_screen.source(ctx, scope["entity_id"], scope["profile"])
     if scope["profile"] == readiness.PROFILE:
         return readiness.source(ctx, scope["entity_id"])
+    if scope["profile"] == time_to_power.PROFILE:
+        return time_to_power.source(ctx, scope["entity_id"])
+    if scope["profile"] == system_cost.PROFILE:
+        return system_cost.source(ctx, scope["entity_id"])
+    if scope["profile"] == renewable_share.PROFILE:
+        return renewable_share.source(ctx, scope["entity_id"])
+    if scope["profile"] == link_flow.PROFILE:
+        return link_flow.source(ctx, scope["entity_id"])
+    if scope["profile"] == store_dispatch.PROFILE:
+        return store_dispatch.source(ctx, scope["entity_id"])
     if scope["profile"] in investment.PROFILES:
         return investment.source(ctx, scope["entity_id"], investment_state, scope["profile"])
     if scope["profile"] in branch.PROFILES:
         return branch.source(ctx, scope["entity_id"], scope["profile"] == branch.NETWORK_PROFILE,
-                             scope.get("component_class"))
+                             scope.get("component_class"), scope["profile"])
+    if scope["profile"] in ac_branch.PROFILES:
+        return ac_branch.source(ctx, scope["entity_id"], scope.get("component_class"), scope["profile"])
     if scope["profile"] in STORAGE_PROFILES:
         adapter = storage_costs if scope["profile"] == storage_costs.PROFILE else storage
         return _comparison({"storage_unit": adapter.source(ctx, scope["entity_id"])}, scope, owner)
@@ -511,17 +749,7 @@ def _comparison(raw, scope, owner):
         not base_scope.get("retain")
         or base_scope.get("comparison_evidence_id")
         or scope["profile"] == PROFILE
-        or any(
-            base_scope.get(k) != scope.get(k)
-            for k in (
-                "profile",
-                "project_id",
-                "entity_id",
-                "start",
-                "end",
-                "cost_basis",
-            )
-        )
+        or comparison_mismatch(raw, scope, baseline)
     ):
         raise ValueError("incompatible_comparison_basis")
     return {
@@ -535,12 +763,83 @@ def _comparison(raw, scope, owner):
     }
 
 
+def _comparison_index(raw, scope):
+    """The candidate's captured snapshot index, as the evidence record reads it."""
+    if scope["profile"] in STORAGE_PROFILES:
+        return raw["storage_unit"]["index"]
+    return next(iter(raw["generators"].values()))["index"]
+
+
+def _period(raw, scope):
+    """The in-window snapshot index and objective weights, exactly as captured.
+
+    Only the comparable cost profiles' raw shapes are read; any other shape, a
+    population whose members disagree or a window not in the index raises."""
+    if scope["profile"] == storage_costs.PROFILE:
+        unit = raw["storage_unit"]
+        pairs = [(unit["index"], unit["costs"]["objective_weight"])]
+    elif scope["profile"] in ("generator-cost/1", "network-linear-cost/1"):
+        pairs = [(g["index"], g["inputs"]["objective_weight"]) for g in raw["generators"].values()]
+    else:
+        raise ValueError("unknown_period_shape")
+    index, weights = pairs[0]
+    if any(p != pairs[0] for p in pairs) or len(index) != len(weights):
+        raise ValueError("unknown_period_shape")
+    a = index.index(scope["start"]) if "start" in scope else 0
+    b = index.index(scope["end"]) + 1 if "end" in scope else len(index)
+    if b <= a:
+        raise ValueError("unknown_period_shape")
+    return list(index[a:b]), list(weights[a:b])
+
+
+def comparison_mismatch(raw, scope, baseline):
+    """The first of window/basis/period/unit on which a sealed baseline record
+    differs from the candidate (its raw and scope), or None when comparable.
+
+    Period is the record's stored window (AA-05 S5a) and, exactly, the two raws'
+    in-window snapshot index and objective weights; anything unreadable is a
+    mismatch, never a match. Unit is the baseline's sealed fact unit against the
+    candidate's current definition."""
+    from harness import fact_identity
+
+    base_scope = baseline.get("request_scope") or {}
+    for key in COMPARISON_KEYS:
+        if base_scope.get(key) != scope.get(key):
+            return key
+    try:
+        base_window = baseline["window"]
+        window = fact_identity.window(_comparison_index(raw, scope), scope)
+        if base_window["snapshots"] is None or any(
+            base_window[k] != window[k] for k in ("start", "end", "snapshots")
+        ):
+            return "period"
+        base_basis = base_window["weight_basis"].get(COMPARED_METRIC)
+        if base_basis is not None and base_basis != window["weight_basis"].get(COMPARED_METRIC):
+            return "period"
+        if _period(raw, scope) != _period(baseline["raw"], base_scope):
+            return "period"
+    except (KeyError, TypeError, ValueError, AttributeError, StopIteration, IndexError):
+        return "period"
+    # A baseline without the compared fact stays comparable: its slot reads
+    # unavailable (baseline_total_unavailable), never 0.
+    units = {f.get("unit") for f in baseline.get("facts") or () if f.get("metric") == COMPARED_METRIC}
+    if units - {definition(COMPARED_METRIC, scope["profile"])["unit"]}:
+        return "unit"
+    return None
+
+
 def scoped_calculate(raw, scope):
     """A bounded calculation DAG; missing dependencies never become zero."""
+    from harness.assurance_scope import every_entity
+
+    if every_entity(scope):
+        return _every_calculate(raw, scope)
     if scope["profile"] == carrier.PROFILE:
         return carrier.calculate(raw, scope)
     if scope["profile"] in branch.PROFILES:
         return branch.calculate(raw, scope)
+    if scope["profile"] in ac_branch.PROFILES:
+        return ac_branch.calculate(raw, scope)
     if scope["profile"] == lost_load.PROFILE:
         return lost_load.calculate(raw, scope)
     if scope["profile"] == price.PROFILE:
@@ -549,6 +848,8 @@ def scoped_calculate(raw, scope):
         return emissions.calculate(raw, scope)
     if scope["profile"] == curtailment.PROFILE:
         return curtailment.calculate(raw, scope)
+    if scope["profile"] == losses.PROFILE:
+        return losses.calculate(raw, scope)
     if scope["profile"] == capacity.PROFILE:
         return capacity.calculate(raw, scope)
     if scope["profile"] == cycles.PROFILE:
@@ -559,10 +860,20 @@ def scoped_calculate(raw, scope):
         return site_import.calculate(raw, scope)
     if scope["profile"] in investment.PROFILES:
         return investment.calculate(raw, scope)
-    if scope["profile"] == copt_screen.PROFILE:
+    if scope["profile"] in copt_screen.PROFILES:
         return copt_screen.calculate(raw, scope)
     if scope["profile"] == readiness.PROFILE:
         return readiness.calculate(raw, scope)
+    if scope["profile"] == time_to_power.PROFILE:
+        return time_to_power.calculate(raw, scope)
+    if scope["profile"] == system_cost.PROFILE:
+        return system_cost.calculate(raw, scope)
+    if scope["profile"] == renewable_share.PROFILE:
+        return renewable_share.calculate(raw, scope)
+    if scope["profile"] == link_flow.PROFILE:
+        return link_flow.calculate(raw, scope)
+    if scope["profile"] == store_dispatch.PROFILE:
+        return store_dispatch.calculate(raw, scope)
     if scope["profile"] == storage.PROFILE:
         return storage.calculate(raw["storage_unit"], scope)
     if scope["profile"] == storage_costs.PROFILE:
@@ -694,18 +1005,31 @@ def _comparison_values(raw, available, reasons):
     if "comparison" in comparison["raw"]:
         raise ValueError("nested_comparison")
     baseline_facts, _ = scoped_calculate(comparison["raw"], comparison["scope"])
-    base = next((f["value"] for f in baseline_facts if f["metric"] == "total_cost"), None)
-    if base is not None and "total_cost" in available:
-        available["cost_delta"] = available["total_cost"] - base
-        if base != 0:
+    # A missing or None baseline total reads unavailable, never 0.
+    base = next((f["value"] for f in baseline_facts if f["metric"] == COMPARED_METRIC), None)
+    # A percent of a percent is not stated; the delta is in percentage points.
+    percent = definition(COMPARED_METRIC, comparison["scope"]["profile"])["unit"] == "%"
+    if base is not None and COMPARED_METRIC in available:
+        available["cost_delta"] = available[COMPARED_METRIC] - base
+        if base != 0 and not percent:
             available["cost_change_percent"] = available["cost_delta"] / abs(base) * 100
     reasons["cost_delta"] = "baseline_total_unavailable"
-    reasons["cost_change_percent"] = "baseline_denominator_zero_or_unavailable"
+    reasons["cost_change_percent"] = (
+        "derived_unit_mismatch" if percent else "baseline_denominator_zero_or_unavailable"
+    )
+    if "cost_delta" in available:
+        # A delta inside the two solves' combined MIP gap has no established sign.
+        limit = solve_validity.raw_delta_limit(
+            available["cost_delta"], raw.get("solve"), comparison["raw"].get("solve"))
+        if limit:
+            for metric in ("cost_delta", "cost_change_percent"):
+                available.pop(metric, None)
+                reasons[metric] = limit
 
 
 def _comparison_disclosure(scope):
     return (
-        " Comparison uses candidate minus baseline, divided by the absolute baseline total for percentage change."
+        " A comparison uses the candidate minus the baseline. The percentage change divides that by the absolute baseline total."
         if scope.get("comparison_evidence_id") else ""
     )
 
@@ -715,6 +1039,8 @@ def disclosure(scope):
         return carrier.DISCLOSURE
     if scope["profile"] in branch.PROFILES:
         return branch.DISCLOSURE
+    if scope["profile"] in ac_branch.PROFILES:
+        return ac_branch.DISCLOSURE
     if scope["profile"] == lost_load.PROFILE:
         return lost_load.DISCLOSURE
     if scope["profile"] == price.PROFILE:
@@ -723,22 +1049,34 @@ def disclosure(scope):
         return emissions.DISCLOSURE
     if scope["profile"] == curtailment.PROFILE:
         return curtailment.DISCLOSURE
+    if scope["profile"] == losses.PROFILE:
+        return losses.DISCLOSURE
     if scope["profile"] == capacity.PROFILE:
-        return capacity.DISCLOSURE
+        return capacity.disclosure(scope)
     if scope["profile"] == cycles.PROFILE:
         return cycles.DISCLOSURE
     if scope["profile"] == balance.PROFILE:
         return balance.DISCLOSURE
     if scope["profile"] == site_import.PROFILE:
         return site_import.DISCLOSURE
-    if scope["profile"] == investment.PROFILE:
+    if scope["profile"] in (investment.PROFILE, investment.PROFILE_V2, investment.PROFILE_V3):
         return investment.DISCLOSURE
-    if scope["profile"] == investment.LCOE_PROFILE:
+    if scope["profile"] in investment.LCOE_PROFILES:
         return investment.LCOE_DISCLOSURE
-    if scope["profile"] == copt_screen.PROFILE:
+    if scope["profile"] in copt_screen.PROFILES:
         return copt_screen.DISCLOSURE
     if scope["profile"] == readiness.PROFILE:
         return readiness.DISCLOSURE
+    if scope["profile"] == time_to_power.PROFILE:
+        return time_to_power.DISCLOSURE
+    if scope["profile"] == system_cost.PROFILE:
+        return system_cost.DISCLOSURE
+    if scope["profile"] == renewable_share.PROFILE:
+        return renewable_share.DISCLOSURE
+    if scope["profile"] == link_flow.PROFILE:
+        return link_flow.DISCLOSURE
+    if scope["profile"] == store_dispatch.PROFILE:
+        return store_dispatch.DISCLOSURE
     if scope["profile"] == storage_costs.PROFILE:
         return storage_costs.disclosure(scope)
     if scope["profile"] == storage.PROFILE:
@@ -749,10 +1087,10 @@ def disclosure(scope):
     if not basis:
         return "Cost accounting requires an explicit currency, price year and annual fixed-cost allocation."
     return (
-        f"Declared model basis: {basis['currency']}, price year {basis['price_year']}; "
-        f"annual fixed-cost fraction {basis['annual_fixed_cost_fraction']}. "
-        "Capital cost is treated as an annual capacity charge on total installed capacity; "
-        "this is not the solver objective or a discounted NPV. Expenditure uses objective weights. "
+        f"The declared model basis is {basis['currency']}, price year {basis['price_year']}. "
+        f"The annual fixed-cost fraction is {basis['annual_fixed_cost_fraction']}. "
+        "Capital cost is treated as an annual capacity charge on the total installed capacity. "
+        "This is not the optimisation objective or a discounted net present value. Expenditure uses the objective weights. "
         "The declared price year is an assumption, not a verified currency conversion. "
         "Only linear generator operation and passive branch capacity costs are supported."
         + _comparison_disclosure(scope)

@@ -29,25 +29,21 @@ import { fieldLabel, fmt, sentence } from '../components/series/SeriesKit'
 import { errorText } from '../api/profiles'
 import DefaultsReview from '../components/series/DefaultsReview'
 import { WeatherBar } from '../components/series/WeatherBar'
-import { generateAndApply, readyRows } from '../components/series/renewableGeneration'
-import { MissingCoordinatesBanner, ReadinessBadge } from '../components/series/RenewableReadiness'
-import { profilesApi, type ReadinessRow } from '../api/profiles'
+import TimeBaseBlock from '../components/timeBase/TimeBaseBlock'
+import RenewableTuner from '../components/series/RenewableTuner'
+import { generateAndApply, notReadyReason, readyRows } from '../components/series/renewableGeneration'
+import { MissingCoordinatesBanner, ReadinessBadge, UnrecordedSourceBanner } from '../components/series/RenewableReadiness'
+import { profilesApi, seriesApi, type ReadinessRow } from '../api/profiles'
+import { SERIES_COLOURS } from '../components/charts/chartTheme'
 
-const EDITOR_TITLE = { load: 'Profile', availability: 'Availability', price: 'Price' } as const
+const EDITOR_TITLE = { load: 'Profile', availability: 'Availability', price: 'Price', tune: 'Tune the profile' } as const
 
 // ── Config ─────────────────────────────────────────────────────────────────────
 
-const ACCENT = '#2f81f7'
+const ACCENT = 'var(--color-chart-key)'
 
-// Qualitative palette used when stacking many series in the aggregate view.
-// Each column index gets a distinct, visually-separable colour.
-const PALETTE = [
-  '#2f81f7', '#f97316', '#10b981', '#ec4899', '#a855f7', '#eab308',
-  '#06b6d4', '#ef4444', '#84cc16', '#6366f1', '#f43f5e', '#14b8a6',
-  '#0ea5e9', '#d946ef', '#22c55e', '#fb923c', '#8b5cf6', '#facc15',
-  '#0284c7', '#be123c', '#65a30d', '#7c3aed', '#dc2626', '#0d9488',
-]
-const colorFor = (i: number) => PALETTE[i % PALETTE.length]
+// Stacked series take the theme's series tokens in order (they repeat past the eighth).
+const colorFor = (i: number) => SERIES_COLOURS[i % SERIES_COLOURS.length]
 
 type TabId = 'loads' | 'renewable' | 'conventional' | 'dr' | 'links'
 
@@ -96,7 +92,7 @@ const CONV_ATTRS: ConvAttrConfig[] = [
     description: 'Time-varying upper bound on dispatch (e.g. nuclear refuelling, coal outages, hydro derating).' },
   { id: 'p_min_pu',      label: 'Must-run',     Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch: forces the plant to produce at least this share of its capacity every hour.' },
-  { id: 'marginal_cost', label: 'Marginal cost', Icon: Coins, unit: '€/MWh',
+  { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',
     description: 'Hourly dispatch cost (€/MWh). Overrides the static price per hour: fuel-price traces, market scenarios. To clear it, upload a profile with empty cells.' },
 ]
 
@@ -121,10 +117,10 @@ const DR_ATTRS: ConvAttrConfig[] = [
 type LinkAttr = 'p_max_pu' | 'p_min_pu' | 'marginal_cost'
 const LINK_ATTRS: ConvAttrConfig[] = [
   { id: 'p_max_pu',      label: 'Availability', Icon: Gauge, unit: 'pu',
-    description: 'Time-varying upper bound on |p0| ÷ p_nom_opt. Caps how much the Link can dispatch each hour.' },
+    description: 'Time-varying upper bound on |p0| ÷ the optimised capacity. Caps how much the Link can dispatch each hour.' },
   { id: 'p_min_pu',      label: 'Must-run', Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch (forces the Link to dispatch at least this much). Pair with the same availability profile to make the Link follow an exact must-run schedule (e.g. fixed datacenter load).' },
-  { id: 'marginal_cost', label: 'Marginal cost', Icon: Coins, unit: '€/MWh',
+  { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',
     description: 'Per-MWh dispatch cost for the Link itself (in addition to bus0 input cost). Drives the LP’s decision on when to use this Link vs alternatives.' },
 ]
 
@@ -250,7 +246,7 @@ function UploadReceipt({ receipt, onDismiss, onTemplate, editorFor }: {
       {refusal && (
         <p className="text-red-600" data-testid="receipt-refusal">
           {refusal}{' '}
-          <button type="button" className="text-accent hover:underline" onClick={onTemplate}>
+          <button type="button" className="text-link underline underline-offset-2" onClick={onTemplate}>
             Download the template
           </button>{' '}for the expected columns.
         </p>
@@ -263,7 +259,7 @@ function UploadReceipt({ receipt, onDismiss, onTemplate, editorFor }: {
             {m.new
               ? <>{top} {m.old ? `${fmt(m.old.peak, 3)} → ` : ''}{fmt(m.new.peak, 3)}{unit}, mean {m.old ? `${fmt(m.old.mean, 3)} → ` : ''}{fmt(m.new.mean, 3)}{unit}</>
               : 'updated'}
-            {open && <>{' '}<button type="button" className="text-accent hover:underline" onClick={open}>Open its editor ›</button></>}
+            {open && <>{' '}<button type="button" className="text-link underline underline-offset-2" onClick={open}>Open its editor ›</button></>}
           </p>
         )
       })}
@@ -295,7 +291,8 @@ function UploadZone({ onFile, label }: { onFile: (f: File) => void; label?: stri
       onDragOver={e => { e.preventDefault(); setDragging(true) }}
       onDragLeave={() => setDragging(false)}
       onClick={() => inputRef.current?.click()}
-      className={`border-2 border-dashed rounded-lg p-6 flex flex-col items-center gap-2 cursor-pointer transition-colors
+      data-testid="ts-upload-zone" tabIndex={-1}
+      className={`focus:outline-none focus:ring-2 focus:ring-accent border-2 border-dashed rounded-lg p-6 flex flex-col items-center gap-2 cursor-pointer transition-colors
         ${dragging ? 'border-accent bg-accent/5' : 'border-border hover:border-accent/50 hover:bg-accent/3'}`}
     >
       <Upload size={24} className={dragging ? 'text-accent' : 'text-muted'} />
@@ -499,10 +496,10 @@ function ProfileChart({ name, component, attribute, unit, scale }: {
                 <stop offset="95%" stopColor={ACCENT} stopOpacity={0.03} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="ts" tick={{ fill: '#9ca3af', fontSize: 9 }} interval="preserveStartEnd" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+            <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
             <YAxis
-              tick={{ fill: '#9ca3af', fontSize: 10 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 10 }}
               tickFormatter={
                 unit === 'MW' ? v => v >= 1000 ? `${(v / 1000).toFixed(1)}G` : `${v}`
                 : unit === '€/MWh' ? v => Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v.toFixed(0)}`
@@ -577,7 +574,7 @@ function AggregateChart({ component, attribute, names, unit, label, scaleByName 
       <div className="flex flex-col items-center justify-center h-full gap-2 text-muted">
         <AlertCircle size={20} className="text-danger" />
         <p className="text-xs text-danger">Failed to load profiles — backend may be busy</p>
-        <button onClick={() => refetch()} className="text-[11px] text-accent hover:underline">Retry</button>
+        <button onClick={() => refetch()} className="text-[11px] text-link underline underline-offset-2">Retry</button>
       </div>
     )
   }
@@ -660,10 +657,10 @@ function AggregateChart({ component, attribute, names, unit, label, scaleByName 
         )}
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={visibleData} margin={{ top: 4, right: 8, bottom: 20, left: 44 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="ts" tick={{ fill: '#9ca3af', fontSize: 9 }} interval="preserveStartEnd" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+            <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
             <YAxis
-              tick={{ fill: '#9ca3af', fontSize: 10 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 10 }}
               tickFormatter={
                 unit === 'MW' ? v => v >= 1000 ? `${(v / 1000).toFixed(1)}G` : `${v}`
                 : unit === '€/MWh' ? v => Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v.toFixed(0)}`
@@ -751,7 +748,7 @@ function LoadItem({
       <button onClick={onClick} className="flex-1 min-w-0 flex items-center gap-2 text-left">
         {has ? <CheckCircle2 size={13} className="shrink-0 text-success" /> : <Circle size={13} className="shrink-0 text-muted" />}
         <div className="flex-1 min-w-0">
-          <p className={`text-xs font-medium truncate ${selected ? 'text-accent' : 'text-text'}`}>{load.name}</p>
+          <p className={`text-xs font-medium truncate ${selected ? 'text-accent' : 'text-text'}`} title={load.name}>{load.name}</p>
           <p className="text-[10px] text-muted truncate">{load.bus}</p>
         </div>
         {has && meta.has_profile && <span className="text-[9px] text-success font-mono shrink-0">{meta.rows}h</span>}
@@ -760,7 +757,7 @@ function LoadItem({
         type="button"
         onClick={e => { e.stopPropagation(); onDownload() }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Download single-load template for '${load.name}'`}
+        title={`Download single-load template for “${load.name}”`}
       >
         <Download size={12} />
       </button>
@@ -768,7 +765,7 @@ function LoadItem({
         type="button"
         onClick={e => { e.stopPropagation(); onEdit('archetype') }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Edit the profile of '${load.name}' (archetype or upload)`}
+        title={`Edit the profile of “${load.name}” (archetype or upload)`}
         aria-label={`Edit the profile of ${load.name}`}
       >
         <SlidersHorizontal size={12} />
@@ -777,7 +774,7 @@ function LoadItem({
         type="button"
         onClick={e => { e.stopPropagation(); onEdit('upload') }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Upload a measured profile for '${load.name}'`}
+        title={`Upload a measured profile for “${load.name}”`}
         aria-label={`Upload a measured profile for ${load.name}`}
       >
         <Upload size={12} />
@@ -787,7 +784,7 @@ function LoadItem({
           type="button"
           onClick={e => { e.stopPropagation(); onDelete() }}
           className="opacity-40 group-hover:opacity-100 hover:text-danger transition-all p-0.5 shrink-0"
-          title={`Delete uploaded profile for '${load.name}'`}
+          title={`Delete uploaded profile for “${load.name}”`}
         >
           <Trash2 size={12} />
         </button>
@@ -796,7 +793,7 @@ function LoadItem({
   )
 }
 
-function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, activeRows, selected, checked, onClick, onCheck, onDownload, onUpload, onDelete, onEdit, attrLabel, uploadError }: {
+function GenItem({ gen, meta, readiness, onGenerate, onTune, generating, hasActive, activeRows, selected, checked, onClick, onCheck, onDownload, onUpload, onDelete, onEdit, attrLabel, uploadError }: {
   gen: Generator
   meta: GeneratorProfileMeta | undefined
   // The readiness row (RP-02) for a wind/solar generator on the Renewables tab.
@@ -804,6 +801,8 @@ function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, acti
   // One-click generate from the weather bar's year and source (RP-04b); set
   // only on a Renewables row that may be written.
   onGenerate?: () => void
+  // Expert only: opens the tuning dialog for a wind/solar row with a location.
+  onTune?: () => void
   generating?: boolean
   // Whether the generator has a profile for the CURRENTLY-ACTIVE sub-attribute
   // (p_max_pu / p_min_pu / marginal_cost). Drives the row's check icon, the
@@ -862,7 +861,7 @@ function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, acti
           type="button"
           onClick={e => { e.stopPropagation(); onDownload() }}
           className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-          title={`Download single-generator ${fieldLabel(attrLabel)} template for '${gen.name}'`}
+          title={`Download single-generator ${fieldLabel(attrLabel)} template for “${gen.name}”`}
         >
           <Download size={12} />
         </button>
@@ -871,7 +870,7 @@ function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, acti
             type="button"
             onClick={e => { e.stopPropagation(); onEdit() }}
             className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-            title={`Edit the ${fieldLabel(attrLabel)} series of '${gen.name}'`}
+            title={`Edit the ${fieldLabel(attrLabel)} series of “${gen.name}”`}
             aria-label={`Edit the ${fieldLabel(attrLabel)} series of ${gen.name}`}
           >
             <SlidersHorizontal size={12} />
@@ -884,7 +883,7 @@ function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, acti
             type="button"
             onClick={e => { e.stopPropagation(); fileRef.current?.click() }}
             className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-            title={`Upload a measured ${fieldLabel(attrLabel)} file for '${gen.name}' (single-column file)`}
+            title={`Upload a measured ${fieldLabel(attrLabel)} file for “${gen.name}” (single-column file)`}
           >
             <Upload size={12} />
           </button>
@@ -894,7 +893,7 @@ function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, acti
             type="button"
             onClick={e => { e.stopPropagation(); onDelete() }}
             className="opacity-40 group-hover:opacity-100 hover:text-danger transition-all p-0.5 shrink-0"
-            title={`Delete the ${fieldLabel(attrLabel)} series of '${gen.name}'`}
+            title={`Delete the ${fieldLabel(attrLabel)} series of “${gen.name}”`}
           >
             <Trash2 size={12} />
           </button>
@@ -911,20 +910,28 @@ function GenItem({ gen, meta, readiness, onGenerate, generating, hasActive, acti
           }}
         />
       </div>
-      {onGenerate && (
-        <div className="px-3 pl-[34px] pb-1.5 -mt-0.5 border-b border-border/40">
+      {(onGenerate || onTune) && (
+        <div className="px-3 pl-[34px] pb-1.5 -mt-0.5 border-b border-border/40 flex gap-3">
+          {onGenerate && (
           <button type="button" data-testid={`generate-${gen.name}`} disabled={generating}
             onClick={e => { e.stopPropagation(); onGenerate() }}
-            className="text-[10px] text-accent hover:underline disabled:opacity-50"
+            className="text-[10px] text-link underline underline-offset-2 disabled:opacity-50"
             title="Generate this generator's profile from the weather bar's source and year">
             {generating ? 'Generating…' : readiness?.profile === 'generated' ? 'Regenerate' : 'Generate'}
-          </button>
+          </button>)}
+          {onTune && (
+            <button type="button" data-testid={`tune-${gen.name}`} onClick={e => { e.stopPropagation(); onTune() }}
+              className="text-[10px] text-link underline underline-offset-2"
+              title="Change this technology's settings and compare the result before applying">
+              Tune…
+            </button>
+          )}
         </div>
       )}
       {uploadError && (
         <p className="px-3 py-1 text-[11px] text-red-600 border-b border-border/40" data-testid={`row-upload-error-${gen.name}`}>
           {uploadError}{' '}
-          <button type="button" className="text-accent hover:underline" onClick={onDownload}>
+          <button type="button" className="text-link underline underline-offset-2" onClick={onDownload}>
             Download the template (the model&apos;s hours, a column named {gen.name}) ›
           </button>
         </p>
@@ -988,7 +995,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
         type="button"
         onClick={e => { e.stopPropagation(); onDownload() }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Download single-link template for '${link.name}'`}
+        title={`Download single-link template for “${link.name}”`}
       >
         <Download size={12} />
       </button>
@@ -997,7 +1004,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
           type="button"
           onClick={e => { e.stopPropagation(); onEdit() }}
           className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-          title={`Edit the ${fieldLabel(attrLabel)} series of '${link.name}'`}
+          title={`Edit the ${fieldLabel(attrLabel)} series of “${link.name}”`}
           aria-label={`Edit the ${fieldLabel(attrLabel)} series of ${link.name}`}
         >
           <SlidersHorizontal size={12} />
@@ -1010,7 +1017,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
           type="button"
           onClick={e => { e.stopPropagation(); fileRef.current?.click() }}
           className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-          title={`Upload a measured ${fieldLabel(attrLabel)} file for '${link.name}' (single-column file)`}
+          title={`Upload a measured ${fieldLabel(attrLabel)} file for “${link.name}” (single-column file)`}
         >
           <Upload size={12} />
         </button>
@@ -1020,7 +1027,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
           type="button"
           onClick={e => { e.stopPropagation(); onDelete() }}
           className="opacity-40 group-hover:opacity-100 hover:text-danger transition-all p-0.5 shrink-0"
-          title={`Delete the ${fieldLabel(attrLabel)} series of '${link.name}'`}
+          title={`Delete the ${fieldLabel(attrLabel)} series of “${link.name}”`}
         >
           <Trash2 size={12} />
         </button>
@@ -1056,6 +1063,7 @@ export default function TimeSeriesManager() {
     | { family: 'load'; component: string; tab: 'archetype' | 'upload' }
     | { family: 'availability'; component: string; componentType: 'generators' | 'links' }
     | { family: 'price'; component: string; componentType: 'generators' | 'links' }
+    | { family: 'tune'; component: string }
     | null
   >(null)
 
@@ -1120,9 +1128,25 @@ export default function TimeSeriesManager() {
     enabled: !!currentProject && activeTab === 'renewable',
   })
   const readinessOf = (name: string) => readinessRows.find(r => r.generator === name)
+  // Tune… is Expert depth (never in Guided) and needs a location to generate from.
+  const tuneOf = (name: string) => {
+    const row = readinessOf(name)
+    return activeTab === 'renewable' && uiMode === 'expert' && row && row.coord_source !== 'missing'
+      ? () => setSeriesEditor({ family: 'tune', component: name }) : undefined
+  }
   // Per-row Generate (RP-04b): generate with the weather bar's choice, wait, apply.
   const [generating, setGenerating] = useState<ReadonlySet<string>>(new Set())
   const [genNotice, setGenNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  // An Undo makes "…generated and applied. Undo reverts…" untrue: drop the notice
+  // when the undo stack gets shorter (the header's query, same cache entry).
+  const { data: undoInfo } = useQuery({ queryKey: nk(currentProject, 'undoInfo'), queryFn: networkApi.undoInfo })
+  const undoDepthSeen = useRef<number | null>(null)
+  useEffect(() => {
+    const depth = undoInfo?.depth
+    if (depth == null) return
+    if (undoDepthSeen.current != null && depth < undoDepthSeen.current) setGenNotice(null)
+    undoDepthSeen.current = depth
+  }, [undoInfo?.depth])
   const generateRow = async (name: string) => {
     const row = readinessOf(name)
     if (!row || !currentProject) return
@@ -1134,6 +1158,39 @@ export default function TimeSeriesManager() {
       ? { tone: 'error', text: `${name}: ${outcome.error}` }
       : { tone: 'ok', text: `${name}: profile generated and applied. Undo (Ctrl+Z) reverts it.` })
     void qc.invalidateQueries()
+  }
+  // One click for every ready generator (RP-Q2 = A): a missing location, a
+  // measured file or the network's own series are never written over.
+  const [generatingAll, setGeneratingAll] = useState(false)
+  const generateAll = async () => {
+    if (!currentProject) return
+    const ready = readyRows(readinessRows)
+    if (ready.length === 0) return
+    setGenNotice(null)
+    setGeneratingAll(true)
+    const outcomes = await generateAndApply(currentProject, ready)
+    setGeneratingAll(false)
+    const applied = outcomes.reduce((n, o) => n + o.applied, 0)
+    const failed = outcomes.filter(o => o.error)
+    const steps = outcomes.filter(o => o.applied > 0).length
+    const done = applied === 0 ? 'No profile was applied' : `${applied} profile${applied === 1 ? '' : 's'} generated and applied`
+    const undoWords = steps > 1 ? `Undo (Ctrl+Z) reverts them in ${steps} steps, one per technology.`
+      : applied === 1 ? 'Undo (Ctrl+Z) reverts it.' : 'Undo (Ctrl+Z) reverts them.'
+    setGenNotice(failed.length
+      ? { tone: 'error', text: `${done}. ${failed.map(o => `${o.generators.join(', ')}: ${o.error}`).join(' · ')}${applied > 0 ? ` ${undoWords}` : ''}` }
+      : { tone: 'ok', text: `${done}. ${undoWords}` })
+    void qc.invalidateQueries()
+  }
+  // Inline bus x/y through the normal bus edit (RP-04): the row turns ready
+  // once the readiness feed re-reads.
+  const setBusCoordinates = async (bus: string, x: number, y: number) => {
+    await networkApi.updateBus(bus, { name: bus, x, y })
+    await qc.invalidateQueries()
+  }
+  const focusUploadZone = () => {
+    const el = document.querySelector<HTMLElement>('[data-testid="ts-upload-zone"]')
+    el?.scrollIntoView?.({ block: 'center' })
+    el?.focus()
   }
   const canGenerateRow = (name: string) => {
     const row = readinessOf(name)
@@ -1436,7 +1493,7 @@ export default function TimeSeriesManager() {
       const target = pendingSingleGenRef.current
       pendingSingleGenRef.current = null
       if (target && !result.matched.includes(target)) {
-        setGenUploadError({ name: target, message: `The file has no column named '${target}'.` })
+        setGenUploadError({ name: target, message: `The file has no column named “${target}”.` })
         appLog('WARN', `Per-generator upload skipped: file missing column '${target}'`)
         return
       }
@@ -1475,7 +1532,7 @@ export default function TimeSeriesManager() {
       const target = pendingSingleLinkRef.current
       pendingSingleLinkRef.current = null
       if (target && !result.matched.includes(target)) {
-        toast.error(`File did not contain a column named '${target}'.`)
+        toast.error(`File did not contain a column named “${target}”.`)
         appLog('WARN', `Per-link upload skipped: file missing column '${target}'`)
         return
       }
@@ -1706,13 +1763,15 @@ export default function TimeSeriesManager() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader
-        eyebrow="TIME · TIME SERIES"
         title="Time series library"
         subtitle="Hourly profiles attached to network components, organized by category."
         actions={currentProject ? (
           <Btn onClick={() => setDefaultsOpen(true)}>Generate defaults for all</Btn>
         ) : undefined}
       />
+
+      {/* Time base (DC chain 12): how well the linked days stand in for the year. Expert only. */}
+      {uiMode === 'expert' && currentProject && <TimeBaseBlock />}
 
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
       <div className="flex items-end gap-0 px-3 pt-2 border-b border-border shrink-0 bg-panel">
@@ -1732,7 +1791,7 @@ export default function TimeSeriesManager() {
         {activeTab === 'renewable' && uiMode === 'expert' && (
           <button type="button" data-testid="ts-open-profile-studio"
             onClick={openProfileStudio}
-            className="ml-auto self-center px-3 text-[11px] text-accent hover:underline">
+            className="ml-auto self-center px-3 text-[11px] text-link underline underline-offset-2">
             Generate with Profile Studio ›
           </button>
         )}
@@ -1846,7 +1905,7 @@ export default function TimeSeriesManager() {
       <div className="flex flex-1 min-h-0 overflow-hidden">
 
         {/* Left: component list */}
-        <div className="w-56 shrink-0 border-r border-border flex flex-col overflow-hidden">
+        <div className="w-72 shrink-0 border-r border-border flex flex-col overflow-hidden">
           <div className="px-3 py-2 border-b border-border shrink-0">
             <p className="text-xs font-semibold text-text">
               {activeTab === 'loads'
@@ -1858,7 +1917,7 @@ export default function TimeSeriesManager() {
               <div className="flex items-center gap-1 mt-1.5">
                 <button
                   onClick={selectAllVisible}
-                  className="text-[10px] text-accent hover:underline"
+                  className="text-[10px] text-link underline underline-offset-2"
                   title="Select every item in this view"
                 >Select all</button>
                 <span className="text-[10px] text-muted">·</span>
@@ -1948,17 +2007,36 @@ export default function TimeSeriesManager() {
             ) : (
               <>
                 {activeTab === 'renewable' && currentProject && <WeatherBar project={currentProject} />}
+                {activeTab === 'renewable' && readinessRows.length > 0 && (
+                  <div className="px-3 py-2 border-b border-border/40 flex flex-wrap items-center gap-2 text-[11px]">
+                    <Btn onClick={() => { void generateAll() }}
+                      disabled={generatingAll || readyRows(readinessRows).length === 0}
+                      data-testid="generate-all-ready">
+                      {generatingAll ? 'Generating…' : `Generate wind and solar (${readyRows(readinessRows).length} ready)`}
+                    </Btn>
+                    {readyRows(readinessRows).length === 0 && (
+                      <span className="text-muted" data-testid="generate-all-why">{notReadyReason(readinessRows)}</span>
+                    )}
+                  </div>
+                )}
                 {activeTab === 'renewable' && genNotice && (
                   <p data-testid="generate-notice"
                     className={`px-3 py-1.5 text-[11px] border-b border-border/40 ${genNotice.tone === 'error' ? 'text-warn' : 'text-success'}`}>
                     {genNotice.text}
                   </p>
                 )}
-                {activeTab === 'renewable' && <MissingCoordinatesBanner rows={readinessRows} />}
+                {activeTab === 'renewable' && <MissingCoordinatesBanner rows={readinessRows} onUploadInstead={focusUploadZone} onSetCoordinates={setBusCoordinates} />}
+                {activeTab === 'renewable' && currentProject && (
+                  <UnrecordedSourceBanner rows={readinessRows} onConfirm={async items => {
+                    await seriesApi.confirmUnrecorded(currentProject, items)
+                    await qc.invalidateQueries()
+                  }} />
+                )}
                 {gensWithProfile.map(g => (
                   <GenItem key={g.name} gen={g} meta={gProfiles[g.name]}
                     readiness={activeTab === 'renewable' ? readinessOf(g.name) : undefined}
                     onGenerate={activeTab === 'renewable' && canGenerateRow(g.name) ? () => { void generateRow(g.name) } : undefined}
+                    onTune={tuneOf(g.name)}
                     generating={generating.has(g.name)}
                     hasActive={genHasProfileForActive(g.name)}
                     activeRows={genActiveRows(g.name)}
@@ -1983,6 +2061,7 @@ export default function TimeSeriesManager() {
                   <GenItem key={g.name} gen={g} meta={gProfiles[g.name]}
                     readiness={activeTab === 'renewable' ? readinessOf(g.name) : undefined}
                     onGenerate={activeTab === 'renewable' && canGenerateRow(g.name) ? () => { void generateRow(g.name) } : undefined}
+                    onTune={tuneOf(g.name)}
                     generating={generating.has(g.name)}
                     hasActive={genHasProfileForActive(g.name)}
                     activeRows={genActiveRows(g.name)}
@@ -2373,6 +2452,19 @@ export default function TimeSeriesManager() {
               mode={uiMode}
               initialTab={seriesEditor.tab}
             />
+          ) : seriesEditor.family === 'tune' ? (
+            readinessOf(seriesEditor.component) ? (
+              <RenewableTuner
+                key={`tune:${seriesEditor.component}`}
+                project={currentProject}
+                row={readinessOf(seriesEditor.component)!}
+                onApplied={() => {
+                  setGenNotice({ tone: 'ok', text: `${seriesEditor.component}: profile applied. Undo (Ctrl+Z) reverts it.` })
+                  setSeriesEditor(null)
+                  void qc.invalidateQueries()
+                }}
+              />
+            ) : <p className="text-[11px] text-muted">This generator is no longer a wind or solar unit.</p>
           ) : seriesEditor.family === 'price' ? (
             <SeriesEditor
               key={`price:${seriesEditor.componentType}:${seriesEditor.component}`}

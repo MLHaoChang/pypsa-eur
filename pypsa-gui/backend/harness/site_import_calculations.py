@@ -41,10 +41,9 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Grid import and export as the Load shape tab measures them, rebuilt from the solve with generator "
-    "snapshot weights. At the import limit means import at or above 99.9% of the grid_import "
-    "connection's p_nom_opt x p_max_pu in that snapshot. The tab's heatmap, week and monthly views are "
-    "not checked."
+    "Grid import and export are measured as the Load shape tab measures them. They are rebuilt from the solve with the generator time-step weights. "
+    "At the import limit means import at or above 99.9 % of the grid connection's optimised capacity times its maximum loading factor in that time step. "
+    "The tab's heatmap, week and monthly views are not checked."
 )
 
 
@@ -173,8 +172,8 @@ def _limit(connection, T):
 
 
 def notes(raw):
-    lines = ["Load shape heatmaps, the week view and the monthly table are the tab's own and are not checked."]
+    lines = ["The Load shape heatmaps, the week view and the monthly table are the tab's own and are not checked."]
     if raw["connection"]:
-        lines.append("The import limit is p_nom_opt x p_max_pu per snapshot; the tab's week view flags "
-                     "against p_nom_opt alone.")
+        lines.append("The import limit is the optimised capacity times the maximum loading factor in each time step. "
+                     "The tab's week view flags against the optimised capacity alone.")
     return lines

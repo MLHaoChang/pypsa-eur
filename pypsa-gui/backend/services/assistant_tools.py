@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 from services.pypsa_service import PyPSAService
 from services import assistant_tasks as tasks
 from services import workflow_tools as workflow
+from services.asset_schema import ranges as asset_ranges
 
 _CHART_LOCK = threading.Lock()
 _REVIEWED_PREVIEW: ContextVar[str | None] = ContextVar('reviewed_preview', default=None)
@@ -90,9 +91,12 @@ def _file(file_id):
 
 
 def get_file_delivery(file_id: str) -> dict:
+    from services import upload_service
     project, _, _, meta, _ = _file(file_id)
+    upload_service.refuse_expired_delivery(meta)
     return {"file_id": meta.file_id, "filename": meta.filename, "mime": meta.mime,
             "size": meta.size, "kind": meta.kind, "sha256": meta.sha256,
+            "expires_at": upload_service.delivery_expires_at(meta),
             "project_id": str(project.id), "download_url":
             f"/api/projects/{quote(str(project.id), safe='')}/uploads/{meta.file_id}/blob"}
 
@@ -207,7 +211,7 @@ def find_capabilities(goal: str | None = None, limit: int = 3, overview: bool = 
     if session is not None:
         session.discovered_tools = tuple(item["name"] for item in items)
     from services import not_via_chat
-    refused = not_via_chat.matches(words)
+    refused = not_via_chat.matches(words, goal=goal)
     if refused:
         out["not_via_chat"], out["not_via_chat_note"] = refused, not_via_chat.NOTE
         while len(json.dumps(out)) > 3800 and out["not_via_chat"]:
@@ -227,6 +231,7 @@ def inspect_import(file_id: str) -> dict:
     if suffix not in (".csv", ".xlsx", ".xls"):
         return {**base, "tabular_inspection": "unsupported", "next_tool": "import_uploaded_network" if suffix in formats else None}
     if suffix == ".csv":
+        base["delimiter"] = "comma (not detected)"  # AA-05 S3 (R9): never sniffed
         sheets = {"csv": pd.read_csv(path, nrows=200)}
     else:
         # Bound decompressed office data before pandas parses the workbook.
@@ -279,7 +284,15 @@ def import_uploaded_network(file_id: str, format: str) -> dict:
             if sum(item.file_size for item in archive.infolist()) > 50 * 1024 * 1024:
                 workflow._refuse("import_expansion_too_large", "Import expands beyond the 50 MB limit.", 413)
     # Base64 exists only within the server adapter, never in model context.
-    return handlers[format](bytes_b64=base64.b64encode(data).decode(), filename=meta.filename)
+    result = handlers[format](bytes_b64=base64.b64encode(data).decode(), filename=meta.filename)
+    # H10: an imported network is an input assertion until validate_network
+    # passes on its current inputs (AA-05 S3).
+    # The import unbinds the project; a fresh import_id has no validation yet.
+    from services.assurance_artifacts import stamp_import
+    with PyPSAService.get_lock():
+        stamp_import(PyPSAService.get_active_context().network, meta.file_id, meta.sha256, format)
+    summary = result.model_dump() if hasattr(result, "model_dump") else dict(result)
+    return {**summary, "import_status": "input_assertion"}
 
 
 def _changes(changes):
@@ -310,6 +323,9 @@ def _changes(changes):
 
 def _candidate(ctx, changes):
     from services import chat_tools
+    from services.asset_schema.schema import COMPOSITE
+    from services.asset_schema.derive import class_label, split_parts
+    from services.network_crud import _check_investment_parts, refusal_text, rederive_scaled_parts
     candidate = PyPSAService.build_context()
     candidate.network = workflow._network_copy(ctx.network)
     candidate.user_ts = copy.deepcopy(ctx.user_ts)
@@ -327,6 +343,23 @@ def _candidate(ctx, changes):
             diffs.append({"component_class": change.component_class, "name": name, "attribute": change.attribute,
                           "before": before.item() if hasattr(before, "item") else before,
                           "after": change.value, "unit": unit})
+        # TCU 11: a cost the parts own would be re-derived away at staging, so the case would solve as the baseline.
+        if problem := workflow.cost_the_parts_own_problem(candidate.network, change):
+            workflow._refuse("derived_field", problem)
+        # GK B (63): the single edit's priced-part check, first, on each row as the change will leave it, so a
+        # priced part without a lifetime is refused with the edit's kind before the re-derive below raises.
+        if change.component_class in COMPOSITE:
+            for name in change.names:
+                row, parts = split_parts(change.component_class,
+                                         {**component.static.loc[name].to_dict(), change.attribute: change.value})
+                try:
+                    _check_investment_parts(change.component_class, parts, row=row, name=name)
+                except HTTPException as exc:
+                    workflow._refuse("invalid_edit_value",
+                                     f"{class_label(change.component_class)} '{name}': {refusal_text(exc)}")
+        # Expert catalogue 01a-3: the single edit's hard range, before the copy changes (C8, R7).
+        asset_ranges.check_column(change.component_class, change.attribute, change.value,
+                                  [component.static.at[name, change.attribute] for name in change.names])
         component.static.loc[change.names, change.attribute] = change.value
         for name in change.names:
             stored = component.static.at[name, change.attribute]
@@ -334,6 +367,12 @@ def _candidate(ctx, changes):
             if stored != change.value:
                 workflow._refuse('invalid_change_value', 'The native input field would round this value; choose an exactly representable value and create a new preview.', 409)
     with workflow._isolated(candidate):
+        # A changed scale (a battery's max_hours) moves the cost its parts own: re-derived on the copy at the
+        # copy's own rate, as the native edit does (a no-op on a row without priced parts).
+        for change in changes:
+            if change.component_class in COMPOSITE:
+                for name in change.names:
+                    rederive_scaled_parts(candidate.network, change.component_class, name)
         validation = chat_tools.validate_network()
     if not validation.get("ok") or validation.get("deferred"):
         workflow._refuse("change_preflight_failed", "The candidate fails network validation; the project was not modified.", 409)
@@ -669,9 +708,9 @@ def _preview_candidate(ctx, parsed):
     for change in parsed:
         for name in change.names:
             targets.setdefault(change.component_class, {}).setdefault(name, {})[change.attribute] = change.value
-    # The bulk handler skips the priced-part check a single edit runs
-    # (`network_crud._update_component`): a part priced without a lifetime is
-    # refused here, before any sandbox work, with the single edit's words.
+    # The bulk handler runs the single edit's priced-part check too (TCU 08);
+    # this one runs first, so a part priced without a lifetime is refused with a
+    # typed kind (invalid_edit_value) before any sandbox work.
     for klass, rows in targets.items():
         attr = edit_card._component_attr(klass)
         for name, attrs in rows.items():
@@ -679,9 +718,9 @@ def _preview_candidate(ctx, parsed):
             merged, current = network_crud.split_parts(
                 klass, network_crud._merge_partial_update(ctx.network, attr, name, kwargs))
             try:
-                network_crud._check_investment_parts(klass, {**current, **submitted}, row=merged)
+                network_crud._check_investment_parts(klass, {**current, **submitted}, row=merged, name=name)
             except HTTPException as exc:
-                workflow._refuse("invalid_edit_value", f"{class_label(klass)} {name!r}: {exc.detail}")
+                workflow._refuse("invalid_edit_value", f"{class_label(klass)} '{name}': {network_crud.refusal_text(exc)}")
 
     def run(klass):
         groups = {}
@@ -836,7 +875,7 @@ def apply_project_changes(preview_id: str) -> dict:
 
 def create_chart(component: str, attribute: str, names: list[str], source: str = "input") -> dict:
     from services import chat_tools
-    from services.assurance_artifacts import canonical_sha256
+    from services.assurance_artifacts import canonical_sha256, quarantined, solve_stamp
     project, chart_root, _ = _project()
     if component not in ("Generator", "Load", "Line", "Link", "StorageUnit", "Store", "Bus", "Transformer") or source not in ("input", "result") or not isinstance(names, list) or not 1 <= len(names) <= 8 or any(not isinstance(n, str) or not n for n in names) or len(set(names)) != len(names):
         workflow._refuse("invalid_chart", "Choose a component, input/result source, and 1–8 unique asset names.")
@@ -849,12 +888,20 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
             if source != "result" or attribute not in defaults.index or "Output" not in str(defaults.at[attribute, "status"]):
                 workflow._refuse("invalid_chart_attribute", "Attribute does not match the chosen input/result source.")
         freshness = chat_tools.dispatch_status()
-        fingerprint = workflow._network_input_fingerprint(ctx)
-        matching_inputs = ctx.network.meta.get("assistant_solve_input_fingerprint") == fingerprint
+        solved = ctx.network.meta.get("assistant_solve_input_fingerprint")
+        fingerprint = workflow.matching_input_fingerprint(ctx, solved)
+        matching_inputs = solved == fingerprint
         if source == "result" and (ctx.solver_state.get("status") == "running" or freshness["state"] != "fresh" or not matching_inputs):
             workflow._refuse("chart_results_unavailable", "Results do not have a matching input fingerprint. Solve the current inputs before charting results.", 409)
         dynamic = comp.dynamic.get(attribute)
-        if dynamic is not None and not dynamic.empty and set(names) <= set(dynamic.columns):
+        series = set(names) & set(dynamic.columns) if dynamic is not None and not dynamic.empty else set()
+        if series and series != set(names):
+            # A4.3: a static value under a series is not what the solve uses;
+            # never draw it beside the series, and never draw a series as static.
+            static_names = ", ".join(n for n in names if n not in series)[:200]
+            workflow._refuse("chart_data_partial", "Some selected assets have a time series for this attribute and "
+                             f"others do not ({static_names}); chart them separately.", 409)
+        if series:
             table = dynamic[names].copy()
         elif source == "input" and attribute in comp.static.columns and set(names) <= set(comp.static.index):
             table = comp.static.loc[names, [attribute]].copy()
@@ -864,8 +911,13 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
             workflow._refuse("chart_too_many_rows", "Choose a shorter time series (maximum 5000 rows).")
         table = table.apply(pd.to_numeric, errors="coerce")
         import numpy as np
-        if table.empty or not np.isfinite(table.to_numpy()).all():
+        if table.empty:
             workflow._refuse("chart_invalid_data", "Chart data must contain finite numeric values.")
+        finite = np.isfinite(table.to_numpy())
+        if not finite.all():
+            row, col = (int(i[0]) for i in np.nonzero(~finite))
+            where = f"{table.columns[col]} at {table.index[row]}"[:160]
+            workflow._refuse("chart_invalid_data", f"Chart data must contain finite numeric values; first missing or infinite value: {where}.")
         unit = str(defaults.at[attribute, "unit"])
         dataset = {"index": [list(map(str, i)) if isinstance(i, tuple) else str(i) for i in table.index],
                    "columns": list(map(str, table.columns)), "values": table.to_numpy().tolist(),
@@ -897,13 +949,27 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
         workflow._refuse("project_changed", "Active project changed while rendering the chart; retry in the intended project.", 409)
     data = buffer.getvalue()
     byte_hash = hashlib.sha256(data).hexdigest()
+    # H8a: an identical redraw of a quarantined chart has the same content-hash
+    # file_id; refuse before any blob, meta or sidecar is written. A marker that
+    # lands after this check is caught by verify_chart before any download or
+    # delivery, so no second lock is taken here.
+    if quarantined(chart_root, byte_hash[:16]):
+        workflow._refuse(
+            "artifact_quarantined",
+            "This exact chart failed an integrity check earlier and is quarantined; it cannot be "
+            "published again. Tell the user it is unavailable and do not retry this call.", 409)
     manifest = {"schema_version": 1, "project_id": str(project.id),
                 "source_kind": "configured_input" if source == "input" else "captured_result",
                 "dataset": dataset, "render_spec": render_spec,
                 "dataset_sha256": canonical_sha256(dataset), "render_spec_sha256": canonical_sha256(render_spec),
-                "artifact_sha256": byte_hash,
+                "artifact_sha256": byte_hash, "scope": "current",
+                "solve_stamp": solve_stamp(ctx.network) if source == "result" else None,
                 "validity": {"coverage": "captured_rows", "input_fingerprint": fingerprint,
                              "limitations": ["Data/render/byte integrity; this does not certify engineering validity."]}}
+    if "assistant_import" in ctx.network.meta:
+        # H10/R4: only with an import stamp, so other manifests stay as on master.
+        from services.assurance_artifacts import import_status
+        manifest["validity"]["import_status"] = import_status(ctx)
     provenance = {"component": component, "attribute": attribute, "names": names, "source": source,
                   "rows": len(table), "unit": unit, "input_fingerprint": fingerprint,
                   "dispatch": freshness, "first_index": str(table.index[0]), "last_index": str(table.index[-1])}
@@ -912,21 +978,46 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
     # Commit before blob_ready becomes visible; a missing sidecar fails closed.
     with PyPSAService.get_lock():
         current = PyPSAService.get_active_context()
-        if current is not ctx or workflow._network_input_fingerprint(current) != fingerprint:
+        if current is not ctx or workflow.matching_input_fingerprint(current, fingerprint) != fingerprint:
             workflow._refuse("chart_source_changed", "Chart inputs changed while rendering; retry.", 409)
         current_comp = current.network.components[component]
         current_dynamic = current_comp.dynamic.get(attribute)
-        if dynamic is not None and not dynamic.empty and set(names) <= set(dynamic.columns):
+        if series:
             unchanged = current_dynamic is not None and current_dynamic[names].equals(table)
         else:
             unchanged = current_comp.static.loc[names, [attribute]].equals(table)
         if not unchanged or str(current_comp.defaults.at[attribute, "unit"]) != unit:
             workflow._refuse("chart_source_changed", "Chart data changed while rendering; retry.", 409)
         _project()  # Fresh owner/project authorization before publishing bytes.
-        tasks._save(chart_root / "assistant_artifacts" / (byte_hash[:16] + ".json"), provenance)
-        artifact = chat_tools._save_agent_export(data, f"{component}_{attribute}.png", "image/png",
-                                                 assurance_sha256=canonical_sha256(provenance))
-    return {**artifact, "provenance": provenance, "manifest": manifest}
+        # GK B T1: checks first, sidecar and seal under one lock, first seal wins.
+        artifact, provenance = chat_tools._publish_sealed_export(
+            chart_root, provenance, data, f"{component}_{attribute}.png", "image/png")
+    # The manifest goes to the model once; the sidecar keeps the full provenance
+    # (it would otherwise be sent twice and spill the chat result cap).
+    summary = {key: value for key, value in provenance.items() if key != "manifest"}
+    return {**artifact, "provenance": summary, "manifest": provenance["manifest"]}
+
+
+def _one_run(runs):
+    """S2 (H8, J5): the charts of one delivery describe one solve or one input state.
+
+    Every scoped chart shares one input fingerprint and every result chart one
+    solve stamp. A legacy chart (no scope keys) names no run, so it shares a
+    delivery only with other legacy charts."""
+    def mixed(pairs):
+        seen = {}
+        for file_id, value in pairs:
+            seen.setdefault(value, file_id)
+        if len(seen) > 1:
+            first, second = list(seen.values())[:2]
+            workflow._refuse("delivery_mixed_runs", f"Charts {first} and {second} come from different solves "
+                             "or input states; deliver them separately.", 409)
+
+    mixed((file_id, "solve_stamp" in manifest) for file_id, manifest in runs)
+    scoped = [(file_id, manifest) for file_id, manifest in runs if "solve_stamp" in manifest]
+    mixed((file_id, manifest["validity"]["input_fingerprint"]) for file_id, manifest in scoped)
+    mixed((file_id, json.dumps(manifest["solve_stamp"], sort_keys=True))
+          for file_id, manifest in scoped if manifest["solve_stamp"] is not None)
 
 
 def build_delivery(file_ids: list[str], filename: str = "delivery.zip") -> dict:
@@ -939,11 +1030,13 @@ def build_delivery(file_ids: list[str], filename: str = "delivery.zip") -> dict:
     files, total = [], 0
     for file_id in file_ids:
         _, _, _, meta, path = _file(file_id)
+        upload_service.refuse_expired_delivery(meta)
         total += path.stat().st_size
         if total > upload_service.MAX_FILE_BYTES - 100000:
             workflow._refuse("delivery_too_large", "Delivery contents exceed the 25 MB limit.", 413)
         files.append((meta, path))
     manifest = {"version": 1, "project_id": str(project.id), "files": []}
+    runs = []
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for meta, path in files:
@@ -952,21 +1045,35 @@ def build_delivery(file_ids: list[str], filename: str = "delivery.zip") -> dict:
             entry = f"{meta.file_id}_{safe}"
             data = path.read_bytes()
             if hashlib.sha256(data).hexdigest() != meta.sha256:
+                if meta.assurance_sha256 is not None:
+                    from services.assurance_artifacts import quarantine
+                    quarantine(root, meta.file_id, "bytes")
                 workflow._refuse("delivery_file_changed", "An artifact changed; regenerate it before delivery.", 409)
             archive.writestr(entry, data)
             item = {"file_id": meta.file_id, "archive_path": entry, "filename": meta.filename,
                     "sha256": meta.sha256, "size": len(data), "mime": meta.mime}
             sidecar = root / "assistant_artifacts" / (meta.file_id + ".json")
             from services.assurance_artifacts import verify_chart
-            checked = verify_chart(root, meta, data, str(project.id), provenance=True)
+            checked = verify_chart(root, meta, data, str(project.id), provenance="both")
             if checked is not None:
-                item["assurance"] = checked["manifest"]
-                item["provenance"] = checked
+                record, view = checked
+                item["assurance"] = record["manifest"]
+                item["provenance"] = record
+                for key in ("scope_status", "evidence_status", "evidence_note", "source_status", "source_note"):
+                    if key in view:
+                        item[key] = view[key]
+                # Verified table (R7) and report (S4b X5) sidecars; neither joins _one_run.
+                if view.get("source_kind") in ("table_export", "report_export"):
+                    item["dataset_sha256"] = view["dataset_sha256"]
+                    item["render_spec_sha256"] = view["render_spec_sha256"]
+                if "scope_status" in view:
+                    runs.append((meta.file_id, record["manifest"]))
             elif sidecar.is_file():
                 item["provenance"] = workflow._read_json(sidecar)
                 item["provenance_status"] = "unvalidated"
             manifest["files"].append(item)
         archive.writestr("manifest.json", json.dumps(manifest, indent=2))
+    _one_run(runs)
     if buffer.tell() > upload_service.MAX_FILE_BYTES:
         workflow._refuse("delivery_too_large", "Compressed delivery exceeds 25 MB.", 413)
     if str(PyPSAService.get_active_context().project_uuid) != str(project.id):

@@ -11,6 +11,7 @@ pandas / numpy are used only through the injected frame and helpers.
 """
 from __future__ import annotations
 
+from services.results.sizing import finite
 from services.serialization import (
     slice_ts as _slice_ts,
     ts_payload as _ts_payload,
@@ -35,16 +36,19 @@ def compute_lost_load(n, capture, from_, to_):
     # solver, not per-snapshot arrays — a `from`/`to` window below narrows
     # `data` but does NOT recompute these; `range.complete` tells the
     # frontend whether the window covers the whole series.
-    total_mwh = float(capture.get("lost_load_total_mwh", 0))
-    total_cost = float(capture.get("lost_load_cost_eur", 0))
+    # A total the capture lacks (or holds as NaN) is unknown, not 0 (A1.7):
+    # null. A captured 0 stays 0.
+    total_mwh = finite(capture.get("lost_load_total_mwh"))
+    total_cost = finite(capture.get("lost_load_cost_eur"))
     # Surface VOLL directly so the frontend doesn't infer it via division
     # (which crashes on zero-MWh edge cases). Cost / MWh recovers the
     # per-MWh VOLL price the solver used.
     # Prefer the capture's explicit VoLL (present since the weighted-totals
-    # change); older captures lack it — fall back to the cost/energy ratio.
-    voll = float(capture.get("voll_eur_per_mwh") or 0.0) or (
-        (total_cost / total_mwh) if total_mwh > 0 else 0.0
-    )
+    # change); older captures lack it — fall back to the cost/energy ratio,
+    # only from two known totals with energy > 0. Otherwise it is null.
+    voll = finite(capture.get("voll_eur_per_mwh"))
+    if voll is None and total_cost is not None and total_mwh is not None and total_mwh > 0:
+        voll = total_cost / total_mwh
 
     # Per-column bus carrier. solver_service adds a VOLL slack on EVERY bus
     # (not just electricity), so `lost_load_t.columns` carries bus names
@@ -81,3 +85,33 @@ def compute_lost_load(n, capture, from_, to_):
             "by_period": {str(k): v for k, v in sh["by_period"].items()},
         },
     }, range_meta=range_meta)
+
+
+def lost_load_payload(n, capture, solved_settings, from_=None, to_=None):
+    """
+    The whole `/results/lost_load` answer, or `None` where the handler returns
+    204 (the results workbook reads the same function, package 02).
+
+    `solved_settings()` is the settings the last solve used, or None when
+    nothing is solved; it is only called when nothing was captured.
+    """
+    payload = compute_lost_load(n, capture, from_, to_)
+    if payload is not None:
+        return {**payload, "voll_applied": True}
+    # S2b: 204 only when nothing is solved. Otherwise say whether VoLL was in
+    # the solve: with it and nothing captured, the totals are a computed zero;
+    # without it, lost load was not modelled and the totals are null — never 0.
+    settings = solved_settings()
+    if settings is None:
+        return None
+    voll = float(settings.get("voll_eur_per_mwh") or 0.0)
+    applied = voll > 0
+    return {
+        "index": [], "columns": [], "data": [],
+        "voll_applied": applied,
+        "voll_eur_per_mwh": voll if applied else None,
+        "total_mwh": 0.0 if applied else None,
+        "total_cost_eur": 0.0 if applied else None,
+        "bus_carriers": {},
+        "shed_hours": {"total": 0.0, "by_period": {}} if applied else None,
+    }

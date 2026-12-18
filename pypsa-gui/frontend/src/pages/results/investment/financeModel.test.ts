@@ -1,12 +1,13 @@
 // The finance form and report mappings (IC P4 WP4.7a/b), without a DOM.
 import { describe, expect, it } from 'vitest'
 import {
-  assetLabel, projectFlagWords,
+  assetLabel, projectFlagLines, projectFlagWords, PROJECT_FLAG_KEYS, LCOS_REASON_KEYS, statedFlags, UNDESCRIBED_FLAG, UNDESCRIBED_REASON,
   baselineCaveats, basisStatement, cashflowPivot, cashTotals, counterfactualStatement, errorKey, errorsFor, established, financeErrors, fmtCell,
   fmtHeadline, headlines, numOrNull, parseRateOrList, perYearLists, progressFraction, progressText,
-  rateOrListText, studyFailure, studyProgress, studyStale, toTable, waccGate, withKey,
+  rateOrListText, studyProgress, studyStale, toTable, waccGate, withKey,
 } from './financeModel'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
+import projectFlagKeys from './projectFlagKeys.json'
 
 describe('the form mappings', () => {
   it('an empty number is null, never 0', () => {
@@ -73,6 +74,10 @@ describe('the report', () => {
     expect(established(0)).toBe(0)
     expect(fmtHeadline('pct', null)).toBe('not established')
     expect(fmtHeadline('pct', 0)).toBe('0.00 %')
+    // te-e2e 52: money in the one money notation, in the case's currency (EUR when unstated).
+    expect(fmtHeadline('money', -2_400_000)).toBe('-€\u00a02.4\u00a0m')
+    expect(fmtHeadline('money', 350_000, 'USD')).toBe('$\u00a0350\u00a0k')
+    expect(fmtHeadline('money', null)).toBe('not established')
     expect(fmtCell('dscr', null)).toBe('not established')
     expect(fmtCell('year', 2031)).toBe('2031')
     expect(fmtCell('dscr', 1.4567)).toBe('1.46')
@@ -87,6 +92,17 @@ describe('the report', () => {
     expect(rows.some(h => h.id === 'lcoe_real')).toBe(false)
   })
 
+  it('the debt ratios of an all-equity case read as not applicable, not as not established (finance walk 05)', () => {
+    const debt = (tranches: unknown[]) => headlines({ sections: { debt: { status: 'ok', payload: {
+      tranches, min_dscr: null, avg_dscr: null, llcr: null, plcr: null } } } })
+    const ratios = (rows: ReturnType<typeof headlines>) => rows.filter(h => ['min_dscr', 'avg_dscr', 'llcr', 'plcr'].includes(h.id))
+    expect(ratios(debt([])).map(h => h.notApplicable)).toEqual(Array(4).fill('there is no debt'))
+    // With a tranche a missing ratio is still a missing figure.
+    expect(ratios(debt([{ name: 'senior' }])).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
+    // No debt section at all says nothing either way.
+    expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })
@@ -97,13 +113,14 @@ describe('the report', () => {
     expect(rows.find(h => h.id === 'lcos')!.value).toBe(136.39)
     const real = rows.find(h => h.id === 'lcos_real')!
     expect(real.value).toBeNull()
-    expect(real.note).toBe('wacc_nominal_missing')
+    expect(real.note).toBe('no nominal discount rate (WACC) is stated')
+    expect(real.noteCode).toBe('wacc_nominal_missing')
     const noInfl = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos_real_per_mwh: null,
       lcos: { assets: { bess: {} }, reasons: ['no_discharge:bess', 'real_not_established:inflation_missing'] } } } } })
-    expect(noInfl.find(h => h.id === 'lcos')!.note).toBe('no_discharge:bess')
+    expect(noInfl.find(h => h.id === 'lcos')!.note).toBe('bess does not discharge in the solved dispatch')
     expect(noInfl.find(h => h.id === 'lcos_real')!.note)
-      .toBe('no_discharge:bess; real_not_established:inflation_missing')
+      .toBe('bess does not discharge in the solved dispatch; the real figure needs an inflation rate')
   })
 
   it('states the price basis in words, or null', () => {
@@ -207,20 +224,22 @@ describe('the study record', () => {
     expect(progressText(studyProgress({ status: 'running' }))).toBeNull()
   })
 
-  it('stale from the record or the report block', () => {
-    expect(studyStale({ status: 'done', stale: true })).toEqual({ stale: true, changed: [], reason: null })
-    expect(studyStale({ status: 'done', report: { stale: true, changed: ['finance'] } }))
+  it('stale from the report block’s verdict alone (PG-05)', () => {
+    expect(studyStale({ status: 'done', report: { stale: true, changed: ['finance'],
+      verdict: { state: 'stale', broken: [] } } }))
       .toEqual({ stale: true, changed: ['finance'], reason: null })
-    expect(studyStale({ status: 'done', report: { stale: false } }).stale).toBe(false)
+    // an uncompared verdict never reads fresh
+    expect(studyStale({ status: 'done', report: { verdict: { state: 'uncompared', broken: [] } } }).stale).toBe(true)
+    expect(studyStale({ status: 'done', report: { stale: false, verdict: { state: 'fresh', broken: [] } } }).stale)
+      .toBe(false)
+    // the old flags are not OR'd in: the verdict is the one source
+    expect(studyStale({ status: 'done', stale: true, report: { stale: true, verdict: { state: 'fresh', broken: [] } } })
+      .stale).toBe(false)
+    expect(studyStale({ status: 'done', report: { present: false, stale: null } }).stale).toBe(false)
+    // a stored report whose block carries no verdict never reads fresh
+    expect(studyStale({ status: 'done', report: { present: true, stale: false } }).stale).toBe(true)
+    expect(studyStale({ status: 'done', report: { stale: true } }).stale).toBe(true)
     expect(studyStale(null).stale).toBe(false)
-  })
-
-  it('names the failure of an error, failed or refused run', () => {
-    expect(studyFailure({ status: 'done' })).toBeNull()
-    expect(studyFailure({ status: 'error', code: 'x', message: 'boom' })).toBe('The run failed: boom (x)')
-    expect(studyFailure({ status: 'failed', error: 'kaput' })).toBe('The run failed: kaput')
-    expect(studyFailure({ status: 'refused', error_code: 'cod_mismatch' }))
-      .toBe('The case was refused: cod_mismatch')
   })
 })
 
@@ -231,7 +250,7 @@ describe('WP4.7 review B3/B4', () => {
       payload: { has_counterfactual: false } } } } as never)
     expect(s).toContain('not the site party that pays the bill')
     const st = m.studyStale({ status: 'done', report: { present: true, stale: true, changed: [],
-      reason: 'solve_in_flight' } } as never)
+      reason: 'solve_in_flight', verdict: { state: 'stale', broken: [] } } } as never)
     expect(st.reason).toBe('solve_in_flight')
     expect(m.uncheckableReason(st.reason)).toContain('a solve is running')
     expect(m.uncheckableReason(null)).toBeNull()
@@ -316,7 +335,7 @@ describe('campus wording', () => {
     ])
     expect(out).toEqual([
       "bess, power: its life ends inside the case's horizon and no replacement is planned.",
-      'unknown_future_flag:12.5',
+      UNDESCRIBED_FLAG,
     ])
   })
 })
@@ -332,14 +351,227 @@ describe('project finance flags in plain words', () => {
       'The comparison excludes 12.5 MWh of shed load.',
       'The sampled operating cash is scaled to a full year by a factor of 52.',
       'The CO2 price is in 2025 money; the real case is in 2020 money.',
-      'bess charges from 4.5 MWh of surplus generation, valued at the export price.',
+      'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
-  it('keeps unknown flags verbatim and only removes caveats already explained beside the figures', () => {
+  it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
+    expect(projectFlagWords([
+      'degradation_dispatch_not_established:bess_new',
+      'degradation_not_established:bess_new',
+      'degradation_part_ambiguous:bess_new',
+      'degradation_sunk_part:ups_battery',
+      'degradation_not_scheduled:bess_new',
+    ])).toEqual([
+      'The cycling of bess new is not established from the solved dispatch in at least one period.',
+      'The cycling of bess new is not established for every year in force, so its life from cycling is not applied.',
+      'Bess new has several parts and none is its energy part, so its life from cycling is not applied.',
+      'Ups battery is an existing battery: its end of life from cycling is reported, but the case does not cost buying it again.',
+      'The life of bess new from cycling is reported but not applied: the stated replacement entries govern.',
+    ])
+  })
+  it('shows unknown flags as an undescribed line and only removes caveats already explained beside the figures', () => {
     const caveats = ['counterfactual_exceeds_connection', 'counterfactual_shed_at_voll:5',
       'counterfactual_buys:H2', 'co2_price_period:2030:2025:50', 'counterfactual_exceeds_supply']
     expect(projectFlagWords([...caveats, 'new_flag:keep:this', 'part_not_replaced:bess:power']))
-      .toEqual(['new_flag:keep:this', "bess, power: its life ends inside the case's horizon and no replacement is planned."])
+      .toEqual([UNDESCRIBED_FLAG, "bess, power: its life ends inside the case's horizon and no replacement is planned."])
     expect(baselineCaveats({ sections: { project: { payload: { flags: caveats } } } } as never)).toHaveLength(5)
+  })
+})
+
+describe('the two break-even prices say which question they answer (WALK-IMPROVE-1 a)', () => {
+  it('labels LCOE and the solved PPA price apart', () => {
+    const rows = headlines({ lcoe_finance_consistent_eur_per_mwh: 84.48,
+      ppa_price_for_target_irr_eur_per_mwh: 36.35, sections: {} } as never)
+    const lcoe = rows.find(h => h.id === 'lcoe')!
+    const ppa = rows.find(h => h.id === 'ppa_price')!
+    expect([lcoe.value, ppa.value]).toEqual([84.48, 36.35])
+    expect(lcoe.asks).toMatch(/^Break-even for all output: .*every MWh generated.*no other revenue\.$/)
+    expect(ppa.asks).toMatch(/^Break-even for the PPA alone: .*target equity IRR.*other revenue kept as they are\.$/)
+    expect(rows.filter(h => h.asks).map(h => h.id)).toEqual(['lcoe', 'ppa_price'])
+  })
+})
+
+// The flags a Data Center Energy Hub case emits with the template's defaults
+// (IBA-02 re-walk, master 443ec313). The smoke-template-journey-investment
+// smoke reads the live list and checks it against projectFlagKeys.json.
+const DC_FLAGS = [
+  'asset_lifetime_unknown:genset_1', 'asset_lifetime_unknown:genset_2', 'asset_lifetime_unknown:genset_3',
+  'asset_lifetime_unknown:genset_4', 'asset_lifetime_unknown:rooftop_pv', 'asset_lifetime_unknown:site_transformer',
+  'asset_lifetime_unknown:ups_battery', 'baseline_island_rows_relaxed', 'baseline_removed:genset_new',
+  'counterfactual_basis:site_today', 'degradation_bill_first_order', 'degradation_bill_volume_items_only',
+  'island_critical_load_mw:32.161', 'lcoe_on_incremental_value', 'lcos_not_established:no_discharge:bess_new',
+  'meter_link_not_investment:grid_import', 'remaining_basis_written_off:gewst', 'remaining_basis_written_off:kst',
+]
+const SNAKE = /\b[a-z]+(?:_[a-z0-9]+)+\b/
+const siteToday = { sections: { project: { status: 'ok', payload: {
+  flags: DC_FLAGS, counterfactual: { basis: 'compared with the site as it stands today', counterfactual_basis: 'site_today',
+    notes: ['The site as it stands cannot meet the island requirements without the new builds, so it is compared without them.'] } } } } } as never
+
+describe('the data-centre case flags in plain words (IBA-02)', () => {
+  it('words every flag the data-centre case emits, with no raw code left', () => {
+    const out = projectFlagWords(DC_FLAGS, statedFlags(siteToday))
+    expect(out).toEqual([
+      'No lifetime is stated for genset 1, genset 2, genset 3, genset 4, rooftop pv, site transformer and ups battery: '
+        + 'the case does not check whether they need replacing inside its horizon.',
+      'The site-today baseline removes genset new.',
+      'The bill effect of generator degradation is a first-order estimate.',
+      'The bill effect of generator degradation covers only the bill items priced by volume.',
+      'The island capability carries a mean critical load of 32.161 MW.',
+      'The LCOE is computed on the incremental cash against the comparison site.',
+      'Levelised storage cost is not established: bess new does not discharge in the solved dispatch.',
+      'Grid import is a meter link with no cost of its own, so it is not counted as an investment.',
+      'Trade tax (GewSt): the tax value not yet depreciated is deducted in the last year of the case.',
+      'Corporate income tax (KSt): the tax value not yet depreciated is deducted in the last year of the case.',
+    ])
+    for (const line of out) expect(line).not.toMatch(SNAKE)
+  })
+  it('says a single asset of unknown lifetime in the singular', () => {
+    expect(projectFlagWords(['asset_lifetime_unknown:genset_1'])).toEqual([
+      'No lifetime is stated for genset 1: the case does not check whether it needs replacing inside its horizon.'])
+  })
+  it('names a tax layer it does not know by its own name', () => {
+    expect(projectFlagWords(['remaining_basis_written_off:state'])).toEqual([
+      'State: the tax value not yet depreciated is deducted in the last year of the case.'])
+  })
+  it('skips the site-today basis only when the counterfactual sentence states it', () => {
+    expect(statedFlags(siteToday)).toEqual(new Set(['counterfactual_basis:site_today', 'baseline_island_rows_relaxed']))
+    expect(projectFlagWords(['counterfactual_basis:site_today'], statedFlags(siteToday))).toEqual([])
+    // No stated basis: the flag stays, as a line.
+    expect(projectFlagWords(['counterfactual_basis:site_today'])).toEqual([UNDESCRIBED_FLAG])
+    // A neighbouring value is never skipped.
+    expect(projectFlagWords(['counterfactual_basis:analytic'], statedFlags(siteToday)))
+      .toEqual([UNDESCRIBED_FLAG])
+    const analytic = { sections: { project: { status: 'ok', payload: {
+      counterfactual: { basis: 'compared with an analytic baseline', counterfactual_basis: 'analytic' } } } } } as never
+    expect(statedFlags(analytic)).toEqual(new Set())
+  })
+  it('skips a no-load flag only when the counterfactual states it (template-e2e 64)', () => {
+    const withBasis = (v: unknown) => ({ sections: { project: { status: 'ok', payload: { counterfactual: {
+      basis: 'compared with no plant', counterfactual_basis: 'analytic', no_load_basis: v } } } } }) as never
+    expect(statedFlags(withBasis('no_plant'))).toEqual(new Set(['counterfactual_no_plant']))
+    expect(statedFlags(withBasis('existing_only'))).toEqual(new Set(['counterfactual_existing_only']))
+    expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis('no_plant')))).toEqual([])
+    // Not served, or served as the other one: the flag is still caught as a line.
+    expect(projectFlagWords(['counterfactual_no_plant'])).toEqual([UNDESCRIBED_FLAG])
+    expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis(null)))).toEqual([UNDESCRIBED_FLAG])
+    expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis('existing_only'))))
+      .toEqual([UNDESCRIBED_FLAG])
+    expect(statedFlags(withBasis('constructor'))).toEqual(new Set())
+  })
+  it('words the IRR sign check on each cash-flow stream (DC chain 04)', () => {
+    const streams = ['project_pre_tax', 'project_post_tax', 'equity_pre_tax', 'equity_post_tax']
+    expect(projectFlagWords(streams.map(s => `${s}:irr_multiple_sign_changes`))).toEqual([
+      'The project cash flow before tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The project cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The equity cash flow before tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The equity cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+    ])
+    expect(projectFlagWords(['project_post_tax:something_new'])).toEqual([UNDESCRIBED_FLAG])
+  })
+
+  it('words the IPP report caveats the walkthrough found unworded or raw (finance walk 02-04)', () => {
+    const words = projectFlagWords([
+      'contract_ends:ppa_pv:2039',
+      'solve_ppa_irr_multiple_sign_changes',
+      'degradation_bill_value_negative:_',
+      'degradation_bill_value_negative:2031',
+      'export_degrades_by_generation_share:bill:injection',
+      'export_degrades_by_generation_share:export_price:export_price',
+      'lcos_charge_from_surplus_at_export_price:bess:47832.74',
+    ])
+    expect(words).toEqual([
+      "Contract ppa pv pays until 2039, inside the case's horizon: its revenue stops after that year.",
+      'The cash flow behind the solved PPA price changes sign more than once, so the price that reaches the target IRR is not unique.',
+      'The bill value attributed to degradation is negative.',
+      'The bill value attributed to degradation is negative in period 2031.',
+      "Export revenue on the injection bill item degrades in proportion to each owner's generator output.",
+      "Export revenue on the export price degrades in proportion to each owner's generator output.",
+      'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
+    ])
+    expect(words.join(' ')).not.toMatch(/_|bill:/)
+  })
+
+  it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
+    expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
+    expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
+    expect(projectFlagKeys.stated).toEqual(['baseline_island_rows_relaxed', 'counterfactual_basis:site_today',
+                                            'counterfactual_no_plant', 'counterfactual_existing_only'])
+  })
+})
+
+describe('a code with no words stays out of the text, in the title (UX rule c, GK G2)', () => {
+  it('keeps an undescribed flag as a line whose title carries its code', () => {
+    expect(projectFlagLines(['new_flag:keep:this', 'template_annualised:52', 'lcos_not_established:brand_new:bess'])).toEqual([
+      { text: UNDESCRIBED_FLAG, code: 'new_flag:keep:this' },
+      { text: 'The sampled operating cash is scaled to a full year by a factor of 52.', code: null },
+      { text: `Levelised storage cost is not established: ${UNDESCRIBED_REASON}.`, code: 'lcos_not_established:brand_new:bess' },
+    ])
+    for (const l of projectFlagLines(['new_flag:keep:this'])) expect(l.text).not.toMatch(SNAKE)
+  })
+  it('words every reason lcos.py gives, and an unknown one plainly with its code in the title', () => {
+    const reasons = ['wacc_nominal_missing', 'degradation_missing:bess_a', 'charging_cost_not_established:bess_a',
+      'escalation_missing:fixed_om', 'om_not_established:fom_bess', 'capex_not_established', 'overnight_cost_missing:bess_a',
+      'terminal_needs_part_lifetimes:bess_a', 'terminal_part_unknown:bess_a:power_unit', 'terminal_needs_lp_rate',
+      'no_discharge:bess_a', 'real_not_established:inflation_missing']
+    const row = headlines({ sections: { project: { status: 'ok', payload: {
+      lcos_nominal_per_mwh: null, lcos_real_per_mwh: null, lcos: { assets: { bess_a: {} }, reasons } } } } })
+      .find(h => h.id === 'lcos_real')!
+    expect(row.note!.split('; ')).toEqual([
+      'no nominal discount rate (WACC) is stated', 'no degradation rate is stated for bess a',
+      'the charging cost of bess a is not established', 'no escalation rate is stated for fixed om costs',
+      'the operating cost fom bess is not established', 'the investment cost is not established',
+      'no investment cost is stated for bess a', "the value of bess a at the end of the case needs its parts' lifetimes",
+      'the lifetime of bess a, power unit, is not known',
+      "the value at the end of the case needs the optimisation's discount rate",
+      'bess a does not discharge in the solved dispatch', 'the real figure needs an inflation rate',
+    ])
+    expect(row.note).not.toMatch(SNAKE)
+    expect(row.noteCode).toBe(reasons.join('; '))
+    const odd = headlines({ sections: { project: { status: 'ok', payload: {
+      lcos_nominal_per_mwh: null, lcos_real_per_mwh: null,
+      lcos: { assets: { b: {} }, reasons: ['brand_new_reason:b', 'real_not_established:cpi_gone'] } } } } })
+      .find(h => h.id === 'lcos_real')!
+    expect(odd.note).toBe(`${UNDESCRIBED_REASON}; ${UNDESCRIBED_REASON}`)
+    expect(odd.noteCode).toBe('brand_new_reason:b; real_not_established:cpi_gone')
+  })
+})
+
+describe('the island-relaxed baseline is said once, by the counterfactual notes (GK F1)', () => {
+  const withNotes = (notes: string[]) => ({ sections: { project: { status: 'ok', payload: {
+    counterfactual: { basis: 'compared with the site as it stands today', counterfactual_basis: 'site_today', notes } } } } }) as never
+  it('leaves the flag out when the notes are served', () => {
+    expect(projectFlagWords(['baseline_island_rows_relaxed'], statedFlags(withNotes(['The site as it stands cannot …'])))).toEqual([])
+  })
+  it('keeps it, as an undescribed line with its code, when no notes are served', () => {
+    expect(statedFlags(withNotes([]))).toEqual(new Set(['counterfactual_basis:site_today']))
+    expect(projectFlagLines(['baseline_island_rows_relaxed'], statedFlags(withNotes([]))))
+      .toEqual([{ text: UNDESCRIBED_FLAG, code: 'baseline_island_rows_relaxed' }])
+  })
+})
+
+describe('the LCOS reason words cover what lcos.py emits (GK, exact set)', () => {
+  it('words exactly the reason kinds lcos.py gives, listed by hand from lcos.py', () => {
+    // lcos.py: 116 wacc_nominal_missing, 122 degradation_missing, 140 charging_cost_not_established,
+    // 149/186 escalation_missing, 156 om_not_established, 162 capex_not_established, 164 overnight_cost_missing,
+    // 182 terminal_needs_part_lifetimes, 183 terminal_part_unknown, 186 terminal_needs_lp_rate,
+    // 200 no_discharge, 218 real_not_established.
+    expect(LCOS_REASON_KEYS).toEqual(new Set(['wacc_nominal_missing', 'degradation_missing',
+      'charging_cost_not_established', 'escalation_missing', 'om_not_established', 'capex_not_established',
+      'overnight_cost_missing', 'terminal_needs_part_lifetimes', 'terminal_part_unknown', 'terminal_needs_lp_rate',
+      'no_discharge', 'real_not_established']))
+  })
+
+  it('a solved PPA price that is not established says why in words, never as a code (finance-2 walk)', () => {
+    const row = (status: string) => headlines({ ppa_price_for_target_irr_eur_per_mwh: null, sections: { project: {
+      status: 'ok', payload: { solved_ppa_price: null, solve_ppa_status: status } } } }).find(h => h.id === 'ppa_price')!
+    const ambiguous = row('solve_ppa_ambiguous_contract')
+    expect(ambiguous.note).toMatch(/more than one owner-sold PPA/)
+    expect(ambiguous.noteCode).toBeUndefined()
+    expect(row('solve_ppa_no_root:target_met_at_zero_price').note).toMatch(/even at a zero price/)
+    expect(row('solve_ppa_irr_ambiguous:2').note).toMatch(/more than one price/)
+    expect(row('solve_ppa_brand_new').note).toBe(UNDESCRIBED_REASON)
+    // No solve asked for: nothing to establish, said so (the engine solves a PPA price only when asked).
+    expect(row(null as unknown as string).notApplicable).toMatch(/no PPA price was asked for/)
+    expect(ambiguous.notApplicable).toBeUndefined()
   })
 })

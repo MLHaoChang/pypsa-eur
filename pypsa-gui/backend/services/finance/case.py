@@ -127,6 +127,15 @@ class StorageYear:
     charge_surplus_cost: float | None
     om_keys: tuple[str, ...] = ()
     money_year: int | None = None
+    #: The year's cycling from the dispatch (DC chain 45): equivalent full
+    #: cycles (store-side energy discharged / energy capacity) and the
+    #: throughput-weighted mean cycle depth, both display figures, and the
+    #: rainflow cycles as (depth as a fraction of capacity, cycles in the
+    #: year), which the fade is summed over. `cycles` None = not established:
+    #: `degradation.apply` leaves the asset at its stated life.
+    cycles: float | None = None
+    depth_of_discharge: float | None = None
+    cycle_counts: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -186,8 +195,23 @@ class AssetFinance:
     lifetime_years: float | None = None
     carrier: str | None = None                  # incentive eligibility (WP4.4)
     parts: tuple[AssetPart, ...] = ()
+    #: The life the remaining-life terminal rule values the asset over when it is not
+    #: its replacement life (walk 03 case B): a business-case capex line's depreciation
+    #: life, while `lifetime_years` stays infinite so only its refresh years replace it.
+    #: None = the parts' own lifetimes. One effective part only (refused otherwise).
+    terminal_lifetime_years: float | None = None
 
     def __post_init__(self):
+        if self.terminal_lifetime_years is not None:
+            if len(self.parts) > 1:
+                raise ValueError(f"{self.name}: terminal_lifetime_years is for one part, "
+                                 f"not {len(self.parts)}")
+            # Only on an asset no part lifetime replaces: else `part_lifetimes` would
+            # repurchase it at that lifetime while the term starts elsewhere.
+            life = self.parts[0].lifetime_years if self.parts else self.lifetime_years
+            if life is None or not math.isinf(life):
+                raise ValueError(f"{self.name}: terminal_lifetime_years needs an infinite "
+                                 f"lifetime, not {life}")
         if not self.parts:
             return
         costs = [p.overnight_cost for p in self.parts]
@@ -551,6 +575,25 @@ class CampusSummary:
 
 
 @dataclass(frozen=True)
+class ProductShortfall:
+    """One shortfall slack's lost product in one period, on the project solve
+    and on the site-today baseline (grid-to-process ticket 11). Per YEAR of
+    the period: Σ p · snapshot_weights("generators") over the period's
+    snapshots ÷ its `years` (the period total is that × `years`). The money
+    is the slack's `lost_production` line (the bus's ledgered value, never
+    VoLL); this is its quantity for the report, never a cash line. None =
+    not captured on that side."""
+
+    period: str                                 # the template's period key
+    generator: str
+    bus: str
+    unit: str                                   # the product bus's unit ("t")
+    years: float                                # the period's investment years
+    project_per_year: float | None
+    counterfactual_per_year: float | None
+
+
+@dataclass(frozen=True)
 class FinanceCase:
     inputs: FinanceInputs
     owner: str
@@ -588,6 +631,21 @@ class FinanceCase:
     # whose COD year is later is a STAGE: its capex is paid on its own
     # (`Operating.stage_capex`) and its clocks run from its COD.
     asset_cod: dict[str, date] = field(default_factory=dict)
+    # The lost product behind the `lost_production` lines, project and
+    # site-today baseline (grid-to-process ticket 11); empty without a
+    # baseline or a shortfall slack, and then left out of the case hash.
+    product_shortfall: tuple[ProductShortfall, ...] = ()
+    # Each cycling storage asset's degradation (DC chain 45,
+    # `degradation.apply`): its fade by year and the life it set on the fading
+    # part (already in `assets`). Empty without cycling, and then left out of
+    # the case hash.
+    degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
+    # K4 (party board): each participant other than the owner, with None when
+    # all its ledger lines run with the owner (its value is the owner case's
+    # cash with it, negated) or the reason it cannot be read from this case.
+    # Empty for a single party, and then left out of the case hash; read by
+    # the report.
+    party_scope: tuple[tuple[str, str | None], ...] = ()
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:

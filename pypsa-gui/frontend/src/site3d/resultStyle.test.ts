@@ -1,12 +1,22 @@
 // Phase 2 plan Task 2.2 (and WP5 later): how an object glows. One place
 // decides it, with a fixed precedence: selected > outside the boundary >
 // hovered > outside the boundary > a result.
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
 import { emissiveFor, visualFor, siteVisuals, OUTSIDE_COLOR, HOVER_COLOR, WARN_COLOR, type AssetState } from './resultStyle'
 import { DEFAULT_LIBRARY } from './assetLibrary'
+import { runTemplate } from './templates'
 import { loadingColor, socColor } from '../components/CanvasResultsContext'
 
+// The glow colours are scene tokens (index.css); jsdom has no stylesheet, so set them.
+beforeAll(() => {
+  const root = document.documentElement.style
+  root.setProperty(HOVER_COLOR, '#fde68a'); root.setProperty(OUTSIDE_COLOR, '#dc2626'); root.setProperty(WARN_COLOR, '#f59e0b')
+})
+
 describe('emissiveFor', () => {
+  it('names its warning colours by scene token', () => {
+    expect([HOVER_COLOR, OUTSIDE_COLOR, WARN_COLOR]).toEqual(['--color-scene-hover', '--color-scene-outside', '--color-scene-warn'])
+  })
   it('nothing on: no glow', () => {
     expect(emissiveFor({ selected: false, hovered: false, outside: false }, '#7c3aed').intensity).toBe(0)
   })
@@ -14,15 +24,15 @@ describe('emissiveFor', () => {
     expect(emissiveFor({ selected: true, hovered: true, outside: true }, '#7c3aed', 0.9)).toEqual({ color: '#7c3aed', intensity: 0.6 })
   })
   it('hovered glows warm, over the outside warning and a result (hover is transient; the label says "outside")', () => {
-    expect(emissiveFor({ selected: false, hovered: true, outside: true }, '#7c3aed', 0.9)).toEqual({ color: HOVER_COLOR, intensity: 0.25 })
+    expect(emissiveFor({ selected: false, hovered: true, outside: true }, '#7c3aed', 0.9)).toEqual({ color: '#fde68a', intensity: 0.25 })
   })
   it('outside the boundary glows red, over a result', () => {
-    expect(emissiveFor({ selected: false, hovered: false, outside: true }, '#7c3aed', 0.9)).toEqual({ color: OUTSIDE_COLOR, intensity: 0.45 })
+    expect(emissiveFor({ selected: false, hovered: false, outside: true }, '#7c3aed', 0.9)).toEqual({ color: '#dc2626', intensity: 0.45 })
   })
   it('a layout warning glows amber, under the red warning and over a result (S2)', () => {
-    expect(emissiveFor({ selected: false, hovered: false, outside: false, warn: true }, '#7c3aed', 0.9)).toEqual({ color: WARN_COLOR, intensity: 0.45 })
-    expect(emissiveFor({ selected: false, hovered: false, outside: true, warn: true }, '#7c3aed')).toEqual({ color: OUTSIDE_COLOR, intensity: 0.45 })
-    expect(emissiveFor({ selected: false, hovered: true, outside: false, warn: true }, '#7c3aed').color).toBe(HOVER_COLOR)
+    expect(emissiveFor({ selected: false, hovered: false, outside: false, warn: true }, '#7c3aed', 0.9)).toEqual({ color: '#f59e0b', intensity: 0.45 })
+    expect(emissiveFor({ selected: false, hovered: false, outside: true, warn: true }, '#7c3aed')).toEqual({ color: '#dc2626', intensity: 0.45 })
+    expect(emissiveFor({ selected: false, hovered: true, outside: false, warn: true }, '#7c3aed').color).toBe('#fde68a')
   })
   it('a result glows in the object\'s colour, scaled and clamped', () => {
     expect(emissiveFor({ selected: false, hovered: false, outside: false }, '#16a34a', 0.5)).toEqual({ color: '#16a34a', intensity: 0.25 })
@@ -41,6 +51,9 @@ describe('visualFor', () => {
     expect(d.fill).toBeCloseTo(0.64)
     expect(d.fillColor).toBe(socColor(64))
     expect(d.label).toBe('BESS 1 · discharging 18.2 MW · SoC 64 % of 160 MWh')
+    const withP = visualFor(T('bess'), { kind: 'storage', mw: 18.24, energy: 102.4, energyCap: 160, power: 40 }, obj('BESS 1'))
+    expect(withP.label).toBe('BESS 1 · discharging 18.2 MW · SoC 64 % of 160 MWh · 40 MW')
+    expect(withP.label).not.toContain('—')
     const c = visualFor(T('bess'), { kind: 'storage', mw: -5, energy: 10, energyCap: 160 }, obj('BESS 1'))
     expect(c.label).toContain('charging 5.0 MW')
     expect(c.fillColor).toBe(socColor(6.25))
@@ -134,5 +147,17 @@ describe('siteVisuals', () => {
     expect([...v.keys()]).toEqual(['Generator:PV', 'StorageUnit:BESS'])
     expect(v.get('Generator:PV')!.emissive).toBeCloseTo(0.5)
     expect(v.get('StorageUnit:BESS')!.fill).toBeCloseTo(0.5)
+  })
+})
+
+describe('the DC cooling plant', () => {
+  const cooling = DEFAULT_LIBRARY.find(t => t.id === 'dcCooling')!
+  it('has a gauge and colours it by its load against the load peak, naming the MW', () => {
+    expect(runTemplate(cooling.geometry, { amount: 12 }).anchors.fill).toBeTruthy()
+    const v = visualFor(cooling, { kind: 'load', mw: 3, peak: 6 }, { name: 'cooling', bus: 'dc_mv' })
+    expect(v.fill).toBe(0.5)
+    expect(v.fillColor).toBe(loadingColor(50))
+    expect(v.emissive).toBeUndefined()
+    expect(v.label).toBe('cooling · 3.0 MW · 50 % of 6 MW peak')
   })
 })

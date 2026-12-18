@@ -316,6 +316,7 @@ def get_upload_blob(
     meta = upload_service.get_upload_meta(
         project.name, file_id, project_dir=project.directory
     )
+    upload_service.refuse_expired_delivery(meta)
     if meta.kind == "agent_export" or meta.assurance_sha256 is not None:
         import hashlib
         from services.assurance_artifacts import verify_chart
@@ -323,12 +324,20 @@ def get_upload_blob(
             raise HTTPException(413, {"error_kind": "file_too_large"})
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != meta.sha256:
+            if meta.assurance_sha256 is not None:
+                from services.assurance_artifacts import quarantine
+                quarantine(project.directory, file_id, "bytes")
             raise HTTPException(409, {"error_kind": "artifact_evidence_unavailable"})
         checked = verify_chart(project.directory, meta, data, project.uuid)
         headers = {"Content-Disposition": content_disposition(meta.filename, disposition="inline")}
         if isinstance(checked, dict) and checked.get("evidence_status"):
             # A checked chart says whether its evidence was re-verified now (S10).
             headers["X-Checked-Chart"] = checked.get("evidence_note") or "evidence re-verified now"
+        if isinstance(checked, dict) and checked.get("scope_status"):
+            headers["X-Chart-Scope"] = checked["scope_status"]
+        if isinstance(checked, dict) and checked.get("source_status"):
+            # A report export whose stored source is gone is served with its note (S4b X3).
+            headers["X-Report-Source"] = checked["source_status"]
         # Send the exact checked bytes, avoiding a second file open after validation.
         return Response(content=data, media_type=meta.mime, headers=headers)
     return FileResponse(

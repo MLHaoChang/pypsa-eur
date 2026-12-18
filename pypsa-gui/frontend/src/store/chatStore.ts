@@ -32,6 +32,11 @@ export interface ChatMessage {
   tool_name?: string
   // Bounded structured result metadata for task state and authenticated files.
   tool_result?: unknown
+  /** LC-47: a change set's one receipt, with each row's label and a failed row's reason
+   *  (components/ChangeSetCard.tsx). Not persisted: a reloaded transcript keeps `content`. */
+  change_set_receipt?: { receipt: unknown; labels: Record<string, string>; reasons: Record<string, string>
+    /** Set on the line the browser wrote itself for the card with this confirmation token. */
+    token?: string }
   // Phase D — file_ids that were attached to this user turn (for replay).
   // Read-only chip strip renders below the message bubble.
   attachment_file_ids?: string[]
@@ -51,6 +56,8 @@ export interface ChatMessage {
   receipt?: AnswerReceipt
   /** Retrying a checked question must not silently become ordinary chat. */
   requiresChecked?: boolean
+  /** What `session_init.assurance` said about this turn's checking: shown as a small mark. */
+  turnCheck?: 'checking' | 'unchecked'
   // Replayed from an interrupted turn record: why it ended. Shown under the
   // bubble; the assistant does not see this turn on later ones.
   interrupted?: string
@@ -109,8 +116,16 @@ export interface PendingConfirmationCard {
   edit_card?: unknown
   /** LC-17: a sensitivity sweep's cases and base → case rows (components/SweepCard.tsx). */
   sweep_card?: unknown
+  /** Issue 04 S5: the earlier job call this card repeats (components/ConfirmationCard.tsx). */
+  repeat_card?: unknown
+  /** Excel input workbook 06: what an import creates (components/workbook/WorkbookChatCard.tsx). */
+  workbook_card?: unknown
+  /** LC-47: the rows of a change-set card, each with a tick box (components/ChangeSetCard.tsx). */
+  change_set?: unknown
   /** Issue 19: set when the tool comes from an admin's MCP server (harness/confirm.py). */
   external?: { server: string }
+  /** Study harness 08: a run's card, answered on the run's own session (`run:<task_id>`). */
+  session_id?: string
 }
 
 export interface ChatUsageAcc {
@@ -158,6 +173,21 @@ export interface QueuedRequest {
   /** Requests from one card click (Improve: one per action). A denial of
    *  one drops the rest of its group (P25 gate). */
   group?: string
+  /** A plan card's verdict the server writes the message for (COP-1
+   *  Continue, study harness 08's envelope decision); `text` is never sent. */
+  harness?: HarnessTurn
+}
+
+/** The `/stream` fields of a turn the harness writes the message for. */
+export interface HarnessTurn {
+  continue_task_id?: string
+  envelope_decision?: {
+    task_id: string; verdict: 'unattended' | 'stepwise' | 'revoke'
+    envelope?: Record<string, unknown>; notify_email?: boolean
+    /** Issue 21: the digest of the intake rows the card showed (a plan with a setup entry). */
+    intake_digest?: string
+    goal?: { value: number | null; unit: 'h/yr'; source: string }
+  }
 }
 
 /** Identical text within this window is a double click, not a new request. */
@@ -272,7 +302,7 @@ interface ChatState {
    * REQUEST_DEDUPE_MS. Live busy corrections pass `openDock: false` so the
    * console stays closed. */
   sendRequest: (text: string,
-    opts?: { source?: string; label?: string; group?: string; openDock?: boolean; requiresChecked?: boolean }) => string | null
+    opts?: { source?: string; label?: string; group?: string; openDock?: boolean; requiresChecked?: boolean; harness?: HarnessTurn }) => string | null
   /** ChatPanel only: remove and return the oldest queued request; it
    *  becomes `activeRequest`. */
   takeNextRequest: () => QueuedRequest | null
@@ -463,6 +493,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (opts?.label) req.label = opts.label
     if (opts?.group) req.group = opts.group
     if (opts?.requiresChecked) req.requiresChecked = true
+    if (opts?.harness) req.harness = opts.harness
     const openDock = opts?.openDock !== false
     set((s) => {
       // Live: at most one pending correction (latest wins), matching the

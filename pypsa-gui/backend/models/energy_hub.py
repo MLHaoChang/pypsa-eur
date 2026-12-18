@@ -12,7 +12,9 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
+
+from services.asset_schema.settings import eh_custom_columns
 
 EnergyHubArchetype = Literal["strong_grid", "weak_flexible", "off_grid"]
 
@@ -30,21 +32,24 @@ EH_CONVERSION_ROLES: tuple[str, ...] = (
 EH_INTERNAL_ROLES: tuple[str, ...] = ("eh_n1_conversion",)
 EH_LINK_ROLES: tuple[str, ...] = (
     ("",) + EH_IMPORT_ROLES + EH_CONVERSION_ROLES + EH_INTERNAL_ROLES)
+# A battery's role (DC chain 04): load-side units smooth the load and ride through outages,
+# generation-side units shift energy and hold reserve, both does both; "" is unset (a readiness
+# gap on the DC template). `services/solver/bess_roles.py` maps each to its constraints.
+EH_BESS_ROLES: tuple[str, ...] = ("", "load_side", "generation_side", "both")
 
 # Custom (non-PyPSA) columns the GUI may write. Each maps to a kind:
 # "bool" (flag, default False), "float_nonneg" (MVA, default NaN) or
-# "role" (one of EH_LINK_ROLES, default "").
-EH_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
-    "Bus": {"eh_poc": "bool", "eh_critical": "bool",
-            "eh_sk_mva": "float_nonneg", "eh_ibr_mva": "float_nonneg"},
-    "Link": {"eh_role": "role"},
-}
+# "role" (one of EH_LINK_ROLES, default "") or "bess_role" (one of EH_BESS_ROLES,
+# default ""). Read from the catalogue's tag
+# rows (services/asset_schema/settings.py `eh_kind`), in their order.
+EH_CUSTOM_COLUMNS: dict[str, dict[str, str]] = eh_custom_columns()
 
 # Spec decision 18 — ordered default pipeline.
 EH_PIPELINE_STAGES: tuple[str, ...] = (
     "apply_pack",
     "ens_solve",
     "frontier",
+    "front",
     "mc_certify",
     "fmea_top",
     "redundancy",
@@ -54,10 +59,22 @@ EH_PIPELINE_STAGES: tuple[str, ...] = (
     "assemble",
 )
 
+# Stages that run only when a caller names them (DC 01 PR2b): never in a
+# pack's default pipeline, and absent from a report's pipeline rows and the
+# readiness rows unless requested, so a study without them is unchanged.
+EH_OPT_IN_STAGES: tuple[str, ...] = ("front",)
+
+
+def stage_has_row(stage: str, requested) -> bool:
+    """Whether a stage gets a row in a pipeline or readiness list: every
+    default stage does; an opt-in stage only when ``requested`` names it."""
+    return stage not in EH_OPT_IN_STAGES or stage in requested
+
 EHPipelineStage = Literal[
     "apply_pack",
     "ens_solve",
     "frontier",
+    "front",
     "mc_certify",
     "fmea_top",
     "redundancy",
@@ -173,9 +190,16 @@ class DtcConfig(BaseModel):
     islanding_contingencies: list[str] = Field(default_factory=list)
     attribution: Literal["bus_aggregate_not_per_load", "per_load"] = (
         "bus_aggregate_not_per_load")
+    #: DC 03: island only ``outage_snapshots`` snapshots from position
+    #: ``outage_start`` (the proof that a backup of N hours serves the
+    #: critical load). Both None (the default): island the whole horizon.
+    outage_start: int | None = Field(default=None, ge=0)
+    outage_snapshots: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def _require_targets(self) -> "DtcConfig":
+        if (self.outage_start is None) != (self.outage_snapshots is None):
+            raise ValueError("DtC config needs both outage_start and outage_snapshots, or neither")
         if not self.critical_bus_ids and not self.critical_load_ids:
             raise ValueError("DtC config needs critical_bus_ids and/or critical_load_ids")
         if not self.islanding_contingencies:
@@ -259,6 +283,7 @@ class EHStudyPipeline(BaseModel):
     stages: list[PipelineStageRecord] = Field(
         default_factory=lambda: [
             PipelineStageRecord(stage=s) for s in EH_PIPELINE_STAGES
+            if stage_has_row(s, ())
         ])
     budget_solves: int = Field(
         default=DEFAULT_EH_BUDGET_SOLVES, ge=1, le=MAX_EH_BUDGET_SOLVES)
@@ -281,6 +306,13 @@ class TeaBlock(BaseModel):
     # Links exist but produced no H₂ / the engine could not price them.
     lcoh_status: SectionStatus | None = None
     lcoh_note: str | None = None
+    # Levelised cost of ammonia (EUR per t NH3) over the ammonia-synthesis
+    # Links (template-e2e 28a), on the same rule: null + a flag, never 0.
+    lcoa_eur_per_t: float | None = None
+    lcoa_status: SectionStatus | None = None
+    lcoa_note: str | None = None
+    #: The currency of the cost figures above, as the engine reports it.
+    currency: str | None = None
 
 
 class GatesBlock(BaseModel):
@@ -305,6 +337,8 @@ class ReferenceDesignReport(BaseModel):
     certified: bool | None = None
     cost_at_target_eur: float | None = None
     period_basis: Literal["single_period", "npv_multi_period"] | None = None
+    # The year a multi-period study's cost runs to, recorded at solve time (template-e2e 28).
+    valued_to_year: int | None = None
     excludes_shed_cost: Literal[True] = True
     sections: dict[str, SectionState] = Field(default_factory=dict)
     completeness: dict[str, SectionStatus] = Field(default_factory=dict)
@@ -314,6 +348,20 @@ class ReferenceDesignReport(BaseModel):
     # Study-level disclosures that belong to no single section (e.g. the
     # DSR opt-in preflight, decision 15).
     notes: list[str] = Field(default_factory=list)
+    # The study's input (template-e2e 52, GK C1 on #2092): `{"recipe", "version",
+    # "digest"}` of the live network as the study read it, before any overlay
+    # (`eh_report.input_stamp`). None for a report from before the stamp or a
+    # study run with no project context: its freshness is unknown, never current.
+    # Left out of the dump when None, so a report without one is byte-equal to
+    # master's (`_omit_absent_stamp`, as DC 05b does for `racks`).
+    input_stamp: dict[str, Any] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_stamp(self, handler):
+        out = handler(self)
+        if isinstance(out, dict) and out.get("input_stamp", ...) is None:
+            out.pop("input_stamp")
+        return out
 
     @model_validator(mode="after")
     def _completeness_matches_sections(self) -> ReferenceDesignReport:

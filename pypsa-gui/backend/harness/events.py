@@ -60,6 +60,34 @@ FRAME_PAYLOADS: dict[str, tuple[str, ...]] = {
     # and when the loop pauses or blocks the goal (before an `error` frame,
     # since the panel closes the stream on it).
     "goal_state": ("goal",),
+    # LC-47: after a change-set card's rows were dispatched, one receipt:
+    # each row's status (applied, unchanged, uncertain, failed, stale,
+    # unticked, not_run) and how many landed (`harness/change_set.py`). It
+    # precedes a `session_done` the dispatch itself sends.
+    "change_set_receipt": ("version", "decision", "rows", "ticked", "landed", "failed", "all_applied"),
 }
 
 FRAMES: frozenset[str] = frozenset(FRAME_PAYLOADS)
+
+# live-voice 11c: the frames of the detached-progress stream
+# (GET /api/chat/{session_id}/progress), a separate envelope from the turn
+# frames above. Each but `progress_end` carries an SSE ``id: <epoch>:<seq>`` the client resumes
+# from with Last-Event-ID (`harness/progress_ids.py`).
+PROGRESS_FRAME_PAYLOADS: dict[str, tuple[str, ...]] = {
+    # A solver line the detached monitor collected (issue 11, unchanged keys).
+    "tool_progress": ("tool_use_id", "line"),
+    # Sent first when a resume cannot replay: a past epoch (restart) or a gap.
+    # `jobs`: this actor's registered fg:/ad:/rpt: jobs in the session's
+    # project, each read through `job_status`. The registry is in memory, so
+    # after a restart (whose solves ended with the process) it is empty.
+    "job_snapshot": ("epoch", "seq", "monitor_active", "jobs"),
+    # The monitored solve ended; `job` is the job's view re-read for the
+    # requesting actor when the frame is sent, or null when it is refused.
+    "job_terminal": ("job_id", "tool_use_id", "job"),
+    # Live-voice 20: the last frame of every close the server makes itself,
+    # and the one frame with no id. `reason`: `monitor_ended`, `shutdown` or
+    # `error`. A close without it is a cut, which the client resumes.
+    "progress_end": ("reason",),
+}
+
+PROGRESS_FRAMES: frozenset[str] = frozenset(PROGRESS_FRAME_PAYLOADS)

@@ -1,0 +1,10 @@
+{
+  "about": "The closed glyph set (expert-catalogue spec §5.2): every asset type's `icon` and `symbols.sld` / `symbols.map` in the Parameter catalogue must be one of these. canvas/glyphs/index.tsx draws each (glyphs.test.ts pins the two lists equal); backend/tests/test_catalogue_glyphs.py pins the catalogue to this list.",
+  "ids": [
+    "bus", "line", "transformer", "tap_transformer", "shunt", "series_reactor", "switch",
+    "thermal", "renewable", "sun",
+    "electrolyzer", "fuel_cell", "power_to_heat", "chp",
+    "battery", "psh", "caes", "flywheel", "hydrogen", "thermal_storage", "box",
+    "load_elec", "load_h2", "load_heat", "factory", "waypoints"
+  ]
+}

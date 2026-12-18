@@ -22,6 +22,11 @@ The description is one YAML mapping under ``campus``:
     normally open tie: the study then checks it at ``p_connection_mw`` as
     grid-connected operation and does not size the transformers at the PCC
     from the hours it carries no power (``Campus.tie_normally_open``).
+    ``plant: {unit, transformer}`` (untagged, optional; GC-04e) declares the
+    plant the PSS/E pack models: ``unit`` is its grid-following converter
+    (one aggregated unit) and ``transformer`` its PoC branch, which must
+    have the PCC bus at one end. It is resolved to a ``psse_pack.Plant``
+    (``Campus.plant``); the branch is declared, never inferred.
 
 ``buses``
     The other buses, ``{name: {vn_kv}}``. Nominal voltage is a definition,
@@ -55,6 +60,14 @@ The description is one YAML mapping under ``campus``:
     ``{name: {bus, x0_ohm, r_n_ohm?}}``: a zig-zag or star-delta earthing
     transformer, an earth reference in the zero sequence only (I5b).
 
+``vendor_models`` (optional, GC-01)
+    ``{unit_kind: {file, tool, model, version, sha256}}``: per unit kind, a
+    reference to an external vendor (black-box) model for TRGC 01/02 (any
+    kind but ``load``). It is
+    stored on ``Campus.vendor_models`` and never parsed
+    (``schema/campus.check_vendor_models``). Untagged: it names a file, it
+    is not a value.
+
 A transformer or cable may carry ``existing: true``: it is owned already, so
 an investment study (``static/campus_invest.py``) prices it at zero. It may
 also carry ``library_id``, the asset-library entry it was taken from. Both
@@ -76,7 +89,11 @@ replace it at the end of its life. It changes nothing in the net.
     * ``bess``, ``pv``, ``wind``, ``fuel_cell``: ``p_mw``, the inverter
       ``s_mva``, and ``k_sc`` and ``rx_sc`` for IEC 60909. A ``bess`` also
       needs ``e_mwh``.
-    * ``genset``: ``p_mw``, ``s_mva``, ``xd_pp`` and ``rx_sc``.
+    * ``genset``: ``p_mw``, ``s_mva``, ``xd_pp`` and ``rx_sc``; optionally
+      ``torsional_modes_hz`` (GC-01c), a non-empty list of ``{value,
+      source}`` shaft torsional modes in (0, f0) Hz, stored on
+      ``Campus.torsional_modes`` for GC-08's sub-synchronous scan
+      (``schema/campus.check_torsional_modes``).
 
 **Every number is ``{value, source}``**, with ``source`` one of
 ``measured``, ``datasheet`` or ``assumed``. This follows the unit templates:
@@ -131,15 +148,42 @@ Refused at load, each with a message naming the field:
 * a malformed ``vector_group``, earthing on a delta winding, or solid or
   resistance earthing on a star whose neutral is not brought out;
 * a relay with neither pickup;
+* a series capacitor between unknown buses, the same bus or buses of
+  different nominal voltages; with both or neither of ``xc_ohm`` and ``k``;
+  with ``k`` outside (0, 1), or ``k`` without a ``line`` that is a cable in
+  series with it (sharing exactly one of its buses); with an unknown
+  ``protection``;
 * an earthing transformer at an unknown bus or with an unknown field;
 * ``sk_min`` above ``sk_max``;
 * duplicate names;
 * a name outside the canonical charset or 12-character cap
   (``schema/network.py``).
 
+A **series capacitor** (GC-01b, read by GC-08's sub-synchronous scan) is
+``series_capacitors: {name: {from_bus, to_bus, xc_ohm}}``: ``xc_ohm`` is
+the tagged, positive capacitive reactance magnitude at f0. Alternatively it
+can be ``k`` (tagged, the compensation degree, 0 < k < 1) with ``line``, the
+cable it compensates; then Xc = k * X_line, tagged with k's source. The
+cable must be in series with the capacitor: it shares exactly one bus with
+it. A cable between the same two buses would sit in parallel with it. Both
+buses are at the same nominal voltage. The capacitor enters the net as a
+pandapower ``impedance`` of -Xc (``rft = rtf = 0``) and the
+``series_capacitors`` table lists it. ``protection`` (untagged) is
+``bypassed`` (the default: a voltage-limiting device in parallel, as real
+installations have) or ``none``. IEC 60909-0 lets a bypassed capacitor be
+neglected in short-circuit calculations, so the fault-level paths short it
+(``static/series_caps.bypass_for_faults``); load flow and the harmonic and sub-synchronous scans keep Xc.
+
 Any element may carry ``pypsa_name``, the name it has in the capacity-
 expansion project. It is a plain string and not a value, so it is untagged.
 It is how the project's hourly results find the element (plan C2).
+A unit may also carry ``pypsa_share`` (untagged, 0 < s <= 1): the unit is
+that fraction of its project element, as a campus drafted with deployment
+units (DC 14) splits one lumped load or storage over many units. When any
+unit of a ``pypsa_name`` carries a share, every unit of that name must, and
+the shares must sum to 1 within ``SHARE_TOL``, so a share set never loses
+or doubles load. Units sharing a name with no share at all are read as
+before.
 
 yaml/pandas/pandapower only, like the rest of ``ingest/``; never the unsafe
 full ``yaml.load``.
@@ -153,6 +197,7 @@ import pandapower as pp
 import pandas as pd
 import yaml
 
+from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import (
     EARTHINGS,
@@ -163,11 +208,15 @@ from gridspine.schema.island import (
 )
 from gridspine.schema.network import validate_canonical
 from gridspine.schema.transformer import VECTOR_GROUP, check_tap
+from gridspine.static import series_caps as SC
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")
+#: The unit kinds a vendor model may be given for (GC-01): every kind that
+#: is plant, not a load.
+VENDOR_MODEL_KINDS = tuple(k for k in UNIT_KINDS if k != "load")
 #: A STATCOM's IEC 60909 screening: a current source of k times its rated
 #: current, the drafted inverter's figures (producers/campus.py), assumed.
 STATCOM_K, STATCOM_RX = 1.2, 0.1
@@ -187,7 +236,7 @@ REGISTRY_KIND = {"bess": "storage", "ups": "storage", "pv": "res", "wind": "res"
 WINDING_TOLERANCE = 0.10
 
 _TOP = frozenset({"name", "f_hz", "pcc", "buses", "transformers", "cables", "units", "compensation", "island",
-                  "relays", "earthing_transformers"})
+                  "relays", "earthing_transformers", "vendor_models", "series_capacitors"})
 #: A relay (island plan I5): the branch it protects, the bus whose fault it
 #: must see, its pickups (tagged: the phase ``i_pickup_ka`` and the
 #: earth-fault ``i_pickup_e_ka``, at least one) and its timing. An instantaneous relay is
@@ -227,9 +276,19 @@ _UNIT_FIELDS = {
 _TRAFO_EARTHING = {"hv": ("earthing_hv", "r_n_hv_ohm"), "lv": ("earthing_lv", "r_n_lv_ohm")}
 #: Untagged flags a transformer or cable may carry (see the docstring).
 _ASSET_FLAGS = ("existing", "library_id")
+#: A unit's fraction of its project element (DC 14), and the tolerance on their sum.
+PYPSA_SHARE = "pypsa_share"
+SHARE_TOL = 1e-9
 #: When an asset was put in service (plan C14): tagged, optional, a whole year.
 _COMMISSIONED = "commissioning_year"
 _COMP_STRUCTURAL = ("name", "bus", "kind", "library_id", "pypsa_name")
+#: A series capacitor (GC-01b): exactly one of ``xc_ohm`` and ``k`` + ``line``.
+_SERIES_CAP_VALUES = ("xc_ohm", "k")
+_SERIES_CAP_STRUCTURAL = ("from_bus", "to_bus", "line", "protection", "pypsa_name")
+#: ``bypassed``: a voltage-limiting device in parallel, so IEC 60909-0 lets the
+#: fault-level paths neglect the capacitor; ``none`` keeps it in them.
+SERIES_CAP_PROTECTIONS = ("bypassed", "none")
+_SERIES_CAP_COLUMNS = ["name", "from_bus", "to_bus", "xc_ohm", "source", "protection", "pypsa_name"]
 #: Fields that may be zero. Every other tagged field must be strictly positive.
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "rx_sc", "rx_max", "rx_min", "rx_normal", "c0_nf_per_km",
                           "r0x0_max", "r0x0_min"})
@@ -294,6 +353,32 @@ class Campus:
     taps: dict = dataclasses.field(default_factory=dict)
     #: The PCC is a normally open tie (the ``pcc.tie_normally_open`` flag).
     tie_normally_open: bool = False
+    #: The vendor (black-box) model references (GC-01), ``{unit_kind: {file,
+    #: tool, model, version, sha256}}`` (``schema/campus.py``); stored, never
+    #: parsed. Empty when none is given.
+    vendor_models: dict = dataclasses.field(default_factory=dict)
+    #: The series capacitors (GC-01b), index ``name``: ``from_bus``,
+    #: ``to_bus`` (campus bus names), ``xc_ohm`` (at f0, positive),
+    #: ``source`` and ``protection``; empty when none is given. Each is also a
+    #: pandapower ``impedance`` of the same name in ``net``.
+    series_capacitors: pd.DataFrame = dataclasses.field(default_factory=lambda: _empty_series_capacitors())
+    #: The gensets' torsional modes (GC-01c), ``{genset: [Hz, ...]}`` as
+    #: GC-08's sub-synchronous scan takes them; only gensets that give
+    #: ``torsional_modes_hz`` appear. Empty when none does.
+    torsional_modes: dict = dataclasses.field(default_factory=dict)
+    #: Each mode's source, ``{genset: [source, ...]}`` in the same order.
+    torsional_mode_sources: dict = dataclasses.field(default_factory=dict)
+    #: The declared plant (``pcc.plant``, GC-04e): a ``psse_pack.Plant`` on
+    #: its PoC transformer, or None when the campus does not declare one.
+    plant: object = None
+
+    @property
+    def series_caps(self) -> list:
+        """The series capacitors as GC-08's sub-synchronous scan takes them:
+        ``[(from pandapower bus, to pandapower bus, Xc ohm at f0)]``."""
+        bus = pd.Series(self.net.bus.index, index=self.net.bus["name"])
+        return [(int(bus[r.from_bus]), int(bus[r.to_bus]), float(r.xc_ohm))
+                for r in self.series_capacitors.itertuples()]
 
 
 _COMP_COLUMNS = ["name", "kind", "bus", "q_mvar", "steps", "library_id", "pypsa_name"]
@@ -305,6 +390,70 @@ _ET_COLUMNS = ["bus", "x0_ohm", "r_n_ohm"]
 
 def _empty_earthing_transformers():
     return pd.DataFrame(columns=["name", *_ET_COLUMNS]).set_index("name")
+
+
+def _empty_series_capacitors():
+    return pd.DataFrame(columns=_SERIES_CAP_COLUMNS).set_index("name")
+
+
+def _series_capacitors(caps, buses, idx, net, rows, edges):
+    """Validate the ``series_capacitors`` block, add each as a pandapower
+    ``impedance`` of -Xc and an edge, and return their table. Runs after
+    the cables, whose reactance a ``k`` entry reads from ``net.line``."""
+    out = []
+    for cname, cs in caps.items():
+        where = f"series_capacitors.{cname}"
+        _fields(where, cs, _SERIES_CAP_VALUES, _SERIES_CAP_STRUCTURAL)
+        a, b = str(cs.get("from_bus")), str(cs.get("to_bus"))
+        if a == b:
+            raise ContractError(f"{where}: from_bus and to_bus are the same bus {a!r}")
+        if _bus_kv(f"{where}.from_bus", buses, a) != _bus_kv(f"{where}.to_bus", buses, b):
+            raise ContractError(f"{where}: connects buses of different nominal voltages ({buses[a]} and {buses[b]} kV)")
+        if ("xc_ohm" in cs) == ("k" in cs):
+            raise ContractError(f"{where}: give exactly one of xc_ohm and k (with line)")
+        if "xc_ohm" in cs:
+            if "line" in cs:
+                raise ContractError(f"{where}.line: only a k entry names a line")
+            xc = _tagged(where, "xc_ohm", cs, rows)
+            source = cs["xc_ohm"]["source"]
+        else:
+            k = _tagged(where, "k", cs, rows)
+            if not k < 1:
+                raise ContractError(f"{where}.k must be in (0, 1), got {k}")
+            xc = k * _line_x(where, cs.get("line"), (a, b), net)
+            source = cs["k"]["source"]
+        protection = cs.get("protection", "bypassed")
+        if protection not in SERIES_CAP_PROTECTIONS:
+            raise ContractError(f"{where}.protection must be one of {list(SERIES_CAP_PROTECTIONS)}, got {protection!r}")
+        x_pu = -xc / (buses[a] ** 2 / NET_BASE_MVA)
+        i = pp.create_impedance(net, idx[a], idx[b], rft_pu=0.0, xft_pu=x_pu, rtf_pu=0.0, xtf_pu=x_pu,
+                                sn_mva=NET_BASE_MVA, name=str(cname))
+        # the marker static/series_caps.py reads (fault paths bypass, walkers refuse)
+        net.impedance.loc[i, SC.MARK] = True
+        net.impedance.loc[i, SC.PROTECTION] = protection
+        edges.append((a, b))
+        out.append({"name": str(cname), "from_bus": a, "to_bus": b, "xc_ohm": xc, "source": source,
+                    "protection": protection, "pypsa_name": cs.get("pypsa_name")})
+    return pd.DataFrame(out, columns=_SERIES_CAP_COLUMNS).set_index("name") if out else _empty_series_capacitors()
+
+
+def _line_x(where, line, cap_buses, net):
+    """X (ohm at f0) of the cable a ``k`` entry compensates. The cable must be in
+    series with the capacitor: it shares exactly one of its buses."""
+    if not isinstance(line, str) or not line:
+        raise ContractError(f"{where}.line: a k entry needs the name of the cable it compensates")
+    hit = net.line[net.line["name"] == line]
+    if hit.empty:
+        raise ContractError(f"{where}.line: {line!r} is not a cable of the campus")
+    ln = hit.iloc[0]
+    ends = {net.bus.at[ln.from_bus, "name"], net.bus.at[ln.to_bus, "name"]}
+    if len(ends & set(cap_buses)) != 1:
+        raise ContractError(f"{where}.line: cable {line!r} ({sorted(ends)}) is not in series with the capacitor "
+                            f"({sorted(cap_buses)}); it must share exactly one of its buses")
+    x = float(ln.x_ohm_per_km) * float(ln.length_km) / float(ln.parallel)
+    if not math.isfinite(x) or x <= 0:
+        raise ContractError(f"{where}.line: cable {line!r} has no positive reactance to compensate, got {x}")
+    return x
 
 
 def _empty_relays():
@@ -411,6 +560,34 @@ def _fields(where, spec, required, structural=()):
         raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(set(required) | set(structural))}")
 
 
+def _share(where, us):
+    """A unit's ``pypsa_share``, when it has one: a number in (0, 1]."""
+    if PYPSA_SHARE not in us:
+        return
+    s = us[PYPSA_SHARE]
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not math.isfinite(s) or not 0 < s <= 1:
+        raise ContractError(f"{where}.{PYPSA_SHARE} must be a number in (0, 1], got {s!r}")
+
+
+def _shares_sum(units):
+    """Where a ``pypsa_name``'s units carry ``pypsa_share``, all do and sum to 1.
+    A name shared without any share (a hand-written file master read) is left as it was."""
+    groups = {}
+    for uname, us in units.items():
+        if us.get("pypsa_name"):
+            groups.setdefault(us["pypsa_name"], []).append((str(uname), us))
+    for pname, members in groups.items():
+        if not any(PYPSA_SHARE in us for _, us in members):
+            continue
+        missing = [u for u, us in members if PYPSA_SHARE not in us]
+        if missing:
+            raise ContractError(f"units sharing pypsa_name {pname!r}: {missing} carry no {PYPSA_SHARE}; "
+                                "each must state its fraction")
+        total = math.fsum(float(us[PYPSA_SHARE]) for _, us in members)
+        if abs(total - 1.0) > SHARE_TOL:
+            raise ContractError(f"units sharing pypsa_name {pname!r}: their {PYPSA_SHARE} sum to {total!r}, not 1")
+
+
 def _flags(where, spec):
     """Check the untagged asset flags (``existing``, ``library_id``)."""
     if "existing" in spec and not isinstance(spec["existing"], bool):
@@ -473,12 +650,13 @@ def build_campus(spec) -> Campus:
         if key not in c:
             raise ContractError(f"campus: missing {key!r}")
     name = str(c.get("name") or "CAMPUS")
+    vendor_models = check_vendor_models(c.get("vendor_models"), VENDOR_MODEL_KINDS)
     f_hz = campus_f_hz(c)
     rows = []
 
     # buses: the PCC first, then the rest in file order
     pcc = c["pcc"]
-    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open"))
+    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "plant"))
     tie_open = pcc.get("tie_normally_open", False)
     if not isinstance(tie_open, bool):
         raise ContractError(f"pcc.tie_normally_open must be true or false, got {tie_open!r}")
@@ -488,6 +666,9 @@ def build_campus(spec) -> Campus:
     if "bus" not in pcc or "vn_kv" not in pcc:
         raise ContractError("pcc: needs 'bus' and 'vn_kv'")
     buses = {str(pcc["bus"]): float(pcc["vn_kv"])}
+    for key in ("buses", "transformers", "cables", "units"):
+        if not isinstance(c.get(key) or {}, dict):
+            raise ContractError(f"campus.{key} must be a mapping, got {type(c[key]).__name__}")
     for b, bspec in (c.get("buses") or {}).items():
         _fields(f"buses.{b}", bspec, _BUS_OPTIONAL, ("vn_kv", "pypsa_name"))
         if str(b) in buses:
@@ -513,8 +694,11 @@ def build_campus(spec) -> Campus:
     ets = c.get("earthing_transformers") or {}
     if not isinstance(ets, dict):
         raise ContractError(f"campus.earthing_transformers must be a mapping, got {type(ets).__name__}")
+    scaps = c.get("series_capacitors") or {}
+    if not isinstance(scaps, dict):
+        raise ContractError(f"campus.series_capacitors must be a mapping, got {type(scaps).__name__}")
     element_names = [GRID_NAME, *map(str, trafos), *map(str, cables), *map(str, units),
-                     *(str(cs["name"]) for cs in comps), *map(str, ets)]
+                     *(str(cs["name"]) for cs in comps), *map(str, ets), *map(str, scaps)]
     dup = sorted({n for n in element_names if element_names.count(n) > 1})
     if dup:
         raise ContractError(f"campus: duplicate element name(s) {dup}; transformer, cable and unit names share one namespace")
@@ -623,12 +807,14 @@ def build_campus(spec) -> Campus:
     earthing_transformers = (pd.DataFrame(et_rows, columns=["name", *_ET_COLUMNS]).set_index("name") if et_rows
                              else _empty_earthing_transformers())
 
+    series_capacitors = _series_capacitors(scaps, buses, idx, net, rows, edges)
     reachable = _connected_from(pcc_bus, edges, buses)
     stranded = sorted(set(buses) - reachable)
     if stranded:
         raise ContractError(f"campus: bus(es) {stranded} are not connected to the PCC {pcc_bus!r}")
 
     unit_rows, reg_rows, island_units = [], [{"unit_id": GRID_NAME, "bus": pcc_bus, "kind": "ext_grid"}], {}
+    torsional_modes, torsional_mode_sources = {}, {}
     for uname, us in units.items():
         where = f"units.{uname}"
         if not isinstance(us, dict):
@@ -637,7 +823,10 @@ def build_campus(spec) -> Campus:
         if kind not in UNIT_KINDS:
             raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(UNIT_KINDS)}")
         required = _UNIT_FIELDS[kind]
-        _fields(where, us, required, ("kind", "bus", "pypsa_name", "island"))
+        _fields(where, us, required,
+                ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island",
+                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
+        _share(where, us)
         bus = str(us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
@@ -658,6 +847,11 @@ def build_campus(spec) -> Campus:
                            generator_type="current_source")
             reg_rows.append({"unit_id": uname, "bus": bus, "kind": REGISTRY_KIND[kind]})
         unit_rows.append(row)
+        if TORSIONAL_MODES_KEY in us:
+            modes = check_torsional_modes(where, us[TORSIONAL_MODES_KEY], f_hz, SOURCES)
+            torsional_modes[uname] = [f for f, _ in modes]
+            torsional_mode_sources[uname] = [src for _, src in modes]
+            rows.extend({"element": uname, "param": "torsional_mode_hz", "value": f, "source": src} for f, src in modes)
         if "island" in us:
             block = validate_unit_island(f"{where}.island", kind, us["island"])
             island_units[uname] = block
@@ -666,6 +860,8 @@ def build_campus(spec) -> Campus:
                     rows.append({"element": uname, "param": f, "value": float(val), "source": block["sources"][f]})
         elif kind == "ups":
             raise ContractError(f"{where}: a ups needs its island block, which names the loads it protects (it_load)")
+
+    _shares_sum(units)
 
     comp_rows = []
     for cs in comps:
@@ -698,10 +894,57 @@ def build_campus(spec) -> Campus:
     island = {"units": island_units, "requirements": _island_requirements(c, units_df, island_units, rows)}
     relays = _relays(c, buses, trafos, cables, rows)
     params = pd.DataFrame(rows, columns=["element", "param", "value", "source"])
-    return Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
+    campus = Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
                   island=island, earthing=earthing, relays=relays, windings=windings,
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
-                  tie_normally_open=tie_open)
+                  tie_normally_open=tie_open, vendor_models=vendor_models,
+                  series_capacitors=series_capacitors, torsional_modes=torsional_modes,
+                  torsional_mode_sources=torsional_mode_sources)
+    if "plant" in pcc:
+        campus.plant = _plant(campus, pcc["plant"], pcc_bus)
+    return campus
+
+
+_PLANT_FIELDS = ("unit", "transformer")
+
+
+def _plant(campus, spec, pcc_bus):
+    """
+    ``pcc.plant`` (GC-04e) as a ``psse_pack.Plant``: the declared unit, which
+    must be a grid-following converter (``psse_pack.grid_following``, the pack's
+    own rule), on the declared transformer, which must touch the PCC bus (the
+    PoC, the branch's grid end). A single aggregated unit only: a detailed
+    plant's ``members`` (GC-04b) is refused. The handoff imports are local by
+    layering: ``handoff`` imports ``ingest`` (``emt_workbook`` reads this
+    module), so only this declaration reaches up, at call time.
+    """
+    from gridspine.handoff.dyr_writer import PocBranch
+    from gridspine.handoff.psse_pack import Plant, grid_following
+
+    where = "campus.pcc.plant"
+    if isinstance(spec, dict) and "members" in spec:
+        raise ContractError(f"{where}.members: a single aggregated plant unit only; a detailed plant's "
+                            "members cannot be declared yet")
+    _fields(where, spec, (), _PLANT_FIELDS)
+    for f in _PLANT_FIELDS:
+        if not isinstance(spec.get(f), (str, int)) or isinstance(spec.get(f), bool) or spec[f] == "":
+            raise ContractError(f"{where}.{f}: needs a {'unit id' if f == 'unit' else 'transformer name'}, "
+                                f"got {spec.get(f)!r}")
+    unit, trafo = str(spec["unit"]), str(spec["transformer"])
+    if unit not in campus.units.index:
+        raise ContractError(f"{where}.unit: {unit!r} is not a unit of this campus")
+    if not grid_following(campus, unit):
+        raise ContractError(f"{where}.unit: {unit!r} is not a grid-following converter "
+                            "(a genset, a UPS or a grid-forming converter takes no REPCA1)")
+    net = campus.net
+    rows = net.trafo.index[net.trafo["name"].astype(str) == trafo]
+    if len(rows) != 1:
+        raise ContractError(f"{where}.transformer: {trafo!r} is not a transformer of this campus")
+    element = int(rows[0])
+    grid_bus = int(net.bus.index[net.bus["name"] == pcc_bus][0])
+    if grid_bus not in (net.trafo.at[element, "hv_bus"], net.trafo.at[element, "lv_bus"]):
+        raise ContractError(f"{where}.transformer: {trafo!r} does not touch the PCC bus {pcc_bus!r}")
+    return Plant(unit, PocBranch("trafo", element, grid_bus))
 
 
 def _island_requirements(c, units_df, island_units, rows):

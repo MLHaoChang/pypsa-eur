@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
@@ -7,16 +7,30 @@ import { networkApi } from '../../api/network'
 import type { Line, StorageUnit } from '../../api/types'
 import CapacityExpansion from './CapacityExpansion'
 import { getKpiValueWithin } from '../../test/kpi'
+import * as shared from './shared'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   return {
     ...actual,
     resultsApi: { ...actual.resultsApi, getCostBreakdown: vi.fn(), getEconomicsByCarrier: vi.fn() },
-    simulationApi: { ...actual.simulationApi, getAssetCosts: vi.fn() },
+    simulationApi: { ...actual.simulationApi, getAssetCosts: vi.fn(), getStatus: vi.fn() },
   }
 })
 
+// The tab reads the cost breakdown and economics as one bound view (A5.2 S3b);
+// it carries what the two mocked routes return.
+vi.mock('../../api/displayedResults', async () => {
+  const { resultsApi } = await import('../../api/simulation')
+  return {
+    displayedResultsApi: {
+      capex: () => Promise.all([resultsApi.getCostBreakdown(), resultsApi.getEconomicsByCarrier()])
+        .then(([cost, economics]) => cost && {
+          status: 'ok', data: { cost_breakdown: cost, economics_by_carrier: economics }, binding: { version: 1, project_id: 'p', scope: 'current', view: 'capex', data_sha256: 'a'.repeat(64) },
+        }),
+    },
+  }
+})
 vi.mock('../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/network')>()
   return {
@@ -63,6 +77,7 @@ beforeEach(() => {
   // an empty object (rather than `[]`) is the accurate empty fixture.
   vi.mocked(resultsApi.getEconomicsByCarrier).mockReset().mockResolvedValue({})
   vi.mocked(simulationApi.getAssetCosts).mockReset().mockResolvedValue({})
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue(SOLVED)
   vi.mocked(networkApi.getGenerators).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.getStorageUnits).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.getStores).mockReset().mockResolvedValue([])
@@ -147,6 +162,9 @@ it('renders a distinctive optimal line sizing value sourced from the mocked netw
 
 /** The KPI card carrying `label` — `KPI` renders label and value as sibling
  *  divs, so the label's PARENT is the card root. */
+/** A solve the page can read (`GET /simulation/status`). */
+const SOLVED = { running: false, status: 'completed', condition: 'optimal', objective: 1, solve_time: 1, dispatch: 'fresh' as const }
+
 function kpiCard(label: string): HTMLElement {
   const el = screen.getAllByText(label).find(e => e.tagName === 'DIV')
   if (!el?.parentElement) throw new Error(`no KPI card labelled "${label}"`)
@@ -379,6 +397,53 @@ it('heads the per-unit CAPEX without /yr in total-investment (PV) mode', async (
   expect(screen.queryByText('CAPEX €/MW/yr')).toBeNull()
 })
 
+// ── Template-e2e 14: an IPP's owned plants are never "retired" ──────────────
+// eh_ipp_hybrid's wind farm is extendable between equal bounds (60 MW); before a solve the
+// network serves p_nom_opt = 0. GK B2 (3) d, UX 2 (4) 1.
+const ipp = (over: Record<string, unknown> = {}) => [
+  { name: 'wind_farm', bus: 'B1', carrier: 'wind', p_nom: 60, p_nom_opt: 0, p_nom_min: 60, p_nom_max: 60,
+    p_nom_extendable: true, capital_cost: 0, ...over },
+] as never
+
+it('shows no retired header for a plant pinned at its size', async () => {
+  vi.mocked(networkApi.getGenerators).mockReset().mockResolvedValue(ipp())
+  renderPage()
+  await screen.findAllByText('Total system cost')
+  await waitFor(() => expect(vi.mocked(simulationApi.getStatus)).toHaveBeenCalled())
+  expect(screen.queryByText('Retired assets')).toBeNull()
+  expect(screen.queryByText(/assets? retired/)).toBeNull()
+})
+
+it('shows no retired header before a solve, even for an asset free to shrink', async () => {
+  vi.mocked(simulationApi.getStatus).mockReset().mockResolvedValue({ ...SOLVED, condition: null, objective: null, status: 'idle' })
+  vi.mocked(networkApi.getGenerators).mockReset().mockResolvedValue(ipp({ p_nom_min: 0 }))
+  renderPage()
+  await screen.findAllByText('Total system cost')
+  await waitFor(() => expect(vi.mocked(simulationApi.getStatus)).toHaveBeenCalled())
+  expect(screen.queryByText('Retired assets')).toBeNull()
+})
+
+it('lists a solved retirement of an asset free to shrink', async () => {
+  vi.mocked(networkApi.getGenerators).mockReset().mockResolvedValue(ipp({ p_nom_min: 0, p_nom_opt: 20 }))
+  renderPage()
+  expect(await screen.findByText('Retired assets')).toBeTruthy()
+  expect(screen.getByText(/1 asset retired/)).toBeTruthy()
+})
+
+it('says a negative total system cost is revenue over cost, never a profit', async () => {
+  const base = await resultsApi.getCostBreakdown()
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({ ...base, capex: 0, opex: -4_550_000, total: -4_550_000 } as never)
+  renderPage()
+  const card = await waitFor(() => kpiCard('Total system cost'))
+  await waitFor(() => expect(within(card).getByText('(revenue exceeds cost)')).toBeTruthy())
+  // The sign before the €, never "€-4.55 M" (the shared tile writes its own minus).
+  expect(card.textContent).toMatch(/[-\u2212]€4\.55\s?M/)
+  expect(card.textContent).not.toMatch(/profit/i)
+  // One sign position and one minus for the total in the view (UX 2 (5)): the build-up chart's
+  // header reads as the tile does, never "€-4.55 M".
+  expect(screen.getByText('-€4.55 M in this solve')).toBeTruthy()
+})
+
 // ── Result states (UX overhaul S2) ──────────────────────────────────────────
 const extendableBattery = {
   name: 'Battery', bus: 'Bus 0', carrier: 'battery', p_nom: 0, p_nom_extendable: true,
@@ -414,4 +479,130 @@ it('says curtailment cost was not modelled when no generator carries one', async
   await screen.findByText('Curtailment cost')
   expect(within(kpiCard('Curtailment cost')).getByText('Not modelled')).toBeTruthy()
   expect(within(kpiCard('Curtailment cost')).queryByText('—')).toBeNull()
+})
+
+it('reads a failed expansion compute as unavailable, the state the headline strip shows', async () => {
+  // ui-modern 06. Fails if: the annualised figure goes back to
+  // `cost.capex_expansion || totalExpansionCapex`, which turns a null into the
+  // per-asset sum (here €0.00), or storage back to `?? 0`.
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...unavailablePayload(), capex_lifetime: 9_000, capex_expansion_lifetime: 1_000,
+    capex_lifetime_available: true, storage_capex_expansion_lifetime: 0,
+    capex_expansion: null, storage_capex_expansion: null,
+  })
+  vi.mocked(networkApi.getStorageUnits).mockResolvedValue([extendableBattery])
+  renderPage()
+  await screen.findByText('Total new investment per year')
+  for (const label of ['Total new investment per year', 'Storage CAPEX (new)']) {
+    const tile = kpiCard(label)
+    expect(tile.closest('[data-state]')?.getAttribute('data-state')).toBe('unavailable')
+    expect(within(tile).getByText('This figure could not be computed for this solve.')).toBeTruthy()
+    expect(within(tile).queryByText('€0.00')).toBeNull()
+  }
+  // The figures that do not depend on the expansion compute stay.
+  expect(getKpiValueWithin(kpiCard('CAPEX (installed)'), '€8.07 B')).toBeTruthy()
+  // The one-step CAPEX in the build-up says why it is not split.
+  expect(screen.getByTestId('waterfall-split-unavailable').textContent)
+    .toMatch(/split into existing and new-build CAPEX is unavailable/)
+  expect(screen.queryByText(/Existing-capacity CAPEX, new-build CAPEX and OPEX stack up/)).toBeNull()
+})
+
+/** The rows the cost build-up exports (`system_cost_waterfall.csv`). */
+async function waterfallRows(): Promise<unknown[][]> {
+  const csv = vi.spyOn(shared, 'downloadCSV').mockImplementation(() => {})
+  await screen.findByText('System cost build-up')
+  for (const button of screen.getAllByRole('button', { name: /CSV/ })) fireEvent.click(button)
+  const call = csv.mock.calls.find(c => c[0] === 'system_cost_waterfall.csv')
+  csv.mockRestore()
+  if (!call) throw new Error('the cost build-up exported nothing')
+  return call[2]
+}
+
+it('builds the cost build-up from one CAPEX step when the split is unavailable (ui-modern 06)', async () => {
+  // GK B W1. Fails if: the build-up goes back to `cost.capex_expansion ?? 0`,
+  // which splits CAPEX into an "Existing CAPEX" equal to all of it and a
+  // silent zero new build.
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...unavailablePayload(), capex_expansion: null, storage_capex_expansion: null,
+  })
+  renderPage()
+  const names = (await waterfallRows()).map(r => r[0])
+  expect(names).toEqual(['CAPEX', 'OPEX', 'Total'])
+})
+
+it('splits the cost build-up into existing and new build when the split was computed', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue(unavailablePayload())
+  renderPage()
+  const rows = await waterfallRows()
+  expect(rows.map(r => r[0])).toEqual(['Existing CAPEX', 'New-build CAPEX', 'OPEX', 'Total'])
+  expect(rows[1][1]).toBe(1_000)
+})
+
+it('shows the Fuel & run hours section only when the cost breakdown carries a fuel-curve generator', async () => {
+  const plain = await resultsApi.getCostBreakdown()
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...plain!, fuel: [], run_hours: [],
+  })
+  const first = renderPage()
+  await screen.findByText(/Total annual system cost|Total system cost/i, undefined, { timeout: 3000 }).catch(() => undefined)
+  expect(screen.queryByTestId('fuel-run-hours')).toBeNull()
+  first.unmount()
+  vi.mocked(resultsApi.getCostBreakdown).mockResolvedValue({
+    ...plain!,
+    fuel: [{ generator: 'genset', carrier: 'diesel', fuel_mwh: 1200, no_load_fuel_mwh: 100, fuel_cost_eur: 36000, no_load_cost_eur: 3000 }],
+    run_hours: [{ generator: 'genset', carrier: 'diesel', counted_from: 'status', hours_run: 800, om_cost_eur: 4000 }],
+  })
+  renderPage()
+  expect(await screen.findByTestId('fuel-run-hours')).toBeTruthy()
+})
+
+it('withholds the storage charge cost on an integer solve rather than summing the priced part', async () => {
+  vi.mocked(networkApi.getStorageUnits).mockResolvedValue([extendableBattery])
+  const b = (total: number) => ({ total, by_period: {} })
+  const carrier = (charge: ReturnType<typeof b> | null) => ({
+    revenue_meur: null, opex_meur: b(1), gen_cost_meur: b(1), storage_charge_cost_meur: charge,
+    capex_meur: b(1), dispatch_gwh: b(1), lcoe_eur_per_mwh: b(1),
+  })
+  vi.mocked(resultsApi.getEconomicsByCarrier).mockResolvedValue({
+    available: true, unavailable_reason: 'mip_duals_not_marginal',
+    // One carrier priced, one withheld: the total must not be the priced part.
+    by_carrier: { gas: carrier(b(0.5)), battery: carrier(null) },
+  })
+  renderPage()
+  await screen.findByText('Not available (integer solve)')
+  const tile = kpiCard('Storage charge cost')
+  expect(tile.textContent).toContain('Not available (integer solve)')
+  expect(tile.textContent).not.toMatch(/€\s*0|500|NaN/)
+})
+
+it('reads the cost breakdown and economics as one bound view and marks its root with it (A5.2)', async () => {
+  const { container } = renderPage()
+  await waitFor(() => expect(container.querySelector('[data-result-tab="capex"]')).toBeTruthy())
+  const root = container.querySelector('[data-result-tab="capex"]')!
+  expect(JSON.parse(root.getAttribute('data-result-binding')!).view).toBe('capex')
+})
+
+it('a failed read says the capacity expansion could not be read, never "has not run yet" (UX 31)', async () => {
+  vi.mocked(resultsApi.getCostBreakdown).mockRejectedValue(new Error('500'))
+  renderPage()
+  expect(await screen.findByTestId('capex-error')).toBeTruthy()
+  expect(screen.getByText(/The capacity expansion could not be read/)).toBeTruthy()
+  expect(screen.queryByText(/has not run yet/)).toBeNull()
+})
+
+it('keeps the loading and not-solved branches; "unavailable" is only for a failed read (UX 31)', async () => {
+  let resolve: (v: null) => void = () => {}
+  vi.mocked(resultsApi.getCostBreakdown).mockReturnValue(new Promise(r => { resolve = r }) as never)
+  renderPage()
+  expect(await screen.findByText('Loading…')).toBeTruthy()
+  resolve(null)
+  expect(await screen.findByText(/has not run yet/)).toBeTruthy()
+  expect(screen.queryByTestId('capex-error')).toBeNull()
+})
+
+it('a solve with no expansion keeps its zero state, not "could not be read" (UX 31)', async () => {
+  const { container } = renderPage()  // the default mock: capex_expansion 0
+  await waitFor(() => expect(container.querySelector('[data-result-tab="capex"]')).toBeTruthy())
+  expect(screen.queryByTestId('capex-error')).toBeNull()
+  expect(container.textContent).not.toMatch(/could not be read/)
 })

@@ -97,9 +97,11 @@ function renderApp() {
 }
 
 beforeEach(() => {
+  for (const p of ['Demo', 'Fresh', 'Other', 'P1', 'P2']) window.localStorage.setItem(`pypsa-guide-offered:hub_design:${p}`, '1')
   chatPanelMounts.current = 0
   useUIStore.setState({
     activeSlidePanel: null,
+    canvasView: 'blank',
     assistantDockOpen: false,
     compareRailOpen: false,
     currentProject: 'Demo',
@@ -114,7 +116,7 @@ describe('the hubDesign panel slot', () => {
     // P24 replaced the P23 placeholder with the step rail and cards (§3.6).
     expect(panel.querySelector('[data-testid="hub-rail"]')).not.toBeNull()
     const container = screen.getByTestId('panel-container')
-    expect(container.textContent).toContain('GUIDED')
+    expect(container.textContent).not.toContain('GUIDED')
     expect(container.textContent).toContain('Hub design')
     // Full-screen: the panel takes the whole area (FULL_SCREEN_TABS).
     expect(container.className).toContain('flex-1')
@@ -181,6 +183,16 @@ describe('auto-open in Guided', () => {
     expect(useUIStore.getState().activeSlidePanel).toBeNull()
     act(() => { useUIStore.getState().setUiMode('guided', { explicit: true }) })
     expect(useUIStore.getState().activeSlidePanel).toBe('hubDesign')
+  })
+
+  it('returning to Guided on the Site 3D canvas does not open it (and Back to Site 3D keeps the canvas)', () => {
+    useUIStore.setState({ uiMode: 'expert', canvasView: 'site', activeSlidePanel: null })
+    renderApp()
+    act(() => { useUIStore.getState().setUiMode('guided', { explicit: true }) })
+    expect(useUIStore.getState().activeSlidePanel).toBeNull()
+    // Leaving Site 3D later does not count as "nothing is open yet" either.
+    act(() => { useUIStore.setState({ canvasView: 'blank' }) })
+    expect(useUIStore.getState().activeSlidePanel).toBeNull()
   })
 })
 

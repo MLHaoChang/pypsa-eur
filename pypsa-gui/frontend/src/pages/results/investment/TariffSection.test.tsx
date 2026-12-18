@@ -28,19 +28,29 @@ describe('TariffSection', () => {
     vi.mocked(commercialApi.getPocState).mockResolvedValue({ poc_link: 'import', open: true })
     renderSection()
     expect((await screen.findByTestId('ic-tariff-island')).textContent).toMatch(/island buys no grid power/)
-    expect(screen.queryByText('The project has no import tariff: build one.')).toBeNull()
+    expect(screen.queryByText('No import tariff is set. It is optional: to bill imports under one, fill this in and choose Save as the project tariff.')).toBeNull()
   })
 
   it('offers to build a tariff when the project has none', async () => {
     vi.mocked(commercialApi.getCommercial).mockResolvedValue({ poc_link: 'import' } as never)
     renderSection()
-    expect(await screen.findByText('The project has no import tariff: build one.')).toBeTruthy()
+    expect(await screen.findByText('No import tariff is set. It is optional: to bill imports under one, fill this in and choose Save as the project tariff.')).toBeTruthy()
   })
 
   it('never opens a blank builder over a tariff it could not read', async () => {
     vi.mocked(commercialApi.getCommercial).mockRejectedValue(new Error('boom'))
     renderSection()
     expect((await screen.findByTestId('ic-tariff-error')).textContent).toMatch(/could not be read/)
+  })
+
+  it('names the tariff by its name, not its raw id (RAW-NAMES-1)', async () => {
+    vi.mocked(commercialApi.getCommercial).mockResolvedValue({ poc_link: 'import', import_tariff: {
+      id: 'h2_hub_network_tariff_synthetic', name: 'Synthetic network tariff (illustrative)',
+      jurisdiction: 'DE', valid_from: '2030-01-01', items: [] } } as never)
+    renderSection()
+    expect(await screen.findByText(
+      "Editing the project's import tariff Synthetic network tariff (illustrative).")).toBeTruthy()
+    expect(screen.queryByText(/import tariff h2_hub_network_tariff_synthetic/)).toBeNull()
   })
 
   it('says when the tariff is a Library item that saving detaches', async () => {

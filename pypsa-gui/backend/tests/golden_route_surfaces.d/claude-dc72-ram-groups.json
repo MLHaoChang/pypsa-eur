@@ -1,0 +1,2 @@
+{"routes": {"routers/results.py::get_common_cause": [],
+            "routers/results.py::put_common_cause": []}}

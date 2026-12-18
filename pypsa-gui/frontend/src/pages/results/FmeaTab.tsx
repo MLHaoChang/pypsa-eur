@@ -27,9 +27,18 @@ import {
   worksheetCsvRows,
   type ModesPayload,
   unpricedRankingWarning,
+  unpricedModeCount,
+  unpricedNote,
+  setVollText,
   type WorksheetRow,
   type WorksheetSidecar,
+  CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
+import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
+import ResultState from '../../components/ResultState'
+import FmecaSection from './FmecaSection'
+import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { openVollField } from '../../layout/flowNavigation'
 
 const FIDELITY_TIP: Record<string, string> = {
   analytic_convolution:
@@ -75,7 +84,32 @@ function guidedBasis(basis: string): string {
   return 'outage rate'
 }
 
+// The Back pill after the VOLL link names the tab it left.
+export const FMEA_RETURN_LABEL = 'FMEA'
+
+// An unpriced € cell (no VOLL): plain words, the reason is the visible line
+// above the table, never a tooltip or a bare dash.
+function NotSetCell({ last = false }: { last?: boolean }) {
+  return <td data-testid="fmea-not-set" className={`py-1 ${last ? '' : 'pr-2 '}text-muted`}>Not set</td>
+}
+
+// template-e2e 24 (GK C2): a study's rows open in the report's order (class B,
+// then class A, each ranked within its class), so the table starts unsorted
+// for them; live rows keep the criticality sort. The table's sort state is
+// set once, so the worksheet remounts when the rows' source changes. This
+// observer only reads the cache the worksheet's own query fills.
 export default function FmeaTab() {
+  const currentProject = useUIStore(s => s.currentProject)
+  const { data } = useQuery({
+    queryKey: nk(currentProject, 'results', 'fmea_modes'),
+    queryFn: () => resultsApi.getFmeaModes(),
+    enabled: false,
+  })
+  const studyRows = isStudySourced(data as ModesPayload | null | undefined)
+  return <FmeaWorksheet key={studyRows ? 'study' : 'live'} studyRows={studyRows} />
+}
+
+function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   const currentProject = useUIStore(s => s.currentProject)
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const engineText = useTerm('fmea_engine')
@@ -112,6 +146,7 @@ export default function FmeaTab() {
     () => mergeWorksheet((modes ?? null) as ModesPayload | null, sc),
     [modes, sc],
   )
+  const unpricedCount = unpricedModeCount(rows)
 
   // Class B/C need LP re-solves — run on demand, budget-guarded server-side.
   const abortSweep = useMutation({
@@ -130,8 +165,8 @@ export default function FmeaTab() {
   const { rows: filtered, search, setSearch, sortKey, sortDir, onSortClick } =
     useFilterableTable<WorksheetRow, SortK>({
       rows,
-      initialSortKey: 'criticality_eur_per_year',
-      initialSortDir: 'desc',
+      initialSortKey: studyRows ? null : 'criticality_eur_per_year',
+      initialSortDir: studyRows ? null : 'desc',
       getValue: (r, k) => r[k],
       getSearchText: r =>
         `${r.name} ${r.mode_id} ${r.mitigability} ${r.component_class}`.toLowerCase(),
@@ -178,13 +213,18 @@ export default function FmeaTab() {
   }
 
   const exportCsv = () =>
-    downloadCSV('fmea_worksheet.csv', WORKSHEET_CSV_HEADER, worksheetCsvRows(rows))
+    downloadCSV('fmea_worksheet.csv', WORKSHEET_CSV_HEADER, worksheetCsvRows(rows, guided, studyRows))
+
+  // template-e2e 24: the rows' source, said once for each line below.
+  const modesPayload = modes as ModesPayload | null | undefined
+  const sourceLine = modesSourceText(modesPayload, guided)
+  const repriceNote = studyRepriceText(modesPayload)
 
   return (
-    <div className="flex flex-col h-full overflow-auto p-4 gap-3">
+    <div data-testid="results-view-fmea" className="flex flex-col h-full overflow-auto p-4 gap-3">
       <header>
         <div className="flex items-center gap-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+          <h3 className="text-h3 font-semibold text-text">
             {guided ? 'What could fail, and what it would cost' : 'FMEA worksheet'}
           </h3>
           <GuideButton tourId="fmea" testId="fmea-guide-button" />
@@ -197,16 +237,42 @@ export default function FmeaTab() {
           </p>
         ) : (
         <p className="text-[11px] text-muted mt-1">
-          Failure modes ranked by €/yr criticality — engine-computed rows
+          {studyRows ? EXPERT_STUDY_INTRO : (<>
+          Failure modes ranked by criticality (€ per year): engine-computed rows
           regenerate on every view; expert rows and mitigability notes persist
           with the project and survive re-solves. No number here is comparable
           to a statutory reliability standard (hover a badge for each row's
           fidelity).
+          </>)}
         </p>
+        )}
+        {sourceLine && (
+          <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
       </header>
 
-      {unpricedRankingWarning(modes as ModesPayload | null | undefined) && (
+      {studyRowsOutOfDate(modesPayload) && (
+        <div data-testid="fmea-study-stale">
+          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+        </div>
+      )}
+      {sweepRowsOutOfDate(modesPayload) && (
+        <div data-testid="fmea-sweep-out-of-date">
+          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+        </div>
+      )}
+
+      {unpricedCount > 0 ? (
+        <p data-testid="fmea-unpriced-line" className="text-[11px] text-muted">
+          {unpricedNote(unpricedCount, studyRows)}{' '}
+          <button type="button" data-testid="fmea-unpriced-set-voll"
+            onClick={() => openVollField(FMEA_RETURN_LABEL)}
+            className="text-link underline underline-offset-2">
+            {setVollText(guided)} ›
+          </button>
+          {repriceNote && <span data-testid="fmea-study-reprice">{' '}{repriceNote}</span>}
+        </p>
+      ) : unpricedRankingWarning(modes as ModesPayload | null | undefined) && (
         <p className="text-[10px] text-danger border border-danger/40 rounded px-2 py-1">
           {unpricedRankingWarning(modes as ModesPayload | null | undefined)}
         </p>
@@ -228,7 +294,7 @@ export default function FmeaTab() {
             onClick={() => abortSweep.mutate()}
             data-testid="sweep-abort"
             className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-            title="Stops between contingencies — the solve already in flight finishes, the rows measured so far are kept, and the closing restore still runs."
+            title="Stops between contingencies — the solve already in flight finishes, the rows measured so far are kept. Your network is not touched."
           >
             <Square size={9} /> Abort
           </button>
@@ -243,14 +309,6 @@ export default function FmeaTab() {
             before you aborted. The contingencies never reached are absent, not
             harmless.
             </>)}
-          </span>
-        )}
-        {(modes as ModesPayload | null | undefined)?.sweep_base_restored === false && (
-          <span className="text-[10px] text-warn" data-testid="sweep-not-restored">
-            The sweep's closing re-solve did not restore your plan
-            {(modes as ModesPayload).sweep_base_restore_status
-              ? ` (${(modes as ModesPayload).sweep_base_restore_status})` : ''}
-            {' '}— the network is on the last contingency. Re-run your solve.
           </span>
         )}
         {(modes as ModesPayload | null | undefined)?.sweep_error && (
@@ -306,7 +364,7 @@ export default function FmeaTab() {
                   </td>
                   <td className="py-1 pr-2 font-mono">{r.occurrence_per_year.toFixed(2)}
                     <span className="text-muted font-sans"> <Term k="fmea_occurrence">{guidedBasis(r.occurrence_basis)}</Term></span></td>
-                  {r.severity_eur === 0 && zeroReasonText(r.zero_reason) ? (
+                  {r.severity_eur === null ? <NotSetCell /> : r.severity_eur === 0 && zeroReasonText(r.zero_reason) ? (
                     <td className="py-1 pr-2 text-muted">{zeroReasonText(r.zero_reason)}</td>
                   ) : (
                     <td className="py-1 pr-2 font-mono">{fmtCurrency(r.severity_eur, 1)}</td>
@@ -331,7 +389,9 @@ export default function FmeaTab() {
                       )}
                     </span>
                   </td>
-                  <td className="py-1 font-mono font-semibold">{fmtCurrency(r.criticality_eur_per_year, 1)}</td>
+                  {r.criticality_eur_per_year === null ? <NotSetCell last /> : (
+                    <td className="py-1 font-mono font-semibold">{fmtCurrency(r.criticality_eur_per_year, 1)}</td>
+                  )}
                 </tr>
                 )
               })}
@@ -347,7 +407,7 @@ export default function FmeaTab() {
                 <th className="py-1 pr-2">Class</th>
                 <SortHeader label="Occurrence (/yr)" columnKey="occurrence_per_year" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("occurrence_per_year")} />
                 <SortHeader label="Severity (€)" columnKey="severity_eur" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("severity_eur")} />
-                <SortHeader label="Criticality (€/yr)" columnKey="criticality_eur_per_year" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("criticality_eur_per_year")} />
+                <SortHeader label={CRITICALITY_PER_YEAR_LABEL} columnKey="criticality_eur_per_year" sortKey={sortKey} sortDir={sortDir} onClick={onSortClick("criticality_eur_per_year")} />
                 <th className="py-1 pr-2">Mitigability</th>
                 <th className="py-1 pr-2">Provenance</th>
                 <th className="py-1" />
@@ -367,10 +427,14 @@ export default function FmeaTab() {
                   <td className="py-1 pr-2">{r.failure_class}</td>
                   <td className="py-1 pr-2 font-mono">{r.occurrence_per_year.toFixed(2)}
                     <span className="text-muted"> {r.occurrence_basis}</span></td>
-                  <td className="py-1 pr-2 font-mono"
-                    title={r.severity_eur === 0 ? zeroReasonText(r.zero_reason) ?? undefined : undefined}>
-                    {fmtCurrency(r.severity_eur, 1)}</td>
-                  <td className="py-1 pr-2 font-mono font-semibold">{fmtCurrency(r.criticality_eur_per_year, 1)}</td>
+                  {r.severity_eur === null ? <NotSetCell /> : (
+                    <td className="py-1 pr-2 font-mono"
+                      title={r.severity_eur === 0 ? zeroReasonText(r.zero_reason) ?? undefined : undefined}>
+                      {fmtCurrency(r.severity_eur, 1)}</td>
+                  )}
+                  {r.criticality_eur_per_year === null ? <NotSetCell /> : (
+                    <td className="py-1 pr-2 font-mono font-semibold">{fmtCurrency(r.criticality_eur_per_year, 1)}</td>
+                  )}
                   <td className="py-1 pr-2">
                     <input
                       className="bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] w-44 focus:outline-none focus:border-accent"
@@ -433,6 +497,8 @@ export default function FmeaTab() {
         </p>
         )}
       </div>
+
+      <FmecaSection />
 
       <StressScenariosPointer project={currentProject} />
     </div>

@@ -65,7 +65,7 @@ export function UploadProgressToast({ batchId, toastId }: UploadProgressToastPro
         <div
           className={
             'h-1 transition-all ' +
-            (failed === 0 ? 'bg-accent' : 'bg-amber-500')
+            (failed === 0 ? 'bg-accent' : 'bg-warn')
           }
           style={{ width: `${(done / total) * 100}%` }}
         />

@@ -16,6 +16,7 @@
  *     `createChatStream` returns `() => void` so the caller can wire it
  *     into a React `useEffect` return.
  */
+import type { HarnessTurn } from '../store/chatStore'
 import { client } from './client'
 import { rawFetchHeaders } from './csrf'
 import type { UiContext } from '../utils/uiContext'
@@ -47,6 +48,10 @@ export interface ChatStreamRequest {
    * message and accepts each job once.
    */
   continuation_job_id?: string
+  /** LC-23 COP-1: the user's "Continue to <stage>" on a plan card. */
+  continue_task_id?: string
+  /** Study harness 08: the user's verdict on a run's plan-review card. */
+  envelope_decision?: HarnessTurn['envelope_decision']
   /**
    * Which configured profile to bind this session to. Preferred over
    * `model`; the server resolves it and refuses an unconfigured id — as a
@@ -101,6 +106,8 @@ export interface ChatStreamRequest {
 export interface ChatFrame {
   event: string
   data: Record<string, unknown>
+  /** The SSE `id:` line, when the frame has one (GET /progress: `<epoch>:<seq>`). */
+  id?: string
 }
 
 /**
@@ -139,6 +146,7 @@ async function readSseResponse(
     }
     const err = new Error(detailMsg ?? `${label} HTTP ${resp.status}`)
     ;(err as Error & { kind?: string }).kind = kind
+    ;(err as Error & { status?: number }).status = resp.status
     onError?.(err)
     return
   }
@@ -160,16 +168,18 @@ async function readSseResponse(
       buffer = buffer.slice(idx + 2)
       let event = ''
       let dataRaw = ''
+      let id: string | undefined
       for (const line of block.split('\n')) {
         if (line.startsWith('event:')) event = line.slice(6).trim()
         else if (line.startsWith('data:')) dataRaw += line.slice(5).trim()
+        else if (line.startsWith('id:')) id = line.slice(3).trim()
       }
       if (!event) continue
       let data: Record<string, unknown> = {}
       try { data = dataRaw ? JSON.parse(dataRaw) : {} } catch {
         data = { raw: dataRaw }
       }
-      onFrame({ event, data })
+      onFrame(id ? { event, data, id } : { event, data })
     }
   }
 }
@@ -241,17 +251,215 @@ export function createChatProgressStream(
   }
 }
 
+/** Waits before each reconnect of a resumable progress stream; its length is the try budget. */
+export const PROGRESS_BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000, 15000]
+
+/**
+ * How a resumable progress stream ended by itself. `monitor_ended`: the server
+ * ended it (`progress_end`: the monitor is gone), or a `job_snapshot` said the
+ * monitor is inactive.
+ * `gave_up`: the stream could not be kept (the tries ran out, the server refused
+ * the request or ended on an error, or a second foreign-epoch refusal). Never sent after `close()`.
+ */
+export type ProgressStreamEnd = 'monitor_ended' | 'gave_up'
+
+function splitProgressId(id: string): [string, number] | null {
+  const at = id.lastIndexOf(':')
+  const seq = id.slice(at + 1)
+  if (at <= 0 || !/^[0-9]+$/.test(seq)) return null
+  return [id.slice(0, at), Number(seq)]
+}
+
+/**
+ * Live-voice 11c — the detached progress stream, kept across drops.
+ *
+ * Every frame of GET /api/chat/{id}/progress carries `id: <epoch>:<seq>`. A
+ * dropped stream reconnects with `Last-Event-ID`, waiting `PROGRESS_BACKOFF_MS`
+ * between tries (the count starts again once a new frame arrives), so the server
+ * replays only what follows or answers with a `job_snapshot`. Frames at or
+ * below the highest seq seen for their epoch are dropped, so a replayed
+ * overlap is never shown twice; a `job_snapshot` sets that mark to its own seq.
+ * Live-voice 11e: a `job_terminal` whose job view carries a lower cursor than
+ * one already shown for that job in the same epoch is older news and is dropped
+ * (the server never serves one; this is the second guard). Its seq still moves
+ * the mark, so a reconnect does not ask for it again.
+ *
+ * Live-voice 20: the server ends every close it makes itself with a
+ * `progress_end` frame (no id, not passed to `onFrame`). A close without it is
+ * a cut (a proxy's idle close, the network) and is resumed like a drop, within
+ * the same try budget; `: keepalive` comments are ignored and restart nothing.
+ * A `shutdown` end is resumed like a cut too: the user can cancel the quit, and
+ * the monitor then keeps running; if the app does quit, the tries run out.
+ * Only a frame above the highest seq ever reached in its epoch restarts the try
+ * count, so a replay below it (after a snapshot lowered the mark) cannot.
+ *
+ * It stops, without reconnecting, on `progress_end` (`gave_up` when its reason
+ * is `error`; `shutdown` excepted, above), on a `job_snapshot` with `monitor_active: false`, and on a
+ * 4xx. A 409 `progress_cursor_foreign` (the server key changed) gets one
+ * reconnect without an id. The returned function closes the stream: it aborts
+ * the fetch and clears any pending wait, and `onEnd` is not called.
+ */
+export function createResumableProgressStream(
+  sessionId: string,
+  onFrame: (frame: ChatFrame) => void,
+  onEnd?: (end: ProgressStreamEnd) => void,
+): () => void {
+  let closed = false
+  let controller: AbortController | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let lastId: string | null = null
+  let tries = 0
+  let foreignRetried = false
+  const hwm = new Map<string, number>()
+  // The highest seq ever reached per epoch: `hwm` can go down (a snapshot sets
+  // it), this cannot, so only real progress restarts the try count.
+  const peak = new Map<string, number>()
+  const jobTop = new Map<string, number>() // `${epoch} ${job id}` -> highest cursor shown
+
+  const shut = () => {
+    closed = true
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    try { controller?.abort() } catch { /* idempotent */ }
+  }
+  const finish = (end: ProgressStreamEnd) => {
+    if (closed) return
+    shut()
+    onEnd?.(end)
+  }
+
+  /** Whether a frame's job views are older than ones shown; records the rest. */
+  const staleJob = (frame: ChatFrame, epoch: string | null): boolean => {
+    if (epoch === null) return false
+    const data = frame.data as { job?: unknown; jobs?: unknown }
+    const views = frame.event === 'job_terminal' ? [data.job]
+      : frame.event === 'job_snapshot' && Array.isArray(data.jobs) ? data.jobs : []
+    const seen: Array<[string, number]> = []
+    for (const view of views) {
+      const v = view as { id?: unknown; cursor?: unknown } | null
+      if (!v || typeof v.id !== 'string' || typeof v.cursor !== 'number') continue
+      const key = `${epoch} ${v.id}`
+      const top = jobTop.get(key)
+      if (frame.event === 'job_terminal' && top !== undefined && v.cursor < top) return true
+      seen.push([key, Math.max(v.cursor, top ?? v.cursor)])
+    }
+    for (const [key, cursor] of seen) jobTop.set(key, cursor)
+    return false
+  }
+
+  let serverEnd: ProgressStreamEnd | null = null
+
+  const accept = (frame: ChatFrame) => {
+    if (frame.event === 'progress_end') {
+      // A shutdown can be cancelled: resume it like a cut (live-voice 20).
+      if (frame.data.reason !== 'shutdown') {
+        serverEnd = frame.data.reason === 'error' ? 'gave_up' : 'monitor_ended'
+      }
+      return
+    }
+    const parsed = frame.id ? splitProgressId(frame.id) : null
+    let stale = false
+    let news = true
+    if (parsed) {
+      const [epoch, seq] = parsed
+      const top = hwm.get(epoch)
+      if (frame.event !== 'job_snapshot' && top !== undefined && seq <= top) return
+      const best = peak.get(epoch)
+      news = best === undefined || seq > best
+      if (news) peak.set(epoch, seq)
+      hwm.set(epoch, seq)
+      lastId = frame.id as string
+      stale = staleJob(frame, epoch)
+    }
+    if (stale) return
+    // Only a frame that moves the mark proves progress: a replayed duplicate,
+    // or a snapshot at or below the mark (live-voice 20), does not restart the
+    // try count, or duplicates-then-cut would reconnect forever.
+    if (news) tries = 0
+    onFrame(frame)
+    if (frame.event === 'job_snapshot' && frame.data.monitor_active === false) {
+      finish('monitor_ended')
+    }
+  }
+
+  const connect = async () => {
+    timer = null
+    if (closed) return
+    controller = new AbortController()
+    const headers: Record<string, string> = { ...rawFetchHeaders('GET') }
+    if (lastId) headers['Last-Event-ID'] = lastId
+    let failure: (Error & { status?: number; kind?: string }) | null = null
+    try {
+      const resp = await fetch(`/api/chat/${encodeURIComponent(sessionId)}/progress`, {
+        method: 'GET', headers, signal: controller.signal,
+      })
+      await readSseResponse(resp, (frame) => { if (!closed) accept(frame) }, (err) => {
+        failure = err as Error & { status?: number; kind?: string }
+      }, 'chat progress')
+    } catch (err) {
+      failure = err as Error & { status?: number; kind?: string }
+    }
+    if (closed) return
+    if (serverEnd !== null) {
+      finish(serverEnd)
+      return
+    }
+    // A clean close without `progress_end` is a cut: resume it like a drop.
+    const { status, kind } = (failure ?? {}) as Error & { status?: number; kind?: string }
+    if (status === 409 && kind === 'progress_cursor_foreign' && !foreignRetried) {
+      // The server no longer knows this epoch: start again without an id, and
+      // drop the refused epoch's mark with it.
+      foreignRetried = true
+      const refused = lastId ? splitProgressId(lastId) : null
+      if (refused) { hwm.delete(refused[0]); peak.delete(refused[0]) }
+      lastId = null
+      timer = setTimeout(() => { void connect() }, 0)
+      return
+    }
+    if ((typeof status === 'number' && status >= 400 && status < 500)
+        || tries >= PROGRESS_BACKOFF_MS.length) {
+      finish('gave_up')
+      return
+    }
+    timer = setTimeout(() => { void connect() }, PROGRESS_BACKOFF_MS[tries])
+    tries += 1
+  }
+
+  void connect()
+  return () => { if (!closed) shut() }
+}
+
+/** Live-voice 11b — Stop monitoring: this session stops watching its jobs; they keep running. */
+export async function postChatProgressStop(sessionId: string): Promise<{ ok: boolean; stopped?: boolean }> {
+  const r = await client.post(`/chat/${encodeURIComponent(sessionId)}/progress/stop`)
+  return r.data
+}
+
 export interface ConfirmRequest {
   token: string
   decision: 'approve' | 'deny'
+  /** LC-47: the ticked rows of a change-set card, in card order. Omitted: every row. */
+  ticked?: string[]
 }
+
+/** LC-47 K5: the server refused the decision (400 `invalid_decision`) and kept the card's token alive. */
+export class InvalidDecisionError extends Error {}
 
 export async function postChatConfirm(
   sessionId: string,
   req: ConfirmRequest,
 ): Promise<{ ok: boolean; tool_name?: string; decision?: string }> {
-  const r = await client.post(`/chat/${sessionId}/confirm`, req)
-  return r.data
+  try {
+    const r = await client.post(`/chat/${sessionId}/confirm`, req)
+    return r.data
+  } catch (e) {
+    const response = (e as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+    const detail = response?.data?.detail as { error_kind?: unknown; message?: unknown } | null | undefined
+    if (response?.status === 400 && detail && typeof detail === 'object' && detail.error_kind === 'invalid_decision') {
+      throw new InvalidDecisionError(typeof detail.message === 'string' ? detail.message : 'invalid decision')
+    }
+    throw e
+  }
 }
 
 /** A confirmation card an external MCP agent's call waits on (chat harness
@@ -346,8 +554,14 @@ export interface WorkflowMenu {
   workflows: WorkflowMenuEntry[]
 }
 
-export async function getWorkflowMenu(context: WorkflowContext): Promise<WorkflowMenu> {
-  const r = await client.get('/chat/workflows', { params: { context } })
+/** `project` is the open project: the backend reads its template, so a
+ *  template-bound workflow (the data-centre study chain) is offered only there. */
+export async function getWorkflowMenu(
+  context: WorkflowContext,
+  project?: string | null,
+): Promise<WorkflowMenu> {
+  const params = project ? { context, project } : { context }
+  const r = await client.get('/chat/workflows', { params })
   return r.data
 }
 

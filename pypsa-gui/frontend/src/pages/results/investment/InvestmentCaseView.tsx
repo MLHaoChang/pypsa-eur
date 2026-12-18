@@ -7,17 +7,18 @@
 // establish is shown as "not established", never as 0 or a blank (ADR-0001).
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { financeApi, SolverInFlightError } from '../../../api/finance'
-import type { InvestmentCaseReportPayload, InvestmentCaseStudy } from '../../../api/types'
-import { CompletenessChips } from '../../../components/CompletenessChips'
+import { financeApi } from '../../../api/finance'
+import type { InvestmentCaseReportPayload } from '../../../api/types'
+import { CompletenessChips, type CompletenessRow } from '../../../components/CompletenessChips'
+import SensitivitiesSection, { NOT_MODELLED, type Blocked } from './SensitivitiesSection'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
+  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
-  projectFlagWords, reportFlags, reportYears, sectionOf, stalePartLabel, studyFailure, studyProgress, studyStale, toTable,
+  projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
   type CampusLink,
   type GateState, type Table,
@@ -25,9 +26,15 @@ import {
 import { fmtAmount } from './valueFlows'
 import RevenueByStream from './RevenueByStream'
 import CaptureTable from './CaptureTable'
+import { PartyNpvBlock } from './PartyNpv'
+import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
+import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
+import { useInvestmentCaseRun } from './useInvestmentCaseRun'
+import { useHeadlineKpis } from '../HeadlineStrip'
+import type { HeadlineCard } from '../../../api/simulation'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -151,11 +158,21 @@ export function WaccGateChip({ state, legs }: { state: GateState; legs: Array<[s
   )
 }
 
-function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
+/** The headline LCOE card's caveat (te-24, LCOE-CAVEAT-1), shown under "LCOE (real)" only when
+ *  the card holds this same figure, so Expert never says less than Guided (UX rule 46). */
+export function sameFigureCaveat(card: HeadlineCard | undefined, value: number | null | undefined): string | null {
+  if (!card?.caveat || card.state !== 'ready' || card.value == null || value == null) return null
+  return Math.abs(card.value - value) <= 1e-6 * Math.max(1, Math.abs(value)) ? card.caveat : null
+}
+
+export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
   const rows = headlines(report)
+  const currency = reportCurrency(report)
   const caveats = baselineCaveats(report)
   const cf = counterfactualBasis(report)
   const breakeven = islandBreakeven(report)
+  const lcoeCaveat = sameFigureCaveat(useHeadlineKpis().data?.cards.find(c => c.id === 'lcoe'),
+    rows.find(h => h.id === 'lcoe_real')?.value)
   return (
     <>
     <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5" data-testid="ic-headlines">
@@ -163,9 +180,14 @@ function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
         <div key={h.id} className="contents">
           <dt className="text-muted">{h.label}</dt>
           <dd data-testid={`ic-headline-${h.id}`} data-established={h.value !== null}
-              className={h.value === null ? 'text-muted' : ''} title={h.note ?? undefined}>
-            {fmtHeadline(h.kind, h.value)}{h.value === null && h.note ? ` (${h.note})` : ''}
+              className={h.value === null ? 'text-muted' : ''} title={h.notApplicable ? undefined : h.noteCode ?? h.note ?? undefined}>
+            {h.notApplicable ? `n/a: ${h.notApplicable}` : fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note && !h.notApplicable ? ` (${h.note})` : ''}
           </dd>
+          {h.asks && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-asks-${h.id}`}>{h.asks}</dd>}
+          {h.aside && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-aside-${h.id}`}>{h.aside}</dd>}
+          {h.id === 'lcoe_real' && lcoeCaveat && (
+            <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid="ic-headline-caveat-lcoe_real">{lcoeCaveat}</dd>
+          )}
         </div>
       ))}
     </dl>
@@ -178,6 +200,8 @@ function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
         {cf.notes.map(n => <li key={n}>{n}</li>)}
       </ul>
     )}
+    <PartyNpvBlock report={report} />
+    <PartyViewBlock report={report} />
     {caveats.length > 0 && (
       <div role="note" className="text-warn space-y-0.5" data-testid="ic-baseline-caveat">
         {caveats.map(c => <p key={c}>{c}</p>)}
@@ -189,7 +213,7 @@ function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
 
 function Counterfactual({ report }: { report: InvestmentCaseReportPayload }) {
   const stated = counterfactualStatement(report)
-  const flags = projectFlagWords(reportFlags(report, 'project'))
+  const flags = projectFlagLines(reportFlags(report, 'project'), statedFlags(report))
   return (
     <div className="space-y-1" data-testid="ic-counterfactual">
       <h3 className="text-[11px] font-semibold">Incremental against the counterfactual</h3>
@@ -202,7 +226,7 @@ function Counterfactual({ report }: { report: InvestmentCaseReportPayload }) {
         {stated ?? 'The report states no counterfactual for this case.'}</p>
       {flags.length > 0 && (
         <ul className="text-muted pl-3 list-disc" data-testid="ic-project-flags">
-          {flags.slice(0, 20).map(f => <li key={f}>{f}</li>)}
+          {flags.slice(0, 20).map((f, i) => <li key={`${i}-${f.text}`} title={f.code ?? undefined}>{f.text}</li>)}
           {flags.length > 20 && <li>+{flags.length - 20} more</li>}
         </ul>
       )}
@@ -345,7 +369,7 @@ function Cashflows({ report }: { report: InvestmentCaseReportPayload }) {
                              title="a line in this cell is not established">{NOT_ESTABLISHED}</td>
                 }
                 return <td key={c} className="text-right" title={v === undefined ? 'no line' : undefined}>
-                  {v === undefined ? '–' : fmtAmount(v)}</td>
+                  {v === undefined ? '—' : fmtAmount(v)}</td>
               })}
               <td className="text-right" data-established={totals[y] !== null}>
                 {totals[y] === null ? NOT_ESTABLISHED : fmtAmount(totals[y] as number)}</td>
@@ -357,8 +381,15 @@ function Cashflows({ report }: { report: InvestmentCaseReportPayload }) {
   )
 }
 
-function Report({ report }: { report: InvestmentCaseReportPayload }) {
-  const rows = completenessRows(report)
+/** The uncertainty chip in words (RAW-NAMES-1): the case runs one-driver
+ *  sensitivities, and nothing probabilistic (business-case 20). */
+export function withUncertaintyWords(rows: CompletenessRow[]): CompletenessRow[] {
+  return rows.map(r => (r.name === 'uncertainty' && r.status === 'skipped'
+    ? { ...r, statusText: 'sensitivities only', note: NOT_MODELLED } : r))
+}
+
+function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload; sensitivities: Blocked }) {
+  const rows = withUncertaintyWords(completenessRows(report))
   return (
     <div className="space-y-4" data-testid="ic-report">
       <CompletenessChips rows={rows} testId="ic-case-completeness" itemTestIdPrefix="ic-case-section-"
@@ -374,6 +405,7 @@ function Report({ report }: { report: InvestmentCaseReportPayload }) {
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
       </section>
+      <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
       <CampusEquipmentBlock report={report} />
       <Cashflows report={report} />
@@ -388,7 +420,9 @@ function Report({ report }: { report: InvestmentCaseReportPayload }) {
         <summary className="text-[11px]">More from the project section</summary>
         <SectionBlock report={report} name="project" title="Project" testId="ic-project"
                       omit={new Set([...HEADLINE_KEYS, 'flags', 'counterfactual_statement', 'revenue_streams',
-                                     'extra_assets', 'campus_study'])} />
+                                     'extra_assets', 'campus_study',
+                                     // DC chain 44: its Guided and Expert surfaces come with the study chain's views.
+                                     'lifecycle_cost'])} />
       </details>
       {(report.case_id || report.assumptions_hash) && (
         <p className="text-[10px] text-muted">
@@ -402,18 +436,16 @@ function Report({ report }: { report: InvestmentCaseReportPayload }) {
 
 // ── the tab ──────────────────────────────────────────────────────────────
 
-const refetchWhileRunning = (q: { state: { data: unknown } }): number | false =>
-  (q.state.data as InvestmentCaseStudy | null)?.status === 'running' ? 2000 : false
-
-export default function InvestmentCaseView() {
+/** `connectionMissing`: the commercial config's own refusal (no site
+ *  connection) — the run panel lists it, the only "needs" on the tab (UX 2). */
+export default function InvestmentCaseView({ connectionMissing = false }: { connectionMissing?: boolean } = {}) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const studyKey = nk(project, 'results', 'investment_case')
   const reportKey = nk(project, 'results', 'investment_case', 'report')
-  const study = useQuery({ queryKey: studyKey, queryFn: () => financeApi.getInvestmentCase(),
-                           refetchInterval: refetchWhileRunning })
-  const s = study.data ?? null
-  const running = s?.status === 'running'
+  const run = useInvestmentCaseRun()
+  const s = run.study
+  const running = run.running
   const report = useQuery({ queryKey: reportKey, queryFn: () => financeApi.getReport(), enabled: !running })
   const [blocked, setBlocked] = useState<string | null>(null)
 
@@ -425,15 +457,9 @@ export default function InvestmentCaseView() {
     if (before === 'running' && s?.status !== 'running') void qc.invalidateQueries({ queryKey: reportKey })
   }, [s?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = useMutation({
-    mutationFn: () => financeApi.startInvestmentCase(),
-    onMutate: () => setBlocked(null),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: studyKey }),
-    onError: (e: unknown) => setBlocked(e instanceof SolverInFlightError
-      ? 'a solve is running; run the investment case after it.' : blockerMessage(e)),
-  })
   const abort = useMutation({
     mutationFn: () => financeApi.abortInvestmentCase(),
+    onMutate: () => setBlocked(null),
     onSuccess: () => void qc.invalidateQueries({ queryKey: studyKey }),
     onError: (e: unknown) => setBlocked(blockerMessage(e)),
   })
@@ -441,19 +467,16 @@ export default function InvestmentCaseView() {
   // While a run is under way, the previous report describes other inputs.
   const r = running ? null : (report.data ?? null)
   const staleness = studyStale(s)
-  const stale = !running && (staleness.stale || r?.stale === true)
+  const stale = !running && staleness.stale
   const fraction = progressFraction(studyProgress(s))
   const progress = progressText(studyProgress(s))
-  const failure = studyFailure(s)
   const campusLine = running ? null : campusRefusal(s, r)
 
   return (
     <div className="space-y-3 text-[11px]" data-testid="investment-case">
+      <InvestmentCaseRunPanel run={run} mode="expert" known={connectionMissing ? ['connection'] : []}
+                              report={running ? null : report.isSuccess ? (report.data ?? null) : undefined} />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-testid="ic-run" disabled={running || run.isPending}
-                className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"
-                onClick={() => run.mutate()}>
-          {running ? 'Running the investment case…' : 'Run the investment case'}</button>
         {running && (
           <button type="button" data-testid="ic-abort" disabled={abort.isPending}
                   className="px-2 py-1 rounded border border-border hover:border-danger hover:text-danger"
@@ -469,31 +492,27 @@ export default function InvestmentCaseView() {
           <span className="text-warn" data-testid="ic-aborted">
             Stopped: the run was aborted; the report below, if any, is from an earlier run.</span>
         )}
-        {failure && <span className="text-danger" data-testid="ic-error">{failure}</span>}
         {campusLine && (
           <span className="text-warn" data-testid="ic-campus-refusal">{campusLine.text}
             {campusLine.links.map(l => <span key={l.label}>{' '}{l.lead && `${l.lead} `}<CampusLinkButton link={l} /></span>)}</span>
         )}
-        {blocked && <span className="text-warn" data-testid="ic-blocked">Blocked: {blocked}</span>}
+        {blocked && <span className="text-warn" data-testid="ic-abort-blocked">Blocked: {blocked}</span>}
       </div>
       {stale && (
         <p role="alert" className="text-warn" data-testid="ic-stale">
           {uncheckableReason(staleness.reason)
             ? <>Unconfirmed: {uncheckableReason(staleness.reason)}.</>
-            : <>Stale: {staleness.changed.length
+            : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
                 : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
-                  + "a pack, the owner assets' investment columns or the campus study changed"}
+                  + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
               {' '}since this report was computed. Run the investment case again for current figures.</>}</p>
       )}
       {report.isError && !running && (
         <p className="text-warn" data-testid="ic-report-error">The report could not be loaded.</p>
       )}
-      {!running && !report.isError && report.isSuccess && !r && (
-        <p className="text-muted" data-testid="ic-not-run">
-          No investment case has been run yet. State the finance inputs, then run it.</p>
-      )}
-      {r && <Report report={r} />}
+      {r && <Report report={r} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
+      {!r && !report.isLoading && <SensitivitiesSection blocked={running ? 'running' : 'not_run'} />}
     </div>
   )
 }

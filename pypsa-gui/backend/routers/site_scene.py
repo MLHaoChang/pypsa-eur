@@ -4,8 +4,10 @@ The Site 3D native scene routes (SC-01a; D01/D02 in
 
   * ``GET/PUT /{name}/site-anchor``: the confirmed site anchor (revisioned sidecar).
   * ``GET  /{name}/sites/{site_id}/scene``: the canonical scene, or ``unadopted``.
+  * ``GET  /{name}/sites/{site_id}/scene/results``: SC-03 native results on buildings and groups (D07).
   * ``POST /{name}/sites/{site_id}/scene/adopt``: explicit, digest-checked adoption.
   * ``POST /{name}/sites/{site_id}/scene/proposals``: an in-request native preview.
+  * ``POST /{name}/sites/{site_id}/scene/exports``: SC-04 GLB + manifest zip download (a read).
   * ``GET  …/proposals/{proposal_id}``, ``POST …/apply``, ``POST …/cancel``.
 
 Every route authorizes ``{name}`` with ``ProjectAccessDep`` (404 for a project
@@ -24,7 +26,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session as DBSession
 
@@ -73,7 +75,7 @@ async def _json_body(request: Request, cap: int) -> Any:
         return None
     try:
         return json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):    # deeply nested `[` under the size cap raises RecursionError
         raise SceneError("invalid_input", "The request is not valid JSON") from None
 
 
@@ -112,7 +114,10 @@ async def put_site_anchor(request: Request, project: AuthorizedProject = Project
     body = await _json_body(request, MAX_SMALL_BODY)
     if not isinstance(body, dict):
         raise SceneError("invalid_input", "Site coordinates: send anchor and expected_revision")
-    return await _call(anchor.write_anchor, project.directory, body.get("anchor"), body.get("expected_revision"))
+    from services import site_location_apply
+
+    return await _call(site_location_apply.write_confirmed, project, body.get("anchor"),
+                       body.get("expected_revision"))
 
 
 def _unbound_keys(project: AuthorizedProject, scene: dict) -> list[str] | None:
@@ -148,7 +153,8 @@ def _unbound_keys(project: AuthorizedProject, scene: dict) -> list[str] | None:
 
 
 @router.get("/{name}/sites/{site_id}/scene")
-def get_scene(site_id: str, project: AuthorizedProject = ProjectAccessDep) -> dict:
+def get_scene(site_id: str, project: AuthorizedProject = ProjectAccessDep,
+              user: User | None = Depends(optional_user)) -> dict:
     _site_known(project, site_id)
     with store.project_lock(project.directory):
         scene = store.read_scene(project.directory, site_id)
@@ -157,7 +163,12 @@ def get_scene(site_id: str, project: AuthorizedProject = ProjectAccessDep) -> di
             # The browser cannot rebuild Python's canonical JSON (47.0 reads as 47).
             scene = {**scene, "digest": store.legacy_site_digest(site_service.read_sites(project.directory), site_id)}
     if scene["state"] == "enabled":
-        scene = {**scene, "unbound_keys": _unbound_keys(project, scene), **_read_back(project, scene)}
+        from services.site_scene import chat
+
+        # SC-07 S5 (GK B J4, J5): the caller's own previews a Resume can report; never another
+        # owner's. No server-side cache on this route, so the list is per request and per sign-in.
+        scene = {**scene, "unbound_keys": _unbound_keys(project, scene), **_read_back(project, scene),
+                 "my_previews": chat.my_previews(project, _owner(user), site_id)}
     return scene
 
 
@@ -170,6 +181,30 @@ def _read_back(project: AuthorizedProject, scene: dict) -> dict:
     with PyPSAService.get_lock():
         n = site_bindings.open_network(project.directory)      # resolved under the lock: no switch in between
         return associations.read_back(scene, n)
+
+
+@router.get("/{name}/sites/{site_id}/scene/results")
+def get_scene_results(site_id: str, snapshot: str | None = None, period: str | None = None,
+                      run: str | None = None, window_from: str | None = None, window_to: str | None = None,
+                      project: AuthorizedProject = ProjectAccessDep) -> dict:
+    """SC-03 (D07): native results at one exact snapshot on the scene's buildings and groups. Read only:
+    no solve, write, mint or dirty mark; every unresolved number is `{value: null, available: false, reason}`."""
+    from services import site_bindings
+    from services.pypsa_service import PyPSAService
+    from services.site_scene import results
+
+    _site_known(project, site_id)
+    with store.project_lock(project.directory):
+        scene = store.read_scene(project.directory, site_id)
+    if scene["state"] != "enabled":
+        raise SceneError("not_found", "This site has no 3D scene yet: create it first")
+    with PyPSAService.get_lock():
+        n = site_bindings.open_network(project.directory)      # resolved under the lock: no switch in between
+        query = None if n is None else results.parse_query(n, snapshot=snapshot, period=period,
+                                                           window_from=window_from, window_to=window_to)
+        verdict = results.gate(PyPSAService.get_active_context(), n, run)
+        payload = results.project(scene, n, gate=verdict, query=query)
+    return {"project": project.name, "site_id": site_id, "scene_revision": scene["revision"], **payload}
 
 
 @router.post("/{name}/sites/{site_id}/scene/adopt")
@@ -219,3 +254,82 @@ def cancel_proposal(site_id: str, proposal_id: str, project: AuthorizedProject =
                     user: User | None = Depends(optional_user)) -> dict:
     _check_lock(project, db, user)
     return proposals.cancel(project.registry_key, _owner(user), site_id, proposal_id)
+
+
+@router.post("/{name}/sites/{site_id}/scene/exports")
+async def export_scene(site_id: str, request: Request, project: AuthorizedProject = ProjectAccessDep) -> Response:
+    """
+    SC-04: "Export for Blender", the neutral GLB + manifest bundle of the current
+    generation as a zip download. A read: viewers may call it, it takes no edit
+    lock, persists nothing and never starts Blender (V31). The body names the
+    format and media policy explicitly (`glb_manifest`, `none`).
+    """
+    from datetime import UTC, datetime
+
+    from services.http_filenames import content_disposition
+    from services.site_scene import export
+
+    body = await _json_body(request, MAX_SMALL_BODY)
+    export.parse_request(body)
+    await run_in_threadpool(_site_known, project, site_id)
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data, meta = await _call(export.export_site, project.directory, project.name, site_id, stamp)
+    name = f"{meta['site_name'] or site_id}-scene-r{meta['revision']}.zip"
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": content_disposition(name),
+                             "X-Scene-Revision": str(meta["revision"])})
+
+
+@router.post("/{name}/sites/{site_id}/scene/blender-jobs")
+async def start_blender_job(site_id: str, project: AuthorizedProject = ProjectAccessDep,
+                            db: DBSession = Depends(get_db),
+                            user: User | None = Depends(optional_user)) -> dict:
+    """
+    Issue 06 slice (a): queue one pinned-Blender run on the site's native export.
+    It writes a download-only artifact under the project directory, so it takes the
+    edit lock. With no configured container worker it is 503 `worker_unavailable`
+    and names why; the Blender-free export is unaffected. No body.
+    """
+    from services import solve_queue as sq
+    from services.site_scene import blender_job, blender_worker, export
+
+    _check_lock(project, db, user)
+    await run_in_threadpool(_site_known, project, site_id)
+    ready = await run_in_threadpool(blender_worker.readiness)
+    if not ready.available:
+        raise SceneError("worker_unavailable", f"Blender is not available: {ready.reason}",
+                         blender_worker.describe(ready))
+    await _call(export.read_snapshot, project.directory, site_id)     # not_found before queueing
+    job, created = sq.solve_queue.enqueue_unique(
+        project.name,
+        project_key=project.registry_key,
+        storage_dir=str(project.directory),
+        solver_config_json=blender_job.spec(site_id, project.name),
+        enqueued_by_user_id=getattr(user, "id", None),
+        kind=sq.KIND_BLENDER_SCENE,
+    )
+    if not created:
+        raise SceneError("job_active",
+                         f"This project already has a {job.kind} job {job.status}; wait for it or abort it",
+                         {"job_id": str(job.id)})
+    return sq.solve_queue.get_job(job.id) or job.to_public(None)
+
+
+@router.get("/{name}/sites/{site_id}/scene/artifacts/{artifact_id}")
+async def get_scene_artifact(site_id: str, artifact_id: str,
+                             project: AuthorizedProject = ProjectAccessDep) -> Response:
+    """
+    Issue 06 slice (a): download one stored Blender artifact (`.blend`, GLB and
+    meta.json, zipped). A read: viewers may call it. The id must be a canonical
+    UUID and the artifact this site's, or it is 404; nothing is ever read back
+    into the scene or the model here.
+    """
+    from services.http_filenames import content_disposition
+    from services.site_scene import blender_job
+
+    await run_in_threadpool(_site_known, project, site_id)
+    data, meta = await _call(blender_job.read_artifact, project.directory, site_id, artifact_id)
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": content_disposition(
+                                 f"{site_id}-blender-r{meta.get('revision')}.zip"),
+                             "X-Content-Type-Options": "nosniff"})

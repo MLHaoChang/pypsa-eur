@@ -1,7 +1,8 @@
 """
 The confirmation gate: which safety tiers get a card (and the Guided
 write-tier rule), the auto-approve exemption, the parallel-destructive
-refusal, and the blocking gate itself.
+refusal, the harness run's approval envelope (`services/run_envelope.py`,
+study harness issue 03) and the blocking gate itself.
 
 Moved from harness/loop.py (the former services/chat_service.py) on
 2026-10-05, chat harness issue 08, by AST selection of whole top-level
@@ -37,7 +38,8 @@ GUIDED_CONFIRM_TIERS = DESTRUCTIVE_TIERS | frozenset(["write"])
 # Write-tier tools Guided gates as Expert does (LC-16 OJ-21, "one card, one
 # approval in Expert or Guided"): each stores a record and changes nothing in
 # the project, and the tool that applies it carries the approval card.
-GUIDED_UNCARDED = frozenset(["preview_project_changes"])
+# SC-07 S1 (GK B G4): site_scene_cancel discards the caller's own unapplied preview.
+GUIDED_UNCARDED = frozenset(["preview_project_changes", "site_scene_cancel"])
 
 # A tool name absent from the catalogue gets the card in every mode.
 UNKNOWN_TOOL_TIER = "destructive"
@@ -80,6 +82,24 @@ def _is_guided(ui_context: Any) -> bool:
     reads: exactly the string 'guided'; anything else is Expert."""
     return isinstance(ui_context, dict) and ui_context.get("ui_mode") == "guided"
 
+
+# Tools no policy, task, brief or run envelope ever approves: the user's card only.
+# RP-20 (RP20-CHAT-1): only the user says a series with no record is the network's own.
+# Excel input workbook 06 (IMPORT-FLOW-1): an import is shown as its preview and approved by the user.
+CARD_ONLY_TOOLS: frozenset[str] = frozenset({"site_scene_apply", "confirm_unrecorded_series", "import_input_workbook"})
+
+# Assistant memory §2.2, §9 M4: a memory proposal is only ever the user's own
+# card, in Guided and Expert. A write-tier tool Expert would run uncarded, so
+# this set also lifts it past the `none` policy, and no auto-approve tier,
+# saved rule, task, brief or run envelope stands in for the card.
+# Business case 08b (GK B (54) Q1, #1072): a price is only ever the user's own, bound at
+# their card; no policy, task, brief or run envelope applies one.
+# DC chain 38 (GK B (95) B2): the study basis is the user's choice, like a price;
+# no policy, task, brief or run envelope sets a criterion or the boundary.
+ALWAYS_CARD_TOOLS: frozenset[str] = frozenset({"propose_memory", "set_business_case_lines",
+                                               "apply_business_case_preset",
+                                               "set_study_criterion", "reset_study_criterion",
+                                               "set_study_boundary"})
 
 # Per-tier auto-approve policy (#18). A comma-separated list of safety tiers
 # (intersected with DESTRUCTIVE_TIERS — only destructive/execution tiers are
@@ -165,6 +185,9 @@ def _confirm_destructive_tool(
     restriction_snapshot: dict | None = None,
     edit_card: dict | None = None,
     sweep_card: dict | None = None,
+    map_card: dict | None = None,
+    repeat_card: dict | None = None,
+    workbook_card: dict | None = None,
 ) -> Generator[tuple[str, dict[str, Any]], None, bool]:
     """
     Gate a destructive tool on the user's confirmation. Returns whether to
@@ -202,17 +225,59 @@ def _confirm_destructive_tool(
         yield from _deny(tool_use_id, tool_name, 'user_restriction',
                          'Your saved project rule blocks non-read tools.', tool_results_collector)
         return False
-    if policy == 'none':
+    # Study harness issue 23: an edit that breaks a confirmed requirement never
+    # runs without the user's card (only a run's session reaches here with one).
+    violated = edit_card is not None and bool(edit_card.get("requirement_violations"))
+    from harness import requirements as _requirements
+    # A requirement is only ever the user's own confirmation: never admitted unattended.
+    # Issue 04 S5 (P4): repeating a held job call is only ever the user's own card.
+    # SC-07 S3 (GK B N1): a 3D site apply is only ever its own card, in a task or not.
+    confirm_only = violated or tool_name == _requirements.TOOL or repeat_card is not None \
+        or tool_name in CARD_ONLY_TOOLS or tool_name in ALWAYS_CARD_TOOLS
+    from harness import approvals, change_set
+
+    # LC-47: a change-set member was decided on the set's one card.
+    member = change_set.held(session, tool_use_id)
+    if member is not None:
+        return (yield from change_set.member_gate(
+            session, member, tool_use_id=tool_use_id, tool_name=tool_name, tier=tier, args=args,
+            edit_card=edit_card, link=approvals.links(session, args),
+            restriction_snapshot=restriction_snapshot, tool_results_collector=tool_results_collector))
+    if policy == 'none' and not confirm_only:
         return True
-    from harness import approvals
 
     link = approvals.links(session, args)
-    if policy == 'policy':
+    if policy == 'policy' and not confirm_only:
         # Issue 18: the log says why no card appeared, and an approval that
         # cannot be put on record does not run (fail closed).
         if approvals.decided(session, call_id=tool_use_id, tool=tool_name, tier=tier,
                              outcome="approved", by="policy", link=link):
             return True
+        yield from _deny(tool_use_id, tool_name, _UNAVAILABLE["error_kind"],
+                         f"approval for {tool_name!r} could not be recorded",
+                         tool_results_collector)
+        return False
+
+    # Study harness issue 03: on a harness run's own session only, a granted
+    # approval envelope may stand in for the card (the `policy` path, on
+    # record as `by="envelope:<id>"`, fail closed). It returns None for every
+    # other session and for a call it does not cover: the card below.
+    from services import run_envelope
+    # Issue 23: nor may the envelope admit it; on a run's session it falls to the card.
+    if confirm_only:
+        admitted = None
+    else:
+        admitted = run_envelope.admit(session, call_id=tool_use_id, tool=tool_name, args=args, tier=tier,
+                                      external=external, edit_card=edit_card)
+    if admitted == "admitted":
+        return True
+    if admitted == run_envelope.CHANGE_CAP_KIND:
+        # Issue 05 (C2): an L2 round's change cap is spent; nothing runs, no card.
+        yield from _deny(tool_use_id, tool_name, _CHANGE_CAP["error_kind"],
+                         f"this round's changes are spent; {tool_name!r} did not run",
+                         tool_results_collector)
+        return False
+    if admitted == "unavailable":
         yield from _deny(tool_use_id, tool_name, _UNAVAILABLE["error_kind"],
                          f"approval for {tool_name!r} could not be recorded",
                          tool_results_collector)
@@ -245,6 +310,12 @@ def _confirm_destructive_tool(
         card["edit_card"] = copy.deepcopy(edit_card)
     if sweep_card is not None:
         card["sweep_card"] = copy.deepcopy(sweep_card)  # LC-17, harness/sweep_card.py
+    if map_card is not None:
+        card["map_card"] = copy.deepcopy(map_card)  # homer-parity 03b, harness/system_map_card.py
+    if repeat_card is not None:
+        card["repeat_card"] = copy.deepcopy(repeat_card)  # issue 04 S5, harness/job_holds.py
+    if workbook_card is not None:
+        card["workbook_card"] = copy.deepcopy(workbook_card)  # excel-input-workbook 06, harness/workbook_card.py
     yield "tool_pending_confirmation", card
     decision = session.wait_for_decision(pc.token)
     if decision == 'approve' and confirmation_revision() != revision:
@@ -255,6 +326,11 @@ def _confirm_destructive_tool(
             restrictions.require_current(restriction_snapshot, session)
         except Exception:  # A failed required policy read cannot approve work.
             decision = 'revoked'
+    guard = getattr(session, 'decision_guard', None)
+    if decision == 'approve' and guard is not None and not guard(tool_name, args):
+        # The harness runner's session re-checks its project, owner and locks
+        # after the decision, under the project's locks (harness/runner.py).
+        decision = 'revoked'
     outcome, by = _DECISION_OUTCOMES.get(decision, ("unavailable", "system"))
     recorded = approvals.decided(session, call_id=tool_use_id, tool=tool_name, tier=tier,
                                  outcome=outcome, by=by, link=link)
@@ -282,6 +358,9 @@ _REFUSALS: dict[str, dict[str, str]] = {
 _UNKNOWN: dict[str, str] = {"error_kind": "unknown_decision"}
 # Issue 18: an approval that could not be put on record does not run.
 _UNAVAILABLE: dict[str, str] = {"error_kind": "approval_unavailable"}
+# Issue 05 (C2): an L2 round's third change, refused at envelope admission
+# (`run_envelope.CHANGE_CAP_KIND`; a literal here so the kind manifest sees it).
+_CHANGE_CAP: dict[str, str] = {"error_kind": "round_change_cap"}
 
 # Issue 18: what `wait_for_decision` returned, as (outcome, by) for the log.
 _DECISION_OUTCOMES: dict[str, tuple[str, str]] = {
@@ -298,11 +377,13 @@ def _deny(tool_use_id: str, tool_name: str, error_kind: str, message: str,
           ) -> Generator[tuple[str, dict[str, Any]], None, None]:
     """The refusal: a `tool_error` frame and the paired `is_error` result
     (Anthropic requires one result per `tool_use`)."""
+    from harness.outcomes import denied
     yield "tool_error", {
         "tool_use_id": tool_use_id,
         "tool_name": tool_name,
         "error_kind": error_kind,
         "message": message,
+        "_outcome": denied(error_kind),  # issue 04 S4a: refused before any effect
     }
     tool_results_collector.append({
         "type": "tool_result",

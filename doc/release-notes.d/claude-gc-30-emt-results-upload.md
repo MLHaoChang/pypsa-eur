@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Upload EMT results for each PSS/E case in the grid study. The panel judges them and shows "2 pass · 1 fail · 3 not judged", the reason for each case not judged and a key to the chips.

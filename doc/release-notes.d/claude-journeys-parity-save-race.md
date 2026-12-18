@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The Guided tour that opens by itself on entering Guided no longer takes keyboard focus from an open dialog such as the Ctrl+K command palette, so Enter there runs the palette's command instead of the tour's Next. The full template journey's Expert-to-Guided goal check now waits for the settings and project saves to finish before it reloads.

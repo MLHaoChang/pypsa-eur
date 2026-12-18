@@ -12,15 +12,17 @@ They are NOT PyPSA attributes, so three boundaries need help:
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
 
-from models.energy_hub import EH_CUSTOM_COLUMNS, EH_INTERNAL_ROLES, EH_LINK_ROLES
-from models.process_unit import (CRITICALITY_TIERS, HARMONIC_SOURCES, PROCESS_CUSTOM_COLUMNS,
-                                 PROCESS_GENERATOR_ROLES)
+from models.energy_hub import EH_BESS_ROLES, EH_CUSTOM_COLUMNS, EH_INTERNAL_ROLES, EH_LINK_ROLES
+from models.process_unit import (CRITICALITY_TIERS, DC_AC_RATIO_MAX, HARMONIC_SOURCES, PROCESS_CUSTOM_COLUMNS,
+                                 PROCESS_GENERATOR_ROLES, START_METHODS)
 
-_ATTR_OF = {"Bus": "buses", "Link": "links", "Generator": "generators"}
+_ATTR_OF = {"Bus": "buses", "Link": "links", "Generator": "generators", "Store": "stores", "Load": "loads",
+           "StorageUnit": "storage_units"}
 _TRUE = ("true", "1", "yes", "y", "t")
 _FALSE = ("false", "0", "no", "n", "f", "")
 
@@ -64,6 +66,8 @@ def coerce_eh_value(component_class: str, col: str, value):
     if kind == "float_nonneg":
         if value is None or value == "":
             return float("nan")
+        if isinstance(value, bool):  # float(True) is 1.0: a tick is never a size (GK B X2)
+            raise ValueError(f"{col}: expected a number, got {value}")
         try:
             v = float(value)
         except (TypeError, ValueError):
@@ -71,6 +75,18 @@ def coerce_eh_value(component_class: str, col: str, value):
         if not math.isfinite(v) or v < 0:
             raise ValueError(f"{col}: must be a finite number >= 0, got {v!r}")
         return v
+    if kind == "float_signed":
+        if value is None or value == "":
+            return float("nan")
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{col}: expected a number, got {value}") from None
+        if not math.isfinite(v):
+            raise ValueError(f"{col}: must be a finite number, got {v}") from None
+        return v
+    if kind == "dc_ac_ratio":
+        return dc_ac_ratio(value)
     if kind == "fraction":
         if value is None or value == "":
             return float("nan")
@@ -92,6 +108,12 @@ def coerce_eh_value(component_class: str, col: str, value):
                 f"{[r for r in EH_LINK_ROLES if r and r not in EH_INTERNAL_ROLES]}"
                 " (or empty)")
         return v
+    if kind == "bess_role":
+        v = "" if value is None else str(value).strip()
+        if v not in EH_BESS_ROLES:
+            raise ValueError(
+                f"{col}: '{v}' is not a battery role; expected one of {', '.join(r for r in EH_BESS_ROLES if r)} (or empty)")
+        return v
     if kind == "tier":
         v = "" if value is None else str(value).strip()
         if v and v not in CRITICALITY_TIERS:
@@ -109,27 +131,114 @@ def coerce_eh_value(component_class: str, col: str, value):
         if v and v not in HARMONIC_SOURCES:
             raise ValueError(f"Harmonic source: {v!r} is not one of {', '.join(HARMONIC_SOURCES)}.")
         return v
-    if kind == "harmonic_spectrum":
+    if kind == "start_method":
         v = "" if value is None else str(value).strip()
-        try:
-            from gridspine.schema.contracts import ContractError
-            from gridspine.static.harmonics import parse_spectrum
-        except ImportError:  # pragma: no cover - build-shape branch
-            # Stored unchecked; the scorecard reads a malformed spectrum as unknown on its unit.
-            return v
-        try:
-            parse_spectrum(v)
-        except ContractError as exc:  # already names the field by its label
-            raise ValueError(str(exc)) from None
+        if v and v not in START_METHODS:
+            raise ValueError(f"Start method: {v!r} is not one of {', '.join(START_METHODS)}.")
         return v
+    if kind in ("harmonic_spectrum", "ride_through_curve"):
+        return _checked_text(kind, value)
     if kind == "text":
         return "" if value is None else str(value).strip()
     raise ValueError(f"{col}: unknown kind {kind!r}")  # pragma: no cover
 
 
+def sk_number(value) -> float | None:
+    """The number in a short-circuit cell, or None when blank, NaN or not a number. An infinity is kept:
+    the write paths refuse it, but an import can store it, and an infinite minimum is above any finite maximum."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(v) else v
+
+
+def sk_shown(value: float) -> str:
+    """A short-circuit power at full precision, so two nearby values never read the same (1234567.89, not 1.23457e+06)."""
+    return format(Decimal(repr(float(value))).normalize(), "f")
+
+
+def check_grid_strength_pair(component_class: str, row, submitted=None) -> None:
+    """A slack Generator's minimum short-circuit power never exceeds its maximum (catalogue 06, GK B X8).
+
+    `row` is the whole row after the edit (a one-sided edit is checked against the stored other value).
+    With `submitted`, the check runs only when that edit names `sk_min_mva` or `sk_max_mva`, so an
+    unrelated edit of an imported, reversed pair still goes through. A blank (NaN) on either side skips it.
+    Raises ValueError with the user-facing rule; the write path makes it a 422.
+    """
+    if component_class != "Generator":
+        return
+    if submitted is not None and not ({"sk_min_mva", "sk_max_mva"} & set(submitted)):
+        return
+    lo, hi = sk_number(row.get("sk_min_mva")), sk_number(row.get("sk_max_mva"))
+    if lo is not None and hi is not None and lo > hi:
+        # The stated limit is the stored maximum at full precision, so entering it as the minimum passes.
+        raise ValueError(f"Minimum short-circuit power: it is above the maximum short-circuit power ({sk_shown(hi)} MVA).")
+
+
+def dc_ac_ratio(value, label: str | None = "DC/AC ratio") -> float:
+    """A Generator's DC/AC ratio: blank is NaN (not declared, never 1); else finite within (0, DC_AC_RATIO_MAX].
+    One check for every write path and for pricing, which re-checks a stored value an import may have
+    brought in unchecked. The message opens with the field's label, as the harmonic source's does; None
+    leaves the bare reason, for a caller that names the field itself."""
+    pre = f"{label}: " if label else ""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return float("nan")
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{pre}expected a number such as 1.25, got “{value}”") from None
+    if math.isnan(v):
+        return v
+    if not math.isfinite(v) or v <= 0:
+        raise ValueError(f"{pre}must be a finite number above 0, got {v:g}")
+    if v > DC_AC_RATIO_MAX:
+        raise ValueError(f"{pre}must be at most {DC_AC_RATIO_MAX:g}, got {v:g}; "
+                         f"a percentage is entered as a ratio ({v:g} % is {v / 100:g})")
+    return v
+
+
+def declared_dc_ac_ratio(frame, name: str) -> float:
+    """The DC/AC ratio `frame` (a Generator frame) declares for `name`. ValueError names why there
+    is none to price with: not declared (no column, or blank), or invalid as stored."""
+    raw = frame.at[name, "dc_ac_ratio"] if "dc_ac_ratio" in frame.columns else None
+    ratio = dc_ac_ratio(raw, None)
+    if math.isnan(ratio):
+        raise ValueError("not declared")
+    return ratio
+
+
+#: Orders 2–50 once each at "50:100.25, " fit well inside this; a longer value is a paste slip (GK B X6).
+SPECTRUM_MAX_CHARS = 600
+
+
+def _checked_text(kind: str, value) -> str:
+    """A text column gridspine parses (a harmonic spectrum, a ride-through curve), refused when malformed."""
+    v = "" if value is None else str(value).strip()
+    if kind == "harmonic_spectrum" and len(v) > SPECTRUM_MAX_CHARS:
+        raise ValueError(f"Harmonic spectrum: it is {len(v)} characters long; the most is {SPECTRUM_MAX_CHARS}.")
+    try:
+        from gridspine.schema.contracts import ContractError
+        if kind == "harmonic_spectrum":
+            from gridspine.static.harmonics import parse_spectrum as parse
+        else:
+            from gridspine.static.ride_through import parse_curve as parse
+    except ImportError:  # pragma: no cover - build-shape branch
+        # Stored unchecked; the screens read a malformed value as unknown on its unit.
+        return v
+    try:
+        parse(v)
+    except ContractError as exc:  # already names the field by its label
+        raise ValueError(str(exc)) from None
+    return v
+
+
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "fraction": float("nan"), "role": "", "tier": "",
-            "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": ""}[kind]
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
+            "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
+            "start_method": "", "ride_through_curve": ""}[kind]
 
 
 def ensure_eh_column(n, component_class: str, col: str) -> None:
@@ -141,7 +250,7 @@ def ensure_eh_column(n, component_class: str, col: str) -> None:
     kind = eh_columns_for(component_class)[col]
     df[col] = pd.Series(_default(kind), index=df.index,
                         dtype=bool if kind == "bool" else
-                        float if kind in ("float_nonneg", "fraction") else object)
+                        float if kind in ("float_nonneg", "float_signed", "fraction", "dc_ac_ratio") else object)
 
 
 def normalise_eh_columns(n) -> None:
@@ -165,7 +274,16 @@ def normalise_eh_columns(n) -> None:
                         except ValueError:
                             return False
                     df[col] = df[col].map(_b).astype(bool)
-                elif kind in ("float_nonneg", "fraction"):
+                elif kind == "dc_ac_ratio":
+                    # An import is not refused for it, but an invalid ratio is cleared (not
+                    # declared), so pricing refuses rather than reading 4 or "abc" (TC-02).
+                    def _r(v):
+                        try:
+                            return dc_ac_ratio(v)
+                        except ValueError:
+                            return float("nan")
+                    df[col] = df[col].map(_r).astype(float)
+                elif kind in ("float_nonneg", "float_signed", "fraction"):
                     df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
                 else:
                     df[col] = df[col].map(

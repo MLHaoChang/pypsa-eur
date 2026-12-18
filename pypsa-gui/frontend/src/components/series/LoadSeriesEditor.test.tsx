@@ -23,6 +23,26 @@ vi.mock('../../api/profiles', async () => {
   return { ...real, seriesApi: api }
 })
 
+const eh = vi.hoisted(() => ({ getEhTemplate: vi.fn() }))
+vi.mock('../../api/simulation', async () => {
+  const real = await vi.importActual<typeof import('../../api/simulation')>('../../api/simulation')
+  return { ...real, resultsApi: { ...real.resultsApi, getEhTemplate: eh.getEhTemplate } }
+})
+
+const site = vi.hoisted(() => ({ getAnchor: vi.fn(), setDcLoad: vi.fn(), undo: vi.fn() }))
+vi.mock('../../api/network', async () => {
+  const real = await vi.importActual<typeof import('../../api/network')>('../../api/network')
+  return { ...real, networkApi: { ...real.networkApi, undo: site.undo } }
+})
+vi.mock('../../api/siteScene', async () => {
+  const real = await vi.importActual<typeof import('../../api/siteScene')>('../../api/siteScene')
+  return { ...real, siteSceneApi: { ...real.siteSceneApi, getAnchor: site.getAnchor } }
+})
+vi.mock('../../api/campusElectrical', async () => {
+  const real = await vi.importActual<typeof import('../../api/campusElectrical')>('../../api/campusElectrical')
+  return { ...real, campusApi: { ...real.campusApi, setDcLoad: site.setDcLoad } }
+})
+
 const CATALOGUE = {
   archetypes: [
     { name: 'industrial', params: { peak_mw: null, annual_mwh: null, shifts: 2, base_share: 0.25, holidays: [] } },
@@ -36,51 +56,167 @@ const PENDING = {
   warnings: ['time_basis_assumed_utc: applied unshifted'],
 }
 
-function renderEditor(mode: 'guided' | 'expert' = 'guided', initialTab?: 'archetype' | 'upload') {
+function renderEditor(mode: 'guided' | 'expert' = 'guided', initialTab?: 'archetype' | 'upload', component = 'plant') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <LoadSeriesEditor project="Site A" component="plant" mode={mode} initialTab={initialTab} />
+      <LoadSeriesEditor project="Site A" component={component} mode={mode} initialTab={initialTab} />
     </QueryClientProvider>,
   )
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  eh.getEhTemplate.mockResolvedValue(null)
+  site.getAnchor.mockResolvedValue({ version: 1, revision: 1, anchor: null })
   api.current.mockResolvedValue({ exists: false })
   api.loadArchetypes.mockResolvedValue(CATALOGUE)
 })
 afterEach(() => cleanup())
 
 describe('LoadSeriesEditor', () => {
+  it('says a data-centre set-up owns its load, with its numbers, and offers no picker', async () => {
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, phases: [{ it_mw: 36 }] } } })
+    renderEditor('guided', undefined, 'it_load')
+    const note = await screen.findByTestId('dc-owned-note')
+    expect(note.textContent).toContain('data-centre set-up (IT 36 MW, PUE 1.3)')
+    expect(screen.queryByRole('combobox', { name: 'Archetype' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Preview/ })).toBeNull()
+  })
+
+  it('names the ambient basis, and which fields were entered, on the card', async () => {
+    const ambient = { source: 'site_location', entered: ['ambient_diurnal_amplitude_k'], mean_c: 27,
+      design_day_peak_c: 45, peak_pue: 1.8, peak_facility_mw: 60.2 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, phases: [{ it_mw: 36 }] }, ambient } })
+    renderEditor('guided', undefined, 'it_load')
+    const note = await screen.findByTestId('dc-ambient-basis')
+    expect(note.textContent).toBe('Ambient temperature: your entries (daily swing), the rest from the site location. '
+      + 'It is a climate zone, not weather data. Mean 27.0 °C · design-day peak 45.0 °C · peak PUE 1.80 · peak facility load 60.2 MW')
+  })
+
+  it('says the ambient was fixed at create and re-derives from the moved site on request', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
+    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.undo.mockResolvedValue({ undone: true, remaining: 0 })
+    renderEditor('guided', undefined, 'it_load')
+    const fixed = await screen.findByTestId('dc-ambient-fixed')
+    expect(fixed.textContent).toContain('fixed when the project was created')
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
+    await waitFor(() => expect(site.setDcLoad).toHaveBeenCalledWith('Site A', { site_latitude: 24.7 }))
+    expect((await screen.findByTestId('dc-ambient-rederived')).getAttribute('role')).toBe('status')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(site.undo).toHaveBeenCalled())
+  })
+
+  it('offers no re-derive for a latitude that reads the same as the stored one', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52.101, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 52.104, lng: 5, source: 'manual', confirmed: true } })
+    renderEditor('guided', undefined, 'it_load')
+    await screen.findByTestId('dc-ambient-fixed')
+    expect(screen.queryByRole('button', { name: 'Re-derive from the site location' })).toBeNull()
+  })
+
+  it('shows the undo refusal', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
+    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.undo.mockRejectedValue(new Error('Nothing to undo'))
+    renderEditor('guided', undefined, 'it_load')
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0)
+  })
+
+  it('offers no re-derive while the site matches the ambient', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 52, lng: 5, source: 'manual', confirmed: true } })
+    renderEditor('guided', undefined, 'it_load')
+    await screen.findByTestId('dc-ambient-fixed')
+    expect(screen.queryByRole('button', { name: 'Re-derive from the site location' })).toBeNull()
+  })
+
+  it('says "the rest from the default temperate curve" for a partial entry with no site location', async () => {
+    const ambient = { source: 'default', entered: ['ambient_annual_mean_c'], mean_c: 30,
+      design_day_peak_c: 44, peak_pue: 1.78, peak_facility_mw: 50.1 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, phases: [{ it_mw: 36 }] }, ambient } })
+    renderEditor('guided', undefined, 'it_load')
+    const note = await screen.findByTestId('dc-ambient-basis')
+    expect(note.textContent).toContain('your entries (mean), the rest from the default temperate curve. No site location was set.')
+  })
+
+  it('never prints an engine key for an unknown entered field', async () => {
+    const ambient = { source: 'site_location', entered: ['ambient_future_key'], mean_c: 27,
+      design_day_peak_c: 45, peak_pue: 1.8, peak_facility_mw: 60.2 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, phases: [{ it_mw: 36 }] }, ambient } })
+    renderEditor('guided', undefined, 'it_load')
+    const note = await screen.findByTestId('dc-ambient-basis')
+    expect(note.textContent).toContain('your entries, the rest from the site location.')
+    expect(note.textContent).not.toContain('ambient_future_key')
+  })
+
+  it('keeps the picker for another load of a data-centre project', async () => {
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, phases: [{ it_mw: 36 }] } } })
+    renderEditor('guided', undefined, 'office')
+    await screen.findByRole('option', { name: 'Industrial' })
+    expect(screen.queryByTestId('dc-owned-note')).toBeNull()
+  })
+
+
   it('shows only the key parameters in Guided', async () => {
     renderEditor('guided')
-    await screen.findByRole('option', { name: 'industrial' })
+    await screen.findByRole('option', { name: 'Industrial' })
     expect(screen.queryByTestId('archetype-params')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Advanced' }))
-    expect(screen.getByLabelText('shifts')).toBeTruthy()
+    expect(screen.getByLabelText('Shifts per day')).toBeTruthy()
+  })
+
+  it('shows no snake_case name in the editor text (RAW-NAMES-1)', async () => {
+    renderEditor('expert')
+    await screen.findByRole('option', { name: 'Industrial' })
+    expect(screen.getByTestId('archetype-params').textContent).not.toMatch(/\b[a-z]+(_[a-z0-9]+)+\b/)
+    expect(screen.getByRole('option', { name: 'Industrial three shift' })).toBeTruthy()
   })
 
   it('says in place why Preview is off and what turns it on', async () => {
     renderEditor('guided')
     expect(screen.getByRole('button', { name: /Preview/ })).toHaveProperty('disabled', true)
     expect(screen.getByTestId('disabled-reason').textContent).toBe('Enter a peak in MW to preview.')
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
     expect(screen.queryByTestId('disabled-reason')).toBeNull()
+  })
+
+  it('reports the peak as a share of the grid connection, and omits it without one', async () => {
+    const withShare = { ...PENDING, stats: { plant: {
+      ...PENDING.stats.plant, peak_share_of_connection: 0.8, connection_link: 'poc' } } }
+    api.generateLoad.mockResolvedValueOnce(withShare).mockResolvedValueOnce(PENDING)
+    renderEditor('expert')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
+    await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
+    const line = await screen.findByTestId('stat-connection-share')
+    expect(line.textContent).toBe('80 % of the grid connection')
+    expect(line.getAttribute('title')).toContain('rated power of poc')
+    await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
+    await waitFor(() => expect(screen.queryByTestId('stat-connection-share')).toBeNull())
   })
 
   it('opens the archetype parameters in Expert', async () => {
     renderEditor('expert')
-    await screen.findByRole('option', { name: 'industrial' })
+    await screen.findByRole('option', { name: 'Industrial' })
     expect(screen.getByTestId('archetype-params')).toBeTruthy()
   })
 
   it('previews an archetype at the stated peak and shows the energy the model counts', async () => {
     api.generateLoad.mockResolvedValue(PENDING)
     renderEditor('expert')
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
-    await userEvent.type(screen.getByLabelText('shifts'), '3')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
+    await userEvent.type(screen.getByLabelText('Shifts per day'), '3')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     await waitFor(() => expect(api.generateLoad).toHaveBeenCalledWith('Site A', {
       archetype: 'industrial', loads: ['plant'], params: { peak_mw: 80, shifts: 3 },
@@ -94,10 +230,10 @@ describe('LoadSeriesEditor', () => {
   it('sends a preset with its archetype', async () => {
     api.generateLoad.mockResolvedValue(PENDING)
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial three shift' })
+    await screen.findByRole('option', { name: 'Industrial three shift' })
     await userEvent.selectOptions(screen.getByLabelText('Archetype'), 'industrial_three_shift')
-    await userEvent.click(screen.getByRole('button', { name: 'Annual MWh' }))
-    await userEvent.type(screen.getByLabelText('Annual MWh'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Annual energy (MWh)' }))
+    await userEvent.type(screen.getByLabelText('Annual energy (MWh)'), '5000')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     await waitFor(() => expect(api.generateLoad).toHaveBeenCalledWith('Site A', {
       archetype: 'industrial', loads: ['plant'],
@@ -110,8 +246,8 @@ describe('LoadSeriesEditor', () => {
     api.apply.mockResolvedValue({ component: 'plant', component_type: 'loads', attribute: 'p_set',
       peak: 80, mean: 40, min: 20, before: { peak: 10, mean: 10, min: 10 }, warnings: [] })
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     await userEvent.click(await screen.findByRole('button', { name: /Apply to plant/ }))
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith('Site A', { job_id: 'job-1', component: 'plant' }))
@@ -124,8 +260,8 @@ describe('LoadSeriesEditor', () => {
       stats: { plant: { peak_mw: 80, annual_mwh: 400000, modelled_mwh: null } },
       warnings: ['not_applicable: network snapshots: snapshots must span one full calendar year'] })
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByRole('textbox', { name: 'Peak MW' }), '80')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Peak load (MW)' }), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     const btn = await screen.findByRole('button', { name: /Apply to plant/ })
     expect((btn as HTMLButtonElement).disabled).toBe(true)
@@ -139,8 +275,8 @@ describe('LoadSeriesEditor', () => {
       label: 'peak week', period: null, snapshots: snaps,
       new: snaps.map((_, i) => (i === 10 ? 80 : 40)), current: snaps.map(() => 30) } } })
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByRole('textbox', { name: 'Peak MW' }), '80')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Peak load (MW)' }), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     const chart = await screen.findByTestId('week-chart')
     expect(chart.querySelector('figcaption')?.textContent).toBe('peak week: 14–20 Jan 2030')
@@ -169,8 +305,8 @@ describe('LoadSeriesEditor', () => {
     api.refine.mockResolvedValue({ ...PENDING, job_id: 'job-2', refinements: [{ op: 'scale_window' }],
       stats: { plant: { peak_mw: 75, annual_mwh: 420000, modelled_mwh: { total: 419000 } } } })
     renderEditor('expert')
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     await screen.findByTestId('refine-panel')
     await userEvent.selectOptions(screen.getByLabelText('Refinement'), 'scale_window')
@@ -194,10 +330,23 @@ describe('LoadSeriesEditor', () => {
     api.generateLoad.mockRejectedValue({ response: { status: 422, data: { detail: {
       error_kind: 'invalid_archetype_params', message: 'state exactly one of peak_mw or annual_mwh' } } } })
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     expect((await screen.findByTestId('editor-error')).textContent).toContain('peak_mw or annual_mwh')
+  })
+})
+
+// TE-04: the editor opens on what the load carries.
+describe('LoadSeriesEditor opens on the load', () => {
+  it('shows the current shape and peak, and asks for the load\'s own unit', async () => {
+    api.current.mockResolvedValue({ exists: true, provenance: 'network', kind: 'commercial', rows: 168, peak: 485.85, unit: 't/h' })
+    renderEditor()
+    expect((await screen.findByTestId('current-series')).textContent).toContain('peak 485.85 t/h')
+    const field = await screen.findByLabelText('Peak load (t/h)')
+    expect(field.getAttribute('placeholder')).toBe('now 485.85')
+    expect((field as HTMLInputElement).value).toBe('')
+    await waitFor(() => expect((screen.getByLabelText('Archetype') as HTMLSelectElement).value).toBe('commercial'))
   })
 })
 
@@ -212,11 +361,11 @@ describe('LoadSeriesEditor replay of stored refinements', () => {
     api.current.mockResolvedValue(REFINED)
     api.generateLoad.mockResolvedValue(PENDING)
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial' })
+    await screen.findByRole('option', { name: 'Industrial' })
     const toggle = within(await screen.findByTestId('replay-toggle')).getByRole('checkbox')
     expect((toggle as HTMLInputElement).checked).toBe(true)
     expect(screen.getByTestId('replay-toggle').textContent).toContain('Keep its 2 refinements')
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     await waitFor(() => expect(api.generateLoad).toHaveBeenLastCalledWith('Site A', {
       archetype: 'industrial', loads: ['plant'], params: { peak_mw: 80 },
@@ -239,6 +388,7 @@ describe('LoadSeriesEditor replay of stored refinements', () => {
     api.current.mockResolvedValue({ ...REFINED, kind: 'commercial' })
     renderEditor()
     await screen.findByTestId('current-series')
+    await userEvent.selectOptions(await screen.findByLabelText('Archetype'), 'industrial')
     expect(screen.queryByTestId('replay-toggle')).toBeNull()
   })
 
@@ -250,8 +400,8 @@ describe('LoadSeriesEditor replay of stored refinements', () => {
       retry: { replay_refinements: false } } } } })
     api.generateLoad.mockResolvedValueOnce(PENDING)
     renderEditor()
-    await screen.findByRole('option', { name: 'industrial' })
-    await userEvent.type(screen.getByLabelText('Peak MW'), '80')
+    await screen.findByRole('option', { name: 'Industrial' })
+    await userEvent.type(screen.getByLabelText('Peak load (MW)'), '80')
     await userEvent.click(screen.getByRole('button', { name: /Preview/ }))
     const refused = await screen.findByTestId('replay-refused')
     expect(refused.textContent).toBe(

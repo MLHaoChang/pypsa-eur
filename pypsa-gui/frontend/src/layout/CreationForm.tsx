@@ -1,16 +1,18 @@
 import { useState, useMemo } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { X, AlertTriangle } from 'lucide-react'
-import { networkApi } from '../api/network'
+import { networkApi, type CostBasis } from '../api/network'
 import { useUIStore, type CreationRequest } from '../store/uiStore'
 import { isRevealed } from '../utils/attributeCatalog'
 import { extrasPatch, useSolveMode } from './properties/cardKit'
 import { useCatalog } from '../hooks/useCatalog'
 import { useAssetSchema } from '../hooks/useAssetSchema'
+import FieldsPending from './properties/FieldsPending'
 import { SCHEMA_CLASSES, type AssetSchema } from '../api/assetSchema'
-import { tidy, unitLabel } from '../utils/assetForm'
+import { costBasisOf, tidy, unitLabel } from '../utils/assetForm'
 import { creationScope, loadExtras, saveExtras } from '../utils/extrasStore'
 import { nk } from '../utils/queryKeys'
+import { blockerMessage } from '../utils/blockerMessage'
 import BusAutocomplete from '../components/BusAutocomplete'
 import { useSitesStore } from '../site3d/sitesStore'
 import { primaryBus } from '../site3d/siteModel'
@@ -65,7 +67,7 @@ const genFields = (carrier: string): FieldSpec[] => [
   { key: 'bus',              label: 'Attach to Bus',  type: 'bus',      required: true },
   { key: 'carrier',          label: 'Carrier',        type: 'text',     defaultValue: carrier },
   { key: 'p_nom',            label: 'P nom',          type: 'number',   defaultValue: '0',    unit: 'MW',     half: true },
-  { key: 'p_nom_extendable', label: 'Extendable',     type: 'checkbox', defaultValue: 'false',               half: true },
+  { key: 'p_nom_extendable', label: 'Let the optimiser size it',     type: 'checkbox', defaultValue: 'false',               half: true },
   // Revealed by `p_nom_extendable` (D22 rule 1), so the create and edit forms
   // agree about when a bound is shown — criterion 34. Deliberately NO
   // defaultValue on p_nom_max: blank must reach the backend as "unset" so
@@ -73,7 +75,7 @@ const genFields = (carrier: string): FieldSpec[] => [
   // extendable generator at zero.
   { key: 'p_nom_min',        label: 'P nom min',      type: 'number',   defaultValue: '0',    unit: 'MW',     half: true },
   { key: 'p_nom_max',        label: 'P nom max',      type: 'number',                         unit: 'MW',     half: true },
-  { key: 'marginal_cost',    label: 'Marginal cost',  type: 'number',   defaultValue: '0',    unit: '€/MWh',  half: true },
+  { key: 'marginal_cost',    label: 'Running cost',  type: 'number',   defaultValue: '0',    unit: '€/MWh',  half: true },
   { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
   { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
 ]
@@ -89,10 +91,10 @@ const storFields = (carrier: string, hours = '4'): FieldSpec[] => [
   // Sizing and cost under the edit card's keys (StorageCard), so a battery
   // no longer needs an edit straight after creation. The bounds are revealed
   // by Extendable, and p_nom_max has no default, as for generators above.
-  { key: 'p_nom_extendable',    label: 'Extendable',      type: 'checkbox', defaultValue: 'false' },
+  { key: 'p_nom_extendable',    label: 'Let the optimiser size it',      type: 'checkbox', defaultValue: 'false' },
   { key: 'p_nom_min',           label: 'P nom min',       type: 'number', defaultValue: '0',    unit: 'MW',    half: true },
   { key: 'p_nom_max',           label: 'P nom max',       type: 'number',                       unit: 'MW',    half: true },
-  { key: 'marginal_cost',       label: 'Marginal cost',   type: 'number', defaultValue: '0',    unit: '€/MWh', half: true },
+  { key: 'marginal_cost',       label: 'Running cost',   type: 'number', defaultValue: '0',    unit: '€/MWh', half: true },
 ]
 
 // Bus-picker fields carry metadata so the renderer can restrict by carrier.
@@ -140,14 +142,14 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
       defaultValue: 'Custom',
       options: ['380/220 kV','380/110 kV','380/132 kV','220/110 kV','220/132 kV',
         '132/33 kV','132/20 kV','110/33 kV','110/20 kV','33/11 kV','20/0.4 kV','Custom'] },
-    { key: 'v_nom_0',      label: 'v_nom₀ (HV)',    type: 'number', defaultValue: '0', unit: 'kV',  half: true },
-    { key: 'v_nom_1',      label: 'v_nom₁ (LV)',    type: 'number', defaultValue: '0', unit: 'kV',  half: true },
+    { key: 'v_nom_0',      label: 'Declared HV voltage', type: 'number', defaultValue: '0', unit: 'kV',  half: true },
+    { key: 'v_nom_1',      label: 'Declared LV voltage', type: 'number', defaultValue: '0', unit: 'kV',  half: true },
     { key: 's_nom',        label: 'S nom',          type: 'number', defaultValue: '100',  unit: 'MVA', half: true },
     { key: 'r',            label: 'Resistance r',   type: 'number', defaultValue: '0.0', unit: 'pu', half: true },
     { key: 'x',            label: 'Reactance x',    type: 'number', defaultValue: '0.1', unit: 'pu', half: true },
     { key: 'tap_ratio',    label: 'Tap ratio',      type: 'number', defaultValue: '1.0',              half: true },
     { key: 'phase_shift',  label: 'Phase shift',    type: 'number', defaultValue: '0.0', unit: '°',   half: true },
-    { key: 's_nom_extendable', label: 'Extendable', type: 'checkbox', defaultValue: 'false' },
+    { key: 's_nom_extendable', label: 'Let the optimiser size it', type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
   ],
@@ -176,10 +178,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW',    half: true },
     { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true, defaultValue: '0.70',               half: true },
     { key: 'p_min_pu',     label: 'p_min_pu',               type: 'number', defaultValue: '0',                  half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',         type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',         type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',          type: 'number', defaultValue: '0', unit: '€/MWh',  half: true },
+    { key: 'marginal_cost',label: 'Running cost',          type: 'number', defaultValue: '0', unit: '€/MWh',  half: true },
   ],
   // Process unit (grid-to-process 07): rates per tonne in, efficiencies out. `processUnitLink` derives
   // bus2.. and efficiency, efficiency2.. on submit; the user never types an efficiency.
@@ -198,7 +200,7 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'in2_rate',     label: 'Input 2 per tonne',         type: 'number', rateBus: 'in2_bus', half: true },
     { key: 'in3_bus',      label: 'Input 3 bus (optional)',    type: 'bus' } as BusFieldSpec,
     { key: 'in3_rate',     label: 'Input 3 per tonne',         type: 'number', rateBus: 'in3_bus', half: true },
-    { key: 'committable',  label: 'Unit commitment (min load, min up / down)', type: 'checkbox', defaultValue: 'true' },
+    { key: 'committable',  label: 'Must start and stop (unit commitment)', type: 'checkbox', defaultValue: 'true' },
     { key: 'p_min_pu',     label: 'Min load',                  type: 'number', keepLabel: true, defaultValue: '0.4', half: true },
     { key: 'min_up_time',  label: 'Min up time',               type: 'number', keepLabel: true, defaultValue: '24', unit: 'h', half: true },
     { key: 'min_down_time', label: 'Min down time (restart)',  type: 'number', keepLabel: true, defaultValue: '8', unit: 'h', half: true },
@@ -210,10 +212,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'carrier',      label: 'Carrier',                 type: 'text',   defaultValue: 'H2' },
     { key: 'p_nom',        label: 'Capacity (H₂ in)',          type: 'number', keepLabel: true, defaultValue: '50',  unit: 'MW',   half: true },
     { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true, defaultValue: '0.55',              half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',         type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',         type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',          type: 'number', defaultValue: '0', unit: '€/MWh', half: true },
+    { key: 'marginal_cost',label: 'Running cost',          type: 'number', defaultValue: '0', unit: '€/MWh', half: true },
   ],
   thermal:   genFields('gas'),
   renewable: genFields('wind'),
@@ -237,10 +239,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
       busCarrierFilter: 'heat' } as BusFieldSpec,
     { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, defaultValue: '50',  unit: 'MW',    half: true },
     { key: 'efficiency',   label: 'Efficiency / COP',                 type: 'number', keepLabel: true, defaultValue: '3.5',                half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',          type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',          type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
+    { key: 'marginal_cost',label: 'Running cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
   ],
   // CHP: Link from a fuel bus → electricity (efficiency) + heat (efficiency2).
   // Uses bus2 + the new efficiency2 field on LinkCreate. p_nom is fuel input
@@ -257,10 +259,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'p_nom',        label: 'Capacity (fuel in)',         type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW',    half: true },
     { key: 'efficiency',   label: 'Electrical efficiency',            type: 'number', keepLabel: true, defaultValue: '0.4',                half: true },
     { key: 'efficiency2',  label: 'Thermal efficiency', type: 'number', keepLabel: true, like: 'efficiency', defaultValue: '0.4',                half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',          type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',          type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
+    { key: 'marginal_cost',label: 'Running cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
   ],
   // Thermal storage: PyPSA Store on a heat bus (e_nom only — power capacity
   // is set by whatever charging Link feeds it, not the Store itself).
@@ -270,7 +272,7 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
       busCarrierFilter: 'heat' } as BusFieldSpec,
     { key: 'carrier',          label: 'Carrier',        type: 'text', defaultValue: 'heat' },
     { key: 'e_nom',            label: 'Energy capacity',type: 'number', defaultValue: '100', unit: 'MWh', half: true },
-    { key: 'e_nom_extendable', label: 'Extendable',     type: 'checkbox', defaultValue: 'false', half: true },
+    { key: 'e_nom_extendable', label: 'Let the optimiser size it',     type: 'checkbox', defaultValue: 'false', half: true },
     { key: 'e_cyclic',         label: 'Cyclic state-of-charge', type: 'checkbox', defaultValue: 'true' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
@@ -359,25 +361,25 @@ const QUERY_KEY: Record<string, string> = {
 // The class each palette item creates lives with the rest of the palette data.
 const COMPONENT_TYPE: Record<string, string> = PALETTE_COMPONENT_TYPE
 
-type CreateFn = (p: Record<string, unknown>) => Promise<unknown>
+type CreateFn = (p: Record<string, unknown>, basis?: CostBasis) => Promise<unknown>
 
 const CREATE_FN: Record<string, CreateFn> = {
   bus:           p => networkApi.createBus(p as Partial<Bus>),
   line:          p => networkApi.createLine(p as Partial<Line>),
   transformer:   p => networkApi.createTransformer(p as Partial<Transformer>),
-  electrolyzer:  p => networkApi.createLink(p as Partial<Link>),
-  fuel_cell:     p => networkApi.createLink(p as Partial<Link>),
-  process_unit:  p => networkApi.createLink(p as Partial<Link>),
-  power_to_heat: p => networkApi.createLink(p as Partial<Link>),
-  chp:           p => networkApi.createLink(p as Partial<Link>),
-  thermal:       p => networkApi.createGenerator(p as Partial<Generator>),
-  renewable:     p => networkApi.createGenerator(p as Partial<Generator>),
-  battery:       p => networkApi.createStorageUnit(p as Partial<StorageUnit>),
-  psh:           p => networkApi.createStorageUnit(p as Partial<StorageUnit>),
-  hydrogen:      p => networkApi.createStorageUnit(p as Partial<StorageUnit>),
-  caes:          p => networkApi.createStorageUnit(p as Partial<StorageUnit>),
-  flywheel:      p => networkApi.createStorageUnit(p as Partial<StorageUnit>),
-  thermal_storage: p => networkApi.createStore(p as Partial<Store>),
+  electrolyzer:  (p, b) => networkApi.createLink(p as Partial<Link>, b),
+  fuel_cell:     (p, b) => networkApi.createLink(p as Partial<Link>, b),
+  process_unit:  (p, b) => networkApi.createLink(p as Partial<Link>, b),
+  power_to_heat: (p, b) => networkApi.createLink(p as Partial<Link>, b),
+  chp:           (p, b) => networkApi.createLink(p as Partial<Link>, b),
+  thermal:       (p, b) => networkApi.createGenerator(p as Partial<Generator>, b),
+  renewable:     (p, b) => networkApi.createGenerator(p as Partial<Generator>, b),
+  battery:       (p, b) => networkApi.createStorageUnit(p as Partial<StorageUnit>, b),
+  psh:           (p, b) => networkApi.createStorageUnit(p as Partial<StorageUnit>, b),
+  hydrogen:      (p, b) => networkApi.createStorageUnit(p as Partial<StorageUnit>, b),
+  caes:          (p, b) => networkApi.createStorageUnit(p as Partial<StorageUnit>, b),
+  flywheel:      (p, b) => networkApi.createStorageUnit(p as Partial<StorageUnit>, b),
+  thermal_storage: (p, b) => networkApi.createStore(p as Partial<Store>, b),
   load_elec:     p => networkApi.createLoad(p as Partial<Load>),
   load_h2:       p => networkApi.createLoad(p as Partial<Load>),
   load_heat:     p => networkApi.createLoad(p as Partial<Load>),
@@ -500,7 +502,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
   const [picking, setPicking] = useState(false)
   const { data: catalog } = useCatalog(COMPONENT_TYPE[item.id] ?? null)
 
-  const fields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, schema)), [item.id, schema])
+  const baseFields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, schema)), [item.id, schema])
   const qKey = QUERY_KEY[item.id] ?? ''
   const prefix = AUTO_PREFIX[item.id] ?? 'Asset'
 
@@ -527,7 +529,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
   const [form, setForm] = useState<Record<string, string>>(() => {
     const existingCount = (qc.getQueryData<unknown[]>(nk(useUIStore.getState().currentProject, qKey)) ?? []).length
     const init: Record<string, string> = {}
-    fields.forEach(f => { init[f.key] = f.defaultValue ?? '' })
+    baseFields.forEach(f => { init[f.key] = f.defaultValue ?? '' })
     init.name = `${prefix} ${existingCount + 1}`
     // Terminal prefill from a drop-on-a-bus (spec D27). Applied only when the
     // target bus passes the field's own carrier filter — otherwise the form
@@ -540,7 +542,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
     // comment on FIELD_MAP.bus's x/y fields.
     const terminal = TERMINAL_FIELD[item.id]
     if (item.dropBusName && terminal) {
-      const spec = fields.find(f => f.key === terminal) as BusFieldSpec | undefined
+      const spec = baseFields.find(f => f.key === terminal) as BusFieldSpec | undefined
       if (spec && filteredBusNames(spec.busCarrierFilter).includes(item.dropBusName)) {
         init[terminal] = item.dropBusName
       }
@@ -554,7 +556,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
         init.x = String(Math.round(item.dropLatLng.lng * 1e6) / 1e6)
         init.y = String(Math.round(item.dropLatLng.lat * 1e6) / 1e6)
       } else if (terminal && !init[terminal]) {
-        const spec = fields.find(f => f.key === terminal) as BusFieldSpec | undefined
+        const spec = baseFields.find(f => f.key === terminal) as BusFieldSpec | undefined
         const allowed = new Set(filteredBusNames(spec?.busCarrierFilter))
         const nearest = nearestPlacedBus(item.dropLatLng, allBuses.filter(b => allowed.has(b.name)))
         if (nearest) init[terminal] = nearest
@@ -565,7 +567,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       // the field's carrier filter; nothing if none does (the mismatch line
       // explains, as for a bus drop).
       if (terminal) {
-        const spec = fields.find(f => f.key === terminal) as BusFieldSpec | undefined
+        const spec = baseFields.find(f => f.key === terminal) as BusFieldSpec | undefined
         const allowed = spec ? filteredBusNames(spec.busCarrierFilter) : []
         const candidates = [primaryBus(dropSite), ...dropSite.buses].filter((b): b is string => !!b)
         const pick = candidates.find(b => allowed.includes(b))
@@ -582,6 +584,11 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
     }
     return init
   })
+  // A cost field's unit and scale follow the bus the new asset attaches to (a tonne bus: per tonne, scale 1;
+  // 05d), so a value typed per tonne is not stored x1000. The initial values above stay in the class's units.
+  const sizeBus = (form.bus ?? form.bus0 ?? '') || null
+  const { data: liveSchema, unitsReady, unitsFailed, retryUnits } = useAssetSchema(SCHEMA_CLASSES.has(COMPONENT_TYPE[item.id] ?? '') ? COMPONENT_TYPE[item.id] : null, null, sizeBus)
+  const fields = useMemo(() => (FIELD_MAP[item.id] ?? []).map(f => withDescriptor(f, liveSchema ?? schema)), [item.id, liveSchema, schema])
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const set = (k: string, v: string) => {
@@ -665,7 +672,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       const fn = CREATE_FN[item.id]
       if (!fn) throw new Error(`Unknown asset type: ${item.id}`)
       const transform = SUBMIT_TRANSFORM[item.id]
-      return fn(transform ? transform(payload) : payload)
+      return fn(transform ? transform(payload) : payload, costBasisOf(liveSchema ?? schema))
     },
     onSuccess: () => {
       const proj = useUIStore.getState().currentProject
@@ -713,7 +720,8 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       }
     },
     onError: (e: Error) => {
-      if (e.message !== 'validation') toast.error(e.message)
+      // blockerMessage: a refused write (e.g. 409 cost_basis_mismatch, quiet in the interceptor) shows the backend's sentence.
+      if (e.message !== 'validation') toast.error(blockerMessage(e))
     },
   })
 
@@ -726,7 +734,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-border shrink-0">
         <div>
-          <p className="text-[9px] font-bold text-accent uppercase tracking-widest">ADD</p>
+          <p className="text-[9px] font-bold text-eyebrow uppercase tracking-widest">ADD</p>
           <p className="text-sm font-semibold text-text">{item.label}</p>
         </div>
         <button
@@ -914,7 +922,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
                 </select>
               ) : (
                 <button type="button" onClick={() => setPicking(true)}
-                        className="text-[10px] text-accent hover:underline">+ Add parameter</button>
+                        className="text-[10px] text-link underline underline-offset-2">+ Add parameter</button>
               )}
             </div>
           )}
@@ -922,6 +930,11 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       </div>
 
       {/* Footer */}
+      {!unitsReady && (
+        <div className="px-3 pt-2 shrink-0">
+          <FieldsPending variant="line" failed={unitsFailed} onRetry={retryUnits} />
+        </div>
+      )}
       <div className="flex gap-2 px-3 py-2 border-t border-border shrink-0">
         <button
           onClick={() => setCreationItem(null)}
@@ -931,8 +944,8 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
         </button>
         <button
           onClick={() => createMut.mutate()}
-          disabled={createMut.isPending}
-          className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50"
+          disabled={createMut.isPending || !unitsReady}
+          className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50"
         >
           {createMut.isPending ? 'Adding…' : 'Add to Network'}
         </button>

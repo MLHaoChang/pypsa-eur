@@ -1,5 +1,11 @@
 import { navigationEpoch, manualNavigation } from '../utils/navigationEpoch'
-import AssistantResultCard from './AssistantResultCard'
+import AssistantResultCard, { SCENE_APPLY_OUTCOME_UNKNOWN, SCENE_UNKNOWN_KEY } from './AssistantResultCard'
+import { TOOL_OUTCOME_DENIED_DETAIL_WORDS, TOOL_OUTCOME_TITLES } from './activityWords'
+import { ChangeSetReceiptCard, changeSetItemLabel, changeSetOf, changeSetReceiptOf, changeSetReceiptText,
+  settledChangeSet } from './ChangeSetCard'
+import EnvelopeSection, { type EnvelopeVerdict } from './runMonitor/EnvelopeSection'
+import { runUnderReview } from './runMonitor/planReview'
+import { UNATTENDED_BLOCK_WORDS } from './runMonitor/runWords'
 import DictationControls from './DictationControls'
 import { createPortal } from 'react-dom'
 /**
@@ -27,22 +33,24 @@ import { createPortal } from 'react-dom'
  *   * Confirmation card countdown timer is tracked via a ref so a re-render
  *     never leaks a setInterval.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { acknowledgeMountedView, type NavigationAcknowledgement } from '../utils/verifiedNavigation'
+import { isSite3dNavigate, Site3dOpenHeader, Site3dOpenLine, type Site3dOpenState } from '../site3d/site3dOpen'
 import { CheckedEvidenceCard } from './CheckedEvidenceCard'
 import { CheckedChart } from './CheckedChart'
 import { CheckedAnswerControl } from './CheckedAnswerControl'
-import ChatAccess from './ChatAccess'
+import ChatAccess, { openChatAccess } from './ChatAccess'
 import { SourceGapFollowupCard } from './SourceGapFollowupCard'
-import type { SourceGapDraft } from '../store/chatStore'
+import type { HarnessTurn, SourceGapDraft } from '../store/chatStore'
 import { shortMcpToolName } from '../api/mcpSettings'
 import { CHECKED_ANSWERS_QUERY_KEY, getCheckedAnswerCapabilities } from '../api/reliability'
 import toast from 'react-hot-toast'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import {
   createChatStream,
-  createChatProgressStream,
+  createResumableProgressStream,
+  postChatProgressStop,
   getChatHistory,
   postChatAbort,
   postChatConfirm,
@@ -50,10 +58,10 @@ import {
   type InterruptedTurn,
 } from '../api/chat'
 import { useChatProfiles, useChatReadiness, CHAT_PROFILES_QUERY_KEY } from '../hooks/useChatProfiles'
-import { applyUiNavigate } from './uiNavigate'
+import { applyUiNavigate, navigationAnnouncement } from './uiNavigate'
 import { nk } from '../utils/queryKeys'
 import { mismatchSentence } from '../utils/projectMismatch'
-import { moveProjectLock } from '../utils/projectActions'
+import { invalidateNetworkQueries, moveProjectLock } from '../utils/projectActions'
 import { invalidateAssetQueries, isMutatingTier } from '../utils/assetWrite'
 import { parseApproval, verifyApprovedText, type ApprovedAnswerFrame } from '../utils/answerAssurance'
 import {
@@ -72,16 +80,29 @@ import { plainWords } from '../pages/hubDesign/plainWords'
 import { getWorkflowMenu, postChatGoal, postChatRewind, type ChoiceRequestFrame, type GoalState, type PlanContinuation, type WorkflowContext, type WorkflowMenu, type WorkflowState } from '../api/chat'
 import { CONTINUATION_MESSAGE, continuationMarker, usePlanContinuation } from '../hooks/usePlanContinuation'
 import type { ContinuationLine } from './AssistantResultCard'
+import { WorkbookDownloadCard } from './workbook/WorkbookChatCard'
 import * as speechOut from '../utils/speechOut'
 import { useUIStore, type UiMode } from '../store/uiStore'
+import type { resultsEvidenceApi } from '../api/resultsEvidence'
+import { networkApi } from '../api/network'
 import { useIsCoarsePointer } from '../hooks/useIsCoarsePointer'
 import { useSpeechToText } from '../hooks/useSpeechToText'
 import { isNearBottom } from '../utils/chatUi'
 import { insertAtCursor } from '../utils/speechToText'
 import ChatMarkdown from './ChatMarkdown'
+import { ANSWER_NOT_CHECKED } from './CompanionOutcome'
 import { UploadProgressToast } from './UploadProgressToast'
 import { ConfirmationCard } from './ConfirmationCard'
 import ExternalAgentStrip from './ExternalAgentStrip'
+import {
+  type CurrentToolOutcome, type ToolOutcomeMark, currentToolOutcome, outcomeClock, refusalDetail, toolOutcomeLine, toolOutcomeOf, toolOutcomeWords,
+} from './toolOutcome'
+import MemorySettledLine, { isMemoryRow, memorySettledAt } from './memory/MemorySettledLine'
+import { approvedChatHref } from '../utils/chatLinks'
+import { ChatAnnouncer } from './ChatAnnouncer'
+import { useChatAnnouncer } from '../store/chatAnnouncer'
+import { useRunChatLine } from './runStatus/runChatLine'
+import { RunEstimateLine } from './runStatus/RunEstimateLine'
 export { guidedCardSummary } from './ConfirmationCard'
 
 // Phase D — extensions accepted by the file picker / drag-drop overlay.
@@ -171,6 +192,9 @@ interface ToolPendingFrame {
   ttl_seconds: number
   edit_card?: unknown
   sweep_card?: unknown
+  repeat_card?: unknown
+  workbook_card?: unknown
+  change_set?: unknown
   external?: { server: string }
 }
 
@@ -192,6 +216,8 @@ const DENIED_ERROR_LINE = /^✗ \S+ — confirmation_denied\b/
 // reliability study" stays true while the study runs.
 const GUIDED_TOOL_PHRASE: Record<string, string> = {
   update_component: 'change a setting',
+  // UX 36 → pvr 10: the fallback read "use set report template".
+  set_report_template: 'choose the report template',
   suggest_eh_setup: 'look at how the site is set up',
   get_adequacy_results: 'read the study results',
   list_components: 'list what is in the network',
@@ -205,6 +231,8 @@ const GUIDED_TOOL_PHRASE: Record<string, string> = {
   run_sensitivity_sweep: 'start the sensitivity cases',
   run_simulation: 'start a solve',
   run_ac_pf_stage: 'start the power-flow check',
+  wait_for_job: 'wait for the job to finish',
+  abort_simulation: 'stop the running job',
   run_frontier_study: 'start the cost-versus-reliability study',
   run_mc_study: 'start the random-outage reliability study',
   run_coupling_loop: 'start the planning loop that adjusts the shortfall limit',
@@ -213,11 +241,21 @@ const GUIDED_TOOL_PHRASE: Record<string, string> = {
   // campus island I7: the frequency-cut loop runs in the background (poll campus_island_cuts)
   campus_apply_island_cuts: 'start applying the frequency cuts',
   campus_island_cuts: 'read the frequency cuts',
+  campus_start_milp: 'start the joint optimisation of the campus study',
+  campus_new_grid_code_draft: 'start a blank grid-code draft',
   reset_network: 'start a new, empty network',
   solve_queue_enqueue: 'add the project to the solve queue',
   abort_adequacy_study: 'ask the running study to stop',
   // The finance engine runs in the background (poll get_investment_case).
   run_investment_case: 'start the investment case',
+  // The business case runs in the background too (poll get_business_case).
+  run_business_case: 'start the business case',
+  // DC 01a: the front runs in the background (poll get_multi_objective_front).
+  run_multi_objective_front: 'start the cost, reliability and CO₂ front',
+  abort_multi_objective_front: 'ask the cost, reliability and CO₂ front to stop',
+  get_multi_objective_front: 'read the cost, reliability and CO₂ front',
+  // The activity line sees the tool name only; the card title carries "#3".
+  apply_front_point: 'use a design from the cost, reliability and CO₂ front',
   // The decision study (U3): the run and the tornado start in the background
   // (poll get_study_findings); the others answer at once.
   start_decision_study: 'create the decision study',
@@ -239,6 +277,22 @@ const GUIDED_TOOL_PHRASE: Record<string, string> = {
   generate_report: 'start writing the project report',
   regenerate_report_section: 'start rewriting one section of the report',
   abort_report_generation: 'ask the report writing to stop',
+  // Issue 04 S2: the component writes whose lines carry a read-back outcome.
+  bulk_update_components: 'update components',
+  batch_create_components: 'add components',
+  delete_component: 'delete a component',
+  batch_delete_components: 'delete components',
+  undo_last: 'undo the last change',
+  // Issue 04 S3: network files whose lines carry a read-back outcome.
+  import_network_nc: 'import a NetCDF network',
+  import_csv_bundle: 'import a CSV network bundle',
+  import_excel: 'import an Excel network',
+  import_matpower: 'import a MATPOWER case',
+  import_uploaded_network: 'import an uploaded network',
+  export_network_nc: 'export the network as NetCDF',
+  export_csv_bundle: 'export the network as a CSV bundle',
+  export_excel: 'export the network as Excel',
+  export_matpower: 'export the network as a MATPOWER case',
 }
 export function guidedToolPhrase(tool: string): string {
   return Object.prototype.hasOwnProperty.call(GUIDED_TOOL_PHRASE, tool)
@@ -252,21 +306,49 @@ const RESULT_LINE = /^✓ (\S+)$/
 const REBOUND_LINE = /^🔀 active project: .* → (.+)$/
 const ERROR_LINE = /^✗ (\S+)(?: — [^:\s]+(?:: ([\s\S]*))?)?$/
 
+/**
+ * pvr 10 (UX #1213, UX 37): a refusal whose kind has fixed words is stored as
+ * `✗ <tool> — <words>`, never the kind. Guided reads "Did not run: <plain tool label>
+ * — <words>" as its Done line reads "Done: <label>" ("Not run" alone is the study
+ * label, ruling (aa)); Expert reads "<tool> (not run) — <words>" as its outcome line
+ * reads "<tool> (done)" (UX 37). Null for any other line.
+ */
+export function notRunToolLine(content: string, guided: boolean): { lead: string; words: string } | null {
+  const m = /^✗ (\S+) — ([\s\S]+)$/.exec(content)
+  if (!m || !Object.values(TOOL_OUTCOME_DENIED_DETAIL_WORDS).includes(m[2])) return null
+  return { lead: guided ? `Did not run: ${guidedToolPhrase(m[1])}` : `${m[1]} (not run)`, words: m[2] }
+}
+
 // A tool call whose outcome line has arrived (✓, ✗ or "denied:"): in Guided
 // its "Working: …" line gives way to that outcome, so a finished or declined
 // call never keeps saying it is working. Cached per messages array.
 const _settledCache = new WeakMap<readonly unknown[], Set<string>>()
 export function guidedSettledToolIds(
-  messages: ReadonlyArray<{ role: string; content: string; tool_use_id?: string }>,
+  messages: ReadonlyArray<{ role: string; content: string; tool_use_id?: string; tool_name?: string; tool_result?: unknown }>,
 ): Set<string> {
   const hit = _settledCache.get(messages)
   if (hit) return hit
   const out = new Set<string>()
   for (const m of messages) {
-    if (m.role === 'tool' && m.tool_use_id && /^(✓ |✗ |denied: )/.test(m.content)) out.add(m.tool_use_id)
+    if (m.role === 'tool' && m.tool_use_id
+      && (/^(✓ |✗ |denied: )/.test(m.content) || toolOutcomeOf(m.tool_result, m.tool_name))) out.add(m.tool_use_id)
   }
   _settledCache.set(messages, out)
   return out
+}
+
+/** Issue 04 (S1b): Guided words for a job tool line with an `_outcome`. */
+function guidedOutcomeLine(tool: string, now: CurrentToolOutcome): GuidedToolLine {
+  const word = now.mark.word.charAt(0).toUpperCase() + now.mark.word.slice(1)
+  const asOf = now.mark.inFlight ? `, as of ${outcomeClock(now.ts)}`
+    : now.why ? ` (${now.why})` : now.count ? ` (${now.count.text} ${now.count.verb} · ${now.count.rest} not ${now.count.verb})` : ''
+  return { hidden: false, label: `${word}: ${guidedToolPhrase(tool)}${asOf}` }
+}
+
+/** The outcome mark; the word beside it carries the meaning, so the glyph is hidden from readers. */
+function OutcomeGlyph({ mark }: { mark: ToolOutcomeMark }) {
+  const tone = mark.tone === 'warn' ? 'text-warn' : mark.tone === 'muted' ? 'text-muted' : 'text-text'
+  return <span aria-hidden="true" className={`${tone} mr-1`} data-testid="chat-tool-glyph" data-outcome={mark.outcome}>{mark.glyph}</span>
 }
 
 export type GuidedToolLine =
@@ -275,7 +357,7 @@ export type GuidedToolLine =
 
 export function guidedToolLine(content: string): GuidedToolLine {
   if (DENIED_ERROR_LINE.test(content)) return { hidden: true }
-  if (DENIED_LINE.test(content)) return { hidden: false, label: 'You declined — nothing was changed.' }
+  if (DENIED_LINE.test(content)) return { hidden: false, label: 'You declined. Nothing was changed.' }
   if (PREPARING_LINE.test(content)) return { hidden: true }
   let m = REQUEST_LINE.exec(content)
   if (m) return { hidden: false, label: `Working: ${guidedToolPhrase(m[1])}…` }
@@ -307,6 +389,8 @@ interface ToolErrorFrame {
   tool_name?: string
   error_kind: string
   message: string
+  /** Issue 04 S4a: a refusal before any effect carries `{outcome: 'denied', reason}`. */
+  _outcome?: unknown
 }
 
 interface TurnDoneFrame {
@@ -493,12 +577,36 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
   const [picked, setPicked] = useState<string[]>([])
   // A new card starts with nothing picked.
   useEffect(() => { setPicked([]) }, [choice])
+  // A new card takes focus only from the chat itself (or from nowhere): never from a field
+  // elsewhere in the app, nor from a chat field with text in it. A status line names it.
+  const cardRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!choice) return
+    const a = document.activeElement
+    const nowhere = !a || a === document.body
+    const inChat = a instanceof Element && !!a.closest('[data-testid="chat-panel"], [data-testid="companion-anchor"]')
+    const typing = (a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement) && a.value !== ''
+    if ((nowhere || inChat) && !typing) cardRef.current?.focus()
+  }, [choice])
+  // The question is named once through the chat's shared polite status region.
+  const announce = useChatAnnouncer(s => s.announce)
+  useEffect(() => { if (choice) announce(`Question: ${choice.title}`) }, [choice, announce])
   if (!choice) return null
   const multi = choice.multi_select === true
   const planReview = choice.intent === 'plan_review'
+  // Study harness 08: a run's plan review carries its envelope and three verdicts.
+  const run = planReview ? runUnderReview(useChatStore.getState().messages) : null
   const send = (answer: string) => {
     sendRequest(answer, { source: 'choice-card', label: `${choice.title}: ${answer}`,
       ...(choice.requiresChecked ? { requiresChecked: true } : {}) })
+    setChoice(null)
+  }
+  const decide = (v: EnvelopeVerdict) => {
+    if (!run) return
+    if (v.verdict === 'change') { send('Change'); return }
+    const label = v.verdict === 'unattended' ? 'Approve and run unattended' : 'Approve, step by step'
+    sendRequest(label, { source: 'choice-card', label: `${choice.title}: ${label}`,
+      harness: { envelope_decision: { task_id: run.taskId, ...v } } })
     setChoice(null)
   }
   const toggle = (label: string) =>
@@ -507,14 +615,16 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
     send(choice.options.map((o) => o.label).filter((l) => picked.includes(l)).join('; '))
   const card = (
     <div
-      className={`border border-accent/50 bg-accent/5 rounded p-3 mx-3 my-2 ${inputOpen ? 'max-xl:hidden' : ''}`}
+      ref={cardRef}
+      tabIndex={-1}
+      className={`border border-accent/50 bg-accent/5 rounded p-3 mx-3 my-2 focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-accent ${inputOpen ? 'max-xl:hidden' : ''}`}
       data-testid="chat-choice-card"
       data-intent={planReview ? 'plan_review' : 'choice'}
       role="group"
       aria-labelledby="chat-choice-title"
     >
       {planReview && (
-        <div className="text-[10px] uppercase tracking-wide text-accent mb-1"
+        <div className="text-[10px] uppercase tracking-wide text-eyebrow mb-1"
           data-testid="chat-choice-intent">Plan review</div>
       )}
       <div id="chat-choice-title" className="text-sm font-medium mb-1 text-text"
@@ -530,11 +640,15 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
             planReview ? 'max-h-80' : 'max-h-48'
           }`}
           data-testid="chat-choice-detail"
+          tabIndex={0}
+          role="region"
+          aria-label={`${choice.title}: details`}
         >
           <ChatMarkdown>{choice.detail}</ChatMarkdown>
         </div>
       )}
-      <div className="flex flex-col gap-1.5">
+      {run && <EnvelopeSection taskId={run.taskId} proposed={run.envelope} disabled={streaming} onVerdict={decide} />}
+      {!run && <div className="flex flex-col gap-1.5">
         {choice.options.map((o) => (
           <button
             key={o.label}
@@ -559,7 +673,7 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
             )}
             <span className="font-medium text-text">{o.label}</span>
             {o.recommended && (
-              <span className="ml-2 text-[10px] uppercase tracking-wide text-accent"
+              <span className="ml-2 text-[10px] uppercase tracking-wide text-eyebrow"
                 data-testid="chat-choice-recommended">Recommended</span>
             )}
             {o.description && (
@@ -567,7 +681,7 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
             )}
           </button>
         ))}
-      </div>
+      </div>}
       {multi && (
         <button
           type="button"
@@ -579,7 +693,7 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
           {picked.length > 1 ? `Send ${picked.length} choices` : 'Send choice'}
         </button>
       )}
-      {choice.allow_free_text && (
+      {!run && choice.allow_free_text && (
         <div className="text-[11px] text-muted mt-2" data-testid="chat-choice-free-text">
           {onFreeText ? <button type="button" className="underline" onClick={onFreeText}>
             Type another answer
@@ -645,6 +759,10 @@ export const KIND_COPY: Record<
   project_exists: { title: 'Project name already exists' },
   descendants_exist: { title: 'Project has descendants' },
   confirmation_expired: { title: 'Confirmation expired' },
+  // Live copilot 48d (LC48D-APPROVAL-1): the server restarted, so the approval card was lost and nothing ran.
+  confirmation_lost_on_restart: { title: 'The server restarted: ask again' },
+  // Study harness 37: a grant whose intake digest is not the card's (the inputs changed since it was shown).
+  intake_stale: { title: 'The inputs changed: review them again' },
   // Chat harness issue 18: approvals fail closed when they cannot be recorded.
   approval_unavailable: {
     title: 'Approval could not be recorded',
@@ -695,6 +813,8 @@ export const KIND_COPY: Record<
   assurance_context_persistence_failed: { title: 'Checked conversation state could not be saved' },
   wrong_replica: { title: 'This chat belongs to another application worker' },
   assurance_publication_failed: { title: 'The checked answer could not be published' },
+  assurance_access_revoked: { title: 'You no longer have access to this project' },
+  assurance_project_deleted: { title: 'This project was deleted' },
   source_gap_followup_unavailable: { title: 'Prepare this follow-up again',
     body: 'Refresh Activity and inspect the source gap before preparing a new checked request.' },
   invalid_source_gap_followup: { title: 'This follow-up requires the exact checked request' },
@@ -783,15 +903,19 @@ export const KIND_COPY: Record<
  * or a stale rename fails loudly instead of silently falling through to
  * the raw kind.
  */
+/** Banner kinds whose banner only repeats a denied line's reason (issue 04 S4a). */
+const DENIED_LINE_ONLY_KINDS: ReadonlySet<string> = new Set(['confirmation_expired', 'approval_unavailable', 'user_restriction'])
+
 export const TOOL_ERROR_BANNER_KINDS = new Set([
   'project_exists', 'descendants_exist',
-  'confirmation_expired', 'approval_unavailable', 'rate_limited',
+  'confirmation_expired', 'confirmation_lost_on_restart', 'approval_unavailable', 'rate_limited',
   'user_restriction', 'restriction_unavailable',
   'unauthorized', 'missing_api_key',
   'inactive_acting_user',
   'solver_in_flight', 'parallel_destructive_not_allowed',
   'tool_call_cap_exceeded',
   'assurance_unavailable', 'assurance_context_changed', 'assurance_context_persistence_failed', 'assurance_publication_failed',
+  'assurance_access_revoked', 'assurance_project_deleted',
   'wrong_replica',
   'task_checkpoint_failed',
   // `set_active_profile` raises these as HTTPExceptions, which the dispatcher
@@ -1039,7 +1163,7 @@ function UploadChipStrip({
               {u.mime === 'application/pdf' && u.page_count != null && (
                 u.truncated_to_100_pages ? (
                   <span
-                    className="text-[10px] px-1 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-400"
+                    className="text-[10px] px-1 py-0.5 rounded bg-warn/20 border border-amber-500/40 text-amber-400"
                     title={`Only the first 100 of ${u.page_count} pages will be attached to the next message. The full file remains on disk and can be downloaded.`}
                     data-testid="chat-chip-pdf-truncated"
                   >
@@ -1056,9 +1180,9 @@ function UploadChipStrip({
               )}
               {isExport && (
                 <a
-                  href={getUploadBlobUrl(currentProject, u.file_id)}
+                  href={approvedChatHref(getUploadBlobUrl(currentProject, u.file_id), ['upload']) ?? undefined}
                   download={u.filename}
-                  className="text-accent hover:underline px-0.5"
+                  className="text-link underline underline-offset-2 px-0.5"
                   title={`Download ${u.filename}`}
                   aria-label={`Download ${u.filename}`}
                   data-testid="chat-chip-download"
@@ -1089,16 +1213,37 @@ function UploadChipStrip({
  * so users can re-open the panel under a ✓ row; the Zustand slice caps
  * lines per tool_use_id (see appendToolProgress).
  */
-function ToolProgressDetails({ toolUseId }: { toolUseId: string }) {
+/** Per tool call, what the Progress block's user did, so the block keeps it when it
+ * moves from the request row to the result row (issue 19, UX 36). */
+type ToolProgressUi = { open: Set<string>; focused: string | null }
+
+function ToolProgressDetails({ toolUseId, ui }: { toolUseId: string; ui: ToolProgressUi }) {
   const lines = useChatStore((s) => s.toolProgress[toolUseId] ?? EMPTY_TOOL_PROGRESS)
+  const [open, setOpen] = useState(() => ui.open.has(toolUseId))
+  const summaryRef = useRef<HTMLElement>(null)
+  const shown = lines.length > 0
+  useLayoutEffect(() => {
+    const summary = summaryRef.current
+    if (!summary) return undefined
+    // The toggle had focus in the row it left: give it back here, not to <body>.
+    if (ui.focused === toolUseId) { ui.focused = null; summary.focus() }
+    // Runs before React removes the node, so focus can still be read.
+    return () => { if (document.activeElement === summary) ui.focused = toolUseId }
+  }, [ui, toolUseId, shown])
   if (lines.length === 0) return null
   return (
     <details
       className="mt-1 rounded border border-border/60 bg-bg-2/30"
       data-testid="chat-tool-progress"
       data-tool-use-id={toolUseId}
+      open={open}
+      onToggle={(e) => {
+        const now = e.currentTarget.open
+        if (now) ui.open.add(toolUseId); else ui.open.delete(toolUseId)
+        setOpen(now)
+      }}
     >
-      <summary className="cursor-pointer select-none px-2 py-1 text-[10px] text-muted hover:text-text">
+      <summary ref={summaryRef} className="cursor-pointer select-none px-2 py-1 text-[10px] text-muted hover:text-text">
         Progress ({lines.length} line{lines.length === 1 ? '' : 's'})
       </summary>
       <pre
@@ -1117,11 +1262,107 @@ function ToolProgressDetails({ toolUseId }: { toolUseId: string }) {
 
 const EMPTY_TOOL_PROGRESS: { kind: string; line: string }[] = []
 
+/** Live-voice 11c — the state of the panel's detached progress observer. */
+export interface MonitorLineState {
+  toolUseId: string
+  /** monitoring: the stream is open · stopped: Stop monitoring was pressed ·
+   *  lost: the stream gave up · ended: the server closed it (the monitor is gone). */
+  state: 'monitoring' | 'stopped' | 'lost' | 'ended'
+  /** One muted line after a gap; replaced, never repeated. */
+  note?: string
+}
+
+export const MONITOR_WORDS = {
+  stop: 'Stop monitoring',
+  keepsRunning: 'the job keeps running',
+  stopped: 'Not monitoring. The job is still running.',
+  lost: 'Lost the progress stream. The job keeps running.',
+  caughtUp: 'Reconnected. Showing where the job stands now.',
+} as const
+
+/**
+ * The line under the watched tool row: Stop monitoring while the stream is
+ * open, then what happened to it. Cancelling the job is the separate cancel
+ * card; this line never cancels anything.
+ */
+function DetachedMonitorLine({ line, onStop }: { line: MonitorLineState; onStop: () => void }) {
+  const note = line.note
+    ? <div className="text-[10px] text-muted" data-testid="chat-monitor-note">{line.note}</div>
+    : null
+  if (line.state === 'ended') return note
+  return (
+    <div className="mt-1" data-testid="chat-monitor-line" data-state={line.state}>
+      {note}
+      {line.state === 'monitoring' ? (
+        <div className="flex items-center gap-2 text-[10px] text-muted">
+          <button
+            type="button"
+            onClick={onStop}
+            className="rounded border border-border px-1.5 py-0.5 text-[10px] text-text hover:bg-bg-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+            data-testid="chat-stop-monitoring"
+          >
+            {MONITOR_WORDS.stop}
+          </button>
+          <span>{MONITOR_WORDS.keepsRunning}</span>
+        </div>
+      ) : (
+        <div className="text-[10px] text-muted" role="status">
+          {line.state === 'stopped' ? MONITOR_WORDS.stopped : MONITOR_WORDS.lost}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The fields of a 11a job view that the results refresh reads. */
+export interface TerminalJobView {
+  outcome?: string | null
+  input_revision?: number | null
+}
+
+/**
+ * Live-voice 11c (C3/R1): after a watched job ends, refresh the open project's
+ * network and results in place, only when all of these hold:
+ * - the job succeeded;
+ * - it recorded the edit counter it started from (`input_revision`, 11a);
+ * - the tab still shows the project the turn ran in (by name, so a rename
+ *   during the job fails closed);
+ * - that project's edit counter is still the one the job started from (a
+ *   Solve does not move it, so a match means nothing was edited since).
+ * Never navigates and shows no toast. The server sends `job` only for the
+ * session's own project and only to its owner (null otherwise).
+ */
+export async function refreshIfStillCurrent(
+  qc: QueryClient, job: TerminalJobView | null, originProject: string | null,
+): Promise<boolean> {
+  if (!job || job.outcome !== 'succeeded') return false
+  if (typeof job.input_revision !== 'number') return false
+  const project = useUIStore.getState().currentProject
+  if (!project || project !== originProject) return false
+  let revision: number | undefined
+  try {
+    revision = (await networkApi.undoInfo()).network_revision
+  } catch {
+    return false
+  }
+  if (useUIStore.getState().currentProject !== project) return false
+  if (revision !== job.input_revision) return false
+  invalidateNetworkQueries(qc, project)
+  return true
+}
+
 // `ChatEmptyState` used to live here — the no-project primer, with the two
 // CustomEvent buttons Sidebar listens for. It is now the no-project BRANCH of
 // ChatLaunchGreeting, which carries both its copy and its testids, so the
 // event bridge (`chat:open-project-picker` / `chat:open-new-project-wizard`)
 // is unchanged and Sidebar needed no edit.
+
+/** The user's message that the reply at `index` answers (the last one before
+ *  it): a model name it names stays raw in the reply (expert-catalogue §7.3). */
+function userTextBefore(messages: ChatMessage[], index = messages.length): string {
+  for (let i = index - 1; i >= 0; i--) if (messages[i].role === 'user') return messages[i].content
+  return ''
+}
 
 /**
  * The three things people need from a message and could not do: take the
@@ -1202,10 +1443,10 @@ export const WORKFLOW_MENU_QUERY_KEY = ['chat', 'workflows'] as const
 /** The start menu for one context. `retry: false` and a quiet fetch: the
  *  menu is a courtesy, and a backend that cannot serve it must not toast or
  *  spin — the chips are simply absent, like every other greeting fact. */
-export function useWorkflowMenu(context: WorkflowContext) {
+export function useWorkflowMenu(context: WorkflowContext, project: string | null = null) {
   return useQuery<WorkflowMenu>({
-    queryKey: [...WORKFLOW_MENU_QUERY_KEY, context],
-    queryFn: () => getWorkflowMenu(context),
+    queryKey: [...WORKFLOW_MENU_QUERY_KEY, context, project],
+    queryFn: () => getWorkflowMenu(context, project),
     retry: false,
     staleTime: 5 * 60_000,
   })
@@ -1331,10 +1572,26 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   // Issue 11 — detached solver progress observer (GET …/progress). Independent
   // of the turn SSE so reads can continue while the solve still emits lines.
   const progressCleanupRef = useRef<(() => void) | null>(null)
+  // Live-voice 11c: the line under the watched tool row (Stop monitoring, and
+  // what the stream did), for the one observer this panel holds.
+  const [monitorLine, setMonitorLine] = useState<MonitorLineState | null>(null)
   const stopProgressObserver = useCallback(() => {
     try { progressCleanupRef.current?.() } catch { /* idempotent */ }
     progressCleanupRef.current = null
+    setMonitorLine(null)
   }, [])
+  // Stop monitoring (11b R3): close this stream and tell the server this
+  // session stops watching. The job keeps running; nothing is cancelled. A
+  // failed POST changes nothing on screen: this panel is no longer watching.
+  const stopMonitoring = useCallback(() => {
+    const sid = useChatStore.getState().sessionId
+    try { progressCleanupRef.current?.() } catch { /* idempotent */ }
+    progressCleanupRef.current = null
+    setMonitorLine((line) => (line ? { toolUseId: line.toolUseId, state: 'stopped' } : line))
+    if (sid) postChatProgressStop(sid).catch(() => { /* the stream is closed either way */ })
+  }, [])
+  // SC-07 S5b R6: each Site 3D navigate's ACK state, by tool_use_id.
+  const [site3dOpen, setSite3dOpen] = useState<Record<string, Site3dOpenState>>({})
   const assuranceRef = useRef<{
     strict: boolean; text: string; approved: ApprovedAnswerFrame | null;
     requested?: boolean;
@@ -1414,7 +1671,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   const sendRequest = useChatStore((s) => s.sendRequest)
   const setChoice = useChatStore((s) => s.setChoice)
   const setWorkflow = useChatStore((s) => s.setWorkflow)
-  const workflowMenu = useWorkflowMenu(workflowContextFor(currentProject, uiMode))
+  const workflowMenu = useWorkflowMenu(workflowContextFor(currentProject, uiMode), currentProject)
   // Read only for the autoscroll effect below — see the dependency-array
   // comment there for why AssistantDock's collapsed state has to be visible
   // here at all.
@@ -1435,6 +1692,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   // rehydrated into a transcript.
   const [historyGap, setHistoryGap] = useState<number>(0)
   const [interruptedTurn, setInterruptedTurn] = useState<InterruptedTurn | null>(null)
+  // LC-47: the open change set's row labels and each failed row's reason, for its receipt.
+  const changeSetRef = useRef<{ labels: Record<string, string>; reasons: Record<string, string>; token: string }>({ labels: {}, reasons: {}, token: '' })
 
   // Reset chat state on project switch (mirrors simulationStore pattern).
   useEffect(() => {
@@ -1932,6 +2191,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   // `dictatedRef`, which describes the COMPOSER and is cleared by the send —
   // by the time the answer lands, the composer has been empty for a while.
   const voiceTurnRef = useRef(false)
+  // Run progress slice 6: a run of mine that ends adds one muted line here, spoken in a voice turn.
+  useRunChatLine(useCallback(() => voiceTurnRef.current, []))
 
   const onSpeechFinal = useCallback((text: string) => {
     dictatedRef.current = true
@@ -2126,6 +2387,18 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           rows.forEach((m, i) => { if (m.role === 'user') lastUser = i })
           useChatStore.setState({ messages: rows.map((m, i) => i === lastUser ? { ...m, requiresChecked: true } : m) })
         }
+        {
+          const a = d.assurance
+          const turnCheck = a?.version === 1 && a.mode === 'legacy' && a.state === 'unvalidated' ? 'unchecked'
+            : a?.version === 1 && (a.mode === 'strict' || a.mode === 'pilot') && a.state === 'checking' ? 'checking'
+            : undefined
+          if (turnCheck) {
+            const rows = useChatStore.getState().messages
+            let lastUser = -1
+            rows.forEach((m, i) => { if (m.role === 'user') lastUser = i })
+            if (lastUser >= 0) useChatStore.setState({ messages: rows.map((m, i) => i === lastUser ? { ...m, turnCheck } : m) })
+          }
+        }
         // A new turn answers (or moves past) any Choice card still showing.
         setChoice(null)
         // P28 A3 — the frame names the profile the session is bound to. Kept
@@ -2234,8 +2507,32 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           expires_at_epoch_ms: Date.now() + d.ttl_seconds * 1000,
           edit_card: d.edit_card,
           sweep_card: d.sweep_card,
+          repeat_card: d.repeat_card,
+          workbook_card: d.workbook_card,
+          change_set: d.change_set,
           external: d.external,
         })
+        // LC-47: the receipt names each row as the card did.
+        const set = changeSetOf(d.change_set)
+        if (set) {
+          changeSetRef.current = {
+            labels: Object.fromEntries(set.items.map(i => [i.tool_use_id, changeSetItemLabel(i)])), reasons: {},
+            token: d.confirmation_token,
+          }
+        }
+        break
+      }
+      case 'change_set_receipt': {
+        const receipt = changeSetReceiptOf(_frame_data<unknown>(frame))
+        const { labels, reasons, token } = changeSetRef.current
+        changeSetRef.current = { labels: {}, reasons: {}, token: '' }
+        const card = useChatStore.getState().pending
+        // Cancel all, the card's own timeout and Stop each withdrew this card and said their line already.
+        if (!receipt || (token && useChatStore.getState().messages.some(m => m.change_set_receipt?.token === token))) break
+        // A set the server settled on its own (timed out, withdrawn) takes its card with it.
+        if (card?.change_set !== undefined) setPending(null)
+        appendMessage({ role: 'tool', content: changeSetReceiptText(receipt),
+          change_set_receipt: { receipt, labels, reasons } })
         break
       }
       case 'tool_progress': {
@@ -2269,7 +2566,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               const outcome = assuranceRef.current.navigationCompleted?.has(d.tool_use_id) ? 'completed' : metadata?.outcome ?? 'uncertain'
               return `${outcome === 'completed' ? '✓' : '…'} ${d.tool_name} (${outcome})`
             }
-            return `✓ ${d.tool_name}`
+            // Issue 04 (S1b): the backend's identity-checked job outcome, not a blanket ✓.
+            const outcome = toolOutcomeOf(d.result, d.tool_name)
+            return outcome ? toolOutcomeLine(d.tool_name, outcome) : `✓ ${d.tool_name}`
           })(),
           // Checked artifacts/task projections are not implemented in this pilot.
           tool_result: assuranceRef.current.strict ? undefined : d.result,
@@ -2285,9 +2584,25 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
             const sid = useChatStore.getState().sessionId
             if (sid) {
               stopProgressObserver()
-              progressCleanupRef.current = createChatProgressStream(
+              const toolUseId = d.tool_use_id
+              const originProject = streamProjectRef.current
+              setMonitorLine({ toolUseId, state: 'monitoring' })
+              progressCleanupRef.current = createResumableProgressStream(
                 sid,
                 (progressFrame) => {
+                  if (progressFrame.event === 'job_snapshot') {
+                    // A gap in the stream: the server sent where things stand now.
+                    setMonitorLine((line) => (line && line.toolUseId === toolUseId
+                      ? { ...line, note: MONITOR_WORDS.caughtUp } : line))
+                    return
+                  }
+                  if (progressFrame.event === 'job_terminal') {
+                    void refreshIfStillCurrent(
+                      qc, (progressFrame.data as { job?: TerminalJobView | null }).job ?? null,
+                      originProject,
+                    )
+                    return
+                  }
                   if (progressFrame.event !== 'tool_progress') return
                   const p = progressFrame.data as {
                     tool_use_id?: string; kind?: string; line?: string
@@ -2297,6 +2612,10 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                       p.tool_use_id, { kind: p.kind, line: p.line },
                     )
                   }
+                },
+                (end) => {
+                  setMonitorLine((line) => (line && line.toolUseId === toolUseId
+                    ? { ...line, state: end === 'gave_up' ? 'lost' : 'ended' } : line))
                 },
               )
             }
@@ -2319,7 +2638,11 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         // v4-MAJOR-1 / v4-MINOR-1 / v6-F1 + Phase D upload errors — route
         // structured error_kinds into the ErrorBanner so the user sees a
         // typed banner instead of a gray tool-line buried in the message list.
-        if (TOOL_ERROR_BANNER_KINDS.has(d.error_kind)) {
+        // Issue 04 S4a: a denied line already gives these kinds' reason, and
+        // their banners offer no action (no retry, settings or re-approve).
+        const deniedLine = d._outcome && typeof d._outcome === 'object'
+          && (d._outcome as { outcome?: unknown }).outcome === 'denied'
+        if (TOOL_ERROR_BANNER_KINDS.has(d.error_kind) && !(deniedLine && DENIED_LINE_ONLY_KINDS.has(d.error_kind))) {
           setError({ error_kind: d.error_kind, message: d.message })
         }
         {
@@ -2328,12 +2651,34 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           const detail = (d.message || '').trim()
           const short =
             detail.length > 160 ? `${detail.slice(0, 157)}…` : detail
+          // Issue 04 S4a: a refusal's `_outcome` (denied, with its kind) drives
+          // the tool line as a result's does; without one, the ✗ line stays.
+          // SC-07 S5a (UX R4): a 3D site apply whose outcome is unknown says so in words and
+          // offers one status check (AssistantResultCard), never an apply again.
+          const sceneUnknown = d.error_kind === SCENE_APPLY_OUTCOME_UNKNOWN
+          const outcomeBlock = d._outcome && typeof d._outcome === 'object' ? { _outcome: d._outcome } : undefined
+          const tool_result = sceneUnknown ? { ...outcomeBlock, [SCENE_UNKNOWN_KEY]: true } : outcomeBlock
+          const outcome = outcomeBlock && d.tool_name ? toolOutcomeOf(outcomeBlock, d.tool_name) : null
+          const why = outcome ? refusalDetail(short, d.error_kind) : null
+          // LC-47 (UX C6): a change-set row's reason goes on its row of the receipt.
+          if (d.tool_use_id && d.tool_use_id in changeSetRef.current.labels) {
+            const reason = refusalDetail(short, d.error_kind)
+            if (reason) changeSetRef.current.reasons[d.tool_use_id] = reason.replace(/\.$/, '')
+          }
           appendMessage({
             role: 'tool',
-            content: short
+            content: outcome && d.tool_name
+              ? `${toolOutcomeLine(d.tool_name, outcome)}${why ? `\n${why}` : ''}`
+              : sceneUnknown
+              ? `✗ ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[SCENE_APPLY_OUTCOME_UNKNOWN]}`
+              // pvr 10 (UX #1213): a kind with fixed words never shows its kind or the model's message.
+              : Object.prototype.hasOwnProperty.call(TOOL_OUTCOME_DENIED_DETAIL_WORDS, d.error_kind)
+              ? `✗ ${d.tool_name ?? '?'} — ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[d.error_kind]}`
+              : short
               ? `✗ ${d.tool_name ?? '?'} — ${d.error_kind}: ${short}`
               : `✗ ${d.tool_name ?? '?'} — ${d.error_kind}`,
             tool_use_id: d.tool_use_id, tool_name: d.tool_name,
+            ...(outcome || sceneUnknown ? { tool_result, origin_project: streamProjectRef.current } : {}),
           })
         }
         break
@@ -2387,6 +2732,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           name?: string
           snapshot_index?: number
           canvas_view?: string
+          guided_step?: string; panel_section?: string
           snapshot_iso?: string
           period?: number | null
           category?: string
@@ -2401,7 +2747,20 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           evidence_available?: boolean
         }>(frame)
         try {
-          if (!applyUiNavigate(d, streamNavigationEpoch.current)) break
+          if (!applyUiNavigate(d, streamNavigationEpoch.current, { fromModelTurn: true })) break
+          // The run view's read, when already cached, names a past run by its start time.
+          const runView = d.kind === 'open_run_result' && d.run_id
+            ? qc.getQueryData<Awaited<ReturnType<typeof resultsEvidenceApi.run>>>(
+              nk(useUIStore.getState().currentProject, 'run-view', d.run_id, undefined, undefined))
+            : undefined
+          const shownLine = navigationAnnouncement(d,
+            runView?.binding.run_id === d.run_id ? runView?.data.started_at ?? null : null)
+          if (shownLine) useChatAnnouncer.getState().announce(shownLine)
+          // SC-07 S5b R6: Site 3D says "Opened" only on its ACK; with none issued
+          // (no network open, GK B V3) it cannot be confirmed.
+          const siteNav = isSite3dNavigate(d) && d.tool_use_id ? d.tool_use_id : null
+          const setSiteNav = (state: Site3dOpenState) => { if (siteNav) setSite3dOpen(s => ({ ...s, [siteNav]: state })) }
+          setSiteNav(d.acknowledgement ? 'pending' : 'unconfirmed')
           // LC-03: every turn's source-bound navigation is acknowledged, so an
           // ordinary answer can say "showing" only for data actually shown.
           if (d.acknowledgement) {
@@ -2412,12 +2771,13 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               && useUIStore.getState().currentProject === expected.project_name
               && streamNavigationEpoch.current === navigationEpoch(), () => {
               if (!d.tool_use_id) return
+              setSiteNav('opened')
               state.navigationCompleted ??= new Set()
               state.navigationCompleted.add(d.tool_use_id)
               useChatStore.setState(s => ({ messages: s.messages.map(m =>
                 m.role === 'tool' && m.tool_use_id === d.tool_use_id
                   ? { ...m, content: '✓ ui_open_panel (completed)' } : m) }))
-            })
+            }, () => setSiteNav('unconfirmed'))
           }
         } catch (e) {
           console.warn('ui_event apply failed', e)
@@ -2477,7 +2837,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           qc.invalidateQueries({ queryKey: nk(null, 'meta') })
           qc.invalidateQueries({ queryKey: nk(null, 'simulationStatus') })
           qc.invalidateQueries({ queryKey: nk(null, 'snapshots') })
-          toast(`The assistant replaced the network — it is no longer '${was}' and is not saved to a project yet. Save it under a name to keep it.`,
+          toast(`The assistant replaced the network — it is no longer “${was}” and is not saved to a project yet. Save it under a name to keep it.`,
             { icon: '🔀' })
         }
         // Render a small tool-line so the conversation explains what
@@ -2511,7 +2871,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 answer_id: approved.answer_id, answer_turn_id: approved.turn_id,
                 origin_project: state.project, receipt: approved.receipt })
               if (speak && useUIStore.getState().assistantSpeakEnabled) {
-                speechOut.speak(speechOut.plainTextForSpeech(state.text))
+                speechOut.speak(speechOut.assistantSpeech(state.text, userTextBefore(useChatStore.getState().messages)))
               }
             })
           } else if (state.requested) {
@@ -2526,9 +2886,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         // is cleared by the send itself, and the mute is read live so
         // muting mid-turn takes effect on this answer rather than the next.
         if (!state.strict && voiceTurnRef.current && useUIStore.getState().assistantSpeakEnabled) {
-          const last = useChatStore.getState().messages
-            .filter((m) => m.role === 'assistant').slice(-1)[0]
-          if (last) speechOut.speak(speechOut.plainTextForSpeech(last.content))
+          const all = useChatStore.getState().messages
+          const at = all.map((m) => m.role).lastIndexOf('assistant')
+          if (at >= 0) speechOut.speak(speechOut.assistantSpeech(all[at].content, userTextBefore(all, at)))
         }
         voiceTurnRef.current = false
         if (d.usage) {
@@ -2578,6 +2938,27 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     writePref('chat:autoUncheckAfterSend', autoUncheckAfterSend ? '1' : '0')
   }, [autoUncheckAfterSend])
   const [gearOpen, setGearOpen] = useState(false)
+  const gearWrapRef = useRef<HTMLDivElement>(null)
+  // Walkthrough C-02: the popover closes on Escape (focus back on the gear)
+  // and on a pointerdown outside it, instead of lingering over other menus.
+  useEffect(() => {
+    if (!gearOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setGearOpen(false)
+      gearWrapRef.current?.querySelector<HTMLElement>('[data-testid="chat-gear"]')?.focus()
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!gearWrapRef.current?.contains(e.target as Node)) setGearOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [gearOpen])
 
   // Phase D polish #3 — pending-send modal. When the user is about to
   // send a message with ≥1 attachment AND they've never confirmed before
@@ -2601,13 +2982,15 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       gapFollowup?: SourceGapDraft
       /** LC-12: the harness writes this turn's message; the transcript shows a marker. */
       continuation?: PlanContinuation
+      /** A plan card's verdict (COP-1 Continue, an envelope decision): the server writes the message. */
+      harness?: HarnessTurn
     }) => {
     if (opts?.gapFollowup && (useUIStore.getState().currentProject !== opts.gapFollowup.projectName
       || useChatStore.getState().newChatSeq !== opts.gapFollowup.chatSequence
       || useChatStore.getState().sourceGapDraft !== opts.gapFollowup
       || useChatStore.getState().streaming || useChatStore.getState().pending != null
       || useChatStore.getState().requestQueue.length > 0)) return
-    const requestedChecks = !opts?.continuation
+    const requestedChecks = !opts?.continuation && !opts?.harness
       && (opts?.requiresChecked === true || optedIntoChecks || requiredChecks)
     if (requestedChecks && !checksAvailable) {
       setError({ error_kind: 'assurance_unavailable',
@@ -2660,7 +3043,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     const cleanup = createChatStream(
       {
         session_id: sessionId ?? undefined,
-        ...(opts?.continuation ? { continuation_job_id: opts.continuation.job_id } : { message: text }),
+        ...(opts?.continuation ? { continuation_job_id: opts.continuation.job_id }
+          : opts?.harness ? opts.harness : { message: text }),
         ...(requestedChecks ? { assurance: { version: 1, mode: 'strict' } as const } : {}),
         ...(opts?.gapFollowup ? { checked_scope: opts.gapFollowup.checked_scope,
           source_gap_ref: opts.gapFollowup.source_gap_ref } : {}),
@@ -2748,8 +3132,19 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       setPendingSendAttachIds(attachIds)
       return
     }
+    refocusAfterTurn.current = document.activeElement === textareaRef.current
     dispatchSend(text, attachIds)
   }, [input, streaming, notReady, mismatchLine, dispatchSend])
+  // A5.5: the composer is disabled while its turn streams, which drops its focus
+  // to the page. When the turn ends, focus goes back to it unless something else
+  // took it meanwhile (a navigation never does).
+  const refocusAfterTurn = useRef(false)
+  useEffect(() => {
+    if (streaming || !refocusAfterTurn.current) return
+    refocusAfterTurn.current = false
+    const a = document.activeElement
+    if (!a || a === document.body) textareaRef.current?.focus()
+  }, [streaming])
 
   const confirmSendWithAttachments = useCallback(() => {
     if (pendingSendText == null) return
@@ -2853,7 +3248,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         }
       : {}
     dispatchSend(req.text, [], { fromCard: true, label: req.label, ...liveAdmission,
-      ...(req.requiresChecked ? { requiresChecked: true } : {}) })
+      ...(req.requiresChecked ? { requiresChecked: true } : {}), ...(req.harness ? { harness: req.harness } : {}) })
   }, [requestCount, streaming, pendingCard, pendingSendText, notReady, mismatchLine, dispatchSend])
 
   // Live companion turns use this same send. The dock only dispatches the
@@ -2891,12 +3286,18 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     // P25 re-gate note 1: Stop ends the card run too — nothing a card
     // queued is sent after the user stopped.
     useChatStore.setState({ requestQueue: [] })
+    // LC-47 (UX C4): Stop with a change-set card open withdraws it; no row was applied.
+    const openCard = useChatStore.getState().pending
+    if (openCard && (openCard.change_set !== undefined || openCard.tool_name === 'change_set')) {
+      setPending(null)
+      appendMessage(settledChangeSet('aborted', openCard.confirmation_token))
+    }
     if (!sessionId) return
     try {
       await postChatAbort(sessionId)
     } catch { /* idempotent */ }
     setStreaming(false)
-  }, [sessionId, setStreaming])
+  }, [sessionId, setStreaming, setPending, appendMessage])
 
   // SSE cleanup on unmount (CLAUDE.md rule) — but NOT while a turn is running.
   //
@@ -3185,6 +3586,16 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
 
   const cancelProfileSwitch = useCallback(() => setPendingProfilePick(null), [])
 
+  // The Progress block and the monitor line go under the LAST row of their tool
+  // (the result row): in Expert the request row (→ tool) shares the tool_use_id
+  // and must not repeat them (issue 19).
+  const toolProgressUi = useRef<ToolProgressUi>({ open: new Set(), focused: null }).current
+  const lastToolRowIndex = new Map<string, number>()
+  messages.forEach((msg, i) => {
+    if (msg.role === 'tool' && msg.tool_use_id) lastToolRowIndex.set(msg.tool_use_id, i)
+  })
+  const monitorRowIndex = monitorLine ? lastToolRowIndex.get(monitorLine.toolUseId) ?? -1 : -1
+
   return (
     <div
       className="flex flex-col h-full overflow-hidden bg-bg relative"
@@ -3194,6 +3605,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      <ChatAnnouncer />
       {dragActive && (
         <div
           className="absolute inset-0 z-50 bg-accent/15 border-[3px] border-dashed border-accent rounded-md flex items-center justify-center pointer-events-none"
@@ -3294,7 +3706,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         {/* Phase D polish #3 — ⚙ gear popover for chat-panel preferences.
             Currently holds one toggle (auto-uncheck after send); future
             settings live here too. */}
-        <div className="relative">
+        <div className="relative" ref={gearWrapRef}>
           <button
             className="px-1.5 py-0.5 text-[10px] rounded bg-bg-2 hover:bg-bg-3 border border-border text-muted"
             onClick={() => setGearOpen((v) => !v)}
@@ -3307,7 +3719,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           </button>
           {gearOpen && (
             <div
-              className="absolute top-full left-0 mt-1 z-[100] w-64 bg-bg border border-border rounded shadow-lg p-2 text-[11px]"
+              className="absolute top-full right-0 mt-1 z-[100] w-64 bg-bg border border-border rounded shadow-lg p-2 text-[11px]"
               data-testid="chat-gear-popover"
             >
               <label className="flex items-start gap-2 cursor-pointer hover:bg-bg-2/40 rounded px-1 py-1">
@@ -3410,7 +3822,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       {historyGap > 0 && (
         <div
           role="status"
-          className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 mx-3 my-2 text-xs"
+          className="border-l-2 border-amber-500 bg-warn/5 px-3 py-2 mx-3 my-2 text-xs"
           data-testid="chat-history-gap"
         >
           <div className="font-medium text-amber-400 mb-0.5">
@@ -3425,7 +3837,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       {interruptedTurn && (
         <div
           role="status"
-          className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 mx-3 my-2 text-xs"
+          className="border-l-2 border-amber-500 bg-warn/5 px-3 py-2 mx-3 my-2 text-xs"
           data-testid="chat-interrupted-turn"
         >
           <div className="font-medium text-amber-400 mb-0.5">
@@ -3498,13 +3910,48 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
             }}
           />
         )}
-        {messages.map((m) => {
+        {messages.map((m, index) => {
+          // Assistant memory (UX M4): a memory card's call is one settled line.
+          if (isMemoryRow(m)) {
+            const settled = memorySettledAt(messages, index, { streaming, pending: pendingCard != null })
+            if (!settled) return null
+            return (
+              <div key={m.id} className="px-3 py-1.5 text-muted text-[11px] leading-snug"
+                data-role={m.role} data-testid="chat-message">
+                <MemorySettledLine settled={settled} toolUseId={m.tool_use_id!} />
+              </div>
+            )
+          }
+          // Issue 04 (S1b): a job tool's mark follows its `_outcome`.
+          const outcomeNow = m.role === 'tool' ? currentToolOutcome(messages, index) : null
           // P26 item 6: Guided renders a declined card as one plain line.
-          const toolLine = m.role === 'tool' && uiMode === 'guided' ? guidedToolLine(m.content) : null
+          const setReceipt = changeSetReceiptOf(m.change_set_receipt?.receipt)
+          const notRun = m.role === 'tool' && !outcomeNow && !setReceipt ? notRunToolLine(m.content, uiMode === 'guided') : null
+          const toolLine = m.role === 'tool' && uiMode === 'guided' && !setReceipt && !notRun
+            ? (outcomeNow && m.tool_name ? guidedOutcomeLine(m.tool_name, outcomeNow) : guidedToolLine(m.content)) : null
           if (toolLine?.hidden) return null
           if (toolLine && m.tool_use_id && REQUEST_LINE.test(m.content)
             && guidedSettledToolIds(messages).has(m.tool_use_id)) return null
-          const toolLabel = toolLine && !toolLine.hidden ? toolLine.label : null
+          // Issue 04 S4a: the card's own "You declined" line gives way to the
+          // backend's denied line for the same call, which says the same.
+          if (toolLine && m.tool_use_id && DENIED_LINE.test(m.content) && messages.some(o => o !== m && o.role === 'tool'
+            && o.tool_use_id === m.tool_use_id && toolOutcomeOf(o.tool_result, o.tool_name)?.outcome === 'denied')) return null
+          // LC-24: a call that never got an outcome, with a later user or
+          // assistant message and no turn running, ended unanswered (Stop, a
+          // dropped stream, a reload): never "Working". Both modes say so.
+          const abandoned = m.role === 'tool' && !(toolLine && toolLine.hidden) && !streaming && pendingCard == null
+            && messages.slice(index + 1).some(o => o.role === 'user' || o.role === 'assistant')
+            && !!m.tool_use_id && REQUEST_LINE.test(m.content) && !outcomeNow
+            && !guidedSettledToolIds(messages).has(m.tool_use_id)
+          const toolLabel = toolLine && !toolLine.hidden
+            ? (abandoned ? `No answer: ${guidedToolPhrase(REQUEST_LINE.exec(m.content)![1])} (the turn ended first)` : toolLine.label)
+            : null
+          // Issue 04 S4a: a call your project rule blocked links to where that rule is set.
+          const accessLink = outcomeNow?.mark.outcome === 'denied'
+            && toolOutcomeOf(m.tool_result, m.tool_name)?.reason === 'user_restriction' ? (
+              <button type="button" className="ml-2 font-sans text-[11px] text-link underline underline-offset-2"
+                onClick={openChatAccess} data-testid="chat-tool-access-link">Access and approvals ›</button>
+            ) : null
           const toolMessage = toolLine && !toolLine.hidden ? toolLine.message ?? null : null
           return (
           <div
@@ -3537,11 +3984,28 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 text; keep their newlines with pre-wrap so multi-line input and
                 tool tags aren't flattened. */}
             {m.role === 'assistant'
-              ? <ChatMarkdown>{m.content}</ChatMarkdown>
+              ? <ChatMarkdown lineBreaks={Boolean(m.answer_id && m.receipt)} plainNames={{ userText: userTextBefore(messages, index) }}>{m.content}</ChatMarkdown>
               : m.role === 'user' ? <UserMessageText message={m} />
+              : setReceipt ? <ChangeSetReceiptCard receipt={setReceipt} labels={m.change_set_receipt?.labels}
+                  reasons={m.change_set_receipt?.reasons} />
+              // SC-07 S5b R6: a Site 3D open's row says only what the ACK has shown (UX (14) ask 1).
+              : m.role === 'tool' && m.tool_use_id && site3dOpen[m.tool_use_id]
+                ? <Site3dOpenHeader state={site3dOpen[m.tool_use_id]} guided={uiMode === 'guided'} />
+              : notRun ? (
+                <>
+                  {/* The words carry the meaning; the mark is hidden from readers (UX 37). */}
+                  <span aria-hidden="true" className="text-warn mr-1" data-testid="chat-tool-glyph" data-outcome="not_run">✗</span>
+                  {/* Expert: only the tool name is monospace; the sentence reads in sans (UX 37 nit). */}
+                  <span className={uiMode === 'guided' ? 'font-sans text-[12px] text-text' : 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]'}
+                    data-testid="chat-tool-label">{notRun.lead}<span className="font-sans text-[12px] text-text">{` — ${notRun.words}`}</span></span>
+                </>
+              )
               : toolLabel ? (
                 <>
-                  <span className="font-sans text-[12px] text-text" data-testid="chat-tool-label">{toolLabel}</span>
+                  {outcomeNow && <OutcomeGlyph mark={outcomeNow.mark} />}
+                  <span className="font-sans text-[12px] text-text" data-testid="chat-tool-label"
+                    title={outcomeNow ? TOOL_OUTCOME_TITLES[outcomeNow.mark.outcome] : undefined}>{toolLabel}</span>
+                  {accessLink}
                   {toolMessage && (
                     <span className="block font-sans text-[12px] text-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                       data-testid="chat-tool-message">{toolMessage}</span>
@@ -3552,16 +4016,44 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                   </details>
                 </>
               )
-              : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.content}</span>}
+              : outcomeNow && m.tool_name ? (
+                <>
+                  <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="chat-tool-outcome"
+                    title={TOOL_OUTCOME_TITLES[outcomeNow.mark.outcome]}>
+                    <OutcomeGlyph mark={outcomeNow.mark} />{`${m.tool_name} (${toolOutcomeWords(outcomeNow)})`}
+                  </span>
+                  {accessLink}
+                  {/* Issue 04 S4a/S4b: a tool_error's message (a refusal, a raise or a
+                      timeout), collapsed as in Guided; result lines carry no newline. */}
+                  {m.content.includes('\n') && (
+                    <details className="mt-0.5" data-testid="chat-tool-details">
+                      <summary className="cursor-pointer select-none font-sans">Details</summary>
+                      <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                        data-testid="chat-tool-message">{m.content.slice(m.content.indexOf('\n') + 1)}</span>
+                    </details>
+                  )}
+                </>
+              )
+              : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                {m.content}
+                {abandoned && <span data-testid="chat-tool-no-answer">{' · no answer (the turn ended first)'}</span>}
+              </span>}
             {m.role === 'assistant' && m.answer_id && m.receipt && <CheckedEvidenceCard answerId={m.answer_id} receipt={m.receipt} />}
             {m.role === 'assistant' && m.answer_id && m.receipt?.chart && <CheckedChart chart={m.receipt.chart} profile={m.receipt.request_scope?.profile} entity={m.receipt.request_scope?.entity_id} />}
             {m.role === 'tool' && m.tool_use_id && (
               <>
+                <Site3dOpenLine state={site3dOpen[m.tool_use_id]} />
                 <AssistantResultCard result={m.tool_result} disabled={streaming || notReady || Boolean(mismatchLine)}
+                  disabledReason={notReady ? UNATTENDED_BLOCK_WORDS.no_provider : mismatchLine ?? undefined}
                   continuation={continuationLine(m.tool_result, m.origin_project)}
                   toolWords={uiMode === 'guided' ? guidedToolPhrase : undefined}
-                  onRequest={(text) => useChatStore.getState().sendRequest(text, { source: 'assistant-task' })} />
-                <ToolProgressDetails toolUseId={m.tool_use_id} />
+                  onRequest={(text, label) => useChatStore.getState().sendRequest(text, { source: 'assistant-task', ...(label ? { label } : {}) })} />
+                {m.tool_name === 'get_input_workbook' && <WorkbookDownloadCard result={m.tool_result} />}
+                <RunEstimateLine toolName={m.tool_name} result={m.tool_result} />
+                {index === lastToolRowIndex.get(m.tool_use_id) && <ToolProgressDetails toolUseId={m.tool_use_id} ui={toolProgressUi} />}
+                {monitorLine && index === monitorRowIndex && (
+                  <DetachedMonitorLine line={monitorLine} onStop={stopMonitoring} />
+                )}
               </>
             )}
             {m.role === 'assistant' && m.interrupted && (
@@ -3569,6 +4061,14 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 This turn did not finish ({m.interrupted.replace(/_/g, ' ')}). It is
                 shown for reference; the assistant does not see it on later turns.
               </div>
+            )}
+            {m.role === 'user' && m.turnCheck === 'unchecked' && (
+              <div className="mt-1 text-[10px] text-muted" data-testid="chat-turn-check-unchecked"
+                title="The answer to this message is not checked against the project's results.">{ANSWER_NOT_CHECKED}</div>
+            )}
+            {m.role === 'user' && m.turnCheck === 'checking' && streaming && m.id === [...messages].reverse().find(x => x.role === 'user')?.id && (
+              <div className="mt-1 text-[10px] text-muted" data-testid="chat-turn-check-checking"
+                title="The answer to this message is checked against the project's results before it is shown.">Answer will be checked</div>
             )}
             {m.role === 'user' && m.attachment_file_ids && m.attachment_file_ids.length > 0 && (
               <ReplayAttachmentChips fileIds={m.attachment_file_ids} />

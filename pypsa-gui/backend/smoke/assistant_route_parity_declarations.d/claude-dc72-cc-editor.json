@@ -1,0 +1,4 @@
+{"limitations": [
+ {"method": "GET", "path": "/api/results/fmeca/common_cause", "reason": "ui-pointer", "decision": "DC72-POINTER-1"},
+ {"method": "PUT", "path": "/api/results/fmeca/common_cause", "reason": "ui-pointer", "decision": "DC72-POINTER-1"}
+]}

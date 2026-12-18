@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The allowed shortfall has one label, "Allowed shortfall (hours per year)", in Guided and Expert. Default goal values and blank Grid study pack settings now show an "Assumed" chip with a key line instead of "(default)", and a blank budget shows the pack's value with its unit.

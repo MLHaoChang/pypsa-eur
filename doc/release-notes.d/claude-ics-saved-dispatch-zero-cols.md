@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The investment case's sensitivities now start on the data-centre template. A storage unit that never dispatches is no longer read as a difference between the open project and its saved copy.

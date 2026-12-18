@@ -89,7 +89,7 @@ export default function MapConnectDialog({
     <div
       role="dialog"
       aria-label={kind === 'line' ? 'New Line' : 'New Transformer'}
-      className="fixed z-[9999] bg-bg rounded-[10px] shadow-xl select-none border border-border"
+      className="fixed z-[9999] bg-bg rounded-card shadow-xl select-none border border-border"
       style={{ width: W, left, top, padding: 14 }}
       onMouseDown={e => e.stopPropagation()}
     >
@@ -124,7 +124,7 @@ export default function MapConnectDialog({
               </select>
             </label>
             <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-muted">s_nom (MVA)</span>
+              <span className="text-[10px] text-muted">Capacity (MVA)</span>
               <input className={inp} type="number" step="any" value={sNom} onChange={e => setSNom(e.target.value)} />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -139,15 +139,15 @@ export default function MapConnectDialog({
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-muted">v_nom₀ (kV)</span>
+              <span className="text-[10px] text-muted">Declared HV voltage (kV)</span>
               <input className={inp} type="number" step="any" value={trVNom0} onChange={e => setTrVNom0(e.target.value)} />
             </label>
             <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-muted">v_nom₁ (kV)</span>
+              <span className="text-[10px] text-muted">Declared LV voltage (kV)</span>
               <input className={inp} type="number" step="any" value={trVNom1} onChange={e => setTrVNom1(e.target.value)} />
             </label>
             <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-muted">s_nom (MVA)</span>
+              <span className="text-[10px] text-muted">Capacity (MVA)</span>
               <input className={inp} type="number" step="any" value={trSNom} onChange={e => setTrSNom(e.target.value)} />
             </label>
             <label className="flex flex-col gap-0.5">
@@ -166,7 +166,7 @@ export default function MapConnectDialog({
       </div>
       <div className="flex justify-end gap-2 mt-3">
         <button type="button" onClick={onClose} className="px-3 py-1 text-xs rounded border border-border text-text hover:bg-border/30">Cancel</button>
-        <button type="button" onClick={submit} disabled={disableSubmit} className="px-3 py-1 text-xs rounded bg-accent text-white hover:opacity-90 disabled:opacity-40">
+        <button type="button" onClick={submit} disabled={disableSubmit} className="px-3 py-1 text-xs rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40">
           {kind === 'line' ? 'Add line' : 'Add transformer'}
         </button>
       </div>

@@ -23,14 +23,15 @@ from services.period_utils import (
     period_years_map,
     years_for_period,
 )
+from services import fuel_curve
 from services.economics import statistics_fom_lookup
 from services.serialization import safe_float as _safe_float
 from services.solver_service import (
     upfront_cost_series as _upfront_cost_series,
     _pv_factor_series,
     _reference_build_year,
-    with_periodized_cost_defaults,
 )
+from services.solver.periodized_costs import periodized_cost_view
 from typing import Any
 
 # The SAME logger the router uses, not a child of it: `logger.exception(...)`
@@ -97,7 +98,8 @@ def compute_cost_breakdown(n, cfg):
 
     Lifted from `routers.results.get_cost_breakdown`, which keeps the network
     lookup, the `_dispatch_ready` gate and the `_state` reads. Returns the
-    payload dict, or `None` where the handler returns 204.
+    payload dict, or `None` where there is nothing to show; an internal
+    exception is logged and raised (the route answers 204).
 
     PyPSA's `n.statistics()` returns a DataFrame indexed by (component, carrier)
     with columns including 'Capital Expenditure' and 'Operational Expenditure'.
@@ -174,16 +176,16 @@ def compute_cost_breakdown(n, cfg):
         # `n.statistics()`: an asset with no `overnight_cost` keeps its raw
         # `capital_cost` whatever the discount rate says
         # (`pypsa.costs.periodized_cost`).
-        with with_periodized_cost_defaults(n, cfg, for_back_calculation=True):
-            stats = n.statistics()
+        with periodized_cost_view(n, cfg, for_back_calculation=True) as view:
+            stats = view.statistics()
             # Fixed O&M per (component, carrier, period) — added to every
             # "Capital Expenditure" cell below. See the docstring.
-            fom_lookup = statistics_fom_lookup(n)
+            fom_lookup = statistics_fom_lookup(view)
             # Per-asset lifetime-weighted CAPEX. Build inside the same block
             # so that lifetime fills (from solver config) are in place.
-            reference_year = _reference_build_year(n)
+            reference_year = _reference_build_year(view)
             for comp_attr, comp_class, nom in NOM_PAIRS:
-                df = getattr(n, comp_attr, None)
+                df = getattr(view, comp_attr, None)
                 if df is None or df.empty:
                     continue
                 # Upfront (overnight) cost per unit of capacity. PyPSA's
@@ -194,7 +196,7 @@ def compute_cost_breakdown(n, cfg):
                 # year investments are discounted back to year-0 (= min
                 # build_year). For single-instant runs the factor is 1.
                 try:
-                    upfront_series = _upfront_cost_series(n, comp_class)
+                    upfront_series = _upfront_cost_series(view, comp_class)
                 except Exception:
                     # PyPSA refuses the whole class when it cannot recover an
                     # upfront cost for even one asset. `continue` used to be
@@ -246,8 +248,8 @@ def compute_cost_breakdown(n, cfg):
                 capex_lifetime_by_class[comp_class] = capex_lifetime_sum
                 capex_expansion_lifetime_by_class[comp_class] = exp_lifetime_sum
     except Exception:
-        logger.exception("results endpoint failed; returning 204 (see traceback)")
-        return None
+        logger.exception("results endpoint failed (see traceback)")
+        raise
     if stats is None or stats.empty:
         return None
 
@@ -457,6 +459,17 @@ def compute_cost_breakdown(n, cfg):
         _yrs = _years_for_period(_period) if _period is not None else 1.0
         _accumulate("Commercial", _label, _period, _cx * _yrs, _ox * _yrs)
 
+    # AS-12: the PCS oversize and STATCOM capital costs are LP-only terms (the sizes are not components), so
+    # `n.statistics()` misses them. `cost_items` reads the persisted sizes, already x `fom_horizon_factor(n)` as
+    # the objective charged them, so no years weighting here. Each carries the period it is booked in (AS-14),
+    # so it reaches `by_period` on a multi-period network.
+    from services.solver.pcs_statcom import cost_items as _pcs_statcom_cost_items
+    for _label, _period, _cx in _pcs_statcom_cost_items(n):
+        _accumulate("PCS/STATCOM", _label, _period, _cx, 0.0)
+    # What those rows leave out (a tagged row with no solved size) or cover in part (rolling/myopic).
+    from services.solver.pcs_statcom import cost_notes as _pcs_statcom_cost_notes
+    _pcs_statcom_notes = _pcs_statcom_cost_notes(n)
+
     # Materialise by_carrier as a flat list now that all rows have been folded.
     for (comp, carrier), v in by_carrier_dict.items():
         by_carrier.append({
@@ -494,15 +507,15 @@ def compute_cost_breakdown(n, cfg):
     # as existing-fleet cost.
     capex_expansion_total = 0.0
     try:
-        with with_periodized_cost_defaults(n, cfg):
-            is_mp_exp = isinstance(n.snapshots, _pd.MultiIndex)
-            exp_periods = list(n.investment_periods) if is_mp_exp else [None]
+        with periodized_cost_view(n, cfg) as view:
+            is_mp_exp = isinstance(view.snapshots, _pd.MultiIndex)
+            exp_periods = list(view.investment_periods) if is_mp_exp else [None]
             for comp_attr, comp_class, nom in NOM_PAIRS:
-                df = getattr(n, comp_attr, None)
+                df = getattr(view, comp_attr, None)
                 if df is None or df.empty or f"{nom}_opt" not in df.columns or nom not in df.columns:
                     continue
                 try:
-                    rate = n.c[comp_class].capital_cost.reindex(df.index).fillna(0.0)
+                    rate = view.c[comp_class].capital_cost.reindex(df.index).fillna(0.0)
                 except Exception:
                     continue
                 if "fom_cost" in df.columns:
@@ -518,7 +531,7 @@ def compute_cost_breakdown(n, cfg):
                     if period is None:
                         comp_sum += float(per_unit.sum())
                         continue
-                    active = (n.get_active_assets(comp_class, period)
+                    active = (view.get_active_assets(comp_class, period)
                               .reindex(df.index).fillna(False).astype(bool))
                     comp_sum += float(per_unit[active].sum()) * _years_for_period(period)
                 if not _math.isfinite(comp_sum) or comp_sum <= 0:
@@ -527,10 +540,16 @@ def compute_cost_breakdown(n, cfg):
                 bucket = by_class.setdefault(comp_class, {"capex": 0.0, "opex": 0.0, "fom": 0.0, "capex_expansion": 0.0})
                 bucket["capex_expansion"] = bucket.get("capex_expansion", 0.0) + comp_sum
     except Exception:
+        # Not a zero: an unknown new-build figure must read "unavailable"
+        # (ui-modern 06). The loop may have filled some buckets before it
+        # raised, so every per-class figure is unknown too, not a partial.
         logger.exception(
             "could not compute expansion CAPEX in /results/cost_breakdown; "
-            "capex_expansion is reported as 0.00",
+            "capex_expansion is reported as unavailable (null)",
         )
+        capex_expansion_total = None
+        for bucket in by_class.values():
+            bucket["capex_expansion"] = None
 
     # Null-propagating totals. One unknown class makes the horizon figure
     # unknown — see `_sum_lifetime`. `capex_lifetime_available` is the summary
@@ -643,7 +662,7 @@ def compute_cost_breakdown(n, cfg):
     # for StorageUnit + Store, plus the lifetime variant. Exposed so the UI
     # can show "how much money goes into storage vs everything else" at a
     # glance without re-summing the per-component list client-side.
-    storage_capex_expansion = float(
+    storage_capex_expansion = None if capex_expansion_total is None else float(
         by_class.get("StorageUnit", {}).get("capex_expansion", 0.0)
         + by_class.get("Store", {}).get("capex_expansion", 0.0)
     )
@@ -693,6 +712,7 @@ def compute_cost_breakdown(n, cfg):
         })
     return {
         "commercial": _commercial["block"],
+        "pcs_statcom_notes": _pcs_statcom_notes,
         "capex": capex_total,
         "capex_lifetime": capex_lifetime_total,
         "capex_expansion": capex_expansion_total,
@@ -708,6 +728,13 @@ def compute_cost_breakdown(n, cfg):
         # Zero unless the user set curtailment_cost > 0 on at least one
         # renewable generator. Already weighted by snapshot × period years.
         "curtailment_cost": curtailment_cost_total,
+        # Fuel burnt by each generator with a fuel curve (homer-parity 02a, `services.fuel_curve`): no-load
+        # intercept × p_nom × on-hours + slope × energy, weighted like the LP objective. Its cost is already
+        # inside `opex` (PyPSA's marginal and stand-by costs); this splits it out. Empty without a curve.
+        "fuel": fuel_curve.fuel_use(n, period_years),
+        # Hours run and O&M per running hour (homer-parity 02b), for each generator with an O&M per running hour
+        # or a lifetime in running hours. The O&M is already inside `opex` (the stand-by cost). Empty without one.
+        "run_hours": fuel_curve.run_hours(n),
         # CAPEX going into storage (StorageUnit + Store), expansion only.
         # Useful as a quick "how much of the investment is storage?" KPI.
         "storage_capex_expansion": storage_capex_expansion,

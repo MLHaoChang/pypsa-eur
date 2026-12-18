@@ -18,12 +18,13 @@ import pypsa
 
 from models.energy_hub import REPORT_SECTIONS
 from models.report import Callout, FigureRef, Field, ReportDocument, TableRef
+from services import figure_words as FW
 from services.adequacy.study_report import build_study_report
 from services.reports import formatting as F
-from services.reports.assemble import evidence_only_document
+from services.reports.assemble import _plain_line, evidence_only_document
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
-    NO_DATA_HINTS,
+    NO_STUDY_HINT_DISPLAY,
     WORKSHEET_SECTION,
     collect_evidence,
     evidence_hash,
@@ -178,7 +179,7 @@ def test_executive_summary_puts_gaps_then_disclosures_before_the_headline():
     assert all(g["detail"] in t for g, t in zip(ev.evidence_gaps, gap_texts))
     disc_texts = [b.text for b in summary.blocks
                   if b.type == "callout" and b.kind == "disclosure"]
-    assert disc_texts == ev.required_disclosures
+    assert disc_texts == [_plain_line(t) for t in ev.required_disclosures]
     headline = next(b for b in summary.blocks if b.type == "table_ref")
     assert headline.table_id == "headline"
 
@@ -255,12 +256,12 @@ def test_no_eh_report_at_all_states_every_section_with_the_tool_hint():
         assert s.status == "not_established"
         callouts = [b for b in s.blocks if isinstance(b, Callout)]
         assert len(callouts) == 1 and callouts[0].kind == "not_established"
-        assert "run the study first" in callouts[0].text
+        assert "reliability study has been stored" in callouts[0].text
     assert "headline" not in doc.tables
     summary = doc.sections[0]
     texts = [b.text for b in summary.blocks if isinstance(b, Callout)]
     assert any("Nothing was measured" in t for t in texts)
-    assert any(NO_DATA_HINTS["eh_reference_design"] in t for t in texts)
+    assert any(NO_STUDY_HINT_DISPLAY in t for t in texts)
 
 
 def test_an_ok_section_without_an_evidence_table_gets_field_blocks_not_zeros():
@@ -284,7 +285,7 @@ def test_a_none_payload_value_never_yields_a_zero_cell():
     delta_col = fmea.columns.index("ΔEUE (MWh)")
     assert fmea.rows[0][delta_col] == F.NOT_ESTABLISHED
     headline = doc.tables["headline"]
-    lole = next(r for r in headline.rows if r[0].startswith("MC LOLE"))
+    lole = next(r for r in headline.rows if r[0] == FW.label("expected_shortfall"))
     assert lole[1] == F.NOT_ESTABLISHED
     # The pipeline's "solves charged: 0" is a legitimate zero; every other
     # table came from a payload where None must not have become one.
@@ -421,3 +422,146 @@ def test_a_list_of_like_records_is_a_table_not_json():
     assert not any("[{" in getattr(b, "value", "") for b in blocks)
     # without a collector the old compact JSON stays (callers that cannot register tables)
     assert any("[{" in getattr(b, "value", "") for b in _fields({"x": [{"a": 1}]}))
+
+
+# ── saved Results charts (ui-modern 02 slice 7a) ─────────────────────────
+
+
+MASTER_GOLDEN = "bb1ab14d1688d1829471ac1e64bf9565e3e3f958f2eb09730d612c88469cfb4e"
+
+
+def test_only_the_figure_name_moved_the_golden(monkeypatch):
+    """guided-results 04 (GK B (72) cond. 7): with master's row name put back in the one
+    source, the document (and the evidence hash it prints) is master's byte for byte."""
+    import hashlib
+
+    monkeypatch.setitem(FW.FIGURES["expected_shortfall"], "name", "MC LOLE")
+    monkeypatch.setitem(FW.FIGURES["study_cost_per_mwh"], "name", "LCOE")
+    ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
+    doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs={})
+    text = doc.model_copy(update={"created_at": ""}).model_dump_json()
+    assert hashlib.sha256(text.encode()).hexdigest() == MASTER_GOLDEN
+
+
+def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
+    """sha256 of the document JSON (created_at blanked) as master's assemble.py built it for this
+    evidence (ui-modern 02 slice 7a, V12); an empty `ReportFigures` must not change one byte."""
+    import hashlib
+
+    from services.reports.chart_snapshots import ReportFigures
+
+    golden = "b5f025ce43c3d76ae06cf14e79e5fafeaf21af2b15eedae8dad8f47f9663a413"
+    ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
+    for pngs in ({}, ReportFigures({}, [])):
+        doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs=pngs)
+        text = doc.model_copy(update={"created_at": ""}).model_dump_json()
+        assert hashlib.sha256(text.encode()).hexdigest() == golden
+
+
+# ── a plant with no load (template-e2e 27, TE2E-27-RUN-1) ───────────────
+
+
+def _all_text(doc: ReportDocument, ev) -> str:
+    # What a reader sees: the document. The evidence keeps the hashed wording of
+    # the no-study note (MASTER-FIXTURE-IMMUTABLE-1); the document carries the current one.
+    return json.dumps(doc.model_dump(mode="json"))
+
+
+def test_a_plant_with_no_load_gets_no_reliability_text():
+    """The IPP plant (generation only, no load) has no reliability to report: no
+    Energy Hub study sections, no adequacy surfaces or disclosures, and no "run
+    the study first" pointer to a study the site is not offered. A site with a
+    load keeps every one of them."""
+    study = _study_report()
+    ev = collect_evidence(study_report=study, eh_report=None, worksheet=None,
+                          no_reliability=True)
+    doc = evidence_only_document(ev, title="IPP", report_id="0123456789abcdef", figure_pngs={})
+    ids = set(_by_id(doc))
+    assert ids.isdisjoint(REPORT_SECTIONS)
+    assert not any(s.kind in ("eh", "adequacy") for s in ev.sections.values())
+    assert "adequacy_sections" not in ev.tables
+    assert ev.pipeline is None
+    text = _all_text(doc, ev)
+    for words in ("ReferenceDesignReport", "reliability study has been stored", "reliability target",
+                  "Reliability surfaces", "Study pipeline", "reserve margin"):
+        assert words not in text, words
+
+    kept_ev = collect_evidence(study_report=study, eh_report=None, worksheet=None)
+    kept = evidence_only_document(kept_ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
+    assert set(REPORT_SECTIONS) <= set(_by_id(kept))
+    assert "reliability study has been stored" in _all_text(kept, kept_ev)
+    assert "ReferenceDesignReport" not in _all_text(kept, kept_ev)
+
+
+def test_a_plant_with_no_load_has_a_summary_only_when_it_has_something_to_say():
+    """Its executive summary holds only disclosures and gaps (no headline to
+    point at): none of them, no summary section."""
+    from services.reports.evidence import Evidence
+
+    def has_summary(ev) -> bool:
+        doc = evidence_only_document(ev, title="IPP", report_id="0123456789abcdef", figure_pngs={})
+        return "executive_summary" in _by_id(doc)
+
+    assert not has_summary(Evidence(no_reliability=True))
+    assert has_summary(Evidence(no_reliability=True, required_disclosures=["a disclosure"]))
+    assert has_summary(Evidence(no_reliability=True, evidence_gaps=[{"subject": "s", "detail": "d"}]))
+    assert has_summary(collect_evidence(study_report=None, eh_report=None, worksheet=None))
+
+
+def test_the_no_load_flag_is_in_the_evidence_hash_only_when_set():
+    """GK B3 P2: a report from before a Load was added or removed is not served as current."""
+    from services.reports.evidence import Evidence, evidence_hash
+    plain = Evidence(required_disclosures=["a disclosure"])
+    assert evidence_hash(plain) == evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=False))
+    assert evidence_hash(plain) != evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=True))
+
+
+def test_display_lines_and_headline_labels_leave_the_hash_alone():
+    """Reports issues 14 and 16: plain lead-ins and labelled headline fields, applied at assembly."""
+    from services.reports import assemble as A
+
+    assert A._plain_line("Investment case — the inputs changed.") == "Investment case: the inputs changed."
+    assert A._plain_line("tea — LCOH skipped: no links") == (
+        "Techno-economic summary (LCOE / LCOH): LCOH skipped: no links")
+    assert A._plain_line("fmea_top — the class-B Link sweep was not run.") == (
+        "Residual failure modes (FMEA top-N): the class-B Link sweep was not run.")
+    assert A._plain_line("cost — the engine's own standing note, which travels with this result: x") == (
+        "Cost at target: the engine's own standing note, which travels with this result: x")
+    assert A._plain_line("Q — not established (x was never run)") == "Q: not established (x was never run)"
+    assert A._plain_line("Name the engine — and its fidelity") == "Name the engine — and its fidelity"
+    ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
+    ev = ev.model_copy(update={"required_disclosures": ["Investment case — the inputs changed."]})
+    doc = evidence_only_document(ev, title="T", report_id="0123456789abcdef", figure_pngs={})
+    text = json.dumps(doc.model_dump(mode="json"))
+    assert "Investment case: the inputs changed." in text and "Investment case — " not in text
+    assert doc.evidence_hash == evidence_hash(ev)       # the hash is of the collected wording
+
+
+def test_headline_labels_apply_to_the_network_headline_only():
+    from services.reports import assemble as A
+
+    out = A._fields({"cost_eur": {"total": 5.0}, "emissions_tCO2": 3.0, "basis": "b"},
+                    section_id="headline_results")
+    assert [f.key for f in out] == ["Total system cost (EUR)", "Total emissions (tCO₂)", "Cost basis"]
+    assert [f.value for f in out][:2] == ["5.00", "3.00"]            # the unit is in the label only
+    other = A._fields({"emissions_tCO2": 3.0, "basis": "b"}, section_id="capacity")
+    assert [f.key for f in other] == ["emissions_tCO2", "basis"]
+
+
+def test_chat_no_study_hint_does_not_name_the_replaced_report():
+    """Reports issue 13: the chat hint names the study, not the retired ReferenceDesignReport."""
+    from services.chat_tools import _ADEQUACY_NO_DATA_HINTS as H
+
+    assert "ReferenceDesignReport" not in H["eh_reference_design"]
+    assert "run_eh_study" in H["eh_reference_design"]
+
+
+def test_figure_tables_declare_their_right_columns():
+    """Reports issues 15 and 20: assumptions Value and the grid-readiness figures are right-aligned."""
+    from services.reports.assemble import _right_columns
+
+    assert _right_columns("template_ledger", ["Assumption", "Value", "Unit", "Source", "Note"]) == [1]
+    cols = ["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"]
+    assert _right_columns("grid_readiness", cols) == [1, 2, 4]
+    assert _right_columns("grid_readiness", cols[:4] + cols[5:]) == [1, 2]
+    assert _right_columns("fmea_top", ["Rank"]) == []

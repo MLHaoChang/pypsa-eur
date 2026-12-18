@@ -6,7 +6,7 @@ import { useChatStore, type PendingConfirmationCard } from '../store/chatStore'
 import { createChatStream, getChatHealth, postChatAbort, postChatConfirm } from '../api/chat'
 import { listUploads } from '../api/uploads'
 import ChatPanel, { guidedCardSummary, guidedToolPhrase } from './ChatPanel'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import chatStoreSource from '../store/chatStore.ts?raw'
 
@@ -549,13 +549,15 @@ describe('P26: Guided card summary line, raw call under Details', () => {
     expect(summary()).toBe('Run the equipment-failure check (FMEA)')
   })
 
-  it('Expert is unchanged: tool name as the title, JSON shown, no summary, no Details', async () => {
+  it('Expert: plain words as the title, argument rows, no JSON, no summary, no Details', async () => {
     useUIStore.setState({ uiMode: 'expert' })
     const card = await show('run_eh_study', { budget_solves: 30 }, 'execution')
     expect(summary()).toBeNull()
     expect(card.querySelector('details')).toBeNull()
-    expect(document.getElementById('chat-confirmation-title')!.textContent).toBe('run_eh_study')
-    expect(card.querySelector('pre')!.textContent).toContain('"budget_solves": 30')
+    expect(document.getElementById('chat-confirmation-title')!.textContent)
+      .toBe('Run the reliability study for this site (about 30 calculation steps)')
+    expect(card.querySelector('pre')).toBeNull()
+    expect(screen.getByTestId('chat-confirmation-args').textContent).toBe('Budget solves: 30')
   })
 
   it('Guided: Approve still answers the card', async () => {
@@ -576,13 +578,13 @@ describe('P26: a declined card in Guided', () => {
   ] })
   const toolRows = () => screen.queryAllByTestId('chat-message').filter(m => m.getAttribute('data-role') === 'tool')
 
-  it('Guided: one line "You declined — nothing was changed.", the raw line under Details', async () => {
+  it('Guided: one line "You declined. Nothing was changed.", the raw line under Details', async () => {
     seed()
     renderPanel()
     await waitFor(() => expect(toolRows()).toHaveLength(1))
     const row = toolRows()[0]
     expect(row.querySelector('[data-testid="chat-tool-label"]')!.textContent)
-      .toBe('You declined — nothing was changed.')
+      .toBe('You declined. Nothing was changed.')
     const details = row.querySelector('details') as HTMLDetailsElement
     expect(details.open).toBe(false)
     expect(details.textContent).toContain('denied: run_eh_study')
@@ -594,7 +596,7 @@ describe('P26: a declined card in Guided', () => {
     renderPanel()
     await act(async () => { (await screen.findByTestId('chat-confirm-deny')).click() })
     await waitFor(() => expect(screen.getByTestId('chat-tool-label').textContent)
-      .toBe('You declined — nothing was changed.'))
+      .toBe('You declined. Nothing was changed.'))
   })
 
   it('Expert is unchanged: both raw lines, no label', async () => {
@@ -812,7 +814,7 @@ describe('P29: Guided tool lines', () => {
     ] })
     renderPanel()
     await waitFor(() => expect(labels()).toEqual([
-      'You declined — nothing was changed.', 'Working: list what is in the network…']))
+      'You declined. Nothing was changed.', 'Working: list what is in the network…']))
   })
 
   it.each<[string, string]>([
@@ -842,8 +844,12 @@ describe('P29: Guided tool lines', () => {
 // phrase beginning "start …" (or saying what it asked for) — none falls back
 // to "use <tool words>", and none reads as a finished study.
 describe('P29 gate B1-1: start-only tools never say they finished', () => {
-  // The backend schema's own word: descriptions that begin "Start …".
-  const schema = readFileSync(resolve(process.cwd(), '..', 'backend', 'harness', 'catalogue.py'), 'utf8')
+  // The backend schema's own word: descriptions that begin "Start …". The
+  // schemas are catalogue.py plus its per-family fragments (RETRO-FRAG-1).
+  const harness = resolve(process.cwd(), '..', 'backend', 'harness')
+  const fragments = readdirSync(resolve(harness, 'catalogue_tools')).filter(f => f.endsWith('.py'))
+  const schema = [resolve(harness, 'catalogue.py'), ...fragments.map(f => resolve(harness, 'catalogue_tools', f))]
+    .map(f => readFileSync(f, 'utf8')).join('\n')
   const fromSchema = [...schema.matchAll(/"([a-z_]+)",\s*\n\s*"Start /g)].map(m => m[1])
   const START_ONLY = [...new Set([...fromSchema,
     'run_simulation', 'run_ac_pf_stage', 'run_fmea_sweep', 'run_frontier_study', 'run_mc_study',
@@ -867,7 +873,18 @@ describe('P29 gate B1-1: start-only tools never say they finished', () => {
     expect(guidedToolPhrase('mcp__tariffs__set_value')).toBe('use set value')
   })
 
-  it.each(START_ONLY)('%s has an explicit "start …" phrase', (tool) => {
+  // Start-only tools with no phrase: none (the two campus tools got theirs in
+  // retro-frag 03). A new gap fails the second test below.
+  const PHRASE_GAPS: string[] = []
+  const hasStartPhrase = (tool: string) => {
+    const phrase = guidedToolPhrase(tool)
+    return !/^use /.test(phrase) && /^start /.test(phrase) && !/_/.test(phrase)
+  }
+  it('the phrase gaps are exactly the start-only tools without a phrase', () => {
+    expect(START_ONLY.filter(t => !hasStartPhrase(t)).sort()).toEqual(PHRASE_GAPS)
+  })
+
+  it.each(START_ONLY.filter(t => !PHRASE_GAPS.includes(t)))('%s has an explicit "start …" phrase', (tool) => {
     const phrase = guidedToolPhrase(tool)
     expect(phrase).not.toMatch(/^use /)
     expect(phrase).toMatch(/^start /)

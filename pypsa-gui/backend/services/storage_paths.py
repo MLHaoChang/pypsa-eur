@@ -96,6 +96,15 @@ def storage_value(relative: Path) -> str:
     return PurePosixPath(*Path(relative).parts).as_posix()
 
 
+def _strictly_inside(full: str, root: str) -> bool:
+    """`full` lies strictly under `root`. `commonpath` handles a drive-root
+    `root` (`/`, `C:\\`), whose realpath already ends in the separator."""
+    try:
+        return full != root and os.path.commonpath([full, root]) == root
+    except ValueError:  # different drives, or a mix of absolute and relative
+        return False
+
+
 def allocate_storage_path(
     db: DBSession,
     org_id: uuid.UUID,
@@ -116,18 +125,30 @@ def allocate_storage_path(
     `exclude` drops names the caller knows are its own (a rename excludes the
     project's current directory, or a no-op rename suffixes itself).
     """
-    root = Path(get_settings().projects_root)
+    resolved_root = os.path.realpath(get_settings().projects_root)
     mine = {fold(entry) for entry in exclude}
     taken = {entry for entry in taken_names(db, org_id, org_segment) if fold(entry) not in mine}
     for _ in range(8):
         relative = storage_path_for(
             org_id, project_id, name, taken, org_segment=org_segment
         )
+        # A barrier behind `safe_dir_name`: whatever reaches here (a name, a
+        # symlink already in the root) must resolve strictly inside
+        # `projects_root`, never to the root itself.
+        full = os.path.realpath(os.path.join(resolved_root, relative))
+        if not _strictly_inside(full, resolved_root):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_kind": "invalid_project_folder",
+                    "message": f"'{name}' does not make a project folder name.",
+                },
+            )
         # `exclude` names are the CALLER'S OWN directory, so of course it
         # exists — a rename to a name that sanitises back to the current
         # directory must land on it, not allocate ` (2)` and move the data for
         # nothing.
-        if fold(relative.name) in mine or not (root / relative).exists():
+        if fold(relative.name) in mine or not os.path.exists(full):
             return relative
         taken.add(relative.name)
     raise HTTPException(
@@ -194,6 +215,6 @@ def library_file(root: Path, org_id: uuid.UUID, rel: str | Path) -> Path:
     """
     base = os.path.realpath(library_dir(root, org_id))
     full = os.path.realpath(os.path.join(base, rel))
-    if not full.startswith(base + os.sep):
+    if not _strictly_inside(full, base):
         raise ValueError("Library path points outside the org's Library directory")
     return Path(full)

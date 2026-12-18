@@ -1,0 +1,285 @@
+{
+ "answer_id": "0765709c-8a8f-4eb9-bd18-769d041be314",
+ "owner_id": "3ac96a20-ad2f-4c2f-8e9f-cf1ab48ac240",
+ "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+ "records": {
+  "0765709c-8a8f-4eb9-bd18-769d041be314": {
+   "answer_id": "0765709c-8a8f-4eb9-bd18-769d041be314",
+   "blocks": [
+    {
+     "entity_id": "L12",
+     "formula_id": "observed-nominal-capacity/1",
+     "id": "optimal_capacity",
+     "kind": "computed",
+     "metric": "optimal_capacity",
+     "path": "/optimal_capacity",
+     "source": {
+      "evidence_id": "219e1319-3ec1-4dc5-9a98-d56f6a67b272",
+      "path": "/optimal_capacity"
+     },
+     "unit": "MVA",
+     "value": 8.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "nominal-capacity-change/1",
+     "id": "capacity_change",
+     "kind": "computed",
+     "metric": "capacity_change",
+     "path": "/capacity_change",
+     "source": {
+      "evidence_id": "219e1319-3ec1-4dc5-9a98-d56f6a67b272",
+      "path": "/capacity_change"
+     },
+     "unit": "MVA",
+     "value": 0.0
+    }
+   ],
+   "definition_hash": "sha256:f8405643ad8a50dc34789ddf5510580c8c248034fca80894efa2b1d8689e72a4",
+   "expires_at": 1796561054.3620982,
+   "interpretations": [],
+   "owner_id": "3ac96a20-ad2f-4c2f-8e9f-cf1ab48ac240",
+   "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+   "receipt": {
+    "checked_block_ids": [
+     "optimal_capacity",
+     "capacity_change"
+    ],
+    "content_sha256": "15f24ef3cc6e8714872d25f009dcbd1e6ecb6ed1a8c66b3197e607982ee87313",
+    "evidence_ids": [
+     "219e1319-3ec1-4dc5-9a98-d56f6a67b272"
+    ],
+    "limitations": [],
+    "policy_version": "1",
+    "request_complete": true,
+    "request_scope": {
+     "component_class": "Line",
+     "entity_id": "L12",
+     "profile": "capacity/1",
+     "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+     "retain": false,
+     "version": 1
+    },
+    "result_slots": [
+     {
+      "disposition": "answered",
+      "metric": "optimal_capacity",
+      "requested_snapshots": 1
+     },
+     {
+      "disposition": "answered",
+      "metric": "capacity_change",
+      "requested_snapshots": 1
+     }
+    ],
+    "reviewed_claim_ids": [],
+    "reviewer_status": "not_required"
+   },
+   "record_kind": "answer",
+   "text": "Line L12. Requested snapshots (1 Jan 2026, 00:00\u201301:00).\nLine s_nom in MVA: apparent power.\nFixed capacity (not optimised).\nCapacity after the solve: 8 MVA.\nChange from the input capacity: 0 MVA.\nThe solve's nominal capacity (p_nom, e_nom or s_nom, optimised when extendable). Availability limits (s_max_pu, p_max_pu) are not applied to the figure.",
+   "turn_id": "ca81ce34-74b8-4976-9411-1ecd939fb29c",
+   "verdict": "passed",
+   "version": 1
+  },
+  "219e1319-3ec1-4dc5-9a98-d56f6a67b272": {
+   "adapter_version": "capacity/1",
+   "definition_hash": "sha256:f8405643ad8a50dc34789ddf5510580c8c248034fca80894efa2b1d8689e72a4",
+   "evidence_id": "219e1319-3ec1-4dc5-9a98-d56f6a67b272",
+   "expires_at": 1796561054.2581792,
+   "facts": [
+    {
+     "entity_id": "L12",
+     "formula_id": "observed-nominal-capacity/1",
+     "metric": "optimal_capacity",
+     "path": "/optimal_capacity",
+     "unit": "MVA",
+     "value": 8.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "nominal-capacity-change/1",
+     "metric": "capacity_change",
+     "path": "/capacity_change",
+     "unit": "MVA",
+     "value": 0.0
+    }
+   ],
+   "org_id": "831d9ec5-5aaa-4c38-b9cc-947ba09db138",
+   "owner_id": "3ac96a20-ad2f-4c2f-8e9f-cf1ab48ac240",
+   "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+   "raw": {
+    "component_class": "Line",
+    "entity_id": "L12",
+    "extendable": false,
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00"
+    ],
+    "maximum": null,
+    "nominal": 8.0,
+    "optimal": 8.0,
+    "profile": "capacity/1",
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 63.0,
+     "optimal": true
+    },
+    "valid_solve": true,
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "component_class": "Line",
+    "entity_id": "L12",
+    "profile": "capacity/1",
+    "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+    "retain": false,
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T01:00:00",
+    "entity_id": "L12",
+    "kind": "current_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "optimal_capacity",
+     "requested_snapshots": 1
+    },
+    {
+     "disposition": "answered",
+     "metric": "capacity_change",
+     "requested_snapshots": 1
+    }
+   ],
+   "solve_stamp": {
+    "exact": "0c6c70b7426d88bc5c251d330960d750e7c86532d004d2d93bb22f9cb19504ff",
+    "input": "de32b678755ba64ab8e0b5777bbd34d1b57d067792070b55598a3f0b881c2c4c"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "ba4f22831dec0e08264292d651fe22f06b2e9069083885dded29efc7e5c8d0c4",
+   "validity": {
+    "as_of": 1796474654.2581725,
+    "coverage": "requested_population",
+    "warnings": [
+     "The solve's nominal capacity (p_nom, e_nom or s_nom, optimised when extendable). Availability limits (s_max_pu, p_max_pu) are not applied to the figure."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T01:00:00",
+    "snapshots": 2,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "capacity_change": "none",
+     "optimal_capacity": "none"
+    }
+   }
+  },
+  "cc74a78e-8309-4dc0-a68b-b080f78173fe": {
+   "adapter_version": "capacity/1",
+   "definition_hash": "sha256:f8405643ad8a50dc34789ddf5510580c8c248034fca80894efa2b1d8689e72a4",
+   "evidence_id": "cc74a78e-8309-4dc0-a68b-b080f78173fe",
+   "expires_at": 1796561054.2581792,
+   "facts": [
+    {
+     "entity_id": "L12",
+     "formula_id": "observed-nominal-capacity/1",
+     "metric": "optimal_capacity",
+     "path": "/optimal_capacity",
+     "unit": "MVA",
+     "value": 8.0
+    },
+    {
+     "entity_id": "L12",
+     "formula_id": "nominal-capacity-change/1",
+     "metric": "capacity_change",
+     "path": "/capacity_change",
+     "unit": "MVA",
+     "value": 0.0
+    }
+   ],
+   "org_id": "831d9ec5-5aaa-4c38-b9cc-947ba09db138",
+   "owner_id": "3ac96a20-ad2f-4c2f-8e9f-cf1ab48ac240",
+   "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+   "raw": {
+    "component_class": "Line",
+    "entity_id": "L12",
+    "extendable": false,
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00"
+    ],
+    "maximum": null,
+    "nominal": 8.0,
+    "optimal": 8.0,
+    "profile": "capacity/1",
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 63.0,
+     "optimal": true
+    },
+    "valid_solve": true,
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "component_class": "Line",
+    "end": "2026-01-01T01:00:00",
+    "entity_id": "L12",
+    "profile": "capacity/1",
+    "project_id": "6f83478b-7bd6-473c-8cfe-e917582b4ede",
+    "retain": true,
+    "start": "2026-01-01T00:00:00",
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T01:00:00",
+    "entity_id": "L12",
+    "kind": "retained_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "optimal_capacity",
+     "requested_snapshots": 1
+    },
+    {
+     "disposition": "answered",
+     "metric": "capacity_change",
+     "requested_snapshots": 1
+    }
+   ],
+   "solve_stamp": {
+    "exact": "0c6c70b7426d88bc5c251d330960d750e7c86532d004d2d93bb22f9cb19504ff",
+    "input": "de32b678755ba64ab8e0b5777bbd34d1b57d067792070b55598a3f0b881c2c4c"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "ba4f22831dec0e08264292d651fe22f06b2e9069083885dded29efc7e5c8d0c4",
+   "validity": {
+    "as_of": 1796474654.2581725,
+    "coverage": "requested_population",
+    "warnings": [
+     "The solve's nominal capacity (p_nom, e_nom or s_nom, optimised when extendable). Availability limits (s_max_pu, p_max_pu) are not applied to the figure."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T01:00:00",
+    "snapshots": 2,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "capacity_change": "none",
+     "optimal_capacity": "none"
+    }
+   }
+  }
+ }
+}

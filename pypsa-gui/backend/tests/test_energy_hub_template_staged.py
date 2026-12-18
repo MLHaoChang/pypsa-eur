@@ -19,6 +19,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 TPL_DIR = BACKEND / "project_templates"
 sys.path.insert(0, str(TPL_DIR))
 import eh_templates as T  # noqa: E402
+from tests._year_base import build_for_solve  # noqa: E402
 
 TID = "eh_datacenter_staged"
 YEARS = [2027, 2030, 2035]
@@ -80,8 +81,28 @@ def solved(staged):
 
 
 def test_the_single_year_template_is_unchanged():
-    # the digest of master's build_eh_datacenter() before staging was added
-    assert _digest(T.build_eh_datacenter()) == "84c80723f0e72176"
+    # the digest of master's build_eh_datacenter() before staging was added;
+    # re-pinned for DC walk 05, which drops the template's stated 30/25 MVA IBR
+    # capacity so the SCR derives it from the converters.
+    # The existing campus is typed sunk since WALK-IMPROVE-1 b (GK B2 condition
+    # 2 a): with those 14 cells back at master's NaN the build is master's.
+    # Re-pinned for DC review 03: gas gensets carry the pack's efficiency (0.41).
+    import numpy as np
+
+    n = T.build_eh_datacenter()
+    typed = 0
+    for frame in ("generators", "storage_units", "links"):
+        df = getattr(n, frame)
+        rows = [a for a in T.DC_EXISTING if a in df.index]
+        assert (df.loc[rows, ["overnight_cost", "discount_rate"]] == [0.0, 0.07]).all().all()
+        df.loc[rows, ["overnight_cost", "discount_rate"]] = np.nan
+        typed += len(rows)
+    assert typed == 7
+    # DC01-OUTAGE-1: the grid supply's two assumed outage cells, back at
+    # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
+    assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
+    n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
+    assert _digest(n) == "2004dc56808b820a"
 
 
 def test_three_periods_each_a_year_of_hours_with_their_own_length(staged):
@@ -118,7 +139,10 @@ def test_the_import_follows_the_energization_schedule(staged):
 def test_one_candidate_per_period_that_outlives_the_horizon(staged):
     gens = staged.generators[staged.generators.p_nom_extendable]
     bess = staged.storage_units[staged.storage_units.p_nom_extendable]
-    assert sorted(gens.build_year) == YEARS and sorted(bess.build_year) == YEARS
+    # The smoothing battery is built once, at the first period, by design (GK C7).
+    smoothing = bess.index == "bess_smoothing_new"
+    assert smoothing.sum() == 1 and bess.build_year[smoothing].tolist() == [YEARS[0]]
+    assert sorted(gens.build_year) == YEARS and sorted(bess.build_year[~smoothing]) == YEARS
     assert "genset_new" not in staged.generators.index and "bess_new" not in staged.storage_units.index
     horizon_end = YEARS[-1] + T.DC_PERIOD_YEARS[YEARS[-1]]          # 2045
     for df in (gens, bess):
@@ -189,7 +213,7 @@ def test_the_build_scripts_verify_step_solves_every_template(tid):
     spec = importlib.util.spec_from_file_location("_tpl_build", TPL_DIR / "_build.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
-    build._verify_feasible(T.BUILDERS[tid](), tid, T.solver_config(tid))
+    build._verify_feasible(build_for_solve(T, tid), tid, T.solver_config(tid))
 
 
 def test_with_the_island_rows_the_plan_stages():

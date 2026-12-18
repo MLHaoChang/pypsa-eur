@@ -29,6 +29,50 @@ _SUCCESS_STATUSES = {"ok", "optimal"}
 # Matched against a lowercased haystack built from condition (+ optional detail).
 _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
     (
+        ("site_location_missing",),
+        "site_location_missing",
+        "The site has no location",
+        "Nothing was solved: the site has no location. Set its latitude and "
+        "longitude, then run again.",
+    ),
+    (
+        ("operational_window_failed",),
+        "operational_window_failed",
+        "A window of the operational run did not solve",
+        "The operational run on fixed sizes stopped at the window the detail names: "
+        "that window and every later one are not solved. The fixed sizes cannot serve "
+        "that window without look-ahead, or its inputs make it infeasible. Check that "
+        "window's load and limits, enable a value of lost load, or use a longer "
+        "horizon, then run again.",
+    ),
+    (
+        ("operational_refused",),
+        "operational_refused",
+        "Operational run refused before solving",
+        "The operational (rolling) run on fixed sizes cannot run as configured: the "
+        "detail names the reason (several investment periods, N-1, or a size the "
+        "freeze left open). Change that setting or use the full strategy, then run "
+        "again.",
+    ),
+    (
+        ("reserve_refused",),
+        "reserve_refused",
+        "Reserve products refused before solving",
+        "The reserve products cannot be built on this network as configured: the "
+        "detail names the product or storage and the reason. Save Commercial & "
+        "parties again to pick up the price, restore the backup string's hold, or "
+        "remove the product, then run again.",
+    ),
+    (
+        ("curtailment_refused",),
+        "curtailment_refused",
+        "Curtailable load refused before solving",
+        "The data centre's curtailable load cannot be modelled as configured: the detail "
+        "names the reason (no cooling load on dc_mv, or a maximum curtailment duration "
+        "longer than the horizon). Change that setting or clear the curtailment price, "
+        "then run again.",
+    ),
+    (
         ("validation_failed",),
         "validation",
         "Validation failed before solving",
@@ -118,6 +162,19 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
 )
 
 
+# The diagnosis runs for any condition naming "infeasible".
+_HINTED_CATEGORIES = ("infeasible", "infeasible_or_unbounded")
+
+
+def _constraint_hints() -> list[dict]:
+    """The named-constraint hints the infeasibility diagnosis just recorded."""
+    try:
+        from services.solver.diagnostics import take_constraint_hints
+        return take_constraint_hints()
+    except Exception:
+        return []
+
+
 def classify_failure(status: str | None, condition: str | None) -> dict | None:
     """
     Classify a finished solve outcome.
@@ -126,6 +183,9 @@ def classify_failure(status: str | None, condition: str | None) -> dict | None:
     otherwise a dict ``{category, title, hint, detail}`` where ``detail`` is the
     raw condition string (so the UI can still show the underlying token).
     """
+    # Taken on EVERY classification, so hints from a diagnosed solve never
+    # outlive it on this (pooled) thread and reach a later card.
+    hints = _constraint_hints()
     status_l = (status or "").strip().lower()
     cond_l = (condition or "").strip().lower()
 
@@ -142,12 +202,15 @@ def classify_failure(status: str | None, condition: str | None) -> dict | None:
     haystack = cond_l
     for needles, category, title, hint in _RULES:
         if any(n in haystack for n in needles):
-            return {
+            card = {
                 "category": category,
                 "title": title,
                 "hint": hint,
                 "detail": condition or "",
             }
+            if hints and category in _HINTED_CATEGORIES:
+                card["constraint_hints"] = hints
+            return card
 
     # Unknown non-success outcome — generic but still actionable.
     return {

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A viewer who asks the assistant for a change now hears "You can view this project. Ask its owner for edit access." instead of a tool refusal, and a refused chat tool row reads plain words instead of its error kind.

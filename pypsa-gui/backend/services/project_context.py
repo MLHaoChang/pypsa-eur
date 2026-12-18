@@ -41,6 +41,59 @@ import pypsa
 from services.undo_service import _UndoState
 
 
+class WriteEpoch:
+    """A context's write epoch: a seqlock counter for durable readers (AA 39).
+
+    Even means no gated write is in flight; odd means one is. A gated write
+    (issue 39 (b)'s backup/restore gate, the only writer that can be rolled
+    back) calls `begin()` before it takes the backup and runs the handler,
+    and `end()` in a `finally` after it commits or restores, so a raise can
+    never leave the epoch odd. `services.network_read.ctx_read` waits for an
+    even epoch, reads, and discards the read if the epoch moved meanwhile.
+    Readers never block a writer: they hold nothing while they read.
+
+    Until (b) lands nothing in production calls `begin`/`end`, so the epoch
+    stays 0 and every read passes on the first attempt.
+    """
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition(threading.Lock())
+        self._value = 0
+        self._owner: int | None = None
+
+    @property
+    def value(self) -> int:
+        return self._value
+
+    def held_here(self) -> bool:
+        """Whether this thread began the write in flight (AA 39 (b)): a read on
+        it would wait for its own `end()`, so `ctx_read` refuses at once."""
+        return self._owner == threading.get_ident()
+
+    def held_elsewhere(self) -> bool:
+        """Whether another thread began the write in flight (AA 39 (b))."""
+        owner = self._owner
+        return owner is not None and owner != threading.get_ident()
+
+    def begin(self) -> None:
+        with self._cond:
+            self._value += 1
+            self._owner = threading.get_ident()
+
+    def end(self) -> None:
+        with self._cond:
+            self._value += 1
+            self._owner = None
+            self._cond.notify_all()
+
+    def wait_even(self, timeout: float) -> int | None:
+        """The epoch once it is even, or None when `timeout` s pass first."""
+        with self._cond:
+            if not self._cond.wait_for(lambda: self._value % 2 == 0, timeout):
+                return None
+            return self._value
+
+
 @dataclass
 class ChatState:
     """
@@ -175,6 +228,9 @@ class ProjectContext:
     # to one network object), persisted in metadata.json. A plain int for the
     # same GIL reason as `results_unsaved`; owned by `services/dirty_state.py`.
     network_revision: int = 0
+    # PG-04a F1: moved by `dirty_state.bump_inputs` (in memory only); the
+    # fingerprint cache's key, beside `network_revision`.
+    input_generation: int = 0
 
     # LRU recency stamp (B9). `time.monotonic()` of the last time this context
     # became active, was activated, was registered, or was returned as a
@@ -194,6 +250,11 @@ class ProjectContext:
     # that ctx's lock. RLock: save_project / the /run claim nest helpers that
     # re-acquire it. Unused until B4 Increment 2.
     mutation_lock: threading.RLock = field(default_factory=threading.RLock)
+
+    # Seqlock epoch for durable readers (AA 39, `WriteEpoch`). Carried forward
+    # with `mutation_lock` across reset/set, so a gated write that swaps the
+    # network ends the epoch it began; a background ctx gets its own.
+    write_epoch: WriteEpoch = field(default_factory=WriteEpoch)
 
     # Per-project chatbot conversation state (chatbot integration v6 Phase 0).
     # Lifecycle mirrors `solver_state` / `undo` — carried forward by
@@ -292,7 +353,12 @@ RESULT_STATE_KEYS = (
     "eh_lever_comparison",
     "eh_dtc_stress",
     "eh_dtc_planning",
+    # DC 01: the EH study's opt-in front stage (its sibling table).
+    "eh_front",
     "last_reserve_margin",
+    # DC review 02: the CO2 limit goal's per-period caps, duals and, after an
+    # infeasible solve, its typed refusal (None when the goal is off).
+    "last_co2_cap",
     # Grid-to-process ticket 03: the binary operational check of a plan with
     # committable process units (None without one).
     "last_process_uc_check",
@@ -305,11 +371,13 @@ RESULT_STATE_KEYS = (
     # per-item frames, and the solved `ic_*` commercial terms the cost
     # breakdown needs to reconcile after a reload (spec §5.1).
     "investment_case_report",
+    # Business case 08a: the business-case report (its run record is a study key).
+    "business_case_report",
     "billing_frames",
     "last_commercial_terms",
     "ac_pf_convergence", "ac_pf_convergence_list",
-    "ac_pf_slack_bus_used", "ac_pf_stripped_voll_slacks",
-    "ac_pf_converged_count", "ac_pf_total_snapshots",
+    "ac_pf_slack_bus_used", "ac_pf_stripped_voll_slacks", "ac_pf_seeded_by",
+    "ac_pf_converged_count", "ac_pf_total_snapshots", "ac_pf_unknown_count",
     # W4b: the edit counter the load flow ran at (its freshness, like the EH
     # study's `network_revision`). Persisted beside the counter in metadata.json.
     "ac_pf_network_revision",
@@ -339,6 +407,15 @@ def cleared_result_state() -> dict[str, None]:
     """
     return {key: None for key in RESULT_STATE_KEYS}
 
+# The solve-time copy of the network (provenance-graph 14, `services/solve_snapshot.py`).
+# ★ Its own group because it fits none of the others: a solve replaces it
+# rather than resetting it (not LIFECYCLE), it is saved as `solve_snapshot.nc`
+# beside `network.nc` and must NOT go into `results_state.pkl` (not
+# RESULT_STATE), and it is no study record (not STUDY). But like those it
+# describes one project's network, so a project switch or "New" must clear
+# it: every reset path iterates a declared group, and a key in none survives.
+SOLVE_COPY_KEYS = ("solve_snapshot",)
+
 # The keys under a project's solver state that hold a long-running STUDY
 # record — the class-B/C sweep, the frontier, the sequential MC, the planning
 # loops and report generation. Report generation reads captured evidence and
@@ -354,20 +431,48 @@ def cleared_result_state() -> dict[str, None]:
 # so `pypsa_service` cannot import `study_state`, but it already imports this
 # module.
 STUDY_KEYS = ("fmea_sweep", "frontier", "mc", "coupling_loop", "margin_loop",
-             "eh_study", "investment_case", "decision_study", "report_job")
+             "eh_study", "investment_case", "business_case", "decision_study",
+             "report_job", "front")
 
 # The studies that re-solve the USER'S OWN network object in place, between
 # their iterates — so an edit landing mid-study is either overwritten by the
 # study's restore or measured as if it were the user's plan (P27a, A1). These
-# refuse component edits; the others do not, and the evidence is in the code:
-# `mc` snapshots the network under the lock and never mutates it
-# (`mc_loop_runner.py`, the `network.copy()` under `lock`), and `eh_study`
-# solves a private `network.copy()` (`eh_study.py`). `decision_study` solves
-# study-owned option forks through the queue, never the base network object
-# (`services/study/runner.py`). A key added to STUDY_KEYS must be classified
-# here on purpose.
-LIVE_NETWORK_STUDIES = frozenset({"fmea_sweep", "frontier", "coupling_loop",
-                                  "margin_loop"})
+# refuse component edits; the others do not. Since template-e2e 59 (2) there
+# are none: the margin, coupling, frontier and FMEA-sweep studies solve a
+# private copy (`private_study.enter_private_study`), as `eh_study` and
+# `front` do, `mc` only snapshots under the lock, and `decision_study` solves
+# study-owned forks through the queue. An edit during any of them is allowed
+# and reads the finished record stale (`study_state.edited_since`). The edit
+# gate stays wired to this set: a key added to STUDY_KEYS must be classified
+# here on purpose. Save, switch, load and delete stay gated on STUDY_KEYS.
+# Each study's relation to the user's network object (GK B K11): "live" re-solves
+# it in place between iterates, "private" solves a copy (or only reads the
+# network under the lock). Its keys are exactly STUDY_KEYS (pinned by a test);
+# LIVE_NETWORK_STUDIES is derived from it.
+#   fmea_sweep, frontier, coupling_loop, margin_loop: `private_study` copy.
+#   mc: snapshots arrays under the lock, solves nothing.
+#   eh_study, front: private copies (`enter_private_study`, `_private_base`).
+#   investment_case: the baseline re-solve runs on `_network_copy(n)`, planned
+#     and copied under the lock (`routers/results.py` `_ic_build_case`); the live
+#     network is only read.
+#   business_case: reads the solved network's linked outputs under the lock.
+#   decision_study: solves study-owned forks through the queue.
+#   report_job: reads.
+STUDY_NETWORK_MODE: dict[str, str] = {
+    "fmea_sweep": "private",
+    "frontier": "private",
+    "mc": "private",
+    "coupling_loop": "private",
+    "margin_loop": "private",
+    "eh_study": "private",
+    "investment_case": "private",
+    "business_case": "private",
+    "decision_study": "private",
+    "report_job": "private",
+    "front": "private",
+}
+LIVE_NETWORK_STUDIES: frozenset[str] = frozenset(
+    k for k, mode in STUDY_NETWORK_MODE.items() if mode == "live")
 
 # What each study is called in a refusal. A user who is told "a study is
 # running" cannot act; one who is told WHICH can go and deal with it.
@@ -384,7 +489,10 @@ STUDY_LABELS = {
     # Edge Investment Case P4 WP4.6b: the finance run reads the solved network's
     # result tables, so it holds the mesh like any other study.
     "investment_case": "an investment-case run",
+    # Business case 08a: reads the solved network's linked outputs, so it holds the mesh.
+    "business_case": "a business-case run",
     "report_job": "report generation",
+    "front": "a cost/reliability/CO2 front study",
 }
 
 # The studies a user can actually STOP.
@@ -401,7 +509,77 @@ STUDY_LABELS = {
 # drift the day someone REMOVES an abort.
 ABORTABLE_STUDIES = ("coupling_loop", "margin_loop", "mc", "frontier",
                      "fmea_sweep", "eh_study", "investment_case",
-                     "decision_study", "report_job")
+                     "business_case", "decision_study", "report_job", "front")
+
+# Where each study is stopped (template-e2e 59 item 3). The frontend stops
+# whatever runs before a project switch or delete through this table, and
+# reads it from `frontend/src/test/fixtures/studyAbortTable.generated.json`,
+# which `tests/test_running_study_route.py` holds equal to
+# `study_abort_table()`. The same tests fail a STUDY_KEYS entry with no path
+# here and a path that is not a mounted POST route. Paths are under
+# `/api`; `{name}` is the active project, `{study_id}` the record's.
+STUDY_ABORT_PATHS = {
+    "fmea_sweep": "/results/fmea_sweep/abort",
+    "frontier": "/results/frontier/abort",
+    "mc": "/results/mc/abort",
+    "coupling_loop": "/results/coupling_loop/abort",
+    "margin_loop": "/results/margin_loop/abort",
+    "eh_study": "/results/eh_study/abort",
+    "investment_case": "/results/investment_case/abort",
+    "business_case": "/results/business_case/abort",
+    "decision_study": "/projects/{name}/studies/{study_id}/run/abort",
+    "report_job": "/projects/{name}/reports/generate/abort",
+    "front": "/results/front/abort",
+}
+
+# A `decision_study` record runs one of four kinds, each with its own abort.
+DECISION_STUDY_ABORT_PATHS = {
+    "run": "/projects/{name}/studies/{study_id}/run/abort",
+    "tornado": "/projects/{name}/studies/{study_id}/findings/tornado/abort",
+    "supply_architectures": "/projects/{name}/studies/{study_id}/supply-architectures/abort",
+    "system_type_map": "/projects/{name}/studies/{study_id}/system-type-map/abort",
+}
+
+
+def study_abort_table() -> dict:
+    """The table both test suites read: key, label and abort path per study."""
+    return {
+        "api_prefix": "/api",
+        "studies": [{"key": k, "label": STUDY_LABELS[k],
+                     "abort_path": STUDY_ABORT_PATHS[k]} for k in STUDY_KEYS],
+        "decision_study_kinds": dict(DECISION_STUDY_ABORT_PATHS),
+    }
+
+
+def running_studies(state) -> list[dict]:
+    """
+    Every live study in ``state``, in STUDY_KEYS order, for
+    `GET /results/running_study`.
+
+    `aborting` is the live record's `stop_event.is_set()`. A record with no
+    stop event cannot be stopped from here, and a record that cannot be read
+    is skipped: both read as not running, never as an error.
+    """
+    out: list[dict] = []
+    if not state:
+        return out
+    for key in STUDY_KEYS:
+        try:
+            rec = state.get(key)
+            if not record_is_running(rec):
+                continue
+            ev = rec.get("stop_event")
+            if ev is None:
+                continue
+            aborting = bool(ev.is_set())
+            kind = study_id = None
+            if key == "decision_study":
+                kind, study_id = rec.get("kind", "run"), rec.get("study_id")
+        except Exception:                                     # noqa: BLE001
+            continue
+        out.append({"study": key, "label": STUDY_LABELS.get(key, key),
+                    "aborting": aborting, "kind": kind, "study_id": study_id})
+    return out
 
 
 def may_rewrite_user_ts(ctx: Any) -> bool:
@@ -519,6 +697,26 @@ def study_swap_refusal(state, action: str) -> str | None:
             + remedy)
 
 
+def study_write_refusal(state, action: str, where: str = "this project") -> str | None:
+    """
+    The 409 detail for a WRITE or a DELETE a live study forbids, or None.
+
+    ``study_swap_refusal`` explains why replacing the network would detach the
+    study; that is untrue for an edit or a delete, where the network stays put.
+    This one names the cause first and what to do (template-e2e 60, UX (46)):
+    "An Energy Hub study is running on this project. Wait for it to finish,
+    or abort it, then change the capacity bounds." Kept a plain string: the
+    delete route's frontend reads a string detail as the study refusal.
+    """
+    key = running_study_key(state)
+    if key is None:
+        return None
+    label = STUDY_LABELS.get(key, key)
+    remedy = ("Wait for it to finish, or abort it" if key in ABORTABLE_STUDIES
+              else "Wait for it to finish")
+    return f"{label[:1].upper()}{label[1:]} is running on {where}. {remedy}, then {action}."
+
+
 @dataclass
 class ProjectSolverState:
     """
@@ -565,17 +763,21 @@ class ProjectSolverState:
     adequacy_report: Any = None   # minimal AdequacyReport dict (target solves)
     eh_reference_design_report: Any = None  # ReferenceDesignReport dict (EH study)
     investment_case_report: Any = None  # InvestmentCaseReport dict (IC study)
+    business_case_report: Any = None    # business-case report dict (business case 08a)
     billing_frames: Any = None          # {tariff_item: DataFrame} from the billing pass
     last_commercial_terms: Any = None   # solved ic_* terms for reload-safe reconciliation
     eh_redundancy_comparison: Any = None
     eh_lever_comparison: Any = None  # Phase 3c import/storage lever table
     eh_dtc_stress: Any = None  # Phase 4a DtC stress table
     eh_dtc_planning: Any = None  # Phase 4b DtC planning table
+    eh_front: Any = None  # DC 01 EH study front stage (eh_study._stage_front)
     # The firm-capacity (reserve-margin) result of the last solve that
     # enforced one — the PERSISTED solve-time stash `/results/reserve_margin`
     # serves. Reset with the rest each solve, so a margin can never outlive
     # the plan that met it.
     last_reserve_margin: Any = None
+    # DC review 02: the CO2 limit goal's result (`services/solver/co2_cap.py`).
+    last_co2_cap: Any = None
     # Grid-to-process ticket 03: the binary operational check payload.
     last_process_uc_check: Any = None
     # F1: the sizing label of the last solve ("optimised" or the fixed source).
@@ -591,8 +793,10 @@ class ProjectSolverState:
     ac_pf_convergence_list: Any = None   # list[{snapshot, period?, ok}]
     ac_pf_slack_bus_used: Any = None
     ac_pf_stripped_voll_slacks: Any = None
+    ac_pf_seeded_by: Any = None          # list[str]: shifting transformers that seeded the PF (DGS-SEED-1)
     ac_pf_converged_count: Any = None
     ac_pf_total_snapshots: Any = None
+    ac_pf_unknown_count: Any = None      # int: snapshots with unknown convergence (AA-12)
     ac_pf_network_revision: Any = None   # int: `network_revision` at the PF's start
     # P33b D-1: the on-disk mirror of a FINISHED `eh_study` record (no thread,
     # no stop event). Result state so it rides `results_state.pkl`, but it is
@@ -601,6 +805,11 @@ class ProjectSolverState:
     # always None. The restored record is compared against `network_revision`
     # at read time (`study_state.edited_since`), never trusted as current.
     eh_study_record: Any = None
+    # Provenance-graph 14 (SOLVE_COPY_KEYS): the network the last successful solve solved
+    # (`services/solve_snapshot.py`), so a stale run serves its own figures. Neither lifecycle nor
+    # result state: saved beside `network.nc` as `solve_snapshot.nc`, not in `results_state.pkl`, and
+    # replaced by each solve (`solve_snapshot.begin`).
+    solve_snapshot: Any = None
     # ── Study records (STUDY_KEYS) — NOT persisted, NOT lifecycle ────────────
     # Each holds the record of one long-running adequacy study: status, its
     # result, the worker thread the 409 mesh tests for liveness.
@@ -632,10 +841,14 @@ class ProjectSolverState:
     # code). Its REPORT is result state (`investment_case_report`); the record
     # is not persisted, like every study record above.
     investment_case: Any = None
+    business_case: Any = None
     decision_study: Any = None
     # Transient report worker/control record. Never persisted as solve results;
     # retain while alive and clear with finished study/job records on reset.
     report_job: Any = None
+    # DC 01: the cost/reliability/CO2 front's record. Not persisted, like
+    # every study record above.
+    front: Any = None
 
     def as_dict(self) -> dict[str, Any]:
         """A plain dict with the same keys/values — the legacy `_state` shape."""

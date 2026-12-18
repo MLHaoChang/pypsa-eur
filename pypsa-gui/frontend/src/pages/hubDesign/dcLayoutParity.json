@@ -1,0 +1,158 @@
+{
+  "_comment": "DC 14 S4: the layout constants and the suggested-N cases the create form and the Expert editor use. test_dc_layout_form_parity.py holds them equal to services/dc_layout.py and models/dc_layout_spec.py; dcLayout.test.ts runs the same cases.",
+  "constants": {
+    "sizing_pf": 0.95,
+    "tol": 1e-09,
+    "max_count": 99,
+    "du_size_compute_count": 2,
+    "du_classes": [
+      "compute",
+      "support",
+      "chillers",
+      "mechanical"
+    ],
+    "core_classes": [
+      "support",
+      "chillers",
+      "mechanical"
+    ]
+  },
+  "defaults": {
+    "classes": {
+      "compute": {
+        "mva": 4.0,
+        "lv_kv": 0.48,
+        "z_pct": 6.0
+      },
+      "support": {
+        "mva": 2.0,
+        "lv_kv": 0.415,
+        "z_pct": 6.0
+      },
+      "chillers": {
+        "mva": 4.0,
+        "lv_kv": 4.16,
+        "z_pct": 6.0
+      },
+      "mechanical": {
+        "mva": 1.5,
+        "lv_kv": 0.415,
+        "z_pct": 5.0
+      }
+    },
+    "core_classes": {
+      "support": {
+        "mva": 2.0,
+        "lv_kv": 0.415,
+        "z_pct": 6.0
+      },
+      "mechanical": {
+        "mva": 1.5,
+        "lv_kv": 0.415,
+        "z_pct": 5.0
+      }
+    },
+    "shares": {
+      "core_share": 0.1,
+      "chiller_share": 0.65,
+      "mech_share": 0.25
+    },
+    "feeder_km": 0.3
+  },
+  "cases": [
+    {
+      "it_mw": 0.001,
+      "du_count": 1
+    },
+    {
+      "it_mw": 1.0,
+      "du_count": 1
+    },
+    {
+      "it_mw": 7.6,
+      "du_count": 1
+    },
+    {
+      "it_mw": 7.600000001,
+      "du_count": 1
+    },
+    {
+      "it_mw": 7.600000002,
+      "du_count": 2
+    },
+    {
+      "it_mw": 15.2,
+      "du_count": 2
+    },
+    {
+      "it_mw": 15.200000002,
+      "du_count": 3
+    },
+    {
+      "it_mw": 36.0,
+      "du_count": 5
+    },
+    {
+      "it_mw": 40.0,
+      "du_count": 6
+    },
+    {
+      "it_mw": 22.8,
+      "du_count": 3
+    },
+    {
+      "it_mw": 752.4,
+      "du_count": 99
+    },
+    {
+      "it_mw": 752.400000001,
+      "du_count": 99
+    },
+    {
+      "it_mw": 752.400001,
+      "du_count": null
+    },
+    {
+      "it_mw": 1000.0,
+      "du_count": null
+    }
+  ],
+  "basis_cases": [
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "computeCount": 3
+      },
+      "du_count": 4
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "computeMva": 5.0
+      },
+      "du_count": 4
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "computeCount": 1,
+        "computeMva": 2.0
+      },
+      "du_count": 19
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "duItMw": 6.0
+      },
+      "du_count": 6
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "duItMw": 0.3
+      },
+      "du_count": null
+    }
+  ]
+}

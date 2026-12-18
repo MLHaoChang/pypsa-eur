@@ -25,6 +25,8 @@ export const TERM_FALLBACK = {
     "The demand that must keep running even when the grid connection fails, for example servers, operating theatres or cooling.",
   grid_strength:
     "How strong the public grid is where the site connects. A weak grid limits how much solar, wind and battery equipment the site can safely connect.",
+  bess_role:
+    "What each battery is for. A load side battery smooths the site's demand and carries it through a grid failure. A generation side battery moves cheap energy to dear hours and keeps spare power in reserve. Both sides does both.",
   outage_data:
     "How often each generator or connection breaks down and how long a repair takes. The study needs this to estimate shortfall.",
   shortfall_hours:
@@ -56,6 +58,9 @@ export const TERM_FALLBACK = {
     "A hard condition you described, such as a heatwave or a dark, windless week, is applied and the plan is re-run to measure the shortfall.",
   fmea_class_d:
     "A failure you added yourself, with your own estimate of how often it happens and what one event costs. It is kept with the project.",
+  // DC chain 16: the FMECA table's cut-set column.
+  fmeca_cut_order:
+    "How many failures, this one included, take the supply to the critical load down. 1 means one failure is enough: a single point of failure.",
   fmea_engine:
     "How this row was worked out: a quick estimate for a generator, a full re-run of the plan for connections and stress scenarios, or your own figures.",
   fmea_severity:

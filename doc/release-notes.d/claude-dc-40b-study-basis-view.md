@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The data-centre study chain shows its study basis: a "What this study must meet" list in Guided's Goal card and the full criteria table with the system boundary in Expert's Solver settings, both read from the one stored basis.

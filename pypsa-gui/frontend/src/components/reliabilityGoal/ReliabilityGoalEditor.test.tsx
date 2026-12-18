@@ -6,7 +6,9 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { goal } from '../../test/fixtures/reliabilityGoal'
-import { ENS_HINT, ReliabilityGoalEditor } from './ReliabilityGoalEditor'
+import { cfePercentText, ENS_HINT, ReliabilityGoalEditor, SHORTFALL_LABEL } from './ReliabilityGoalEditor'
+import { GOAL_DEFAULT_KEY, goalPatchFromEdits } from '../../hooks/useReliabilityGoal'
+import { GOAL_KEY_SITE_TYPE } from '../../pages/hubDesign/cards/goalCardWords'
 
 afterEach(() => cleanup())
 
@@ -24,10 +26,44 @@ describe('ReliabilityGoalEditor', () => {
       expect(input(`${g}-lole`).value).toBe('3')
       expect(input(`${g}-ens`).value).toBe('0.5')
       expect(input(`${g}-draws`).value).toBe('')
-      expect(input(`${g}-draws`).placeholder).toBe('500 (default)')
+      expect(input(`${g}-draws`).placeholder).toBe('500')
       // the template's value says where it came from; a stored one does not
       expect(screen.getByTestId(`${g}-ens-template`).textContent).toBe('From the project template')
       expect(screen.queryByTestId(`${g}-lole-template`)).toBeNull()
+    })
+
+  it.each([['guided', 'hub-goal'], ['expert', 'solver-goal']] as const)(
+    '%s shows the same assumed goal: the server\'s value in the field, its chip and key (template-e2e 06)', (mode, g) => {
+      const base = goal()
+      const assumed = { ...base, target_lole_h: { ...base.target_lole_h, assumed: 2.5 } }
+      render(<ReliabilityGoalEditor mode={mode} goal={assumed} edits={{}} onChange={vi.fn()} />)
+      expect(input(`${g}-lole`).value).toBe('2.5')
+      expect(screen.getByTestId(`${g}-lole-assumed`).dataset.state).toBe('assumed')
+      expect(screen.getByTestId(`${g}-lole-assumed-source`).textContent).toBe('Site type: 2.5 h/yr')
+      expect(screen.getByTestId(`${g}-lole-key`).textContent).toBe(GOAL_KEY_SITE_TYPE)
+    })
+
+  it('the allowed shortfall has one label in Guided and Expert (template-e2e 20)', () => {
+    expect(SHORTFALL_LABEL).toBe('Allowed shortfall (hours per year)')
+    for (const [mode, g] of [['guided', 'hub-goal'], ['expert', 'solver-goal']] as const) {
+      render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} fields={['target_lole_h']} />)
+      const label = input(`${g}-lole`).closest('label')!
+      expect(label.textContent).toContain(SHORTFALL_LABEL)
+      expect(label.textContent).not.toContain('h/yr)')
+      cleanup()
+    }
+  })
+
+  it.each([['guided', 'hub-goal'], ['expert', 'solver-goal']] as const)(
+    '%s marks a default value assumed with its key, never "(default)"; typing removes it (template-e2e 20)', (mode, g) => {
+      const { rerender } = render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} />)
+      const chip = screen.getByTestId(`${g}-draws-assumed`)
+      expect(chip.textContent).toBe(`Assumed ${GOAL_DEFAULT_KEY}`)
+      expect(document.body.textContent).not.toContain('(default)')
+      rerender(<QueryClientProvider client={new QueryClient()}>
+        <ReliabilityGoalEditor mode={mode} goal={G} edits={{ mc_draws: '800' }} onChange={vi.fn()} />
+      </QueryClientProvider>)
+      expect(screen.queryByTestId(`${g}-draws-assumed`)).toBeNull()
     })
 
   it('reports only the field typed into', () => {
@@ -66,7 +102,7 @@ describe('ReliabilityGoalEditor', () => {
     }
     expect(input('hub-goal-lole').placeholder).toBe('not set')
     expect(input('hub-goal-ens').placeholder).toBe('off')
-    expect(input('hub-goal-draws').placeholder).toBe('500 (default)')
+    expect(input('hub-goal-draws').placeholder).toBe('500')
   })
 
   it('shows only the asked fields', () => {
@@ -107,5 +143,36 @@ describe('ReliabilityGoalEditor', () => {
     })
     await user.hover(trigger)
     expect(await screen.findByText(/allowed loss-of-load hours per year/)).toBeTruthy()
+  })
+})
+
+describe('the carbon-free energy target (DC study chain 24)', () => {
+  it.each([['guided', 'hub-goal'], ['expert', 'solver-goal']] as const)(
+    '%s shows the stored fraction in %, and only when given', (mode, g) => {
+      const { unmount } = render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} />)
+      expect(screen.queryByTestId(`${g}-cfe`)).toBeNull()
+      unmount()
+      render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} cfeShare={0.725} />)
+      expect(input(`${g}-cfe`).value).toBe('72.5')
+    })
+
+  it('a typed target is reported as an edit, and its error stays under its own field', () => {
+    const onChange = vi.fn()
+    render(<ReliabilityGoalEditor mode="expert" goal={G} edits={{ min_cfe_share: '-1' }}
+      onChange={onChange} cfeShare={null} />)
+    expect(screen.getByTestId('solver-goal-cfe-error')).toBeTruthy()
+    expect(screen.queryByTestId('solver-goal-error')).toBeNull()
+    fireEvent.change(input('solver-goal-cfe'), { target: { value: '60' } })
+    expect(onChange).toHaveBeenCalledWith({ min_cfe_share: '60' })
+  })
+
+  it('the patch stores a fraction; blank and 0 are no target; out of range is refused', () => {
+    expect(goalPatchFromEdits({ min_cfe_share: '60' }).patch).toEqual({ min_cfe_share: 0.6 })
+    expect(goalPatchFromEdits({ min_cfe_share: '100' }).patch).toEqual({ min_cfe_share: 1 })
+    expect(goalPatchFromEdits({ min_cfe_share: '' }).patch).toEqual({ min_cfe_share: null })
+    expect(goalPatchFromEdits({ min_cfe_share: '0' }).patch).toEqual({ min_cfe_share: null })
+    for (const bad of ['-1', '100.5', 'x']) expect(goalPatchFromEdits({ min_cfe_share: bad }).error).not.toBeNull()
+    expect(cfePercentText(null)).toBe('')
+    expect(cfePercentText(0.07)).toBe('7')
   })
 })

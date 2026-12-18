@@ -183,11 +183,19 @@ def engine_cash_flows(ws, case: InvestmentCase, series: Mapping[str, Any] | None
                              "the rate cell or a cash flow is edited")
     text(ws, npv_row + 3, 1, "Market revenue at duals")
     text(ws, npv_row + 3, 2, "reported, not in the net cash flow (the bill prices that energy)")
-    unavailable = sorted({f"{k}: {v}" for y in case.years for k, v in y.unavailable.items()})
+    unavailable = sorted({_reason(k, v) for y in case.years for k, v in y.unavailable.items()})
     for k, note in enumerate(unavailable):
         text(ws, npv_row + 5 + k, 1, "Not available" if k == 0 else None)
         text(ws, npv_row + 5 + k, 2, note)
     return npv_row
+
+
+def _reason(key: str, code: str) -> str:
+    """`key: code`, with the report's words for the code when it has them."""
+    from services.study.report import help_for
+
+    words, source = help_for(code)
+    return f"{key}: {code}" if source == "fallback" else f"{key}: {code} ({words})"
 
 
 # ── a stored case without the engine's series ─────────────────────────────

@@ -5,7 +5,7 @@
 // project; the request leaves them out so the backend reads the same value the
 // assistant does.
 import { useUIStore } from '../../store/uiStore'
-import { errorText, profilesApi, type ReadinessRow } from '../../api/profiles'
+import { errorText, profilesApi, type ProfileTechnology, type ReadinessRow } from '../../api/profiles'
 
 export interface GenerationOutcome {
   technology: 'wind' | 'solar'
@@ -26,12 +26,12 @@ export function readyRows(rows: ReadinessRow[], replace = false): ReadinessRow[]
 export function notReadyReason(rows: ReadinessRow[]): string {
   if (rows.length === 0) return 'There is no wind or solar generator in this model.'
   const missing = rows.filter(r => r.coord_source === 'missing').length
-  const kept = rows.filter(r => r.profile === 'uploaded' || r.profile === 'network_native').length
+  const kept = rows.filter(r => r.profile === 'uploaded' || r.profile === 'unrecorded' || r.profile === 'network_native').length
   const generated = rows.filter(r => r.profile === 'generated').length
   const parts: string[] = []
   if (missing) parts.push(`${missing} without a location (set the bus coordinates)`)
-  if (kept) parts.push(`${kept} with a measured file or the network’s own series, which a default never replaces`)
-  if (generated) parts.push(`${generated} already generated (tick “replace series generated earlier” to redo them)`)
+  if (kept) parts.push(`${kept} with a measured file, the network’s own series or a series with no recorded source, which a default never replaces`)
+  if (generated) parts.push(`${generated} already generated (use the row’s Generate to redo one)`)
   return `No wind or solar generator is ready: ${parts.join(', ')}.`
 }
 
@@ -51,6 +51,16 @@ export async function waitForJob(project: string, jobId: string, pollMs = 1500, 
   throw new Error(`The generation is still running: it will appear ${expert ? 'in Profile Studio’s pending list' : 'as a pending profile you can apply'} when it finishes.`)
 }
 
+/** Queue one generation and wait for its pending artifact, without applying it. */
+export async function generatePending(
+  project: string, technology: ProfileTechnology, generators: string[],
+  opts: { preset?: string; params?: Record<string, unknown> } = {}, pollMs = 1500,
+): Promise<string> {
+  const job = await profilesApi.generate(project, { points: [], from_generators: generators, technology, ...opts })
+  await waitForJob(project, job.id, pollMs)
+  return job.id
+}
+
 export async function generateAndApply(
   project: string, rows: ReadinessRow[], pollMs = 1500,
 ): Promise<GenerationOutcome[]> {
@@ -59,9 +69,8 @@ export async function generateAndApply(
     const generators = rows.filter(r => r.technology === technology).map(r => r.generator)
     if (generators.length === 0) continue
     try {
-      const job = await profilesApi.generate(project, { points: [], from_generators: generators, technology })
-      await waitForJob(project, job.id, pollMs)
-      const res = await profilesApi.applyBatch(project, job.id)
+      const jobId = await generatePending(project, technology, generators, {}, pollMs)
+      const res = await profilesApi.applyBatch(project, jobId)
       out.push({ technology, generators, applied: res.count })
     } catch (e) {
       out.push({ technology, generators, applied: 0, error: errorText(e) })

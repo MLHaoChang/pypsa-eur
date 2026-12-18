@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "_comment": "One name, unit and basis per result figure (guided-results 04). Read by services/figure_words.py (and, from guided-results 04 slice 2, the frontend); tests/test_figure_words.py pins every backend surface to these words. '{currency}' and '{money}' are filled from the investment report.",
+  "figures": {
+    "expected_shortfall": {
+      "name": "Expected shortfall",
+      "unit": "h/yr",
+      "tag": "LOLE",
+      "basis": "Expected hours a year with load not fully served (loss-of-load expectation, LOLE)"
+    },
+    "screening_shortfall": {
+      "name": "Screening expected shortfall over the modelled horizon (COPT)",
+      "unit": "h",
+      "tag": "LOLE",
+      "basis": "Capacity outage probability table over the modelled hours, not per year (LOLE)"
+    },
+    "screening_eue": {
+      "name": "Screening expected unserved energy over the modelled horizon (COPT)",
+      "unit": "MWh",
+      "tag": "EUE",
+      "basis": "Capacity outage probability table over the modelled hours, not per year (EUE)"
+    },
+    "project_npv": {
+      "name": "Project NPV at the WACC, after tax (unlevered)",
+      "unit": "{currency}",
+      "basis": "Net present value of the project's after-tax cash before financing, discounted at the WACC"
+    },
+    "project_npv_pre_tax": {
+      "name": "Project NPV at the WACC, before tax (unlevered)",
+      "unit": "{currency}",
+      "basis": "Net present value of the project's cash before tax and before financing, discounted at the WACC"
+    },
+    "project_irr": {
+      "name": "Project IRR, after tax (unlevered)",
+      "unit": "%",
+      "basis": "Internal rate of return of the project's after-tax cash before financing"
+    },
+    "project_irr_pre_tax": {
+      "name": "Project IRR, before tax (unlevered)",
+      "unit": "%",
+      "basis": "Internal rate of return of the project's cash before tax and before financing"
+    },
+    "equity_irr": {
+      "name": "Equity IRR, after tax",
+      "unit": "%",
+      "basis": "Internal rate of return of the equity cash after tax and financing"
+    },
+    "target_equity_irr": {
+      "name": "Target equity IRR, after tax",
+      "unit": "%",
+      "basis": "The after-tax equity IRR an owner-sold PPA price is solved for"
+    },
+    "equity_irr_pre_tax": {
+      "name": "Equity IRR, before tax",
+      "unit": "%",
+      "basis": "Internal rate of return of the equity cash before tax, after financing"
+    },
+    "payback_years": {
+      "name": "Payback (equity, after tax)",
+      "unit": "years",
+      "basis": "Years until the cumulative equity cash after tax and financing turns positive"
+    },
+    "equity_npv": {
+      "name": "Equity NPV, after tax (at cost of equity)",
+      "unit": "{currency}",
+      "basis": "Net present value of the equity cash after tax and financing, discounted at the cost of equity"
+    },
+    "lcoe_real": {
+      "name": "LCOE (real)",
+      "unit": "{currency}/MWh",
+      "basis": "investment case · real basis, {money}"
+    },
+    "lcoe_nominal": {
+      "name": "LCOE (finance-consistent, nominal)",
+      "unit": "{currency}/MWh",
+      "basis": "investment case · nominal basis"
+    },
+    "carrier_lcoe": {
+      "name": "Carrier LCOE (before financing and tax)",
+      "unit": "{currency}/MWh",
+      "basis": "Annualised capital and fixed O&M, plus fuel and variable O&M, per MWh the carrier produced. Storage also counts its charging energy at the bus price. No financing or tax."
+    },
+    "study_cost_per_mwh": {
+      "name": "Cost per MWh served (study)",
+      "unit": "€/MWh",
+      "basis": "The study's cost at the target divided by the energy it served. Energy shed is not counted."
+    },
+    "system_cost_per_mwh": {
+      "name": "System cost per MWh delivered (before financing and tax)",
+      "unit": "{currency}/MWh",
+      "tag": "LCOE / LCOS",
+      "basis": "Annualised capital and fixed O&M, plus fuel, variable O&M and storage charging energy at the bus price, over all energy the portfolio delivered. No financing or tax."
+    },
+    "cfe_score": {
+      "name": "Carbon-free energy (CFE) score",
+      "unit": "%",
+      "basis": "Share of the site's load, hour by hour, met by carbon-free supply in the same hour (24/7 matching); storage-shifted energy is not credited"
+    }
+  }
+}

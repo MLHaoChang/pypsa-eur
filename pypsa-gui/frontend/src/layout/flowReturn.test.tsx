@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useUIStore } from '../store/uiStore'
 import { FlowReturnButton } from './FlowReturnButton'
-import { openFlowTarget, openFlowTargetInPlace, returnToOrigin, showGridReadiness,
+import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert, returnToOrigin, showGridReadiness, withReturnFrom,
   openEconomicAssumptions, openProfileStudio } from './flowNavigation'
 
 const prop = { section: 'connection', panel: null, component: 'Link', entity: 'grid_import', field: 'p_nom' } as const
@@ -45,6 +45,26 @@ describe('fix link return to origin', () => {
     box.remove()
   })
 
+  it('Guided: Back from an Expert Add form drops the form, so a later drawer shows its own editor', () => {
+    reset({ uiMode: 'guided', activeSlidePanel: 'hubDesign', activeSection: 'carriers', creationItem: null })
+    act(() => withReturnFrom(() => {
+      openSectionInExpert('carriers')
+      useUIStore.getState().setCreationItem({ id: 'process_unit', label: 'Process unit' })
+    }))
+    expect(useUIStore.getState().uiMode).toBe('expert')
+    expect(useUIStore.getState().creationItem).not.toBeNull()
+    act(() => returnToOrigin())
+    expect(useUIStore.getState().uiMode).toBe('guided')
+    expect(useUIStore.getState().creationItem).toBeNull()
+  })
+
+  it('Back within one mode keeps an Add form the jump opened beside the view', () => {
+    reset({ uiMode: 'expert', activeSlidePanel: 'issues', activeSection: 'readiness', creationItem: null })
+    act(() => withReturnFrom(() => useUIStore.getState().setCreationItem({ id: 'bus', label: 'Bus (Node)' })))
+    act(() => returnToOrigin())
+    expect(useUIStore.getState().creationItem).toEqual({ id: 'bus', label: 'Bus (Node)' })
+  })
+
   it('Guided: the jump replaces the drawer; Back reinstates the previous one', () => {
     reset({ uiMode: 'guided', activeSlidePanel: 'hubDesign', activeSection: 'readiness', fieldDrawer: issues })
     render(<FlowReturnButton />)
@@ -74,6 +94,24 @@ describe('fix link return to origin', () => {
     fireEvent.click(screen.getByTestId('flow-return'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().fieldDrawer).toBeNull()
+  })
+
+  it('a jump that switches the mode records the mode it left; Back switches back', () => {
+    reset({ uiMode: 'guided', activeSlidePanel: 'hubDesign', activeSection: 'connection' })
+    render(<FlowReturnButton />)
+    act(() => openFlowTarget(prop))
+    expect(useUIStore.getState().uiMode).toBe('expert')
+    expect(useUIStore.getState().flowReturn?.mode).toBe('guided')
+    fireEvent.click(screen.getByTestId('flow-return'))
+    expect(useUIStore.getState().uiMode).toBe('guided')
+    expect(useUIStore.getState().activeSlidePanel).toBe('hubDesign')
+    expect(useUIStore.getState().activeSection).toBe('connection')
+    // And the other way round.
+    reset({ uiMode: 'expert', activeSlidePanel: 'issues', activeSection: 'readiness' })
+    act(() => openFlowTarget(prop))
+    expect(useUIStore.getState().flowReturn?.mode).toBe('expert')
+    fireEvent.click(screen.getByTestId('flow-return'))
+    expect(useUIStore.getState().uiMode).toBe('expert')
   })
 
   it('other navigation clears the return; opening the view already shown adds none', () => {

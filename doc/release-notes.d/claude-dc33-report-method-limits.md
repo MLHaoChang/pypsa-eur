@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The report gains a "Method and stage pipeline" chapter and a "Limitations" chapter, both read from the Study chain's stage rows; each says "not established" when the chain cannot be read.

@@ -49,7 +49,7 @@ from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
 from services.finance.incentives import Incentives, build_incentives
 from services.finance.lcos import storage_lcos
-from services.finance.metrics import irr, npv
+from services.finance.metrics import irr, npv, powers
 from services.finance.packs.base import JurisdictionPack
 from services.finance.replacements import on_axis, schedule
 from services.finance.tax import DepreciationClass, TaxLayer, TaxResult, compute_tax
@@ -381,7 +381,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         value = inc_net + _asset_costs(op, case)
         r = fin.cost_of_equity
         k = np.arange(n)
-        d = (1.0 + r) ** k
+        d = powers(1.0 + r, k)
         num = float(np.sum(value / d) - np.sum(cash["equity_post_tax"] / d))
         de = float(np.sum(e_tot / d))
         lcoe_inputs = {"energy_mwh": e_tot, "value": value}
@@ -395,7 +395,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 flags_m.append("lcoe_real_not_established:inflation_missing")
             else:
                 rr = (1.0 + r) / (1.0 + fin.inflation) - 1.0
-                de_r = float(np.sum(e_tot / (1.0 + rr) ** k))
+                de_r = float(np.sum(e_tot / powers(1.0 + rr, k)))
                 # The nominal path's guard: net-negative years (a storage-dominated
                 # investment) can leave the real denominator at or below zero.
                 if de_r > 0:

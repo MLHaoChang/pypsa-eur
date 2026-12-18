@@ -1,0 +1,19 @@
+# 01 Shard the Gridspine CI suite
+
+Status: needs-triage
+
+## Problem
+
+The `Gridspine` job (`.github/workflows/test.yaml`, `gridspine-tests`) runs the whole of `tests/gridspine` on one runner. On 2026-12-09 it took about 44 minutes of test time (2615 s), and was cancelled twice at 99 % by its 45-minute `timeout-minutes`, with no failures (#2460, jobs on `ac28365e` and `021afbd8`). Green runs on 2026-12-05 to 2026-12-08 took 27 to 35 minutes, so the suite or the runners have grown.
+
+The cap was raised to 60 minutes as a stopgap. That keeps the job inside budget, but every gridspine PR still waits about 45 minutes for one job.
+
+The slowest files on that run (seconds): `test_producer_year.py` 341, `test_year_study.py` 324, `test_frequency_cuts.py` 148, `test_campus_milp.py` 120, `test_excel_workbook.py` 115, `test_frequency_events.py` 110.
+
+## Acceptance criteria
+
+- The gridspine suite runs as a sharded matrix (as "GUI backend shard N/8" does) or under pytest-xdist, so the job's wall time is well under 30 minutes.
+- Every test still runs on every gridspine PR: no file is skipped or moved to a nightly job.
+- The `timeout-minutes` cap per shard is back below the observed time plus a margin.
+
+## Comments

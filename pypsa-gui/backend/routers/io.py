@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import csv
 import io
+import logging
 import pathlib
 import tempfile
 import zipfile
@@ -9,20 +11,27 @@ from db.models import Session as SessionRow
 from db.session import get_db
 from deps import current_session
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from models.schemas import ImportSummary
+from models.schemas import ExcelImportSummary, ImportSummary
 from services import active_project, change_log_service
+from services.asset_schema import ranges
+from services.network_read import ctx_read
 from sqlalchemy.orm import Session as DBSession
 from services.pypsa_service import PyPSAService
 from services.upload_guard import read_capped, safe_extract
 from starlette.responses import StreamingResponse
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 BASE_DIR = pathlib.Path(__file__).parent.parent
 
 
-def _build_summary(n) -> ImportSummary:
+def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
+    """The import's counts, plus ``flagged`` (``ranges.import_flags`` of the
+    candidate, taken before it is installed) when given."""
     return ImportSummary(
+        **(flagged or {}),
         buses=len(n.buses),
         generators=len(n.generators),
         lines=len(n.lines),
@@ -44,12 +53,22 @@ def _build_summary(n) -> ImportSummary:
 # as a chat-tool result (json.dumps stringifies it to "<StreamingResponse ...>").
 
 
+def _dump_netcdf(n, path) -> None:
+    with PyPSAService.get_netcdf_io_lock():
+        PyPSAService.export_network_to_netcdf(n, path)
+
+
+def _csv_folder(n, folder: str) -> str:
+    n.export_to_csv_folder(folder)
+    return folder
+
+
 def _export_netcdf_bytes() -> bytes:
-    n = PyPSAService.get_network()
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
-    with PyPSAService.get_netcdf_io_lock():
-        PyPSAService.export_network_to_netcdf(n, tmp)
+    # AA 39: read through the context's write epoch, so an export never
+    # captures a chat write that is then rolled back.
+    ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, tmp))
     data = tmp.read_bytes()
     tmp.unlink(missing_ok=True)
     change_log_service.log("export", "Network", "network.nc", "Exported network as NetCDF (.nc)")
@@ -65,15 +84,71 @@ def export_netcdf():
     )
 
 
+# EXPORT-INJECT-1: a spreadsheet runs a cell starting with one of these as a
+# formula (OWASP CSV injection). A string cell gets a leading single quote; a
+# number, negative ones included, stays a number.
+_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _escape_formula(value):
+    if isinstance(value, str) and value.startswith(_FORMULA_TRIGGERS) and not _is_number(value):
+        return "'" + value
+    return value
+
+
+def _unescape_formula(value):
+    """The GUI's own imports undo `_escape_formula`, so an export round-trips."""
+    if isinstance(value, str) and value.startswith("'") and _escape_formula(value[1:]) != value[1:]:
+        return value[1:]
+    return value
+
+
+def _map_csv_folder(folder, fn) -> None:
+    for f in pathlib.Path(folder).rglob("*.csv"):
+        with f.open(newline="", encoding="utf-8") as fh:
+            rows = [[fn(cell) for cell in row] for row in csv.reader(fh)]
+        with f.open("w", newline="", encoding="utf-8") as fh:
+            csv.writer(fh, lineterminator="\n").writerows(rows)
+
+
+def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
+    """Apply `fn` to every text cell; a formula cell counts as text, so a
+    formula the export would have written becomes an escaped string. An
+    import passes `data_only`: a workbook saved by Excel keeps each formula's
+    cached value, as PyPSA's own reader would see it."""
+    import openpyxl
+    wb = openpyxl.load_workbook(str(path), data_only=data_only)
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type in ("s", "f") and isinstance(cell.value, str):
+                    new = fn(cell.value)
+                    if new != cell.value or cell.data_type == "f":
+                        cell.value = new
+                        cell.data_type = "s"
+    wb.save(str(path))
+
+
 def _export_csv_zip_bytes() -> bytes:
-    n = PyPSAService.get_network()
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as tmpdir:
-        n.export_to_csv_folder(tmpdir)
+        # AA 39: read through the context's write epoch, into a fresh folder
+        # per attempt so a discarded read leaves no file behind; the zip after.
+        out = ctx_read(PyPSAService.get_active_context(),
+                       lambda n: _csv_folder(n, tempfile.mkdtemp(dir=tmpdir)))
+        _map_csv_folder(out, _escape_formula)
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in pathlib.Path(tmpdir).rglob("*"):
+            for f in pathlib.Path(out).rglob("*"):
                 if f.is_file():
-                    zf.write(f, f.relative_to(tmpdir))
+                    zf.write(f, f.relative_to(out))
     change_log_service.log("export", "Network", "network_csv.zip", "Exported network as CSV (zip)")
     return buf.getvalue()
 
@@ -87,16 +162,13 @@ def export_csv():
     )
 
 
-def _export_excel_bytes() -> bytes:
-    n = PyPSAService.get_network()
-    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f:
-        tmp = pathlib.Path(f.name)
+def _write_excel(n, tmp: pathlib.Path) -> None:
+    """Write the escaped workbook for `n` to `tmp` (CPU-bound; see `_export_excel_bytes`)."""
     try:
         # PyPSA appends when the path already exists. An empty mktemp file
         # is not a workbook; let its writer create the file instead.
-        tmp.unlink()
+        tmp.unlink(missing_ok=True)
         n.export_to_excel(str(tmp))
-        data = tmp.read_bytes()
     except AttributeError:
         # Fallback: write each component DataFrame as a sheet
         import openpyxl
@@ -112,25 +184,91 @@ def _export_excel_bytes() -> bytes:
                 for row in rows:
                     ws.append(row)
         wb.save(str(tmp))
-        data = tmp.read_bytes()
+    _map_xlsx_strings(tmp, _escape_formula)
+
+
+EXCEL_EXPORT_SECONDS = 540.0  # under the client's 10 min per-call timeout
+
+
+def _excel_child(nc_path: str, tmp: str, conn) -> None:
+    """The `spawn` child: load the network the parent saved and write the workbook."""
+    try:
+        import pypsa
+
+        _write_excel(pypsa.Network(nc_path), pathlib.Path(tmp))
+        conn.send(None)
+    except BaseException as exc:  # logged by the parent; the client gets a plain sentence
+        conn.send(f"{type(exc).__name__}: {exc}")
     finally:
-        tmp.unlink(missing_ok=True)
+        conn.close()
+
+
+def _export_excel_bytes() -> bytes:
+    """The network as .xlsx. An hourly year is ~30 s of pure-Python work: it runs in a
+    `spawn` child so it does not hold the GIL against other requests (a concurrent
+    CSV export took 21 s instead of 2 s when it ran in a thread). The parent hands the
+    child a .nc file and waits at most `EXCEL_EXPORT_SECONDS`."""
+    import multiprocessing
+
+    with tempfile.TemporaryDirectory(prefix="excel-export-") as d:
+        nc, tmp = str(pathlib.Path(d) / "network.nc"), str(pathlib.Path(d) / "network.xlsx")
+        # AA 39: only the .nc dump reads the network; the child works on the file.
+        ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, nc))
+        spawn = multiprocessing.get_context("spawn")
+        recv, send = spawn.Pipe(duplex=False)
+        child = spawn.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")
+        child.start()
+        send.close()
+        err = None
+        try:
+            if not recv.poll(EXCEL_EXPORT_SECONDS):
+                raise HTTPException(500, {
+                    "error_kind": "excel_export_timeout",
+                    "message": f"The Excel export did not finish within {EXCEL_EXPORT_SECONDS:g} s and was stopped. "
+                               "Try the CSV or NetCDF export, or shorten the snapshot range.",
+                    "budget_seconds": EXCEL_EXPORT_SECONDS,
+                })
+            try:
+                err = recv.recv()
+            except (EOFError, OSError):
+                err = "the export process stopped without a result"
+        finally:
+            recv.close()
+            if child.is_alive():
+                child.kill()
+            child.join(5)
+        if err:
+            logging.getLogger(__name__).error("Excel export failed: %s", err)
+            raise HTTPException(500, {
+                "error_kind": "excel_export_failed",
+                "message": "The network could not be written to Excel. Try the CSV or NetCDF export instead.",
+            })
+        data = pathlib.Path(tmp).read_bytes()
     change_log_service.log("export", "Network", "network.xlsx", "Exported network as Excel (.xlsx)")
     return data
 
 
 @router.get("/export/excel")
 def export_excel():
+    # A plain `def` route runs on the threadpool; the write itself is in a child process.
+    data = _export_excel_bytes()
     return StreamingResponse(
-        io.BytesIO(_export_excel_bytes()),
+        io.BytesIO(data),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=network.xlsx"},
     )
 
 
 def _export_matpower_text() -> str:
+    # AA 39: the whole read goes through the context's write epoch.
+    content = ctx_read(PyPSAService.get_active_context(), _matpower_text)
+    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
+    return content
+
+
+def _matpower_text(n) -> str:
     from jinja2 import Environment, FileSystemLoader
-    n = PyPSAService.get_network()
+
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
@@ -179,7 +317,6 @@ def _export_matpower_text() -> str:
         gens=gens,
         branches=branches,
     )
-    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
     return content
 
 
@@ -194,13 +331,84 @@ def export_matpower():
 
 # ── Imports ───────────────────────────────────────────────────────────────────
 
-def _reset_with_ts_clear() -> None:
-    """Reset network and clear any user-uploaded time series."""
+def _replace_with(candidate) -> None:
+    """Swap the parsed ``candidate`` in as the open network and clear any
+    user-uploaded time series. The caller holds ``PyPSAService.get_lock()``."""
     from routers.network import _restore_user_ts
     # The same workspace gets a new network: a COPY of the undo stack keeps the
     # import undoable without touching the outgoing context's own history.
-    PyPSAService.reset_network(carry="copy")
+    PyPSAService.reset_network(carry="copy", network=candidate)
+    # The imported network brings its own periods; the kept solver config's
+    # load growth multipliers follow them (homer-parity 04a).
+    from services.solver.load_growth import follow_network
+
+    follow_network(PyPSAService.get_active_context())
     _restore_user_ts({})
+
+
+def _own_costs_from_parts(candidate) -> list[str]:
+    """TCU 10 (N5): an uploaded network's investment parts own their rows' costs, as on create. A priced part
+    without a lifetime, or a non-finite one, refuses the whole import (422) before the candidate is swapped
+    in; the priced rows are re-derived. Upload routes only: opening or restoring a stored project does not
+    come through here."""
+    from services.network_crud import rederive_imported_parts
+
+    return rederive_imported_parts(candidate)
+
+
+def _rederived_note(rows: list[str]) -> str:
+    if not rows:
+        return ""
+    shown = ", ".join(rows[:10]) + (f" and {len(rows) - 10} more" if len(rows) > 10 else "")
+    return f"; costs re-derived from investment parts for {len(rows)} row(s): {shown}"
+
+
+def _unreadable(what: str) -> HTTPException:
+    return HTTPException(422, {
+        "error_kind": "import_unreadable",
+        "message": f"The file is not a readable {what} with at least one bus; "
+                   "the open network is unchanged.",
+    })
+
+
+def _parse_candidate(what: str, parse, *, check_names: bool = True):
+    """LC-43c: parse an uploaded file into a NEW network that is not yet open.
+
+    Each import used to reset the open network first and parse into the blank
+    one, so a file that did not parse left the session with no project and
+    without its unsaved edits, and a MATPOWER file with no tables "imported" as
+    an empty network. Parsing into a candidate means a refusal, for whatever
+    reason, leaves the open project exactly as it was; `_replace_with` swaps
+    the candidate in only once it has parsed and passed the name checks.
+    The candidate is no one's network yet, so it is parsed WITHOUT
+    `PyPSAService.get_lock()`: the lock is held for the swap only.
+
+    A route's own refusal (an HTTPException, such as an unsafe zip member or a
+    bad baseMVA) keeps its status and detail; any other parse failure, and a
+    file that parses to no buses at all, is 422 ``import_unreadable``.
+    """
+    import pypsa
+
+    candidate = pypsa.Network()
+    candidate.name = "Untitled Project"
+    try:
+        parse(candidate)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any parser failure is one refusal
+        # The catch also covers our own mapping code (the CSV formula unescape,
+        # the workbook rows, the MATPOWER tables): log the traceback so a bug
+        # there is not hidden behind the user's 422 (GK B 53, I2).
+        logger.warning("import of a %s refused as unreadable", what, exc_info=True)
+        raise _unreadable(what) from exc
+    if candidate.buses.empty:
+        # A zip of no PyPSA tables, a workbook of no component sheets or a
+        # MATPOWER file of no `mpc.bus` rows "parses" to an empty network.
+        raise _unreadable(what)
+    _refuse_reserved_buses(candidate)
+    if check_names:
+        _refuse_invalid_names(candidate)
+    return candidate
 
 
 def _unbind_session(db: DBSession, session: SessionRow | None) -> None:
@@ -221,9 +429,8 @@ def _unbind_session(db: DBSession, session: SessionRow | None) -> None:
     the same swap with content, so it needs the same un-pointing — which is
     also exactly what the UI does on its side, `setCurrentProject(null)`.
 
-    Called on SUCCESS only. A refused import (`_refuse_reserved_buses`) raises
-    before this, leaving the session on the project it was on, which is still
-    resident and untouched — the reset landed in the scratch slot, not there.
+    Called on SUCCESS only. A refused import (`_parse_candidate`) raises
+    before the swap, leaving the session on the project it was on, untouched.
     `session` is None in local mode, where there is no pointer to move.
     """
     if session is not None:
@@ -232,23 +439,21 @@ def _unbind_session(db: DBSession, session: SessionRow | None) -> None:
 
 def _refuse_reserved_buses(n) -> None:
     """An imported network may not name a bus `ic:…` (the commercial reference
-    frames' namespace, P2 WP2.2-0): the import is undone and refused."""
+    frames' namespace, P2 WP2.2-0): the import is refused before it is opened."""
     from services.commercial.settlement_inputs import reserved_bus_name
 
     bad = [str(b) for b in n.buses.index if reserved_bus_name(b)]
     if bad:
-        _reset_with_ts_clear()
         raise HTTPException(422, f"bus names starting 'ic:' are reserved: {bad[:5]}")
 
 
 def _refuse_invalid_names(n) -> None:
     """OPEN-ITEMS item 8: an imported network may not bring in a name the
-    create routes would refuse. The import is undone and refused, as above."""
+    create routes would refuse. The import is refused before it is opened, as above."""
     from services.component_names import invalid_names_in_network, refuse_invalid_names
 
     bad = invalid_names_in_network(n)
     if bad:
-        _reset_with_ts_clear()
         refuse_invalid_names(bad)
 
 
@@ -263,19 +468,22 @@ async def import_netcdf(
         f.write(data)
         tmp = pathlib.Path(f.name)
     try:
+        with PyPSAService.get_netcdf_io_lock():
+            n = _parse_candidate(
+                "netCDF network",
+                lambda c: PyPSAService.import_network_from_netcdf(c, tmp),
+            )
+        rederived = _own_costs_from_parts(n)
+        flagged = ranges.import_flags(n)
         with PyPSAService.get_lock():
-            _reset_with_ts_clear()
-            n = PyPSAService.get_network()
-            with PyPSAService.get_netcdf_io_lock():
-                PyPSAService.import_network_from_netcdf(n, tmp)
-                _refuse_reserved_buses(n)
-                _refuse_invalid_names(n)
+            _replace_with(n)
     finally:
         tmp.unlink(missing_ok=True)
-    summary = _build_summary(n)
+    summary = _build_summary(n, flagged)
     change_log_service.log(
         "import", "Network", file.filename or "network.nc",
-        f"Imported NetCDF '{file.filename}': {summary.buses} buses, {summary.generators} generators, {summary.snapshots} snapshots",
+        f"Imported NetCDF '{file.filename}': {summary.buses} buses, {summary.generators} generators, {summary.snapshots} snapshots"
+        + _rederived_note(rederived),
     )
     _unbind_session(db, session)
     return summary
@@ -288,22 +496,27 @@ async def import_csv(
     session: SessionRow | None = Depends(current_session),
 ):
     import zipfile as _zip
+    from services.adequacy.eh_columns import normalise_eh_columns
     data = await read_capped(file)
     with tempfile.TemporaryDirectory() as tmpdir:
-        with _zip.ZipFile(io.BytesIO(data)) as zf:
-            safe_extract(zf, tmpdir)
+
+        def parse(c):
+            with _zip.ZipFile(io.BytesIO(data)) as zf:
+                safe_extract(zf, tmpdir)
+            _map_csv_folder(tmpdir, _unescape_formula)
+            c.import_from_csv_folder(tmpdir)
+
+        n = _parse_candidate("CSV bundle (a .zip of PyPSA CSV tables)", parse)
+        normalise_eh_columns(n)
+        rederived = _own_costs_from_parts(n)
+        flagged = ranges.import_flags(n)
         with PyPSAService.get_lock():
-            _reset_with_ts_clear()
-            n = PyPSAService.get_network()
-            n.import_from_csv_folder(tmpdir)
-            _refuse_reserved_buses(n)
-            _refuse_invalid_names(n)
-            from services.adequacy.eh_columns import normalise_eh_columns
-            normalise_eh_columns(n)
-    summary = _build_summary(n)
+            _replace_with(n)
+    summary = _build_summary(n, flagged)
     change_log_service.log(
         "import", "Network", file.filename or "network_csv.zip",
-        f"Imported CSV zip '{file.filename}': {summary.buses} buses, {summary.generators} generators, {summary.snapshots} snapshots",
+        f"Imported CSV zip '{file.filename}': {summary.buses} buses, {summary.generators} generators, {summary.snapshots} snapshots"
+        + _rederived_note(rederived),
     )
     _unbind_session(db, session)
     return summary
@@ -315,49 +528,27 @@ async def import_excel(
     db: DBSession = Depends(get_db),
     session: SessionRow | None = Depends(current_session),
 ):
-    import openpyxl
+    """An older-layout workbook (PyPSA's own export, raw-named sheets) replaces the open network.
+
+    Read by the input workbook's reader (`services.excel_workbook.prepare`), which
+    reports what it cannot read. The input workbook itself is refused (422
+    ``import_as_new_project``, IMPORT-FLOW-1): it is previewed and imported as a
+    new project (`routers.workbook`).
+    """
+    from services import excel_workbook
+
     data = await read_capped(file)
-    wb = openpyxl.load_workbook(io.BytesIO(data))
-    component_map = {
-        "buses": "Bus", "generators": "Generator", "lines": "Line",
-        "links": "Link", "loads": "Load", "storage_units": "StorageUnit",
-        "stores": "Store", "transformers": "Transformer",
-    }
+    prep = excel_workbook.prepare(data, file.filename, new_project=False)
+    n = prep.network
+    n.name = "Untitled Project"
+    flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
-        _reset_with_ts_clear()
-        n = PyPSAService.get_network()
-        if "network" in wb.sheetnames:
-            # Native PyPSA exports include network/snapshot/dynamic sheets.
-            # Keep their horizon and series; legacy custom component sheets
-            # continue through the existing parser below.
-            with tempfile.TemporaryDirectory() as directory:
-                native_file = pathlib.Path(directory) / "network.xlsx"
-                native_file.write_bytes(data)
-                n.import_from_excel(str(native_file), engine="openpyxl")
-        else:
-            for sheet_name in wb.sheetnames:
-                comp_class = component_map.get(sheet_name)
-                if comp_class is None:
-                    continue
-                ws = wb[sheet_name]
-                headers = [cell.value for cell in next(ws.iter_rows(min_row=1, max_row=1))]
-                for row in ws.iter_rows(min_row=2, values_only=True):
-                    row_dict = dict(zip(headers, row))
-                    name = row_dict.pop("name", row_dict.pop(headers[0], None))
-                    if name:
-                        try:
-                            n.add(comp_class, str(name), **{k: v for k, v in row_dict.items() if v is not None})
-                        except Exception:
-                            pass
-        _refuse_reserved_buses(n)
-        _refuse_invalid_names(n)
-        # P14: typed eh_* tags (a sheet's TRUE/1/blank → bool; netCDF-safe).
-        from services.adequacy.eh_columns import normalise_eh_columns
-        normalise_eh_columns(n)
-    summary = _build_summary(n)
+        _replace_with(n)
+    summary = ExcelImportSummary(**_build_summary(n, flagged).model_dump(), report=prep.report.to_dict())
     change_log_service.log(
         "import", "Network", file.filename or "network.xlsx",
-        f"Imported Excel '{file.filename}': {summary.buses} buses, {summary.generators} generators",
+        f"Imported Excel '{file.filename}': {summary.buses} buses, {summary.generators} generators"
+        + _rederived_note(prep.rederived),
     )
     _unbind_session(db, session)
     return summary
@@ -369,14 +560,16 @@ async def import_matpower(
     db: DBSession = Depends(get_db),
     session: SessionRow | None = Depends(current_session),
 ):
-    data = (await read_capped(file)).decode("utf-8")
+    data = await read_capped(file)
+    # No `_refuse_invalid_names`: every MATPOWER name is built from an int.
+    n = _parse_candidate(
+        "MATPOWER case", lambda c: _parse_matpower(c, data.decode("utf-8")),
+        check_names=False,
+    )
+    flagged = ranges.import_flags(n)
     with PyPSAService.get_lock():
-        _reset_with_ts_clear()
-        n = PyPSAService.get_network()
-        _parse_matpower(n, data)
-        _refuse_reserved_buses(n)
-        # No `_refuse_invalid_names`: every MATPOWER name is built from an int.
-    summary = _build_summary(n)
+        _replace_with(n)
+    summary = _build_summary(n, flagged)
     change_log_service.log(
         "import", "Network", file.filename or "network.m",
         f"Imported MATPOWER '{file.filename}': {summary.buses} buses, {summary.generators} generators",

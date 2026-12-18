@@ -20,9 +20,13 @@ from services.period_utils import (
 )
 from services.results.load_frames import corrected_marginal_prices
 
+#: MWh of H2 per kg on the lower heating value (1 kg = 33.33 kWh): EUR/MWh x this = EUR/kg,
+#: MWh / this = kg. The one factor `compute_lcoh` and the headline's kg/h card use.
+MWH_PER_KG_H2 = 0.03333
 
 
-def compute_lcoh(n, cfg, *, result_df):
+
+def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     """
     Levelised cost of hydrogen per electrolyser Link.
 
@@ -33,7 +37,9 @@ def compute_lcoh(n, cfg, *, result_df):
     import math
 
     import pandas as _pd
-    from services.solver_service import fom_per_horizon, with_periodized_cost_defaults
+    from services.compare.economics import hourly_marginal_cost, link_output_t, vom_t
+    from services.solver_service import fom_per_horizon
+    from services.solver.periodized_costs import periodized_cost_view
 
 
     links_df = n.links
@@ -73,12 +79,12 @@ def compute_lcoh(n, cfg, *, result_df):
     energy_weights = snapshot_weights(n, "generators")
 
     try:
-        with with_periodized_cost_defaults(n, cfg):
+        with periodized_cost_view(n, cfg) as view:
             # `.copy()` is load-bearing: for an asset without overnight_cost
             # PyPSA returns the `capital_cost` COLUMN itself, and the fill's
             # revert restores the typed values into that same object on exit,
             # so an uncopied read here would lose the horizon scaling.
-            cap_costs = n.c["Link"].capital_cost
+            cap_costs = view.c["Link"].capital_cost
             if not isinstance(cap_costs, _pd.Series):
                 cap_costs = _pd.Series(cap_costs, index=links_df.index)
             cap_costs = cap_costs.copy()
@@ -98,6 +104,18 @@ def compute_lcoh(n, cfg, *, result_df):
         fom_costs = fom_per_horizon(n, links_df["fom_cost"])
     else:
         fom_costs = _pd.Series(0.0, index=links_df.index)
+
+    # assistant-assurance 17 (after the electrolyser filter, so a network
+    # without one keeps its empty answer): an integer (MIP) solve's bus prices are 0.0, not
+    # prices, so the electricity-cost term (and the LCOH) is not established.
+    # `price_limit` is the caller's judgement of the solve that wrote the
+    # prices (the route's `solved_price_limit`); without one, `n` under `cfg`.
+    from harness.solve_validity import MIP_PRICES_TEXT, mip_price_limit
+    if price_limit is ...:
+        price_limit = mip_price_limit(n, cfg)
+    if price_limit is not None:
+        return {"rows": [], "total": None, "currency": "EUR",
+                "unavailable_reason": price_limit, "message": MIP_PRICES_TEXT}
 
     # bus0 marginal prices for the electricity-cost term. Use the merit-order
     # SUBSIDY-REMOVED duals (the same correction asset_economics and the Compare
@@ -217,9 +235,10 @@ def compute_lcoh(n, cfg, *, result_df):
         # snapshot represents the link running in fuel-cell mode and isn't
         # part of H2 production cost.
         consume = disp.clip(lower=0)
-        weighted_consume = consume * energy_weights
-        consume_mwh = float(weighted_consume.sum())
-        if consume_mwh <= 0:
+        # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
+        h2_t = link_output_t(disp, eff, energy_weights)
+        h2_produced_mwh = float(h2_t.sum())
+        if h2_produced_mwh <= 0:
             # Link wasn't dispatched as a consumer during this run.
             rows.append({
                 "name": name,
@@ -239,7 +258,11 @@ def compute_lcoh(n, cfg, *, result_df):
         # Variable OPEX (€): Σ |p0| × marginal_cost × weight. Use |p0| so
         # reverse-flow snapshots still attract their marginal cost (PyPSA's
         # convention).
-        vom_cost = float((disp.abs() * mc * weights).sum()) if mc > 0 else 0.0
+        # Reports 12: an hourly VOM (`links_t.marginal_cost`) prices each hour as the LP does, the
+        # static column otherwise; `vom_t` is the rule compare/economics.py applies too (a negative
+        # price is booked, a non-finite hour books nothing).
+        vom_series = vom_t(disp.abs(), hourly_marginal_cost(n, "links", name, sns), mc, weights)
+        vom_cost = float(vom_series.sum())
 
         # Electricity input cost: bus0 marginal price × consume_t × weight.
         bus0 = links_df.at[name, "bus0"] if "bus0" in links_df.columns else None
@@ -251,9 +274,6 @@ def compute_lcoh(n, cfg, *, result_df):
             except Exception:
                 elec_cost = 0.0
 
-        # H2 produced (MWh_H2): consume × efficiency × weight.
-        h2_produced_mwh = consume_mwh * eff
-
         # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × total
         # operational years across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
@@ -263,11 +283,11 @@ def compute_lcoh(n, cfg, *, result_df):
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None
         # Convert €/MWh_H2 → €/kg using LHV: 33.33 MWh / kg
         # (1 kg H2 = 33.33 kWh = 0.03333 MWh, so €/MWh × 0.03333 → €/kg)
-        lcoh_eur_per_kg = lcoh_eur_per_mwh * 0.03333 if lcoh_eur_per_mwh is not None else None
+        lcoh_eur_per_kg = lcoh_eur_per_mwh * MWH_PER_KG_H2 if lcoh_eur_per_mwh is not None else None
 
         # Per-period breakdown for the Economics tab's period selector. For
         # each investment period:
-        #   - h2[P]  = Σ consume × weight over snapshots in P
+        #   - h2[P]  = Σ link_output_t (p0⁺ × eff × generators weight) over snapshots in P
         #   - elec[P] = Σ consume × bus0_price × weight over snapshots in P
         #   - vom[P] = Σ |p0| × mc × weight over snapshots in P
         #   - capex[P] = annuitised cc × p_nom_opt × ipw.years[P]
@@ -280,13 +300,11 @@ def compute_lcoh(n, cfg, *, result_df):
                 try:
                     consume_p = consume[mask]
                     weights_p = weights[mask]
-                    energy_weights_p = energy_weights[mask]
                 except Exception:
                     continue
-                # H₂ (energy) on the generators basis; VOM/elec (cost) on objective.
-                weighted_consume_p = consume_p * energy_weights_p
-                h2_p_mwh = float(weighted_consume_p.sum()) * eff
-                vom_p = float((disp[mask].abs() * mc * weights_p).sum()) if mc > 0 else 0.0
+                # H₂ (energy) on the generators basis (`link_output_t`); VOM/elec (cost) on objective.
+                h2_p_mwh = float(h2_t[mask].sum())
+                vom_p = float(vom_series[mask].sum())
                 elec_p = 0.0
                 if bus_prices is not None and bus0 is not None and bus0 in bus_prices.columns:
                     try:
@@ -299,7 +317,7 @@ def compute_lcoh(n, cfg, *, result_df):
                 fom_p = fom_eur_per_year * years_p
                 tot_p = capex_p + vom_p + elec_p
                 lcoh_p = tot_p / h2_p_mwh if h2_p_mwh > 0 else None
-                lcoh_p_kg = lcoh_p * 0.03333 if lcoh_p is not None else None
+                lcoh_p_kg = lcoh_p * MWH_PER_KG_H2 if lcoh_p is not None else None
                 per_period_rows.append({
                     "period": int(p),
                     "h2_produced_mwh": h2_p_mwh,
@@ -364,7 +382,7 @@ def compute_lcoh(n, cfg, *, result_df):
                 "vom_cost_eur": fb["vom_cost_eur"],
                 "electricity_cost_eur": fb["electricity_cost_eur"],
                 "lcoh_eur_per_mwh_h2": lcoh_p,
-                "lcoh_eur_per_kg_h2": lcoh_p * 0.03333 if lcoh_p is not None else None,
+                "lcoh_eur_per_kg_h2": lcoh_p * MWH_PER_KG_H2 if lcoh_p is not None else None,
             })
         total = {
             "h2_produced_mwh": fleet_h2,
@@ -373,7 +391,7 @@ def compute_lcoh(n, cfg, *, result_df):
             "vom_cost_eur": fleet_vom,
             "electricity_cost_eur": fleet_elec,
             "lcoh_eur_per_mwh_h2": fleet_lcoh,
-            "lcoh_eur_per_kg_h2": fleet_lcoh * 0.03333,
+            "lcoh_eur_per_kg_h2": fleet_lcoh * MWH_PER_KG_H2,
             "by_period": fleet_by_period_list,
         }
     return {"rows": rows, "total": total, "currency": "EUR"}

@@ -125,7 +125,7 @@
  * PYPSAGUI_PROJECTS_ROOT>/" (the root only: gate B6-1).
  *
  * P31 (deferred spec 2026-09-28 §6) — P26 (every step), with one more check
- * on each template: right after "Created '<name>' from template" the toast's
+ * on each template: right after "Created “<name>” from template" the toast's
  * box and the assistant's `chat-send` box, sampled every frame while both are
  * on screen, never intersect (C2). Then the re-gate B4 path (as in P24) on the
  * P26 data-center project, whose "no failing eh_study response after
@@ -1000,7 +1000,7 @@ function expectedHeadline(review, report) {
       : `No reliability goal was set — the study reports ${lole.toFixed(1)} h/yr of shortfall. Set a goal to certify.`
   }
   if (lole == null && target == null) {
-    return 'No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in step 3 (Goal) to get a verdict.'
+    return 'No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in section 8, Scenarios & optimisation, to get a verdict.'
   }
   const note = report?.sections?.certification?.note
   return `The study could not certify reliability: ${note ? String(note) : 'the reliability check was not part of this run.'}`
@@ -1038,7 +1038,8 @@ async function checkSiteRows(page, templateId, archetype) {
   }
   for (const b of r.critical_buses) check(critical.includes(displayName(b)), `critical row names ${displayName(b)}`)
   const wantStrength = r.scr.status === 'ok' ? 'data present'
-    : r.scr.status === 'not_required' ? 'not needed' : 'data missing'
+    : r.scr.status === 'not_required' ? 'not needed'
+      : /fills in after the run/.test(r.scr.note ?? '') ? 'final after the run' : 'data missing'
   check(strength.includes(wantStrength), `strength row: scr ${r.scr.status} → "${wantStrength}"`)
   check(outage.includes(`${r.outage_units.count} units`), `outage row: ${r.outage_units.count} units`)
   return r
@@ -1278,7 +1279,7 @@ async function phaseP24(browser) {
     await checkSite('eh_h2_hub', 'strong_grid')
     await shot(page, 'p24-h2-site')
     await runStudy('h2', { expectLole: '' , tourWhileRunning: true })
-    check(verdicts.h2.headline === 'No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in step 3 (Goal) to get a verdict.',
+    check(verdicts.h2.headline === 'No reliability goal is set for this site, so the study did not certify it — set an allowed shortfall in section 8, Scenarios & optimisation, to get a verdict.',
       'H2 hub (no goal, no shortfall number): the decided §5.5 sentence')
 
     // ── off-grid wording: the island microgrid from the Start card ────────
@@ -1903,8 +1904,8 @@ async function p26Template(browser, tpl) {
       // P26 item 6: one plain line; the technical ones are under Details / hidden.
       // P29 (B1): every tool line now has a Guided label, so the declined
       // line is one of the labels, not necessarily the first.
-      check((await byId('chat-tool-label').allTextContents()).includes('You declined — nothing was changed.'),
-        'transcript: "You declined — nothing was changed."')
+      check((await byId('chat-tool-label').allTextContents()).includes('You declined. Nothing was changed.'),
+        'transcript: "You declined. Nothing was changed."')
       const visible = await byId('chat-messages').innerText()
       check(!visible.includes('confirmation_denied') && !/^denied: /m.test(visible),
         'no confirmation_denied / "denied:" line visible')
@@ -2307,7 +2308,7 @@ async function phaseP27a(browser) {
 const MISMATCH_SENTENCE = (tab, backend) =>
   `This tab shows ${tab}, but the app is now on ${backend}. Changes from this tab are paused.`
 const STUDY_RUNNING_SWITCH =
-  'A study is still running — wait for it to finish or abort it before switching project.'
+  'A study is still running: wait for it to finish or abort it before switching project.'
 
 async function phaseP27b(browser) {
   const { project: p229 } = await phaseP229(browser)
@@ -2744,9 +2745,14 @@ async function p29Transcript(page, when) {
 const P29_BASE_MODE_KEYS = new Set(['mode_id', 'component_class', 'name', 'failure_class',
   'occurrence_per_year', 'occurrence_basis', 'severity_eur', 'criticality_eur_per_year',
   'in_metric_scope', 'engine', 'fidelity', 'rate_source', 'library_citation', 'delta_eue_mwh', 'note'])
+// C#14: the keys the ΔEUE basis adds to a row (the legacy one only on a
+// sweep record saved before it).
+const C14_DELTA_EUE_KEYS = new Set(['delta_eue_basis', 'full_outage_eue_mwh',
+  'full_horizon_eue_mwh_legacy'])
 const P29_REASONS = new Set(['no_shortfall', 'no_outage_data', 'unpriced', 'out_of_scope', null])
 const P29_CSV_HEADER = 'mode_id,failure_class,component,name,occurrence_per_year,occurrence_basis,' +
-  'severity_eur,criticality_eur_per_year,delta_eue_mwh,in_metric_scope,mitigability,engine,fidelity'
+  'severity_eur,criticality_eur_per_year,delta_eue_mwh,delta_eue_basis,in_metric_scope,mitigability,' +
+  'engine,fidelity'
 
 async function p29FmeaStep(page, L) {
   const byId = id => page.locator(`[data-testid="${id}"]`)
@@ -2773,7 +2779,7 @@ async function p29FmeaStep(page, L) {
   const rows = modes?.per_mode ?? []
   check(rows.length > 0 && rows.every(r => 'zero_reason' in r && P29_REASONS.has(r.zero_reason)),
     `every per_mode row carries zero_reason (${rows.map(r => `${r.name}=${r.zero_reason}`).join(', ')})`)
-  const extra = [...new Set(rows.flatMap(r => Object.keys(r)).filter(k => k !== 'zero_reason' && !P29_BASE_MODE_KEYS.has(k)))]
+  const extra = [...new Set(rows.flatMap(r => Object.keys(r)).filter(k => k !== 'zero_reason' && !P29_BASE_MODE_KEYS.has(k) && !C14_DELTA_EUE_KEYS.has(k)))]
   check(extra.length === 0, `no other new key on per_mode${extra.length ? `: ${extra.join(', ')}` : ''}`)
   fs.writeFileSync(path.join(args.out, 'p29-fmea_modes.json'), JSON.stringify(modes, null, 2))
   const csvButton = page.getByRole('button', { name: 'CSV', exact: true })
@@ -2941,7 +2947,7 @@ const P31_TOAST_SAMPLER = () => {
   requestAnimationFrame(tick)
 }
 
-/** C2: after "Created '<name>' from template" the toast and Send never
+/** C2: after "Created “<name>” from template" the toast and Send never
  *  intersect while both are on screen (and they WERE both on screen, so the
  *  check is not vacuous). */
 async function p31ToastCheck(page, label) {

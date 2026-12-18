@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): One word for the tax basis: the Investment tab's IRR and equity NPV headlines now read "after tax" / "before tax" from `figure_words.json`, as the project NPV does. The chat's checked investment answer moves to a new `investment-case/3` with the same words (`/2` stays as it was).

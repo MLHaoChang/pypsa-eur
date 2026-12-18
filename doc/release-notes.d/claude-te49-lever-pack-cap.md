@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The Expert Levers table and its CSV now say in plain words when the pack does not permit a lever option (e.g. an import rating above the connection's), and the cheaper-battery-duration offer never names such an option.

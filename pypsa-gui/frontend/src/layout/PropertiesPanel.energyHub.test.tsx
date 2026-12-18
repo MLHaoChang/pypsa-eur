@@ -107,7 +107,7 @@ describe('Bus card — Energy Hub section', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: /critical bus/i }))
     // A bus that is not a point of connection keeps its own short-circuit field.
     expect(screen.queryByTestId('eh-sk-readonly')).toBeNull()
-    expect(screen.getByText(/short-circuit level/i).closest('label')!.querySelector('input')).toBeTruthy()
+    expect(screen.getByText(/fault level at the connection point/i).closest('label')!.querySelector('input')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /^save$/i }))
     await vi.waitFor(() => expect(networkApi.updateBus).toHaveBeenCalledTimes(1))
     const [, payload] = vi.mocked(networkApi.updateBus).mock.calls[0]
@@ -116,7 +116,7 @@ describe('Bus card — Energy Hub section', () => {
   })
 
   it.each([['expert', 'campusElectrical'], ['guided', null]] as const)(
-    'a PoC bus shows the short-circuit level read-only and routes to Connection & grid in %s', async (mode, panel) => {
+    'a PoC bus shows the fault level read-only and routes to Connection & grid in %s', async (mode, panel) => {
       useUIStore.setState({ uiMode: mode })
       vi.mocked(networkApi.getBuses).mockResolvedValue([bus({ eh_poc: true, eh_sk_mva: 250 })])
       renderPanel()

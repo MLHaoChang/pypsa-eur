@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -30,6 +31,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy.orm import Session as DBSession
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
 from db.models import Session as SessionRow
@@ -38,11 +40,39 @@ from db.session import get_db
 from deps import current_session, optional_user, require_user
 from harness import loop as chat_service
 from harness import mcp_client
+from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
+from services import shutdown as shutdown_service
 
 logger = logging.getLogger("pypsa_gui.chat")
 
 router = APIRouter()
+
+
+class CardGoal(BaseModel):
+    """GK B (33) P5a / GK B (34) F1: the reliability goal the plan-review card
+    showed, sent back so the grant freezes exactly what the user saw."""
+
+    model_config = ConfigDict(extra="forbid")
+    value: float | None
+    unit: Literal["h/yr"]
+    source: str = Field(min_length=1, max_length=16)
+
+
+class EnvelopeDecision(BaseModel):
+    """Study harness issue 03: the user's verdict on a run's plan-review
+    card. Only this request grants, narrows or revokes an approval
+    envelope; the server writes the message."""
+
+    model_config = ConfigDict(extra="forbid")
+    task_id: str = Field(min_length=36, max_length=36)
+    verdict: Literal["unattended", "stepwise", "revoke"]
+    envelope: dict | None = None  # the user's narrowing; never wider than the profile's
+    notify_email: StrictBool = False
+    # Issue 21: the digest of the intake rows the card showed (a plan with a setup entry).
+    intake_digest: str | None = Field(default=None, min_length=64, max_length=64)
+    # P5a/F1: the goal a plain run's card showed (`envelope.goal`), echoed for the grant.
+    goal: CardGoal | None = None
 
 
 class StreamRequest(BaseModel):
@@ -109,11 +139,15 @@ class StreamRequest(BaseModel):
     # LC-23 COP-1: the user's "Continue to <card>" on the plan card. Only this
     # request clears a plan's card pause; the server writes the message.
     continue_task_id: str | None = Field(default=None, min_length=36, max_length=36)
+    envelope_decision: EnvelopeDecision | None = None
 
 
 class ConfirmRequest(BaseModel):
     token: str
     decision: str  # "approve" | "deny"
+    # LC-47: the rows a change-set card's approval applies (tool_use ids);
+    # absent means every row, and on any other card it is a 400.
+    ticked: list[str] | None = None
 
 
 class ApiKeyRequest(BaseModel):
@@ -455,6 +489,7 @@ def get_llm_settings(
     return {
         "profiles": [_profile_out(p) for p in profiles],
         "active_profile_id": active_id,
+        "roles": llm_config.load_roles(),
         "presets": llm_config.load_presets(),
     }
 
@@ -620,6 +655,30 @@ def post_llm_active(
     except llm_config.ProfileValidationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"active_profile_id": body.profile_id}
+
+
+class ProfileRoleRequest(BaseModel):
+    """An unknown role is a 422 (GK B T7); an unknown profile a 404."""
+
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["memory_analyzer"]
+    profile_id: str | None = None
+
+
+@router.post("/settings/llm/roles")
+def post_llm_role(
+    body: ProfileRoleRequest,
+    user: User | None = Depends(optional_user),
+) -> dict[str, Any]:
+    """Mark a profile for an optional role (`memory_analyzer`), or clear it
+    with `profile_id: null` so the task uses the active profile. 404s on an
+    unknown role or profile."""
+    _require_super_admin(user)
+    try:
+        roles = llm_config.set_role(body.role, body.profile_id)
+    except llm_config.ProfileValidationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"roles": roles}
 
 
 # Provider errors from `_provider_for_profile` that mean "there is no live
@@ -1025,7 +1084,9 @@ def external_pending(request: Request) -> dict:
 def get_chat_workflows(
     context: Literal["unbound", "expert", "guided"] = "unbound",
     project_kind: str | None = None,
+    project: str | None = Query(default=None, max_length=200),
     user: User | None = Depends(optional_user),
+    db: DBSession = Depends(get_db),
 ) -> dict[str, Any]:
     """
     The start menu (chat harness issue 03): the workflows offered when a chat
@@ -1038,11 +1099,16 @@ def get_chat_workflows(
     chip arrays the panel used to carry are gone. Nothing here depends on an
     LLM profile or a key: the menu renders with no key configured, like the
     launch greeting. Gated on "authenticated" like `/profiles`.
+
+    `project` is the open project; a workflow bound to templates (the
+    data-centre study chain) is offered only when that project's own
+    template, read here, is one of them.
     """
     if user is None:
         raise HTTPException(status_code=401, detail="Authentication required")
     from harness import workflows
 
+    template = _menu_template(db, user, project) if project else None
     return {
         "context": context,
         "workflows": [
@@ -1053,9 +1119,23 @@ def get_chat_workflows(
                 "opening_request": wf.opening_request,
                 "steps": [{"id": s.id, "title": s.title} for s in wf.steps],
             }
-            for wf in workflows.menu(context, project_kind)
+            for wf in workflows.menu(context, project_kind, template)
         ],
     }
+
+
+def _menu_template(db: DBSession, user: User, project: str) -> str | None:
+    """The open project's template id, resolved here so the client never
+    decides what it is offered (DC study chain 35). An unknown project, one
+    the user cannot open and an unreadable marker all read as None: the menu
+    is the same for each, so it reveals no project's existence."""
+    from services import flow_service, project_registry
+
+    try:
+        row = project_registry.resolve_project(db, user, project)
+        return (flow_service.read_template(project_registry.project_dir(row)) or {}).get("id")
+    except Exception:  # noqa: BLE001 — a 404, a denied project or an unreadable marker: no template
+        return None
 
 
 def _skills_listing() -> dict[str, Any]:
@@ -1417,7 +1497,13 @@ def checked_answer(answer_id: str, actor: User | None = Depends(optional_user)):
     from services import assurance_records
     if actor is None:
         raise HTTPException(401, "Authentication required")
-    return assurance_records.public(assurance_records.answer(str(actor.id), answer_id))
+    record = assurance_records.answer(str(actor.id), answer_id)
+    shown = assurance_records.public(record)
+    # AA-10 S7: compared, never recomputed; absent when the answer recorded no hash.
+    changed = assurance_records.definition_changed(record)
+    if changed is not None:
+        shown["definition_changed"] = changed
+    return shown
 
 
 @router.get("/evidence/{evidence_id}")
@@ -1426,6 +1512,18 @@ def checked_evidence(evidence_id: str, actor: User | None = Depends(optional_use
     if actor is None:
         raise HTTPException(401, "Authentication required")
     return assurance_records.public(assurance_records.evidence(str(actor.id), evidence_id))
+
+
+@router.get("/evidence/{evidence_id}/why/{metric}")
+def checked_evidence_why(evidence_id: str, metric: str, actor: User | None = Depends(optional_user)):
+    """Why a calculation metric an evidence record answered has its value (provenance-graph 09): the walk to the
+    raw source, window and value it was computed from, each compared with the open network now. Reads only
+    (COPILOT-1); a target it cannot answer for is `why_target_unknown` (401 signed out, 404, 422)."""
+    from services.provenance_graph.explain import TargetUnknown, explain_metric
+    try:
+        return explain_metric(None if actor is None else str(actor.id), evidence_id, metric)
+    except TargetUnknown as exc:
+        raise HTTPException(exc.status, {"error_kind": "why_target_unknown", "message": str(exc)}) from exc
 
 
 @router.get("/answers/{answer_id}/export")
@@ -1467,10 +1565,13 @@ def checked_capabilities():
 
 @router.get("/reliability/contracts")
 def checked_contracts():
-    from harness.assurance_scope import RequestScope
-    from harness.assurance import Draft, ProfileDraft
-    return {"version": 1, "request_scope": RequestScope.model_json_schema(),
-            "observed_draft": Draft.model_json_schema(), "computed_draft": ProfileDraft.model_json_schema()}
+    # The reviewed version-1 snapshot CI freezes (tests/test_assurance_contracts.py):
+    # its request_scope, observed_draft and computed_draft equal the live schemas
+    # this route served before, and the rest are additive (AA-V1-CHANGE-1).
+    import json
+
+    from harness.assurance_contracts import SNAPSHOT
+    return json.loads(SNAPSHOT.read_text())
 
 
 @router.get("/operations/{operation_id}")
@@ -1612,6 +1713,13 @@ DISCONNECT_POLL_SECONDS = 2.0
 # Issue 11 — how often GET /{session_id}/progress drains the detached ring.
 # Module-level so tests can shorten it without sleeping for a full second.
 PROGRESS_POLL_SECONDS = 0.25
+
+# Live-voice 20 — an idle GET /progress sends a `: keepalive` comment this
+# often, under common proxy idle timeouts (nginx and most load balancers
+# default to 60 s), so a proxy does not close a quiet stream whose monitor
+# still runs. A comment carries no `id:`, so it never moves Last-Event-ID.
+PROGRESS_KEEPALIVE_SECONDS = 15.0
+_PROGRESS_KEEPALIVE = b": keepalive\n\n"
 
 
 def _resolve_owned_session(
@@ -1831,11 +1939,12 @@ async def chat_stream(
                 or body.generation is not None or body.input_mode not in (None, 'text')
                 or body.message != FOLLOWUP_MESSAGE):
             raise HTTPException(422, {'error_kind': 'invalid_source_gap_followup'})
-    if (body.continuation_job_id is not None or body.continue_task_id is not None) and (
+    harness_turns = [body.continuation_job_id, body.continue_task_id, body.envelope_decision]
+    if any(v is not None for v in harness_turns) and (
             body.message or body.attachment_file_ids or body.script or body.source_gap_ref is not None
             or body.checked_scope is not None or body.checked_operation is not None
             or body.utterance_id is not None or body.generation is not None
-            or (body.continuation_job_id is not None and body.continue_task_id is not None)):
+            or sum(v is not None for v in harness_turns) > 1):
         raise HTTPException(422, {"error_kind": "invalid_continuation"})
     if body.checked_scope is not None:
         from harness.assurance_scope import validate
@@ -2101,6 +2210,8 @@ async def chat_stream(
                     ui_ack=body.ui_ack,
                     continuation_job_id=body.continuation_job_id,
                     continue_task_id=body.continue_task_id,
+                    envelope_decision=(body.envelope_decision.model_dump()
+                                       if body.envelope_decision is not None else None),
                 )
             for event_name, payload in events:
                 yield chat_service.sse_frame(event_name, payload)
@@ -2128,6 +2239,83 @@ async def chat_stream(
     )
 
 
+class RunResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_id: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+def _run_call(actor: User, call):
+    """Study harness issue 08: the plan card's run monitor. The caller's own
+    run in the active project only; anything else is `task_not_found`."""
+    from services import chat_tools
+    chat_tools.set_acting_user(actor.id)
+    return call()
+
+
+@router.get("/runs/{task_id}/view")
+def run_view(task_id: str, actor: User = Depends(require_user)) -> dict[str, Any]:
+    """The run's stages, gates, budgets, envelope and the card it waits on.
+    Reading advances nothing."""
+    return _run_call(actor, lambda: _run_view(task_id))
+
+
+def _run_act(actor: User, task_id: str, act):
+    """A click on the plan card, then the run as it now is."""
+    def call():
+        act()
+        return _run_view(task_id)
+    return _run_call(actor, call)
+
+
+def _run_view(task_id):
+    from services import run_monitor
+    return run_monitor.view(task_id, provider_ready=_profile_chat_ready(llm_config.resolve_active()))
+
+
+@router.post("/runs/{task_id}/present")
+def run_present(task_id: str, actor: User = Depends(require_user)) -> dict[str, Any]:
+    """The user has the plan card open: a card the run waits on is issued
+    now, its TTL starting at display. It approves nothing."""
+    from services import run_monitor
+    return _run_call(actor, lambda: run_monitor.present(task_id))
+
+
+@router.post("/runs/{task_id}/pause")
+def run_pause(task_id: str, actor: User = Depends(require_user)) -> dict[str, Any]:
+    from services import run_monitor
+    return _run_act(actor, task_id, lambda: run_monitor.pause(task_id))
+
+
+@router.post("/runs/{task_id}/resume")
+def run_resume(task_id: str, body: RunResumeRequest | None = None,
+               actor: User = Depends(require_user)) -> dict[str, Any]:
+    from services import run_monitor
+    session = _resolve_owned_session(body.session_id, actor) if body and body.session_id else None
+    return _run_act(actor, task_id, lambda: run_monitor.resume(task_id, session))
+
+
+class ResearchVerdictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    row_id: str = Field(min_length=1, max_length=64)
+    verdict: Literal["confirmed", "rejected"]
+
+
+@router.post("/runs/{task_id}/research")
+def run_research_verdict(task_id: str, body: ResearchVerdictRequest,
+                         actor: User = Depends(require_user)) -> dict[str, Any]:
+    """Study harness issue 09: the research card's Use this value or Reject of
+    one source row. A confirmed value is then written only through its own cards."""
+    from harness import research
+    return _run_act(actor, task_id, lambda: research.decide(task_id, body.row_id, body.verdict, by=str(actor.id)))
+
+
+@router.post("/runs/{task_id}/stop")
+def run_stop(task_id: str, actor: User = Depends(require_user)) -> dict[str, Any]:
+    """Revokes the envelope and cancels the run; nothing is reverted."""
+    from services import run_monitor
+    return _run_act(actor, task_id, lambda: run_monitor.stop(task_id))
+
+
 @router.post("/{session_id}/confirm")
 def chat_confirm(session_id: str, body: ConfirmRequest,
                  actor: User | None = Depends(optional_user)) -> dict[str, Any]:
@@ -2151,8 +2339,21 @@ def chat_confirm(session_id: str, body: ConfirmRequest,
     # answered with a 403: that keeps this route from confirming the session
     # exists, and matches the existing never-404 contract below. Wrong-replica
     # is a distinct 409 so failover cannot clear another worker's tokens.
+    from harness import runner
+    if session_id.startswith(runner.SESSION_PREFIX):
+        # Study harness issue 08: the plan card answers a run's card here. The
+        # run is re-checked at the click (GK B (1), (2)): a run the caller no
+        # longer reaches is `task_not_found`, a paused or stopped one refused.
+        from services import run_monitor
+        if actor is None:
+            run_monitor.not_found()
+        _run_call(actor, lambda: run_monitor.confirm(session_id.removeprefix(runner.SESSION_PREFIX)))
     session = _resolve_owned_session(session_id, actor)
     if session is None:
+        # LC48D-APPROVAL-1: a restart drops the session with its cards. The
+        # answer depends on the token alone, so an unknown and a foreign
+        # session still read alike.
+        refuse_if_lost_on_restart(body.token)
         raise HTTPException(
             status_code=404,
             detail={
@@ -2160,7 +2361,7 @@ def chat_confirm(session_id: str, body: ConfirmRequest,
                 "message": f"no chat session bound to {session_id!r}",
             },
         )
-    pc = session.record_decision(body.token, body.decision)
+    pc = session.record_decision(body.token, body.decision, body.ticked)
     return {
         "ok": True,
         "token": pc.token,
@@ -2289,6 +2490,36 @@ def chat_abort(session_id: str,
     return {"ok": True}
 
 
+@router.post("/{session_id}/progress/stop")
+def chat_progress_stop(session_id: str,
+                       actor: User | None = Depends(optional_user)) -> dict[str, Any]:
+    """
+    Stop monitoring (live-voice 11b): this session stops watching its jobs.
+
+    The jobs keep running and still settle and publish; cancelling one is
+    `cancel_job`. Only this session's observation ends: its solver-log
+    bridges stop at their next poll and its GET /progress stream closes.
+    Another session watching the same job keeps receiving. Idempotent:
+    `stopped` says whether a monitor was active. Owner and replica checks
+    are /abort's: a foreign session reads as unknown.
+    """
+    try:
+        session = _resolve_owned_session(session_id, actor)
+    except HTTPException as exc:
+        if exc.status_code == 409 and (
+            (exc.detail or {}).get("error_kind") == "wrong_replica"
+        ):
+            return {
+                "ok": False,
+                "reason": "wrong_replica",
+                "owner_replica_id": (exc.detail or {}).get("owner_replica_id"),
+            }
+        raise
+    if session is None:
+        return {"ok": False, "reason": "unknown_session"}
+    return {"ok": True, "stopped": session.stop_monitoring()}
+
+
 @router.get("/{session_id}/continuations")
 def chat_continuations(session_id: str, actor: User = Depends(require_user)) -> dict[str, Any]:
     """
@@ -2341,6 +2572,72 @@ def chat_dismiss_continuation(session_id: str, job_id: str,
         raise
 
 
+def _progress_project_id() -> str | None:
+    from services.pypsa_service import PyPSAService
+
+    project = PyPSAService.get_active_context().project_uuid
+    return str(project) if project else None
+
+
+def _progress_job_view(job_id: str, actor_id: str | None, session=None) -> dict | None:
+    """live-voice 11c (C1, E2): a job's view for this reader, read now.
+
+    Through the 11a adapter as the requesting actor, and only for the
+    session's open project (`outcomes.in_open_project`: a queue job by its
+    registry key, a native handle by its project id); anything it refuses is
+    served as nothing. 11e: a job's cursor served to `session` never goes
+    back (`job_adapters.job_status_after`).
+    """
+    from harness import job_adapters, outcomes
+    from services.pypsa_service import PyPSAService
+
+    if actor_id is None:
+        return None  # job_status would show an ownerless job to no one in particular
+    try:
+        view, served = job_adapters.job_status_after(
+            job_id, actor_id=actor_id,
+            floor=job_adapters.served_cursor(session, job_id),
+        )
+    except HTTPException:
+        return None
+    except Exception:  # noqa: BLE001 — an adapter fault serves nothing, the stream goes on
+        logger.exception("chat progress: job view for %s failed", job_id)
+        return None
+    if not outcomes.in_open_project(view, PyPSAService.get_active_context()):
+        return None
+    job_adapters.note_served(session, job_id, served)
+    return view
+
+
+def _progress_snapshot(session, actor_id, epoch: str, seq: int) -> dict:
+    """live-voice 11c: what a resume that cannot replay starts from."""
+    from harness import job_adapters
+    from services.pypsa_service import PyPSAService
+
+    project_id = _progress_project_id()
+    jobs = []
+    # The rows are candidates only; `_progress_job_view` is the one gate (it
+    # refuses a missing actor or project, another actor and another project).
+    rows = job_adapters.activity_jobs(
+        PyPSAService.get_active_context(),
+        owner_id=str(actor_id),
+        project_id=str(project_id),
+    )
+    # 11e: the queue and GridSpine jobs this session was handed or waited on.
+    candidates = [row["source_id"] for row in rows]
+    candidates += [j for j in job_adapters.watched_queue_jobs(session) if j not in candidates]
+    for job_id in candidates:
+        view = _progress_job_view(job_id, actor_id, session)
+        if view is not None:
+            jobs.append(view)
+    return {
+        "epoch": epoch,
+        "seq": seq,
+        "monitor_active": session.detached_monitor_active(),
+        "jobs": jobs,
+    }
+
+
 @router.get("/{session_id}/progress")
 async def chat_progress(
     session_id: str,
@@ -2351,12 +2648,22 @@ async def chat_progress(
     """
     Issue 11 — observe detached solver progress after a foreground handoff.
 
-    Drains the session's detached progress ring and emits existing
-    ``tool_progress`` SSE frames (no new frame names). Each payload carries
-    a monotonic ``cursor`` (D-I2). Pass ``?cursor=N`` to replay frames after
-    N from the session log (gap recovery) without clearing the unread ring.
+    Drains the session's detached progress ring and emits the frames in
+    ``harness.events.PROGRESS_FRAMES``. Each payload carries a monotonic
+    ``cursor`` (D-I2) and each frame an SSE ``id: <epoch>:<seq>`` (live-voice
+    11c). A ``Last-Event-ID`` header resumes after that id: same epoch with
+    the log intact replays the rest; a past epoch of this session (restart)
+    or a gap sends ``job_snapshot`` first and never replays from 0; a
+    malformed id is 400 and another session's id 409, with nothing streamed.
+    The header wins over ``?cursor=N``, the older path, which replays after
+    N from the session log without clearing the unread ring.
     Stays open while a detached monitor is active; exits once the ring is
     empty and the monitor is inactive. Ownership/replica gates match /confirm.
+    Live-voice 20: an idle stream sends a ``: keepalive`` comment every
+    ``PROGRESS_KEEPALIVE_SECONDS``, and every close the server makes itself
+    (monitor end, app shutdown, a fault) sends ``progress_end`` last, so a
+    client resumes only a close that arrives without it (and a ``shutdown``
+    end, since the quit can still be cancelled).
     """
     try:
         session = _resolve_owned_session(session_id, actor)
@@ -2378,17 +2685,110 @@ async def chat_progress(
                 "message": "cursor must be a non-negative integer",
             },
         )
+    from harness import progress_ids
+
+    # live-voice 11c: Last-Event-ID (`<epoch>:<seq>`) wins over `?cursor=`,
+    # which stays for the old client path (Q1).
+    last_event_id = request.headers.get("last-event-id")
+    resume = None
+    if last_event_id is not None:
+        try:
+            epoch, seq = progress_ids.parse_event_id(last_event_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error_kind": "invalid_progress_cursor",
+                    "message": "Last-Event-ID must be an id this stream sent",
+                },
+            ) from None
+        point, items, head = session.progress_since(epoch, seq)
+        if point == "foreign":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error_kind": "progress_cursor_foreign",
+                    "message": "Last-Event-ID belongs to another chat session",
+                },
+            )
+        resume = (point, items, head if point == "snapshot" else seq)
+    # The ownership gate above admitted this actor; its id filters every job view.
+    actor_id = str(actor.id) if actor is not None else None
+    epoch_now = session.progress_epoch()
+
+    def _framed(payload):
+        # Every logged item carries its cursor; one without (a hand-fed payload)
+        # is framed without an id rather than failing the stream.
+        cursor_of = payload.get("cursor")
+        event_id = (
+            None
+            if cursor_of is None
+            else progress_ids.format_event_id(epoch_now, int(cursor_of))
+        )
+        if payload.get("frame") != "job_terminal":
+            return chat_service.sse_frame("tool_progress", payload, event_id=event_id)
+        return chat_service.sse_frame(
+            "job_terminal",
+            {
+                "job_id": payload["job_id"],
+                "tool_use_id": payload.get("tool_use_id"),
+                "job": _progress_job_view(payload["job_id"], actor_id, session),
+                "cursor": cursor_of,
+            },
+            event_id=event_id,
+        )
+
+    async def _snapshot_frame(seq):
+        snap = await run_in_threadpool(
+            _progress_snapshot, session, actor_id, epoch_now, seq
+        )
+        return chat_service.sse_frame(
+            "job_snapshot", snap, event_id=progress_ids.format_event_id(epoch_now, seq)
+        )
+
+    def _end(reason: str) -> bytes:
+        # Live-voice 20: the last frame of every close the server makes itself,
+        # with no id. A close without it is a cut (a proxy, the network), and
+        # the client resumes it with Last-Event-ID.
+        return chat_service.sse_frame("progress_end", {"reason": reason})
 
     async def _gen():
+        try:
+            async for chunk in _frames():
+                yield chunk
+        except Exception:
+            logger.exception("progress stream for session %s failed", session_id)
+            yield _end("error")
+
+    async def _frames():
         # First drain is immediate so a short-lived ring is not held for a
-        # full poll interval before the client sees it. A resume cursor
-        # replays from the log once, then falls through to unread drains.
+        # full poll interval before the client sees it. Without Last-Event-ID
+        # the stream drains the unread ring (a `?cursor=` replays from the
+        # log once first). With it (live-voice 11c) the stream follows the
+        # log by its own cursor and never drains the shared ring, so a
+        # half-open older stream or a second tab cannot take its frames; a
+        # gap at any point is answered with a snapshot.
         idle_rounds = 0
         resume_cursor = cursor
+        follow = None
+        pending = None
+        if resume is not None:
+            point, pending, follow = resume
+            if point == "snapshot":
+                yield await _snapshot_frame(follow)
+        last_sent = time.monotonic()
         while True:
             if await request.is_disconnected():
                 return
-            if resume_cursor is not None:
+            if follow is not None:
+                if pending is None:
+                    point, pending, head = session.progress_since(epoch_now, follow)
+                    if point != "replay":
+                        follow = head
+                        yield await _snapshot_frame(follow)
+                        last_sent = time.monotonic()
+                payloads, pending = pending, None
+            elif resume_cursor is not None:
                 payloads = session.drain_detached_progress(
                     after_cursor=resume_cursor,
                 )
@@ -2396,19 +2796,33 @@ async def chat_progress(
             else:
                 payloads = session.drain_detached_progress()
             for payload in payloads:
-                yield chat_service.sse_frame("tool_progress", payload)
+                yield await run_in_threadpool(_framed, payload)
+                last_sent = time.monotonic()
+                if follow is not None:
+                    follow = int(payload["cursor"])
+            if shutdown_service.mutations_gated():
+                # The app is shutting down: its monitors end with it.
+                yield _end("shutdown")
+                return
             if session.detached_monitor_active():
                 idle_rounds = 0
+                if (
+                    not payloads
+                    and time.monotonic() - last_sent >= PROGRESS_KEEPALIVE_SECONDS
+                ):
+                    yield _PROGRESS_KEEPALIVE
+                    last_sent = time.monotonic()
                 await asyncio.sleep(PROGRESS_POLL_SECONDS)
                 continue
             if payloads:
                 idle_rounds = 0
                 await asyncio.sleep(PROGRESS_POLL_SECONDS)
                 continue
-            # Monitor gone and ring empty — one extra short wait for a late
+            # Monitor gone and nothing new — one extra short wait for a late
             # append, then close.
             idle_rounds += 1
             if idle_rounds >= 2:
+                yield _end("monitor_ended")
                 return
             await asyncio.sleep(PROGRESS_POLL_SECONDS)
 

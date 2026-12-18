@@ -3,18 +3,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Dices, Square } from 'lucide-react'
 import { resultsApi } from '../../api/simulation'
 import type {
-  ElccCandidate, ElccRow, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
+  ElccCandidate, ElccInstalled, ElccRow, McGoalVerdict, McMetrics, McRequestBody, McStatus, ElccPortfolioBlock, ElccPortfolioPeriod,
 } from '../../api/simulation'
 import { blockerMessage } from '../../utils/blockerMessage'
+import { NATIVE_OUTCOME_WORDS } from '../../components/activityWords'
+import { ASSUMED_GOAL_SOURCE } from '../../hooks/useReliabilityGoal'
+import { AssumedChip } from '../../components/AssumedChip'
 import { useUIStore } from '../../store/uiStore'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
+import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
   type AdequacyReportPayload, type CoptPayload,
 } from './adequacy'
+import { figureHint, figureName, figureUnit } from '../../utils/figureWords'
 
 // ── The sequential Monte-Carlo adequacy study (spec §5, Phase 6) ────────────
 //
@@ -106,6 +111,41 @@ export function loleStatement(m: McMetrics): string {
   }
   return `${trim(m.lole_hours)} ${unit}`
 }
+
+/** The run against the project's goal in words (walkthrough asset-investment
+ *  01): the loops' words for met and not confident (`NATIVE_OUTCOME_WORDS`).
+ *  A goal nobody set is marked beside it with the shared AssumedChip. */
+export function mcGoalText(g: McGoalVerdict): string {
+  const goal = `${trim(g.target_lole_h)} h/yr goal`
+  if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
+  if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
+  const settle = g.settle_draws != null
+    ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
+  return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`
+}
+
+/** Why the Expert verdict can differ from the Guided one (HOLISTIC-1, fleet
+ *  note): MC samples the open network, where a sizable asset counts at its
+ *  last solve's size (`copt.solved_capacity`), 0 MW before one; the Guided
+ *  verdict uses the study's sized design. */
+export const MC_FLEET_NOTE = 'Samples the network as it stands: an asset a solve sizes counts at the '
+  + 'last solve\'s size, and as 0 MW until a solve builds it; the Guided verdict uses the sized design.'
+
+/** An ELCC row's capacity (walkthrough 07): a vre row's `nameplate_mw` is its
+ *  PEAK output, so it says so, with the installed capacity beside it. */
+export function elccSize(r: { kind: string; nameplate_mw: number }, installed?: ElccInstalled | null): string {
+  if (r.kind !== 'vre') return `${trim(r.nameplate_mw)} MW`
+  const peak = `${trim(r.nameplate_mw)} MW peak`
+  // GK A 30 A6: the MC's own capacity; a sizable unit no solve built is 0 MW.
+  if (installed?.basis === 'not_built') return `not built by the solve · ${peak}`
+  if (installed?.mw == null) return peak
+  // A solve's size is what the solve chose, not something installed (GK B3 (3)).
+  const how = installed.basis === 'p_nom_opt' ? 'sized by the last solve' : 'installed'
+  return `${trim(installed.mw)} MW ${how} · ${peak}`
+}
+
+/** What an ELCC share is a share of: a vre credit is priced against its peak. */
+export const elccShareBase = (kind: string): string => (kind === 'vre' ? 'of peak' : 'of nameplate')
 
 /** The credit as a share of nameplate, or nothing when there is no credit. */
 export function elccShare(share: number | null | undefined): string | null {
@@ -430,6 +470,8 @@ export function McPanel() {
   const m = result?.metrics ?? null
   const warning = result?.warning ?? m?.warning ?? null
   const loleCi = m ? ciRange(m.lole_ci, basisSuffix(m)) : null
+  // The shortfall's unit, shown beside its name (UX (32), rule 70: one unit, visible).
+  const shortfallUnit = m ? basisSuffix(m) : figureUnit('expected_shortfall')
   const eueCi = m ? ciRange(m.eue_ci, 'MWh') : null
   const elcc = result?.elcc ?? []
   const portfolioBlock = result?.elcc_portfolio ?? null
@@ -443,6 +485,7 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -453,7 +496,7 @@ export function McPanel() {
             are hours and megawatt-hours, not euros.
           </p>
 
-          <ReliabilityGoalSummary testId="mc-goal" items={['draws']} />
+          <ReliabilityGoalSummary testId="mc-goal" items={['target', 'mc_budget']} mcBudget={result?.draws ?? null} />
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => run.mutate()} disabled={running}
@@ -541,7 +584,7 @@ export function McPanel() {
                             />
                             <span className="font-mono">{c.name}</span>
                             <span className="text-muted">
-                              · {c.kind} · {trim(c.nameplate_mw)} MW
+                              · {c.kind} · {elccSize(c)}
                             </span>
                           </label>
                         </li>
@@ -619,7 +662,7 @@ export function McPanel() {
           {m && (
             <div className="flex flex-wrap gap-4" data-testid="mc-metrics">
               <div className="flex flex-col">
-                <span className="text-[10px] text-muted">LOLE</span>
+                <span className="text-[10px] text-muted" title={figureHint('expected_shortfall')}>{figureName('expected_shortfall')}</span>
                 <span className="text-[12px] font-mono" data-testid="mc-lole">
                   {loleStatement(m)}
                 </span>
@@ -640,6 +683,20 @@ export function McPanel() {
                   </span>
                 )}
               </div>
+              {result?.goal && (
+                <span data-testid="mc-goal-verdict"
+                  className={`text-[11px] self-end ${result.goal.verdict === 'pass' ? 'text-success' : 'text-warn'}`}>
+                  {mcGoalText(result.goal)}
+                  {result.goal.target_source === 'default' && (
+                    <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId="mc-goal-assumed" /></>
+                  )}
+                </span>
+              )}
+              {result?.goal && (
+                <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
+                  {MC_FLEET_NOTE}
+                </span>
+              )}
               {m.converged === false && (
                 <span className="text-[10px] text-warn self-end">
                   draw cap reached before the target coefficient of variation
@@ -670,9 +727,9 @@ export function McPanel() {
                     <tr>
                       <th className="text-left font-medium py-1 pr-3">Asset</th>
                       <th className="text-left font-medium py-1 pr-3">Kind</th>
-                      <th className="text-right font-medium py-1 pr-3">Nameplate</th>
+                      <th className="text-right font-medium py-1 pr-3">Capacity</th>
                       <th className="text-left font-medium py-1 pr-3">Credit</th>
-                      <th className="text-right font-medium py-1 pr-3">Baseline LOLE</th>
+                      <th className="text-right font-medium py-1 pr-3" title={figureHint('expected_shortfall')}>Baseline {figureName('expected_shortfall').toLowerCase()} ({shortfallUnit})</th>
                     </tr>
                   </thead>
                   <tbody className="font-mono">
@@ -681,7 +738,9 @@ export function McPanel() {
                           data-testid={`elcc-row-${r.name}`}>
                         <td className="py-1 pr-3">{r.name}</td>
                         <td className="py-1 pr-3 font-sans">{r.kind}</td>
-                        <td className="py-1 pr-3 text-right">{trim(r.nameplate_mw)} MW</td>
+                        <td className="py-1 pr-3 text-right" data-testid={`elcc-size-${r.name}`}>
+                          {elccSize(r, result?.elcc_installed?.[r.name])}
+                        </td>
                         {/* A refusal is DATA. The bisection either resolved a
                             credit or it did not, and when it did not the engine
                             says why — rendering that as an empty cell or a bare
@@ -692,7 +751,7 @@ export function McPanel() {
                             <>
                               {trim(r.elcc_mw)} MW
                               {elccShare(r.elcc_share) && (
-                                <span className="text-muted"> ({elccShare(r.elcc_share)})</span>
+                                <span className="text-muted"> ({elccShare(r.elcc_share)} {elccShareBase(r.kind)})</span>
                               )}
                             </>
                           ) : (
@@ -723,7 +782,7 @@ export function McPanel() {
           )}
 
           {portfolioBlock && (
-            <PortfolioSection block={portfolioBlock} />
+            <PortfolioSection block={portfolioBlock} unit={shortfallUnit} />
           )}
         </div>
       )}
@@ -740,7 +799,11 @@ export function McPanel() {
  * engine's reason — a refusal is data, and an empty block would read as a
  * broken panel.
  */
-export function PortfolioSection({ block }: { block: ElccPortfolioBlock }) {
+export function PortfolioSection({ block, unit = figureUnit('expected_shortfall') }: {
+  block: ElccPortfolioBlock
+  /** The baseline shortfall's unit: the MC run's basis (h/yr, or hours over its horizon). */
+  unit?: string
+}) {
   const heading = PORTFOLIO_STATUS_LABEL[block.status]
   const refused = block.status !== 'ok' && block.status !== 'margin_unavailable'
   const n = block.population.members.length
@@ -788,7 +851,7 @@ export function PortfolioSection({ block }: { block: ElccPortfolioBlock }) {
                 <th className="text-left font-medium py-1 pr-3">Portfolio ELCC</th>
                 <th className="text-right font-medium py-1 pr-3">Margin credit (gross window)</th>
                 <th className="text-right font-medium py-1 pr-3">Margin credit (net-load window)</th>
-                <th className="text-right font-medium py-1 pr-3">Baseline LOLE</th>
+                <th className="text-right font-medium py-1 pr-3" title={figureHint('expected_shortfall')}>Baseline {figureName('expected_shortfall').toLowerCase()} ({unit})</th>
               </tr>
             </thead>
             <tbody className="font-mono">

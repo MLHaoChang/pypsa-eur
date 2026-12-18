@@ -23,6 +23,7 @@ read the raw column: ``project_dir`` rejoins it with the configured root,
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import uuid
@@ -217,9 +218,14 @@ def create_root(
     *,
     scenario_description: str | None = None,
     scenario_type: str | None = None,
+    project_id: uuid.UUID | None = None,
 ) -> Project:
     """
     Insert a root (parent-less) project row for the caller's org.
+
+    `project_id` is a uuid planned before the call (the study harness's
+    hand-over records it first, so a crash can find the row; issue 21 A1);
+    None draws a fresh one.
 
     `scenario_type` mirrors `create_scenario`'s parameter. It exists because
     the BUNDLE IMPORTER creates roots: a `.pypsaproj` carries the category in
@@ -228,7 +234,7 @@ def create_root(
     value sitting in the restored storage dir was unreachable.
     """
     org_id = _org_id_for(db, user)
-    project_id = uuid.uuid4()
+    project_id = project_id or uuid.uuid4()
     segment = use_org_segment()
     project = Project(
         id=project_id,
@@ -282,6 +288,7 @@ def create_scenario(
             )
         ),
         parent_project_id=base.id,
+        project_kind=base.project_kind,
         scenario_description=scenario_description,
         scenario_type=scenario_type,
         created_at=_now(),
@@ -340,6 +347,7 @@ def rename_project(db: DBSession, project: Project, new_name: str) -> Project:
     if not _may_move_directory(project, old_dir):
         # Rename the ROW only. The directory keeps the name it was created
         # with, which is stale but readable, resolvable and safe.
+        refuse_running_report({old_name: old_dir}, "rename it")
         project.name = new_name
         project.updated_at = _now()
         try:
@@ -377,41 +385,60 @@ def rename_project(db: DBSession, project: Project, new_name: str) -> Project:
             detail=f"A directory named '{new_dir.name}' already exists",
         )
 
-    project.name = new_name
-    project.storage_path = storage_value(new_rel)
-    project.updated_at = _now()
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=409, detail=f"Project '{new_name}' already exists"
-        ) from exc
+    # Study harness 07f: no report write runs while the directory moves, and
+    # none can start (GK B C1, C2). The network lock first, then the reports.
+    from services.pypsa_service import PyPSAService
+    from services.reports import store as report_store
 
-    # BYTE-WISE here, unlike the collision check above, and the difference is
-    # the whole point of having two predicates. A case-only rename is not a
-    # collision — the directory is the caller's own — but it IS still a move:
-    # skipping it leaves the row saying `renamed study` while the directory is
-    # `Renamed Study`, which resolves on APFS and NTFS and does not resolve on
-    # any case-sensitive filesystem. `os.replace` performs a case-only
-    # rename correctly on macOS and Linux, VERIFIED on APFS (which also
-    # rewrites the stored form to NFC). NOT verified on Windows, where it is
-    # `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` and Microsoft documents
-    # that flag as unusable when either name is a directory. If it raises there
-    # the failure path is still correct — `_compensate` restores both columns
-    # and re-raises — so this is a portability question, not a data one.
-    if old_dir.exists() and old_dir != new_dir:
+    with PyPSAService.get_lock(), reports_closed_or_409(old_dir, "renamed"):
+        refuse_running_report({old_name: old_dir}, "rename it")
+        project.name = new_name
+        project.storage_path = storage_value(new_rel)
+        project.updated_at = _now()
         try:
-            new_dir.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(old_dir, new_dir)
-        except OSError:
-            # The row is already committed — there is no transaction spanning
-            # the database and the filesystem — so put BOTH columns back or the
-            # project points at a directory that does not exist and vanishes
-            # from the UI. `name` too: restoring only `storage_path` leaves the
-            # project renamed in the database and not on disk.
-            _compensate(db, project, old_name, old_rel)
-            raise
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=409, detail=f"Project '{new_name}' already exists"
+            ) from exc
+
+        # BYTE-WISE here, unlike the collision check above, and the difference is
+        # the whole point of having two predicates. A case-only rename is not a
+        # collision — the directory is the caller's own — but it IS still a move:
+        # skipping it leaves the row saying `renamed study` while the directory is
+        # `Renamed Study`, which resolves on APFS and NTFS and does not resolve on
+        # any case-sensitive filesystem. `os.replace` performs a case-only
+        # rename correctly on macOS and Linux, VERIFIED on APFS (which also
+        # rewrites the stored form to NFC). NOT verified on Windows, where it is
+        # `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` and Microsoft documents
+        # that flag as unusable when either name is a directory. If it raises there
+        # the failure path is still correct — `_compensate` restores both columns
+        # and re-raises — so this is a portability question, not a data one.
+        if old_dir.exists() and old_dir != new_dir:
+            try:
+                # The destination must lie under the projects root. Only the
+                # parent is resolved: a case-only rename keeps the new name's
+                # spelling (realpath of an existing directory returns its
+                # on-disk case on Windows). normpath plus a prefix check is
+                # the form CodeQL reads as a py/path-injection barrier.
+                root = os.path.realpath(get_settings().projects_root)
+                target = os.path.normpath(
+                    os.path.join(os.path.realpath(new_dir.parent), new_dir.name))
+                if not target.startswith(root + os.sep):
+                    raise OSError(f"refusing to move a project outside the projects root: {new_dir}")
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                os.replace(old_dir, target)
+            except OSError:
+                # The row is already committed — there is no transaction spanning
+                # the database and the filesystem — so put BOTH columns back or the
+                # project points at a directory that does not exist and vanishes
+                # from the UI. `name` too: restoring only `storage_path` leaves the
+                # project renamed in the database and not on disk.
+                _compensate(db, project, old_name, old_rel)
+                raise
+            # The marker moved with the directory (study harness 07f).
+            report_store.clear_closing(new_dir)
 
     _rebind_resident_contexts(project)
     db.refresh(project)
@@ -466,6 +493,52 @@ def _may_move_directory(project: Project, old_dir: Path) -> bool:
     if stores_absolute_path(project):
         return False
     return old_dir.is_relative_to(Path(get_settings().projects_root))
+
+
+def report_busy_http(action: str) -> HTTPException:
+    """409 `report_busy` for a whole-directory operation that could not close
+    the project's reports (study harness 07f)."""
+    return HTTPException(status_code=409, detail={
+        "error_kind": "report_busy",
+        "message": f"A report of this project is being written, so it could not be "
+                   f"{action}; nothing was changed. Try again in a moment.",
+    })
+
+
+@contextlib.contextmanager
+def reports_closed_or_409(directory: Path, action: str):
+    """`store.reports_closed` for an operation that moves or removes a whole
+    directory (study harness 07f): it waits up to the copy bound for a report
+    write in progress, then holds every report writer off until the operation
+    is over. Busy → 409 `report_busy` before anything changes.
+
+    Take it AFTER `PyPSAService.get_lock()`: no report writer takes the
+    network lock inside a report lock (07e, L1)."""
+    from services.reports import store as report_store
+
+    stack = contextlib.ExitStack()
+    try:
+        stack.enter_context(report_store.reports_closed(directory))
+    except report_store.ReportBusy as exc:
+        raise report_busy_http(action) from exc
+    with stack:
+        yield
+
+
+def refuse_running_report(directories: dict[str, Path], action: str) -> None:
+    """409 `report_busy` when this process runs a report job for one of the
+    `{name: directory}` projects (study harness 07f, GK B Q1): a delete or a
+    rename never discards a running job. Ask it after `reports_closed_or_409`,
+    which stops a new job from starting (GK B C2)."""
+    from services.reports import report_job
+
+    for name, directory in directories.items():
+        if report_job.running_for(directory):
+            raise HTTPException(status_code=409, detail={
+                "error_kind": "report_busy",
+                "message": f"A report is being generated for '{name}'. Abort it in "
+                           f"Reports (or wait for it to finish), then {action}.",
+            })
 
 
 def _queued_job_blocks_rename(project: Project) -> bool:
@@ -568,18 +641,27 @@ def delete_project_row(db: DBSession, project: Project) -> None:
 # every project in a tree via a single root membership, so managing membership
 # on a child transparently manages the root's list.
 
-def list_root_members(db: DBSession, project: Project) -> list[dict[str, str | None]]:
+def _stored_role(row: ProjectMembership) -> str:
+    # Mirrors `project_acl.project_role`: only the exact string grants edit.
+    return "editor" if row.role == "editor" else "viewer"
+
+
+def list_root_members(db: DBSession, project: Project) -> list[dict[str, str | bool | None]]:
     root = project_acl.resolve_tree_root(db, project)
     rows = db.scalars(
         select(ProjectMembership).where(ProjectMembership.project_id == root.id)
     ).all()
-    members: list[dict[str, str | None]] = []
+    members: list[dict[str, str | bool | None]] = []
     for pm in rows:
         member_user = db.get(User, pm.user_id)
+        fixed = member_user is not None and project_acl.role_is_fixed(db, member_user, root)
         members.append(
             {
                 "user_id": str(pm.user_id),
                 "email": member_user.email if member_user is not None else None,
+                # Org admins and lineage creators edit whatever the row says.
+                "role": "editor" if fixed else _stored_role(pm),
+                "role_fixed": fixed,
             }
         )
     return members
@@ -590,10 +672,24 @@ def set_root_members(
     actor: User,
     project: Project,
     user_ids: list[uuid.UUID],
-) -> list[dict[str, str | None]]:
+    roles: dict[uuid.UUID, str] | None = None,
+) -> list[dict[str, str | bool | None]]:
+    """Replace the root's member set; `roles` names a role per user.
+
+    A new member with no entry becomes an editor; an existing member with no
+    entry keeps the stored role. Nobody changes their own role
+    (project-viewer-role 01, GK B R5).
+    """
+    roles = roles or {}
     root = project_acl.resolve_tree_root(db, project)
 
     desired: set[uuid.UUID] = set(user_ids)
+    stray = set(roles) - desired
+    if stray:
+        raise HTTPException(
+            status_code=400,
+            detail="roles names a user who is not in user_ids",
+        )
     for member_id in desired:
         membership = get_user_membership(db, member_id)
         if membership is None or membership.org_id != root.org_id:
@@ -609,6 +705,12 @@ def set_root_members(
         ).all()
     }
 
+    own = roles.get(actor.id)
+    if own is not None:
+        current = _stored_role(existing[actor.id]) if actor.id in existing else "editor"
+        if own != current:
+            raise HTTPException(status_code=400, detail="You cannot change your own role")
+
     for member_id in desired - set(existing):
         db.add(
             ProjectMembership(
@@ -616,8 +718,13 @@ def set_root_members(
                 user_id=member_id,
                 assigned_by=actor.id,
                 assigned_at=_now(),
+                # Written explicitly: NULL would read view-only (GK B3 V1).
+                role=roles.get(member_id, "editor"),
             )
         )
+    for member_id in desired & set(existing):
+        if member_id in roles:
+            existing[member_id].role = roles[member_id]
     for member_id in set(existing) - desired:
         db.delete(existing[member_id])
 

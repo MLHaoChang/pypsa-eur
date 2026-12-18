@@ -116,7 +116,9 @@ def test_done_route_equals_tool_and_stale_follows_the_stored_report(
     # A later solve clears the stored report: the study record's copy is
     # reviewed and ``stale`` says so as a boolean.
     ctx.solver_state.pop(EH_REPORT_STORE_KEY, None)
-    assert client.get("/api/results/eh_reference_design").status_code == 204
+    # TE2E-16: the export route serves the study record's copy, not 204.
+    exp = client.get("/api/results/eh_reference_design")
+    assert exp.status_code == 200 and exp.json()["archetype"]
     r = client.get(REVIEW_URL)
     assert r.status_code == 200, r.text
     stale = r.json()
@@ -261,3 +263,34 @@ def test_a_study_clears_an_earlier_stored_report_so_a_raised_study_is_204(
     assert rec["status"] == "failed" and "after the clear" in (rec["error"] or "")
     r = client.get(REVIEW_URL)
     assert r.status_code == 204, r.text
+
+
+@pytest.mark.live_solve
+def test_the_workbook_about_carries_the_real_study_verdict(
+        client, install_network, session_ctx):
+    """template-e2e 46: the real review over a held study built by the runner (not a stub): About's
+    Verdict row is the lead of what the Guided card reads; a cleared report (stale) gives none."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from services.adequacy.verdict_line import verdict_line
+
+    _setup(client, install_network)
+    r = client.post(STUDY_URL, json={
+        "archetype": "weak_flexible",
+        "stages": ["apply_pack", "ens_solve", "assemble"]})
+    assert r.status_code == 200, r.text
+    assert _poll(client)["status"] == "done"
+    expected = verdict_line(client.get(REVIEW_URL).json()["summary"])
+    assert expected
+
+    def about():
+        w = client.get("/api/results/workbook.xlsx")
+        assert w.status_code == 200, w.text
+        sheet = load_workbook(io.BytesIO(w.content))["About"]
+        return {row[0].value: row[1].value for row in sheet.iter_rows() if row[0].value}
+
+    assert about()["Verdict"] == expected
+    session_ctx(client).solver_state.pop(EH_REPORT_STORE_KEY, None)  # a later solve cleared the report
+    assert "Verdict" not in about()

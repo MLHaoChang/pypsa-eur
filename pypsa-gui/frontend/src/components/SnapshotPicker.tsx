@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { STATUS_POLL_MS } from '../site3d/useDispatchFresh'
 import { Eye, EyeOff, ChevronLeft, ChevronRight, Play, Pause, Layers } from 'lucide-react'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
@@ -49,6 +50,8 @@ export default function SnapshotPicker() {
   const { data: status } = useQuery({
     queryKey: nk(currentProject, 'simulationStatus'), queryFn: simulationApi.getStatus,
     staleTime: 5_000,
+    // A solve run through the queue or API never touches this page: poll only while the toggle is disabled.
+    refetchInterval: (q) => (q.state.data?.condition && q.state.data.solve_time != null ? false : STATUS_POLL_MS),
   })
   // AC PF status — when available, decorate the timestamp with a ✓ / ✗
   // glyph reflecting the current snapshot's convergence so users see
@@ -161,8 +164,9 @@ export default function SnapshotPicker() {
   // (CLAUDE.md flags this as a known footgun). The newer `converged_list`
   // carries `{snapshot, period, ok}` and disambiguates by matching against
   // the currently-selected period. Fall back to the legacy map only on
-  // flat single-period networks where keys are unique.
-  const isSnapshotConverged = (() => {
+  // flat single-period networks where keys are unique. A recorded `ok: null`
+  // (AA-12) is 'unknown': PyPSA did not report convergence for that snapshot.
+  const snapshotConvergence = ((): boolean | 'unknown' | null => {
     if (!acPfStatus?.available || !stamp) return null
     const selectedPeriod = activeRange.period
     if (selectedPeriod != null && acPfStatus.converged_list?.length) {
@@ -170,14 +174,14 @@ export default function SnapshotPicker() {
       const entry = acPfStatus.converged_list.find(e =>
         e.snapshot === stamp && String(e.period ?? '') === periodStr
       )
-      if (entry) return entry.ok
+      if (entry) return entry.ok ?? 'unknown'
       // Period+snapshot pair missing from list → treat as "no record",
       // hide the badge rather than fall through to ambiguous legacy map.
       return null
     }
     // Flat network or list unavailable — legacy map is safe to consult.
     if (acPfStatus.converged_per_snapshot && stamp in acPfStatus.converged_per_snapshot) {
-      return acPfStatus.converged_per_snapshot[stamp]
+      return acPfStatus.converged_per_snapshot[stamp] ?? 'unknown'
     }
     return null
   })()
@@ -199,7 +203,7 @@ export default function SnapshotPicker() {
         title={resultsOverlayEnabled ? 'Hide results overlay' : 'Show results overlay'}
         disabled={!hasResults}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 ${
-          resultsOverlayEnabled ? 'bg-accent text-white' : 'text-muted hover:text-text hover:bg-panel'
+          resultsOverlayEnabled ? 'bg-accent text-on-accent' : 'text-muted hover:text-text hover:bg-panel'
         }`}
       >
         {resultsOverlayEnabled ? <Eye size={10} /> : <EyeOff size={10} />}
@@ -251,7 +255,7 @@ export default function SnapshotPicker() {
             onClick={togglePlay}
             title={playing ? 'Pause' : 'Play through snapshots'}
             className={`flex items-center justify-center w-5 h-5 rounded-full transition-colors ${
-              playing ? 'bg-warn text-white' : 'bg-accent text-white hover:bg-accent/90'
+              playing ? 'bg-warn text-on-status' : 'bg-accent text-on-accent hover:bg-accent/90'
             }`}
           >
             {playing ? <Pause size={10} /> : <Play size={10} />}
@@ -295,13 +299,20 @@ export default function SnapshotPicker() {
             {/* AC PF convergence glyph for the current snapshot+period.
                 Only meaningful when the user is viewing the AC PF result
                 source — under LOPF the LP always "converges" (a different
-                concept). `isSnapshotConverged` consults the period-aware
-                `converged_list` first; null means "no record" (hide badge). */}
-            {resultSource === 'ac_pf' && isSnapshotConverged !== null && (
-              isSnapshotConverged === false ? (
-                <span className="ml-1.5 text-danger font-bold" title="AC PF did not converge for this snapshot">✗</span>
+                concept). `snapshotConvergence` consults the period-aware
+                `converged_list` first; null means "no record" (hide badge),
+                'unknown' means PyPSA did not report it (neutral "?"). */}
+            {resultSource === 'ac_pf' && snapshotConvergence !== null && (
+              snapshotConvergence === 'unknown' ? (
+                <span className="ml-1.5 text-muted font-bold"
+                  title="AC PF convergence not reported for this snapshot"
+                  aria-label="AC PF convergence not reported for this snapshot">?</span>
+              ) : snapshotConvergence === false ? (
+                <span className="ml-1.5 text-danger font-bold" title="AC PF did not converge for this snapshot"
+                  aria-label="AC PF did not converge for this snapshot">✗</span>
               ) : (
-                <span className="ml-1.5 text-success font-bold" title="AC PF converged for this snapshot">✓</span>
+                <span className="ml-1.5 text-success font-bold" title="AC PF converged for this snapshot"
+                  aria-label="AC PF converged for this snapshot">✓</span>
               )
             )}
           </span>

@@ -41,7 +41,7 @@ export default function ExternalAgentStrip() {
     <div className="mx-3 mt-2 flex flex-col gap-1" data-testid="chat-external-strip">
       {data.map((card) => (
         <div key={card.confirmation_token}
-          className="px-2.5 py-1.5 text-[11px] rounded border border-amber-500/60 bg-amber-500/5 flex items-center gap-2"
+          className="px-2.5 py-1.5 text-[11px] rounded border border-amber-500/60 bg-warn/5 flex items-center gap-2"
           data-testid="chat-external-card">
           <span className="text-muted whitespace-nowrap">External agent</span>
           <span className="text-text font-medium whitespace-nowrap" data-testid="chat-external-client">{card.client}</span>

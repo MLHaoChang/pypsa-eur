@@ -50,7 +50,7 @@ function renderSidebar() {
 
 async function pickCurrentProject() {
   window.dispatchEvent(new CustomEvent('chat:open-project-picker'))
-  await userEvent.click(await screen.findByTitle("Open 'demo'"))
+  await userEvent.click(await screen.findByTitle("Open “demo”"))
 }
 
 beforeEach(() => {

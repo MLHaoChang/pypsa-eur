@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A project viewer sees every run and re-run control disabled with the view-only reason, and the failed-run banner for a view-only refusal tells them to ask the owner for edit access instead of to run again.

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
+import ResultState from '../../components/ResultState'
 import { useQuery } from '@tanstack/react-query'
-import { resultsApi } from '../../api/simulation'
+import { displayedResultsApi } from '../../api/displayedResults'
 import { networkApi } from '../../api/network'
 import type { Carrier } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
@@ -8,6 +9,7 @@ import { nk } from '../../utils/queryKeys'
 import { KPI } from './shared'
 import { useResultsFilter } from './filterContext'
 import NotSolved from './NotSolved'
+import { NOT_RECORDED_KPI, NotRecordedDash, NotRecordedNote } from './NotRecorded'
 
 // ── Emissions tab ───────────────────────────────────────────────────────────
 // Surfaces PyPSA's CO₂ totals from LP dispatch × per-carrier intensity /
@@ -25,12 +27,20 @@ import NotSolved from './NotSolved'
 // shows up in `caps[]`. Horizon-wide caps display a single shadow-price KPI
 // at the top; per-period caps render in a dedicated table beneath.
 
+/** The CO₂ limit goal's rows read "CO₂ limit" (DC review 02); any other cap keeps its constraint name. */
+export const CO2_LIMIT_CAP = 'CO₂ limit'
+/** A goal row whose tonnes the solve did not count says so, not a bare dash (UX 30). */
+export const NOT_REPORTED = 'Not reported'
+const capName = (c: { name: string; goal?: boolean }) => (c.goal ? CO2_LIMIT_CAP : c.name)
+
 export default function Emissions() {
   const currentProject = useUIStore(s => s.currentProject)
-  const { data: emissions } = useQuery({
-    queryKey: nk(currentProject, 'results', 'emissions'),
-    queryFn: resultsApi.getEmissions,
+  // A5.2: the bound view, so a chat navigation can prove the figures shown.
+  const { data: displayed, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'emissions'),
+    queryFn: displayedResultsApi.emissions,
   })
+  const emissions = displayed?.data
   // Carrier intensities — used only to distinguish "genuinely clean" from
   // "nobody told the model what this fuel emits" when the total is 0.
   const { data: carriers = [] } = useQuery({
@@ -82,6 +92,14 @@ export default function Emissions() {
     )
   }, [emissions, view])
 
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError) {
+    return (
+      <div className="p-6" data-testid="emissions-error">
+        <ResultState state="unavailable" reason="The emissions could not be read. Try again in a moment." />
+      </div>
+    )
+  }
   if (!emissions) {
     return (
       <NotSolved what="Emissions" why="CO₂ is each carrier’s intensity times its dispatched energy." />
@@ -94,6 +112,11 @@ export default function Emissions() {
     : `period ${view.period}`
   const allCaps = emissions.caps
   const hasPerPeriodCaps = allCaps.some(c => c.scope === 'period')
+  // A cap whose dual the solve did not record shows "—"; the page explains
+  // it once, under the KPI row when that is where it shows, else the table.
+  const kpiPriceUnknown = scopeCaps.length === 1 && scopeCaps[0].shadow_price_eur_per_tCO2 == null
+  const tablePriceUnknown = (allCaps.length > 1 || hasPerPeriodCaps)
+    && allCaps.some(c => c.shadow_price_eur_per_tCO2 == null)
 
   // A bare "0 tCO2" cannot distinguish "this system is clean" from "nobody
   // told me what this fuel emits", and those call for opposite actions.
@@ -101,12 +124,13 @@ export default function Emissions() {
   const zeroUnexplained = view.total_tCO2 === 0 && !anyIntensity
 
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+    <div data-testid="results-view-emissions" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0"
+      data-result-tab="emissions" data-result-binding={JSON.stringify(displayed?.binding)}>
 
       {/* ── KPI strip ──────────────────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+          <h3 className="text-h3 font-semibold text-text">
             CO₂ emissions
             <span className="text-[10px] font-normal text-muted ml-2">
               ({scopeLabel})
@@ -123,7 +147,7 @@ export default function Emissions() {
                   {' '}<span className="font-mono text-text">
                     {scopeCaps[0].cap_tCO2.toLocaleString(undefined, { maximumFractionDigits: 1 })} tCO₂
                   </span>{' '}
-                  ({scopeCaps[0].name})
+                  ({capName(scopeCaps[0])})
                 </>
               )}
             </span>
@@ -142,9 +166,9 @@ export default function Emissions() {
           {scopeCaps.length === 1 && (
             <>
               <KPI label="Shadow price (marginal abatement)"
-                   value={scopeCaps[0].shadow_price_eur_per_tCO2 != null
-                     ? `${scopeCaps[0].shadow_price_eur_per_tCO2.toFixed(2)} €/tCO₂`
-                     : '—'}
+                   {...(scopeCaps[0].shadow_price_eur_per_tCO2 != null
+                     ? { value: `${scopeCaps[0].shadow_price_eur_per_tCO2.toFixed(2)} €/tCO₂` }
+                     : NOT_RECORDED_KPI)}
                    hint={`LP dual on the CO₂ cap. Reads as the marginal cost of avoiding one tCO₂. Cap scope: ${scopeCaps[0].scope}${scopeCaps[0].binding ? ' — currently BINDING.' : ''}`} />
               <KPI label="Cap slack"
                    value={scopeCaps[0].slack_tCO2 != null
@@ -154,16 +178,17 @@ export default function Emissions() {
             </>
           )}
         </div>
+        <NotRecordedNote show={kpiPriceUnknown} />
       </section>
 
       {/* ── All CO₂ caps table (when multiple exist OR per-period caps) ── */}
       {(allCaps.length > 1 || hasPerPeriodCaps) && (
         <section>
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2">
+          <h3 className="text-h3 font-semibold text-text mb-2">
             CO₂ caps ({allCaps.length})
             <span className="ml-2 text-[10px] font-normal text-muted">
               {hasPerPeriodCaps
-                ? 'Per-period caps set via primary_energy global constraints with investment_period.'
+                ? 'Per-period caps, one primary-energy constraint for each investment period.'
                 : 'Horizon-wide caps.'}
             </span>
           </h3>
@@ -183,7 +208,7 @@ export default function Emissions() {
                 {allCaps.map((c, i) => (
                   <tr key={c.name}
                       className={`${i % 2 === 0 ? 'bg-bg' : 'bg-panel'} ${c.binding ? 'ring-1 ring-warn/30' : ''}`}>
-                    <td className="px-2 py-1 font-mono text-[11px]">{c.name}</td>
+                    <td className={`px-2 py-1 text-[11px] ${c.goal ? '' : 'font-mono'}`}>{capName(c)}</td>
                     <td className="px-2 py-1 text-[11px]">
                       {c.scope === 'horizon'
                         ? <span className="text-muted">horizon</span>
@@ -195,7 +220,9 @@ export default function Emissions() {
                         : '—'}
                     </td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">
-                      {c.used_tCO2.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+                      {c.used_tCO2 != null
+                        ? c.used_tCO2.toLocaleString(undefined, { maximumFractionDigits: 1 })
+                        : <span className="font-sans text-muted">{NOT_REPORTED}</span>}
                     </td>
                     <td className={`px-2 py-1 font-mono text-[11px] text-right
                       ${c.slack_tCO2 != null && c.slack_tCO2 < 0 ? 'text-danger font-semibold' : ''}`}>
@@ -205,20 +232,23 @@ export default function Emissions() {
                       {c.binding && <span className="ml-1 text-warn text-[9px]">BIND</span>}
                     </td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">
-                      {c.shadow_price_eur_per_tCO2.toFixed(2)}
+                      {c.shadow_price_eur_per_tCO2 != null
+                        ? c.shadow_price_eur_per_tCO2.toFixed(2)
+                        : <NotRecordedDash />}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <div className="mt-1"><NotRecordedNote show={tablePriceUnknown && !kpiPriceUnknown} /></div>
         </section>
       )}
 
       {/* ── Per-period totals (multi-period only, when not period-scoped) ── */}
       {emissions.is_multi_period && view.scope === 'horizon' && emissions.by_period.length > 0 && (
         <section>
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2">
+          <h3 className="text-h3 font-semibold text-text mb-2">
             By investment period
             <span className="ml-2 text-[10px] font-normal text-muted">
               Use the Period strip above to drill into per-year carrier / generator splits.
@@ -263,11 +293,11 @@ export default function Emissions() {
         <p className="text-[11px] text-muted">
           {view.scope === 'period'
             ? `No CO₂ emitted in period ${view.period}.`
-            : <>All dispatched carriers have <code>co2_emissions = 0</code>. Set per-carrier emission intensities (tCO₂/MWh of primary energy) in the Carriers tab to activate this report.</>}
+            : <>All dispatched carriers have zero CO₂ emissions. Set per-carrier emission intensities (tCO₂/MWh of primary energy) in the Carriers tab to activate this report.</>}
         </p>
       ) : view.by_carrier.length > 0 && (
         <section>
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2">
+          <h3 className="text-h3 font-semibold text-text mb-2">
             By carrier
             <span className="ml-2 text-[10px] font-normal text-muted">({scopeLabel})</span>
           </h3>
@@ -299,7 +329,7 @@ export default function Emissions() {
       {/* ── Per-generator breakdown ───────────────────────────── */}
       {view.by_generator.filter(r => r.tCO2 > 0).length > 0 && (
         <section>
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2">
+          <h3 className="text-h3 font-semibold text-text mb-2">
             By generator
             <span className="ml-2 text-[10px] font-normal text-muted">({scopeLabel})</span>
           </h3>

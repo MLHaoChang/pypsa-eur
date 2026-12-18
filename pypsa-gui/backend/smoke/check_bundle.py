@@ -133,6 +133,11 @@ EXPECTED = (
     "default.docx",
     # Class-C profile packs (P15): read by `stress.py` at scenario save/run.
     "synth_dunkelflaute.json",
+    # Not-via-chat entries and their fragment folder (RETRO-FRAG-1): read beside
+    # `services/not_via_chat.py` at import; without the folder every fragment entry is lost.
+    "not_via_chat.json", "not_via_chat.d",
+    # The Parameter guide folder, read beside `services/asset_schema/catalogue.py`.
+    "group.general.md",
 )
 
 # Info.plist usage-description keys macOS TCC requires before the app may
@@ -212,9 +217,27 @@ ROOTED = (
     "services/library/defaults_pack/versions/2026-10-25/manifest.json",
     # Money-year 01: the seed tariffs converted to 2025 money.
     "services/library/defaults_pack/versions/2026-10-26/manifest.json",
+    # AS-02: the supercapacitor and high-C-rate battery (split power/energy storage).
+    "services/library/defaults_pack/versions/2026-10-30/manifest.json",
+    # Campus-library-gaps 01: the 220/110 kV campus transformers.
+    "services/library/defaults_pack/versions/2026-11-06/manifest.json",
+    # DC-05: the power-architecture chain and capex rows.
+    "services/library/defaults_pack/versions/2026-11-07/manifest.json",
+    # DC business case 02: the non-energy cost defaults.
+    "services/library/defaults_pack/versions/2026-11-10/manifest.json",
+    # Campus-library-gaps 03: the 220/110 kV losses (campus sha256 only).
+    "services/library/defaults_pack/versions/2026-11-13/manifest.json",
+    # DC study chain 02: the CCGT rows (the Energy Hub templates' pack).
+    "services/library/defaults_pack/versions/2026-12-03/manifest.json",
+    # DC study chain 42: the simple-cycle gas turbine rows.
+    "services/library/defaults_pack/versions/2026-12-04/manifest.json",
+    # DC study chain 03: the fuel-cell rows.
+    "services/library/defaults_pack/versions/2026-12-07/manifest.json",
+    "services/library/defaults_pack/versions/2026-12-13/manifest.json",
     # The shipped common Library items (GS-EU P2d): `common.COMMON_DIR` = the module's
     # sibling `common_items/`; one probe per shipped kind.
     "services/library/common_items/tariff/nl-tennet-2026-hs.json",
+    "services/library/common_items/contract/eu-ppa-pay-as-produced.json",
     # GS-2 regional cost packs (`<date>+<region>`), one manifest per region.
     "services/library/defaults_pack/versions/2026-10-21+ca_federal/manifest.json",
     "services/library/defaults_pack/versions/2026-10-21+uk/manifest.json",
@@ -234,10 +257,47 @@ ROOTED = (
 )
 
 
+def _frozen_roots(root: Path) -> list[Path]:
+    return [p.parent for p in root.rglob("alembic.ini") if p.is_file()]
+
+
 def check_rooted(root: Path) -> list[str]:
-    roots = [p.parent for p in root.rglob("alembic.ini") if p.is_file()]
+    roots = _frozen_roots(root)
     return [f"{rel} (beside alembic.ini)" for rel in ROOTED
             if not any((r / rel).is_file() for r in roots)]
+
+
+# The chat tool fragments (RETRO-FRAG-1): `harness/tool_fragments.py` finds them
+# with `pkgutil.iter_modules`, so a module the build left out is a tool missing
+# from the app with nothing failing (a pair left out whole is not even unpaired).
+# The spec lists them from this same source tree (`FRAGMENT_PACKAGES` there) and
+# writes them out as files (`module_collection_mode` "pyz+py").
+FRAGMENT_PACKAGES = ("harness.catalogue_tools", "services.chat_dispatchers")
+_BACKEND = Path(__file__).resolve().parents[1]
+
+
+def check_fragments(root: Path) -> list[str]:
+    """Every fragment module in the source tree is a file in the bundle."""
+    roots = _frozen_roots(root)
+    problems: list[str] = []
+    for package in FRAGMENT_PACKAGES:
+        rel = Path(*package.split("."))
+        sources = sorted((_BACKEND / rel).glob("[!_]*.py"))
+        if not sources:
+            problems.append(
+                f"NO FRAGMENT SOURCES        {(_BACKEND / rel).as_posix()} has no fragment "
+                "modules to check against; run from the repository checkout"
+            )
+        for src in sources:
+            if not any(
+                (r / rel / src.name).is_file() or (r / rel / f"{src.stem}.pyc").is_file()
+                for r in roots
+            ):
+                problems.append(
+                    f"MISSING TOOL FRAGMENT      {(rel / src.name).as_posix()} "
+                    "(beside alembic.ini): the app would run without its tools"
+                )
+    return problems
 
 
 def check_info_plist(root: Path) -> list[str]:
@@ -282,6 +342,7 @@ def main(argv: list[str]) -> int:
 
     problems, missing = scan(root)
     problems += check_info_plist(root)
+    problems += check_fragments(root)
 
     if missing:
         print(f"WARNING: expected content not found in the bundle: {', '.join(missing)}")

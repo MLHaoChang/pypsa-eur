@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): An Energy Hub study whose goal sits below the Monte Carlo resolution floor, and that needs more draws than the 2000-draw cap, now says even 2000 draws (the most allowed) could not resolve it instead of naming a draw count that cannot be set.

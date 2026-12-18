@@ -34,6 +34,7 @@ def hub(client, _auth_db, seeded_identity):
     ("put", "/library", "save_library", {"yaml": "discount_rate: {}"}, ("discount_rate: {}",)),
     ("post", "/library/reset", "reset_library", None, ()),
     ("get", "/owner-assets", "owner_assets_response", None, ()),
+    ("get", "/control-settings", "control_settings_sheet", None, ()),
 ])
 def test_each_route_calls_its_service_function_with_the_row(client, hub, monkeypatch, method, path, function,
                                                             payload, expected_args):
@@ -55,19 +56,19 @@ def test_each_route_calls_its_service_function_with_the_row(client, hub, monkeyp
 
 
 @pytest.mark.parametrize("payload, expected", [
-    ({"k": 2, "pf": 0.95}, {"k": 2, "pf": 0.95, "profile": "eu_rfg_dcc_ce",
+    ({"k": 2, "pf": 0.95}, {"k": 2, "pf": 0.95, "profile": None,
                                                     "margin": 0.2, "n_minus_1": True, "invest": True,
                                                     "pcc_switchgear_by_operator": False,
                                                     "pcc_tap_control": "campus"}),
-    ({"invest": False}, {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce",
+    ({"invest": False}, {"k": 3, "pf": None, "profile": None,
                                                   "margin": 0.2, "n_minus_1": True, "invest": False,
                                                   "pcc_switchgear_by_operator": False,
                                                   "pcc_tap_control": "campus"}),
-    ({"pcc_switchgear_by_operator": True}, {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce",
+    ({"pcc_switchgear_by_operator": True}, {"k": 3, "pf": None, "profile": None,
                                                                    "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                    "pcc_switchgear_by_operator": True,
                                                                    "pcc_tap_control": "campus"}),
-    ({"pcc_tap_control": "grid_operator"}, {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce",
+    ({"pcc_tap_control": "grid_operator"}, {"k": 3, "pf": None, "profile": None,
                                                                      "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                      "pcc_switchgear_by_operator": False,
                                                                      "pcc_tap_control": "grid_operator"}),
@@ -177,7 +178,7 @@ def test_the_milp_routes_answer_202_200_and_200_and_call_their_service_functions
     assert resp.status_code == 200 and resp.json() == RUNNING
     resp = client.post(base + "/cancel")
     assert resp.status_code == 200 and resp.json() == {"state": "running", "cancelling": True}
-    assert calls == [("start", "Router Hub", {"k": 2, "pf": 0.95, "profile": "eu_rfg_dcc_ce", "margin": 0.2,
+    assert calls == [("start", "Router Hub", {"k": 2, "pf": 0.95, "profile": None, "margin": 0.2,
                                               "n_minus_1": True, "invest": True, "pcc_switchgear_by_operator": False,
                                               "pcc_tap_control": "campus"}),
                      ("status", "Router Hub"), ("cancel", "Router Hub")]
@@ -220,3 +221,38 @@ def test_another_orgs_project_cannot_reach_the_milp_routes(other_org_client, hub
     for method, path in (("post", ""), ("get", ""), ("post", "/cancel")):
         kw = {"json": {}} if method == "post" else {}
         assert getattr(other_org_client, method)(base + path, **kw).status_code == 404, path
+
+
+def test_the_psse_bundles_are_reads_a_lock_does_not_refuse_and_the_zip_names_its_staleness(
+        client, hub, same_org_other_user, other_org_client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ce, "psse_bundles", lambda *a: {"has_run": True, "stale": False, "run_at": None,
+                                                         "bundles": [], "skipped": None, "error": None})
+    monkeypatch.setattr(ce, "psse_bundle_zip", lambda project, name: (b"PK-" + name.encode(), True))
+    assert client.post("/api/projects/Router Hub/lock").status_code == 200
+    base = "/api/campus-electrical/Router Hub/psse"
+    assert same_org_other_user.get(base).json()["has_run"] is True                 # a read under another's lock
+    resp = same_org_other_user.get(f"{base}/case_p2030_h1/download")
+    assert resp.status_code == 200 and resp.content == b"PK-case_p2030_h1"
+    assert resp.headers["content-type"] == "application/zip" and resp.headers["x-run-stale"] == "true"
+    assert 'filename="case_p2030_h1.zip"' in resp.headers["content-disposition"]
+    for verb in ("post", "put", "delete"):
+        assert getattr(client, verb)(base).status_code == 405, verb
+    assert other_org_client.get(base).status_code == 404 and other_org_client.get(f"{base}/x/download").status_code == 404
+
+
+def test_the_powerfactory_bundles_are_reads_a_lock_does_not_refuse_and_the_zip_names_its_staleness(
+        client, hub, same_org_other_user, other_org_client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ce, "powerfactory_bundles", lambda *a: {
+        "has_run": True, "has_powerfactory": True, "stale": False, "run_at": None,
+        "bundles": [], "skipped": None, "error": None})
+    monkeypatch.setattr(ce, "powerfactory_bundle_zip", lambda project, name: (b"PK-" + name.encode(), True))
+    assert client.post("/api/projects/Router Hub/lock").status_code == 200
+    base = "/api/campus-electrical/Router Hub/powerfactory"
+    assert same_org_other_user.get(base).json()["has_powerfactory"] is True        # a read under another's lock
+    resp = same_org_other_user.get(f"{base}/hub_p2030_h1/download")
+    assert resp.status_code == 200 and resp.content == b"PK-hub_p2030_h1"
+    assert resp.headers["content-type"] == "application/zip" and resp.headers["x-run-stale"] == "true"
+    assert 'filename="hub_p2030_h1.zip"' in resp.headers["content-disposition"]
+    for verb in ("post", "put", "delete"):
+        assert getattr(client, verb)(base).status_code == 405, verb
+    assert other_org_client.get(base).status_code == 404 and other_org_client.get(f"{base}/x/download").status_code == 404

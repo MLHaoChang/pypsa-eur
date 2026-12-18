@@ -46,15 +46,16 @@ def _fixed_cost_by_period(n, cfg) -> dict:
     """
     import pandas as pd
 
-    from services.solver_service import SolverConfig, with_periodized_cost_defaults
+    from services.solver_service import SolverConfig
+    from services.solver.periodized_costs import periodized_cost_view
 
     cfg = cfg if cfg is not None else SolverConfig()
     is_mp = isinstance(n.snapshots, pd.MultiIndex)
     periods = list(n.investment_periods) if is_mp else [None]
     out = {p: {"extendable": 0.0, "nonextendable": 0.0} for p in periods}
-    with with_periodized_cost_defaults(n, cfg):
+    with periodized_cost_view(n, cfg) as view:
         for cls, nom in _NOMINAL:
-            comp = n.c[cls]
+            comp = view.c[cls]
             df = comp.static
             if df.empty or f"{nom}_opt" not in df.columns:
                 continue
@@ -69,7 +70,7 @@ def _fixed_cost_by_period(n, cfg) -> dict:
                 if p is None:
                     active = pd.Series(True, index=df.index)
                 else:
-                    active = n.get_active_assets(cls, p).reindex(df.index).fillna(False).astype(bool)
+                    active = view.get_active_assets(cls, p).reindex(df.index).fillna(False).astype(bool)
                 out[p]["extendable"] += float(cost[ext & active].sum())
                 out[p]["nonextendable"] += float(cost[~ext & active].sum())
     return out
@@ -82,6 +83,7 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
         lp_total = cost_breakdown_total
                    − nonextendable_fixed_cost_eur
                    + period_weighting_adjustment_eur
+                   − reserve_revenue_eur      (DC 06; present only with reserves)
                    + residual_gap_eur
 
       * ``nonextendable_fixed_cost_eur`` — fixed cost of assets the LP could
@@ -115,6 +117,19 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
             by_period[int(e["period"])] = e
         except (TypeError, ValueError, KeyError):
             continue
+    # The weights the LP priced each period with: `auto_discount_periods` sets
+    # PV × years for the solve and restores the network's own afterwards
+    # (template-e2e 18), so the restored `ipw.objective` is not what it charged.
+    # Read from the solve's stamp, never from today's config (the rate or the
+    # toggle may have changed since). No stamp: "unknown", priced as before.
+    from services.solver.assumptions import UNKNOWN, solve_discount
+
+    stamp = solve_discount(n)
+    disc = stamp if isinstance(stamp, dict) else None
+    if disc is not None and any(p is not None and int(p) not in disc["factors"] for p in fixed):
+        # A period the stamp does not price (the network's periods changed since the solve):
+        # the weights the LP used are not known, so the discount reads unknown (GK B F5).
+        stamp, disc = UNKNOWN, None
     lp_basis = 0.0
     nonext_reported = 0.0
     for p, f in fixed.items():
@@ -123,12 +138,21 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
             opex_raw = float(cost_breakdown.get("opex", 0.0) or 0.0)
         else:
             years = years_for_period(years_map, p)
-            weight = float(n.investment_period_weightings.at[p, "objective"])
+            weight = (disc["factors"][int(p)] if disc is not None
+                      else float(n.investment_period_weightings.at[p, "objective"]))
             entry = by_period.get(int(p))
             # by_period OPEX is already × years; one period's worth is / years.
             opex_raw = (float(entry["opex"]) / years) if entry and years else 0.0
         lp_basis += weight * (opex_raw + f["extendable"])
         nonext_reported += years * f["nonextendable"]
+    # AS-12: the PCS/STATCOM capital cost is in the objective and in `cost_breakdown`, but in no component.
+    from services.solver.pcs_statcom import cost_terms
+
+    lp_basis += sum(cost_terms(n).values())
+    # DC 06: reserve capacity revenue is in the objective (negative), in no component.
+    from services.solver.reserve_products import objective_revenue
+
+    reserve = objective_revenue(n)
     cb_total = float(cost_breakdown["total"])
     # U2 WP10 removed the decision study's `demand_charge_eur` term (F1-B4):
     # a site demand charge is an Investment Case commercial term, which
@@ -139,9 +163,36 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
     return {
         "nonextendable_fixed_cost_eur": nonext_reported,
         "period_weighting_adjustment_eur": lp_basis - (cb_total - nonext_reported),
-        "lp_basis_total": lp_basis,
+        "lp_basis_total": lp_basis - reserve,
         "is_multi_period": is_mp,
+        "discount": (UNKNOWN if stamp == UNKNOWN else None if disc is None
+                     else {"ref_year": disc["ref_year"], "real_rate": disc["real_rate"]}),
+        **({"reserve_revenue_eur": reserve} if reserve else {}),
     }
+
+
+def _existing_asset_constant(n, constant):
+    """The part of the objective constant that is existing assets' fixed cost, or None when it cannot be told.
+
+    The curtailment-cost wrapper (``services/solver/objective.py`` ``_wrap_with_curtailment_cost``) adds an
+    implied capacity term for each fixed-size generator with a curtailment cost on top of PyPSA's own
+    constant, so the constant is then ``baseline + implied`` and only the baseline is the assets' fixed cost
+    (GK B3 on #2140). With no such generator the whole constant is. With one, the baseline is known only
+    when this process captured it before the solve; it does not survive a reload.
+    """
+    if constant is None:
+        return None
+    try:
+        gens = n.generators
+        if "curtailment_cost" not in gens.columns:
+            return float(constant)
+        fixed = ~gens["p_nom_extendable"].astype(bool)
+        if not bool(((gens["curtailment_cost"].fillna(0.0) > 0.0) & fixed).any()):
+            return float(constant)
+    except Exception:
+        return None
+    baseline = getattr(n, "_baseline_objective_constant", None)
+    return float(baseline) if baseline is not None else None
 
 
 def compute_objective_decomposition(n, cost_breakdown, cfg=None):
@@ -167,10 +218,16 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
         "cost_breakdown_total": None,
         "gap_eur": None,
         "gap_pct": None,
+        # What `lp_total` covers: "horizon" (one LP priced the whole run),
+        # "last_period" (myopic: the final period's LP only) or "last_window"
+        # (rolling: the final window's LP only). Only "horizon" is the run's cost.
+        "lp_total_scope": "horizon",
         # Multi-period myopic mode only: per-period (variable, constant) captured
-        # by _run_myopic_foresight. Sum gives the full horizon LP total.
+        # by _run_myopic_foresight. Their sum is NOT the horizon cost: capacity
+        # frozen by an earlier period carries no capex in later LPs (see
+        # routers/simulation._compute_run_objective), so it is named for what it is.
         "myopic_period_objectives": None,
-        "myopic_horizon_total": None,
+        "myopic_lp_sum": None,
         # Reconciliation bridge: gap_eur = −nonextendable_fixed_cost_eur
         #   + period_weighting_adjustment_eur + residual_gap_eur.
         "nonextendable_fixed_cost_eur": None,
@@ -178,7 +235,10 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
         "lp_basis_total": None,
         "residual_gap_eur": None,
         "residual_gap_pct": None,
+        "discount": None,
     }
+    if getattr(cfg, "solve_strategy", "full") == "rolling":
+        out["lp_total_scope"] = "last_window"
     # Per-period myopic objectives, if present.
     me = getattr(n, "_myopic_period_objectives", None)
     if isinstance(me, list) and me:
@@ -187,7 +247,8 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
                 {"period": int(p), "variable": float(v), "constant": float(c), "total": float(v + c)}
                 for (p, v, c) in me
             ]
-            out["myopic_horizon_total"] = sum(v + c for (_, v, c) in me)
+            out["myopic_lp_sum"] = sum(v + c for (_, v, c) in me)
+            out["lp_total_scope"] = "last_period"
         except Exception:
             pass
     try:
@@ -202,6 +263,7 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
         out["baseline_objective_constant"] = float(getattr(n, "_baseline_objective_constant", 0.0) or 0.0)
     except Exception:
         pass
+    out["existing_asset_constant"] = _existing_asset_constant(n, out["n_objective_constant"])
     try:
         out["pypsa_gui_objective_scale"] = float(getattr(n, "_pypsa_gui_objective_scale", 1.0) or 1.0)
     except Exception:
@@ -220,16 +282,20 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
                     out["gap_pct"] = gap / out["cost_breakdown_total"] * 100.0
     except Exception:
         pass
-    # Bridge the gap. Skipped under myopic foresight: `n.objective` is then
-    # only the last period's LP (see `myopic_horizon_total`), so there is no
-    # single LP total to reconcile against — see services/cost_totals.py.
+    # Bridge the gap. Skipped under myopic foresight and rolling horizon:
+    # `n.objective` is then only the last period's or window's LP (see
+    # `lp_total_scope`), so there is no single LP total to reconcile against —
+    # see services/cost_totals.py.
     if (isinstance(cost_breakdown, dict) and "total" in cost_breakdown
-            and out["lp_total"] is not None and not out["myopic_period_objectives"]):
+            and out["lp_total"] is not None and out["lp_total_scope"] == "horizon"):
         try:
             b = _bridge(n, cost_breakdown, cfg)
             out["nonextendable_fixed_cost_eur"] = b["nonextendable_fixed_cost_eur"]
             out["period_weighting_adjustment_eur"] = b["period_weighting_adjustment_eur"]
             out["lp_basis_total"] = b["lp_basis_total"]
+            out["discount"] = b["discount"]
+            if "reserve_revenue_eur" in b:
+                out["reserve_revenue_eur"] = b["reserve_revenue_eur"]
             residual = out["lp_total"] - b["lp_basis_total"]
             out["residual_gap_eur"] = residual
             if abs(b["lp_basis_total"]) > 1e-9:

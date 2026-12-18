@@ -3,7 +3,7 @@
 
 # RP-08 — chat: default-first workflow, shaping and compare tools
 
-Status: ready-for-agent
+Status: ready-for-agent; audit 2026-11-19: readiness, shaping and compare tools and the default-first workflow text are on master; left (unverified): OJ-47 to OJ-54 Tier A journeys, inventory check
 Type: task
 Baseline: master `5d5bf26b83aa18c9a2a0a3418d3beeecccc8d086`
 Blocked by: RP-02, RP-06, RP-07; sequencing with live-copilot LC-03/04/05
@@ -14,3 +14,7 @@ Requirements: R7 in [the spec](../spec.md)
 - Tier A journeys OJ-47–OJ-54 (`.scratch/live-copilot/owner-journeys.md`) scripted on the stub wire.
 
 Acceptance: OJ-47–OJ-54 pass in Tier A. The inventory check passes. No profile number in the words lacks a tool fact.
+
+## Comments
+
+- 2026-11-23 status sweep: landed in no merged PR: per the issue audit of 2026-11-19 the readiness, shaping and compare tools and default-first workflow text are on master. Remains: OJ-47..OJ-54 Tier A journeys and the inventory check.

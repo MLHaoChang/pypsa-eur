@@ -121,11 +121,20 @@ def test_every_template_produces_a_scorecard_whose_limits_cite_a_source(tmp_path
 @pytest.mark.parametrize("tid", TIDS)
 def test_without_the_ai_profile_the_envelope_rows_are_unknown(tmp_path, tid):
     d, n = _project(tmp_path, tid)
-    rows = _rows(G.grid_readiness(d, n, PROFILE))
+    out = G.grid_readiness(d, n, PROFILE)
+    rows = _rows(out)
+    # Study harness 12: an off-grid template has no fault-level row to be unknown; it is excluded with the reason.
+    gone = {e["id"]: e["reason"] for e in out["excluded"]}
+    assert bool(gone) is tid.startswith("eh_microgrid")
     for rid in ENVELOPE_ROWS:
+        if rid in gone:
+            # SH 41: the connection's ramp and oscillation limits leave too, the tie being open.
+            want = G.SK_OFF_GRID if rid == "rapid_voltage_change" else G.CONN_OFF_GRID
+            assert gone[rid] == want and rid not in rows, rid
+            continue
         assert rows[rid]["verdict"] == "unknown", rid
         if rid != "rapid_voltage_change" or rows[rid]["limit"] is not None:
-            assert "AI-training load profile" in rows[rid]["note"] \
+            assert "load profile" in rows[rid]["note"] or "load-step profile" in rows[rid]["note"] \
                 or "short-circuit level" in rows[rid]["note"]
 
 
@@ -140,8 +149,18 @@ def test_with_the_ai_profile_the_envelope_rows_are_red_flags_before_mitigation(t
     assert ramp["verdict"] == "fail" and "before mitigation" in ramp["note"]
     assert rows["oscillation"]["verdict"] == "fail"
     rvc = rows["rapid_voltage_change"]
-    assert rvc["project_value"] == pytest.approx(env["max"]["swing_mw"] / 250.0 * 100.0, rel=1e-4)
-    assert rvc["verdict"] == "warn" and "upper bound" in rvc["note"] and "X/R" in rvc["note"]
+    # AS-16: the voltage form (cos ψ·ΔP + sin ψ·ΔQ)/S_k at the assumed X/R 4 (cos ψ = 0.24254,
+    # sin ψ = 0.97014) with ΔQ = tan φ_swing·ΔP; the X/R-free bound √(ΔP²+ΔQ²)/S_k decides when the
+    # voltage form passes on the assumed X/R alone.
+    swing, tan_phi = env["max"]["swing_mw"], env["max"]["tan_phi_swing"]
+    form = swing * (0.24254 + 0.97014 * tan_phi) / 250.0 * 100.0
+    bound = swing * math.sqrt(1.0 + tan_phi ** 2) / 250.0 * 100.0
+    assert form > 3.0                                                # the voltage form decides on its own
+    assert rvc["project_value"] == pytest.approx(form, rel=1e-4)
+    assert rvc["voltage_form_pct"] == pytest.approx(form, rel=1e-4)
+    assert rvc["xr_free_bound_pct"] == pytest.approx(bound, rel=1e-4)
+    assert rvc["verdict"] == "warn" and rvc["assumed"] and "X/R 4" in rvc["note"]
+    assert f"{swing:.4g} MW / 250 MVA" in rvc["note"]                # the P-only reference
     assert out["envelope"] is True
 
 
@@ -237,10 +256,69 @@ def test_the_ramp_row_at_its_limit(tmp_path, dp_dt, verdict):
     assert _rows(G.grid_readiness(d, n, PROFILE))["ramp_rate"]["verdict"] == verdict
 
 
-@pytest.mark.parametrize("swing, verdict", [(7.5, "pass"), (7.51, "warn")])
-def test_the_voltage_change_row_at_the_profiles_limit(tmp_path, swing, verdict):
-    d, n = _with_envelope(tmp_path, swing=swing)             # 3 % of 250 MVA = 7.5 MW
-    assert _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]["verdict"] == verdict
+# AS-16 (owner decision AS11B-RVC-1, GK A condition 1), at 250 MVA, the 3 % limit, X/R 4 assumed and
+# the template's tan φ_swing 0.1: cos ψ = 1/√17 = 0.242536, sin ψ = 4/√17 = 0.970143.
+#   voltage form d = S·(0.242536 + 0.1·0.970143)/250·100 = S·0.339550/2.5 → 3 % at S = 7.5/0.339550 = 22.0881 MW
+#   X/R-free bound = S·√(1 + 0.1²)/250·100 = S·1.004988/2.5               → 3 % at S = 7.5/1.004988 = 7.46278 MW
+# While X/R is assumed a pass needs both under the limit, so the verdict turns at 7.46278 MW.
+@pytest.mark.parametrize("swing, verdict, value", [
+    (7.5 / math.sqrt(1.01), "pass", 7.5 / math.sqrt(1.01) * 0.339550 / 2.5),   # bound exactly 3 %: d = 1.0136 %
+    (7.47, "warn", 7.47 * 1.004988 / 2.5),                                    # bound 3.0029 % decides
+    (22.088, "warn", 22.088 * 1.004988 / 2.5),                                # d = 2.99999 % passes alone: bound 8.8793 %
+    (22.09, "warn", 22.09 * 0.339550 / 2.5),                                  # d = 3.0003 % over on its own
+])
+def test_the_voltage_change_row_at_the_profiles_limit(tmp_path, swing, verdict, value):
+    d, n = _with_envelope(tmp_path, swing=swing)
+    rvc = _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]
+    assert rvc["verdict"] == verdict
+    assert rvc["project_value"] == pytest.approx(value, abs=5e-5)              # stored to 4 decimals
+    assert G._judge(rvc["project_value"], rvc["limit"], rvc["rule"]) == verdict  # the stored value re-judges
+
+
+def test_a_voltage_change_that_passes_only_at_the_assumed_xr_warns(tmp_path):
+    """20 MW: d = 20·0.339550/2.5 = 2.7164 % passes at X/R 4, but √(1.01)·20/2.5 = 8.0399 % does not:
+    an assumed X/R never makes a pass (at X/R 1, d = 20·(0.7071 + 0.1·0.7071)/2.5 = 6.2225 %)."""
+    d, n = _with_envelope(tmp_path, swing=20.0)
+    rvc = _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]
+    assert rvc["verdict"] == "warn" and rvc["project_value"] == pytest.approx(8.0399, rel=1e-4)
+    assert rvc["voltage_form_pct"] == pytest.approx(2.7164, rel=1e-4)
+    assert "the voltage form at the assumed x/r 4 passes" in rvc["note"].lower()
+
+
+def test_a_small_voltage_change_passes_on_both_forms(tmp_path):
+    """5 MW: d = 5·0.339550/2.5 = 0.6791 % and the bound 5·1.004988/2.5 = 2.0100 %: both pass; the
+    row shows the voltage form."""
+    d, n = _with_envelope(tmp_path, swing=5.0)
+    rvc = _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]
+    assert rvc["verdict"] == "pass" and rvc["project_value"] == pytest.approx(0.6791, rel=1e-4)
+    assert rvc["assumed"] and "X/R-free bound √(ΔP² + ΔQ²)/S_k is 2.01 %" in rvc["note"]
+    assert "does not" not in rvc["note"]
+
+
+def test_the_voltage_change_reads_the_envelopes_tan_phi(tmp_path):
+    """tan φ 0.5 at 4 MW: d = 4·(0.242536 + 0.5·0.970143)/2.5 = 1.1642 %; bound 4·√1.25/2.5 = 1.7889 %."""
+    d, n = _with_envelope(tmp_path, swing=4.0)
+    meta = json.loads((d / "eh_template.json").read_text())
+    meta["dc_load"]["envelope"]["max"]["tan_phi_swing"] = 0.5
+    (d / "eh_template.json").write_text(json.dumps(meta))
+    rvc = _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]
+    assert rvc["verdict"] == "pass" and rvc["project_value"] == pytest.approx(1.1642, rel=1e-4)
+    assert "tan φ_swing 0.5" in rvc["note"]
+
+
+def test_a_capacitive_or_missing_tan_phi_never_lowers_the_voltage_change(tmp_path):
+    """A negative tan φ floors ΔQ at 0 (d = 5·0.242536/2.5 = 0.4851 %); a missing one takes the
+    assumed 0.1 (0.6791 %) and says so."""
+    d, n = _with_envelope(tmp_path, swing=5.0)
+    meta = json.loads((d / "eh_template.json").read_text())
+    meta["dc_load"]["envelope"]["max"]["tan_phi_swing"] = -0.3
+    (d / "eh_template.json").write_text(json.dumps(meta))
+    assert _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]["project_value"] == \
+        pytest.approx(0.4851, rel=1e-3)
+    del meta["dc_load"]["envelope"]["max"]["tan_phi_swing"]
+    (d / "eh_template.json").write_text(json.dumps(meta))
+    rvc = _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]
+    assert rvc["project_value"] == pytest.approx(0.6791, rel=1e-4) and "assumed tan φ_swing 0.1" in rvc["note"]
 
 
 @pytest.mark.parametrize("amp, period, verdict", [
@@ -253,10 +331,11 @@ def test_the_oscillation_row(tmp_path, amp, period, verdict):
     assert _rows(G.grid_readiness(d, n, PROFILE))["oscillation"]["verdict"] == verdict
 
 
-@pytest.mark.parametrize("sk, verdict", [(90.0, "pass"), (87.0, "warn")])
+@pytest.mark.parametrize("sk, verdict", [(150.0, "pass"), (145.0, "warn")])
 def test_the_scr_row_at_three(tmp_path, sk, verdict):
     d, n = _project(tmp_path, "eh_datacenter")
-    n.buses.at["grid", "eh_sk_mva"] = sk                         # IBR 30 MVA: SCR 3.0 / 2.9
+    n.buses.at["grid", "eh_ibr_mva"] = 50.0                      # stated, above the 44 MVA of converters
+    n.buses.at["grid", "eh_sk_mva"] = sk                         # SCR 3.0 / 2.9
     row = _rows(G.grid_readiness(d, n, PROFILE))["scr"]
     assert row["verdict"] == verdict and row["assumed"]
 
@@ -273,7 +352,13 @@ def test_scr_without_a_fault_level_is_unknown(tmp_path):
 @pytest.mark.parametrize("tid", TIDS)
 def test_the_peak_row_reads_the_same_check_as_the_create_time_refusal(tmp_path, tid):
     d, n = _project(tmp_path, tid)
-    rows = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("energization_peak")]
+    out = G.grid_readiness(d, n, PROFILE)
+    rows = [r for r in out["rows"] if r["id"].startswith("energization_peak")]
+    if tid.startswith("eh_microgrid"):
+        # SH 41: the off-grid templates' tie is open, so the peak row is excluded, not judged.
+        gone = {e["id"]: e["reason"] for e in out["excluded"] if e["id"].startswith("energization_peak")}
+        assert not rows and gone and set(gone.values()) == {G.CONN_OFF_GRID}
+        return
     checked = SP.peak_check(n, T.ISLAND_CONFIG.get(tid))
     if all(c["energized_mw"] <= 0 for c in checked):
         assert [r["verdict"] for r in rows] == ["unknown"] and "normally open" in rows[0]["note"]
@@ -537,11 +622,87 @@ def test_the_refusal_and_the_row_agree_on_both_data_center_templates(tmp_path, t
 def test_headroom_below_the_in_hour_step_is_a_warning(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter", dc_load={})
     (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
-    uplift = G._in_hour_uplift_mw(G._Inputs(d, n, None, None, None, None), row["period"])
+    uplift = _uplift(d, n, row["period"])
     assert uplift and uplift > 0
     n.links.at["grid_import", "p_nom"] -= (row["headroom_mw"] - uplift / 2) / 0.995
     (peak,) = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("energization_peak")]
     assert peak["verdict"] == "warn" and "in-hour" in peak["note"]
+
+
+def _uplift(d, n, period):
+    step = G._in_hour_step(G._Inputs(d, n, None, None, None, None), period)
+    return None if step is None else step[0]
+
+
+def _peak_at_headroom(d, n, headroom_mw):
+    """The energization-peak row with the import cut to ``headroom_mw`` above the binding hour."""
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    n.links.at["grid_import", "p_nom"] -= (row["headroom_mw"] - headroom_mw) / row["efficiency"]
+    (peak,) = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("energization_peak")]
+    return peak
+
+
+# DC 05c: the default spec's training step at the 2030 phase is 1.014 MW
+# (IT MW × (full − training hourly mean) × PUE); the boundaries pin literals.
+TRAINING_STEP_MW = 1.014
+
+
+@pytest.mark.parametrize("kind, verdict, words", [
+    ("ai_training", "warn", "the in-hour step of the AI-training load is about 1.01 MW above the hourly mean"),
+    ("inference", "pass", "the inference load: no in-hour step is modelled above the hourly mean"),
+    ("flat", "pass", "the load: no in-hour step is modelled above the hourly mean"),
+])
+def test_the_in_hour_step_follows_the_workload_kind(tmp_path, kind, verdict, words):
+    """Headroom of 0.5 MW, inside the training step: only a training load warns."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": kind})
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == pytest.approx(TRAINING_STEP_MW if kind == "ai_training" else 0.0)
+    peak = _peak_at_headroom(d, n, 0.5)
+    assert peak["verdict"] == verdict and words.lower() in peak["note"].lower()
+    assert "AI-training step" not in peak["note"]
+
+
+@pytest.mark.parametrize("headroom, verdict", [(0.29, "warn"), (0.32, "pass")])
+def test_a_mixed_load_steps_by_its_training_share(tmp_path, headroom, verdict):
+    """0.3 × 1.014 = 0.3042 MW: just below warns, just above passes."""
+    d, n = _project(tmp_path, "eh_datacenter",
+                    dc_load={"utilisation": "mixed", "workload_mix": {"training_share": 0.3}})
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == pytest.approx(0.3042)
+    peak = _peak_at_headroom(d, n, headroom)
+    assert peak["verdict"] == verdict
+    assert "the in-hour step of the mixed load (its 0.3 training share) is about 0.304 mw" in peak["note"].lower()
+
+
+def test_a_mixed_load_without_its_mix_takes_the_default_half(tmp_path):
+    """The default WorkloadMixSpec, as the hourly shape reads it: 0.5 × 1.014 MW."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "mixed"})
+    raw = json.loads((d / "eh_template.json").read_text())
+    raw["dc_load"]["spec"].pop("workload_mix", None)
+    (d / "eh_template.json").write_text(json.dumps(raw))
+    assert _uplift(d, n, "2030") == pytest.approx(0.507)
+
+
+def test_an_unreadable_spec_claims_no_step(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    raw = json.loads((d / "eh_template.json").read_text())
+    raw["dc_load"]["spec"]["utilisation"] = "not-a-kind"
+    (d / "eh_template.json").write_text(json.dumps(raw))
+    assert _uplift(d, n, "2030") is None
+    peak = _peak_at_headroom(d, n, 0.5)
+    assert peak["verdict"] == "pass" and "in-hour" not in peak["note"]
+
+
+def test_a_kind_not_listed_keeps_the_training_step(tmp_path, monkeypatch):
+    """A kind added later is never read as stepless: it keeps the full training step."""
+    from models.flex_archetypes import DataCentreLoadSpec as Spec
+
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    real = Spec.model_validate.__func__
+    monkeypatch.setattr(Spec, "model_validate", classmethod(
+        lambda cls, raw, *a, **k: real(cls, raw, *a, **k).model_copy(update={"utilisation": "batch"})))
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == pytest.approx(TRAINING_STEP_MW)
 
 
 # ── reactive range, support, grid former, ride-through ──────────────────────
@@ -559,7 +720,7 @@ def test_the_reactive_range_counts_gfm_and_gfl_qu_units_at_rated_p(tmp_path):
     # bess_new (gfm_droop) is extendable and unsized: only the 4 MW PV counts so far
     assert row["project_value"] == pytest.approx(4.0 * math.tan(math.acos(0.95)), rel=1e-4)
     assert row["limit"] == pytest.approx(0.48 * 40.0)
-    assert row["verdict"] == "unknown" and "bess_new" in row["note"]
+    assert row["verdict"] == "unknown" and "\u201cBESS new\u201d" in row["note"]
     n.storage_units.at["bess_new", "p_nom_extendable"] = False
     n.storage_units.at["bess_new", "p_nom"] = 60.0
     row = _rows(G.grid_readiness(d, n, PROFILE))["reactive_range"]
@@ -617,6 +778,7 @@ def test_ride_through_reads_the_stored_island_study(tmp_path, status, verdict):
     row = _rows(G.grid_readiness(d, n, PROFILE))["ride_through:ups_bridged"]
     assert row["verdict"] == verdict and row["assumed"]
     assert "600" in row["limit"]
+    assert "'" not in row["limit"] and "\u201c" in row["limit"] and "ups_battery" not in row["limit"]
 
 
 # ── LOLE ────────────────────────────────────────────────────────────────────
@@ -652,12 +814,190 @@ def test_the_lole_row(tmp_path, study, edited, verdict):
         assert "Stale" in row["note"]
 
 
+def test_the_lole_row_names_stored_groups_the_study_did_not_model(tmp_path):
+    """DC chain 72 PR 1b: the row's verdict comes from the certification, so
+    its note carries the certification's common-cause note; none, no note."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    note = "1 common-cause group stored, not modelled here"
+    plain = _study(1.0, [0.0, 2.0])
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=plain, study_edited=False))["lole"]
+    assert "common-cause" not in row["note"]
+    noted = _study(1.0, [0.0, 2.0])
+    noted["report"]["sections"]["certification"]["payload"]["common_cause_note"] = note
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
+    assert row["verdict"] == "pass" and note in row["note"]
+
+
+def test_the_period_count_is_whole(tmp_path):
+    # DC COH 03: a horizon summed from snapshot weights reads 4, never 4.000000000000004.
+    d, n = _project(tmp_path, "eh_datacenter")
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(1.0, [0.0, 8.0], years=4.000000000000004),
+                                 study_edited=False))["lole"]
+    assert row["project_value"]["horizon_years"] == 4.0
+    assert "over 4 modelled years" in row["note"]
+
+
+def test_one_modelled_year_is_singular(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(1.0, [0.0, 2.0]), study_edited=False))["lole"]
+    assert "over 1 modelled year." in row["note"]
+
+
 def test_the_lole_goal_is_the_one_the_study_certified_against(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(1.0, [0.0, 2.0], target=1.5),
                                  study_edited=False))["lole"]
     assert row["limit"] == 1.5 and not row["assumed"] and row["verdict"] == "warn"
     assert "Scenarios" in row["source"]
+
+
+def _held(study, **payload):
+    study["report"]["sections"]["certification"]["payload"].update(payload)
+    return study
+
+
+_FB = {"pockets": [{"buses": ["it_bus"], "feeders": ["site_transformer"], "bound_h_per_year": 43.8}],
+       "chained": [], "target_h_per_year": 3.0}
+
+
+def test_a_certification_held_by_a_feeder_bound_never_reads_pass(tmp_path):
+    # GK R1: the interval alone sits under the goal, but the certification
+    # withheld the pass on the feeder's bound: the scorecard follows it.
+    d, n = _project(tmp_path, "eh_datacenter")
+    # The GK probe: the verdict and its feeder_bound alone, as a record without the bound figure.
+    study = _held(_study(1.0, [0.0, 2.0], target=3.0), verdict="inconclusive", feeder_bound=_FB)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and row["limit"] == 3.0
+    # DC COH 03 (GK A 51, option B): the note names both measures, the expected
+    # shortfall against the goal first, then the bound the study did not resolve.
+    assert ("Expected shortfall 1 h/yr is within the 3 h/yr goal, with a CI of 0 to 2 h/yr. it_bus "
+            "behind site_transformer could add up to 43.8 h/yr the study did not resolve.") in row["note"]
+    assert "cut off" not in row["note"]
+
+
+@pytest.mark.parametrize("bound, verdict", [(1.0, "pass"), (2.0, "warn")])
+def test_the_feeder_bound_counts_toward_the_goal(tmp_path, bound, verdict):
+    # No study goal (the template's 3 h/yr): CI upper 2 + bound ≤ 3 passes.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), critical_pocket_bound_h_per_year=bound)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == verdict
+
+
+def test_a_chained_feeder_withholds_the_scorecards_pass(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), critical_feeders=[
+        {"name": "g", "model": "unsampled", "chained": True, "upper_bound": False}])
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and "g" in row["note"]
+
+
+def test_each_pocket_adds_its_own_bound_to_the_note(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    fb = {"pockets": [{"buses": ["bus_a"], "feeders": ["fa"], "bound_h_per_year": 2.0},
+                      {"buses": ["bus_b"], "feeders": ["fb"], "bound_h_per_year": 5.0}], "chained": []}
+    study = _held(_study(3.5, [3.2, 4.0]), verdict="inconclusive", feeder_bound=fb)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "fail"
+    assert ("Expected shortfall 3.5 h/yr is above the 3 h/yr goal, with a CI of 3.2 to 4 h/yr. bus_a behind fa could "
+            "add up to 2 h/yr the study did not resolve. bus_b behind fb could add up to 5 h/yr") in row["note"]
+
+
+def test_a_held_note_states_the_bound_once(tmp_path):
+    # The pocket sentence carries the bound; the generic bound clause steps aside.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 3.0], target=3.0), verdict="inconclusive", feeder_bound=_FB,
+                  critical_pocket_bound_h_per_year=43.8)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and row["note"].count("43.8") == 1
+    # A CI upper bound at the goal is within it.
+    assert "is within the 3 h/yr goal, with a CI of 0 to 3 h/yr" in row["note"]
+
+
+@pytest.mark.parametrize("fb, words", [
+    # A held record whose pockets are null (a chained-only bound) names no pocket and keeps the bound clause.
+    ({"pockets": None, "chained": ["g"]}, "adds up to 43.8 h/yr to the upper bound"),
+    # A pocket without a recorded bound has no number (GK A 52 N1); the total
+    # the verdict used stays in the generic clause.
+    ({"pockets": [{"buses": ["it_bus"], "feeders": ["f"]}], "chained": []},
+     "it_bus behind f could add hours the study did not resolve, and its bound was not recorded"),
+    ({"pockets": [{"buses": ["it_bus"], "feeders": ["f"], "bound_h_per_year": 41.0},
+                  {"buses": ["bus_b"], "feeders": ["g"]}], "chained": []},
+     "bus_b behind g could add hours the study did not resolve, and its bound was not recorded"),
+])
+def test_a_held_note_survives_a_sparse_feeder_bound(tmp_path, fb, words):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), verdict="inconclusive", feeder_bound=fb,
+                  critical_pocket_bound_h_per_year=43.8)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and words in row["note"]
+    assert "adds up to 43.8 h/yr to the upper bound" in row["note"] and "0 h/yr" not in row["note"]
+
+
+def test_a_lower_bound_at_the_goal_reads_around_not_above(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(3.5, [3.0, 4.0]), verdict="inconclusive", feeder_bound=_FB)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert "is around the 3 h/yr goal, with a CI of 3 to 4 h/yr" in row["note"]
+
+
+def test_a_straddling_interval_reads_around_the_goal(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(2.0, [1.0, 4.0]), verdict="inconclusive", feeder_bound=_FB)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and "is around the 3 h/yr goal, with a CI of 1 to 4 h/yr" in row["note"]
+
+
+def test_a_bound_never_turns_the_row_into_a_fail(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), critical_pocket_bound_h_per_year=8760.0)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn"
+
+
+@pytest.mark.parametrize("payload", [
+    {"critical_feeders": [{"name": "g", "model": "unsampled", "chained": True, "upper_bound": False}]},
+    {"verdict": "fail"},
+    {"verdict": "inconclusive", "feeder_bound": _FB},
+])
+def test_a_fail_stays_a_fail_whatever_held_the_pass(tmp_path, payload):
+    # CI lower 4 > the 3 h/yr goal: the chained and withheld-verdict guards
+    # only stop a pass, they never soften a fail to a warn.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(5.0, [4.0, 6.0]), **payload)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "fail"
+
+
+def test_a_composed_feeder_row_does_not_withhold_the_pass(tmp_path):
+    # Only a row flagged ``chained`` withholds the pass; a composed feeder's
+    # hours are already in the certified interval.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), critical_feeders=[
+        {"name": "c", "model": "composed", "chained": False, "upper_bound": False}])
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "pass"
+
+
+def test_a_lower_bound_exactly_at_the_goal_is_not_a_fail(tmp_path):
+    # fail needs the CI lower bound above the 3 h/yr goal, not at it.
+    d, n = _project(tmp_path, "eh_datacenter")
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(3.5, [3.0, 4.0]),
+                                 study_edited=False))["lole"]
+    assert row["verdict"] == "warn"
+
+
+@pytest.mark.parametrize("payload", [
+    {"verdict": "inconclusive", "feeder_bound": None},
+    {"verdict": "pass", "feeder_bound": _FB},
+])
+def test_the_feeder_text_comes_only_with_a_bound_held_verdict(tmp_path, payload):
+    # A plain-CI inconclusive has no feeder_bound, and a stale feeder_bound
+    # beside a pass names nothing: the pocket text needs both.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), **payload)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert "could be cut off" not in row["note"]
 
 
 def test_the_h2_hub_sets_no_lole_goal(tmp_path):
@@ -764,13 +1104,15 @@ def test_the_campus_ups_walks_the_step_in_too_fast_for_the_ramp_limit(tmp_path):
     assert ramp["value"] == pytest.approx(93.6) and ramp["verdict"] == "fail"
     assert "walks 23.4 MW in over 15 s" in ramp["note"]
     assert rows["oscillation"]["after_battery"]["value"] == 0.0
-    assert rows["rapid_voltage_change"]["after_battery"]["value"] == 0.0
+    # AS-16: the battery takes P only; the reactive swing 0.1·23.4 = 2.34 Mvar stays:
+    # d = 0.970143·2.34/2.5 = 0.90805 %, bound 2.34/2.5 = 0.936 %, both under 3 %.
+    assert rows["rapid_voltage_change"]["after_battery"]["value"] == pytest.approx(0.9081, abs=5e-5)
     assert rows["oscillation"]["after_battery"]["verdict"] == "pass"
     assert rows["rapid_voltage_change"]["after_battery"]["verdict"] == "pass"
     assert rows["ramp_rate"]["after_battery"]["units"] == ["ups_battery"]
     assert "before mitigation" in rows["ramp_rate"]["note"]
     assert out["summary"]["pass_after_mitigation"] == 2
-    assert out["summary"]["red_flags"] == 3                         # the summary stays before mitigation
+    assert out["summary"]["red_flags"] == 4                         # before mitigation: ramp, oscillation, RVC and the envelope flicker
 
 
 def test_a_small_ups_covers_part_of_the_step(tmp_path):
@@ -782,8 +1124,10 @@ def test_a_small_ups_covers_part_of_the_step(tmp_path):
         n.storage_units.at["ups_battery", "max_hours"] = 2.0
     _, rows = _envelope_rows(tmp_path, dc_load={}, edit=shrink)
     rvc = rows["rapid_voltage_change"]["after_battery"]
-    assert rvc["value"] == pytest.approx(round(13.4 / 250.0 * 100.0, 4))
-    assert rvc["verdict"] == "warn"                                  # 5.36 % above the 3 % limit
+    # AS-16: d = (0.242536·13.4 + 0.970143·2.34)/2.5 = 2.2081 % passes only at the assumed X/R 4;
+    # the bound √(13.4² + 2.34²)/2.5 = 13.6028/2.5 = 5.4411 % decides.
+    assert rvc["value"] == pytest.approx(5.4411, rel=1e-4)
+    assert rvc["verdict"] == "warn" and "the voltage form at the assumed X/R 4 passes" in rvc["note"]
     ramp = rows["ramp_rate"]["after_battery"]
     assert ramp["value"] == pytest.approx(40.0 + 13.4 / 23.4 * 1404.0, rel=1e-6)
     assert ramp["verdict"] == "fail"
@@ -810,7 +1154,7 @@ def test_the_after_value_names_each_unit_its_kind_latency_and_asset(tmp_path):
                  "basis": "UPS, walks in over 15 s",
                  "target": {"section": "assets", "panel": None, "component": "StorageUnit",
                             "entity": "ups_battery", "field": None}}
-    assert "'ups_battery' walks in over 15 s (UPS, assumed)" in rows["ramp_rate"]["after_battery"]["note"]
+    assert "“UPS battery” walks in over 15 s (UPS, assumed)" in rows["ramp_rate"]["after_battery"]["note"]
 
 
 def test_the_counts_read_the_row_verdict_never_the_after_value(tmp_path):
@@ -921,7 +1265,7 @@ def test_without_a_harmonic_limit_the_row_is_unknown(tmp_path):
     (codes / "no_harmonics.yaml").write_text(json.dumps(p))
     row = _harmonic_row_of(tmp_path, _harmonic_site(), "no_harmonics", profile_dirs=(codes,))
     assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
-    assert row["note"] == "The grid code sets no harmonic limit"
+    assert row["note"] == "The grid code sets no harmonic limit."
     assert row["section"] == "assets"
 
 
@@ -962,8 +1306,8 @@ def test_a_six_pulse_drive_warns_where_a_twelve_pulse_passes(tmp_path, source, v
 def test_a_demo_spectrum_makes_the_row_assumed_and_says_so(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse"))
     assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["compressor"]
-    assert "demo default spectrum for compressor" in row["note"]
-    assert "a screening estimate" in row["note"]
+    assert "demo default spectrum for compressor" in row["note"].lower()
+    assert "a screening estimate" in row["note"].lower()
     assert row["target"]["field"] == "harmonic_spectrum"
 
 
@@ -1038,7 +1382,7 @@ def test_without_a_flicker_limit_the_row_is_unknown(tmp_path):
     name, dirs = _profile_without(tmp_path, "pst_limit", "plt_limit")
     row = _flicker_row_of(tmp_path, _flicker_site(), name, profile_dirs=dirs)
     assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
-    assert row["note"] == "The grid code sets no flicker limit" and row["section"] == "assets"
+    assert row["note"] == "The grid code sets no flicker limit." and row["section"] == "assets"
 
 
 def test_a_burst_heater_over_the_limit_warns(tmp_path):
@@ -1084,14 +1428,14 @@ def test_a_unit_outside_the_analytic_method_is_unknown_never_pass(tmp_path):
 
 def test_a_negative_stored_input_makes_the_row_unknown(tmp_path):
     row = _flicker_row_of(tmp_path, _flicker_site(step=-1.0))
-    assert row["verdict"] == "unknown" and row["note"] == "compressor: Largest power step must be 0 or more, got -1"
+    assert row["verdict"] == "unknown" and row["note"] == "compressor: Largest power step must be 0 or more, got -1."
     assert row["target"] == {**row["target"], "entity": "compressor", "field": "flicker_step_mva"}
 
 
 def test_without_a_fault_level_the_flicker_row_is_unknown(tmp_path):
     row = _flicker_row_of(tmp_path, _flicker_site(sk=math.nan))
     assert row["verdict"] == "unknown" and row["target"]["field"] == "eh_sk_mva"
-    assert row["note"] == "No short-circuit level at the point of connection"
+    assert row["note"] == "No short-circuit level at the point of connection."
 
 
 def test_without_a_process_unit_the_flicker_row_is_unknown(tmp_path):
@@ -1107,7 +1451,7 @@ def test_with_only_a_plt_limit_the_row_says_so(tmp_path):
     name, dirs = _profile_without(tmp_path, "pst_limit")
     row = _flicker_row_of(tmp_path, _flicker_site(step=15.0), name, profile_dirs=dirs)
     assert row["unit"] == "Plt" and row["limit"] == 0.6 and row["verdict"] == "warn"
-    assert "judged on Plt only: the grid code sets no Pst limit" in row["note"]
+    assert "judged on plt only: the grid code sets no pst limit" in row["note"].lower()
 
 
 def test_the_flicker_row_equals_the_campus_studys_flicker_csv(tmp_path):
@@ -1122,3 +1466,139 @@ def test_the_flicker_row_equals_the_campus_studys_flicker_csv(tmp_path):
     poc = pd.read_csv(tmp_path / "run" / FLICKER_CSV).query("level == 'poc'").iloc[0]
     row = _flicker_row_of(tmp_path, pypsa.Network(str(path)))
     assert row["project_value"] == pytest.approx(poc["pst"], rel=1e-9)
+
+
+def test_a_yes_flagged_process_unit_is_in_the_rapid_voltage_change_screen():
+    import pandas as pd
+
+    links = pd.DataFrame({"eh_process": ["yes", "True", "no", ""]}, index=list("abcd"))
+    assert G._process_units(links) == ["a", "b"]
+    assert G._process_units(None) == [] and G._process_units(links.drop(columns="eh_process")) == []
+
+
+def test_without_gridspine_there_are_no_process_units_to_screen(monkeypatch):
+    import sys
+
+    import pandas as pd
+
+    monkeypatch.setitem(sys.modules, "gridspine.drivers.process_chain", None)  # makes the import raise
+    links = pd.DataFrame({"eh_process": ["yes", True]}, index=["a", "b"])
+    assert G._process_units(links) == []
+
+
+@pytest.mark.parametrize("tid", tuple(T.BUILDERS))
+def test_ai_training_wording_is_only_on_the_data_centre_templates(tmp_path, tid):
+    """Issue 28: the AI-training phrase is a data-centre one; no other shipped template's rows carry it."""
+    d, n = _project(tmp_path, tid)
+    text = json.dumps(G.grid_readiness(d, n, PROFILE))
+    assert ("AI-training" in text) == (tid in DC_IDS), tid
+
+
+# ── DC 05: the load is named by the stored workload kind ────────────────────
+
+
+def test_an_inference_project_reads_inference_load_not_ai_training(tmp_path):
+    """The words follow ``dc_load.spec.utilisation``, on the rows and as the
+    scorecard's ``load_words`` (what the report reads)."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "inference"})
+    meta = json.loads((d / "eh_template.json").read_text())
+    meta["dc_load"].pop("envelope", None)
+    (d / "eh_template.json").write_text(json.dumps(meta))
+    out = G.grid_readiness(d, n, PROFILE)
+    rows = _rows(out)
+    assert out["load_words"] == "inference load"
+    assert rows["rapid_voltage_change"]["requirement"] == "Rapid voltage change at the PoC on the inference load step"
+    assert rows["ramp_rate"]["note"].startswith("No inference load profile on this project")
+    # The in-hour peak note keeps its training-share uplift (05a/05b), so it is not reworded here.
+    assert not [k for k, r in rows.items() if "AI-training" in json.dumps(r) and not k.startswith("energization_peak:")]
+
+
+def test_an_ai_training_project_keeps_its_words_and_report_key(tmp_path):
+    """The full RVC row equals the golden (only its note moved, to sentences, DC 05d),
+    and there is no ``load_words`` key."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    out = G.grid_readiness(d, n, PROFILE)
+    assert "load_words" not in out
+    golden = json.loads((pathlib.Path(__file__).parent / "golden" / "dc05_ai_training_rvc_row.json").read_text())
+    assert json.loads(json.dumps(_rows(out)["rapid_voltage_change"])) == golden
+
+
+def test_an_unreadable_spec_keeps_the_template_words(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "inference"})
+    meta = json.loads((d / "eh_template.json").read_text())
+    meta["dc_load"]["spec"]["pue_at_design"] = "not a number"
+    (d / "eh_template.json").write_text(json.dumps(meta))
+    out = G.grid_readiness(d, n, PROFILE)
+    assert "load_words" not in out
+    assert _rows(out)["rapid_voltage_change"]["requirement"].endswith("on the AI-training load step")
+
+
+def test_a_non_dc_template_reports_site_load(tmp_path):
+    d, n = _project(tmp_path, next(t for t in TIDS if t not in DC_IDS))
+    assert G.grid_readiness(d, n, PROFILE)["load_words"] == "site load"
+
+
+def test_each_kind_reads_as_the_workload_select_words():
+    """The scorecard's kind words are the form's Workload labels, lowercased;
+    AI training keeps its hyphenated "AI-training load" (byte-identical) and
+    flat drops the kind, since a flat load has no step of its own."""
+    from typing import get_args
+    import re
+    from models.flex_archetypes import UtilisationKind
+    ts = (pathlib.Path(__file__).resolve().parents[2]
+          / "frontend/src/pages/hubDesign/dcLoadForm.ts").read_text()
+    block = ts.split("export const UTILISATION_OPTIONS")[1].split("]\n")[0]
+    labels = dict(re.findall(r"\['(\w+)', '([^']+)'\]", block))
+    assert sorted(labels) == sorted(get_args(UtilisationKind)) == sorted(G._KIND_WORDS)
+    expected = {k: f"{v.lower()} load" for k, v in labels.items()}
+    expected.update(ai_training="AI-training load", flat="load")
+    assert G._KIND_WORDS == expected
+
+
+def test_requirement_names_cite_trgc_numbers_only_under_the_trgc_process(tmp_path):
+    """Under RfG/DCC the names carry no TRGC clause numbers; under a ``process: trgc`` code they do."""
+    d, n = _project(tmp_path, TIDS[0])
+    eu = [r["requirement"] for r in G.grid_readiness(d, n, PROFILE)["rows"]]
+    assert eu and not [x for x in eu if "TRGC" in x]
+    sagc = [r["requirement"] for r in G.grid_readiness(d, n, "sagc_assumed")["rows"]]
+    assert any("(TRGC 15)" in x for x in sagc) and any("(TRGC 19)" in x for x in sagc)
+
+
+_SAMPLED = [{"name": "site_transformer", "model": "sampled", "buses": ["it_bus"],
+             "upper_bound": False, "chained": False}]
+
+
+@pytest.mark.parametrize("ci, verdict", [([0.0, 2.0], "pass"), ([3.5, 5.0], "fail")])
+def test_a_sampled_feeder_leaves_one_measure_on_the_lole_row(tmp_path, ci, verdict):
+    # DC COH 28 (issue 28): the feeder's outage is in the MC's expected value
+    # and CI, so no bound is added and no unresolved hours are named.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(sum(ci) / 2, ci, target=3.0), verdict=verdict,
+                  critical_feeders=_SAMPLED, feeder_bound=None,
+                  critical_pocket_bound_h_per_year=None)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == verdict
+    assert "did not resolve" not in row["note"] and "adds up to" not in row["note"]
+
+
+def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
+    """DC chain 72 PR 2b: the same for the certification's maintenance note,
+    beside the common-cause one when both are stored."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    note = "2 maintenance windows stored, not modelled here"
+    plain = _study(1.0, [0.0, 2.0])
+    base = _rows(G.grid_readiness(d, n, PROFILE, eh_study=plain, study_edited=False))["lole"]
+    assert "maintenance" not in base["note"]
+    noted = _study(1.0, [0.0, 2.0])
+    payload = noted["report"]["sections"]["certification"]["payload"]
+    payload["maintenance_note"] = note
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
+    assert note in row["note"]
+    # GK A (56) G6: only the why-text moves; the verdict is the same.
+    assert {k: v for k, v in row.items() if k != "note"} == {
+        k: v for k, v in base.items() if k != "note"
+    }
+    payload["common_cause_note"] = "1 common-cause group stored, not modelled here"
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
+    cc = row["note"].index("1 common-cause group stored, not modelled here")
+    assert cc < row["note"].index(note)

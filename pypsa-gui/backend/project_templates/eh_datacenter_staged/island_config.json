@@ -183,6 +183,14 @@
         "value": 0.1
       }
     },
+    "bess_smoothing_new": {
+      "control": "gfl_pq",
+      "kind": "bess",
+      "pf_rated": {
+        "source": "assumed",
+        "value": 0.95
+      }
+    },
     "cooling": {
       "critical": true,
       "kind": "load"

@@ -155,18 +155,21 @@ def get_eh_template(project: AuthorizedProject = ProjectAccessDep):
     """The Energy Hub template metadata a project was created from (P19):
     recommended archetype, pack overrides, stages, DtC attribution and study
     notes. 204 for a project not made from an EH template."""
-    import json
-
     from fastapi import Response
 
-    path = project.directory / "eh_template.json"
-    if not path.is_file():
+    from services.template_marker import read_marker
+
+    raw = read_marker(project.directory)
+    if raw is None:
         return Response(status_code=204)
-    try:
-        raw = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return Response(status_code=204)
-    return raw if isinstance(raw, dict) else Response(status_code=204)
+    if isinstance(raw.get("dc_load"), dict):
+        # te 20 S2: which DC load fields are still the template's, read or (a
+        # project made before the list) worked out; never written back.
+        from routers.projects import _eh_templates_module
+        from services.dc_assumed import with_assumed
+
+        raw = with_assumed(raw, _eh_templates_module())
+    return raw
 
 
 class AssetHealthPut(BaseModel):

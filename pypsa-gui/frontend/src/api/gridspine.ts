@@ -82,7 +82,9 @@ export interface StageStatus {
   selected_hours: number[]
   converged_hours: number[]
   bundles: Record<string, string>
-  stages: Record<StageName, { state: StageState; done: number; total: number }>
+  // `elapsed_s`: seconds since the running stage began, on the running stage
+  // only, and only when the run recorded its start (pio/08).
+  stages: Record<StageName, { state: StageState; done: number; total: number; elapsed_s?: number }>
   // Spec stage 6 (increment 6): hours whose PowerFactory export has been read
   // back, with the verdict. Absent on a status written before the field.
   readback?: Record<string, ReadbackShort>
@@ -248,7 +250,11 @@ export const gridspineApi = {
     client.post<StudyJob>(`/gridspine/${encodeURIComponent(project)}/run`, undefined, quiet).then(r => r.data),
 
   status: (project: string) =>
-    client.get<StageStatus>(`/gridspine/${encodeURIComponent(project)}/status`, quiet).then(r => r.data),
+    client.get<StageStatus | { status: 'not_a_study' }>(`/gridspine/${encodeURIComponent(project)}/status`, quiet).then(r => {
+      // Answered 200 so a hub project logs no 4xx; callers keep treating it as "not a study" (`isNotAStudy`).
+      if (r.data.status === 'not_a_study') throw new NotAStudyError()
+      return r.data as StageStatus
+    }),
 
   snapshots: (project: string) =>
     client.get<RankedSnapshot[]>(`/gridspine/${encodeURIComponent(project)}/snapshots`, quiet).then(r => r.data),
@@ -321,7 +327,12 @@ export const gridspineApi = {
 }
 
 /** True when the error is the backend saying "not a planning → dynamics project". */
+export class NotAStudyError extends Error {
+  constructor() { super('not a planning → dynamics project') }
+}
+
 export function isNotAStudy(err: unknown): boolean {
+  if (err instanceof NotAStudyError) return true
   const status = (err as { response?: { status?: number } } | null)?.response?.status
   return status === 409
 }

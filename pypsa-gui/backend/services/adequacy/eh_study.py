@@ -18,8 +18,10 @@ class-A COPT screening block of ``fmea_top``, and the pack's
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
+import functools
 import hashlib
 import json
 import logging
@@ -33,11 +35,13 @@ from models.energy_hub import (
     DEFAULT_EH_FMEA_TOP_N,
     DEFAULT_EH_FRONTIER_LADDER,
     DEFAULT_EH_MC_DRAWS,
+    EH_OPT_IN_STAGES,
     EH_PIPELINE_STAGES,
     MAX_EH_BUDGET_SOLVES,
     ArchetypePack,
     PipelineStageRecord,
     ReferenceDesignReport,
+    stage_has_row,
 )
 from services.adequacy import archetypes as arch
 from services.adequacy import eh_report as report_mod
@@ -82,6 +86,7 @@ SIBLING_STORE_KEYS: tuple[str, ...] = (
     "eh_lever_comparison",
     "eh_dtc_stress",
     "eh_dtc_planning",
+    "eh_front",
 )
 
 # Pipeline stage → report section it fills (for unreached-stage notes).
@@ -169,6 +174,8 @@ def certification_wanted(pack: ArchetypePack) -> bool:
 def default_stages_for(pack: ArchetypePack) -> tuple[str, ...]:
     """The pack's default pipeline (``stages=None``)."""
     def _keep(s: str) -> bool:
+        if s in EH_OPT_IN_STAGES:
+            return False
         if s == "redundancy":
             return bool(pack.levers.redundancy)
         if s == "levers":
@@ -190,6 +197,27 @@ class _Study:
 
     def __init__(self, **kw: Any) -> None:
         self.__dict__.update(kw)
+        self._publish_solves()
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        object.__setattr__(self, name, value)
+        if name == "solves":
+            self._publish_solves()
+
+    def _publish_solves(self) -> None:
+        """Hand the live step count to ``on_solves`` (template-e2e 69): at
+        start, then on every charge, so no stage has to publish it. The count
+        is display-only and the report stays the authority, so a failing
+        callback never reaches the study; it is logged once per study."""
+        on_solves = self.__dict__.get("on_solves")
+        if on_solves is None:
+            return
+        try:
+            on_solves(self.solves)
+        except Exception:  # noqa: BLE001 — display only
+            if not self.__dict__.get("_on_solves_failed"):
+                self.__dict__["_on_solves_failed"] = True
+                logger.warning("live step count not published", exc_info=True)
 
     def mark(self, stage: str, status: str, *, note: str | None = None,
              solves_charged: int = 0) -> None:
@@ -229,6 +257,9 @@ def _stage_apply_pack(st: _Study) -> None:
     st.pack_h = result.pack_hash
     st.mark("apply_pack", "run",
             note="; ".join(list(result.warnings) + st.pack_notes) or None)
+    # The report's own ``notes`` is what the user reads: carry the apply
+    # warnings there too (LC-26).
+    st.pack_notes.extend(result.warnings)
 
 
 def _stage_ens_solve(st: _Study) -> None:
@@ -261,6 +292,8 @@ def _stage_ens_solve(st: _Study) -> None:
         return
 
     st.mark("ens_solve", "run", solves_charged=1)
+    from services import study_solve
+    study_solve.keep(st.store, st.network, st.cfg, sink)  # the workbook and run state read this solve (template-e2e 30)
     adequacy_report = sink.get("adequacy_report")
     st.adequacy_report = adequacy_report
     if not isinstance(adequacy_report, dict):
@@ -290,13 +323,22 @@ def _stage_ens_solve(st: _Study) -> None:
                "metrics": metrics}, None)
     st.cost_at_target = cost.get("total_system_cost_eur")
     st.period_basis = cost.get("period_basis")
-    st.sections["cost"] = (
-        "ok", {"total_system_cost_eur": st.cost_at_target,
-               "period_basis": st.period_basis,
-               "excludes_shed_cost": True}, None)
-    # P5: sizing from the solved network (installed p_nom).
+    st.valued_to_year = cost.get("valued_to_year")
+    cost_payload = {"total_system_cost_eur": st.cost_at_target,
+                    "period_basis": st.period_basis,
+                    "excludes_shed_cost": True}
+    if st.cost_at_target is None:
+        # AA 21: no established cost is never an "ok" section at 0.
+        # The report's only reason today is `objective_not_finite` (CostBlock).
+        st.sections["cost"] = (
+            "not_established", cost_payload,
+            "Total system cost not established: the solve recorded no finite objective")
+    else:
+        st.sections["cost"] = ("ok", cost_payload, None)
+    # P5: sizing from the solved network (installed p_nom). The study's own
+    # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
-        "ok", report_mod.sizing_summary_from_network(network), None)
+        "ok", report_mod.sizing_summary_from_network(network, st.request), None)
     # P5: TEA/LCOE from cost ÷ (demand − ENS).
     ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
     served = report_mod.served_energy_mwh_from_network(
@@ -366,13 +408,104 @@ def _max_mttr(frozen) -> float:
             units += list(area.grid.units)
         mttrs += [float(c.mttr_hours) for c in area.common_mode]
     mttrs += [float(u.mttr_hours) for u in units]
+    # DC COH 28: a sampled pocket's feeders repair on their own clock too.
+    mttrs += [float(f[2]) for p in (getattr(frozen, "mc_pockets", ()) or ())
+              for f in p.feeders]
     mttrs = [m for m in mttrs if math.isfinite(m)]
     return max(mttrs) if mttrs else 0.0
+
+
+def min_draws_to_resolve(resolution_floor_h, n_samples,
+                         target_h) -> int | None:
+    """The fewest MC draws whose resolution floor is at or under ``target_h``
+    (template-e2e 21). The MC's floor is ``w_min / n`` (``mc_adequacy``) and
+    its first batch is ``min(draws, MAX_DRAWS)``, so a run of ``draws`` draws
+    has ``n ≥ draws``: ``w_min = floor · n_samples`` comes back from any run,
+    and the answer is the least ``m`` with ``w_min / m ≤ target_h``. None
+    when there is no floor to state, or the target is 0 (no draw count
+    resolves a zero target)."""
+    if resolution_floor_h is None or n_samples is None or target_h is None:
+        return None
+    w_min = float(resolution_floor_h) * int(n_samples)
+    target_h = float(target_h)
+    if not (math.isfinite(w_min) and math.isfinite(target_h)) or target_h <= 0:
+        return None
+    return min_draws_for_weight(w_min, target_h)
+
+
+def min_draws_for_weight(w_min: float, target_h: float) -> int:
+    """The least ``m ≥ 1`` with ``w_min / m ≤ target_h`` (``target_h > 0``),
+    compared as the MC computes its floor, not through a rounded ratio."""
+    m = max(1, math.ceil(w_min / target_h))
+    while w_min / m > target_h:
+        m += 1
+    while m > 1 and w_min / (m - 1) <= target_h:
+        m -= 1
+    return m
+
+
+def below_floor(target_h, resolution_floor_h) -> bool:
+    """template-e2e 21: the target sits strictly under the MC resolution
+    floor. A target equal to the floor is resolved: its verdict follows the
+    LOLE interval (pass, fail or a straddle)."""
+    return (target_h is not None and resolution_floor_h is not None
+            and float(target_h) < float(resolution_floor_h))
+
+
+def resolution_weight(n) -> tuple[float, float] | None:
+    """``(w_min, horizon_years)`` of network ``n`` as the MC samples it: the
+    smallest positive weight of ``copt.fleet_weights`` (the MC's own) and
+    ``metrics.horizon_years``. None without a positive weight or horizon.
+    Read under the network lock."""
+    from services.adequacy.copt import fleet_weights
+    from services.adequacy.metrics import horizon_years
+
+    years = float(horizon_years(n))
+    w = fleet_weights(n)
+    w_pos = w[w > 0]
+    if not (years > 0 and w_pos.size):
+        return None
+    return float(w_pos.min()), years
+
+
+def draws_short_of_target(n, pack, draws: int | None) -> str | None:
+    """The study start's runs check (template-e2e 21) on network ``n``: see
+    ``draws_short_for``."""
+    return draws_short_for(resolution_weight(n), pack, draws)
+
+
+def draws_short_for(weight: tuple[float, float] | None, pack,
+                    draws: int | None = None) -> str | None:
+    """The refusal text when no draw count up to the MC's cap (``MAX_DRAWS``)
+    can resolve the pack's LOLE target on a network of ``weight``
+    (``resolution_weight``), else None (owner decision on #1927: refuse at the
+    start only then). The target goes on the horizon as ``_stage_mc_certify``
+    puts it. ``draws`` is the requested count; it does not decide the
+    refusal: a run below the floor at that count still runs, as the MC may
+    draw on to the cap, and the verdict then names the floor and the fewest
+    draws. No target, a zero target (no draw count resolves it; the verdict
+    says so) or a network without a positive weight or horizon is not
+    refused."""
+    from services.adequacy.mc import MAX_DRAWS
+
+    target = pack.availability.target_lole_h
+    if weight is None or target is None or not float(target) > 0:
+        return None
+    w_min, years = weight
+    target_h = float(target) * years
+    if w_min / MAX_DRAWS <= target_h:
+        return None
+    return (f"Simulation runs per check: the {float(target):g} h/yr goal "
+            "cannot be decided. A check that finds no shortfall cannot show "
+            f"it is met. Even {MAX_DRAWS} runs (the most allowed) have a "
+            f"smallest step of {w_min / MAX_DRAWS / years:.3g} h/yr. Allow "
+            "more shortfall in the goal.")
 
 
 def certification_verdict(*, lole_ci, target_h: float | None,
                           resolution_floor_h: float | None = None,
                           n_samples=None, ens_met: bool | None = None,
+                          horizon_years: float = 1.0,
                           ) -> tuple[str | None, str | None]:
     """The P11 verdict rule (spec §4 amendment, Q1; decision 2) →
     ``(verdict, note)``.
@@ -391,11 +524,26 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     if target_h is None:
         return None, "no target_lole_h — LOLE reported, not certified"
     lo, hi = (float(x) for x in lole_ci)
-    if resolution_floor_h is not None and target_h < float(resolution_floor_h):
+    if below_floor(target_h, resolution_floor_h):
+        # template-e2e 21: per year, as the goal is set, with the fewest draws
+        # that resolve it.
+        # template-e2e 42: past the MC's draws cap no count can be set, so the
+        # note names the cap, not the count.
+        from services.adequacy.mc import MAX_DRAWS
+
+        years = float(horizon_years) if horizon_years else 1.0
+        need = min_draws_to_resolve(resolution_floor_h, n_samples, target_h)
+        if need is None:
+            tail = "no draw count resolves a zero target"
+        elif need > MAX_DRAWS:
+            tail = (f"even {MAX_DRAWS} draws (the most allowed) could not "
+                    "resolve it")
+        else:
+            tail = f"at least {need} draws resolve it"
         return "inconclusive", (
-            f"target {target_h:g} h over the horizon is below the MC "
-            f"resolution floor {float(resolution_floor_h):g} h at "
-            f"{n_samples} draws — more draws needed")
+            f"target {target_h / years:g} h/yr is below the MC resolution "
+            f"floor {float(resolution_floor_h) / years:g} h/yr at "
+            f"{n_samples} draw{'' if n_samples == 1 else 's'}: " + tail)
     if hi <= target_h:
         return "pass", None
     if lo > target_h:
@@ -439,12 +587,19 @@ def _stage_mc_certify(st: _Study) -> None:
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
         return _not_established(f"MC certification failed: {exc}")
+    from services.adequacy.ram_inputs import mw_note_field, note_field
+
     scope = frozen.scope or {}
     disclosure = {
         "fleet_boundary": boundary,
         "fleet_scope": frozen.scope,
         "import_model": scope.get("import_model"),
         "import_firmness": scope.get("import_firmness"),
+        # Stored common-cause groups the hub MC does not model (DC 72 1b).
+        # getattr: a _Study built outside _run_eh_study (tests) has no note.
+        **note_field(getattr(st, "common_cause_note", None)),
+        # Nor the stored maintenance windows (DC 72 2b).
+        **mw_note_field(getattr(st, "maintenance_note", None)),
     }
     if frozen.mc_inputs is None:
         return _not_established(
@@ -455,9 +610,12 @@ def _stage_mc_certify(st: _Study) -> None:
     for area in (getattr(zonal, "areas", None) or ()):
         if area.grid is not None:
             sampled += list(area.grid.units)
-    for u in sampled:
+    pocket_feeders = [(str(f[0]), float(f[1]), float(f[2]))
+               for p in (getattr(frozen, "mc_pockets", ()) or ())
+               for f in p.feeders]
+    for name, q, mttr in [(u.name, u.q, u.mttr_hours) for u in sampled] + pocket_feeders:
         try:
-            mc_mod.transition_probs(u.q, u.mttr_hours, name=u.name)
+            mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
     horizon_years = float(inputs.nyears)
@@ -476,13 +634,21 @@ def _stage_mc_certify(st: _Study) -> None:
              "max_mttr_hours": max_mttr})
 
     try:
+        # DC COH 28: the pockets' feeder outages are drawn in this run;
+        # every other MC reader keeps the copper plate.
+        mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
         if zonal is not None:
+            if mc_pockets:
+                zonal = dataclasses.replace(zonal, hub=dataclasses.replace(
+                    zonal.hub, pockets=mc_pockets))
             res = zonal_mod.zonal_mc_adequacy(
                 zonal, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
         else:
+            pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
+                        if mc_pockets else inputs)
             res = mc_mod.mc_adequacy(
-                inputs, draws=st.mc_draws, seed=st.mc_seed,
+                pocketed, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
@@ -495,6 +661,21 @@ def _stage_mc_certify(st: _Study) -> None:
             "not_established", None, "MC aborted — no verdict")
         return
 
+    # Walkthrough 2026-11-17 issue 02: a must-stay-on bus whose only feeder
+    # is out loses supply whatever the hub's fleet does; the copper-plate MC
+    # never draws that, so its hours are added here (`critical_feeders`).
+    from services.adequacy import critical_feeders as cf
+
+    # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
+    # frozen plan a later stage (fmea_top) records.
+    feeders = [dict(r) for r in scope.get("critical_feeders") or []]
+    res = cf.compose(res, list(frozen.critical_pockets or []),
+                     weights=inputs.weights, periods=inputs.periods)
+    # DC COH 29b: a sampled pocket whose draws held no outage carries its
+    # closed-form figure on the interval's upper end, not a bare [0, 0].
+    res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
+                           weights=inputs.weights, periods=inputs.periods,
+                           years=horizon_years)
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")
@@ -505,7 +686,21 @@ def _stage_mc_certify(st: _Study) -> None:
         confident = hi <= target_h
     verdict, note = certification_verdict(
         lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
-        n_samples=res.get("n_samples"), ens_met=st.ens_met)
+        n_samples=res.get("n_samples"), ens_met=st.ens_met,
+        horizon_years=horizon_years)
+    # template-e2e 21: a target under the floor is not a straddle; the
+    # verdict text and Improve state the floor and the fewest draws.
+    is_below = below_floor(target_h, floor)
+    # GK A F6': pockets with units of their own (or chained) can still break
+    # a pass this run cannot see; their upper bound decides.
+    verdict, note, feeder_bound = cf.bounded_verdict(
+        verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
+        rows=feeders, weights=inputs.weights, target_h=target_h,
+        years=horizon_years)
+    if verdict != "pass" and confident:
+        confident = False
+    pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
+                                    inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
         getattr(st.cfg, "dsr_price_eur_per_mwh", 0.0) or 0.0) > 0
     payload = {
@@ -513,6 +708,8 @@ def _stage_mc_certify(st: _Study) -> None:
         "certification_metric": pack.availability.certification_metric,
         "target_lole_h": target,
         "target_basis": "h_per_year",
+        # The goal's unit, so "why this number" compares it (guided-results 02a).
+        "target_unit": "h",
         "target_lole_h_per_horizon": target_h,
         "horizon_years": horizon_years,
         "lole_h_per_horizon": lole,
@@ -530,6 +727,9 @@ def _stage_mc_certify(st: _Study) -> None:
         "seed": st.mc_seed,
         "cov_target": st.mc_cov_target,
         "resolution_floor_h": floor,
+        "below_floor": is_below,
+        "min_draws": (min_draws_to_resolve(floor, res.get("n_samples"), target_h)
+                      if is_below else None),
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
         "engine": "mc_zonal" if zonal is not None else "mc",
@@ -540,6 +740,21 @@ def _stage_mc_certify(st: _Study) -> None:
         "met_on_mean": met,
         "confident": confident,
         "ens_met": st.ens_met,
+        "critical_feeders": feeders,
+        "critical_feeder_note": cf.certification_note(feeders),
+        # Why a pass was withheld (F6'), or None: read by the review and the
+        # Guided headline so they name the feeder, not "more draws".
+        "feeder_bound": feeder_bound,
+        "critical_pocket_lole_h_per_year": (
+            res["critical_pocket_lole_hours"] / horizon_years
+            if "critical_pocket_lole_hours" in res else None),
+        "critical_pocket_eue_overlap_bound_mwh": res.get(
+            "critical_pocket_eue_overlap_bound_mwh"),
+        # GK R1: the bounded pockets' upper bound (h/yr), which every other
+        # reader of ``lole_ci`` adds before it reads "within the goal"
+        # (the readiness row); None with no bounded pocket.
+        "critical_pocket_bound_h_per_year": (
+            None if pocket_bound_h is None else pocket_bound_h / horizon_years),
         "dsr_note": (
             "the LP plan uses demand response but the MC does not model it — "
             "this LOLE is pessimistic relative to the plan" if dsr_on else None),
@@ -676,6 +891,83 @@ def _stage_frontier(st: _Study) -> None:
         st.mark("frontier", "run", solves_charged=len(points),
                 note=note or f"{len(ok_points)} points")
     st.sections["frontier"] = (status, payload, note)
+
+
+def _front_margin_base(st: _Study) -> dict:
+    """The margin the front's margin ladder is built around, and its basis:
+    the session's reserve margin when one is set (it wins), else the engine's
+    assumed ``FRONT_MARGIN_BASE``, named as such (GK A, Q1)."""
+    from services.adequacy.front import FRONT_MARGIN_BASE
+    m = getattr(st.cfg, "reserve_margin", None)
+    # 0 switches the margin off (SolverConfig.reserve_margin), so it sets no base
+    if m is not None and m != 0:
+        return {"value": float(m), "assumed": False,
+                "basis": "the session's reserve margin"}
+    return {"value": FRONT_MARGIN_BASE, "assumed": True,
+            "basis": "assumed: front default, not a project setting"}
+
+
+def _stage_front(st: _Study) -> None:
+    """The multi-objective front (DC 01) on the pack-applied study copy:
+    opt-in, never in a pack default. ``run_front_study`` copies the network
+    once under the lock and never writes it, so later stages read the
+    ens_solve plan. The result goes to the ``eh_front`` sibling table; the
+    report's sections are unchanged."""
+    from services.adequacy import front as fr
+
+    def _skip(reason: str) -> None:
+        # no report section to fill: the record carries the reason
+        st.mark("front", "skipped", note=reason)
+
+    n_points = frontier_point_count(st.remaining(), st.budget_solves)
+    if n_points < 2:
+        return _skip(
+            f"not run: budget_solves leaves {st.remaining()} solve(s); a "
+            "front needs at least two points")
+    try:
+        with st.lock:
+            lever, lever_why = fr.choose_lever(st.network, None)
+        margin = _front_margin_base(st)
+        levels = fr.front_levels(
+            lever, n_points=n_points, ladder=st.pack.frontier_ladder,
+            ens_cap=st.ens_cap, margin_base=margin["value"])
+        result = fr.run_front_study(
+            st.network, st.lock, st.cfg, levels=levels, co2_caps_t=[None],
+            lever=lever, budget_solves=min(n_points, fr.MAX_FRONT_SOLVES),
+            mc_draws=st.mc_draws, seed=st.mc_seed, pack=st.pack,
+            log_queue=st.log_queue, stop_event=st.stop_event,
+            storage_dir=getattr(st, "storage_dir", None))
+    except (fr.FrontConfigError, fr.FrontBudgetError) as exc:
+        return _skip(f"front not established: {exc}")
+    except Exception as exc:  # noqa: BLE001 — degrade like every other stage
+        logger.exception("front failed")
+        partial = getattr(exc, "front_result", None) or {}
+        charged = int(partial.get("solves") or 0)
+        st.solves += charged
+        st.mark("front", "failed", note=f"front failed: {exc}",
+                solves_charged=charged)
+        return
+    charged = int(result["solves"])
+    st.solves += charged
+    result["levels_basis"] = (
+        "the pack's ENS target" if lever == "ens_cap" else margin["basis"])
+    result["margin_base"] = margin if lever == "reserve_margin" else None
+    result["ladder"] = [float(f) for f in st.pack.frontier_ladder]
+    result["solves_charged"] = charged
+    result["pack_hash"] = st.pack_h
+    # The sidecars the front read: the study's snapshot (GK A G6).
+    result["sidecar_digests"] = getattr(st, "sidecar_digests", None)
+    if st.store is not None:
+        st.store["eh_front"] = result
+    n_ok = len([p for p in result["points"] if p["status"] == "ok"])
+    if result.get("aborted"):
+        st.aborted = True
+        st.mark("front", "aborted", solves_charged=charged,
+                note="front aborted mid-sweep")
+    else:
+        st.mark("front", "run", solves_charged=charged,
+                note=f"{n_ok} of {len(result['points'])} points solved "
+                     f"({lever}: {lever_why})")
 
 
 def _closed_import_links(network, pack) -> list[str]:
@@ -873,7 +1165,7 @@ def critical_buses(network) -> list[str]:
             network.buses, "columns", []):
         return []
     return [str(b) for b in network.buses.index
-            if arch._flag(network.buses.at[b, "eh_critical"])]
+            if arch._truthy(network.buses.at[b, "eh_critical"])]
 
 
 def derive_dtc_config(network, pack: ArchetypePack, *,
@@ -1005,13 +1297,9 @@ def _stage_levers(st: _Study) -> None:
                     assumptions_hash=_assumptions_hash(st.cfg),
                     max_solves=st.budget_solves - st.solves - attempted,
                 )
-            except lev.LeverScenarioError as exc:
-                msg = str(exc)
-                # Soft-skip only asset-absence — config/unknown-kind errors
-                # must fail closed with the original message.
-                if not ("no StorageUnits" in msg or "no import Links" in msg
-                        or "no metered import Links" in msg):
-                    raise
+            except lev.LeverNotApplicable as exc:
+                # Soft-skip only asset absence; every other LeverScenarioError
+                # (config, unknown kind) fails closed with its message.
                 skipped_kinds.append(f"{kind}:{exc}")
                 logger.info("lever kind %s not applicable: %s", kind, exc)
                 continue
@@ -1037,7 +1325,11 @@ def _stage_levers(st: _Study) -> None:
             merged = {"kind": "+".join(kinds), "options": [],
                       "solves_attempted": 0, "comparable_solved": 0,
                       "aborted": False}
-        merged = {**merged, "budget_exhausted": budget_exhausted}
+        # template-e2e 22 S3: the base design's cost at the same target, on
+        # the same basis as each option's cost_at_target_eur (objective less
+        # shed cost), so the reader can reconcile the rows with the base.
+        merged = {**merged, "budget_exhausted": budget_exhausted,
+                  "base_cost_eur": st.cost_at_target}
         if skipped_kinds:
             merged = {**merged, "skipped_kinds": list(skipped_kinds)}
         if st.store is not None:
@@ -1117,6 +1409,7 @@ _STAGE_HANDLERS = {
     "apply_pack": _stage_apply_pack,
     "ens_solve": _stage_ens_solve,
     "frontier": _stage_frontier,
+    "front": _stage_front,
     "mc_certify": _stage_mc_certify,
     "fmea_top": _stage_fmea_top,
     "redundancy": _stage_redundancy,
@@ -1126,7 +1419,7 @@ _STAGE_HANDLERS = {
 }
 
 
-def run_eh_study(
+def _run_eh_study(
     network,
     pack: ArchetypePack,
     cfg,
@@ -1144,8 +1437,40 @@ def run_eh_study(
     mc_draws: int | None = None,
     mc_seed: int | None = None,
     mc_cov_target: float | None = None,
+    on_private_copy=None,
+    on_solves=None,
+    on_copy_locked=None,
+    source_ctx=None,
+    on_sidecars=None,
+    request: dict | None = None,
+    _cleanup: contextlib.ExitStack,
 ) -> ReferenceDesignReport:
     """Synchronous EH study driver (HTTP worker: ``eh_study_runner``).
+
+    ``on_copy_locked(live_network)``, when given, runs inside the same hold
+    of ``lock`` that makes the private copy, right after the copy and before
+    any stage runs (template-e2e 12): the runner captures the
+    project's edit counter there, so an edit is in both the copy and the
+    revision or in neither. An exception it raises ends the study; the
+    store is already cleared by then, as for any study that started (P31 S-1).
+
+    ``on_private_copy(network)``, when given, reads the study's private copy
+    right after it is made, outside the shared network lock (the runner
+    records the run's assumed inputs from it, template-e2e 08); it must not
+    change it.
+
+    ``on_solves(n)``, when given, receives the solves charged so far: 0 when
+    the study starts, then the new total each time a stage charges solves
+    (template-e2e 69: the runner's live "N of M calculation steps"). It runs
+    on the study's thread, holding none of the study's locks; it must be
+    quick and must not touch the network. An exception from it is logged and
+    never changes the study.
+
+    ``request``, when given, is the study request ``pack`` was built from
+    (its ``archetype`` and ``pack_overrides``): the sizing section reads the
+    grid connection with it, so the import Links are the ones the pack
+    picked. Without it the report falls back to the network's own marks
+    (template-e2e 61).
 
     Stages execute in spec decision-18 order (``EH_PIPELINE_STAGES``) from
     the stage table ``_STAGE_HANDLERS``.
@@ -1181,7 +1506,6 @@ def run_eh_study(
       ``pack.levers.redundancy`` is True. MVP-A packs ship False and therefore
       skip redundancy unless the caller opts in via levers or stages.
     """
-    from services.adequacy.redundancy import _detach_solver_model
     from services.solver_service import SolverConfig
 
     requested_explicit = validate_stages(stages)
@@ -1191,28 +1515,69 @@ def run_eh_study(
     log_queue = log_queue or queue.SimpleQueue()
 
     if store is not None:
-        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY,):
+        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY, "eh_study_solve"):
             store.pop(key, None)
 
     # Private network: pack overlay + ENS solve never touch the shared one.
     # Copied under the network's lock so an edit in flight cannot tear it;
     # every later read (including the DSR preflight) is of the copy.
-    with lock:
-        _detach_solver_model(network)
-        network = network.copy()
+    # The copy is this study's alone, so it is read outside the shared lock,
+    # and every stage locks it with a lock of its own (template-e2e 12 (b)): a
+    # solve holds the lock it is given for its whole build, solve and restore,
+    # and handing it the project's mutation lock kept every edit, autosave and
+    # delete of the project waiting for the study (30 min on the concentrator).
+    # Its solves find their project through a private solving context
+    # (template-e2e 59; `private_study`): the sidecar snapshot for
+    # `solve_target_context()`'s readers, the study's own cfg (set after the
+    # pack patch below), the revision read in the hold, and a transient
+    # registry of its own.
+    from services.adequacy.private_study import enter_private_study
+
+    stamp: dict = {}
+
+    def _copy_locked(live) -> None:
+        # The report's input stamp (template-e2e 52, GK A B1): the live network
+        # as the study reads it, in the same hold as the copy and before the pack
+        # overlay or any stage changes the copy. Only `source_ctx`'s own network
+        # is stamped; anything else would hash a network the study did not read.
+        # After the runner's own check, so a study it refuses hashes nothing.
+        if on_copy_locked is not None:
+            on_copy_locked(live)
+        if getattr(source_ctx, "network", None) is live:
+            stamp["input"] = report_mod.input_stamp(source_ctx)
+
+    private = enter_private_study(network, lock=lock, source_ctx=source_ctx,
+                                  cleanup=_cleanup, on_copy_locked=_copy_locked)
+    network, lock, study_ctx = private.network, private.lock, private.ctx
+    snap, digests = private.storage_dir, private.digests
+    if on_sidecars is not None:
+        # The freshness basis: the snapshot's inputs, the campus file by its
+        # effective frequency (GK A A1); the front keeps the byte digests.
+        on_sidecars(private.basis)
+    if on_private_copy is not None:
+        on_private_copy(network)
     # Private cfg: the pack target wins for every stage, the session config
     # is left exactly as the user set it.
     cfg = copy.copy(cfg) if cfg is not None else SolverConfig()
     patch, pack_notes = arch.solver_config_patch_with_preflight(
         pack, network=network, dsr_buses=dsr_buses)
+    if private.common_cause_note:
+        # The report's notes are what the user reads (DC chain 72 1b).
+        pack_notes = [*pack_notes, private.common_cause_note]
+    if private.maintenance_note:
+        # The same for the stored maintenance windows (DC chain 72 2b).
+        pack_notes = [*pack_notes, private.maintenance_note]
     for k, v in patch.items():
         try:
             setattr(cfg, k, v)
         except Exception:
             pass
+    study_ctx.solver_state["solver_config"] = cfg   # the cfg every stage solves with (G2)
 
     records: list[PipelineStageRecord] = []
     for name in DEFAULT_STAGES:
+        if not stage_has_row(name, requested):
+            continue  # no row: a study without it reads as before (F4)
         if name not in requested:
             note = None
             if name == "mc_certify" and certification_wanted(pack):
@@ -1225,9 +1590,14 @@ def run_eh_study(
     st = _Study(
         network=network, pack=pack, cfg=cfg, lock=lock, stop_event=stop_event,
         log_queue=log_queue, store=store, dtc_config=dtc_config,
-        dtc_attribution=dtc_attribution,
+        dtc_attribution=dtc_attribution, storage_dir=snap, sidecar_digests=digests,
         requested=requested, records=records, budget_solves=budget_solves,
         pack_notes=pack_notes,
+        common_cause_note=private.common_cause_note,
+        maintenance_note=private.maintenance_note,
+        # The request the pack came from: the sizing section reads the grid
+        # connection with it (issue template-e2e 61).
+        request=request,
         # The request's ``mc`` options win; else the pack's ``mc_*`` fields
         # (master PR #53), whose defaults are the P13 study defaults.
         mc_draws=int(mc_draws if mc_draws is not None
@@ -1241,9 +1611,9 @@ def run_eh_study(
         undo=lambda: None, pack_h=arch.pack_hash(pack),
         ens_cap=pack.availability.ens_cap_permyriad,
         achieved_ens_permyriad=None, achieved_shed_hours=None,
-        cost_at_target=None, period_basis=None, adequacy_report=None,
+        cost_at_target=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
-        fixed_plan=None,
+        fixed_plan=None, on_solves=on_solves,
     )
     sections = st.sections
     gates_obj = None
@@ -1369,10 +1739,20 @@ def run_eh_study(
         certified=st.certified,
         cost_at_target_eur=st.cost_at_target,
         period_basis=st.period_basis,
+        valued_to_year=st.valued_to_year,
         tea=tea_obj,
         gates=gates_obj,
         notes=pack_notes,
+        input_stamp=stamp.get("input"),
     )
     if store is not None:
         report_mod.store_eh_report(store, report)
     return report
+
+
+@functools.wraps(_run_eh_study)
+def run_eh_study(*args, **kwargs) -> ReferenceDesignReport:
+    # The sidecar snapshot and the solving-context binding are undone when the
+    # study returns or raises, from anywhere after the copy's hold (te 59 G4).
+    with contextlib.ExitStack() as cleanup:
+        return _run_eh_study(*args, _cleanup=cleanup, **kwargs)

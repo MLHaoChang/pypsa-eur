@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The grid connection limit now reads each import link's rating times its largest ``p_max_pu`` (per period on a staged plan), and the report checks the import against the limit hour by hour, so a tie that carries only part of its rating, or none, no longer reads as its full rating. A tie that carries no power reads "none, the site runs off the grid".

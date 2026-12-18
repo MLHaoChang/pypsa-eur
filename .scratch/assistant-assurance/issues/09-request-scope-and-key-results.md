@@ -3,10 +3,11 @@
 
 # Request scope and complete key-results answers
 
-Status: needs-triage
-Progress: harness.assurance_scope with answered or unavailable slots shipped for bounded grammar; arbitrary-language scope pending
+Status: done (#2110)
+Model: Opus
+Progress: bounded request scope with answered or unavailable slots for every released domain profile, each with a metric-ledger fragment; scope stays the bounded grammar, and domain review of the new rows is pending in issue 29
 Type: task
-Blocked by: reliability contract review; 01 for schema freeze; 02 for evidence
+Blocked by: none (reliability contract review done, GK B OK @d36109ae, AA-A04-REVIEW-1; 01 and 02 done)
 
 ## Scope
 
@@ -110,3 +111,39 @@ and selections are in [validation](../storage-economics-validation.json) and
 [coverage ledger](../coverage-ledger.md). No paid model calls or independent
 domain approval. This whole issue stays open for broader storage economics,
 other domain adapters, arbitrary-language completeness and calibration/release.
+
+### 2026-11-05: triage sweep (AA-FILL-2), role ready-for-agent
+
+Was: `needs-triage`. Files: `pypsa-gui/backend/harness/` (assurance scope, summary profiles), `harness/calculations.py` boundary, tests per test-plan A0.4/A2.8/A6.6/A7.7. Blockers: 01 and 02 are done; coordinate metric definitions with 10. Reviewer: GK B. GK B plan OK before coding (the original plan review does not cover this ticket); first step is to confirm with GK B that the contract review (AA-A04-REVIEW-1) covers section 1.
+
+### 2026-11-17: GK B plan GO, slices S1–S7 (builder session_01G7qCujEGst2EoC67pAmmXd)
+
+GK B (64) gave GO on the 09+10 plan at master 0ab07339. Slices, one PR each: S1 losses raw validity (10, A1.7); S2 solve-status/MIP-gap guard; S3 objective-to-cost bridge profile and an objective-vs-cost clarification; S4 cross-surface parity and metamorphic fixtures; S5 per-metric mapping ledger, with S5b oracle batches; S6 bounded sections above 20 slots; S7 definition hash in evidence and the validation-cache key. #1113's GK B OK @d36109ae is the section-1 contract review (AA-A04-REVIEW-1); independent_domain_approval stays false. Checked plausibility findings wait for Codex K (#851).
+
+Conditions:
+- G1: existing Losses fields byte-identical; `validity` is additive. Loads and branches are both classified; real 0, NaN, ±inf and absent are kept apart, pinned by exact equality.
+- G2: name the persisted status/gap source. A missing status is limited, never optimal. A pure LP has no gap; MIP-ness comes from the network. One tolerance constant, with a boundary test. Report the flip count before building.
+- G3: a public bridge wrapper; objective-scale reversal tested under auto and user scale ≠ 1; a residual tolerance constant with a boundary test; a penalty that can't be identified is `unavailable`, never 0; clarification choices pinned by exact list equality.
+- G4: the wrong service aggregate is injected by monkeypatch, and the refusal kind is asserted exactly.
+- G5: exact set equality between profile metrics and ledger rows, so both missing and orphan rows fail; a pending row has `oracle: null` and is never counted as verified.
+- G6: deterministic server-owned sections, each slot in exactly one; a contract change is re-reviewed under AA-A04-REVIEW-1.
+- G7: new kinds go in `tool-error-kinds.d/`; inventory, route-parity and control-matrix checks run at the trial merge; calculations.py registration only after asking the coordinator.
+- G8: one targeted mutant per guard, with its killing test listed in the PR body.
+- G9: Journey fit line per PR; UX leads S3/S6.
+- S7 ruling: the sealed chart keeps verifying as drawn. The definition hash goes in the evidence record and the cache key; one test shows a fresh answer misses the cache after a definition change, another that the sealed chart reports the old hash.
+
+## Audit (2026-11-25)
+
+- 2026-11-25 audit: #1644 #1680 #1704 #1705 #1707 #1712 are merge commits on origin/master; the old '#119' reference was truncated and not verified; the left items are named in the Progress line and the 2026-11-05 to 2026-11-17 comments and were not found in code.
+
+### 2026-11-27: closed by AA 09 (5), S5 store-dispatch/1
+
+S5 adds `store-dispatch/1` (opt-in): one named Store's charged, discharged and net energy, standing
+loss, peaks, final energy and fill of `e_nom_opt`, on the store weights, under GK B (75)'s plan GO.
+With S1 (#2066), S3 (#2073), S2 (#2098) and S4 (#2108) this closes the package. See the
+[coverage ledger](../coverage-ledger.md). Independent domain approval stays false.
+
+Closed on the AA 09 package scope the coordinator set. The open items named in the earlier comments
+are not done by these packages: arbitrary-language scope beyond the bounded grammar, broader storage
+economics, and calibration and release gates. Each needs its own issue if it is still wanted. The
+"remain incomplete" line under Completion and handoff describes the state before these packages.

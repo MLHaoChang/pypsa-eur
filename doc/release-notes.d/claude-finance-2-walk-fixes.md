@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The investment case says in words why a solved PPA price is not established (two owner-sold PPAs, no such contract, a target already met) and reads "n/a" when no PPA price was asked for; the target-IRR field warns when a value of 1 or more looks like a percentage typed as a share.

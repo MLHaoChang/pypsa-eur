@@ -8,9 +8,10 @@ import { useUIStore } from '../store/uiStore'
 // A stored tab Guided does not show is COERCED to adequacy for display and
 // never written back, so switching to Expert restores it.
 
-const { stub, snapState } = vi.hoisted(() => ({
+const { stub, snapState, kindState } = vi.hoisted(() => ({
   stub: (testid: string) => ({ default: () => <div data-testid={testid} /> }),
   snapState: { periods: undefined as number[] | undefined },
+  kindState: { kind: null as string | null },
 }))
 
 vi.mock('./results/CapacityExpansion', () => stub('capex-stub'))
@@ -27,6 +28,7 @@ vi.mock('./results/FmeaTab', () => stub('fmea-stub'))
 vi.mock('./results/StorageCycling', () => stub('storage-stub'))
 vi.mock('./results/asset/AssetDetail', () => stub('asset-stub'))
 vi.mock('./results/InvestmentTab', () => stub('investment-stub'))
+vi.mock('./results/EquipmentScheduleTab', () => stub('schedule-stub'))
 // The rail's CompareView reports the tab Results seeded it with.
 vi.mock('./CompareView', () => ({
   default: ({ initialTab }: { initialTab?: string }) => <div data-testid="compare-stub" data-initial-tab={initialTab} />,
@@ -50,13 +52,15 @@ vi.mock('../api/network', () => ({
   },
 }))
 
+vi.mock('../hooks/useOpenProjectKind', () => ({ useOpenProjectKind: () => kindState.kind }))
+
 import Results from './Results'
 
 // UX overhaul S3 (owner decision D1a): tabs sit under five groups, in this
 // order, and Asset detail stands apart on the right of the group row.
 // In the strip's order: Summary, then each card's tabs (W10 R1), then Asset Detail.
 const ALL_IDS = ['summary', 'capex', 'overview', 'dispatch', 'flows', 'loadshape', 'storage', 'emissions', 'lostload',
-  'curtailment', 'prices', 'economics', 'loadflow', 'grid_code', 'electrical_design', 'island', 'grid_forming', 'adequacy', 'fmea', 'investment', 'asset']
+  'curtailment', 'prices', 'economics', 'loadflow', 'grid_code', 'electrical_design', 'island', 'grid_forming', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'investment', 'reports', 'exports', 'equipment_schedule', 'specialist_packet', 'asset']
 
 async function renderResults() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -95,6 +99,7 @@ function tabIds(): string[] {
 
 beforeEach(() => {
   snapState.periods = undefined
+  kindState.kind = null
   useUIStore.setState({ currentProject: 'Demo', compareRailOpen: false, resultsTabRequest: null })
 })
 
@@ -103,14 +108,14 @@ describe('Results in Guided mode', () => {
 
   it('shows exactly the summary, adequacy, FMEA, energy-flow and load-shape tabs (M3: Summary in Guided too)', async () => {
     await renderResults()
-    expect(groupIds()).toEqual(['summary', 'capacity', 'reliability'])
-    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'adequacy', 'fmea'])
+    expect(groupIds()).toEqual(['summary', 'capacity', 'reliability', 'commercial', 'handoff'])
+    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet'])
   })
 
-  it('shows exactly those five tabs on a multi-period run too', async () => {
+  it('shows exactly those tabs on a multi-period run too', async () => {
     snapState.periods = [2030, 2040]
     await renderResults()
-    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'adequacy', 'fmea'])
+    expect(tabIds()).toEqual(['summary', 'flows', 'loadshape', 'adequacy', 'fmea', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet'])
   })
 
   it('a stored hidden tab renders adequacy and is not rewritten', async () => {
@@ -155,7 +160,7 @@ describe('Results in Expert mode', () => {
     expect(tabIds()).toEqual(ALL_IDS.filter(id => id !== 'overview'))
   })
 
-  it('multi-period: all twenty-one tabs, in order', async () => {
+  it('multi-period: all twenty-six tabs, in order', async () => {
     snapState.periods = [2030, 2040]
     await renderResults()
     fireEvent.click(screen.getByTestId('results-group-capacity'))
@@ -200,14 +205,14 @@ describe('P29: the Results header', () => {
     useUIStore.setState({ uiMode: 'guided' })
     await renderResults()
     expect(header().querySelector('h1')!.textContent).toBe('Reliability results')
-    expect(header().textContent).toContain('HUB DESIGN · RESULTS')
+    expect(header().textContent).toContain('Hub design · results')
     expect(header().textContent).not.toContain('Optimization results')
   })
   it('Expert: RESULTS · OPTIMIZATION / Optimization results', async () => {
     useUIStore.setState({ uiMode: 'expert' })
     await renderResults()
     expect(header().querySelector('h1')!.textContent).toBe('Optimization results')
-    expect(header().textContent).toContain('RESULTS · OPTIMIZATION')
+    expect(header().textContent).not.toContain('RESULTS · OPTIMIZATION')
   })
 })
 
@@ -256,5 +261,15 @@ describe('the Results header follows the group', () => {
     await renderResults()
     const line = screen.getByTestId('results-source-context')
     expect(line.textContent).not.toMatch(/selected entity: none/)
+  })
+})
+
+describe('Results on a planning → dynamics study (guided-results 07)', () => {
+  it.each(['guided', 'expert'] as const)('%s: only Hand-off is offered, with Reports, Exports and the Specialist packet', async mode => {
+    kindState.kind = 'planning_dynamics'
+    useUIStore.setState({ uiMode: mode })
+    await renderResults()
+    expect(groupIds()).toEqual(['handoff'])
+    expect(tabIds()).toEqual(['reports', 'exports', 'specialist_packet'])
   })
 })

@@ -38,13 +38,15 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
-import { resultsApi, simulationApi } from '../api/simulation'
+import { resultsApi, simulationApi, type EhReview, type EhStudyPayload } from '../api/simulation'
+import { studyFromEarlierSolve } from '../pages/hubDesign/flow'
 import { getApiKeySettings, type ApiKeySettings } from '../api/chat'
 import { useUIStore } from '../store/uiStore'
 import { useChatReadiness } from '../hooks/useChatProfiles'
 import { nk } from '../utils/queryKeys'
 import { ehStudyRefetchInterval } from '../pages/results/ehStudyPoll'
 import { useNetworkRevisionInvalidation } from '../hooks/useNetworkRevisionInvalidation'
+import { useIsSuperAdmin } from '../auth/AuthProvider'
 import ApiKeySetup, { API_KEY_SETTINGS_KEY } from './ApiKeySetup'
 import type { SimulationStatus } from '../api/types'
 
@@ -130,9 +132,12 @@ export default function ChatLaunchGreeting() {
   // failure. On that path `data` stays undefined and the offer never renders —
   // which is correct, because the route is instance-wide and super-admin only,
   // so there is no field they could usefully be shown.
+  const isSuperAdmin = useIsSuperAdmin()
   const { data: keySettings } = useQuery<ApiKeySettings>({
     queryKey: API_KEY_SETTINGS_KEY,
     queryFn: getApiKeySettings,
+    // Issue 49: anyone else is not asked at all (no 403 call, no console error).
+    enabled: isSuperAdmin,
     retry: false,
   })
 
@@ -170,7 +175,9 @@ export default function ChatLaunchGreeting() {
     queryFn: () => resultsApi.getEhReview(),
     enabled: guided && !!currentProject && hubStatus === 'done',
   })
+  // DC-02 (owner): a solve with no edit since (a strict `false`) leaves the study standing.
   const reviewStale = (review as { status?: string; stale?: boolean } | null | undefined)?.stale === true
+    && !studyFromEarlierSolve(review as EhReview | null | undefined, hubStudy as EhStudyPayload | null | undefined)
   // P33b: an edit after the study, from the record (one source with the
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)
@@ -239,7 +246,7 @@ export default function ChatLaunchGreeting() {
       {needsKey && (
         <div className="mt-3 pt-3 border-t border-border" data-testid="chat-launch-key-offer">
           {showKeyForm ? (
-            <ApiKeySetup />
+            <ApiKeySetup focusInput />
           ) : (
             <button
               className="text-[12px] text-muted hover:text-accent underline underline-offset-2"

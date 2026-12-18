@@ -1,0 +1,22 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/campus-electrical/{name}/dc-load/hires-settings",
+   "reason": "ui-pointer",
+   "decision": "DC20-POINTER-1"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/campus-electrical/{name}/dc-load/hires-settings",
+   "reason": "ui-pointer",
+   "decision": "DC20-POINTER-1"
+  },
+  {
+   "method": "POST",
+   "path": "/api/campus-electrical/{name}/dc-load/hires-run",
+   "reason": "ui-pointer",
+   "decision": "DC20-POINTER-1"
+  }
+ ]
+}

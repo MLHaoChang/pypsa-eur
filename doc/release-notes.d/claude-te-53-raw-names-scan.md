@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Solver settings, Results and the decision flow now say "Capacity", "Running cost", "Rating" and similar instead of raw model names; the raw-names scan has no allow-list rows left, also reads what a panel renders, and checks that roles sharing a display name are declared aliases.

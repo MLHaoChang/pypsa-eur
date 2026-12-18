@@ -69,6 +69,10 @@ class Workflow:
     # while its steps are offered in Expert too (owner decisions Q11, Q13).
     preamble_when: frozenset[str] = field(default_factory=frozenset)
     project_kinds: frozenset[str] = field(default_factory=frozenset)
+    # The project templates the workflow is offered for (DC study chain 35);
+    # empty = any project. A workflow with templates is never offered when
+    # the project's template is unknown.
+    templates: frozenset[str] = field(default_factory=frozenset)
     path: Path | None = None
 
     def step(self, step_id: str) -> Step:
@@ -81,10 +85,13 @@ class Workflow:
         """The preamble when `context` is one it applies to, else ""."""
         return self.preamble if context in self.preamble_when else ""
 
-    def offered_in(self, context: str, project_kind: str | None = None) -> bool:
+    def offered_in(self, context: str, project_kind: str | None = None,
+                   template: str | None = None) -> bool:
         if self.status != "active" or context not in self.when:
             return False
         if self.project_kinds and (project_kind not in self.project_kinds):
+            return False
+        if self.templates and (template not in self.templates):
             return False
         return True
 
@@ -141,7 +148,8 @@ def _parse(path: Path) -> Workflow:
         id=meta["id"], title=meta["title"], intent=meta["intent"], when=when,
         order=int(meta["order"]), status=status,
         opening_request=meta["opening_request"].strip(), steps=tuple(steps),
-        preamble=preamble, preamble_when=preamble_when, project_kinds=frozenset(meta.get("project_kinds", []) or []), path=path,
+        preamble=preamble, preamble_when=preamble_when, project_kinds=frozenset(meta.get("project_kinds", []) or []),
+        templates=frozenset(meta.get("templates", []) or []), path=path,
     )
 
 
@@ -173,13 +181,14 @@ def get(workflow_id: str) -> Workflow:
     return registry()[workflow_id]
 
 
-def menu(context: str, project_kind: str | None = None) -> list[Workflow]:
+def menu(context: str, project_kind: str | None = None,
+         template: str | None = None) -> list[Workflow]:
     """The start menu for one context, in `order`. This is what
     `GET /api/chat/workflows` serves (issue 03) and what replaces the
     hardcoded chip arrays in the panel."""
     if context not in CONTEXTS:
         raise ValueError(f"unknown context {context!r}")
     return sorted(
-        (wf for wf in registry().values() if wf.offered_in(context, project_kind)),
+        (wf for wf in registry().values() if wf.offered_in(context, project_kind, template)),
         key=lambda wf: (wf.order, wf.id),
     )

@@ -8,6 +8,10 @@ import { useUIStore } from '../store/uiStore'
 
 export default function BackToHubResults() {
   const setSlidePanel = useUIStore(s => s.setSlidePanel)
+  // A fix link's floating "Back to <origin>" pill (FlowReturnButton) is the one way back while it
+  // shows; a second Back beside it sends the user to two places (reports issue 17).
+  const flowReturn = useUIStore(s => s.flowReturn)
+  if (flowReturn) return null
   return (
     <button
       type="button"

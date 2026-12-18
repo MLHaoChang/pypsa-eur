@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { client } from './client'
+import { fileNameOf } from './resultsEvidence'
 
 // The Site 3D scene routes (SC-01a, `routers/site_scene.py`): the project's
 // site anchor (compare-and-swap on `expected_revision`), a Site's scene, its
@@ -7,8 +8,12 @@ import { client } from './client'
 // cancel). Every call is quiet: the caller shows `sceneErrorCopy(err)` where
 // the action is.
 
-export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode'; confirmed: boolean }
-export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null }
+export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode'; confirmed: boolean; timezone?: string }
+/** What a confirmed anchor did beyond saving itself (DC COH 06), part by part. `timezone` is
+ *  `set | unchanged | kept | stale | failed | not_confirmed`: `stale` means the anchor moved while
+ *  the zone was derived and nothing was written. */
+export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string; ambient_reason?: string; timezone?: string }
+export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome }
 
 export type HeightEvidence = 'tagged' | 'levels' | 'fallback' | 'greenfield'
 
@@ -37,7 +42,116 @@ export type SiteScene =
       last_receipt: SceneReceipt | null
       /** Keys whose component is gone from the open network; null when not checked. */
       unbound_keys: string[] | null
+      /** SC-02a read-back: each association with its live name and status. */
+      associations?: SceneAssociation[]
+      /** One summary per bound instance (capacity counted once). */
+      targets?: SceneTarget[]
+      groups?: SceneGroup[]
+      /** SC-07 S5 (GK B J4): the caller's own previews on this Site, open and unknown first. */
+      my_previews?: ScenePreviewRow[]
     }
+
+/** One `my_previews` row: never another owner's; `applied` read from the chain first (H6). */
+export interface ScenePreviewRow {
+  id: string
+  status: 'open' | 'outcome_unknown' | 'applied'
+  action?: string
+  base_revision?: number
+  /** false: the chain could not be read, so an unknown outcome is still unknown (H6). */
+  receipt_read?: false
+}
+
+// ── SC-02a associations (frozen contract, `services/site_scene/associations.py`) ──
+
+/** The native classes a scene feature can be attached to. */
+export type TargetClass = 'Load' | 'Link' | 'Store' | 'Generator' | 'StorageUnit'
+export type AssociationStatus = 'bound' | 'unbound' | 'unavailable' | 'not_checked'
+
+/** contracts.md §6: a number that may be missing, with its reason. */
+export interface SceneQuantity { value: number | null; available: boolean; reason: string | null; unit: string }
+
+export interface SceneAssociation {
+  id: string
+  /** A building id, a group id or a placement key. */
+  feature: string
+  class: TargetClass
+  uid: string | null
+  /** The live name; null unless bound. */
+  name: string | null
+  name_at_bind: string | null
+  role: string
+  weight?: number | null
+  carrier: string | null
+  unit: string | null
+  status: AssociationStatus
+  reason: string | null
+  rebound_from: string | null
+}
+
+export interface SceneTarget {
+  class: TargetClass
+  name: string
+  uid?: string
+  features: string[]
+  enclosures: number
+  capacity: SceneQuantity
+  allocation: { basis: 'none' | 'explicit'; shares: { feature: string; weight: number; allocated: SceneQuantity }[] }
+}
+
+export interface SceneGroup { id: string; label: string; members: string[] }
+
+/** A target by name, or (a Load only) by carrier. */
+export type BindTarget = { class: TargetClass; name: string } | { class: 'Load'; carrier: string }
+/** `{id}` keeps an existing association as it is. */
+export type BindRow = { id: string } | { feature: string; target: BindTarget; weight?: number }
+export interface BindInputs { associations: BindRow[]; groups?: SceneGroup[] }
+export interface RebindInputs {
+  association?: string
+  placement?: string
+  target: { class: string; name: string }
+  confirmed: true
+}
+export type PlaceOn = 'ground' | `roof:${string}`
+export interface PlaceEntry { x: number; y: number; heading: number; on?: PlaceOn }
+export interface PlaceInputs { placements: Record<string, PlaceEntry> }
+
+/** A non-blocking finding on a preview: `double_counted_demand`, `overlap`. */
+export interface SceneFinding { code: string; severity: 'warn' | 'info'; message: string; objects?: string[]; feature?: string; group?: string }
+
+export interface BindPreviewRow {
+  feature: string
+  class: TargetClass
+  name: string | null
+  carrier: string | null
+  unit: string | null
+  role: string | null
+  weight: number | null
+  status: 'new' | 'kept' | 'unavailable'
+  reason: string | null
+}
+export interface BindPreview { associations: BindPreviewRow[]; groups: SceneGroup[]; findings: SceneFinding[] }
+export interface RebindPreview {
+  association?: string
+  placement?: string
+  feature?: string
+  class: string
+  name: string
+  was: string | null
+  findings: SceneFinding[]
+}
+export interface PlacePreview { placements: Record<string, PlaceEntry>; findings: SceneFinding[] }
+
+/** SC-02d: one item a detach takes off the scene, or an undo puts back. */
+export interface DetachItem {
+  key: string
+  label: string
+  kept_in_model?: boolean
+  groups: { id: string; label: string; left_empty?: boolean }[]
+  associations: { id: string; class: string; label: string }[]
+}
+export interface DetachPreview { items: DetachItem[]; findings: SceneFinding[] }
+export interface DetachInputs { keys: string[] }
+export interface UndoDetachInputs { proposal: string }
 
 /** A proposed rectangle in Site-local metres (`native.greenfield_building`). */
 export interface GreenfieldInput {
@@ -52,25 +166,62 @@ export interface GreenfieldInput {
 
 /** A mapped footprint (`native.source_building`): WGS84 ring, optional height or levels. */
 export interface SourceInput {
-  namespace: 'osm' | 'manual'
+  namespace: 'osm' | 'manual' | 'layout'
   source_id: string
   ring: [number, number][]
   height_m?: number
   levels?: number
 }
 
-export interface ProposalInputs { greenfield?: GreenfieldInput[]; sources?: SourceInput[] }
-export type ProposalAction = 'generate_native' | 'edit_buildings'
+export interface BuildingInputs { greenfield?: GreenfieldInput[]; sources?: SourceInput[] }
 
-export interface Proposal {
+/** SC-06-layout (`services/site_scene/layout.py`): the layout an `import_layout` proposal reads. */
+export interface RasterCalibration {
+  scale: { a_px: [number, number]; b_px: [number, number]; distance: number; unit: 'm' | 'mm' | 'ft' }
+  anchor_px: [number, number]
+  anchor_local: [number, number]
+  rotation_deg: number
+}
+export interface TracedFootprint { id: string; ring_px: [number, number][]; height_m?: number; levels?: number }
+export type LayoutInput =
+  | { kind: 'geojson'; document: Record<string, unknown> }
+  | { kind: 'raster'; image: { width_px: number; height_px: number; media_type: string };
+      calibration: RasterCalibration; footprints: TracedFootprint[] }
+export interface LayoutInputs { layout: LayoutInput }
+export interface LayoutSummary {
+  kind: 'geojson' | 'raster'; metres_per_pixel: number | null; crs: string | null
+  extent_m: [number, number]; footprints: number; skipped: Record<string, number>
+  /** Earlier layout buildings a re-import keeps (merge by id). */
+  kept_layout_ids: string[]
+}
+
+export type ProposalInputs = BuildingInputs | LayoutInputs | BindInputs | RebindInputs | PlaceInputs | DetachInputs | UndoDetachInputs
+export type ProposalAction = 'generate_native' | 'edit_buildings' | 'import_layout' | 'bind_targets' | 'rebind' | 'place_existing' | 'detach' | 'undo_detach'
+
+export interface BuildingsPreview {
+  buildings: SceneBuilding[]; stats: { buildings: number; triangles: number; bytes: number }
+  /** import_layout only: the calibration read back, so dimensions are checked before Apply. */
+  layout?: LayoutSummary
+}
+
+/** A proposal under review; the preview's shape follows its action (buildings by default). */
+export interface Proposal<P = BuildingsPreview> {
   id: string
   site_id: string
   action: ProposalAction
   base_revision: number
   input_hash: string
   status: string
-  preview: { buildings: SceneBuilding[]; stats: { buildings: number; triangles: number; bytes: number } }
+  preview: P
 }
+
+/** The SC-02 proposals the Model part reviews. */
+export type ModelProposal =
+  | (Proposal<BindPreview> & { action: 'bind_targets' })
+  | (Proposal<RebindPreview> & { action: 'rebind' })
+  | (Proposal<PlacePreview> & { action: 'place_existing' })
+  | (Proposal<DetachPreview> & { action: 'detach' })
+  | (Proposal<DetachPreview> & { action: 'undo_detach' })
 
 const enc = encodeURIComponent
 const anchorPath = (p: string) => `/projects/${enc(p)}/site-anchor`
@@ -86,13 +237,36 @@ export const siteSceneApi = {
     client.get<SiteScene>(scenePath(project, siteId), quiet).then(r => r.data),
   adopt: (project: string, siteId: string, expectedDigest: string) =>
     client.post<SiteScene>(`${scenePath(project, siteId)}/adopt`, { expected_digest: expectedDigest }, quiet).then(r => r.data),
-  propose: (project: string, siteId: string, action: ProposalAction, baseRevision: number, inputs: ProposalInputs) =>
-    client.post<Proposal>(`${scenePath(project, siteId)}/proposals`, { action, base_revision: baseRevision, inputs }, quiet).then(r => r.data),
-  apply: (project: string, siteId: string, proposal: Pick<Proposal, 'id' | 'base_revision' | 'input_hash'>) =>
+  propose: <P = BuildingsPreview>(project: string, siteId: string, action: ProposalAction, baseRevision: number, inputs: ProposalInputs) =>
+    client.post<Proposal<P>>(`${scenePath(project, siteId)}/proposals`, { action, base_revision: baseRevision, inputs }, quiet).then(r => r.data),
+  apply: (project: string, siteId: string, proposal: Pick<Proposal<unknown>, 'id' | 'base_revision' | 'input_hash'>) =>
     client.post<SceneReceipt>(`${scenePath(project, siteId)}/proposals/${enc(proposal.id)}/apply`,
       { expected_revision: proposal.base_revision, input_hash: proposal.input_hash }, quiet).then(r => r.data),
   cancel: (project: string, siteId: string, proposalId: string) =>
     client.post<unknown>(`${scenePath(project, siteId)}/proposals/${enc(proposalId)}/cancel`, undefined, quiet).then(r => r.data),
+  /** SC-04 "Export for Blender": the GLB + manifest zip of the current revision (a read; writes nothing). */
+  exportScene: (project: string, siteId: string): Promise<SceneExport> =>
+    client.post<Blob>(`${scenePath(project, siteId)}/exports`, { format: 'glb_manifest', media_policy: 'none' },
+      { ...quiet, responseType: 'blob' })
+      .then(r => ({
+        blob: r.data,
+        filename: fileNameOf(r.headers['content-disposition']) ?? `${siteId}-scene.zip`,
+        revision: Number(r.headers['x-scene-revision']) || null,
+      }))
+      .catch(async (err: unknown) => { throw await withJsonDetail(err) }),
+}
+
+export interface SceneExport { blob: Blob; filename: string; revision: number | null }
+
+/** A blob request's refusal carries its `{detail}` JSON as a Blob: parse it so `sceneErrorCopy` reads it. */
+export async function withJsonDetail(err: unknown): Promise<unknown> {
+  if (!axios.isAxiosError(err) || !(err.response?.data instanceof Blob)) return err
+  try {
+    err.response.data = JSON.parse(await err.response.data.text())
+  } catch {
+    // Not JSON: leave the Blob, and the copy falls back to its generic sentence.
+  }
+  return err
 }
 
 // ── error copy ──────────────────────────────────────────────────────────────
@@ -107,6 +281,14 @@ export interface SceneErrorDetail {
   actual?: number
   current_revision?: number
   site_id?: string
+  /** SC-02a route detail code under invalid_input / revision_conflict. */
+  code?: string
+  /** ambiguous_target: the names the user picks from (never picked for them). */
+  candidates?: string[]
+  carrier?: string
+  key?: string
+  path?: string[]
+  target?: { class: string; name: string }
 }
 
 /** The `{detail: {error_kind, …}}` body of a refused scene call, or null (network error, other shape). */
@@ -144,6 +326,34 @@ function invalidInputCopy(d: SceneErrorDetail): string {
   return field ? `${field} is not valid: check it and try again` : 'The request was not valid: check the values and try again'
 }
 
+/** SC-06-layout route detail codes (`layout.py`) whose server message already names things in words. */
+export const LAYOUT_CODES = new Set([
+  'unsupported_format', 'scale_missing', 'scale_distance', 'scale_points_equal', 'placement_missing', 'rotation_invalid',
+  'crs_unsupported', 'crs_mismatch', 'far_from_site', 'remote_reference', 'layout_hole', 'layout_empty', 'outside_image',
+  'height_not_number', 'levels_invalid', 'layout_kind', 'layout_document', 'layout_coordinates', 'layout_image',
+  'layout_footprints', 'layout_too_deep',
+])
+
+/** SC-02a route detail codes whose server message already names things in words. */
+export const MODEL_CODES = new Set([
+  'ambiguous_target', 'invalid_allocation', 'confirmation_required', 'unbound_target', 'not_roof_eligible', 'off_roof',
+  'project_not_open', 'target_changed', 'unknown_target', 'unsupported_target', 'orphan_member', 'cycle', 'duplicate',
+  'invalid_target', 'invalid_groups', 'invalid_associations', 'invalid_placements', 'unknown_association',
+])
+
+/** A server message in house style: a colon, not an em dash; no Python quotes. */
+export function plainMessage(message: string): string {
+  return message
+    .replace(/\s+[—–]\s+/g, ': ')
+    .replace(/(^|[\s(:])'([^']+)'(?=[\s).,:;]|$)/g, '$1$2')
+}
+
+function modelCodeCopy(d: SceneErrorDetail): string {
+  if (d.code === 'project_not_open') return d.message ? plainMessage(d.message) : 'Open the project’s model to check attachments'
+  if (d.code === 'ambiguous_target') return d.message ? plainMessage(d.message) : 'Several items match: choose one'
+  return d.message ? plainMessage(d.message) : 'The request was not valid: check the values and try again'
+}
+
 /**
  * UI copy for a refused scene call. The server's own text shows as is for
  * invalid_geometry, resource_limit and the proposal kinds (UX SC-01b plan,
@@ -154,6 +364,10 @@ export function sceneErrorCopy(err: unknown): string {
   if (!d) {
     if (axios.isAxiosError(err) && !err.response) return 'The server did not answer: check the connection and try again'
     return 'Something went wrong: try again'
+  }
+  if (d.code && MODEL_CODES.has(d.code) && ['invalid_input', 'revision_conflict'].includes(d.error_kind)) return modelCodeCopy(d)
+  if (d.code && LAYOUT_CODES.has(d.code) && d.error_kind === 'invalid_input') {
+    return d.message ? plainMessage(d.message) : 'The layout could not be read: check the file and its scale'
   }
   switch (d.error_kind) {
     case 'invalid_input': return invalidInputCopy(d)
@@ -174,3 +388,21 @@ export function sceneErrorCopy(err: unknown): string {
 /** Kinds a reload resolves: the caller offers Reload beside the copy. */
 export const sceneErrorWantsReload = (err: unknown): boolean =>
   ['revision_conflict', 'not_found'].includes(sceneErrorDetail(err)?.error_kind ?? '')
+
+// ── site context footer (UX SC-02 plan, condition 8) ────────────────────────
+
+/** The footer copy whenever the site context could not be fetched; the raw reason only behind Details (UX condition 8a). */
+export const CONTEXT_UNREACHABLE_COPY = 'Site context unavailable: the map data service could not be reached'
+
+/**
+ * The toast for a failed site-context fetch: the plain copy when the map data
+ * service did not answer (`upstream`: a 502/504/429 or no answer), the
+ * server's own words otherwise (a boundary too large), and none for a 409 (a
+ * lock or a solve in flight: the read-only banner says so). Never the raw
+ * upstream message (its URL, ConnectError, settings names).
+ */
+export function contextFailureToast(status: number | undefined, upstream: boolean, message: string): string | null {
+  if (upstream) return CONTEXT_UNREACHABLE_COPY
+  if (status === 409) return null
+  return message || CONTEXT_UNREACHABLE_COPY
+}

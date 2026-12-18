@@ -11,16 +11,24 @@ import { parseSuggestedCo2Value } from '../utils/carrierZeroCo2'
 import type { Carrier, ValidationIssue } from '../api/types'
 import { PageBody, PageSection, RowGrid, StatCard, Btn } from '../components/PageKit'
 import { componentOfKey, usePlacementFindings } from '../site3d/placementFindingsStore'
-import type { FindingKind, PlacementFinding } from '../site3d/placementCheck'
+import type { FindingKind, NativeFinding, NativeFindingKind, PlacementFinding } from '../site3d/placementCheck'
 import { RunFromReadiness } from '../components/RunFromReadiness'
 import { FlowStateDot } from '../components/FlowStateDot'
 import { FLOW_SECTIONS, type FlowSectionId } from '../api/flow'
 import { useProjectFlow } from '../hooks/useProjectFlow'
+import { AssumptionsCard, isAssumedItem } from './hubDesign/AssumptionsCard'
+import { fieldWords, isOpenItem } from '../utils/flowItems'
+import { useFieldWord } from '../hooks/useFieldWord'
+import type { FlowItem } from '../api/flow'
 import { sectionForComponent, sectionMeta } from '../layout/flowSections'
+import { openFlowTarget, openOffGridConstraints, openOperatingReserve, openCfeTarget } from '../layout/flowNavigation'
+import { CFE_TARGET_LABEL } from './hubDesign/cards/goalCardWords'
 import { useTopologyFindings } from './useTopologyFindings'
 import { TOPOLOGY_FINDING_TITLES, type TopologyFinding } from '../utils/topologyCheck'
 import { GridReadinessScorecard, useGridReadiness } from '../components/gridReadiness/GridReadinessScorecard'
+import { EnergizationTimeline } from '../components/gridReadiness/EnergizationTimeline'
 import { NotInScopeGroup } from '../components/flowScope/NotInScopeGroup'
+import { Co2LimitRefusal } from './results/Co2LimitRefusal'
 
 // IssuesPanel — surfaces the backend's preflight validation findings as a
 // browsable list. Reuses /api/simulation/preflight, which is the same gate
@@ -45,6 +53,7 @@ export default function IssuesPanel() {
   // (infeasible / unbounded / numerical / build error).
   const lastFailure = useSimulationStore(s => s.lastFailure)
   const setLastFailure = useSimulationStore(s => s.setLastFailure)
+  const uiMode = useUIStore(s => s.uiMode)
 
   // Refetch on mount + every 15 s. The model may change between solves
   // (user edits buses, costs, etc.), so polling keeps the panel honest
@@ -94,14 +103,15 @@ export default function IssuesPanel() {
     }
   }, [data?.issues])
 
-  const allOk = data && data.errors === 0 && data.warnings === 0
-  const total = (data?.issues?.length ?? 0)
+  const preflightOk = data && data.errors === 0 && data.warnings === 0
 
   // The open 3D site's layout findings (visual-layers plan 3 S2), published
   // by the site view: advisory, with the same deep link as the preflight
   // rows. Absent until a site view has been opened this session.
   const layoutSite = usePlacementFindings(s => s.site)
-  const layoutFindings = usePlacementFindings(s => s.findings)
+  const placementOnly = usePlacementFindings(s => s.findings)
+  const nativeFindings = usePlacementFindings(s => s.native)
+  const layoutFindings = useMemo(() => [...placementOnly, ...nativeFindings], [placementOnly, nativeFindings])
   // The map's topology check (visual-layers plan 2 M5): the model against
   // the map's routes and the sites' boundaries, computed here from the
   // shared queries and sidecar stores — no map needs to be open.
@@ -138,14 +148,44 @@ export default function IssuesPanel() {
       for (const it of sec.items) filed.set(`${it.code}|${it.target.entity ?? ''}`, sec.section)
     }
     const groups = new Map<FlowSectionId | 'other', ValidationIssue[]>()
+    const reported = new Set<string>()
     for (const issue of [...grouped.errors, ...grouped.warnings]) {
+      reported.add(`${issue.code}|${issue.name ?? ''}`)
       const key = filed.get(`${issue.code}|${issue.name ?? ''}`)
         ?? sectionForComponent(issue.component_class) ?? 'other'
       groups.set(key, [...(groups.get(key) ?? []), issue])
     }
+    // template-e2e 09: the open items only the flow lists (no preflight check
+    // reports them; e.g. a missing site location) are filed under their
+    // section too, so the rows here are the ones the sidebar badge counts.
+    // Assumed values have their own group below.
+    const flowOnly = new Map<FlowSectionId, FlowItem[]>()
+    for (const sec of flow?.sections ?? []) {
+      if (sec.state === null) continue
+      // Validation items mirror the preflight above, which stays the live source for them.
+      const extra = sec.items.filter(it => isOpenItem(it) && !isAssumedItem(it)
+        && it.source !== 'validation' && !reported.has(`${it.code}|${it.target.entity ?? ''}`))
+      if (extra.length) flowOnly.set(sec.section, extra)
+    }
     const order: Array<FlowSectionId | 'other'> = [...FLOW_SECTIONS, 'other']
-    return order.filter(k => groups.has(k)).map(k => ({ key: k, issues: groups.get(k) as ValidationIssue[] }))
+    return order.filter(k => groups.has(k) || (k !== 'other' && flowOnly.has(k))).map(k => ({
+      key: k, issues: groups.get(k) ?? [],
+      flowItems: k === 'other' ? [] : (flowOnly.get(k) ?? []),
+    }))
   }, [flow, grouped])
+  const flowOnlyTotal = bySection.reduce((n, g) => n + g.flowItems.length, 0)
+  const allOk = preflightOk && flowOnlyTotal === 0
+  const total = (data?.issues?.length ?? 0) + flowOnlyTotal
+
+  // template-e2e 09: the assumed values Guided lists on each section's
+  // Assumptions card, by flow section, through the same card and words, so
+  // Expert never shows less than Guided (EXPERT-GUIDED-1). In-scope sections
+  // only, as the sidebar badge counts them.
+  const assumedBySection = useMemo(() => (flow?.sections ?? [])
+    .filter(sec => sec.state !== null)
+    .map(sec => ({ key: sec.section, items: sec.items.filter(isOpenItem).filter(isAssumedItem) }))
+    .filter(g => g.items.length > 0), [flow])
+  const assumedTotal = assumedBySection.reduce((n, g) => n + g.items.length, 0)
 
   return (
     <div className="flex flex-col h-full">
@@ -168,6 +208,35 @@ export default function IssuesPanel() {
                   <Lightbulb size={13} className="text-warn shrink-0 mt-0.5" />
                   <span>{lastFailure.hint}</span>
                 </div>
+                {lastFailure.constraint_hints?.map(h => (
+                  <div key={h.constraint + h.text} data-testid="failure-constraint-hint"
+                    className="mt-1.5 text-[11.5px] text-ink-700 leading-relaxed">
+                    <span className="font-semibold text-text">{h.constraint}</span>: {h.text}
+                    {h.setting === 'offgrid' && (
+                      <button type="button" onClick={openOffGridConstraints}
+                        className="ml-1.5 inline-flex items-center gap-0.5 text-link underline underline-offset-2">
+                        Open Off-grid constraints <ArrowRight size={11} />
+                      </button>
+                    )}
+                    {h.setting === 'reserve' && (
+                      <button type="button" onClick={openOperatingReserve}
+                        className="ml-1.5 inline-flex items-center gap-0.5 text-link underline underline-offset-2">
+                        Open Operating reserve <ArrowRight size={11} />
+                      </button>
+                    )}
+                    {h.setting === 'goal' && (
+                      <button type="button" data-testid="failure-constraint-hint-goal" onClick={openCfeTarget}
+                        className="ml-1.5 inline-flex items-center gap-0.5 text-link underline underline-offset-2">
+                        {CFE_TARGET_LABEL} <ArrowRight size={11} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {/* The CO₂ limit's refusal (DC review 02): a first solve that fails has no
+                    results for the strip or the card to show it in (UX 30, blocker 1). */}
+                <div className="mt-2 empty:hidden">
+                  <Co2LimitRefusal mode={uiMode === 'guided' ? 'guided' : 'expert'} />
+                </div>
                 {lastFailure.detail && (
                   <div className="mt-2 text-[10px] font-mono text-muted break-all">
                     solver: {lastFailure.detail}
@@ -185,6 +254,9 @@ export default function IssuesPanel() {
           </div>
         )}
 
+        {/* Every PageSection here is shrink-0: a flex child with overflow-hidden
+            otherwise shrinks to fit, squashing the lists instead of letting
+            PageBody scroll (seen once Assumptions joined the panel). */}
         {/* StatCard strip — Errors leads as the accent metric. */}
         <RowGrid cols={2}>
           <StatCard
@@ -205,9 +277,10 @@ export default function IssuesPanel() {
         </RowGrid>
 
         <PageSection
+          className="shrink-0"
           title="Findings"
           count={total}
-          hint="Live preflight — the same gate Run LOPF uses"
+          hint="Live preflight (the gate Run LOPF uses) and the project's other open items"
           right={
             <div className="flex items-center gap-2">
               {/* Warnings do not block the run: the Run is here too, not only in the all-clear. */}
@@ -285,10 +358,13 @@ export default function IssuesPanel() {
             <div className="flex flex-col">
               {bySection.map(g => (
                 <div key={g.key} data-testid={`issues-section-${g.key}`}>
-                  <SectionGroupHeader id={g.key} count={g.issues.length} />
+                  <SectionGroupHeader id={g.key} count={g.issues.length + g.flowItems.length} />
                   {g.issues.map((issue, i) => (
                     <IssueRow key={`${issue.severity}-${i}-${issue.code}-${issue.name}`} issue={issue}
                       onJumpTo={jumpTo} carriers={carriers} />
+                  ))}
+                  {g.flowItems.map((it, i) => (
+                    <FlowItemRow key={`flow-${it.code}-${it.target.entity ?? ''}-${i}`} item={it} />
                   ))}
                 </div>
               ))}
@@ -298,8 +374,28 @@ export default function IssuesPanel() {
           <NotInScopeGroup />
         </PageSection>
 
+        {assumedTotal > 0 && (
+          <PageSection
+            className="shrink-0"
+            title="Assumptions"
+            count={assumedTotal}
+            hint="Values the run uses until you confirm or change them"
+            bodyClassName=""
+          >
+            <div className="flex flex-col pb-3" data-testid="issues-assumptions">
+              {assumedBySection.map(g => (
+                <div key={g.key} data-testid={`issues-assumptions-${g.key}`}>
+                  <SectionGroupHeader id={g.key} count={g.items.length} />
+                  <div className="px-4"><AssumptionsCard items={g.items} /></div>
+                </div>
+              ))}
+            </div>
+          </PageSection>
+        )}
+
         {layoutSite && layoutFindings.length > 0 && (
           <PageSection
+            className="shrink-0"
             title="Site layout"
             count={layoutFindings.length}
             hint={`${layoutSite.name} · from the 3D site view; advisory, nothing blocks a save`}
@@ -315,6 +411,7 @@ export default function IssuesPanel() {
 
         {topologyFindings.length > 0 && (
           <PageSection
+            className="shrink-0"
             title="Topology check"
             count={topologyFindings.length}
             hint="The model against the map's routes and site boundaries; advisory, nothing blocks a run"
@@ -329,6 +426,7 @@ export default function IssuesPanel() {
         )}
         {gridReadiness && (
           <PageSection
+            className="shrink-0"
             title="Grid readiness"
             hint="Screening against the connection limits and the grid code"
             bodyClassName=""
@@ -336,6 +434,7 @@ export default function IssuesPanel() {
             <div data-testid="grid-readiness-group">
               <GridReadinessScorecard data={gridReadiness} mode="expert"
                 onJump={(type, name) => jumpTo(COMPONENT_TYPE_MAP[type] ?? type, name)} />
+              <EnergizationTimeline />
             </div>
           </PageSection>
         )}
@@ -344,7 +443,11 @@ export default function IssuesPanel() {
   )
 }
 
-const LAYOUT_FINDING_TITLES: Record<FindingKind, string> = {
+const LAYOUT_FINDING_TITLES: Record<FindingKind | NativeFindingKind, string> = {
+  overlapsBuilding: 'Overlaps a building',
+  offRoof: 'Off its roof',
+  notRoofEligible: 'Not for a roof',
+  noRule: 'No placement rule checked',
   outsideBoundary: 'Outside the site boundary',
   overlap: 'Overlaps another asset',
   keepOut: 'Inside a keep-out distance',
@@ -356,7 +459,7 @@ const LAYOUT_FINDING_TITLES: Record<FindingKind, string> = {
 // One layout finding: the message the check wrote for the user, and the
 // same View deep link the preflight rows offer (setSelectedComponent via
 // jumpTo). `warn` findings wear the warning tile, `info` a quiet one.
-function LayoutFindingRow({ finding, onJumpTo }: { finding: PlacementFinding; onJumpTo: (type: string, name: string) => void }) {
+function LayoutFindingRow({ finding, onJumpTo }: { finding: PlacementFinding | NativeFinding; onJumpTo: (type: string, name: string) => void }) {
   const { type, name } = componentOfKey(finding.key)
   const warn = finding.severity === 'warn'
   const Icon = warn ? AlertTriangle : Info
@@ -369,7 +472,6 @@ function LayoutFindingRow({ finding, onJumpTo }: { finding: PlacementFinding; on
         <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
           <span className="text-[12px] font-semibold text-text" data-testid="issue-title">{LAYOUT_FINDING_TITLES[finding.kind]}</span>
           <span className="text-[10px] text-muted truncate">{type} <span className="font-mono text-ink-700">{name}</span></span>
-          <span className="ml-auto shrink-0 text-[9.5px] font-mono text-ink-400" title="Finding kind">{finding.kind}</span>
         </div>
         <div className="text-[11.5px] text-ink-700 leading-relaxed whitespace-pre-wrap">{finding.message}</div>
       </div>
@@ -401,7 +503,6 @@ function TopologyFindingRow({ finding, onJumpTo }: { finding: TopologyFinding; o
         <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
           <span className="text-[12px] font-semibold text-text" data-testid="issue-title">{TOPOLOGY_FINDING_TITLES[finding.kind]}</span>
           <span className="text-[10px] text-muted truncate">{type} <span className="font-mono text-ink-700">{name}</span></span>
-          <span className="ml-auto shrink-0 text-[9.5px] font-mono text-ink-400" title="Finding kind">{finding.kind}</span>
         </div>
         <div className="text-[11.5px] text-ink-700 leading-relaxed whitespace-pre-wrap">{finding.message}</div>
       </div>
@@ -411,6 +512,30 @@ function TopologyFindingRow({ finding, onJumpTo }: { finding: TopologyFinding; o
         className="shrink-0 flex items-center gap-1 self-center rounded-md border border-accent/30 bg-accent/5 px-2 py-1 text-[10.5px] font-medium text-accent hover:bg-accent/10 hover:border-accent/50 transition-colors"
       >
         View <ArrowRight size={11} />
+      </button>
+    </div>
+  )
+}
+
+// An open item only the flow lists, in the words Guided's section shows it,
+// opening its field in Expert.
+function FlowItemRow({ item }: { item: FlowItem }) {
+  const words = useFieldWord()
+  const field = fieldWords(item.target, words, item.message)
+  const tone = item.severity === 'error' ? 'text-danger' : 'text-warn'
+  const Icon = item.severity === 'error' ? XCircle : AlertTriangle
+  return (
+    <div data-testid="issues-flow-item" data-severity={item.severity}
+      className="flex items-start gap-2 px-4 py-1.5 text-[11.5px] text-text">
+      <Icon size={13} className={`mt-0.5 shrink-0 ${tone}`} />
+      <span className="flex-1">
+        {item.message}
+        {field && <span className="text-muted"> ({field})</span>}
+      </span>
+      <button type="button" data-testid="issues-flow-item-open" onClick={() => openFlowTarget(item.target)}
+        title={`Open ${field ?? 'this field'}`}
+        className="shrink-0 text-[11px] text-link underline underline-offset-2">
+        Open ›
       </button>
     </div>
   )
@@ -527,7 +652,7 @@ function FixCarrierZeroCo2Button({ carrierName, suggested, carriers }: {
     mutationFn: async () => {
       const current = carriers.find(c => c.name === carrierName)
       if (!current) {
-        throw new Error(`Carrier '${carrierName}' not loaded yet — try again.`)
+        throw new Error(`Carrier “${carrierName}” not loaded yet — try again.`)
       }
       await networkApi.updateCarrier(carrierName, { ...current, co2_emissions: suggested })
     },
@@ -545,14 +670,14 @@ function FixCarrierZeroCo2Button({ carrierName, suggested, carriers }: {
       qc.invalidateQueries({ queryKey: nk(project, 'preflight') })
       toast.success(`${carrierName} set to ${suggested} tCO₂/MWh`)
     },
-    onError: (e: Error) => toast.error(e.message || `Could not update '${carrierName}'.`),
+    onError: (e: Error) => toast.error(e.message || `Could not update “${carrierName}”.`),
   })
 
   return (
     <button
       onClick={() => fixMut.mutate()}
       disabled={fixMut.isPending}
-      title={`Set '${carrierName}' co2_emissions to the catalog value`}
+      title={`Set the CO₂ emissions of “${carrierName}” to the catalog value`}
       className="shrink-0 flex items-center gap-1 self-center rounded-md border border-accent/30 bg-accent/5 px-2 py-1 text-[10.5px] font-medium text-accent hover:bg-accent/10 hover:border-accent/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
     >
       <Wrench size={11} />

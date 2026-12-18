@@ -63,7 +63,9 @@ import math
 import numpy as np
 import pandas as pd
 
+from gridspine.schema.contracts import ContractError
 from gridspine.static import island_sc as ISC
+from gridspine.static import series_caps as SC
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 #: The operator a = e^(j 120 deg).
@@ -78,6 +80,14 @@ GENSET_X0_RATIO = 0.4
 FAULTS = ("1ph", "2ph", "3ph")
 #: The grid's zero-sequence shunt in ``SeqNet.earth``.
 GRID = "GRID"
+#: A bus's Thevenin reactance with its protection-none series capacitors in,
+#: as a fraction of the one with them shorted, below which ``sequence_net``
+#: refuses the capacitors (series resonance; ``_resonance_guard``). 0.2: a
+#: capacitor may cancel up to 80 % of the reactance in front of a bus.
+RESONANCE_X_FLOOR = 0.2
+#: The condition number above which a part's positive-sequence admittance
+#: counts as singular (no shunt to earth) in ``_resonance_guard``.
+SINGULAR_COND = 1e12
 METHOD = "sequence networks (IEC 60909 equivalent source; converters as in I5)"
 NO_EARTH = "no earth reference"
 NO_NEG = ("not determinable: no negative-sequence path, so the fault current is set by the converters' "
@@ -101,6 +111,14 @@ LEDGER = (
     "island_sc_seq: a STATCOM feeds the max case as in I5 and is left out of the min case",
     "island_sc_seq: an unearthed zone's earth-fault current is the cables' capacitive current at Un, "
     "not IEC 60909",
+    "island_sc_seq: a bypassed series capacitor is a short (IEC 60909-0 neglects a capacitor with a "
+    "voltage-limiting device in parallel): its two buses are one node, and the bypass device's current "
+    "(its duty) is not reported",
+    "island_sc_seq: a series capacitor with protection none is r - jXc in the positive, negative and zero "
+    "sequence; one that leaves a bus less than RESONANCE_X_FLOOR (0.2) of its reactance with the capacitor "
+    "shorted, in the positive or the zero sequence, is refused as a series resonance (a part whose admittance "
+    "matrix, or positive-sequence one, has a condition number above SINGULAR_COND, 1e12, counts as having no "
+    "shunt to earth or only current sources and is not checked: current-limited)",
 )
 
 
@@ -114,7 +132,7 @@ def c_factor(vn_kv, case):
 @dataclasses.dataclass
 class Branch:
     name: str
-    kind: str                    # line or trafo
+    kind: str                    # line, trafo or series_cap
     i: int
     j: int
     y1: complex                  # series, positive and negative sequence (on the j side's base)
@@ -130,7 +148,7 @@ class Branch:
 @dataclasses.dataclass
 class SeqNet:
     buses: list                  # bus names, in net order
-    vn: np.ndarray               # kV
+    vn: np.ndarray               # kV, by node
     y1: np.ndarray               # pu on sbase
     y2: np.ndarray
     y0: np.ndarray
@@ -142,6 +160,8 @@ class SeqNet:
     case: str
     sbase: float
     f_hz: float
+    node: dict                   # bus name -> node, the index of the matrices (a bypassed series capacitor's
+                                 # buses share one)
 
 
 @dataclasses.dataclass
@@ -164,6 +184,55 @@ def _p(campus, element, param):
 
 def _assumed(campus, element):
     return any(a.startswith(f"{element}:") for a in campus.assumptions)
+
+
+#: A transformer with no ``Campus.windings`` entry: Dyn11, the LV star solidly earthed (assumed).
+DEFAULT_WINDINGS = {"hv": "D", "hv_earth": None, "lv": "Y", "lv_earth": "solid"}
+
+
+def line_zero_seq(campus, name, r, x, c):
+    """``(r0, x0, c0, drafted)`` of line ``name`` per km (ohm, ohm, nF): the
+    campus's ``r0_ohm_per_km`` / ``x0_ohm_per_km`` / ``c0_nf_per_km``, each
+    missing one drafted from the positive sequence ``r``, ``x``, ``c`` as
+    R0 = R + 3 R_SCREEN_OHM_PER_KM, X0 = X, C0 = C. ``drafted`` is True when
+    any one was."""
+    r0, x0, c0 = (_p(campus, name, f) for f in ("r0_ohm_per_km", "x0_ohm_per_km", "c0_nf_per_km"))
+    drafted = r0 is None or x0 is None or c0 is None
+    r0 = r + 3.0 * R_SCREEN_OHM_PER_KM if r0 is None else r0
+    x0 = x if x0 is None else x0
+    c0 = c if c0 is None else c0
+    return r0, x0, c0, drafted
+
+
+def grid_zero_seq(campus, pcc, case, x1, rx):
+    """``(z0, drafted)``: the grid's zero-sequence impedance at bus ``pcc``
+    from its ``x0x_<case>`` and ``r0x0_<case>``, else X0 = X1 and R0/X0 = R/X
+    (``drafted`` True when ``x0x`` is missing). Same unit as ``x1``."""
+    x0x, r0x0 = _p(campus, pcc, f"x0x_{case}"), _p(campus, pcc, f"r0x0_{case}")
+    x0 = (1.0 if x0x is None else x0x) * x1
+    return complex((rx if r0x0 is None else r0x0) * x0, x0), x0x is None
+
+
+def genset_seq(block, xd):
+    """``(x2, x0, earthing, r_n_ohm)`` of a genset from its island block
+    (None when it has none): x2 = ``x2_pu`` else x''d, x0 = ``x0_pu`` else
+    GENSET_X0_RATIO x''d (pu on the unit's rating), the neutral earthing
+    (``isolated`` without a block) and its resistance in ohm (0 when solid,
+    None when isolated)."""
+    vals = block["values"] if block else {}
+    earthing = block["neutral_earthing"] if block else "isolated"
+    rn = None if earthing == "isolated" else (vals["r_n_ohm"] if earthing == "resistance" else 0.0)
+    return vals.get("x2_pu", xd), vals.get("x0_pu", GENSET_X0_RATIO * xd), earthing, rn
+
+
+def trafo_neutral_ohm(campus, name, windings, side):
+    """The neutral resistance in ohm of transformer ``name``'s ``side``
+    (``hv`` or ``lv``) star: ``r_n_<side>_ohm`` when resistance-earthed, 0
+    when solid, None when the winding has no earthed neutral."""
+    e = windings[f"{side}_earth"]
+    if e not in ("solid", "resistance"):
+        return None
+    return _p(campus, name, f"r_n_{side}_ohm") if e == "resistance" else 0.0
 
 
 def _unit_trafos(campus, sources):
@@ -217,12 +286,19 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
     transformer no correction."""
     net = campus.net
     sbase = float(net.sn_mva)
+    caps = SC.fault_branches(net, sbase, "sequence networks (unbalanced faults, earthing)")
+    # a bypassed series capacitor is a short (IEC 60909-0): its buses are one node
+    rep = SC.fused(caps)
     names = [str(b) for b in net.bus["name"]]
-    at = {int(b): n for n, b in enumerate(net.bus.index)}
-    by_name = {nm: n for n, nm in enumerate(names)}
-    vn = np.array([float(v) for v in net.bus["vn_kv"]])
+    nodes = list(dict.fromkeys(rep.get(int(b), int(b)) for b in net.bus.index))
+    pos = {b: k for k, b in enumerate(nodes)}
+    at = {int(b): pos[rep.get(int(b), int(b))] for b in net.bus.index}
+    by_name = {}
+    for b, nm in zip(net.bus.index, names):
+        by_name.setdefault(nm, at[int(b)])
+    vn = np.array([float(net.bus.at[b, "vn_kv"]) for b in nodes])
     zb = vn ** 2 / sbase
-    n = len(names)
+    n = len(nodes)
     y1, y2, y0 = (np.zeros((n, n), dtype=complex) for _ in range(3))
     inj = np.zeros(n, dtype=complex)
     earth = {k: [] for k in range(n)}
@@ -240,12 +316,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         a, b = at[int(net.line.at[k, "from_bus"])], at[int(net.line.at[k, "to_bus"])]
         length, par = float(net.line.at[k, "length_km"]), float(net.line.at[k, "parallel"])
         r, x = float(net.line.at[k, "r_ohm_per_km"]), float(net.line.at[k, "x_ohm_per_km"])
-        r0 = _p(campus, name, "r0_ohm_per_km")
-        x0 = _p(campus, name, "x0_ohm_per_km")
-        c0 = _p(campus, name, "c0_nf_per_km")
-        r0 = r + 3.0 * R_SCREEN_OHM_PER_KM if r0 is None else r0
-        x0 = x if x0 is None else x0
-        c0 = float(net.line.at[k, "c_nf_per_km"]) if c0 is None else c0
+        r0, x0, c0, _ = line_zero_seq(campus, name, r, x, float(net.line.at[k, "c_nf_per_km"]))
         yb1 = 1.0 / (complex(r * f_t, x) * length / par / zb[a])
         yb0 = 1.0 / (complex(r0 * f_t, x0) * length / par / zb[a])
         series(y1, a, b, yb1)
@@ -253,6 +324,15 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         series(y0, a, b, yb0)
         branches.append(Branch(name, "line", a, b, yb1, y0=yb0))
         c0_f[name] = c0 * 1e-9 * length * par
+
+    # a series capacitor with protection none, one per phase: the same -jXc in every sequence
+    for name, i, j, z in caps:
+        if z is None:
+            continue
+        a, b = at[i], at[j]
+        for y in (y1, y2, y0):
+            series(y, a, b, 1.0 / z)
+        branches.append(Branch(name, "series_cap", a, b, 1.0 / z, y0=1.0 / z))
 
     units = _unit_trafos(campus, sources)
     for k in net.trafo.index[net.trafo["in_service"].astype(bool)]:
@@ -272,12 +352,11 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         series(y1, a, b, 1.0 / z, t)
         series(y2, a, b, 1.0 / z, t)
         br = Branch(name, "trafo", a, b, 1.0 / z, t=t)
-        w = campus.windings.get(name, {"hv": "D", "hv_earth": None, "lv": "Y", "lv_earth": "solid"})
+        w = campus.windings.get(name, DEFAULT_WINDINGS)
         zn = {}
         for side, bus in (("hv", a), ("lv", b)):
-            e = w[f"{side}_earth"]
-            if e in ("solid", "resistance"):
-                rn = _p(campus, name, f"r_n_{side}_ohm") if e == "resistance" else 0.0
+            rn = trafo_neutral_ohm(campus, name, w, side)
+            if rn is not None:
                 zn[side] = 3.0 * rn / zb[bus]
         assumed = _assumed(campus, name)
         if "hv" in zn and "lv" in zn:
@@ -301,11 +380,10 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             x1 = zabs / math.sqrt(1.0 + rx ** 2)
             y1[bus, bus] += 1.0 / complex(rx * x1, x1)
             y2[bus, bus] += 1.0 / complex(rx * x1, x1)
-            pcc = names[bus]
-            x0x, r0x0 = _p(campus, pcc, f"x0x_{case}"), _p(campus, pcc, f"r0x0_{case}")
-            x0 = (1.0 if x0x is None else x0x) * x1
-            y0[bus, bus] += 1.0 / complex((rx if r0x0 is None else r0x0) * x0, x0)
-            earth[bus].append((GRID, x0x is None))
+            pcc = str(net.bus.at[int(net.ext_grid.at[k, "bus"]), "name"])
+            z0, drafted = grid_zero_seq(campus, pcc, case, x1, rx)
+            y0[bus, bus] += 1.0 / z0
+            earth[bus].append((GRID, drafted))
 
     for uid, s_mva in sources.items():
         u = campus.units.loc[uid]
@@ -315,14 +393,10 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             xd, rx = ISC._param(campus, uid, "xd_pp"), ISC._param(campus, uid, "rx_sc")
             unit_trafo = next((k for k, g in units.items() if g == uid), None)
             kg = genset_k(campus, uid, None if u["bus"] == inside else unit_trafo)
-            vals = block["values"] if block else {}
-            x2 = vals.get("x2_pu", xd)
-            x0 = vals.get("x0_pu", GENSET_X0_RATIO * xd)
+            x2, x0, earthing, rn = genset_seq(block, xd)
             y1[bus, bus] += 1.0 / (kg * complex(rx * xd, xd) * sbase / s_mva)
             y2[bus, bus] += 1.0 / (kg * complex(rx * x2, x2) * sbase / s_mva)
-            earthing = block["neutral_earthing"] if block else "isolated"
             if earthing != "isolated":
-                rn = vals["r_n_ohm"] if earthing == "resistance" else 0.0
                 y0[bus, bus] += 1.0 / (kg * complex(rx * x0, x0) * sbase / s_mva + 3.0 * rn / zb[bus])
                 earth[bus].append((uid, False))
             continue
@@ -344,7 +418,69 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         y0[bus, bus] += 1.0 / (complex(3.0 * rn, float(row["x0_ohm"])) / zb[bus])
         earth[bus].append((name, False))
 
-    return SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz))
+    sn = SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz), by_name)
+    _resonance_guard(sn)
+    return sn
+
+
+def _resonance_guard(sn):
+    """Refuse a series capacitor with protection none that (nearly) cancels
+    the reactance in front of a bus, in the positive or the zero sequence:
+    in each part of that sequence's network holding one, each bus's
+    Thevenin reactance with the capacitors as built must be at least
+    ``RESONANCE_X_FLOOR`` times the one with them shorted (their buses fused,
+    exact). Below that, or negative, the fault level runs away (series
+    resonance at the fundamental), so the capacitor is named. A part whose
+    admittance matrix, or whose positive-sequence one, is singular
+    (condition number above ``SINGULAR_COND``: no shunt to earth, or only
+    current sources such as an inverter-only island) is current-limited and
+    left alone."""
+    caps = [br for br in sn.branches if br.kind == "series_cap"]
+    if not caps:
+        return
+    n = len(sn.vn)
+    node_of = SC.fused([(br.name, br.i, br.j, None) for br in caps])   # node -> its shorted node
+    merged = sorted({node_of.get(k, k) for k in range(n)})
+    col = {k: merged.index(node_of.get(k, k)) for k in range(n)}
+    fuse = np.zeros((n, len(merged)))
+    for k in range(n):
+        fuse[k, col[k]] = 1.0
+    name_of = {}
+    for nm, k in sn.node.items():
+        name_of.setdefault(k, nm)
+    for seq, y_built, zero in (("positive", sn.y1, False), ("zero", sn.y0, True)):
+        y_open = y_built.copy()
+        for br in caps:
+            yb = br.y0 if zero else br.y1
+            y_open[br.i, br.i] -= yb
+            y_open[br.j, br.j] -= yb
+            y_open[br.i, br.j] += yb
+            y_open[br.j, br.i] += yb
+        y_shorted = fuse.T @ y_open @ fuse
+        done = set()
+        for br in caps:
+            if br.i in done:
+                continue
+            part = _component(sn, br.i, zero=zero)
+            done.update(part)
+            y_part = y_built[np.ix_(part, part)]
+            pos = _component(sn, br.i)
+            if max(np.linalg.cond(y_part), np.linalg.cond(sn.y1[np.ix_(pos, pos)])) > SINGULAR_COND:
+                continue                                    # current sources only, or no earth: current-limited
+            x_built = np.diag(np.linalg.inv(y_part)).imag
+            cols = sorted({col[k] for k in part})
+            z_shorted = np.linalg.inv(y_shorted[np.ix_(cols, cols)])
+            x_shorted = {c: z_shorted[m, m].imag for m, c in enumerate(cols)}
+            for m, k in enumerate(part):
+                ref = x_shorted[col[k]]
+                if ref > 0 and x_built[m] < RESONANCE_X_FLOOR * ref:
+                    names = sorted(c.name for c in caps if c.i in part)
+                    raise ContractError(
+                        f"sequence networks: series capacitor(s) {names} cancel the {seq}-sequence reactance in "
+                        f"front of bus {name_of[k]} (X {x_built[m]:.4g} pu with them, {ref:.4g} pu with them "
+                        f"shorted, below {RESONANCE_X_FLOOR} x): series resonance at the fundamental, fault "
+                        f"level not judged"
+                    )
 
 
 def _component(sn, start, zero=False):
@@ -441,7 +577,7 @@ def solve_fault(sn, bus, fault) -> Fault:
     """One bolted fault of kind ``fault`` at bus name ``bus``."""
     if fault not in FAULTS:
         raise ValueError(f"fault must be one of {FAULTS}, got {fault!r}")
-    f_all = sn.buses.index(bus)
+    f_all = sn.node[bus]
     comp = _component(sn, f_all)
     pos = {b: k for k, b in enumerate(comp)}
     n, f = len(comp), pos[f_all]
@@ -473,7 +609,7 @@ def solve_fault(sn, bus, fault) -> Fault:
     i1, i2, i0 = 3 * n, 3 * n + 1, 3 * n + 2
     s1, s2, s0 = x[i1], x[i2], x[i0]
     phase = {"3ph": s1, "1ph": s1 + s2 + s0, "2ph": A ** 2 * s1 + A * s2 + s0}[fault]
-    v0 = np.zeros(len(sn.buses), dtype=complex)
+    v0 = np.zeros(len(sn.vn), dtype=complex)
     v0[comp] = x[2 * n:3 * n]
     rows = []
     for br in sn.branches:
@@ -538,7 +674,7 @@ def unbalanced_fault_levels(campus, online=None, island=True, gfl_min_case=None,
                 row[f"ik{fault[0]}_{case}_ka"] = res.ik_ka
                 if res.note and res.note not in notes:
                     notes.append(res.note)
-        earthed, assumed, zone = earth_zone(nets["min"], nets["min"].buses.index(bus))
+        earthed, assumed, zone = earth_zone(nets["min"], nets["min"].node[bus])
         row.update(earth_path=earthed, earth_assumed=assumed,
                    ic_e_ka=math.nan if earthed else capacitive_earth_ka(nets["min"], zone),
                    note="; ".join(notes), method=METHOD)
@@ -556,9 +692,9 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
     grid = sequence_net(campus, ISC._sources(campus, None), island=False)
     isl = sequence_net(campus, sources, island=True)
     rows = []
-    for k, bus in enumerate(isl.buses):
-        eg = earth_zone(grid, k)[0]
-        ei, assumed, _ = earth_zone(isl, k)
+    for bus in isl.buses:
+        eg = earth_zone(grid, grid.node[bus])[0]
+        ei, assumed, _ = earth_zone(isl, isl.node[bus])
         if not ei:
             finding = "no earth reference in island" + (" (earthed when grid-connected)" if eg else "")
         elif assumed:

@@ -3,21 +3,26 @@ name: steward
 description: How a session drives its PR to merge in this repo. Use when opening a PR, acting on CI or review events, merging {{BASE_BRANCH}} into a PR, reporting a PR green, or asking the owner a question.
 ---
 
-Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`; the id changes when the coordinator rotates. These are the owner's standing rules. They take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
+Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`; the id changes when the coordinator rotates. Your brief names it. When a `send_message` to it fails (`session_inactive`), run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gk` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules. They take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
 
 **Blocked steps (owner decision PERM-1).** The owner approves only in the coordinator's window. When auto mode or a permission prompt refuses a step, don't leave it waiting in your window, and don't change your own permission settings. Skip the step and send the coordinator one message: `PERMISSION <short name>: <exact command(s)> | why | what it writes or reaches`. Then carry on with work that doesn't need it. On the owner's yes, the coordinator adds that exact pattern to `.claude/settings.json` on master; merge master and run the step.
 
 ## Driving a PR
 
-1. **Branch.** Open each PR on its own `claude/*` branch, against `{{BASE_BRANCH}}`, with a body that follows `.github/pull_request_template.md`.
+1. **Branch.** Open each PR on its own `claude/*` branch, against `{{BASE_BRANCH}}`, with a body that follows `.github/pull_request_template.md` and ends with `Session: <your session id>` above the attribution lines, so reviewers send their asks straight to you.
    Done when the PR exists and its head is pushed.
 2. **Release note.** Add a fragment file under `{{RELEASE_NOTES_DIR}}/` as its `README.md` describes.
    Done when the PR diff contains one new fragment.
-3. **Wait for CI on the head.** You own CI for your PR: the coordinator does not watch it. Let every run on the current head finish. Each push cancels and restarts {{SLOW_CI_JOB}}, so batch fixes into one validated push.
+   Screenshots: commit only the `.small` copies under `.scratch/` that `scripts/coord/shots.sh` makes (longest side 800 px); the full-size image stays in your scratch. The Guards job (`.github/scripts/shots_guard.py`) fails a PR that adds or changes any other PNG there (SHOTS-SMALL-1).
+   Shared lists that every new route or tool extends (registries, declarations, error kinds) work the same way: each PR adds its own `<branch>.json` in the list's `.d/` folder, merged by a loader that fails on a key defined twice, so two PRs never edit the same lines. Changing or deleting an existing row stays an edit where the row lives.
+3. **Wait for CI on the head.** Run the project's pre-push check (`scripts/coord/prepush.sh` in the reference repo, whose `affected-tests.py` runs the affected tests in parallel in the background and writes `.scratch/<branch>/affected-tests.txt` for you to commit with WIP, so a successor can read it: lint, the fixed contract tests, then the tests mapped to the changed files under a time cap, the repr guard) before every push; it passes, or the push message names the failing step and why it stays. You own CI for your PR: the coordinator does not watch it. Let every run on the current head finish. Each push cancels and restarts {{SLOW_CI_JOB}}, so batch fixes into one validated push.
+   `subscribe_pr_activity` only to the PR whose CI you are driving now: each subscription costs a ~13k-char wake. For the other PRs of a stack, run `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` instead.
    Done when every check run on the head SHA is completed.
+   **pixi.toml changed** (prepush fails a diff that changes `pixi.toml` without `pixi.lock`): regenerate the lock in CI, don't resolve locally. Push the branch, then `gh api -X POST repos/<owner>/<repo>/actions/workflows/lock-branch.yaml/dispatches -f ref=master -f 'inputs[branch]=<your claude/* branch>'` (`.github/workflows/lock-branch.yaml` runs an incremental `pixi lock` and commits `pixi.lock` to your branch). That push is made with `GITHUB_TOKEN`, which does not start CI: `git pull`, then merge `origin/master` (see [Merging master into a PR](#merging-master-into-a-pr)) and push; that push triggers CI. Never an empty commit. If master has not moved, make any real change (e.g. a note line) instead.
+
 4. **Fix red CI.** See [CI failures](#ci-failures). Loop back to step 3 after each push.
    Done when every check run is success or skipped.
-5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which gatekeeper and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. The message holds:
+5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which gatekeeper and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. So does a later non-merge commit that changes no file in that reviewer's required set (premerge prints `carries (no <who>-gated file changed)`); a hand-resolved conflict still needs a re-OK. The message holds:
    - the PR number;
    - the full 40-character head SHA, copied from premerge.sh's `head:` line;
    - the premerge.sh output.
@@ -28,7 +33,9 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
 
 ## Messages to the coordinator
 
-Send the coordinator only: `premerge ok <full sha>`, a review request, a question, a hand-off note, `ci-only`. No "ready", FYI, resend or status update such as "PR open, CI pending". A new session reports ready by doing its first piece of work. Reviewers' verdicts are PR comments, not messages; you see them through your PR subscription.
+Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests and hand-off notes (`ci-only` included). No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
+
+You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (its id is in `docs/agents/coordinator.md`), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
 
 ## Merge gate
 
@@ -46,10 +53,10 @@ A PR that touches {{GATED_AREAS}} also needs the gatekeeper's OK on that exact h
 
 The gatekeeper (`docs/agents/roles.md`) advises at two points before review, as well as at review itself:
 
-- **Before a plan.** Before you build a change that touches {{GATED_AREAS}}, send the gatekeeper your plan in a few lines: what changes, which files, and how you will test it. For a bug fix the plan names the failing test; write that test first and watch it fail before you write the fix, following the `tdd` skill. Start building once the gatekeeper answers, or once it says the plan needs no input.
+- **Before a plan.** Before you build a change that touches {{GATED_AREAS}}, send the gatekeeper your plan in a few lines: what changes, which files, and how you will test it. For a bug fix the plan names the failing test; write that test first and watch it fail before you write the fix, following the `tdd` skill. Start building once the gatekeeper answers, or once it says the plan needs no input. A PR covers one reviewer area and about 1,500 changed lines or fewer, excluding generated files, screenshots and fixtures; name the slices in the plan when the work is bigger.
 - **Same failure twice.** When the same test or CI check fails twice for the same reason, run the `diagnosing-bugs` skill first (reproduce it, make it fail on demand, narrow it down). Then send the gatekeeper the diagnosis together with your two attempts, before a third try.
 
-Before you ask the gatekeeper for an OK on a gated PR, run the `mp-code-review` skill against the issue or spec file. Fix what it finds, or say in the PR body why a finding stays. Ungated PRs skip this.
+Before you ask the gatekeeper for an OK on a gated PR, run the `mp-code-review` skill against the issue or spec file. Fix what it finds, or say in the PR body why a finding stays. Ungated PRs skip this. Before the OK, run `scripts/coord/mutants.py <module> <test>` on each changed engine/service module against its tests; list the survivors, or why each is equivalent, in the PR body.
 
 The gatekeeper advises; it does not write the code. Plan verdicts go from the gatekeeper straight to you (your session id is in your plan message), since there is no PR yet; the coordinator hears only of a NO-GO you dispute or a standing ruling. A PR whose plan went to review opens after the plan verdicts arrive. The gatekeeper's standing rules are in `docs/agents/review-gk.md`.
 
@@ -78,6 +85,10 @@ Run read-only helper agents (log reading, file sweeps, summaries of saved tool o
 A long context is a session's largest cost: every tool call re-reads it. Rotate when either holds:
 - the context-guard hook says "Context at <N>k (limit 300k)" (it repeats every +20k, so don't poll `get_session`);
 - a package's PR has merged and more slices remain.
+
+A package of Size M or larger, or with 2+ PRs, is briefed one PR per session (`brief.py --prs N`, owner decision RETRO-1215-1): hand off at a PR boundary. When your PR merges and more PRs remain, send the coordinator the hand-off note with the next PR's plan and stop; the coordinator opens the next session.
+
+Past 300k, first finish a tail you can do in a few turns within the hour (a master merge, or a small fix you have already diagnosed); if only CI is left, send `ci-only` (step 6). Anything bigger rotates now (owner decision ROTATE-TAIL-1).
 
 Write the hand-off note as under [Finishing a package](#finishing-a-package), `send_message` it to the coordinator, ask for a fresh session for the rest, then stop.
 Done when the coordinator has the note and the request.

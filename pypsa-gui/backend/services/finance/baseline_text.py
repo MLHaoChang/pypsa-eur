@@ -19,6 +19,12 @@ _PLAIN = {
     "counterfactual_baseline_shed_unknown": "Whether the site as it stands today serves {a} is "
                                             "not known (no record of its shed), so the "
                                             "comparison is not established.",
+    "connection_envelope_network_only": "Valued under the network's non-firm envelope in {a}, "
+                                        "while the connection agreement is firm (or not "
+                                        "stated): the connection lines price no curtailment.",
+    "counterfactual_product_loads": "{a} is a product the site makes with its own process: "
+                                    "there is nothing to buy in, so the comparison needs the "
+                                    "site as it stands today (a baseline re-solve).",
     "co2_price_not_applied": "The CO2 price cannot be applied to this comparison, so the "
                              "avoided CO2 cost is not established.",
 }
@@ -32,10 +38,21 @@ _GROWTH_TEXT = ("{label} in {year} is a placeholder (the example's value for the
                 "not set for this year): the plan and this case rest on it.")
 
 
+#: A no-load plant's flag -> the `no_load_basis` the report serves (template-e2e 64):
+#: the one list of them (finance_case adds them, report.py words them).
+NO_LOAD_BASIS = {"counterfactual_no_plant": "no_plant",
+                 "counterfactual_existing_only": "existing_only"}
+#: Flags the counterfactual's basis sentence states (report.BASIS_TEXT), so they
+#: have no note of their own.
+STATED_BY_BASIS = frozenset(NO_LOAD_BASIS)
+
+
 def flag_text(flag: str) -> str | None:
     """A baseline or growth-placeholder flag in plain words for the IC view;
     None for any other flag."""
     code, _sep, asset = flag.partition(":")
+    if code in STATED_BY_BASIS:
+        return None
     if code == "growth_placeholder":
         kind, _sep, year = asset.rpartition("_")
         return _GROWTH_TEXT.format(label=_GROWTH_LABELS.get(kind, kind), year=year)

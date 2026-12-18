@@ -64,16 +64,37 @@ def publish_pr(remote, files, msg="pr"):
     return sha
 
 
-GREEN = [("completed", "success", "Unit"), ("completed", "skipped", "Docs")]
+GREEN = [
+    ("completed", "success", "Unit"),
+    ("completed", "skipped", "Docs"),
+    ("completed", "success", "Changes"),
+    ("completed", "skipped", "GUI backend"),
+    ("completed", "skipped", "GUI frontend"),
+]
+WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "success")]
+# Required GK/UX reviews are tested on their own below; elsewhere they are waived.
+WAIVE_REVIEWS = "GK: fixture; UX: fixture"
 
 
-def run(clone, runs=GREEN, gh_exit=0, with_gh=True, comments=None, **env):
-    """Run premerge.sh; a fake gh reports `runs`, or `comments` (bodies) for the PR comments call."""
+def run(
+    clone,
+    runs=GREEN,
+    gh_exit=0,
+    with_gh=True,
+    comments=None,
+    workflows=WORKFLOWS_DONE,
+    **env,
+):
+    """Run premerge.sh against a fake gh (check runs, workflow runs, comments)."""
+    # The fake gh answers `workflows` for the actions/runs call, `comments`
+    # (bodies) for the PR comments call and `runs` for everything else.
+    env.setdefault("PREMERGE_WAIVE", WAIVE_REVIEWS)
     bin_dir = clone.parent / "bin"
     bin_dir.mkdir(exist_ok=True)
     if with_gh:
         gh = bin_dir / "gh"
         rows = "".join("\t".join(r) + "\n" for r in runs)
+        wf_rows = "".join("\t".join(r) + "\n" for r in workflows)
         notes = (
             None
             if comments is None
@@ -86,14 +107,25 @@ def run(clone, runs=GREEN, gh_exit=0, with_gh=True, comments=None, **env):
             "import sys\n"
             f"notes = {notes!r}\n"
             "comments = notes is not None and any(a.endswith('/comments') for a in sys.argv)\n"
-            f"sys.stdout.write(notes if comments else {rows!r})\n"
+            "wf = any('/actions/runs' in a for a in sys.argv)\n"
+            f"sys.stdout.write({wf_rows!r} if wf else notes if comments else {rows!r})\n"
             f"sys.exit({gh_exit})\n"
         )
         gh.chmod(0o755)
         path = f"{bin_dir}:{os.environ['PATH']}"
     else:
         # Only the tools the script needs, so a real gh cannot leak in.
-        for tool in ("git", "bash", "awk", "grep", "sed", "comm", "sort", "mktemp"):
+        for tool in (
+            "git",
+            "bash",
+            "awk",
+            "grep",
+            "sed",
+            "comm",
+            "sort",
+            "mktemp",
+            "dirname",
+        ):
             (bin_dir / tool).symlink_to(shutil.which(tool))
         path = str(bin_dir)
     return subprocess.run(
@@ -275,6 +307,38 @@ def test_acl_and_mcp_changes_run_all_six_semantic_tests(repos, tmp_path, path):
     assert "assistant inventory" not in res.stdout
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pypsa-gui/backend/harness/calculations.py",
+        "pypsa-gui/backend/harness/storage_calculations.py",
+        "pypsa-gui/backend/harness/assurance_scope.py",
+        "pypsa-gui/backend/harness/assurance.py",
+        "pypsa-gui/backend/harness/effects.py",
+        "pypsa-gui/backend/harness/assurance_contracts.py",
+        "pypsa-gui/backend/harness/assurance_contracts.v1.json",
+    ],
+)
+def test_assurance_contract_inputs_run_the_contract_snapshot_test(
+    repos, tmp_path, path
+):
+    """A PR changing what the frozen assurance contracts are built from must
+    run their snapshot test on the trial merge, or master's snapshot goes stale."""
+    remote, clone = repos
+    publish_pr(remote, {path: "x\n"})
+    res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 0))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "test_assurance_contracts.py" in res.stdout
+
+
+def test_assurance_neighbours_skip_the_semantic_tests(repos, tmp_path):
+    remote, clone = repos
+    publish_pr(remote, {"pypsa-gui/backend/harness/assurance_coverage.py": "x\n"})
+    res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, 1))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "test_assurance_contracts.py" not in res.stdout
+
+
 def fake_vitest(tmp_path, code):
     vitest = tmp_path / "fakevitest"
     vitest.write_text(f'#!/bin/sh\necho vitest "$@"\nexit {code}\n')
@@ -354,7 +418,7 @@ def test_green_checks_are_counted(repos):
     publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "2 check run(s)" in res.stdout
+    assert "5 check run(s)" in res.stdout
     assert "all success or skipped" in res.stdout
 
 
@@ -369,10 +433,10 @@ def test_green_checks_are_counted(repos):
 def test_a_run_not_success_or_skipped_blocks_and_is_named(repos, row):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
-    res = run(clone, runs=[("completed", "success", "Unit"), row])
+    res = run(clone, runs=[("completed", "success", "Unit"), row, *GREEN[2:]])
     assert res.returncode == 1
     checks = res.stdout.split("== checks")[1]
-    assert "2 check run(s)" in checks
+    assert "5 check run(s)" in checks
     assert row[2] in checks
     assert "Unit" not in checks
     assert "RESULT: blocked" in res.stdout
@@ -418,9 +482,126 @@ def test_a_stale_ok_with_many_changed_files_is_reported_not_a_crash(repos):
     # SIGPIPE (exit 141) in the verdicts section (#790, 455 files).
     remote, clone = repos
     old = publish_pr(remote, {"a.py": "a2\n"})
-    publish_pr(remote, {f"many/{'x' * 60}_{i:04}.txt": "" for i in range(2000)}, "many")
+    publish_pr(
+        remote, {f"scripts/many/{'x' * 60}_{i:04}.py": "" for i in range(2000)}, "many"
+    )
     res = run(clone, comments=[f"GK OK @{old}: checked"])
     assert res.returncode != 141, res.stdout + res.stderr
     assert f"GK OK @{old}: stale: changed since: " in res.stdout, (
         res.stdout + res.stderr
     )
+
+
+def test_a_queued_main_workflow_blocks_even_with_green_checks(repos):
+    # #1970: ciwait said READY on six green checks while Test was still queued.
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(
+        clone, workflows=[("Test", "queued", "-"), ("CodeQL", "completed", "success")]
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "Test (queued)" in res.stdout
+    assert "workflows: 1 not completed" in res.stdout
+
+
+def test_no_main_workflow_run_blocks(repos):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, workflows=[("CodeQL", "completed", "success")])
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "Test workflow: not started on this head" in res.stdout
+    assert "Test workflow not started" in res.stdout
+
+
+def test_completed_workflows_pass(repos):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "all completed" in res.stdout
+
+
+@pytest.mark.parametrize(
+    ("path", "who"),
+    [
+        ("pypsa-gui/backend/services/x.py", "GK"),
+        ("gridspine/x.py", "GK"),
+        ("pypsa-gui/frontend/src/X.tsx", "UX"),
+    ],
+)
+def test_a_required_review_without_an_ok_blocks(repos, path, who):
+    remote, clone = repos
+    publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert (
+        f"{who} required (e.g. {path}): no current or carried {who} OK: blocks"
+        in res.stdout
+    )
+    assert f"{who} OK missing" in res.stdout
+
+
+def test_a_current_ok_holds_the_required_review(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    res = run(clone, comments=[f"GK OK @{head}: checked"], PREMERGE_WAIVE="")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "GK required (e.g. gridspine/x.py): held" in res.stdout
+
+
+def test_a_waiver_is_printed_and_passes(repos):
+    remote, clone = repos
+    publish_pr(remote, {"pypsa-gui/backend/services/x.py": "x\n"})
+    res = run(clone, comments=[], PREMERGE_WAIVE="GK: owner waived")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "WAIVED: owner waived" in res.stdout
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/coord/x.sh",
+        "pypsa-gui/backend/tests/test_x.py",
+        "pypsa-gui/frontend/src/X.test.tsx",
+        "doc/x.md",
+    ],
+)
+def test_coord_scripts_tests_and_docs_need_no_review(repos, path):
+    remote, clone = repos
+    publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "required (e.g." not in res.stdout, res.stdout
+
+
+def test_an_ok_carries_over_commits_that_change_no_gated_file(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"pypsa-gui/frontend/src/A.tsx": "a\n"})
+    publish_pr(remote, {"pypsa-gui/backend/m.py": "m\n", "docs/x.md": "d\n"}, "backend")
+    res = run(clone, comments=[f"UX OK @{old}: checked"])
+    assert f"UX OK @{old}: carries (no UX-gated file changed)" in res.stdout, res.stdout
+    res = run(clone, comments=[f"GK OK @{old}: checked"])
+    assert f"GK OK @{old}: stale" in res.stdout, res.stdout
+
+
+def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, runs=[("completed", "success", "Unit")])
+    assert res.returncode == 1
+    assert "not created yet: Changes" in res.stdout
+    assert "RESULT: blocked" in res.stdout
+
+
+def test_gk_gated_pr_without_survivors_section_reports_none_and_passes(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/x.py": "x\n"})
+    res = run(clone)  # the fake gh's PR body has no survivors section
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "mutants: none reported" in res.stdout
+
+
+def test_ungated_pr_prints_no_mutants_line(repos):
+    remote, clone = repos
+    publish_pr(remote, {"scripts/coord/x.sh": "x\n"})
+    res = run(clone)
+    assert "mutants:" not in res.stdout

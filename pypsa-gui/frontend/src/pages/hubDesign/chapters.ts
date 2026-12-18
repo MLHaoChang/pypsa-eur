@@ -4,18 +4,23 @@
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
 import type { ResultStateKind } from '../../components/ResultState'
-import type { CampusState, GfmSettingsState } from '../../api/campusElectrical'
-import { NO_LIMIT_DETAIL } from '../../api/campusElectrical'
+import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
-import { fmtCurrency } from '../../utils/format'
+import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
+import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
+import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
+import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
+import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
+import { FROM_EARLIER_SOLVE } from './flow'
 
 export type ChapterId = Exclude<ResultsGroup, 'summary'>
 
 /** Where a tile's detail is: a Results tab, the campus panel, or a Guided step. */
 export type ChapterOpen =
-  | { panel: 'results'; tab: ResultsTab }
+  /** `report`: land on the Expert reference-design report, not only the tab. */
+  | { panel: 'results'; tab: ResultsTab; report?: boolean }
   | { panel: 'campusStudy' | 'campusResults' }
   | { step: 'goal' }
 
@@ -24,6 +29,10 @@ export interface ChapterTile {
   /** The result group's own label (RESULT_GROUPS), so the names match Expert. */
   group: string
   label: string
+  /** A plain lead line above the label (UX (31): "What the design is worth" over the ruled NPV name). */
+  lead?: string
+  /** What the figure is, on hover (owner decision GR04-SHORTFALL-1: the LOLE tag lives here). */
+  hint?: string
   /** The figure is the study's, and the project itself is not solved (G5). */
   fromStudy?: boolean
   /** '' unless the state shows a figure (ready / zero / stale). */
@@ -41,17 +50,33 @@ export interface ChapterTile {
 export interface ChapterInputs {
   investment: { study: InvestmentCaseStudy | null; report: InvestmentCaseReportPayload | null }
   /** `notHub`: the campus route answered that this project has no campus (409). */
-  grid: { campus: CampusState | null; notHub: boolean }
+  grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
   reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
                  solved?: boolean
+                 /** template-e2e 11: this site type has no reliability verdict. */
+                 noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
+                 /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
+                 earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
-                 horizonYears?: number | null }
+                 horizonYears?: number | null
+                 /** A must-stay-on bus behind one feeder holds the verdict back
+                  *  (review `summary.feeder_bound`, GK A F6'). */
+                 feederBound?: boolean
+                 /** The goal is under the run's resolution floor (template-e2e 21). */
+                 belowFloor?: boolean }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
-  operation: { status: SimulationStatus | null; gfm?: GfmSettingsState | null }
+  /** `noLoad`: a plant with no load (template-e2e 27), whose figure above is its net revenue. */
+  operation: {
+    status: SimulationStatus | null; gfm?: GfmSettingsState | null; noLoad?: boolean
+    /** The optimisation is running (the project run's solve): the tile shows it, never "Not run yet". */
+    solving?: boolean
+    /** The dispatch is current by the net revenue's rule (`useDispatchRun`); false marks a solved one out of date. */
+    current?: boolean
+  }
 }
 
 /** Why a study figure is dimmed (UX review N4): the network was solved or edited after the study. */
@@ -62,46 +87,85 @@ export function dispatchSolved(status: SimulationStatus | null | undefined): boo
   return !!status && status.dispatch != null && status.dispatch !== 'none' && num(status.objective) != null
 }
 
+/** Why the Guided NPV tile shows the pre-tax figure: the one sentence for this cause (UX (32), (ah)). */
+export const NO_TAX_PACK_BASIS = 'No tax pack, so the after-tax figure is not established.'
+
 /** The hover text of a figure marked "From the study" (G5). */
 export const FROM_STUDY_HINT =
   'From the study, which ran on the design. The project itself has not been solved yet.'
+
+/** A tile's hover text: what the figure is, then the from-study caveat when it applies. */
+export const tileHint = (t: Pick<ChapterTile, 'hint' | 'fromStudy'>): string | undefined =>
+  [t.hint, t.fromStudy ? FROM_STUDY_HINT : undefined].filter(Boolean).join(' ') || undefined
 
 const ORDER: ChapterId[] = ['investment', 'grid_plan', 'reliability', 'operation']
 const groupLabel = (id: ChapterId) => RESULT_GROUPS.find(g => g.id === id)?.label ?? id
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
-function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
-  const open: ChapterOpen = { panel: 'results', tab: 'investment' }
-  const label = 'What the design is worth'
-  if (study?.status === 'running') {
-    return { label, value: '', state: 'running', reason: 'The investment case is running.', open }
-  }
-  if (study && ['refused', 'error', 'failed'].includes(String(study.status))) {
-    const why = study.message || study.error || study.error_code || 'see the investment case'
-    return { label, value: '', state: 'unavailable', reason: `The investment case did not complete: ${why}.`, open }
-  }
-  if (!report) {
-    return { label, value: '', state: 'not_run', open,
-      reason: 'The investment case has not run. It turns the design’s costs and savings into NPV and IRR.' }
-  }
+/** The NPV the investment case established: after tax at the WACC, else (no tax pack) the pre-tax one,
+ *  named by `id`; never the after-tax name over a pre-tax number (GK B (73)). */
+export function npvFigure(report: NonNullable<ChapterInputs['investment']['report']>):
+    { value: number | null; id: 'project_npv' | 'project_npv_pre_tax' } {
   const post = num(report.npv_at_wacc)
   const payload = (report.sections?.project?.payload ?? {}) as Record<string, unknown>
   const pre = num(payload.project_pre_tax_npv)
-  const figure = post ?? pre
+  return post != null ? { value: post, id: 'project_npv' } : { value: pre, id: pre != null ? 'project_npv_pre_tax' : 'project_npv' }
+}
+
+/** FIN-10 (owner): the equity NPV after tax at the cost of equity, shown beside the project NPV when the
+ *  cost of equity differs from the WACC, so the more favourable figure is never the only one. Null when the
+ *  rates are equal or either is unknown, or when the case did not establish the equity NPV. */
+export function equityNpvBeside(report: NonNullable<ChapterInputs['investment']['report']>): number | null {
+  // The rates live in the project section's payload (`services/finance/report.py` `_project_payload`).
+  const project = payloadOf(report, 'project')
+  const coe = num(project.cost_of_equity)
+  const wacc = num(project.wacc_nominal)
+  if (coe == null || wacc == null || Math.abs(coe - wacc) < 1e-9) return null
+  return num(headlines(report).find(h => h.id === 'equity_npv_post_tax')?.value)
+}
+
+/** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
+export const equityNpvLine = (value: number): string => `${figureName('equity_npv')}: ${signedMoney(value, 'EUR')}`
+
+function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
+  const open: ChapterOpen = { panel: 'results', tab: 'investment' }
+  const lead = 'What the design is worth'
+  const label = figureName('project_npv')
+  if (study?.status === 'running') {
+    return { lead, label, value: '', state: 'running', reason: 'The investment case is running.', open }
+  }
+  // A refusal in plain words (issue 22, S2b): the input it needs, or the run's
+  // own reason without its code; never a raw code.
+  const blocker = blockerOf(null, study)
+  if (blocker) {
+    const reason = blocker.kind === 'needs'
+      ? `${NEEDS_LEAD} ${blocker.needs.map(n => NEED_TEXT[n].item.charAt(0).toLowerCase() + NEED_TEXT[n].item.slice(1)).join('; ')}.`
+      : couldNotFinish('guided', blocker.kind === 'unknown' ? blocker.detail : null, blocker.kind === 'unknown' && !!blocker.internal)
+    return { lead, label, value: '', state: 'unavailable', reason, open }
+  }
+  if (!report) {
+    return { lead, label, value: '', state: 'not_run', open,
+      reason: 'The investment case has not run. It turns the design’s costs and savings into NPV and IRR.' }
+  }
+  const { value: figure, id } = npvFigure(report)
   if (figure == null) {
-    return { label, value: '', state: 'unavailable', open,
+    return { lead, label, value: '', state: 'unavailable', open,
       reason: 'The investment case ran, but its NPV is not established; it says why.' }
   }
-  const stale = study?.stale === true || study?.report?.stale === true || report.stale === true
+  const stale = studyStale(study).stale
+  const equity = id === 'project_npv' ? equityNpvBeside(report) : null
+  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
   return {
-    label, value: fmtCurrency(figure), state: stale ? 'stale' : 'ready', open,
-    basis: post != null ? 'Net present value at the WACC, after tax'
-      : 'Net present value before tax (no tax pack, so the after-tax figure is not established)',
+    // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
+    // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
+    lead, label: figureName(id),
+    value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
+    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
     reason: stale ? 'The inputs changed since the case ran.' : undefined,
   }
 }
 
-function gridPlan({ campus, notHub }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
+function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
   // Results once there are some; before that, the settings that run the study.
   const open: ChapterOpen = { panel: ((campus?.results?.compliance_invested ?? campus?.results?.compliance)?.length ?? 0) > 0 ? 'campusResults' : 'campusStudy' }
   const label = 'Grid checks'
@@ -114,28 +178,33 @@ function gridPlan({ campus, notHub }: ChapterInputs['grid']): Omit<ChapterTile, 
   if (going) return { label, value: '', state: 'running', reason: going, open }
   const failed = failureLine(campus?.run_job)
   if (failed) return { label, value: '', state: 'unavailable', reason: failed, open }
-  const rows = campus?.results?.compliance_invested ?? campus?.results?.compliance ?? null
-  if (!rows || rows.length === 0) {
+  // The count is the backend's one grid-readiness count (coherence 07): its after-the-run rows are these checks.
+  const after = count?.after_run
+  if (after?.state === 'unreadable') {
+    return { label, value: '', state: 'unavailable', open, reason: 'The grid-check results could not be read: run the study again.' }
+  }
+  if (!after || after.state === 'not_run' || after.pass == null || after.judged == null) {
     return { label, value: '', state: 'not_run', open,
       reason: 'The grid checks (voltage, loading, reactive power) have not run.' }
   }
-  // an unknown check (no limit set, or an input missing) is neither passed nor counted; the tile says how many
-  const judged = rows.filter(r => r.status_with_measures !== 'unknown')
-  const noLimit = rows.filter(r => r.status_with_measures === 'unknown' && r.detail === NO_LIMIT_DETAIL).length
-  const left = [noLimit && `${noLimit} without a limit`, rows.length - judged.length - noLimit
-    && `${rows.length - judged.length - noLimit} not checked`].filter(Boolean)
-  const pass = judged.filter(r => r.status_with_measures === 'pass').length
+  const left = [after.without_limit && `${after.without_limit} without a limit`,
+    after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
-    label, value: `${pass} of ${judged.length}`, open,
+    label, value: `${after.pass} of ${after.judged}`, open,
     unit: ['checks pass', ...left].join(' · '),
-    state: campus?.stale ? 'stale' : 'ready',
+    state: after.state === 'stale' ? 'stale' : 'ready',
     basis: 'Grid checks, with the proposed measures',
-    reason: campus?.stale ? 'The network changed since the checks ran.' : undefined,
+    reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
   }
 }
 
 function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 'group'> {
-  const label = 'Expected shortfall'
+  const label = figureName('expected_shortfall')
+  const hint = figureHint('expected_shortfall')
+  if (r.noVerdict) {
+    // The Verdict line above says it; the tile keeps its pill and a way to the report.
+    return { label, value: '', state: 'not_modelled', open: { panel: 'results', tab: 'adequacy', report: true } }
+  }
   if (r.running) {
     return { label, value: '', state: 'running', reason: 'The reliability study is running.',
       open: { panel: 'results', tab: 'adequacy' } }
@@ -162,7 +231,8 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null
   const sampled = `${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
-  return { label, value: String(r.lole), unit: 'h/yr', state: r.stale ? 'stale' : 'ready', basis: sampled, open,
+    + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
+  return { label, hint, value: String(r.lole), unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
     reason: r.stale ? STALE_TILE_REASON : undefined, fromStudy: r.solved === false && !r.stale }
 }
 
@@ -212,27 +282,29 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
   return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.` }
 }
 
-function operation({ status, gfm }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
-  return { ...dispatch(status), control: control(gfm) }
+function operation({ status, gfm, noLoad = false, solving = false, current }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
+  return { ...dispatch(status, noLoad, solving, current), control: control(gfm) }
 }
 
-function dispatch(status: SimulationStatus | null): Omit<ChapterTile, 'id' | 'group'> {
+function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'dispatch' }
   const label = 'Hour-by-hour operation'
-  if (status?.running) {
+  if (status?.running || solving) {
     return { label, value: '', state: 'running', reason: 'The dispatch is being solved.', open }
   }
   const obj = num(status?.objective)
   if (!status || status.dispatch === 'none' || status.dispatch == null || obj == null) {
     return { label, value: '', state: 'not_run', open,
-      reason: 'The hour-by-hour dispatch has not been solved; the reliability study does not solve it.' }
+      reason: noLoad ? 'The hour-by-hour dispatch has not been solved.'
+        : 'The hour-by-hour dispatch has not been solved; the reliability study does not solve it.' }
   }
-  const stale = status.dispatch === 'stale'
+  const stale = status.dispatch === 'stale' || current === false
   return {
     // Not the cost again (UX audit M9): the Results card's cost tile shows it.
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
-    basis: 'Every modelled hour dispatched; its cost is in the yearly cost above',
-    reason: stale ? 'The network changed since the dispatch was solved.' : undefined,
+    basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
+      : 'Every modelled hour dispatched; its cost is in the yearly cost above',
+    reason: stale ? OUT_OF_DATE_FIGURES_REASON : undefined,
   }
 }
 

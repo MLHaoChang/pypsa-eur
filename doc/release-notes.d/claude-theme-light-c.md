@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Results charts, the Sankey, the canvas and the map follow the light and dark theme (THEME-LIGHT-1, slice c): chart series are greys with red for the one that matters, canvas and loading colours have a light/dark pair, and the React Flow attribution badge reads the tokens.

@@ -1,0 +1,1 @@
+* Fix(ci): Three flaky tests made deterministic: the report-export dedup test no longer straddles a minute boundary, the DC chain gate lock test spies on the lock instead of timing it, and the gridspine bundle test no longer reorders gfm_models.csv columns for later tests.

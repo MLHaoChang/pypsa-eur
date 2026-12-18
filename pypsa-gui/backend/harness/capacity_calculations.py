@@ -3,6 +3,11 @@
 The observed `*_nom_opt` of one component of a named class, its change from
 `*_nom`, and whether it was built to its upper bound (a disclosed line, not a
 number). Per-unit availability limits (s_max_pu, p_max_pu) are not applied.
+
+AA-03 S3 adds, only when asked for by name, the configured input `*_nom`
+(`configured_capacity`) and an `available_capacity` slot that is always
+unavailable: no availability figure is checked, so none is ever derived from
+p_max_pu, s_max_pu or any derate.
 """
 
 import math
@@ -15,8 +20,8 @@ REFUSALS = frozenset({"unknown_component", "component_class_required", "unsuppor
 # Class -> (static table attribute, nominal column, unit, what the number measures).
 CLASSES = {
     "Generator": ("generators", "p_nom", "MW", "active power"),
-    "Link": ("links", "p_nom", "MW", "power on the input side (p0)"),
-    "StorageUnit": ("storage_units", "p_nom", "MW", "power (its energy is p_nom x max_hours)"),
+    "Link": ("links", "p_nom", "MW", "power on the input side"),
+    "StorageUnit": ("storage_units", "p_nom", "MW", "power"),
     "Store": ("stores", "e_nom", "MWh", "energy"),
     "Line": ("lines", "s_nom", "MVA", "apparent power"),
     "Transformer": ("transformers", "s_nom", "MVA", "apparent power"),
@@ -32,11 +37,42 @@ METRICS = {
         "unit": "MW, MVA or MWh by class",
         "label": "Change from the input capacity",
     },
+    "configured_capacity": {  # CONFIGURED
+        "formula_id": "configured-nominal-capacity/1",
+        "unit": "MW, MVA or MWh by class",
+        "label": "Configured input capacity (before the solve)",
+    },
 }
+# A request without named metrics gets what capacity/1 always answered (AA-V1-CHANGE-1).
+DEFAULT_METRICS = ("optimal_capacity", "capacity_change")
+CONFIGURED = "configured_capacity"
+# Named, never answered: no availability figure is checked (AA-03 S3, GK B C3).
+AVAILABLE = "available_capacity"
+AVAILABLE_REASON = "available_capacity_not_checked"
 DISCLOSURE = (
-    "The solve's nominal capacity (p_nom, e_nom or s_nom, optimised when extendable). Availability "
-    "limits (s_max_pu, p_max_pu) are not applied to the figure."
+    "This is the nominal capacity in the solve, optimised where the asset is extendable. "
+    "The availability limits are not applied to the figure."
 )
+CONFIGURED_DISCLOSURE = (
+    "This is the nominal capacity as entered in the inputs, before any solve. "
+    "The availability limits are not applied to the figure."
+)
+
+
+def disclosure(scope):
+    from harness.calculations import requested_metrics
+
+    metrics = set(requested_metrics(scope))
+    if CONFIGURED not in metrics:
+        return DISCLOSURE
+    if metrics <= {CONFIGURED, AVAILABLE}:
+        return CONFIGURED_DISCLOSURE
+    # Both figures: each sentence names the figure it describes.
+    return (
+        "The capacity after the solve is the nominal capacity in the solve, optimised where the asset is extendable. "
+        "The configured capacity is the input nominal capacity before the solve. "
+        "The availability limits are not applied to either figure."
+    )
 
 
 def source(ctx, entity, component_class):
@@ -75,7 +111,16 @@ def calculate(raw, scope):
     base = "unverified_solve" if not raw["valid_solve"] else "invalid_or_missing_capacity"
     if raw["valid_solve"] and common.finite([raw["nominal"], raw["optimal"]]) and raw["optimal"] >= 0:
         available = {"optimal_capacity": raw["optimal"], "capacity_change": raw["optimal"] - raw["nominal"]}
-    return common.facts_and_slots(scope, definitions, available, {m: base for m in METRICS}, 1)
+    reasons = {m: base for m in METRICS}
+    # The input needs no solve: it is what was entered, read from the class's own column.
+    reasons[CONFIGURED] = "invalid_or_missing_capacity"
+    if common.finite([raw["nominal"]]) and raw["nominal"] >= 0:
+        available[CONFIGURED] = raw["nominal"]
+    facts, slots = common.facts_and_slots(scope, definitions, available, reasons, 1)
+    for slot in slots:
+        if slot["metric"] == AVAILABLE:
+            slot.update(disposition="unavailable", reason=AVAILABLE_REASON)
+    return facts, slots
 
 
 def at_upper_bound(raw):
@@ -86,11 +131,16 @@ def at_upper_bound(raw):
     return abs(x - top) <= (BOUND_TOLERANCE * top if top > 0 else BOUND_TOLERANCE)
 
 
-def notes(raw):
-    table, nominal, unit, side = CLASSES[raw["component_class"]]
-    lines = [f"{raw['component_class']} {nominal} in {unit}: {side}."]
+def notes(raw, scope):
+    _table, _nominal, unit, side = CLASSES[raw["component_class"]]
+    name = {"StorageUnit": "storage unit"}.get(raw["component_class"], raw["component_class"].lower())
+    lines = [f"The capacity of a {name} is its nominal {side}, in {unit}."]
+    if raw["component_class"] == "StorageUnit":
+        lines.append("Its energy capacity is its power capacity times its maximum hours.")
+    if raw["extendable"] and CONFIGURED in scope.get("metrics", ()):
+        lines.append("The configured capacity is the input nominal capacity before the solve. The solve may build a different capacity.")
     if not raw["extendable"]:
-        lines.append("Fixed capacity (not optimised).")
+        lines.append("The capacity is fixed and not optimised.")
     elif raw["valid_solve"] and at_upper_bound(raw):
-        lines.append(f"Built to its upper bound ({nominal}_max).")
+        lines.append("The capacity is built to its upper bound.")
     return lines

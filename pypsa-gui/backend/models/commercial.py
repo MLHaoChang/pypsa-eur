@@ -13,9 +13,9 @@ from __future__ import annotations
 import math
 
 from datetime import date
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Callable, Literal, Union
 
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_serializer, model_validator
 
 # ------------------------------------------------------------------ enums
 
@@ -40,7 +40,16 @@ MeasuredOn = Literal["import", "export", "net", "peak_import"]
 Direction = Literal["cost", "revenue"]
 ConnectionKind = Literal["firm", "non_firm_static", "non_firm_dynamic", "fca"]
 PpaKind = Literal["pay_as_produced", "baseload", "as_consumed_btm", "sleeved"]
-MarketRegion = Literal["DE", "NL", "GB", "US_ERCOT", "US_PJM", "US_CAISO", "CA_ON", "AU_NEM"]
+# The ENTSO-E bidding zones a market pack is for: exactly the keys of
+# `services.market_prices.BIDDING_ZONES` (S1), pinned by test_market_packs (a
+# literal here: the models layer stays free of the service layer).
+BiddingZone = Literal[
+    "AT", "BE", "BG", "CH", "CZ", "DE-LU", "DK-1", "DK-2", "EE", "ES", "FI", "FR",
+    "GR", "HR", "HU", "IE-SEM", "IT-CALA", "IT-CNOR", "IT-CSUD", "IT-NORD",
+    "IT-SARD", "IT-SICI", "IT-SUD", "LT", "LV", "NL", "NO-1", "NO-2", "NO-3",
+    "NO-4", "NO-5", "PL", "PT", "RO", "RS", "SE-1", "SE-2", "SE-3", "SE-4", "SI",
+    "SK"
+]
 
 
 # ------------------------------------------------------------------ participants
@@ -112,6 +121,37 @@ class HubMember(BaseModel):
     contracted_mw: float | None = Field(default=None, gt=0)
 
 
+#: The shared ledger sources a party-board split can name (site-commercial-ux
+#: 04, K4): the whole bill, one bill item, the connection fees, the export price.
+SPLIT_STREAMS = ("bill", "connection", "export_price")
+
+
+class StreamSplit(BaseModel):
+    """One stream's split across participants (the party board, K4): the site
+    party pays (or is paid) the shared source, and each other party in
+    `shares` pays the site its share of it. `stream` is `bill` (every bill
+    item), `bill:<item_id>` (one item; wins over `bill`), `connection` or
+    `export_price`."""
+
+    stream: str = Field(min_length=1)
+    shares: dict[str, float]
+
+    @model_validator(mode="after")
+    def _valid(self) -> "StreamSplit":
+        head, sep, item = self.stream.partition(":")
+        if head not in SPLIT_STREAMS or (sep and (head != "bill" or not item.strip())):
+            raise ValueError(f"unknown split stream {self.stream}: "
+                             "bill, bill:<item_id>, connection or export_price")
+        if not self.shares:
+            raise ValueError("a split needs a non-empty shares map")
+        if any(not (v == v) or v < 0 or v > 1 for v in self.shares.values()):
+            raise ValueError("each share is between 0 and 1")
+        total = sum(self.shares.values())
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"split shares must sum to 1, got {total}")
+        return self
+
+
 class ValueFlowConfig(BaseModel):
     """Participants and the assignment of every money flow (spec §7; P3 WP3.0).
 
@@ -121,7 +161,8 @@ class ValueFlowConfig(BaseModel):
     on `CommercialConfig.value_flows` and validated lazily (plan C8)."""
 
     template: Literal["single_owner", "btm_ppa", "landlord_tenant", "dso_developer",
-                      "energy_hub", "custom"] = "custom"
+                      "energy_hub", "data_centre", "c_and_i", "ipp", "e_mobility",
+                      "custom"] = "custom"
     template_version: str | None = None
     built_digest: str | None = None
     # What the template builder read (WP3.2): the site-side assets, the
@@ -136,6 +177,17 @@ class ValueFlowConfig(BaseModel):
     export_revenue_to: Literal["site_party", "asset_owner"] = "site_party"
     # Who is paid the connection agreement's fees; None = `dso` (WP3.1 review #4).
     connection_fee_payee: str | None = None
+    # The party board's per-stream splits (site-commercial-ux 04, K4).
+    splits: list[StreamSplit] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_splits(self, handler):
+        # K4: a config without splits serialises as before them, so stored
+        # configs, template sidecars and input fingerprints keep their bytes.
+        out = handler(self)
+        if isinstance(out, dict) and not self.splits:
+            out.pop("splits", None)
+        return out
 
 
 # ------------------------------------------------------------------ series refs
@@ -361,6 +413,102 @@ class TariffItem(BaseModel):
         return self
 
 
+#: The ISO 4217 currency a jurisdiction's tariffs are priced in, by the ISO 3166
+#: alpha-2 code that starts the jurisdiction (`NL`, `US-CA`, `GB`); `EU` names the euro
+#: area. A jurisdiction outside it (e.g. `generic`) implies no currency.
+#: FROZEN (GK B C1, gridspine-library-eu 01): a stored tariff that states no currency
+#: reads as the one this map implies, and an implied currency is left out of its hash, so
+#: changing an entry changes what stored items mean. It is a hash-recipe change, never an
+#: in-place edit; `tests/test_tariff_currency_gate.py` pins the map.
+JURISDICTION_CURRENCY: dict[str, str] = {
+    **{c: "EUR" for c in ("AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE",
+                          "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK", "EU")},
+    "GB": "GBP", "UK": "GBP", "US": "USD", "CA": "CAD", "CH": "CHF", "AU": "AUD",
+    "NZ": "NZD", "DK": "DKK", "SE": "SEK", "NO": "NOK", "PL": "PLN", "CZ": "CZK",
+    "HU": "HUF", "RO": "RON", "JP": "JPY",
+}
+#: A jurisdiction that changed currency: (the date it changed, before, from then on).
+#: Read on the tariff's `valid_from`. Bulgaria joined the euro on 2026-01-01.
+JURISDICTION_CURRENCY_CHANGES: dict[str, tuple[date, str, str]] = {
+    "BG": (date(2026, 1, 1), "BGN", "EUR"),
+}
+
+
+def jurisdiction_currency(jurisdiction: str | None, valid_from: date | str | None = None
+                          ) -> str | None:
+    """The currency `jurisdiction` implies (`NL` -> `EUR`, `US-CA` -> `USD`) for a tariff
+    valid from `valid_from`, or None. A changeover jurisdiction without a date is None."""
+    code = str(jurisdiction or "").strip().upper().replace("_", "-").split("-", 1)[0]
+    if code in JURISDICTION_CURRENCY_CHANGES:
+        on, before, after = JURISDICTION_CURRENCY_CHANGES[code]
+        try:
+            start = valid_from if isinstance(valid_from, date) else date.fromisoformat(
+                str(valid_from))
+        except ValueError:
+            return None
+        return after if start >= on else before
+    return JURISDICTION_CURRENCY.get(code)
+
+
+#: The serialization context that keeps an implied currency in a dump (an API read).
+RESOLVED_CURRENCY_KEY = "resolved_currency"
+RESOLVED_CURRENCY = {RESOLVED_CURRENCY_KEY: True}
+
+
+#: The currency a defaults-pack stamp names for a tariff, `(pack_hash, tariff_id) ->
+#: currency | None`, and the error class it raises for a pack it cannot read
+#: (gridspine-library-eu 05). A model module holds no service imports, so
+#: `services.commercial.stamp_currency` registers both; `_drop_stamp_echo` reads them.
+_STAMP_CURRENCY: tuple[Callable[[str, str], str | None], type[Exception]] | None = None
+
+
+def register_stamp_currency(lookup: Callable[[str, str], str | None],
+                            unreadable: type[Exception]) -> None:
+    global _STAMP_CURRENCY
+    _STAMP_CURRENCY = (lookup, unreadable)
+
+
+class TariffStampUnreadableError(ValueError):
+    """A tariff read sent back with its stamp-read currency while its defaults pack
+    cannot be read (gridspine-library-eu 05, GK A G5-1): it is refused, never stored
+    with the currency. A plain `ValueError` subclass, so pydantic reports it as a
+    value error carrying this instance in `ctx["error"]`."""
+
+    code = "tariff_stamp_unreadable"
+
+
+def _stamp_unreadable(data: dict, why: str) -> TariffStampUnreadableError:
+    return TariffStampUnreadableError(
+        f"Tariff \u201c{data.get('id')}\u201d was read with the currency of its "
+        f"defaults pack {data['pack_hash']}, which cannot be read now ({why}), so it "
+        "is not saved. Reload the tariff, or state its currency."
+    )
+
+
+def _drop_stamp_echo(data: dict) -> dict:
+    """A tariff payload sent back as it was read (`binding.tariff_payload_read`), minus
+    what the read added (gridspine-library-eu 05, GK A G5-1): the read-only
+    `currency_source` key always, and a currency the read took from the `pack_hash`
+    stamp when it still equals the stamp's. A currency that differs is stated content.
+    So a read then written back unchanged stores the same bytes and hashes. A pack that
+    cannot be read, or no registered lookup, refuses the write
+    (`tariff_stamp_unreadable`): never stored with the currency."""
+    source = data.get("currency_source")
+    data = {k: v for k, v in data.items() if k != "currency_source"}
+    if source != "stamp" or not data.get("currency") or not data.get("pack_hash"):
+        return data
+    if _STAMP_CURRENCY is None:
+        raise _stamp_unreadable(data, "no defaults-pack lookup is registered")
+    lookup, unreadable = _STAMP_CURRENCY
+    try:
+        stamped = (lookup(data["pack_hash"], data.get("id")) or "").strip().upper()
+    except unreadable as exc:
+        raise _stamp_unreadable(data, str(exc)) from exc
+    if stamped and data["currency"] == stamped:
+        data = {k: v for k, v in data.items() if k != "currency"}
+    return data
+
+
 class Tariff(BaseModel):
     id: str = Field(min_length=1)
     name: str
@@ -373,6 +521,36 @@ class Tariff(BaseModel):
     # URDB fields a partial import could not map (P2 WP2.4b-i): the engine
     # bills the rest and flags `tariff_incomplete` with `total = None`.
     unsupported_fields: list[str] = Field(default_factory=list)
+    # The ISO 4217 currency every rate is in (gridspine-library-eu 01, owner Q-GS-1).
+    # Unstated, it is the jurisdiction's (`jurisdiction_currency`); None only when the
+    # jurisdiction implies none (`generic`), and then nothing guesses it. A Library
+    # write refuses a tariff whose currency stays None (`items.validate_payload`).
+    # Outside the hash (GK B C2/C3): every dump leaves out a currency the jurisdiction
+    # implies, so each stored, hashed or fingerprinted form (the Library canonical bytes,
+    # hash recipes 1 and 2, the stored commercial config) is byte-identical to before;
+    # one that differs from it is content. An API read states it: dump with
+    # `context=RESOLVED_CURRENCY`, or `tariff_payload_resolved`.
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _currency_from_jurisdiction(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "currency_source" in data:
+            data = _drop_stamp_echo(data)
+        if isinstance(data, dict) and data.get("currency") is None:
+            implied = jurisdiction_currency(data.get("jurisdiction"), data.get("valid_from"))
+            if implied is not None:
+                data = {**data, "currency": implied}
+        return data
+
+    @model_serializer(mode="wrap")
+    def _omit_implied_currency(self, handler, info):
+        out = handler(self)
+        if isinstance(out, dict) and "currency" in out \
+                and not (info.context or {}).get(RESOLVED_CURRENCY_KEY) \
+                and self.currency == jurisdiction_currency(self.jurisdiction, self.valid_from):
+            out.pop("currency")
+        return out
 
     @model_validator(mode="after")
     def _unique_item_ids(self) -> "Tariff":
@@ -382,6 +560,19 @@ class Tariff(BaseModel):
         if self.valid_to is not None and self.valid_to < self.valid_from:
             raise ValueError("valid_to must not precede valid_from")
         return self
+
+
+def tariff_payload_resolved(payload: Any) -> Any:
+    """A stored tariff payload with the currency it reads as (an API read, GK B C2);
+    anything that is not a valid tariff is returned unchanged."""
+    if not isinstance(payload, dict):
+        return payload
+    try:
+        cur = Tariff.model_validate(payload).currency
+    except ValueError:
+        return payload
+    return {**payload, "currency": cur} if cur is not None and "currency" not in payload \
+        else payload
 
 
 # ------------------------------------------------------------------ connection
@@ -619,22 +810,6 @@ def _contract_type_from_shape(c: dict) -> str:
     return "ppa"
 
 
-class AncillaryProduct(BaseModel):
-    name: str
-    capacity_price: TimeSeriesRef | None = None
-    activation_price: TimeSeriesRef | None = None
-    min_bid_mw: float | None = Field(default=None, ge=0)
-
-
-class MarketPack(BaseModel):
-    id: str = Field(min_length=1)
-    region: MarketRegion
-    price_series: dict[str, TimeSeriesRef] = Field(default_factory=dict)
-    products: list[AncillaryProduct] = Field(default_factory=list)
-    pack_hash: str = Field(min_length=8)
-    valid_year: int
-
-
 # ------------------------------------------------------------------ counterfactual purchases (H2e)
 
 
@@ -687,6 +862,101 @@ class Co2Price(BaseModel):
 
 
 # ------------------------------------------------------------------ solver-config boundary
+
+
+# Reserve products (DC grid readiness 06): generic FCR / aFRR / mFRR-style shapes the
+# eligible backup storage may commit headroom to; prices are user Library series.
+# `models.reserve_products` re-exports these.
+ReserveKind = Literal["fast_symmetric", "secondary", "tertiary"]
+ReserveDirection = Literal["symmetric", "up", "down"]
+
+
+class ReserveProduct(BaseModel):
+    """One reserve product the eligible backup storage may commit to.
+
+    ``sustain_h`` is how long each committed MW must be deliverable (the
+    energy it reserves is MW × ``sustain_h``); there is no default, the user
+    states it. ``storages`` empty means every eligible storage.
+    ``capacity_price`` None (a market-pack template's empty ref, SCU06 K8a) is
+    no price: the solve refuses the product and its settlement is None, never 0."""
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    kind: ReserveKind
+    direction: ReserveDirection
+    sustain_h: float = Field(gt=0, le=24, allow_inf_nan=False)
+    capacity_price: PriceSeriesRef | None
+    max_commit_mw: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    storages: list[str] = Field(default_factory=list)
+    counterparty: str = Field(default="tso", min_length=1)
+
+    @model_validator(mode="after")
+    def _direction_fits_kind(self) -> "ReserveProduct":
+        if self.kind == "fast_symmetric" and self.direction != "symmetric":
+            raise ValueError("reserve product: a fast_symmetric product is symmetric")
+        if self.kind != "fast_symmetric" and self.direction == "symmetric":
+            raise ValueError(f"reserve product: a {self.kind} product is up or down, not symmetric")
+        if len(set(self.storages)) != len(self.storages):
+            raise ValueError("reserve product: a storage is named twice")
+        return self
+
+    @property
+    def up(self) -> bool:
+        return self.direction in ("symmetric", "up")
+
+    @property
+    def down(self) -> bool:
+        return self.direction in ("symmetric", "down")
+
+
+# Market packs (SCU06 K8a): one bundle per bidding zone, applied onto a project's
+# commercial config as an ordinary edit (`services.commercial.market_packs`).
+#: Set on a pack that held pre-K8a `AncillaryProduct` entries or `price_series`
+#: (SCU06-K8-2: deleted); they are stripped at load, never a 500.
+LEGACY_PACK_FIELDS_STRIPPED = "legacy_pack_fields_stripped"
+
+
+class MarketPack(BaseModel):
+    """A market bundle for one bidding zone: its day-ahead price series and the
+    reserve products (DC-06's one model) the zone offers. Templates ship with
+    empty refs (no data is shipped; reserve prices are user uploads only,
+    SCU06-K8-3). ``pack_hash`` pins the content (``market_packs.pack_hash``);
+    ``flags`` are set at load and are not content."""
+
+    id: str = Field(min_length=1)
+    label: str = ""
+    region: BiddingZone
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    valid_year: int
+    day_ahead: PriceSeriesRef | None = None
+    products: list[ReserveProduct] = Field(default_factory=list)
+    pack_hash: str = Field(min_length=8)
+    flags: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _strip_legacy(cls, data):
+        # Pre-K8a packs held `AncillaryProduct` rows ({name, capacity_price,
+        # activation_price, min_bid_mw}) and a `price_series` dict: stripped with
+        # a named flag (K8a condition 2), so an old pack loads.
+        if not isinstance(data, dict):
+            return data
+        products = data.get("products")
+        legacy = [x for x in products if isinstance(x, dict) and "kind" not in x] \
+            if isinstance(products, list) else []
+        if not legacy and "price_series" not in data:
+            return data
+        out = {k: v for k, v in data.items() if k != "price_series"}
+        out["products"] = [x for x in products if x not in legacy] \
+            if isinstance(products, list) else products
+        out["flags"] = sorted({*(data.get("flags") or []), LEGACY_PACK_FIELDS_STRIPPED})
+        return out
+
+    @model_validator(mode="after")
+    def _unique_products(self) -> "MarketPack":
+        ids = [p.id for p in self.products]
+        if len(ids) != len(set(ids)):
+            raise ValueError("market pack: a product id appears more than once")
+        return self
 
 
 class CommercialConfig(BaseModel):
@@ -766,6 +1036,15 @@ class CommercialConfig(BaseModel):
     # stored value only while that value still equals its `value`.
     provenance: dict[str, dict[str, Any]] = Field(default_factory=dict)
     co2_price: Co2Price | None = None
+    # Reserve products the backup storage may commit headroom to (DC grid readiness 06);
+    # bound like the contract reference prices (`ic_reserve_price`), read by the LP.
+    reserve_products: list[ReserveProduct] = Field(default_factory=list)
+    # Storages the user attests carry no backup obligation (SCU06-K8-1): each may
+    # commit reserves on a backup floor of 0, the floor's only 0 source (GK A B1).
+    # A product naming no storage widens to them. Refused at save on a DC-03 string
+    # or spare and on ride-through storage (B2); ignored where the backup roles
+    # cannot be read. Read by the LP through the floors.
+    reserve_no_backup_storages: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -780,6 +1059,17 @@ class CommercialConfig(BaseModel):
                 for c in data["contracts"]]}
         return data
 
+    @model_serializer(mode="wrap")
+    def _omit_no_reserve_products(self, handler, info):
+        # No products dumps as before the field existed (GK A R4), so every stored
+        # config, fingerprint and digest without reserve products equals master.
+        out = handler(self)
+        if isinstance(out, dict) and not self.reserve_products:
+            out.pop("reserve_products", None)
+        if isinstance(out, dict) and not self.reserve_no_backup_storages:
+            out.pop("reserve_no_backup_storages", None)
+        return out
+
     @model_validator(mode="after")
     def _unique_contract_ids(self) -> "CommercialConfig":
         loads = [r.load for r in self.reference_purchases]
@@ -789,6 +1079,14 @@ class CommercialConfig(BaseModel):
         if len(ids) != len(set(ids)):
             # One `ic:contract:<id>` column per contract (WP2.2-0 review 0b #3).
             raise ValueError("contract ids must be unique")
+        rp = [p.id for p in self.reserve_products]
+        if len(rp) != len(set(rp)):
+            # One `ic:reserve:<id>` price column per product.
+            raise ValueError(f"reserve products: id(s) {sorted({i for i in rp if rp.count(i) > 1})} "
+                             "appear more than once")
+        att = self.reserve_no_backup_storages
+        if len(att) != len(set(att)) or not all(s.strip() for s in att):
+            raise ValueError("reserve_no_backup_storages: each storage is named once, never blank")
         return self
 
     @model_validator(mode="after")

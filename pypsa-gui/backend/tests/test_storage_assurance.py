@@ -9,6 +9,7 @@ import zipfile
 import pandas as pd
 import pytest
 
+from harness.storage_calculations import REL_TOLERANCE
 from services import assurance_records, chat_service, workflow_tools
 from tests.assurance_acceptance.support import approval, public_text
 from tests.test_answer_assurance import checked  # noqa: F401
@@ -94,10 +95,15 @@ def test_storage_key_results_use_raw_split_power_and_storage_durations(
     record = answer(checked, frames)
     assert record["receipt"]["request_complete"]
     assert {b["metric"]: b["value"] for b in record["blocks"]} == VALUES
+    assert {b["metric"]: b["value"] for b in record["blocks"]} == pytest.approx(
+        VALUES, rel=REL_TOLERANCE
+    )
     text = public_text(frames)
     assert "StorageUnit Battery" in text and "Generator Battery" not in text
     assert "10 MWh" in text and "-6 MWh" in text
-    assert "stores" in text and "not the change in stored energy" in text
+    assert (
+        "store time-step weights" in text and "not the change in stored energy" in text
+    )
 
 
 def test_selected_storage_key_results_use_the_same_raw_checked_profile(

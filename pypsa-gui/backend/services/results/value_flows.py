@@ -19,7 +19,7 @@ period and unweighted (the `cost_rows` basis):
     `export_revenue_to="asset_owner"`, its per-interval split (and the tariff's
     export-revenue items') by site-side generation;
   * the assets — `n.statistics.capex / fom / opex(groupby=False)` inside the
-    same `with_periodized_cost_defaults(for_back_calculation=True)` fill
+    same `periodized_cost_view(for_back_calculation=True)` fill
     `cost_breakdown` uses, so the ledger re-adds to it exactly; each asset
     classed site / grid / unclassified by `participants.classify_buses`; a
     product slack (a `process_role` Generator) flagged `product_buy_in` /
@@ -131,15 +131,15 @@ def _shortfall_costs(n, sides, lost_load) -> tuple[list[P.AssetCost], dict[str, 
 
 
 def _asset_costs(n, cfg, parsed, sides, shortfall_costs=()) -> list[P.AssetCost]:
-    from services.solver_service import with_periodized_cost_defaults
+    from services.solver.periodized_costs import periodized_cost_view
 
     periods = [_key(p) for p in _periods(n)]
     # round=0: PyPSA rounds statistics to five decimals by default, and these
     # lines are money the finance case sums (IC engine ask 4).
-    with with_periodized_cost_defaults(n, cfg, for_back_calculation=True):
-        capex = _per_asset(n.statistics.capex(groupby=False, round=0), periods)
-        fom = _per_asset(n.statistics.fom(groupby=False, round=0), periods)
-        opex = _per_asset(n.statistics.opex(groupby=False, round=0), periods)
+    with periodized_cost_view(n, cfg, for_back_calculation=True) as view:
+        capex = _per_asset(view.statistics.capex(groupby=False, round=0), periods)
+        fom = _per_asset(view.statistics.fom(groupby=False, round=0), periods)
+        opex = _per_asset(view.statistics.opex(groupby=False, round=0), periods)
     roles = product_roles(n)
     shortfall = {a.name for a in shortfall_costs}
     out = list(shortfall_costs)
@@ -233,6 +233,34 @@ def _export_revenue(n, parsed) -> tuple[dict[str, float | None], dict | None]:
         out[_key(p)] = None if np.isnan(vals).any() else float(vals.sum())
         intervals[_key(p)] = vals
     return out, intervals
+
+
+def export_block(n, commercial) -> dict[str, dict[str, float | None]]:
+    """The export the Bill and Contracts & revenue tabs show (guided-results 08), per
+    period key: `volume_mwh` (Σ w · p0(export_link)), `revenue` (the ledger's
+    `export_price` line) and `avg_price` (revenue / volume). `{}` when the config prices
+    no export. A figure that cannot be established is None, never 0 (ADR-0001); the
+    price is None for a period that exported nothing."""
+    parsed = _lp._parse(commercial)
+    revenue, _ = _export_revenue(n, parsed)
+    if not revenue:
+        return {}
+    p0 = getattr(n.links_t, "p0", None)
+    link = parsed.export_link
+    w = n.snapshot_weightings.objective.to_numpy(dtype=float)
+    flow = (p0[link].reindex(n.snapshots).to_numpy(dtype=float)
+            if p0 is not None and link in p0.columns else None)
+    out: dict[str, dict[str, float | None]] = {}
+    for p in _periods(n):
+        key = _key(p)
+        vol = None
+        if flow is not None:
+            v = (w * flow)[_period_mask(n, p)]
+            vol = None if np.isnan(v).any() else float(v.sum())
+        rev = revenue.get(key)
+        price = rev / vol if rev is not None and vol is not None and vol > 0 else None
+        out[key] = {"volume_mwh": vol, "revenue": rev, "avg_price": price}
+    return out
 
 
 def _import_cost(n, parsed) -> dict[str, float | None]:
@@ -424,7 +452,7 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
     """Everything the ledger reads, from the solved network (None without a
     commercial config or before a solve)."""
     from services.commercial import billing as _billing
-    from services.results.billing import _retail, _solved, settlement_lines
+    from services.results.billing import _retail, _solved, reserve_lines, settlement_lines
     from services.results.physical_quantities import physical_quantities
 
     commercial = getattr(cfg, "commercial", None)
@@ -461,6 +489,8 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
     pq["result_df"] = result_df
     lines, contract_flags = settlement_lines(n, parsed, pq)
     settlement = [{**asdict(ln), "period": _key(ln.period)} for ln in lines]
+    reserve = [{**asdict(ln), "period": _key(ln.period)}
+               for ln in reserve_lines(n, cfg, parsed.site_party)[0]]
     unsettled = []
     unsettled_parties = {}
     by_id = {c.id: c for c in parsed.contracts}
@@ -508,7 +538,7 @@ def ledger_inputs(n, cfg, *, result_df, lost_load=None) -> P.LedgerInputs | None
         input_flags=sorted(set(input_flags)), unsettled_contracts=unsettled,
         unsettled_parties=unsettled_parties,
         curtailment_penalty=_fin((cb or {}).get("curtailment_cost")),
-        external_ppa_assets=external_ppa, hub=_hub_inputs(n, parsed, vf, bill))
+        external_ppa_assets=external_ppa, hub=_hub_inputs(n, parsed, vf, bill), reserve=reserve)
 
 
 def value_flow_ledger(n, cfg, *, result_df, lost_load=None):
@@ -603,7 +633,7 @@ def compute_value_flows(n, cfg, *, result_df, lost_load=None) -> dict | None:
     ledger = P.build_ledger(inputs, vf)
     res = P.check_conservation(ledger, inputs, vf)
     totals = P.by_participant(ledger, vf)
-    template = T.template_status(vf, n, parsed)
+    template = T.template_status(P.template_view(vf), n, parsed)
     flags = sorted({*ledger.flags, *res.flags, *template})
     # The allocation's reasons ride its lines; the payload names them once.
     flags += sorted({f for lines in ledger.periods.values() for ln in lines

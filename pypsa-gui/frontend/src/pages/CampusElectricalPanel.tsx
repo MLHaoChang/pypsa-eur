@@ -26,30 +26,55 @@
 // shows as the new run's: it re-reads the state, warns while the backend says a
 // run is going on, and says once it ends whether the results it saved are the
 // run asked for.
+import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
+import { EmtResults } from './CampusEmtResults'
+import { ModelAssignment } from './CampusModelAssignment'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { parseDocument } from 'yaml'
+import CampusFileForm from './CampusFileForm'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
   campusApi, errorText, isActiveRun, isNoAnswer, isOtherKind, NO_LIMIT_DETAIL,
   type CampusRunJob, type CampusSettings, type CampusState, type CheckStatus, type ComplianceRow,
-  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type TransformerSizing,
+  type InvestedComplianceRow, type InvestmentRow, type MilpJobRecord, type PowerFactoryBundle, type PowerFactoryNotWritten, type TransformerSizing,
 } from '../api/campusElectrical'
 import { solveQueueApi } from '../api/solveQueue'
 import { useUIStore } from '../store/uiStore'
+import { usePanelSectionScroll } from './usePanelSectionScroll'
 import { openPanel } from './results/openPanel'
+import { ALL_TABS } from './results/resultTabs'
+import { withReturnFrom } from '../layout/flowNavigation'
+import { GridCodeSelect } from '../components/GridCodeSelect'
 import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
-import { Btn, Field, PageBody, PageSection, Tag } from '../components/PageKit'
+import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
+import EmptyState from '../components/EmptyState'
+import ResultState from '../components/ResultState'
+import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
+import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
-import CampusGridCodeSection, { GRID_CODES_KEY } from './CampusGridCodeSection'
+import CampusGridCodeSection from './CampusGridCodeSection'
+import IntentComparisonSection from './IntentComparisonSection'
+import { ControlSettingsBlock, SHEET_SECTION } from './ControlSettingsSheet'
 import CampusInvestmentSection, { TableScroll, formatEur, iterationsText } from './CampusInvestmentSection'
+import CampusDipsRestartSection from './CampusDipsRestartSection'
 import CampusHarmonicScanSection from './CampusHarmonicScanSection'
+import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
-import CampusIslandSection, { ISLAND_REPORT_KEY } from './CampusIslandSection'
+import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
+import DcArchitectureSection from './DcArchitectureSection'
+import { useIsDcProject } from './useIsDcProject'
+import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
+import { DcLoadSection } from './hubDesign/cards/DcLoadCard'
+import { LoadSmoothingSection } from './hubDesign/cards/LoadSmoothingCard'
+import { PowerQualitySection } from './hubDesign/cards/PowerQualityCard'
+import DcBackupSection from './DcBackupSection'
+import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
 import { useCampusMilpJob } from './useCampusMilpJob'
 import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRunProgress'
@@ -69,19 +94,6 @@ export const DEFAULT_SETTINGS: CampusSettings = {
   pcc_tap_control: 'campus',
 }
 
-const CHECK_LABEL: Record<ComplianceRow['check'], string> = {
-  pcc_reactive: 'PCC reactive power',
-  pcc_voltage: 'PCC voltage',
-  campus_voltage: 'Voltages inside the campus',
-  transformer_loading: 'Transformer loading',
-  switchgear: 'Switchgear short circuit',
-  cable_loading: 'Cable loading',
-  pcc_q_band: 'Reactive power band against active power at the PCC',
-  pcc_power_factor: 'Minimum power factor at the PCC',
-}
-const STATUS_TEXT: Record<CheckStatus, string> = {
-  pass: 'pass', fail: 'fail', not_rated: 'not rated', not_rechecked: 'not re-checked', unknown: 'not checked',
-}
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
 }
@@ -123,8 +135,12 @@ function NextPart({ part }: { part: CampusPart }) {
   )
 }
 
+const PART_PANEL = { inputs: 'campusElectrical', study: 'campusStudy', results: 'campusResults' } as const
+
 function CampusPanel({ part }: { part: CampusPart }) {
   const currentProject = useUIStore(s => s.currentProject)
+  // No project: no section to show, so a requested section is dropped rather than kept for later.
+  usePanelSectionScroll(PART_PANEL[part], !currentProject)
   if (!currentProject) {
     return (
       <PageBody>
@@ -194,6 +210,9 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
     setLost(null)
   }, [state.data, state.dataUpdatedAt])
 
+  // A campus read that failed has no sections to scroll to; one that loaded has them on screen.
+  usePanelSectionScroll(PART_PANEL[part], !state.isPending)
+
   if (state.isError && isOtherKind(state.error)) {
     return (
       <PageBody>
@@ -245,12 +264,17 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         {lead}
         <CampusFileSection name={name} state={state.data} onChange={refresh} />
         <GridConnectionSection name={name} state={state.data} />
+        <GridConnectionCard mode="expert" />
         <ConnectionLimits />
         <CampusGridCodeSection
           name={name}
           onProfilesChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })}
         />
         <CampusLibrarySection name={name} onChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })} />
+        <DcLoadSection />
+        <DcCoolingPlantSection />
+        <LoadSmoothingSection />
+        <PowerQualitySection />
       </>)}
       {part === 'study' && (<>
         {state.data.campus_yaml ? (
@@ -259,14 +283,22 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         ) : (
           <PageSection title="Study settings">
             <p className="text-[12px] text-muted">
-              Draft the campus file in the grid connection first; the study runs on it.
+              The study runs on the campus file, a description of your site's electrical network. It is
+              drafted from the project in Grid connection.{' '}
+              <button type="button" className="text-link underline" data-testid="campus-draft-link"
+                onClick={openCampusFile}>
+                Draft the campus file ›
+              </button>
             </p>
           </PageSection>
         )}
         <CampusIslandSection name={name} />
+        <DcBackupSection name={name} />
+        <DcArchitectureSection name={name} />
+        <IntentComparisonSection name={name} gridCode={state.data.settings?.profile ?? null} />
       </>)}
       {part === 'results' && (state.data.results
-        ? <ResultsSection state={state.data} pending={pending} />
+        ? <ResultsSection state={state.data} pending={pending} name={name} />
         : (
           <PageSection title="Results">
             <p className="text-[12px] text-muted" data-testid="campus-no-results">
@@ -282,7 +314,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
 /** A refusal in words; an unsolved project gets the state and the action instead of a red sentence. */
 function Refusal({ text, className }: { text: string; className: string }) {
   if (isNotSolvedRefusal(text)) {
-    return <div className={className} data-testid="campus-not-solved"><NotSolvedRefusal what="The grid checks" /></div>
+    return <div className={className} data-testid="campus-not-solved"><NotSolvedRefusal what="The grid checks" refusal={text} bare /></div>
   }
   return <p className={`text-[12px] text-danger ${className}`}>{text}</p>
 }
@@ -292,7 +324,22 @@ function CampusFileSection({ name, state, onChange }: {
 }) {
   const [text, setText] = useState(state.campus_yaml ?? '')
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [view, setView] = useState<'form' | 'text'>('form')
   useEffect(() => { setText(state.campus_yaml ?? '') }, [state.campus_yaml])
+  // The form edits the YAML document in place (setIn / deleteIn), so comments and layout survive;
+  // the text stays the one thing that is saved.
+  const doc = useMemo(() => {
+    const d = parseDocument(text)
+    return d.errors.length === 0 && d.has('campus') ? d : null
+  }, [text])
+  const tree = useMemo(() => doc?.toJS() ?? null, [doc])
+  const showForm = view === 'form' && tree !== null
+  const editDoc = (change: (d: NonNullable<typeof doc>) => void) => {
+    if (!doc) return
+    const copy = parseDocument(text)
+    change(copy)
+    setText(copy.toString())
+  }
 
   const draft = useMutation({
     mutationFn: (overwrite: boolean) => campusApi.draft(name, overwrite),
@@ -311,6 +358,7 @@ function CampusFileSection({ name, state, onChange }: {
 
   return (
     <PageSection
+      panelSection="campus_file"
       title="Campus file"
       hint={has ? 'Edit, then save; every value carries its source tag' : 'Draft it from the project, or paste your own'}
       right={has ? (
@@ -332,14 +380,29 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
-      <textarea
-        aria-label="Campus file"
-        className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
-        spellCheck={false}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder="campus:\n  pcc: …"
-      />
+      {text.trim() !== '' && (
+        <div className="mb-2">
+          <Seg<'form' | 'text'> value={showForm ? 'form' : 'text'} onChange={setView}
+              options={[{ value: 'form', label: 'Form', disabled: tree === null }, { value: 'text', label: 'Text' }]} />
+          {tree === null && (
+            <p className="text-[11.5px] text-muted mt-1">The text has no readable campus description yet. Fix it in the Text view.</p>
+          )}
+        </div>
+      )}
+      {showForm ? (
+        <CampusFileForm tree={tree}
+          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+          onRemove={path => editDoc(d => d.deleteIn(path))} />
+      ) : (
+        <textarea
+          aria-label="Campus file"
+          className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
+          spellCheck={false}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder="campus:\n  pcc: …"
+        />
+      )}
       <div className="flex justify-end mt-2">
         <Btn onClick={() => save.mutate()} disabled={save.isPending || !text.trim() || (has && !dirty)}>
           <Save size={13} /> Save campus file
@@ -354,21 +417,11 @@ function CampusFileSection({ name, state, onChange }: {
  *  moves its taps. The study settings in section 8 read the same draft. */
 function GridConnectionSection({ name, state }: { name: string; state: CampusState }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
-  // The grid-codes listing says which published profiles still carry
-  // unconfirmed limits; the picker names them so a run is never held to one unawares.
-  const codes = useQuery({ queryKey: GRID_CODES_KEY(name), queryFn: () => campusApi.gridCodes(name), retry: false })
-  const unconfirmed = new Set((codes.data?.published ?? []).filter(p => p.unconfirmed.length > 0).map(p => p.id))
   return (
-    <PageSection title="Grid code and PCC" hint="Applies to the next run">
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Grid code">
-          <select aria-label="Grid code" className={`${INPUT} w-[320px]`} value={draft.profile}
-                  onChange={e => patch({ profile: e.target.value })}>
-            {Object.entries(state.profiles).map(([key, title]) => (
-              <option key={key} value={key}>{unconfirmed.has(key) ? `${title} (unconfirmed limits)` : title}</option>
-            ))}
-          </select>
-        </Field>
+    <PageSection panelSection="grid_connection" title="Grid code and PCC" hint="Applies to the next run">
+      <div className="flex flex-wrap items-start gap-3">
+        {/* GRID-04: the project's grid code, written at once; it names unconfirmed published limits too */}
+        <GridCodeSelect name={name} />
         <Field label="Connection-agreement power factor" hint="empty: the grid code's widest range">
           <input aria-label="Connection-agreement power factor" className={`${INPUT} w-[90px]`} inputMode="decimal" value={draft.pf}
                  placeholder="code" onChange={e => patch({ pf: e.target.value })} />
@@ -437,7 +490,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
   const busy = run.isPending || milp.isStarting || milp.isRunning || pending
 
   return (
-    <PageSection title="Study settings" hint="Applies to the next run">
+    <PageSection panelSection="study_settings" title="Study settings" hint="Applies to the next run">
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Hours per criterion">
           <input aria-label="Hours per criterion" className={`${INPUT} w-[70px]`} inputMode="numeric" value={k} onChange={e => patch({ k: e.target.value })} />
@@ -620,6 +673,199 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
   )
 }
 
+/** Hands a downloaded zip to the browser as `<bundle>_<tool>.zip`, so the PSS/E and the PowerFactory case
+ *  of one hour do not share a file name. */
+
+/** The PSS/E hand-off of the latest run (grid-compliance 23): one case per island critical hour, each a zip
+ *  of the .raw, the .dyr, the grid-forming converter parameters and the README. A case from a run older than the last edit says so. */
+/** A PSS/E case's island critical hour, in words ("Period 3, hour 7"), or its name when it has none. */
+export function psseWhen(b: { name: string, period: number | null, hour: number | null }): string {
+  return b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name
+}
+
+export function CampusPsseSection({ name }: { name: string }) {
+  const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
+  const guided = useUIStore(st => st.uiMode) === 'guided'
+  const [failure, setFailure] = useState<string | null>(null)
+  const d = psse.data
+  let body: ReactNode
+  if (psse.isError) body = <p data-testid="psse-error" className="text-[12px] text-warn">The PSS/E cases could not be loaded. Reload the page to try again.</p>
+  else if (!d) body = <p className="text-[12px] text-muted">Loading the PSS/E cases</p>
+  else if (!d.has_run) body = <p data-testid="psse-none" className="text-[12px] text-muted">No grid study has run yet. Run the study in the Grid study panel. It then writes one PSS/E case for each island critical hour.</p>
+  else if (d.error) body = <p data-testid="psse-write-error" className="text-[12px] text-warn">The study could not write the PSS/E cases. The other results are not affected. Run the study again.</p>
+  else if (d.bundles.length === 0) body = <p data-testid="psse-skipped" className="text-[12px] text-muted">This run has no island critical hours, so there is no PSS/E case. Add island data to the campus, then run the study again.</p>
+  else body = (
+    <>
+      {d.stale && (
+        <p data-testid="psse-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
+        </p>
+      )}
+      <ul className="space-y-1">
+        {d.bundles.map(b => (
+          <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
+           <div className="flex items-center gap-3">
+            <span className="whitespace-nowrap">{psseWhen(b)}</span>
+            <span className="text-muted tabular-nums">{b.files.length} {b.files.length === 1 ? 'file' : 'files'}, {Math.max(1, Math.round(b.size / 1024))} kB</span>
+            <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
+              when={psseWhen(b).replace(/^Period/, 'period')} />
+           </div>
+           <ModelAssignment rows={b.assignment} guided={guided} />
+           <EmtResults name={name} bundle={b.name} />
+          </li>
+        ))}
+      </ul>
+      {d.run_at && <p className="text-[11px] text-muted mt-1">From the run of {d.run_at.slice(0, 16).replace('T', ' ')} UTC.</p>}
+      {failure && <p data-testid="psse-download-error" className="text-[12px] text-warn mt-1">{failure}</p>}
+    </>
+  )
+  return (
+    <PageSection title="PSS/E case" hint="the island critical hours, grid-connected before the trip, for the TSO's PSS/E">
+      {body}
+      {/* Always on screen, so a link's scroll request finds it before the listing loads. */}
+      <div data-panel-section={SHEET_SECTION}>
+        {d?.control_settings && <ControlSettingsBlock name={name} sheet={d.control_settings} />}
+      </div>
+    </PageSection>
+  )
+}
+
+/** A long list folds after this many names, behind "(N more) Show all" (the banner-list rule). */
+export const FOLD_AFTER = 5
+
+/** The quantity each attribute the DGS writer can leave out names (gridspine `NOT_WRITTEN_COLUMNS`'
+ *  `attribute`); the engine key itself never reaches the user. */
+const PF_QUANTITY: Record<string, string> = { p_mw: 'active power', q_mvar: 'reactive power' }
+
+/** The manifest's own words for the check every case waits on (gridspine `PENDING_VERIFICATION`). */
+const PF_PENDING_ATTRIBUTE_NAMES = 'attribute names pending verification on first PowerFactory import'
+
+/** A value a PowerFactory case leaves out, by its element and quantity ("PV 1 reactive power");
+ *  an unknown attribute reads as the element alone. */
+export function powerFactoryValueName(i: PowerFactoryNotWritten): string {
+  return [i.element, PF_QUANTITY[i.attribute]].filter(Boolean).join(' ') || 'An unnamed element'
+}
+
+/** Which case a bundle is: the run's `hour` is the snapshot's place in the period (0 for the first),
+ *  so its date and time are not known here. */
+export function powerFactoryWhen(b: PowerFactoryBundle): string {
+  return b.period != null && b.hour != null ? `Period ${b.period} · time step ${b.hour}` : b.name
+}
+
+/** The checks a PowerFactory case waits on, one line each; an unreadable manifest is one line too.
+ *  A case with any of them, or with a value not written, never reads as complete. */
+export function powerFactoryGaps(b: PowerFactoryBundle): string[] {
+  if (b.not_written == null || b.pending_verification == null) {
+    return ["This case's manifest cannot be read, so what it leaves out is unknown. Run the study again before sending it."]
+  }
+  return b.pending_items.map(item => (item.trim() === PF_PENDING_ATTRIBUTE_NAMES
+    ? 'Check on first import into PowerFactory: the attribute names are not yet verified.'
+    : `Check on first import into PowerFactory: ${item.trim().replace(/\.$/, '')}.`))
+}
+
+/** The values a case leaves out, by name, folded after five behind "(N more) Show all". */
+function PowerFactoryNotWritten({ b }: { b: PowerFactoryBundle }) {
+  const [open, setOpen] = useState(false)
+  const names = b.not_written_items.map(powerFactoryValueName)
+  if (b.not_written == null || names.length === 0) return null
+  const folded = names.length > FOLD_AFTER && !open
+  return (
+    <p data-testid={`pf-not-written-${b.name}`} className="text-[12px] text-warn mt-0.5">
+      {names.length} {names.length === 1 ? 'value' : 'values'} not written:{' '}
+      <span data-testid={`pf-not-written-names-${b.name}`}>{(folded ? names.slice(0, FOLD_AFTER) : names).join(', ')}</span>
+      {names.length > FOLD_AFTER && (
+        <>
+          {' '}
+          <button type="button" data-testid={`pf-not-written-toggle-${b.name}`} aria-expanded={open}
+            className="text-text" onClick={() => setOpen(o => !o)}>
+            {open
+              ? <span className="underline">Show fewer</span>
+              : <><span className="text-muted">({names.length - FOLD_AFTER} more)</span> <span className="underline">Show all</span></>}
+          </button>
+        </>
+      )}
+      . See manifest.json in the zip.
+    </p>
+  )
+}
+
+/** How long the download-failed notice stays before it clears. */
+const PF_NOTICE_MS = 8000
+
+/** Opens the Grid study panel with a Back pill to the results tab the link sits in. */
+function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
+  withReturnFrom(() => openPanel('scenarios', 'campusStudy'), ALL_TABS.find(t => t.id === tab)?.label)
+}
+
+export function CampusPowerFactorySection({ name }: { name: string }) {
+  const pf = useQuery({ queryKey: ['campus-powerfactory', name], queryFn: () => campusApi.powerfactory(name), retry: false })
+  const [failure, setFailure] = useState<string | null>(null)
+  // The notice clears after a while, or when the next download starts; it never sits stale.
+  useEffect(() => {
+    if (!failure) return
+    const t = setTimeout(() => setFailure(null), PF_NOTICE_MS)
+    return () => clearTimeout(t)
+  }, [failure])
+  const d = pf.data
+  const gridStudy = { label: 'Grid study ›', onClick: () => openGridStudyFrom('grid_code') }
+  let body: ReactNode
+  if (pf.isError) body = <div data-testid="pf-error"><ResultState state="unavailable" reason="The PowerFactory cases could not be read. Try again in a moment." /></div>
+  else if (!d) body = <p className="text-[12px] text-muted">Loading the PowerFactory cases</p>
+  else if (!d.has_run) body = <div data-testid="pf-none"><ResultState state="not_run" action={gridStudy} reason="No grid study has run yet. Run the study in the Grid study panel. It then writes one PowerFactory case for each island critical hour." /></div>
+  else if (!d.has_powerfactory) body = <div data-testid="pf-older-run"><ResultState state="not_run" action={gridStudy} reason="This run was made before the PowerFactory export. Run the study again to write the PowerFactory cases." /></div>
+  else if (d.error) body = <p data-testid="pf-write-error" className="text-[12px] text-warn">The study could not write the PowerFactory cases. The other results are not affected. Run the study again.</p>
+  else if (d.bundles.length === 0) body = (
+    <p data-testid="pf-skipped" className="text-[12px] text-muted">
+      This run has no island critical hours, so there is no PowerFactory case. Add island data in the Island
+      section of the Grid study panel, then run the study again.{' '}
+      <button type="button" data-testid="pf-grid-study-link" className="underline" onClick={gridStudy.onClick}>
+        {gridStudy.label}
+      </button>
+    </p>
+  )
+  else body = (
+    <>
+      {d.stale && (
+        <p data-testid="pf-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
+        </p>
+      )}
+      <ul className="space-y-2">
+        {d.bundles.map(b => (
+          <li key={b.name} data-testid={`pf-bundle-${b.name}`} className="text-[12px]">
+            <div className="flex items-center gap-3">
+              <span data-testid={`pf-row-${b.name}`} className="whitespace-nowrap tabular-nums">
+                {powerFactoryWhen(b)}
+                <span className="text-muted"> · {b.files.length} {b.files.length === 1 ? 'file' : 'files'} · {Math.max(1, Math.round(b.size / 1024))} kB</span>
+              </span>
+              <CaseDownloadButton tool="powerfactory" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
+                when={powerFactoryWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')} />
+            </div>
+            <PowerFactoryNotWritten b={b} />
+            {powerFactoryGaps(b).map((line, i) => (
+              <p key={i} data-testid={`pf-gap-${b.name}`} className="text-[12px] text-warn mt-0.5">{line}</p>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {d.run_at && <p className="text-[11px] text-muted mt-1">From the run of {d.run_at.slice(0, 16).replace('T', ' ')} UTC.</p>}
+      <div role="status" aria-live="polite">
+        {failure && <p data-testid="pf-download-error" className="text-[12px] text-warn mt-1">{failure}</p>}
+      </div>
+    </>
+  )
+  return (
+    <PageSection title="PowerFactory case" hint="the island critical hours as DGS files, for the TSO's PowerFactory">
+      {body}
+    </PageSection>
+  )
+}
+
+/** A check row with no limit never reads pass: it reads "not checked". */
+export function passNeedsLimit(s: CheckStatus, limit: number | null | undefined, lo?: number | null, hi?: number | null): CheckStatus {
+  return s === 'pass' && limit == null && (lo == null || hi == null) ? 'unknown' : s
+}
+
 function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
   // unknown is "no limit" only when the profile sets none; a missing input is "not checked", its detail says which
   const text = s === 'unknown' && detail === NO_LIMIT_DETAIL ? 'no limit' : STATUS_TEXT[s]
@@ -631,10 +877,11 @@ function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
  *  compensation, short circuit, critical hours); the Grid study results panel shows both. */
 export type CampusResultsPart = 'all' | 'grid_code' | 'electrical_design'
 
-function ResultsSection({ state, pending, show = 'all' }: { state: CampusState; pending: boolean; show?: CampusResultsPart }) {
+function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusState; pending: boolean; name: string; show?: CampusResultsPart }) {
   const grid = show !== 'electrical_design'
   const design = show !== 'grid_code'
   const r = state.results!
+  const isDc = useIsDcProject(name)
   const req = r.requirement
   // The investment's table re-solves every check with the assets in place; without it
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
@@ -661,6 +908,7 @@ function ResultsSection({ state, pending, show = 'all' }: { state: CampusState; 
       {design && <CampusInvestmentSection state={state} />}
 
       {grid && <PageSection
+        panelSection="grid_code_results"
         title="PCC compliance"
         hint={invested ? 'as the campus is, and with the purchased assets, re-solved' : 'as the campus is, and with the recommended measures'}
       >
@@ -682,25 +930,29 @@ function ResultsSection({ state, pending, show = 'all' }: { state: CampusState; 
                 const w = c as InvestedComplianceRow
                 const value = invested ? w.value_with_measures : c.value
                 const detail = invested ? w.detail_with_measures : c.detail
+                // the limit the displayed verdict used: the re-solved one when it was kept
+                const limit = invested ? (w.limit_with_measures ?? c.limit) : c.limit
+                const limitMin = invested ? (w.limit_min_with_measures ?? c.limit_min) : c.limit_min
+                const limitMax = invested ? (w.limit_max_with_measures ?? c.limit_max) : c.limit_max
                 const at = invested
                   ? where(w.worst_period_with_measures, w.worst_hour_with_measures, w.worst_case_with_measures)
                   : where(c.worst_period, c.worst_hour, c.worst_case)
                 return (
                   <tr key={c.check} data-testid={`compliance-${c.check}`} className="border-t border-border">
                     <td className="py-1 pr-3 whitespace-nowrap align-top">{CHECK_LABEL[c.check] ?? c.check}</td>
-                    <td className="pr-3 align-top"><StatusTag s={c.status_as_is} detail={c.detail} /></td>
-                    <td className="pr-3 align-top"><StatusTag s={c.status_with_measures} detail={detail} /></td>
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_as_is, c.limit, c.limit_min, c.limit_max)} detail={c.detail} /></td>
+                    <td className="pr-3 align-top"><StatusTag s={passNeedsLimit(c.status_with_measures, limit, limitMin, limitMax)} detail={detail} /></td>
                     <td data-testid={`compliance-worst-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums">
                       {num(value, 3)} {c.unit} <span className="block text-muted">{at}</span>
                     </td>
                     <td data-testid={`compliance-limit-${c.check}`} className="pr-3 whitespace-nowrap align-top tabular-nums text-muted">
                     {/* a unitless row (the power factor) reads back from the CSV with a null unit */}
                     {/* a band with a negative edge reads "−a to b": an en dash beside a minus is hard to read */}
-                    {c.limit_min != null && c.limit_max != null
-                      ? (c.limit_min < 0
-                        ? `${bandEdge(c.limit_min)} to ${bandEdge(c.limit_max)} ${c.unit ?? ''}`
-                        : `${num(c.limit_min, 3)}–${num(c.limit_max, 3)} ${c.unit ?? ''}`).trim()
-                      : `${num(c.limit, 3)} ${c.unit ?? ''}`.trim()}
+                    {limitMin != null && limitMax != null
+                      ? (limitMin < 0
+                        ? `${bandEdge(limitMin)} to ${bandEdge(limitMax)} ${c.unit ?? ''}`
+                        : `${num(limitMin, 3)}–${num(limitMax, 3)} ${c.unit ?? ''}`).trim()
+                      : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
                       <div>{detail}</div>
@@ -731,8 +983,15 @@ function ResultsSection({ state, pending, show = 'all' }: { state: CampusState; 
 
       {grid && <CampusHarmonicScanSection scan={r.harmonic_scan} />}
 
+      {grid && <CampusHarmonicEmissionSection emission={r.harmonic_emission} />}
+
+      {grid && <CampusDipsRestartSection dips={r.dips_restart} dc={isDc} />}
+
+      {grid && <CampusPsseSection name={name} />}
+      {grid && <CampusPowerFactorySection name={name} />}
+
       {design && <>
-      <PageSection title="Transformers" hint="worst selected hour, intact and N-1, with the design margin">
+      <PageSection panelSection="electrical_design" title="Transformers" hint="worst selected hour, intact and N-1, with the design margin">
         <TableScroll>
           <table className="w-full text-[12px]">
             <thead>
@@ -796,14 +1055,15 @@ function ResultsSection({ state, pending, show = 'all' }: { state: CampusState; 
                   <td className="pr-3 tabular-nums">{num(f.ikss_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ip_max_ka)} kA</td>
                   <td className="pr-3 tabular-nums">{num(f.ikss_min_ka)} kA</td>
-                  <td className="pr-3 tabular-nums">{f.rated_ka == null ? '—' : `${num(f.rated_ka)} kA`}</td>
-                  <td>{f.adequate == null ? <Tag tone="neutral">not rated</Tag>
+                  <td className={`pr-3 ${f.rated_ka == null ? 'text-muted' : 'tabular-nums'}`}>{f.rated_ka == null ? 'Not declared' : `${num(f.rated_ka)} kA`}</td>
+                  <td>{f.adequate == null ? <Tag tone="neutral">nothing to judge against</Tag>
                     : <Tag tone={f.adequate ? 'ok' : 'err'}>{f.adequate ? 'within rating' : 'over rating'}</Tag>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
+        <SwitchgearRatingTable />
       </PageSection>
 
       <PageSection title="Critical hours" count={r.selection.length} hint="selected per investment period">
@@ -830,26 +1090,26 @@ export function CampusResultsTab({ name, part }: { name: string; part: Exclude<C
       ? CAMPUS_RUN_POLL_MS : false),
   })
   if (state.isError) {
-    return <p className="text-[12px] text-muted" data-testid="campus-tab-state">
-      {isOtherKind(state.error)
-        ? 'The campus electrical study is for capacity-expansion (hub) projects.'
-        : errorText(state.error)}
-    </p>
+    return isOtherKind(state.error)
+      ? <EmptyState testId="campus-tab-state" title="Not available for this project">
+          The campus electrical study is for capacity-expansion (hub) projects.
+        </EmptyState>
+      : <p className="text-[12px] text-muted" data-testid="campus-tab-state">{errorText(state.error)}</p>
   }
   if (!state.data) return <p className="text-[12px] text-muted" data-testid="campus-tab-state">Loading…</p>
   if (!state.data.results) {
     return (
-      <div data-testid="campus-tab-state" className="text-[12px] text-muted space-y-2">
-        <p>Not run yet: the grid study has not produced results for this project.</p>
-        <Btn onClick={() => openPanel('scenarios', 'campusStudy')}>Run the grid checks in Grid study ›</Btn>
-      </div>
+      <EmptyState testId="campus-tab-state" title="Not run yet"
+        action={{ label: 'Run the grid checks in Grid study ›', onClick: () => openGridStudyFrom(part) }}>
+        The grid study has not produced results for this project.
+      </EmptyState>
     )
   }
   const pending = state.data.run_in_progress === true || isActiveRun(state.data.run_job)
   return (
     <div className="space-y-3">
       <p className="text-[11px] text-muted" data-testid="campus-tab-from">From the Grid study (latest run).</p>
-      <ResultsSection state={state.data} pending={pending} show={part} />
+      <ResultsSection state={state.data} pending={pending} name={name} show={part} />
     </div>
   )
 }

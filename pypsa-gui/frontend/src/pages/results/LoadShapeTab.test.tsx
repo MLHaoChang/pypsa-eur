@@ -9,7 +9,13 @@ import { expectAllButtonsNamed } from '../../test-utils/accessibleName'
 
 vi.mock('../../api/loadShape', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/loadShape')>()
-  return { ...actual, loadShapeApi: { get: vi.fn() } }
+  const get = vi.fn()
+  // The tab reads the bound view (A5.2); it carries the same payload `get` returns.
+  // AA 33: a fetched period rides on the binding, as the route records it.
+  const displayed = (q?: { period?: number | null }) => Promise.resolve(get(q))
+    .then((d: unknown) => d && { status: 'ok', data: d, binding: { version: 1, project_id: 'p', scope: 'current', view: 'loadshape', data_sha256: 'a'.repeat(64),
+      ...(typeof q?.period === 'number' ? { period: q.period } : {}) } })
+  return { ...actual, loadShapeApi: { get, displayed } }
 })
 
 const heat = (peak: number) => ({
@@ -46,6 +52,20 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('LoadShapeTab', () => {
+  it('a failed read says the load shape could not be read, never "run a solve" (UX 31)', async () => {
+    vi.mocked(loadShapeApi.get).mockRejectedValue(new Error('500'))
+    mount()
+    expect(await screen.findByTestId('ls-error')).toBeTruthy()
+    expect(screen.queryByText(/Run a solve/)).toBeNull()
+  })
+
+  it('marks its root with the bound view, for the navigation ACK (A5.2)', async () => {
+    mount()
+    const root = await screen.findByTestId('ls-view')
+    expect(root.getAttribute('data-result-tab')).toBe('loadshape')
+    expect(JSON.parse(root.getAttribute('data-result-binding')!).view).toBe('loadshape')
+  })
+
   it('draws the import heatmap, shows a gap as blank and an unmodelled export as not modelled', async () => {
     const { container } = mount()
     const imp = await screen.findByTestId('ls-heat-import')
@@ -56,6 +76,12 @@ describe('LoadShapeTab', () => {
     expect(imp.querySelector('[data-cell="0-1"]')!.getAttribute('title')).toContain('no snapshot')
     expect((imp.querySelector('[data-cell="0-1"]') as HTMLElement).style.background).toContain('repeating-linear-gradient')
     expect((imp.querySelector('[data-cell="0-0"]') as HTMLElement).style.background).not.toContain('repeating')
+    // ui-modern 02 slice 6: the shared frame, and a key that writes both ends of the scale.
+    expect(screen.getByTestId('ls-heatmaps').hasAttribute('data-chart-frame')).toBe(true)
+    const key = imp.querySelector('[data-heat-key]')!.textContent!
+    expect(key).toContain('stronger colour is higher')
+    expect(key).toContain('no snapshot')
+    expect(key).toMatch(/0(\.0+)? MW.*MW/)
     expect(within(screen.getByTestId('ls-heat-export')).getByText(/no grid connection/)).toBeTruthy()
     expect(screen.queryByTestId('ls-heat-export')!.querySelector('[data-cell]')).toBeNull()
     expectAllButtonsNamed(container)
@@ -118,5 +144,88 @@ describe('LoadShapeTab', () => {
     vi.mocked(loadShapeApi.get).mockResolvedValue(null)
     mount()
     expect(await screen.findByText(/Run a solve/)).toBeTruthy()
+  })
+})
+
+// AA 33: a chat navigation opens the period, window and week its ACK was bound to.
+describe('LoadShapeTab chat view request', () => {
+  it('opens on the named period, window and week, then clears the request', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: 2040, window: [24, 47], week: 3 } })
+    mount()
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenCalledWith({ period: 2040, from: 24, to: 47, week: 3 }))
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+  })
+
+  it('moves a pinned Horizon period to the named one, so the shell and the tab show one period', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2030
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2030)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <LoadShapeTab />
+        </ResultsFilterProvider>)
+    }
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: 2040, window: null, week: 2 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenLastCalledWith(expect.objectContaining({ period: 2040, week: 2 })))
+    expect(shown).toBe(2040)
+  })
+
+  it('keeps a pinned Horizon period when the request names none (UX 38)', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2040
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2040)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <div data-assurance-panel="results" data-assurance-project="Demo"><div data-assurance-tab="loadshape">
+            <LoadShapeTab />
+          </div></div>
+        </ResultsFilterProvider>)
+    }
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: null, window: null, week: 0 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenLastCalledWith(expect.objectContaining({ period: 2040, week: 0 })))
+    expect(shown).toBe(2040)
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+    // GK B (80) ask 3: the mechanism that makes the chat say "opened". The
+    // server bound the first period (no period named); the tab rendered the
+    // pinned 2040, so the browser's ACK watcher never confirms that binding.
+    const { client: http } = await import('../../api/client')
+    const { acknowledgeMountedView } = await import('../../utils/verifiedNavigation')
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { outcome: 'completed' } })
+    try {
+      const marker = document.querySelector<HTMLElement>('[data-result-tab="loadshape"][data-result-binding]')
+      await waitFor(() => expect(JSON.parse(marker?.dataset.resultBinding ?? 'null')?.period).toBe(2040))
+      const rendered = JSON.parse(document.querySelector<HTMLElement>('[data-result-tab="loadshape"][data-result-binding]')!.dataset.resultBinding!)
+      const ack = (binding: typeof rendered) => ({
+        version: 2 as const, action_id: 'a-1', turn_id: 't-1', binding_generation: 1, project_id: 'p',
+        project_name: 'Demo', input_sha256: 'a'.repeat(64),
+        target: { panel_id: 'results', results_tab: 'loadshape' }, source_binding: binding })
+      const stop = acknowledgeMountedView(ack({ ...rendered, period: null }), () => true)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(post).not.toHaveBeenCalled()
+      stop()
+      // Control: the binding the tab did render is confirmed.
+      acknowledgeMountedView(ack(rendered), () => true)
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/chat/ui-ack', expect.objectContaining({ source_binding: rendered }), { skipErrorToast: true }))
+    } finally {
+      post.mockRestore()
+    }
+  })
+
+  it('a request with no window or week opens the whole period on week 0', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: null, window: null, week: 0 } })
+    mount()
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenLastCalledWith({ period: null, from: undefined, to: undefined, week: 0 }))
   })
 })

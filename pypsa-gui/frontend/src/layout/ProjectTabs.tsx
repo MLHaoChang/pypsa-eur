@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X, FolderOpen, Loader } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import { useUIStore } from '../store/uiStore'
 import { projectsApi } from '../api/projects'
 import { appLog } from '../store/simulationStore'
@@ -128,7 +129,7 @@ function AddProjectModal({
             <button
               onClick={commit}
               disabled={!trimmed || !!conflict}
-              className="px-4 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
+              className="px-4 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
             >Create</button>
           </div>
         </div>
@@ -179,7 +180,7 @@ export default function ProjectTabs() {
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Switched to project '${target}'`)
-          toast.success(`Switched to '${target}'`)
+          toast.success(`Switched to “${target}”`)
           break
         case 'noop':
           break
@@ -187,17 +188,17 @@ export default function ProjectTabs() {
           toast.error('Could not abort the running simulation. Try again in a moment.')
           break
         case 'busy-solve':
-          toast.error(`Finish or abort the running solve on '${currentProject}' before switching.`)
+          toast.error(`Finish or abort the running solve on “${currentProject}” before switching.`)
           break
         case 'busy-study':
-          toast.error(r.message)
+          toastBusyStudy(r, () => switchTo(target))
           break
         case 'not-found':
-          toast.error(`'${target}' no longer exists`)
+          toast.error(`“${target}” no longer exists`)
           break
         case 'error':
           appLog('ERROR', `Switch to '${target}' failed: ${r.message}`)
-          toast.error(`Could not load '${target}'`)
+          toast.error(`Could not load “${target}”`)
           break
       }
     } finally {
@@ -226,7 +227,7 @@ export default function ProjectTabs() {
         toast.error('Could not verify project-name availability. Try again in a moment.')
         return
       }
-      if (target !== name) toast(`'${name}' already exists — created '${target}' instead`, { icon: 'ℹ️' })
+      if (target !== name) toast(`“${name}” already exists — created “${target}” instead`, { icon: 'ℹ️' })
 
       const stopped = await abortRunningSim()
       if (!stopped) {
@@ -245,7 +246,7 @@ export default function ProjectTabs() {
       setCurrentProject(target)
       setProjectName(target)
       appLog('INFO', `New project tab created: ${target}`)
-      toast.success(`Created '${target}'`)
+      toast.success(`Created “${target}”`)
     } catch (e) {
       toast.error(`Could not create new project: ${(e as Error)?.message ?? e}`)
     } finally {
@@ -270,7 +271,7 @@ export default function ProjectTabs() {
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Opened project '${target}' in a tab`)
-          toast.success(`Opened '${target}'`)
+          toast.success(`Opened “${target}”`)
           break
         case 'noop':
           break
@@ -278,19 +279,19 @@ export default function ProjectTabs() {
           toast.error('Could not abort the running simulation. Try again in a moment.')
           break
         case 'busy-solve':
-          toast.error(`Finish or abort the running solve on '${currentProject}' before opening another project.`)
+          toast.error(`Finish or abort the running solve on “${currentProject}” before opening another project.`)
           break
         case 'busy-study':
-          toast.error(r.message)
+          toastBusyStudy(r, () => openExisting(target))
           break
         case 'not-found':
-          toast.error(`'${target}' no longer exists`)
+          toast.error(`“${target}” no longer exists`)
           // The list we picked from is stale — refresh it so the row goes away.
           qc.invalidateQueries({ queryKey: ['projects'] })
           break
         case 'error':
           appLog('ERROR', `Opening '${target}' failed: ${r.message}`)
-          toast.error(`Could not open '${target}'`)
+          toast.error(`Could not open “${target}”`)
           break
       }
     } finally {
@@ -393,7 +394,7 @@ export default function ProjectTabs() {
                 : 'bg-panel border-transparent text-muted hover:bg-bg hover:text-text'
             }`}
             style={{ marginBottom: -1 }}
-            title={`Switch to '${name}' (auto-saves current first)`}
+            title={`Switch to “${name}” (auto-saves current first)`}
           >
             {/* 2px industrial-red underline on the active tab — design system */}
             {active && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-accent" />}
@@ -407,8 +408,8 @@ export default function ProjectTabs() {
                 title={qJob.status === 'running' ? 'Solving in the queue' : `Queued to solve (#${qJob.position ?? '?'})`}
               >
                 {qJob.status === 'running'
-                  ? <Loader size={9} className="animate-spin text-amber-500" />
-                  : <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden />}
+                  ? <Loader size={9} className="animate-spin text-warn" />
+                  : <span className="inline-block w-1.5 h-1.5 rounded-full bg-warn" aria-hidden />}
               </span>
             )}
             <button

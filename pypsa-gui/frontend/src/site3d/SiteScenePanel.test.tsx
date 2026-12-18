@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Proposal, SceneBuilding, SiteScene } from '../api/siteScene'
+import type { BuildingInputs, Proposal, SceneBuilding, SiteScene } from '../api/siteScene'
 
 const flowState: { flow: unknown; isPending: boolean } = { flow: null, isPending: false }
 vi.mock('../hooks/useProjectFlow', () => ({ useProjectFlow: () => flowState }))
@@ -9,12 +10,26 @@ vi.mock('./sceneActions', async (orig) => ({
   ...(await orig<typeof import('./sceneActions')>()),
   propose: vi.fn(), applyProposal: vi.fn(), discardProposal: vi.fn(),
 }))
+vi.mock('../layout/flowNavigation', async (orig) => {
+  const real = await orig<typeof import('../layout/flowNavigation')>()
+  return { ...real, withReturnFromSite3D: vi.fn(real.withReturnFromSite3D), openSectionInGuided: vi.fn(real.openSectionInGuided),
+    openSectionInExpert: vi.fn(real.openSectionInExpert) }
+})
+const served: { data: unknown } = { data: null }
+vi.mock('./useSceneResults', () => ({
+  useSceneResults: () => ({ data: served.data, query: null, loading: false, error: null }),
+}))
 vi.mock('../api/siteScene', async (orig) => ({
   ...(await orig<typeof import('../api/siteScene')>()),
   siteSceneApi: { getScene: vi.fn() },
 }))
 
 import { siteSceneApi } from '../api/siteScene'
+import { openSectionInExpert, openSectionInGuided, withReturnFromSite3D } from '../layout/flowNavigation'
+import { useChatStore } from '../store/chatStore'
+import { snapshotWords } from './sceneResults'
+import { featureName } from './associations'
+import type { SceneResults } from '../api/siteSceneResults'
 import { applyProposal, discardProposal, propose } from './sceneActions'
 import { useUIStore } from '../store/uiStore'
 import { useSceneProposal } from './useSiteScene'
@@ -44,6 +59,7 @@ beforeEach(() => {
     blocker: { code: 'no_model_targets', reason: 'Buildings only: configure model elements to map them', link: '›',
       home: { guided: { section: 'loads', drawer: null, open: 'request_then_scroll' }, expert: { table: 'Loads' } } } }] } }
   vi.mocked(siteSceneApi.getScene).mockResolvedValue(enabled([]))
+  served.data = null
 })
 
 describe('Site 3D scene panel', () => {
@@ -52,7 +68,57 @@ describe('Site 3D scene panel', () => {
     expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Map', 'Generate', 'Model', 'Results'])
     expect(screen.getByRole('tablist').textContent).not.toContain('·')
     fireEvent.click(screen.getByTestId('site-part-model'))
-    expect(screen.getByTestId('scene-blocker-assign_native').textContent).toBe('Buildings only: configure model elements to map them › Loads')
+    expect(screen.getByTestId('scene-blocker-assign_native').textContent).toBe('Buildings only: configure model elements to map them › LoadsAsk for help')
+  })
+
+  it('the companion row follows the open part; Ask for help sits on the blocker line (SC-07 S2)', () => {
+    view()
+    expect(screen.queryByTestId('site-companion-blocker')).toBeNull()
+    fireEvent.click(screen.getByTestId('site-part-model'))
+    expect(screen.getByTestId('site-companion').textContent).toBe('Explain ModelPrepare a change')
+    expect(screen.getByTestId('scene-blocker-assign_native').contains(screen.getByTestId('site-companion-blocker'))).toBe(true)
+  })
+
+  it('Model: with assign_native available on an enabled scene, the attachments panel replaces the blocker', async () => {
+    vi.mocked(siteSceneApi.getScene).mockResolvedValue(enabled([osm]))
+    const flow = flowState.flow as { scene: { actions: { action: string }[] } }
+    flow.scene.actions = flow.scene.actions.map(a => (a.action === 'assign_native' ? available('assign_native') : a))
+    useUIStore.setState({ sitePart: 'model' })
+    view()
+    await screen.findByTestId('association-panel')
+    expect(screen.queryByTestId('scene-blocker-assign_native')).toBeNull()
+    expect(screen.getByTestId('site-part-model-body').textContent).not.toContain('Not available yet')
+  })
+
+  it('the unbound banner offers › Attach again per placed key, opening the Model part to pick', async () => {
+    vi.mocked(siteSceneApi.getScene).mockResolvedValue({ ...enabled([osm]), unbound_keys: ['StorageUnit:bess'] } as SiteScene)
+    const flow = flowState.flow as { scene: { actions: { action: string }[] } }
+    flow.scene.actions = flow.scene.actions.map(a => (a.action === 'assign_native' ? available('assign_native') : a))
+    view()
+    const link = await screen.findByTestId('site-unbound-attach-StorageUnit:bess')
+    expect(screen.getByTestId('site-unbound').textContent).toContain('1 placed item is no longer in the model: the scene keeps its place until you attach it again')
+    expect(screen.getByTestId('site-unbound').textContent).toContain('bess · storage unit › Attach again')
+    expect(screen.getByTestId('site-unbound').textContent).not.toContain('StorageUnit:bess')
+    fireEvent.click(link)
+    expect(useUIStore.getState().sitePart).toBe('model')
+    const { useModelProposal } = await import('./useSiteScene')
+    expect(useModelProposal.getState().placementRebind).toEqual({ siteId: 'campus', key: 'StorageUnit:bess' })
+  })
+
+  it('the unbound banner counts in the plural for several placed items', async () => {
+    vi.mocked(siteSceneApi.getScene).mockResolvedValue({ ...enabled([osm]), unbound_keys: ['StorageUnit:bess', 'Generator:pv'] } as SiteScene)
+    view()
+    expect((await screen.findByTestId('site-unbound')).textContent).toContain('2 placed items are no longer in the model: the scene keeps their places until you attach them again')
+  })
+
+  it('the part body scrolls inside itself under the tabs, and is keyboard-focusable', async () => {
+    view()
+    const body = screen.getByTestId('site-part-body')
+    expect(body.getAttribute('role')).toBe('tabpanel')
+    expect(body.tabIndex).toBe(0)
+    expect(body.className).toContain('overflow-y-auto')
+    expect(body.className).toContain('max-h-[40vh]')
+    expect(body.contains(screen.getByRole('tablist'))).toBe(false)
   })
 
   it('no mapped buildings: says so, and generates a proposed building', async () => {
@@ -65,7 +131,7 @@ describe('Site 3D scene panel', () => {
     await screen.findByTestId('scene-proposal')
     const [, , siteId, action, inputs] = vi.mocked(propose).mock.calls[0]
     expect([siteId, action]).toEqual(['campus', 'generate_native'])
-    expect(inputs.greenfield).toHaveLength(1)
+    expect((inputs as BuildingInputs).greenfield).toHaveLength(1)
     expect(screen.getByTestId('scene-proposal').textContent).toContain('Preview: 1 building')
   })
 
@@ -76,7 +142,8 @@ describe('Site 3D scene panel', () => {
     await waitFor(() => expect(applyProposal).toHaveBeenCalledWith(expect.anything(), 'p', proposal))
     await waitFor(() => expect(useSceneProposal.getState().proposal).toBeNull())
     useSceneProposal.setState({ proposal })
-    fireEvent.click(await screen.findByTestId('scene-discard'))
+    expect((await screen.findByTestId('scene-discard')).className).toContain('disabled:hover:border-border')
+    fireEvent.click(screen.getByTestId('scene-discard'))
     await waitFor(() => expect(discardProposal).toHaveBeenCalled())
   })
 
@@ -89,14 +156,16 @@ describe('Site 3D scene panel', () => {
     fireEvent.click(screen.getByTestId('scene-correct'))
     fireEvent.change(screen.getByTestId('scene-correct-height'), { target: { value: '0' } })
     expect((screen.getByTestId('scene-preview-change') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('scene-preview-change').className).toContain('disabled:opacity-50')
+    expect(screen.getByTestId('scene-preview-change').className).toContain('disabled:hover:bg-accent')
     expect(screen.getByTestId('scene-preview-reason').textContent).toBe('Correct the field marked in red to continue')
     fireEvent.change(screen.getByTestId('scene-correct-height'), { target: { value: '14' } })
     fireEvent.click(screen.getByTestId('scene-preview-change'))
     await waitFor(() => expect(propose).toHaveBeenCalled())
     const [, , , action, inputs] = vi.mocked(propose).mock.calls[0]
     expect(action).toBe('edit_buildings')
-    expect(inputs.sources?.[0]).toMatchObject({ namespace: 'osm', source_id: '7', height_m: 14 })
-    expect(inputs.sources?.[0].ring).toHaveLength(4)
+    expect((inputs as BuildingInputs).sources?.[0]).toMatchObject({ namespace: 'osm', source_id: '7', height_m: 14 })
+    expect((inputs as BuildingInputs).sources?.[0].ring).toHaveLength(4)
   })
 
   it('a proposed building is corrected with its six numbers', async () => {
@@ -123,6 +192,59 @@ describe('Site 3D scene panel', () => {
     view()
     expect(screen.getByTestId('scene-blocker-play_results').textContent)
       .toBe('Not available yet: comes in a later version › Results')
+  })
+
+  // SC-07 S6c (UX U2, U3): "Ask for help" on the results line keys on /flow `run_blocker` alone.
+  const readiness = { section: 'readiness', label: 'Readiness and run', state: null, required: true, items: [], summary: null }
+  const results = (freshness: string) => ({ section: 'results', label: 'Results', state: null, required: false, items: [],
+    summary: null, freshness })
+  const runBlocker = { section: 'readiness', message: 'Readiness and run: Bus voltage must be positive', target: {} }
+
+  it.each(['guided', 'expert'] as const)('a /flow run blocker sits on the results line with its › and Ask for help (%s)', mode => {
+    useUIStore.setState({ sitePart: 'results', uiMode: mode })
+    Object.assign(flowState.flow as object, { run_blocker: runBlocker, sections: [readiness, results('not_run')] })
+    view()
+    const line = screen.getByTestId('scene-results-run-blocker')
+    expect(line.textContent).toBe('Readiness and run: Bus voltage must be positive › Readiness and runAsk for help')
+    fireEvent.click(screen.getByText('› Readiness and run'))
+    expect(withReturnFromSite3D).toHaveBeenCalledTimes(1)
+    expect(mode === 'guided' ? openSectionInGuided : openSectionInExpert).toHaveBeenCalledWith('readiness')
+    fireEvent.click(screen.getByTestId('site-companion-blocker'))
+    expect(useChatStore.getState().composerSeed).toBe('Help me with what blocks the Results part of the site “Campus” '
+      + 'in Site 3D: Readiness and run: Bus voltage must be positive.')
+  })
+
+  it('out-of-date results alone show no Ask for help and never the word stale', () => {
+    useUIStore.setState({ sitePart: 'results' })
+    Object.assign(flowState.flow as object, { run_blocker: null, sections: [readiness, results('stale')] })
+    view()
+    expect(screen.queryByTestId('scene-results-run-blocker')).toBeNull()
+    expect(screen.queryByTestId('site-companion-blocker')).toBeNull()
+    expect(screen.getByTestId('site-scene-panel').textContent).not.toMatch(/stale/i)
+  })
+
+  it('Explain these results carries the snapshot in the results panel\'s words', () => {
+    useUIStore.setState({ sitePart: 'results' })
+    served.data = { snapshot: { index: 3, label: '2030-03-03T14:00:00', period: null,
+      weight_generators: { value: 1, available: true, reason: null, unit: 'h' } } }
+    view()
+    expect(screen.getByTestId('site-companion-explain').textContent).toBe('Explain these results')
+    fireEvent.click(screen.getByTestId('site-companion-explain'))
+    // The panel's own words, reused (UX change 2: no fork of snapshotWords).
+    expect(useChatStore.getState().composerSeed).toBe('Explain these results: the Results part of the site “Campus” '
+      + `in Site 3D, at ${snapshotWords(served.data as SceneResults)}.`)
+    expect(useChatStore.getState().composerSeed).toContain('at 2030-03-03 14:00')
+  })
+
+  it('a selected building is named as the results panel names it (featureName), never by id', async () => {
+    useUIStore.setState({ sitePart: 'results', sitePartSelection: { kind: 'building', id: gf.id } })
+    vi.mocked(siteSceneApi.getScene).mockResolvedValue(enabled([gf]))
+    view()
+    await waitFor(() => {
+      fireEvent.click(screen.getByTestId('site-companion-explain'))
+      expect(useChatStore.getState().composerSeed).toContain(`, ${featureName(gf.id, [gf])} selected`)
+    })
+    expect(useChatStore.getState().composerSeed).not.toContain(gf.id)
   })
 
   it('an expired preview is dropped with its error, and the error clears on a part change', async () => {
@@ -174,9 +296,33 @@ describe('Site 3D scene panel', () => {
     expect(useSitesStore.getState().sceneRefusal.p).toBeUndefined()
   })
 
+  it('read-only in Model: the reason shows once, and the buttons stay disabled', async () => {
+    vi.mocked(siteSceneApi.getScene).mockResolvedValue(enabled([osm]))
+    const flow = flowState.flow as { scene: { actions: { action: string }[] } }
+    flow.scene.actions = flow.scene.actions.map(a => (a.action === 'assign_native' ? available('assign_native') : a))
+    useUIStore.setState({ sitePart: 'model', readOnly: true, readOnlyReason: 'locked-by-user' })
+    view()
+    await screen.findByTestId('association-panel')
+    const text = document.body.textContent ?? ''
+    expect(text.split(READ_ONLY_MUTATION_MESSAGE).length - 1).toBe(1)
+    expect((screen.getByTestId('place-preview') as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('read-only: the reason is visible and nothing can be generated', () => {
     useUIStore.setState({ readOnly: true, readOnlyReason: 'locked-by-user' })
     view()
     expect((screen.getByTestId('scene-add-building') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a disabled Remove drops their hover and dim like the other buttons', () => {
+    view()
+    fireEvent.click(screen.getByTestId('scene-add-building'))
+    const remove = screen.getByTestId(/^greenfield-.*-remove$/)
+    expect((remove as HTMLButtonElement).disabled).toBe(false)
+    act(() => useUIStore.setState({ readOnly: true, readOnlyReason: 'locked-by-user' }))
+    expect((remove as HTMLButtonElement).disabled).toBe(true)
+    for (const c of ['disabled:hover:text-muted', 'disabled:opacity-50', 'disabled:cursor-not-allowed']) {
+      expect(remove.className).toContain(c)
+    }
   })
 })

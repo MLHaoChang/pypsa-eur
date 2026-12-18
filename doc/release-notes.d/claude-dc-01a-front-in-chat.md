@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant can run, stop and read the cost, reliability and CO₂ front in the panel's words, and use one of its designs behind a confirmation card through the same revision-checked route as the panel's "Use this design".

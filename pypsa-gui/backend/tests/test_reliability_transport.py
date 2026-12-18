@@ -140,5 +140,5 @@ def test_cost_scope_on_every_transport(solved, kind, model, base_url, auth, fabr
     assert approved["verdict"] == ("limited" if fabricate else "passed")
     assert "999 EUR" not in public_text(frames)
     if not fabricate:
-        assert "230 EUR" in public_text(frames)
+        assert "€\u00a0230" in public_text(frames)
         assert approved["receipt"]["request_complete"]

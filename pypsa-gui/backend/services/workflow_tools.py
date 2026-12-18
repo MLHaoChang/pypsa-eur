@@ -9,11 +9,16 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
+import re
 import threading
 import time
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
+from contextvars import ContextVar
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -62,6 +67,9 @@ def use_toolset(domain: str) -> dict:
         session.toolset = domain
     return {"toolset": domain, "effective": "next_model_request",
             "note": "Project eligibility and the exact offered-tool allowlist still apply."}
+
+
+_LOG = logging.getLogger(__name__)
 
 
 def wait_for_job(job_id: str, timeout_seconds: float = 20) -> dict:
@@ -114,17 +122,48 @@ def wait_for_job(job_id: str, timeout_seconds: float = 20) -> dict:
         # must not turn a terminal result into a disclosure.
         with chat_tools._acting() as (db, user):
             job = _visible_job_or_404(db, user, job_id)
+        # live-voice 11e: a session waiting on a queue job watches it (its
+        # progress snapshot lists it; its end is logged once). Bound only once
+        # the queue's ACL let this actor see it.
+        ja.watch_queue_job(session, job_id)
         terminal = job["status"] in _TERMINAL
         cancelled = stop.is_set()
         if session is not None:
             with session._lock:
                 session.job_wait_progress = {"job_id": job_id, "status": job["status"], "position": job.get("position")}
         if terminal or cancelled or time.monotonic() >= deadline:
+            outcome, warnings = ja.queue_outcome(job)
             return run_lifecycle.with_triage({"job": job, "terminal": terminal, "completed": job["status"] == "completed",
+                    "outcome": outcome, "warnings": warnings,
                     "timed_out": not terminal and not cancelled,
                     "wait_cancelled": cancelled, "waited_seconds": round(time.monotonic() - started, 3),
-                    "note": "Cancelling this wait does not abort the job; use solve_queue_abort to stop it."}, job_id)
+                    "note": "Cancelling this wait does not abort the job; use solve_queue_abort to stop it.",
+                    "estimate": queue_estimate(job_id, job)}, job_id)
         stop.wait(min(0.25, max(0, deadline - time.monotonic())))
+
+
+def queue_estimate(job_id: str, job: dict, *, now: float | None = None, history: dict | None = None) -> dict:
+    """
+    The run estimate of a solve-queue job (`job`, its public view) in plain
+    words, for `wait_for_job` and `solve_queue_list` (run progress slice 6).
+    The same source as `GET /api/simulation/queue/{job_id}/estimate`
+    (`run_estimate.for_queue_job`), only for a job of the open project. It
+    only reads: it never moves a deadline, a poll or the job. A failing read
+    is logged and reads as unknown, with the reason in its words.
+    """
+    from services import run_estimate
+    from services.pypsa_service import PyPSAService
+
+    try:
+        open_key = getattr(PyPSAService.get_active_context(), "registry_key", None)
+        if (blocked := run_estimate.scope_block(job, open_key)) is not None:
+            return blocked
+        est = run_estimate.for_queue_job(job_id, job, history)
+        return run_estimate.words_block(est, job, now=time.time() if now is None else now)
+    except Exception:
+        # A status tool must still answer: the estimate is unknown, with its reason.
+        _LOG.exception("run estimate for job %s could not be read", job_id)
+        return run_estimate.unreadable_block()
 
 
 def _read_json(path):
@@ -265,7 +304,11 @@ def project_readiness(project_id: str | None = None) -> dict:
         if ctx.user_ts_unreadable:
             blockers.append("The saved user time-series store cannot be read.")
         dirty = dirty_state.is_dirty(ctx)
-        engines = _network_engines(not blockers, freshness.get("state") == "fresh",
+        from services.provenance_graph import runs
+
+        # A value edit keeps the last run's columns (pg13), so the dispatch's shape stays "fresh"; the
+        # load flow seeds from it only while no such edit has left it behind the inputs.
+        engines = _network_engines(not blockers, freshness.get("state") == "fresh" and not runs.kept_run_stale(),
                                    solve_freshness(ctx)["results_current"], lf_current)
         return {**identity, "saved": saved, "dirty": dirty, "ready": not blockers, **_engine_choice(engines),
                 "blockers": blockers, "validation": {**validation, "issues": validation.get("issues", [])[:12]},
@@ -418,9 +461,34 @@ class SensitivityCase(BaseModel):
     changes: list[SensitivityChange] = Field(min_length=1, max_length=20)
 
 
+def _plain_frame_json(frame, iso=False):
+    """`frame.to_json()` (`date_format="iso"` with `iso`), the plain fingerprint's text. A frame with no columns
+    (most of a network's series) is written from an empty copy: pandas writes the same `{}` for it, without first
+    formatting every row label it never writes (issue 225). Only on a unique index: on any other pandas refuses
+    the frame ("index must be unique"), and still does."""
+    if frame.shape[1] == 0 and frame.index.is_unique:
+        frame = frame.iloc[:0].reset_index(drop=True)
+    return frame.to_json(date_format="iso") if iso else frame.to_json()
+
+
+# Issue 225: the index texts one fingerprint walk has encoded, by their bytes (see `_exact_frame_json`). Set by
+# `_input_digests` for its walk only and reset after it, so no text crosses walks. A ContextVar, not a parameter:
+# `_exact_frame_json(frame)` stays the one-argument seam the parity tests swap for master's encoder.
+_INDEX_TEXTS: ContextVar[dict | None] = ContextVar("exact_index_texts", default=None)
+
+
 def _exact_frame_json(frame):
-    """Encode typed input values without pandas' JSON float rounding."""
+    """Encode typed input values without pandas' JSON float rounding.
+
+    The text is exactly `json.dumps` of the per-value `scalar` encoding below
+    (sort_keys, default separators). Issue 225: a column or index of a plain
+    numpy dtype is written straight to that text (no per-value lists, no float
+    maths), and everything else falls back to `scalar`, column by column.
+    Inside a fingerprint walk (`_INDEX_TEXTS`) it reuses an index's text
+    for the next frame whose index has the same bytes: a network's series
+    each carry their own copy of the snapshots."""
     from datetime import date, datetime
+    import numpy as np
     import pandas as pd
 
     def scalar(value):
@@ -442,79 +510,533 @@ def _exact_frame_json(frame):
             return ['str', value]
         _refuse('input_capture_unavailable', 'An input has an unsupported scalar type; exact preflight is unavailable.', 409)
 
-    return json.dumps({'columns': [scalar(v) for v in frame.columns.tolist()],
-        'index': [scalar(v) for v in frame.index.tolist()],
-        'index_names': [scalar(v) for v in frame.index.names],
-        'dtypes': [str(v) for v in frame.dtypes],
-        'values_by_column': [[scalar(v) for v in frame.iloc[:, position].tolist()]
-                             for position in range(len(frame.columns))]},
-        sort_keys=True, allow_nan=False)
+    def items(values):
+        """Each value's `json.dumps(scalar(value))` text, for an Index or a Series."""
+        if isinstance(values, pd.MultiIndex):
+            if not any((codes == -1).any() for codes in values.codes):
+                # Each used level value once, then taken by code: the tuples master iterates.
+                # Unused level values (left by a slice) are never encoded, as in master.
+                values = values.remove_unused_levels()
+                levels = [items(level) for level in values.levels]
+                taken = [[text[code] for code in codes.tolist()] for text, codes in zip(levels, values.codes)]
+                return ['["tuple", [' + ', '.join(row) + ']]' for row in zip(*taken)]
+        elif isinstance(values.dtype, np.dtype):
+            kind = values.dtype.kind
+            if kind == 'f' and values.dtype.itemsize <= 8:  # .tolist() gives Python floats, widened exactly
+                return ['["float", "' + v.hex() + '"]' for v in values.tolist()]
+            if kind in 'iu':
+                return ['["int", "' + str(v) + '"]' for v in values.tolist()]
+            if kind == 'b':
+                return ['["bool", true]' if v else '["bool", false]' for v in values.tolist()]
+            if kind == 'M' and not values.isna().any():
+                stamps = values.to_numpy()
+                seconds = stamps.astype('datetime64[s]')
+                # Whole seconds in years 1-9999 only: there numpy's text is Timestamp.isoformat()'s.
+                if ((seconds == stamps).all() and (seconds >= np.datetime64('0001-01-01T00:00:00', 's')).all()
+                        and (seconds <= np.datetime64('9999-12-31T23:59:59', 's')).all()):
+                    return ['["datetime", "' + v + '"]' for v in np.datetime_as_string(seconds, unit='s').tolist()]
+        return [json.dumps(scalar(v)) for v in values.tolist()]
+
+    def array(texts):
+        return '[' + ', '.join(texts) + ']'
+
+    def signature(index):
+        """Everything `items` reads from an index, as exact bytes: its type, its numpy dtype (kind, itemsize
+        and datetime unit, all in `dtype.str`) and its values; for a MultiIndex each level's own signature and
+        each codes array's dtype and bytes. The names too, which `items` does not read (the frame's text
+        writes them apart, as `index_names`), so two indexes that differ in anything share no text. None for
+        an index of objects or extension dtypes (tz-aware stamps among them), whose text is never reused."""
+        names = tuple(repr(name) for name in index.names)
+        if isinstance(index, pd.MultiIndex):
+            levels = [signature(level) for level in index.levels]
+            if None in levels:
+                return None
+            return ('multi', names, tuple(levels), tuple((c.dtype.str, c.tobytes()) for c in index.codes))
+        if isinstance(index.dtype, np.dtype) and index.dtype.kind in 'iufbM':
+            values = index.to_numpy()
+            return (type(index).__name__, names, values.dtype.str, values.tobytes())
+        return None
+
+    def index_items(index):
+        indexes = _INDEX_TEXTS.get()
+        key = signature(index) if indexes is not None else None
+        if key is None:
+            return items(index)
+        if key not in indexes:
+            indexes[key] = items(index)
+        return indexes[key]
+
+    # The keys in sort_keys order, as json.dumps(..., sort_keys=True, allow_nan=False) wrote them.
+    return ('{"columns": ' + json.dumps([scalar(v) for v in frame.columns.tolist()], allow_nan=False)
+            + ', "dtypes": ' + json.dumps([str(v) for v in frame.dtypes])
+            + ', "index": ' + array(index_items(frame.index))
+            + ', "index_names": ' + json.dumps([scalar(v) for v in frame.index.names], allow_nan=False)
+            + ', "values_by_column": ' + array(array(items(frame.iloc[:, position]))
+                                               for position in range(len(frame.columns))) + '}')
 
 
-def solve_freshness(ctx=None):
+def solve_freshness(ctx=None, after_pf=False):
     """LC-12: whether results describe the current inputs, for result reads.
 
-    `results_current` is Check answers' own guard (`calculations.
-    solve_matches_inputs`), so every read agrees on it. `inputs_changed_since_
-    solve` compares both recorded solve fingerprints with the current inputs,
-    None when no solve recorded them: no claim either way."""
+    `inputs_changed_since_solve` is the optimisation's verdict on the
+    provenance graph (`provenance_graph.runs`): True when stale (the inputs
+    changed, the dispatch no longer matches the network, or the current inputs
+    cannot be read: fail closed), False when fresh, None when no solve recorded
+    its inputs: no claim either way. `results_current` is Check answers' own
+    guard (`calculations.solve_matches_inputs`), so every read agrees on it; a
+    stale verdict is never current. `after_pf` (study harness 15) also accepts
+    the solve's own AC power flow as current."""
     from harness.calculations import solve_matches_inputs
+    from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
     ctx = ctx or PyPSAService.get_active_context()
-    meta = getattr(ctx.network, "meta", None) or {}
-    solved = meta.get("assistant_solve_input_fingerprint")
-    if not solved:
+    read = runs.read(ctx)
+    if read.solved is None:
         return {"inputs_changed_since_solve": None, "results_current": False}
-    changed = (solved != _network_input_fingerprint(ctx)
-               or meta.get("assistant_solve_exact_input_fingerprint") != _network_input_fingerprint(ctx, exact=True))
-    return {"inputs_changed_since_solve": changed, "results_current": solve_matches_inputs(ctx)}
+    changed = runs.results_verdicts(read)["optimisation"].state != "fresh"
+    return {"inputs_changed_since_solve": changed,
+            "results_current": not changed and solve_matches_inputs(ctx, after_pf=after_pf)}
+
+
+_EXTRA_PORT = re.compile(r"(bus|efficiency)(\d+)")
+
+
+def _unused_extra_ports(component):
+    """The bus{k} / efficiency{k} attributes (k >= 2) of extra Link ports no row of this network uses.
+
+    PyPSA registers extra ports on process-wide defaults once any network uses them, so every
+    network built later carries them at their defaults. Skipping them keeps a network's
+    fingerprint independent of what else the process loaded. A port is unused only when its
+    bus{k} and static efficiency{k} hold the defaults on every row and efficiency{k} has no series.
+    """
+    ports = {int(m.group(2)) for name in component.defaults.index
+             if (m := _EXTRA_PORT.fullmatch(name)) and int(m.group(2)) >= 2}
+    skip = set()
+    for k in ports:
+        attrs = (f"bus{k}", f"efficiency{k}")
+        static_default = all(a not in component.static.columns
+                             or component.static[a].eq(component.defaults.at[a, "default"]).all() for a in attrs)
+        series = component.dynamic.get(f"efficiency{k}")
+        if static_default and (series is None or series.empty):
+            skip.update(attrs)
+    return skip
+
+
+def _canonical_branch_carriers(n):
+    """PyPSA also gives a Line or Transformer without a carrier its sub-network's
+    ("AC") while solving. That assignment is no edit: without this a solve on a
+    project of Lines moves its own input identity (study harness 15). Only an
+    empty Line/Transformer carrier is read as "AC", on the fingerprint's private
+    copy `n`; every other carrier and component hashes as before."""
+    for branches in (n.lines, n.transformers):
+        if "carrier" in branches.columns:
+            branches.loc[branches["carrier"] == "", "carrier"] = "AC"
+
+
+# Issue 225: a caller that reads both forms back to back (the run envelope's identity, the solve's stamp) wraps
+# the two reads, and nothing else, in `one_input_walk()`. Inside it the first read of a context hashes both forms
+# in one walk and keeps the other form for that context's next read of it: served once, then dropped, and dropped
+# with the scope. Precondition: nothing writes the inputs between the two reads (both run under one lock). The
+# kept form is served only to the same context object holding the same network object, whose frame shapes and
+# series are as they were (`_walk_guard`, a cheap backstop: an in-place value write between the reads is not
+# seen, which the precondition rules out). Outside the scope every read walks the network itself, as before.
+_ONE_WALK: ContextVar[list | None] = ContextVar("one_input_walk", default=None)
+
+
+@contextmanager
+def one_input_walk():
+    """Both input fingerprints of a context from one walk of its network, for the two reads made in this block
+    (see `_ONE_WALK`)."""
+    token = _ONE_WALK.set([])
+    try:
+        yield
+    finally:
+        _ONE_WALK.reset(token)
+
+
+def _walk_guard(ctx):
+    """The context's inputs' shapes: every component frame's and every uploaded series' length."""
+    return (tuple((component.name, component.static.shape,
+                   tuple(sorted((name, frame.shape) for name, frame in component.dynamic.items())))
+                  for component in ctx.network.components),
+            tuple(sorted((str(key), len(series)) for key, series in ctx.user_ts.items())))
+
+
+def _solve_read_config(cfg) -> dict:
+    """`goal_free_config` with the finance inputs cut to the currency, the one
+    finance input a solve reads (`commercial.binding.project_currency` refuses a
+    tariff or reserve price in another currency before the solve). The rest is
+    read only by the investment case, which keys on it itself, so a finance edit
+    leaves the optimisation current (finance-2 walkthrough 05). A project
+    without finance inputs keeps its null, and so hashes as it always has.
+
+    The finance keys kept are those `commercial.field_tags.FINANCE_TAGS` tags as
+    read by the LP (GK B F1). Recipe v2 is frozen (FP-OLD-1), so
+    `tests/test_finance_not_in_solve_fingerprint.py` pins that set: a retag
+    needs a new recipe, never a changed v2."""
+    from services.commercial.binding import project_currency
+    from services.commercial.field_tags import FINANCE_TAGS
+
+    d = goal_free_config(cfg)
+    finance = d.get("finance")
+    if finance is not None:
+        d["finance"] = {key: project_currency(finance) if key == "currency" else finance.get(key)
+                        for key, tag in sorted(FINANCE_TAGS.items()) if tag.cls != "commercial"}
+    return d
+
+
+@dataclass(frozen=True)
+class InputRecipe:
+    """One version of what the solve input fingerprint hashes (FP-OLD-1). Every recipe walks the same network
+    parts; they differ only in the config line (`config`: the solver config to the dict hashed) and in which
+    user time series the tail hashes (`ts_kept(n, key, series)`, `n` being the walk's private copy).
+
+    `narrows_previous`: this recipe hashes a subset of what the next older one hashes, so any edit that moves
+    this recipe's digest moves the older one's too, and the older one may vouch for a stamp (GK B R1). A recipe
+    that hashes a new input sets it False: stamps older than it then never match through an older recipe, or
+    the new input would go unseen for them."""
+
+    version: int
+    config: Callable[[dict], dict]
+    ts_kept: Callable[[object, object, object], bool]
+    narrows_previous: bool
+
+
+def _hashed_series(component, unused=None) -> list[str]:
+    """The series attributes of `component` the input walk hashes, in walk order: its input attributes that
+    hold a series table, less the unused extra ports (`_unused_extra_ports`). The walk and recipe v3's copy
+    rule both read this one list."""
+    defaults = component.defaults
+    unused = _unused_extra_ports(component) if unused is None else unused
+    return [name for name in sorted(component.dynamic)
+            if name in defaults.index and "Input" in str(defaults.at[name, "status"]) and name not in unused]
+
+
+def _keep_every_series(n, key, series) -> bool:
+    return True
+
+
+def _keep_unless_network_copy(n, key, series) -> bool:
+    """Recipe v3's tail rule (dc 17, FP-COPY-1): drop a stored user series that is an exact copy of the
+    network's own column, which the network parts already hash. A save seeds `user_ts` with those copies
+    (`user_timeseries._backup_network_ts_to_user_ts`), so without this rule the first save after a solve moved
+    the fingerprint although no input changed.
+
+    Dropped only under GK B's B1-B3: the key names a component, attribute and asset whose column the walk
+    hashes (`_hashed_series`, the walk's own list); both indexes equal the snapshots exactly; and the
+    values are byte-identical in the same dtype. Anything else is kept, so a doubt reads stale, never
+    current."""
+    if not (isinstance(key, tuple) and len(key) == 3):
+        return True
+    comp, attr, asset = key
+    component = getattr(n.components, str(comp), None) if isinstance(comp, str) else None
+    if component is None:
+        return True
+    if attr not in _hashed_series(component):
+        return True
+    frame = component.dynamic[attr]
+    if asset not in frame.columns or not frame.columns.is_unique:
+        return True
+    column = frame[asset]
+    if not (series.index.equals(n.snapshots) and column.index.equals(n.snapshots)):
+        return True
+    if series.dtype != column.dtype or series.dtype == object:
+        return True
+    return series.to_numpy().tobytes() != column.to_numpy().tobytes()
+
+
+# The recipes, newest first. A recorded fingerprint is current when it equals the current inputs' digest under
+# ANY of them (`matching_input_fingerprint`), so a recipe change never makes a project read "Out of date".
+# Append-only in meaning: a new recipe goes in front, an old one is never edited (its digests are pinned by
+# `tests/fixtures/input_fingerprint_v1/`, MASTER-FIXTURE-IMMUTABLE-1).
+INPUT_RECIPES: tuple[InputRecipe, ...] = (
+    # dc 17: a stored series that copies the network's own column leaves the tail, a subset of v2's tail.
+    InputRecipe(3, _solve_read_config, _keep_unless_network_copy, narrows_previous=True),
+    # finance-2 05: the finance inputs cut to the currency, a subset of v1's whole finance block.
+    InputRecipe(2, _solve_read_config, _keep_every_series, narrows_previous=True),
+    InputRecipe(1, goal_free_config, _keep_every_series, narrows_previous=False),  # the first: nothing older
+)
+
+
+def vouching_recipes() -> tuple[InputRecipe, ...]:
+    """The recipes whose digest may vouch for a recorded fingerprint: the newest, then each older one while
+    the recipe before it narrows it (`InputRecipe.narrows_previous`), stopping at the first that does not."""
+    chain = [INPUT_RECIPES[0]]
+    for older in INPUT_RECIPES[1:]:
+        if not chain[-1].narrows_previous:
+            break
+        chain.append(older)
+    return tuple(chain)
+
+
+def matching_input_fingerprint(ctx, recorded, *, exact=False):
+    """The context's current input fingerprint to compare with `recorded` (FP-OLD-1): `recorded` itself when
+    it equals the current inputs' digest under any recipe that may vouch for it (`vouching_recipes`), else the
+    newest recipe's digest.
+
+    Each comparing site passes the value it compares against and keeps its own comparison, so an input edit
+    still reads as stale and a project stamped under an older recipe reads as current. One walk hashes every
+    vouching recipe (GK B: one code path; it costs 1.1-1.4x the newest-only walk on a full year), served from
+    `one_input_walk` like the newest digest."""
+    if len(vouching_recipes()) == 1:
+        return _network_input_fingerprint(ctx, exact=exact)
+    current, digests = input_digest_set(ctx, exact=exact)
+    return recorded if recorded is not None and recorded in digests else current
+
+
+def _digest_sets(ctx, forms):
+    """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk."""
+    vouching = vouching_recipes()
+    if len(vouching) == 1:
+        digests = _input_digests(ctx, forms)
+        return {exact: (digests[exact], frozenset((digests[exact],))) for exact in forms}
+    digests = _input_digests(ctx, forms, vouching)
+    return {exact: (digests[(exact, vouching[0].version)],
+                    frozenset(digests[(exact, recipe.version)] for recipe in vouching)) for exact in forms}
+
+
+def input_digest_set(ctx, *, exact=False):
+    """`(newest digest, frozenset of the digests under every vouching recipe)` of the context's current inputs:
+    the one walk behind `_network_input_fingerprint` and `matching_input_fingerprint`. Inside
+    `one_input_walk` the other form comes from the same walk."""
+    kept = _ONE_WALK.get()
+    if kept is None:
+        return _digest_sets(ctx, (exact,))[exact]
+    network = ctx.network
+    for i, (owner, net, guard, form, found) in enumerate(kept):
+        if owner is ctx and net is network and form == exact:
+            del kept[i]
+            if guard == _walk_guard(ctx):
+                return found
+            break
+    try:
+        found = _digest_sets(ctx, (False, True))
+    except Exception:  # noqa: BLE001 — the form asked for answers (or raises) on its own
+        return _digest_sets(ctx, (exact,))[exact]
+    kept.append((ctx, network, _walk_guard(ctx), not exact, found[not exact]))
+    return found[exact]
 
 
 def _network_input_fingerprint(ctx, *, exact=False):
-    """Hash model inputs, excluding solver outputs so a solve can be reused."""
+    """Hash model inputs, excluding solver outputs so a solve can be reused. The newest recipe
+    (`INPUT_RECIPES[0]`); a site that compares with a recorded value reads `matching_input_fingerprint`."""
+    return input_digest_set(ctx, exact=exact)[0]
+
+
+def _input_digests(ctx, forms, recipes=None):
+    """`{exact: digest}` for each form in `forms` (False: plain, True: exact) under the newest recipe, from one
+    private copy and one pass over it: the copy, the topology and every read outside the frames are shared, and
+    each form's parts are the text and order its own hash has always had. The walk's index texts
+    (`_INDEX_TEXTS`) live for it alone. Given `recipes`, `{(exact, version): digest}` for each form and recipe,
+    still from the one walk."""
+    token = _INDEX_TEXTS.set({})
+    try:
+        return _walk_digests(ctx, forms) if recipes is None else _walk_digests(ctx, forms, recipes)
+    finally:
+        _INDEX_TEXTS.reset(token)
+
+
+def _walk_digests(ctx, forms, recipes=None):
+    """`_input_digests`' walk: `{exact: digest}` under the newest recipe, or, given `recipes`,
+    `{(exact, version): digest}`. The network parts are written once; each recipe adds its own config line and
+    user time-series tail."""
     # PyPSA assigns a slack control while solving. Canonicalise controls on a
     # private copy, retaining user PV/slack choices, rather than mistaking the
     # deterministic PQ→Slack assignment for a parameter edit.
-    n = _network_copy(ctx.network)
+    # Issue 30: while a solve holds this network, hash the inputs it started
+    # from, never its own transient changes (the reader's config still counts).
+    snapshot = _solve_snapshot(ctx.network)
+    n = _network_copy(ctx.network if snapshot is None else snapshot)
     n.determine_network_topology()
     for subnet in n.sub_networks.obj:
         subnet.find_bus_controls()
-    def encode(frame):
-        return _exact_frame_json(frame) if exact else frame.to_json(date_format="iso")
+    _canonical_branch_carriers(n)
+    parts = {exact: [] for exact in forms}
 
-    if exact:
-        parts = ['exact-network-input/1', encode(n.snapshots.to_series().to_frame()),
-                 encode(n.snapshot_weightings), encode(n.investment_period_weightings)]
-    else:
+    def both(text):
+        for form in parts.values():
+            form.append(text)
+
+
+    def frame(value, iso=False):
+        """A frame as each form writes it: `_plain_frame_json` or `_exact_frame_json`."""
+        for exact, form in parts.items():
+            form.append(_exact_frame_json(value) if exact else _plain_frame_json(value, iso))
+
+    if True in parts:
+        parts[True].extend(['exact-network-input/1', _exact_frame_json(n.snapshots.to_series().to_frame()),
+                            _exact_frame_json(n.snapshot_weightings),
+                            _exact_frame_json(n.investment_period_weightings)])
+    if False in parts:
         # Preserve existing run/chart/cache identities byte-for-byte.
-        parts = [n.snapshots.to_series().to_json(date_format="iso"), n.snapshot_weightings.to_json(),
-                 n.investment_period_weightings.to_json()]
+        parts[False].extend([n.snapshots.to_series().to_json(date_format="iso"), n.snapshot_weightings.to_json(),
+                             n.investment_period_weightings.to_json()])
     # The goal fields the LP never reads stay out (W3b-R), so a saved goal
     # leaves this fingerprint, and every one computed before it, unchanged.
-    parts.append(json.dumps(goal_free_config(ctx.solver_state["solver_config"]),
-                            sort_keys=True, default=str))
+    # The config line sits here in every recipe's text; `prefix` closes before it, the network parts after it.
+    prefix = {exact: form[:] for exact, form in parts.items()}
+    for form in parts.values():
+        form.clear()
     for component in n.components:
         defaults = component.defaults
-        columns = [name for name in defaults.index if "Input" in str(defaults.at[name, "status"]) and name in component.static.columns]
-        if exact:
-            parts.append(str(component.name))
-            parts.append(_exact_frame_json(defaults.loc[columns, ['type', 'unit', 'status']]))
-        parts.append(_exact_frame_json(component.static[columns]) if exact else component.static[columns].to_json())
-        for name in sorted(component.dynamic):
-            if name in defaults.index and "Input" in str(defaults.at[name, "status"]):
-                parts.append(encode(component.dynamic[name]))
-    parts.extend(str(key) + (encode(series.to_frame()) if exact else series.to_json(date_format="iso"))
-                 for key, series in sorted(ctx.user_ts.items()))
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+        unused = _unused_extra_ports(component)
+        columns = [name for name in defaults.index if "Input" in str(defaults.at[name, "status"]) and name in component.static.columns
+                   and name not in unused]
+        if True in parts:
+            parts[True].append(str(component.name))
+            parts[True].append(_exact_frame_json(defaults.loc[columns, ['type', 'unit', 'status']]))
+        frame(component.static[columns])
+        for name in _hashed_series(component, unused):
+            frame(component.dynamic[name], iso=True)
+    # AS-02: a split storage's custom Store columns (hours, C-rate) change the
+    # LP. Appended only when a Store carries them, so the fingerprint of a
+    # network without one stays byte-identical.
+    from services.solver.split_storage import split_storage_tags
+    tags = split_storage_tags(n)
+    if tags is not None:
+        both("split-storage/1")
+        frame(tags)
+    # AS-03: the envelope-floor flags and run-hour caps, likewise only when present.
+    from services.solver.envelope_floors import GENERATOR_COLUMNS, STORE_COLUMNS
+    for table, cols in ((n.stores, STORE_COLUMNS), (n.generators, GENERATOR_COLUMNS)):
+        present = [c for c in cols if c in table.columns]
+        if present:
+            both("envelope-floors/1")
+            frame(table[present])
+    # AS-02, template-e2e 02b: the energization schedule in MW, which a solve turns into p_max_pu
+    # (`energization.apply_energization`). Not a PyPSA input, so the loop above skips it: a schedule edited or
+    # uploaded left the fingerprint as it was. Appended only when the column holds a value.
+    from services.adequacy.energization import energization_frame
+    schedule = energization_frame(n)
+    if schedule is not None and schedule.notna().any().any():
+        both("energization/1")
+        frame(schedule, iso=True)
+    # AS-02, homer-parity 02a: a generator fuel curve's inputs, which the solve staging turns into marginal_cost
+    # and stand_by_cost (both already hashed as PyPSA columns). Appended only when present.
+    # homer-parity 02b: the O&M per running hour rides in the same block (a lifetime in running hours is the
+    # investment case's, `finance_case.owner_assets_digest`).
+    from services.fuel_curve import LP_COLUMNS as FUEL_CURVE_COLUMNS
+    present = [c for c in FUEL_CURVE_COLUMNS if c in n.generators.columns]
+    if present:
+        both("fuel-curve/1")
+        frame(n.generators[present])
+    # TCU 08: a composite asset's investment parts, which the solve staging turns into capital_cost, fom_cost and
+    # lifetime (hashed as PyPSA columns). A backstop for a writer that sets a part without re-deriving (the
+    # legacy Excel sheet import). Appended only when a part column holds a value.
+    from services.asset_schema.schema import CLASS_ATTR, COMPOSITE, part_columns
+    for comp_class in COMPOSITE:
+        table = getattr(n, CLASS_ATTR[comp_class])
+        present = [c for c in part_columns(comp_class) if c in table.columns]
+        if present and table[present].notna().any().any():
+            both(f"composite-parts/{comp_class}/1")
+            frame(table[present])
+    # AS-05: the PCS/STATCOM tags and their costs change the LP rows and the
+    # objective. Appended only when a Store or Link carries one.
+    from services.solver.pcs_statcom import pcs_statcom_tags
+    for label, tags in zip(("pcs-statcom-stores/1", "pcs-statcom-links/1"), pcs_statcom_tags(n)):
+        if tags is not None:
+            both(label)
+            frame(tags)
+    # AS-06: the sizing loop's cut tags, likewise only when a Store or Link carries one.
+    from services.solver.sizing_cuts import sizing_cuts_tags
+    for label, tags in zip(("sizing-cuts-stores/1", "sizing-cuts-links/1"), sizing_cuts_tags(n)):
+        if tags is not None:
+            both(label)
+            frame(tags)
+    # DC chain 04: the StorageUnit battery roles and the load-side smoothing schedule change the LP
+    # rows (a Store's role does not; the MC stamp reads it). Not PyPSA inputs, so the loop above skips them;
+    # appended only when a role or a schedule is set, so a network without either stays byte-identical.
+    from services.solver.bess_roles import fingerprint_tags as _bess_role_tags
+    for label, tags in _bess_role_tags(n):
+        both(label)
+        frame(tags, iso=label.startswith("bess-schedule"))
+    # DC 07 S2: the curtailable load's price, share and duration come from the saved DC
+    # spec, outside the network and the config; appended only when curtailment is on.
+    from services.solver import dc_curtailment as _dcc
+    terms = _dcc.terms_for(getattr(ctx, "storage_dir", None))
+    if terms is not None:
+        both("dc-curtailment/1")
+        both(json.dumps([terms.price, terms.share, terms.max_duration_h]))
+    # DC 06: the reserve rows read floors from the saved DC spec, outside the network
+    # and the config; appended only when the config has reserve products.
+    from services.solver import reserve_products as _rp
+    try:
+        products = _rp.products_of(ctx.solver_state["solver_config"])
+    except ValueError:
+        products, invalid = [], True
+    else:
+        invalid = False
+    if products or invalid:
+        both("reserve-products/1")
+        if invalid:
+            both("invalid")
+        else:
+            floors, strings = _rp.derive_backup(
+                n, getattr(ctx, "storage_dir", None),
+                _rp.attested_of(ctx.solver_state["solver_config"]))
+            both(json.dumps({"inputs": _rp.inputs_digest(products, floors),
+                             "strings": sorted(strings)}, sort_keys=True))
+    # DC 07: an operational run keys on the capacity run's recorded sizes, so a
+    # new plan makes it stale (C7). Appended only for an operational run.
+    from services.solver import operational as _op
+    digest = _op.sizes_digest(n, ctx.solver_state["solver_config"])
+    if digest is not None:
+        both("operational-sizes/1")
+        both(digest)
+    newest_only = recipes is None
+    recipes = INPUT_RECIPES[:1] if newest_only else recipes
+    cfg = ctx.solver_state["solver_config"]
+    entries = sorted(ctx.user_ts.items())
+    # Each recipe judges each entry once, whatever the number of forms.
+    kept = {recipe.version: [recipe.ts_kept(n, key, series) for key, series in entries] for recipe in recipes}
+    digests = {}
+    for exact, middle in parts.items():
+        tail = [str(key) + (_exact_frame_json(series.to_frame()) if exact else series.to_json(date_format="iso"))
+                for key, series in entries]
+        for recipe in recipes:
+            text = [*prefix[exact], json.dumps(recipe.config(cfg), sort_keys=True, default=str), *middle,
+                    *(line for line, keep in zip(tail, kept[recipe.version]) if keep)]
+            digests[(exact, recipe.version)] = hashlib.sha256("\n".join(text).encode()).hexdigest()
+    return {exact: digests[(exact, recipes[0].version)] for exact in forms} if newest_only else digests
 
 
 _SWEEP_LOCK = threading.Lock()
 
 
+def cost_the_parts_own_problem(n, change) -> str | None:
+    """Why a change sets a cost a target's investment parts own (the single edit's rule and words,
+    `network_crud.check_parts_own_costs`), naming the target; None when it does not. The sweep (TCU 09) and the
+    experiment preflight copy (TCU 11) share it, each refusing with its own kind."""
+    from services.asset_schema.derive import split_parts
+    from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
+    from services.network_crud import check_parts_own_costs
+
+    if change.component_class not in COMPOSITE:
+        return None
+    frame = getattr(n, CLASS_ATTR[change.component_class])
+    for name in change.names:
+        if name not in frame.index:
+            continue  # the caller's own write refuses an unknown name
+        before = frame.loc[name].to_dict()
+        _, parts = split_parts(change.component_class, before)
+        try:
+            check_parts_own_costs(change.component_class, parts, before=before,
+                                  submitted={change.attribute: change.value})
+        except HTTPException as exc:
+            return f"{change.component_class} {name}: {exc.detail}"
+    return None
+
+
+def _refuse_cost_the_parts_own(n, change) -> None:
+    """TCU 09: a case that sets a cost a target's investment parts own would build a child identical to the
+    baseline, since the bulk write re-derives it; refused before any case exists, in the single edit's words."""
+    if problem := cost_the_parts_own_problem(n, change):
+        _refuse("invalid_sensitivity_cases", problem)
+
+
 def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
     """Preflight all cases, then persist/enqueue isolated children. No activation."""
     from models.schemas import CreateScenarioRequest
-    from routers import projects
     from services import chat_tools, dirty_state, gridspine_service as gs, project_registry
     from services.safe_names import fold
     if not isinstance(cases, list) or not 1 <= len(cases) <= 4:
@@ -554,7 +1076,11 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
             base_files = [base_dir / name for name in ("network.nc", "solver_config.json", "user_ts.json")]
             base_stamps = [_file_stamp(path) for path in base_files]
             base_ctx = _load_context(base)
-            base_fingerprint = _network_input_fingerprint(base_ctx)
+            # STUDY-GATE-1: the sweep solves forks of this baseline, so an unlocated one is refused like a run.
+            from services import site_location
+            if refusal := site_location.refusal(base_ctx.network, base_dir):
+                raise HTTPException(422, refusal)
+            base_fingerprint, base_digests = input_digest_set(base_ctx)
             prepared = []
             # All changes are validated on disposable copies before creating any project.
             for case, request in zip(parsed, requests):
@@ -570,11 +1096,12 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                         boolean = change.attribute.endswith("_extendable")
                         if boolean != isinstance(change.value, bool) or (not boolean and not math.isfinite(change.value)):
                             _refuse("invalid_sensitivity_value", "Use finite numbers for numeric inputs and booleans for extendable flags.")
+                        _refuse_cost_the_parts_own(ctx.network, change)
                         chat_tools.bulk_update_components(change.component_class, change.names, {change.attribute: change.value})
                     validation = chat_tools.validate_network()
                     if not validation.get("ok") or validation.get("deferred"):
                         _refuse("sensitivity_preflight_failed", "A sensitivity case fails network validation; no cases were created.", 409)
-                expected = _network_input_fingerprint(ctx)
+                expected, expected_digests = input_digest_set(ctx)
                 spec = {"baseline_id": str(base.id), "baseline_fingerprint": base_fingerprint, "case": case.model_dump(), "input_fingerprint": expected}
                 existing = project_registry.find_project(db, user, case.new_name)
                 if existing is not None:
@@ -582,7 +1109,13 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                     # Authorize BEFORE reading any existing case's provenance.
                     existing = project_registry.resolve_project(db, user, str(existing.id))
                     old = _read_json(project_registry.project_dir(existing) / SENSITIVITY_CASE_FILE)
-                    if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in spec.items()) or _network_input_fingerprint(_load_context(existing)) != expected:
+                    # A case stored under an older recipe keeps its fingerprints (FP-OLD-1): each is matched
+                    # against the inputs it was taken from, under every vouching recipe.
+                    old_base, old_input = old.get("baseline_fingerprint"), old.get("input_fingerprint")
+                    stored = {**spec,
+                              "baseline_fingerprint": old_base if old_base in base_digests else base_fingerprint,
+                              "input_fingerprint": old_input if old_input in expected_digests else expected}
+                    if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in stored.items()) or matching_input_fingerprint(_load_context(existing), stored["input_fingerprint"]) != stored["input_fingerprint"]:
                         _refuse("sensitivity_name_conflict", "A case name already exists with different inputs; choose a new name.", 409)
                     existing_ctx = PyPSAService.get_context(project_registry.registry_key(existing))
                     if existing_ctx is not None and dirty_state.is_dirty(existing_ctx):
@@ -599,25 +1132,14 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                         _refuse("baseline_changed", "The saved baseline changed during preparation; inspect saved cases before retrying.", 409)
                     if existing is None:
                         checkpoint('effect_started')
-                        info = projects.create_scenario(str(base.id), request, db=db, user=user)
+                        # The fork helper (study harness 14, GK B (57)): the steps this block ran inline.
+                        # Called by name so the write-lock verifier follows them.
+                        from harness.shipped_fork import create as create_fork, save as save_fork
+                        info = create_fork(db, user, base, request.name, request.description)
                         result["project_id"] = str(info.id)
                         existing = project_registry.resolve_project(db, user, str(info.id))
                         checkpoint('child_created', case_project_id=str(existing.id))
-                        ctx.loaded_project = existing.name
-                        ctx.org_id, ctx.project_uuid = str(existing.org_id), str(existing.id)
-                        ctx.storage_dir = str(project_registry.project_dir(existing))
-                        # Invalidate copied dispatch/results; only the new queued solve
-                        # establishes results for the altered inputs.
-                        with _isolated(ctx):
-                            from services.dispatch_status import clear_dispatch
-                            clear_dispatch(ctx.network)
-                            ctx.network._objective = None
-                            ctx.network._objective_constant = None
-                        ctx.solver_state.update(status="idle", objective=None, condition=None)
-                        projects._enforce_project_lock(db, existing, user)
-                        projects._save_context(ctx, existing.name, storage_dir=Path(ctx.storage_dir), db=db, user=user, project_row=existing)
-                        from services.atomic_io import atomic_write_bytes
-                        atomic_write_bytes(Path(ctx.storage_dir) / SENSITIVITY_CASE_FILE, json.dumps(spec, sort_keys=True).encode())
+                        save_fork(ctx, existing, spec, db=db, user=user)
                         checkpoint('child_saved')
                     result["project_id"] = str(existing.id)
                     saved_ctx = _load_context(existing)
@@ -655,15 +1177,127 @@ def _network_copy(network):
     return copy.deepcopy(network, {id(model): None})
 
 
+def _owning_context(network):
+    """The context whose network this is: the active one, or the one a queued
+    solve of another project runs in (`solving_context(ctx)`). None for a
+    private copy."""
+    active = PyPSAService.get_active_context()
+    solving = PyPSAService._transient_target(ensure=False)
+    return next((c for c in (active, solving) if c is not None and c.network is network), None)
+
+
+# Issue 30 (SH-06 (b)): a solve changes its network's inputs in place while it
+# runs (horizon-scaled capital_cost and fom_cost, the discount_rate/lifetime
+# fill, the CO2 adder, VOLL slack, capacity freezes, ...) and reverts them
+# before it releases the mutation lock. A reader that does not hold that lock
+# (the envelope's settle right after a solve starts) hashed the transients.
+# While a solve holds a network, `_network_input_fingerprint` hashes the
+# snapshot taken before its first change instead. Sound because every edit
+# waits on the mutation lock the solve holds: the only input changes in that
+# window are the solve's own. Kept off `network.meta` (it is exported to
+# netCDF); keyed by id with a weak reference checked for identity, as
+# `periodized_costs._FOM_SCALED` is. Entry: [weakref, snapshot, holders].
+_SOLVE_INPUTS: dict[int, list] = {}
+_SOLVE_INPUTS_LOCK = threading.Lock()
+
+
+def _solve_snapshot(network):
+    with _SOLVE_INPUTS_LOCK:
+        entry = _SOLVE_INPUTS.get(id(network))
+        return entry[1] if entry is not None and entry[0]() is network else None
+
+
+class _SolveInputsHold:
+    """What `hold_solve_inputs` returns. Calling it releases the hold
+    (idempotent); `refresh()` retakes the snapshot (SP-1)."""
+
+    __slots__ = ("_network", "_key", "_entry", "_outermost", "_released")
+
+    def __init__(self, network=None, key=None, entry=None, outermost=False):
+        self._network = network
+        self._key = key
+        self._entry = entry
+        self._outermost = outermost
+        self._released = entry is None  # a no-op hold has nothing to release
+
+    def __call__(self) -> None:
+        with _SOLVE_INPUTS_LOCK:
+            if self._released:
+                return
+            self._released = True
+            entry = self._entry
+            entry[2] -= 1
+            if entry[2] <= 0 and _SOLVE_INPUTS.get(self._key) is entry:
+                del _SOLVE_INPUTS[self._key]
+
+    def refresh(self) -> None:
+        """SP-1 (GK B S2/S3/S5): retake the snapshot as the network's inputs
+        are now, after the solve's lasting normalisations, so a reader sees
+        the inputs the solve started from or the normalised ones, never a mix.
+        Only the outermost hold may, while it is still the registered one;
+        the copy is complete before one reference swap publishes it."""
+        if self._released or not self._outermost:
+            return
+        snapshot = _network_copy(self._network)  # complete before any reader can see it
+        with _SOLVE_INPUTS_LOCK:
+            if not self._released and _SOLVE_INPUTS.get(self._key) is self._entry:
+                self._entry[1] = snapshot
+
+
+def hold_solve_inputs(network, lock):
+    """Register `network`'s inputs as they are now, before a solve changes
+    them; returns a hold: call it to release (idempotent), `.refresh()` to
+    retake the snapshot after the solve's lasting normalisations (SP-1).
+    Re-entrant: a nested solve on the same network keeps the outermost
+    snapshot (its refresh is a no-op), and only the last release drops it.
+
+    Only while the calling thread holds `lock` and, for a project's network,
+    `lock` is that project's mutation lock; otherwise nothing is registered
+    (a no-op hold), since an edit could then land unseen behind the
+    snapshot. A private copy no context owns needs only its own lock held."""
+    import weakref
+
+    owner = _owning_context(network)
+    is_owned = getattr(lock, "_is_owned", None)
+    if not (callable(is_owned) and is_owned()) or (owner is not None and owner.mutation_lock is not lock):
+        return _SolveInputsHold()
+    key = id(network)
+    with _SOLVE_INPUTS_LOCK:
+        entry = _SOLVE_INPUTS.get(key)
+        if entry is not None and entry[0]() is network:
+            entry[2] += 1
+            return _SolveInputsHold(network, key, entry)
+    snapshot = _network_copy(network)  # complete before any reader can see it
+    with _SOLVE_INPUTS_LOCK:
+        entry = _SOLVE_INPUTS.get(key)
+        if entry is not None and entry[0]() is network:
+            entry[2] += 1
+            return _SolveInputsHold(network, key, entry)
+        entry = [weakref.ref(network), snapshot, 1]
+        _SOLVE_INPUTS[key] = entry
+    return _SolveInputsHold(network, key, entry, outermost=True)
+
+
 def _record_solve_inputs(network, config):
     """Called under the existing solve lock, after modelling inputs restore."""
-    active = PyPSAService.get_active_context()
-    if active.network is network:
-        ctx = copy.copy(active)
-        ctx.solver_state = {**active.solver_state, "solver_config": config}
+    # When this solve ran (UTC), saved with the project: the Results source-run line names it
+    # (control-strategy walkthrough 06). Stamped first, so a fingerprint failure after it (the caller then
+    # drops both fingerprints) never leaves the previous solve's time on this new dispatch.
+    network.meta["assistant_solve_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # A queued solve of another project runs in `solving_context(ctx)`: its
+    # own uploaded series (user_ts) belong in the fingerprint, as every later
+    # read hydrates them from disk (LC-18).
+    owner = _owning_context(network)
+    if owner is not None:
+        ctx = copy.copy(owner)
+        ctx.solver_state = {**owner.solver_state, "solver_config": config}
     else:
         ctx = PyPSAService.build_context()
         ctx.network = network
         ctx.solver_state["solver_config"] = config
-    network.meta["assistant_solve_input_fingerprint"] = _network_input_fingerprint(ctx)
-    network.meta["assistant_solve_exact_input_fingerprint"] = _network_input_fingerprint(ctx, exact=True)
+    with one_input_walk():  # issue 225: the two reads, and nothing between them
+        plain_digest = _network_input_fingerprint(ctx)
+        exact_digest = _network_input_fingerprint(ctx, exact=True)
+    network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
+    network.meta["assistant_solve_input_fingerprint"] = plain_digest
+    network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest

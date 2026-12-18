@@ -37,10 +37,28 @@ SNAPSHOTS = pd.date_range("2025-01-01", periods=24, freq="h")
 # Normalised daily demand shape — двойной peak (morning + evening), trough at
 # night. Multiplied onto each load's nominal MW below.
 _HOURS = np.arange(24)
+
+
+def _cpu_stable(x):
+    """``eh_templates._cpu_stable`` (the one copy), loaded by file path like ``main`` does."""
+    import importlib.util  # noqa: PLC0415
+
+    key = "_eh_templates_for_site"
+    mod = sys.modules.get(key)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(key, HERE / "eh_templates.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return mod._cpu_stable(x)
+
+
+# Array np.exp last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+# float.hex, so round right after the call (#1881, _cpu_stable).
 LOAD_SHAPE = (
     0.62
-    + 0.18 * np.exp(-((_HOURS - 8) ** 2) / 6.0)    # morning peak ~08:00
-    + 0.30 * np.exp(-((_HOURS - 19) ** 2) / 8.0)   # evening peak ~19:00
+    + 0.18 * _cpu_stable(np.exp(-((_HOURS - 8) ** 2) / 6.0))    # morning peak ~08:00
+    + 0.30 * _cpu_stable(np.exp(-((_HOURS - 19) ** 2) / 8.0))   # evening peak ~19:00
 )
 
 
@@ -59,10 +77,11 @@ def _verify_feasible(n: pypsa.Network, label: str, solver_config: dict | None = 
     from services.adequacy.energization import apply_energization
 
     apply_energization(test)
-    # A committable process unit is planned linearised, as the app does (process_uc auto): the
-    # binary MILP is the operational check's job and takes minutes on the staged plan.
-    from services.solver.process_uc import planning_uc_kwargs
+    # A committable process unit is planned as the app does (process_uc auto): linearised, or plain on
+    # the year base; the binary MILP is the operational check's job and takes minutes on the staged plan.
+    from services.solver.process_uc import planning_uc_kwargs, relax_for_plan
 
+    relax_for_plan(test, None)
     uc = planning_uc_kwargs(test, None)
     status, condition = test.optimize(solver_name="highs", multi_investment_periods=multi, **uc)
     if status != "ok" or condition != "optimal":
@@ -88,7 +107,7 @@ def _export(n: pypsa.Network, template_id: str) -> None:
 def build_3bus() -> pypsa.Network:
     n = pypsa.Network()
     n.name = "3-Bus Tutorial"
-    n.set_snapshots(SNAPSHOTS)
+    n.set_snapshots(SNAPSHOTS.copy())
 
     n.add("Carrier", "AC")
     n.add("Carrier", "gas", co2_emissions=0.20)
@@ -112,7 +131,7 @@ def build_3bus() -> pypsa.Network:
             "Load 1": 100.0 * LOAD_SHAPE,
             "Load 2": 80.0 * LOAD_SHAPE,
         },
-        index=SNAPSHOTS,
+        index=n.snapshots,
     )
 
     # Triangle of identical lines. x > 0 is required for the LOPF's linearised
@@ -137,7 +156,7 @@ def build_3bus() -> pypsa.Network:
 def build_ieee14() -> pypsa.Network:
     n = pypsa.Network()
     n.name = "IEEE 14-Bus"
-    n.set_snapshots(SNAPSHOTS)
+    n.set_snapshots(SNAPSHOTS.copy())
 
     n.add("Carrier", "AC")
     n.add("Carrier", "coal", co2_emissions=0.34)
@@ -180,7 +199,7 @@ def build_ieee14() -> pypsa.Network:
         lname = f"Load {b}"
         n.add("Load", lname, bus=f"Bus {b}", carrier="AC")
         load_cols[lname] = mw * LOAD_SHAPE
-    n.loads_t.p_set = pd.DataFrame(load_cols, index=SNAPSHOTS)
+    n.loads_t.p_set = pd.DataFrame(load_cols, index=n.snapshots)
 
     # Standard case14 branch impedances (r, x in p.u. on 100 MVA base). The
     # three original tap-changing transformers (4-7, 4-9, 5-6) are modelled as
@@ -257,7 +276,7 @@ def build_ieee39() -> pypsa.Network | None:
         return None
 
     net = load_case39_res()
-    n = to_pypsa(net, snapshots=SNAPSHOTS, res_cf=res_cf_for(net, len(SNAPSHOTS)))
+    n = to_pypsa(net, snapshots=SNAPSHOTS.copy(), res_cf=res_cf_for(net, len(SNAPSHOTS)))
     n.name = "IEEE 39-Bus (New England)"
     # Carriers are cosmetic for the study (the identity map is by unit id) but
     # the GUI's asset views and icons key off them.

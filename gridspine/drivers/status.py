@@ -22,12 +22,22 @@ boundary the backend calls, and it must not import an engine to answer "how
 far did this get".
 """
 import json
+import math
+import time
 from pathlib import Path
 
 import pandas as pd
 
+from gridspine.drivers.freshness import compare as _compare_inputs
+from gridspine.drivers.progress import PROGRESS_RECORD, PROGRESS_RUN
 from gridspine.drivers.year_study import REASON_SEP, STAGES
 from gridspine.schema.contracts import ContractError
+
+#: A live record whose `updated_at` is older than this belongs to a dead run.
+#: Its heartbeat (`drivers.progress.HEARTBEAT_S`) beats ten times in it; the
+#: writer and this reader share the host's clock. The solver releases the GIL
+#: while it solves (highspy), so a long solve does not stall the heartbeat.
+STALE_AFTER_S = 300.0
 
 #: The five states a stage can be in, in the order they appear in a run.
 STAGE_STATES = ("pending", "running", "done", "failed", "aborted")
@@ -67,13 +77,71 @@ def _n_selected(outdir: Path):
         return None
 
 
-def stage_status(outdir) -> dict:
+def _is_progress_file(name: str) -> bool:
+    """The progress pair, or the temp file `Progress._write` leaves if a kill
+    lands mid-write (`<name>.<random>.tmp`): part of the pair, not an artifact."""
+    return name in (PROGRESS_RUN, PROGRESS_RECORD) or any(
+        name.startswith(base + ".") and name.endswith(".tmp")
+        for base in (PROGRESS_RUN, PROGRESS_RECORD)
+    )
+
+
+def _live_record(outdir: Path) -> dict:
+    """The running run's live `progress.json`, or `{}`.
+
+    `{}` when there is none, it is unreadable, or it belongs to another run: its
+    nonce must match `progress.run`, which the current run wrote when it began
+    (a timestamp compare would trust two clocks).
+
+    `{}` too when the run is dead: a hard kill skips the run's cleanup and
+    leaves a record with a matching nonce, but also stops its heartbeat, so a
+    record whose `updated_at` is missing, not a finite number, or further than
+    `STALE_AFTER_S` from now either way is not overlaid, and no elapsed time grows for a run that is gone (project-io 13).
+    """
+    try:
+        body = json.loads((outdir / PROGRESS_RECORD).read_text())
+        run = (outdir / PROGRESS_RUN).read_text().strip()
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(body, dict) or not run or body.get("run") != run:
+        return {}
+    beat = body.get("updated_at")
+    # A finite real number: a bool is not a time (GK A R4), NaN and inf are not
+    # a heartbeat. One further ahead than the bound is a clock step, not a beat.
+    if isinstance(beat, bool) or not isinstance(beat, (int, float)):
+        return {}
+    try:
+        beat = float(beat)  # an integer too large for a float overflows
+    except OverflowError:
+        return {}
+    if not math.isfinite(beat) or abs(time.time() - beat) > STALE_AFTER_S:
+        return {}
+    try:
+        return {
+            "stage": str(body["stage"]),
+            "done": int(body["done"]),
+            "total": int(body["total"]),
+            "stage_started_at": (float(body["stage_started_at"])
+                                 if body.get("stage_started_at") is not None else None),
+        }
+    except (KeyError, TypeError, ValueError):
+        return {}
+
+
+def stage_status(outdir, inputs: dict | None = None) -> dict:
     """Per-stage state, the selection, and the error artifact if there is one.
 
     Returns ``{"status", "resumable", "error", "selected_hours",
     "converged_hours", "bundles", "stages": {stage: {"state", "done",
     "total"}}}``. `status` is the run's own: `not started`, `running`,
     `completed`, `failed` or `aborted`.
+
+    `inputs` is `drivers.freshness.run_inputs` of the study's config as it is
+    NOW. Given, the answer adds `freshness` (`current`, `stale`, or `unknown`
+    when it cannot be judged), `stale_inputs`, what changed since the run
+    started, and `freshness_reason` for an unknown
+    (`drivers.freshness.compare`); `status` stays the run's own. A stale run is not
+    `resumable`: resuming would reuse a dispatch computed from the old inputs.
     """
     outdir = Path(outdir)
     manifest = _manifest(outdir)
@@ -105,7 +173,17 @@ def stage_status(outdir) -> dict:
     # A directory with nothing in it has not started; one with any artifact has.
     # Without this the first stage would read `running` for a study that was
     # only ever created — the difference the UI shows as a queued job.
-    started = outdir.is_dir() and any(outdir.iterdir())
+    #
+    # The progress pair (`progress.run`, `progress.json`) is written as a run
+    # begins, so it counts as started only while the record is live: a run that
+    # just began reads `running`. A hard kill (project-io 13) leaves the pair
+    # behind with a stopped heartbeat; `_live_record` — the one test of
+    # liveness — then says it is dead, and the pair alone must not make the
+    # study read as started (project-io 14).
+    live = _live_record(outdir)
+    started = outdir.is_dir() and (
+        bool(live) or any(not _is_progress_file(f.name) for f in outdir.iterdir())
+    )
 
     stages, blocked = {}, False
     for stage in STAGES:
@@ -121,9 +199,19 @@ def stage_status(outdir) -> dict:
         else:
             state = "running" if _previous_done(stages, stage, started) else "pending"
             blocked = True
+        # The running stage's own artifacts appear only when it ends; the live
+        # record (`progress.json`, written by the run) says how far it is.
+        # Disk still wins: a stage done on disk, or failed, ignores it.
+        record = live if state == "running" and live.get("stage") == stage else {}
+        if total is None and record.get("total", 0) > 0:
+            # Clamped: a record counts work, it never completes a stage.
+            total = record["total"]
+            done = min(max(record["done"], 0), total)
         if total is None:
             done, total = (1, 1) if state == "done" else (0, 1)
         stages[stage] = {"state": state, "done": int(done or 0), "total": int(total or 0)}
+        if record.get("stage_started_at") is not None:
+            stages[stage]["elapsed_s"] = round(max(0.0, time.time() - record["stage_started_at"]), 1)
 
     failed = next((s for s in STAGES if stages[s]["state"] in ("failed", "aborted")), None)
     if failed is not None:
@@ -135,9 +223,12 @@ def stage_status(outdir) -> dict:
     else:
         status = "not started"
 
-    return {
+    freshness = _compare_inputs(outdir, inputs) if inputs is not None else None
+    resumable = (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file()
+    out = {
         "status": status,
-        "resumable": (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file(),
+        # A run of unknown freshness keeps today's answer (GK A P07-5).
+        "resumable": resumable and (freshness is None or freshness[0] != "stale"),
         "error": errors.get(failed) if failed else None,
         "selected_hours": [int(h) for h in manifest.get("selected_hours", _selected_hours(outdir))],
         "converged_hours": [int(h) for h in manifest.get("converged_hours", [])],
@@ -148,6 +239,9 @@ def stage_status(outdir) -> dict:
         # form; `drivers.readback.readback_status` has the whole summary.
         "readback": _readback_short(outdir),
     }
+    if freshness is not None:
+        out["freshness"], out["stale_inputs"], out["freshness_reason"] = freshness
+    return out
 
 
 def _readback_short(outdir: Path) -> dict:

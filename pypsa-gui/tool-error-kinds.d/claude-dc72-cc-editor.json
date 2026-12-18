@@ -1,0 +1,8 @@
+{
+ "kinds": {
+  "cc_write_failed": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the disk or the folder's permissions refused the lock or the write, so nothing was changed. The model says the project folder must be writable and asks to try again."
+  }
+ }
+}

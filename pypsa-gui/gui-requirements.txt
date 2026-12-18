@@ -43,6 +43,7 @@ fastapi==0.139.2
 uvicorn==0.51.0
 starlette==1.3.1
 pydantic==2.13.4
+pydantic-core==2.46.4
 pydantic-settings==2.14.2
 pydantic-extra-types==2.11.1
 SQLAlchemy==2.0.50
@@ -71,6 +72,8 @@ lightsim2grid==0.10.1
 PyYAML==6.0.3        # gridspine's unit-template library is YAML. `yaml` was
                      # already a hidden import (pypsa loads it lazily); it is
                      # now a direct, unguarded import of shipped code too.
+timezonefinder==9.2.0  # the site time zone from the confirmed site location
+                       # (services/site_timezone.py); pixi.toml's exact pin.
 
 # ── imported INSIDE a function body, so nothing above notices they are gone ──
 #
@@ -104,6 +107,9 @@ defusedxml==0.7.1    # openpyxl hardens its XML parsing (entity expansion,
                      # it parses every uploaded workbook. Nothing imports it
                      # by name, so the scan cannot see the need; without it
                      # the app parses hostile XML and nothing fails.
+lxml==6.1.1          # PLEXOS import (`gridspine/ingest/plexos_xml.py`) parses
+                     # the model XML with it, reached only through the import
+                     # registry's string lookup. Version from pixi.lock.
 Jinja2==3.1.6        # matpower export (`io.py:125`), unguarded. Was reaching
                      # the bundle only as an undeclared transitive — it worked
                      # by luck, and a resolver change would have made it the
@@ -161,3 +167,9 @@ python-docx==1.2.0   # decision-study report DOCX (`services/study/
 # ones installed in the desktop environment on 2026-09-29.
 shapely==2.1.2       # boundary bbox / padding for the Overpass query
 pillow==12.3.0       # Terrarium PNG decode for the terrain grid
+# ── must-stay-on feeder scoping (services/adequacy/critical_feeders.py) ─────
+# Already ships transitively (pypsa depends on it); pinned because
+# `_on_supply_paths` imports it UNGUARDED (node connectivity for unread
+# feeders, GK A R2'), and test_packaging_requirements refuses to trust a
+# transitive presence. Version from pixi.lock (the desktop environment).
+networkx==3.6.1

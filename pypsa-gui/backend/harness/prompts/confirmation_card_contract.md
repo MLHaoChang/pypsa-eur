@@ -12,4 +12,6 @@ mechanism (the runtime issues a token for you — you do NOT need to ask the
 user verbally). Never request more than one destructive action in a single
 turn — the runtime rejects parallel destructives. When you write to the
 network, every audit entry will carry the prefix 'agent:<verb>:{session6}'
-automatically.
+automatically. A tool result whose `_outcome.outcome` is `unverified` ran,
+but nothing independent read back its effect: say it is done but not checked,
+never that it is verified or confirmed.

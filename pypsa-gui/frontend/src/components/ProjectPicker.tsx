@@ -51,7 +51,8 @@ export default function ProjectPicker({
   const open = new Set(alreadyOpen)
   const needle = filter.trim().toLowerCase()
   const filtered = (projects as ProjectInfo[])
-    .filter(p => p.name.toLowerCase().includes(needle))
+    // A bundle future opens from its base's "Three futures" node, not here.
+    .filter(p => !p.bundle_owned && p.name.toLowerCase().includes(needle))
 
   return (
     <>
@@ -97,7 +98,7 @@ export default function ProjectPicker({
                     onClick={e => { e.stopPropagation(); if (!missing) onPick(p.name) }}
                     title={missing
                       ? 'This project’s files are missing from disk'
-                      : isOpen ? `Switch to the open '${p.name}' tab` : `Open '${p.name}'`}
+                      : isOpen ? `Switch to the open “${p.name}” tab` : `Open “${p.name}”`}
                     className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors
                       ${missing ? 'opacity-50 cursor-not-allowed'
                         : isCurrent ? 'bg-accent/5' : 'hover:bg-accent/5'}`}

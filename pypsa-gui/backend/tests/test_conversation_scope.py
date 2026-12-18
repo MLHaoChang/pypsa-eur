@@ -159,7 +159,7 @@ def test_previous_run_is_latest_distinct_checked_run_not_latest_answer(
     )
     assert len(provider.requests) == 1
     assert approval(frames)["receipt"]["request_complete"]
-    assert "-30 EUR" in public_text(frames)
+    assert "-€\u00a030" in public_text(frames)
     assert "comparison_evidence_id" in approval(frames)["receipt"]["request_scope"]
     assert (
         "260"
@@ -189,7 +189,7 @@ def test_changed_current_run_compares_with_last_checked_baseline(solved, convers
         },
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "30 EUR" in public_text(frames)
+    assert "€\u00a030" in public_text(frames)
 
 
 def test_ambiguous_cost_prompts_choice_and_keeps_pending_scope(solved, conversation):
@@ -211,7 +211,7 @@ def test_ambiguous_cost_prompts_choice_and_keeps_pending_scope(solved, conversat
     )
     assert len(provider.requests) == 1
     assert approval(frames)["receipt"]["request_complete"]
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
 
 
 def test_marginal_choice_is_not_relabelled_total_cost(solved, conversation):
@@ -220,22 +220,40 @@ def test_marginal_choice_is_not_relabelled_total_cost(solved, conversation):
         "Marginal dispatch expenditure", {"marginal_expenditure": 170}
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "170 EUR" in public_text(frames)
+    assert "€\u00a0170" in public_text(frames)
     assert "Total cost on the declared basis" not in public_text(frames)
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"binding_generation": 4},
-        {"ui_context": {"selected_component": {"class": "Generator", "name": "G2"}}},
-    ],
-)
-def test_changed_binding_or_selection_requires_clarification(
-    solved, conversation, change
-):
+def moved_binding(sid, part):
+    """Forge the server's stored binding: another owner or project, same generation (AA-20)."""
+    session = chat_service.get_or_create_session(sid)
+    owner, project, generation = session.assurance_context["binding"]
+    other = "someone-else" if part == "owner" else str(uuid.uuid4())
+    session.assurance_context["binding"] = (
+        (other, project, generation) if part == "owner" else (owner, other, generation)
+    )
+    return session
+
+
+@pytest.mark.parametrize("part", ["owner", "project"])
+def test_changed_binding_requires_clarification(solved, conversation, part):
+    # AA-20: a new binding_generation alone is a new send, not a changed scope;
+    # the owner or the project changing still refuses.
     conversation("Check this run.", VALUES, checked_scope=scope(solved))
-    frames, provider = conversation("Show those results again.", **change)
+    session = moved_binding(conversation.sid, part)
+    frames, provider = conversation("Show those results again.")
+    text = clarified(frames, provider, "conversation_scope_changed")
+    assert "The project or selected component changed." in text
+    assert "browser binding" not in text
+    assert session.assurance_context is None
+
+
+def test_changed_selection_requires_clarification(solved, conversation):
+    conversation("Check this run.", VALUES, checked_scope=scope(solved))
+    frames, provider = conversation(
+        "Show those results again.",
+        ui_context={"selected_component": {"class": "Generator", "name": "G2"}},
+    )
     clarified(frames, provider, "conversation_scope_changed")
 
 
@@ -295,6 +313,59 @@ def test_incompatible_basis_does_not_choose_another_baseline(solved, conversatio
     clarified(frames, provider, "previous_compatible_run_required")
 
 
+def _resolved(solved):
+    solved.network.generators.at["G1", "p_nom"] = 30
+    assert solved.network.optimize(solver_name="highs") == ("ok", "optimal")
+    workflow_tools._record_solve_inputs(
+        solved.network, solved.solver_state["solver_config"]
+    )
+
+
+def test_another_window_does_not_compare(solved, conversation):
+    # AA-09 S2 (window): basis is test_incompatible_basis_does_not_choose_another_baseline.
+    first, _ = conversation("Check this run.", VALUES, checked_scope=scope(solved))
+    assert approval(first)["receipt"]["request_complete"]
+    _resolved(solved)
+    # The re-solved run's last hour: 7 MWh at 10 EUR/MWh, 30 MW x 3 EUR/MW fixed.
+    second, _ = conversation(
+        "Show those results from 2026-01-01T01:00:00 to 2026-01-01T01:00:00.",
+        {
+            "dispatch_energy": 7,
+            "marginal_expenditure": 70,
+            "peak_dispatch": 7,
+            "annual_fixed_cost": 90,
+            "allocated_fixed_cost": 90,
+            "total_cost": 160,
+        },
+    )
+    assert approval(second)["receipt"]["request_complete"]
+    frames, provider = conversation("Compare that with the previous run.")
+    clarified(frames, provider, "previous_compatible_run_required")
+
+
+def test_another_period_does_not_compare(solved, conversation):
+    # AA-09 S2 (period): same window and snapshot count, other objective weights.
+    first, _ = conversation("Check this run.", VALUES, checked_scope=scope(solved))
+    assert approval(first)["receipt"]["request_complete"]
+    solved.network.snapshot_weightings["objective"] = 2.0
+    _resolved(solved)
+    frames, provider = conversation("Compare that with the previous run.")
+    clarified(frames, provider, "previous_compatible_run_required")
+
+
+def test_another_unit_does_not_compare(solved, conversation, monkeypatch):
+    # AA-09 S2 (unit): the definition changed after the baseline was sealed. The
+    # baseline record no longer re-verifies, so the turn names it unavailable.
+    from harness import calculations
+
+    first, _ = conversation("Check this run.", VALUES, checked_scope=scope(solved))
+    assert approval(first)["receipt"]["request_complete"]
+    _resolved(solved)
+    monkeypatch.setitem(calculations.DEFINITIONS["total_cost"], "unit", "USD")
+    frames, provider = conversation("Compare that with the previous run.")
+    clarified(frames, provider, "baseline_unavailable")
+
+
 def test_expired_baseline_does_not_fall_back_to_another_run(
     solved, conversation, monkeypatch
 ):
@@ -320,7 +391,7 @@ def test_window_followup_preserves_basis_and_metrics(solved, conversation):
     result = approval(frames)["receipt"]
     assert result["request_complete"]
     assert result["request_scope"]["cost_basis"] == scope(solved)["cost_basis"]
-    assert "130 EUR" in public_text(frames) and "230 EUR" not in public_text(frames)
+    assert "€\u00a0130" in public_text(frames) and "€\u00a0230" not in public_text(frames)
 
 
 def test_full_horizon_default_becomes_explicit_prior_window_on_followup(
@@ -340,7 +411,7 @@ def test_full_horizon_default_becomes_explicit_prior_window_on_followup(
     assert result["request_complete"]
     assert result["request_scope"]["end"] == "2026-01-01T01:00:00"
     assert all(s["requested_snapshots"] == 2 for s in result["result_slots"])
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
 
 
 def test_historical_followup_keeps_the_explicit_retained_run(solved, conversation):
@@ -354,7 +425,7 @@ def test_historical_followup_keeps_the_explicit_retained_run(solved, conversatio
     assert result["request_complete"]
     assert result["request_scope"]["retain"] is True
     assert result["request_scope"]["evidence_id"] == eid
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
     frames, provider = conversation("Compare that with the previous run.")
     clarified(frames, provider, "current_run_required")
 
@@ -364,7 +435,7 @@ def test_followup_cannot_certify_unsolved_changed_inputs(solved, conversation):
     solved.network.generators.at["G1", "p_nom"] = 30
     frames, _ = conversation("Show those results again.", {})
     assert approval(frames)["receipt"]["request_complete"] is False
-    assert "230 EUR" not in public_text(frames) and "260 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames) and "€\u00a0260" not in public_text(frames)
     frames, provider = conversation("Show those results again.")
     clarified(frames, provider, "conversation_scope_required")
 
@@ -392,7 +463,7 @@ def test_network_marginal_choice_uses_network_population(solved, conversation):
     assert result["request_complete"]
     assert result["request_scope"]["profile"] == "network-linear-cost/1"
     assert result["request_scope"]["entity_id"] == "network"
-    assert "170 EUR" in public_text(frames)
+    assert "€\u00a0170" in public_text(frames)
 
 
 def test_legacy_key_results_also_seed_bounded_followups(solved, conversation):
@@ -472,7 +543,7 @@ def test_invalid_basis_keeps_clarification_pending_until_valid_reply(
         "Price year 2026; annual fixed cost fraction 0.5.", {"total_cost": 200}
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "200 EUR" in public_text(frames)
+    assert "€\u00a0200" in public_text(frames)
 
 
 def test_clarification_preserves_existing_turn_budget(
@@ -553,4 +624,4 @@ def test_repeat_of_a_comparison_keeps_its_baseline_and_delta_slots(
     assert {"cost_delta", "cost_change_percent"} <= {
         s["metric"] for s in result["result_slots"]
     }
-    assert "30 EUR" in public_text(repeated)
+    assert "€\u00a030" in public_text(repeated)

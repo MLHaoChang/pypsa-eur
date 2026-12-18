@@ -64,9 +64,14 @@ def isolated_reader(tmp_path, results, panels, edits=()):
         'pypsa-gui/backend/smoke/assistant_inventory.py',
         'pypsa-gui/backend/harness/__init__.py',
         'pypsa-gui/backend/harness/catalogue.py',
+        # RETRO-FRAG-1: the builders, the merge and the tool fragments it reads.
+        'pypsa-gui/backend/harness/catalogue_base.py',
+        'pypsa-gui/backend/harness/tool_fragments.py',
+        *(str(p.relative_to(ROOT)) for p in (ROOT / 'pypsa-gui/backend/harness/catalogue_tools').glob('*.py')),
         'pypsa-gui/backend/harness/toolsets.py',
         'pypsa-gui/backend/models/energy_hub.py',
         'pypsa-gui/backend/services/adequacy/mc.py',
+        'pypsa-gui/backend/services/campus_island_report.py',
         'pypsa-gui/backend/services/asset_schema/attrs_doc.py',
         'pypsa-gui/backend/harness/assurance_coverage.py',
         'pypsa-gui/backend/harness/assurance.py',
@@ -81,7 +86,7 @@ def isolated_reader(tmp_path, results, panels, edits=()):
         assert old in text, f'{old!r} not in {relative}'
         target.write_text(text.replace(old, new, 1))
     for relative, source in (
-        ('pypsa-gui/frontend/src/pages/Results.tsx', results),
+        ('pypsa-gui/frontend/src/pages/results/resultTabs.ts', results),
         ('pypsa-gui/frontend/src/store/uiStore.ts', panels),
     ):
         target = tmp_path / relative
@@ -151,8 +156,9 @@ def test_every_tool_target_and_channel_maps_to_a_declared_adapter(tmp_path):
             *assurance['output_channels'].values()} <= set(adapters)
     checked = {t['name'] for t in tools if adapters[t['assurance_adapter']]['status'] == 'checked'}
     assert checked == set(assurance['checked_tools']) == {
-        'get_component', 'get_timeseries', 'list_components', 'update_component',
-        'ui_open_panel'}
+        'compare_project_runs', 'get_aggregate_load', 'get_component', 'get_run_evidence',
+        'get_timeseries', 'list_components', 'update_component', 'ui_open_panel',
+        'read_import_preview'}  # project-io 05 S3
     assert all(a['status'] in {'checked', 'unvalidated'} for a in adapters.values())
     assert all(a.get('pending') for a in adapters.values() if a['status'] == 'unvalidated')
     assert set(assurance['output_channels']) >= {'stream_tokens', 'history_replay', 'tts', 'answer_export'}

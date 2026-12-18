@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The grid-compliance scorecard's three SSTI damaged-output notes (a worst or least-margin row missing its labels, and a run that wrote no torsional margin for a series resonance) now read the one plain "could not be checked" line instead of raw column names, with the cause in the log.

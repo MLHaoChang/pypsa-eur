@@ -76,6 +76,15 @@ pipeline, `backend/routers/gridspine.py`), the adequacy studies (frontier, mc,
 fmea_sweep, margin_loop, coupling_loop, eh_study; `STUDY_KEYS` in
 `backend/services/project_context.py`)
 
+**Supply architecture** (homer-parity 03a):
+One combination of a Project's supply groups (PV, wind, battery, genset, grid
+supply) that can serve its load; HOMER Pro's "architecture". A decision study
+compares them by solving one throw-away fork each with the other groups'
+assets omitted (removed, never sized to zero), so each row is that
+architecture's best system (`backend/services/study/supply_architectures.py`).
+_Avoid_: architecture (unqualified: it already names the data-centre power
+chain, AC / MV UPS / 800 VDC, `backend/services/dc_architecture.py`), system type
+
 **Vintage**:
 A per-investment-period capacity bound on a component
 (`backend/routers/vintage.py`). Multi-period work expands these transiently
@@ -96,6 +105,15 @@ configured `p_nom` / `s_nom` / `e_nom`). It is a real run of a **fixed
 design**: its results and commercial records stand. The sweep's operational
 re-solve, which also freezes sizes, is a transient check and commits nothing.
 _Avoid_: dispatch-only, operational run (the sweep's term), extendable off
+
+**Plan-vs-operation gap**:
+The operational run (rolling, sizing off) against the **full-horizon dispatch
+on the same sizes**: one solve over the whole horizon, with the same sizes,
+initial charge and non-cyclic storage (`services/solver/operational_gap.py`,
+`GET /api/results/operational_gap`). gap = operational − reference, from
+PyPSA opex only. It is the cost of no look-ahead past each window, not a
+forecast error. It reads None with a flag when it is missing or stale.
+_Avoid_: forecast gap, plan error
 
 **Unavailable**:
 The state of a figure the backend could not resolve, as distinct from a figure
@@ -118,6 +136,14 @@ holds no geometry of its own, and a Site holds no electrical result. Neither
 word replaces the other: Site for the drawn plot and placements, campus study
 for the transformer, compensation, short-circuit and grid-code analysis.
 _Avoid_: campus (unqualified), plant, zone (a zone is the packer's placement band)
+
+**Deployment unit** (DU; DC 14, `dc_load.layout`):
+One repeated block of a data-centre campus on its own MV radial feeder, with one
+transformer group per load class (compute, support, chillers, mechanical); a
+**core unit** carries the site-wide services. The **campus layout** is N units
+plus the core. Only the campus study's electrical net and its readers see units;
+the energy model keeps one lumped campus. Shown as "DU" after the first use.
+_Avoid_: block, pod, hall (a hall is the rack breakdown's room)
 
 **Lineage** (campus study, campus-IC 04):
 One piece of campus equipment across its purchases: the first purchase and the
@@ -188,6 +214,16 @@ API credentials; without them the backend refuses with a 422 that names the
 setup (`cds_preflight` → `CdsCredentialError`).
 _Avoid_: weather cache, ERA5 database, download folder
 
+**Cutout record**:
+The project's note, per applied profile target, of the cutout its series came
+from: the cutout's own bbox, weather year and sha256 (`profile_cutouts` in
+`metadata.json`, written by `weather_prefs.record_cutouts`). The project keeps
+the series, never the cutout's cells (owner decision PROJ-WEATHER-1). Undo
+puts the record back with the profile. Known limits: it is written at apply
+time, so closing without saving keeps it (as `eh_template.json` does), and an
+entry for a target later deleted or renamed stays.
+_Avoid_: weather copy, cutout snapshot
+
 **Profile preset**:
 A named bundle of technology parameters — a wind turbine or solar
 panel/orientation — that the generator resolves into engine params
@@ -221,6 +257,21 @@ utilisation × PUE(ambient), split by `critical_share` over `it_load` and
 `cooling` (`backend/services/dc_load_profile.py`). Chosen with a create body
 `{"dc_load": {...}}`; without it the template keeps its load.
 _Avoid_: GPU profile generator (that's `profile_gen`, renewables)
+
+**Curtailable load**:
+The share of a data centre's facility load (`curtailable_share` of
+`it_load + cooling`) the solve may leave unserved at the spec's
+`curtailment_price_eur_per_mwh`, a resource like demand response and never
+unserved energy (DC-07 S2, `backend/services/solver/dc_curtailment.py`). It
+runs on `dc_mv` only, never above the cooling load. With
+`curtail_max_duration_h` = D, every run of D plus one snapshot of weighted
+hours holds at most D × share × the run's peak facility load. That is an
+energy proxy: curtailment can still be spread; consecutive hours are not
+enforced; carried across operational windows (DC-07 C20: under the
+operational run, the final dispatch before a window's start enters each run
+that spans it; plain rolling with a duration is refused). A solve records it
+under `n.meta["dc_curtailment"]`.
+_Avoid_: load shedding (the involuntary VoLL tier), DSR (the bus opt-in tier)
 
 **Dynamic envelope**:
 The sub-hourly behaviour of an AI-training load that the LP never sees, per
@@ -267,6 +318,70 @@ from each unit's effective control: `grid_forming`, `synthetic_inertia`,
 mode the island study does not credit, such as a GFM on PV, is listed as
 `not_credited`, not offered. The grid-readiness check reads these.
 _Avoid_: ancillary service (that's a market product), capability
+
+**Parameter catalogue**:
+The one declaration of every asset type and every user-settable parameter,
+served at `GET /api/catalogue` (code: `catalogue` in `backend/services/asset_schema/`).
+Project-free: its body never depends on a project.
+_Avoid_: schema (that is the route shape), field labels, tool catalogue (that is
+`harness/catalogue.py`), Library (that holds values, not declarations).
+
+**Entry**:
+One parameter in the Parameter catalogue. It has a stable **entry id**
+(`generator.capacity`, frozen once shipped, listed in `catalogue.ids.txt`), a
+**plain name** ("Capacity", on every screen, chat reply and report) and a
+**model name** (`p_nom`, the raw engine column, shown only on the guide's
+"In model files" line).
+
+**Asset type**:
+One kind of thing a user places (PV field, transformer, battery). Several asset
+types map onto one Component class.
+
+**Function**:
+What a study does with the model: Dispatch, Capacity expansion, Load flow,
+Short circuit, Grid compliance, Adequacy, Finance. A function **needs** some
+entries (a missing one blocks its run), **uses** others and ignores the rest.
+
+**Depth**:
+How much of an asset's catalogue a view shows: *Essentials* (the Guided set),
+*Basic*, *Advanced*, *Full detail*. Code value `essentials` replaces `key_param`.
+
+**Function lens**:
+A filter that shows only the assets and entries one function reads.
+
+**Parameter guide**:
+The in-app help drawer generated from the catalogue (WIKI-1): one **guide entry**
+per entry, asset type, group and function (`guide/<id>.md`).
+
+**Assumed**:
+A value the user has not supplied, filled from a Generic default. Marked in
+every view and listed in the Assumptions ledger. A catalogue default is shown,
+never written into a network.
+
+**Import preview**:
+What a file import shows before it creates anything (IMPORT-FLOW-1): what the files
+hold, then every item the import does not carry and every value it had to choose, in
+plain names (RAW-NAMES-1), then the warnings. "Create project" makes a **new** project
+and never overwrites one. Its words:
+- **Not carried**: a source item the importer could not map into a project, with the reason.
+- **Assumed**: a value the file did not give and the importer chose, with why (the
+  assumed-rating markers `s_nom_source`, `p_nom_source`, `marginal_cost_source` read
+  "assumed" or "file"). In the preview this is the importer's choice; the Generic-default
+  **Assumed** above is the same word for a value the user has not supplied.
+- **Applied (suggested)**: a suggestion the user accepted in the preview. It moves its row
+  out of Not carried or Assumed in the stored import report (project-io 05). A suggestion
+  not accepted stays listed as "Suggested (not applied)".
+
+**Bundle manifest**:
+The checksum list inside a project file (`.pypsaproj.zip`) that lets an import detect a
+damaged file. A bundle without one still imports, and the import preview says
+"no manifest, so nothing was checked for damage" with the other warnings. The preview
+also says in plain words what the import clears (the `stripped_note`).
+
+**Network not saved yet**:
+The state after a raw `.nc`, `.m` or `.xlsx` import into the Project Data modal: the
+loaded network belongs to no project. The sidebar says so and offers "Save as project";
+exports are named after the file until then.
 
 ## Project flow language
 
@@ -598,3 +713,11 @@ cost is the lost tonnes, priced by the Lost-production value, not a start-up
 cost (design §1.2, §2.3).
 _Avoid_: start-up cost (PyPSA's own attribute, unweighted by the time-step
 weighting)
+
+**Island-capability break-even**:
+The yearly value of being able to island at which the investment case's NPV is
+0: a threshold the island capability would have to reach, shown beside the NPV
+and never added to it (`backend/services/finance/breakeven.py`, `LABEL`). It is
+not the grid-extension break-even distance km\*, which compares extending the
+grid with supplying the site off-grid. The JSON keys keep `island_breakeven`.
+_Avoid_: island break-even, break-even distance (that is km\*)

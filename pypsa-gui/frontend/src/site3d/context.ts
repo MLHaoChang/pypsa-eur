@@ -20,9 +20,9 @@ export type HeightAt = (x: number, y: number) => number
 
 /** Ribbon width per line kind, metres (a two-lane service road, a track bed, a fence line, a wire's shadow). */
 export const RIBBON_WIDTH_M: Record<ContextLineKind, number> = { road: 6, rail: 3, fence: 0.6, power_line: 1.2 }
-export const RIBBON_COLOR: Record<ContextLineKind, string> = { road: '#4b5563', rail: '#7c6f64', fence: '#9ca3af', power_line: '#6b7280' }
-export const AREA_COLOR: Record<ContextAreaKind, string> = { water: '#7fb3d5', power_substation: '#c7bfe6', landuse: '#000000' }
-export const BUILDING_COLOR = '#c9c3b8'
+export const RIBBON_COLOR: Record<ContextLineKind, string> = { road: '--color-scene-road', rail: '--color-scene-rail', fence: '--color-scene-fence', power_line: '--color-scene-power-line' }
+export const AREA_COLOR: Record<ContextAreaKind, string> = { water: '--color-scene-context-water', power_substation: '--color-scene-substation', landuse: 'black' }
+export const BUILDING_COLOR = '--color-scene-building'
 /** ODbL credit, shown whenever context data is drawn (not read from the cached document). */
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors (ODbL)'
 

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Investment-case figures (NPV, IRR, LCOE, LCOS and degraded cash rows) are now the same to the last digit on every host CPU, so a checked answer no longer fails replay because the case was re-run on another machine. Figures stored before this fix may differ from a fresh re-run in the last digits.

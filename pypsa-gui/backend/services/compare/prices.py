@@ -13,6 +13,7 @@ scope.
 from __future__ import annotations
 
 import numpy as np
+from harness.solve_validity import mip_price_limit
 from models.schemas import (
     CarrierPeriodValue,
     CarrierPriceStats,
@@ -24,7 +25,29 @@ from services.compare.support import (
 from services.results.load_frames import corrected_marginal_prices
 
 
-def _compute_prices_summary(n, periods, is_multi, has_solve) -> PricesComparison:
+def weighted_stats(values, weights_arr):
+    """Weighted (mean, median, p90) of finite values; zeros when there is no weight.
+
+    One rule for every price surface: Compare here and the retained prices
+    digest (services/results/prices_digest.py)."""
+    if values.size == 0 or weights_arr.sum() <= 0:
+        return 0.0, 0.0, 0.0
+    # Weighted mean (analytic), median + p90 from sorted + cumulative weight.
+    mean = float((values * weights_arr).sum() / weights_arr.sum())
+    order = np.argsort(values)
+    sv = values[order]
+    sw = weights_arr[order]
+    cum = np.cumsum(sw)
+    total = cum[-1]
+    def _quantile(q):
+        target = q * total
+        idx = int(np.searchsorted(cum, target))
+        idx = min(max(idx, 0), sv.size - 1)
+        return float(sv[idx])
+    return mean, _quantile(0.5), _quantile(0.9)
+
+
+def _compute_prices_summary(n, periods, is_multi, has_solve, *, price_limit=...) -> PricesComparison:
     """
     Marginal price view. Builds:
 
@@ -50,6 +73,13 @@ def _compute_prices_summary(n, periods, is_multi, has_solve) -> PricesComparison
 
     if not has_solve:
         return PricesComparison()
+    # assistant-assurance 17: a MIP's 0.0 bus prices are not prices.
+    # `price_limit` is the caller's judgement of the solve that wrote them
+    # (Compare: `routers.compare._price_limit`); without one, `n` under defaults.
+    if price_limit is ...:
+        price_limit = mip_price_limit(n, None)
+    if price_limit is not None:
+        return PricesComparison(unavailable_reason=price_limit)
     # Curtailment-cost-corrected duals (same merit-order correction the Results
     # Prices tab applies), so the duration curve / mean / max / min match.
     # from_state=False → read this bundle's own buses_t, not the live snapshot.
@@ -98,22 +128,7 @@ def _compute_prices_summary(n, periods, is_multi, has_solve) -> PricesComparison
     else:
         duration_curve = []
 
-    def _stats(values, weights_arr):
-        if values.size == 0 or weights_arr.sum() <= 0:
-            return 0.0, 0.0, 0.0
-        # Weighted mean (analytic), median + p90 from sorted + cumulative weight.
-        mean = float((values * weights_arr).sum() / weights_arr.sum())
-        order = np.argsort(values)
-        sv = values[order]
-        sw = weights_arr[order]
-        cum = np.cumsum(sw)
-        total = cum[-1]
-        def _quantile(q):
-            target = q * total
-            idx = int(np.searchsorted(cum, target))
-            idx = min(max(idx, 0), sv.size - 1)
-            return float(sv[idx])
-        return mean, _quantile(0.5), _quantile(0.9)
+    _stats = weighted_stats
 
     mean_total, median_total, p90_total = _stats(vals_clean, w_full)
     mean_pp: dict[str, float] = {}

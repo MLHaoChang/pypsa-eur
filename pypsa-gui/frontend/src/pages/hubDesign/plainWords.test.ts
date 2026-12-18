@@ -1,9 +1,15 @@
 // P24-FE re-gate R8 and notes: every rule of the Improve card's glossary has a
 // case, including the review effects the three templates do not reach.
 import { describe, expect, it } from 'vitest'
-import { costTileLabel, evidenceValue, kpiMoney, plainIds, plainWords } from './plainWords'
+import { costTileLabel, evidenceValue, feederAdvice, plainIds, plainWords } from './plainWords'
+import { GROUP_TITLES } from './holdWords'
 
 describe('plainWords', () => {
+  it('a feeder-bound title names the bus and feeder as the project does (GK A F6\')', () => {
+    expect(plainWords('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; it_bus, behind site_transformer, could add up to 43.8 h/yr that the study did not resolve'))
+      .toBe('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; IT bus, behind Site transformer, could add up to 43.8 h/yr that the study did not resolve')
+  })
+
   it('a bare dtc_planning (dtc_critical_unserved effect)', () => {
     expect(plainWords('size what islanded operation needs (dtc_planning)'))
       .toBe('size what islanded operation needs (a plan for running without the grid)')
@@ -70,17 +76,45 @@ describe('plainWords', () => {
 
 describe('plainWords: the dominant-risk line names the unit in plain words (UX audit M5)', () => {
   it('a raw id before "carries … of ranked Link risk" becomes its display name', () => {
+    // The share is of the ranked connections only: the plain line keeps
+    // that scope (asset-investment walkthrough 2026-11-17, issue 04).
     expect(plainWords('site_transformer carries 100% of ranked Link risk'))
-      .toBe('Site transformer accounts for 100% of the outage risk')
+      .toBe('Site transformer accounts for 100% of the outage risk from links')
     expect(plainWords('grid_import carries 62.5% of ranked Link risk'))
-      .toBe('Grid import accounts for 62.5% of the outage risk')
+      .toBe('Grid import accounts for 62.5% of the outage risk from links')
+  })
+  it('leads with the share of all ranked risk when the review states it', () => {
+    // Hand check: 657,000 / (657,000 + 3 × 302,114) = 42 %.
+    expect(plainWords('hospital_feeder carries 100% of ranked Link risk (42% of all ranked risk)'))
+      .toBe('Hospital feeder: 42% of the outage risk, and all of the risk from links')
   })
 })
 
-describe('kpiMoney (UX audit M8): money in a sentence at the KPI tile rounding', () => {
-  it('three significant figures, no trailing ".00"', () => {
-    expect(kpiMoney(657_000)).toBe('€657 k')
-    expect(kpiMoney(7_890_000)).toBe('€7.89 M')
+describe('plainWords: the dominant-risk line names links as the Guided assets list does', () => {
+  it('uses the same word as the assets list group title for a Link', () => {
+    const word = GROUP_TITLES.Link.toLowerCase()
+    expect(plainWords('feeder_a carries 100% of ranked Link risk')).toContain(`risk from ${word}`)
+    expect(plainWords('feeder_a carries 100% of ranked Link risk (42% of all ranked risk)'))
+      .toContain(`risk from ${word}`)
+  })
+})
+
+describe('plainWords: a Link share below 100% is stated, not rounded to "all"', () => {
+  it('names the share of links when it is not all of it', () => {
+    expect(plainWords('grid_import carries 62% of ranked Link risk (30% of all ranked risk)'))
+      .toBe('Grid import: 30% of the outage risk, and 62% of the risk from links')
+  })
+})
+
+describe('feederAdvice: the only feeder to a must-stay-on bus gets a feeder remedy', () => {
+  it('names the bus as the project shows it', () => {
+    expect(feederAdvice({ id: 'fmea_dominant_mode',
+      evidence: { mode: 'hospital_feeder', feeds_critical_buses: ['hospital'] } }))
+      .toBe('Add a second feeder or backup supply at Hospital. A spare unit or storage elsewhere cannot supply Hospital while Hospital feeder is out.')
+  })
+  it('says nothing for another finding or a Link that feeds no must-stay-on bus', () => {
+    expect(feederAdvice({ id: 'fmea_dominant_mode', evidence: { mode: 'grid_import' } })).toBeNull()
+    expect(feederAdvice({ id: 'dsr_off', evidence: { feeds_critical_buses: ['hospital'], mode: 'x' } })).toBeNull()
   })
 })
 
@@ -90,6 +124,11 @@ describe('plainIds (UX audit M5): raw ids inside a template note', () => {
       .toBe('IT load is critical (IT bus); cooling and offices are not.')
     expect(plainIds('The grid connection is capped at 40 MW.'))
       .toBe('The grid connection is capped at 40 MW.')
+  })
+
+  it('the no-outage-drawn sentence names the generic site\'s feeders (DC COH 29b)', () => {
+    expect(plainIds('The simulation drew no hour with critical_feeder and critical_feeder_2 out together, so the upper end of the confidence interval uses their closed-form figure, 0.22 h/yr, which takes each feeder\'s outages as independent.'))
+      .toBe('The simulation drew no hour with Critical feeder and Critical feeder 2 out together, so the upper end of the confidence interval uses their closed-form figure, 0.22 h/yr, which takes each feeder\'s outages as independent.')
   })
 })
 
@@ -104,5 +143,30 @@ describe('costTileLabel (UX review N3, decision B)', () => {
     expect(costTileLabel('npv_multi_period', undefined))
       .toBe('Cost over the plan (discounted, before any shortfall costs)')
     expect(costTileLabel('npv_multi_period', [2030])).not.toMatch(/Yearly|–/)
+  })
+  it('says the finance horizon runs past the plan, with the end year the study recorded (issue 28)', () => {
+    expect(costTileLabel('npv_multi_period', [2027, 2030, 2035], 2045))
+      .toBe('Cost over the plan, 2027–2035, valued to 2045 over 18 years (discounted, before any shortfall costs)')
+    expect(costTileLabel('npv_multi_period', [2027, 2031], 2036))
+      .toBe('Cost over the plan, 2027–2031, valued to 2036 over 9 years (discounted, before any shortfall costs)')
+    // a horizon that ends with the plan, or none stated, adds nothing
+    expect(costTileLabel('npv_multi_period', [2027, 2035], 2035)).not.toMatch(/valued/)
+    expect(costTileLabel('npv_multi_period', [2027, 2035], null)).not.toMatch(/valued/)
+    expect(costTileLabel('single_period', [2027, 2035], 2045)).not.toMatch(/valued/)
+  })
+})
+
+describe('plainReason (issue 19, RAW-NAMES-1)', () => {
+  it('puts the run limit, import model and Class-B terms in plain words', async () => {
+    const { plainReason } = await import('./plainWords')
+    expect(plainReason('not run: budget_solves exhausted (1/1) before this stage'))
+      .toBe("not run: the study's run limit was reached (1 of 1 runs used) before this stage")
+    expect(plainReason('import peak 12 MW (import_model=sampled_unit, import_firmness=firm)')).toBe('import peak 12 MW')
+    expect(plainReason('no Class-B-eligible Links')).toBe('no links that carry the outage risk')
+    expect(plainReason('pack has dsr_opt_in=True but no buses')).toBe('pack has demand response switched on but no buses')
+    expect(plainReason('genset_new is capped')).toBe('Genset new is capped')
+    expect(plainReason('Class-B Link sweep skipped')).toBe('link-by-link risk sweep skipped')
+    // a name the reader must type stays as written
+    expect(plainReason('Type `reserve_margin` or "p_nom_max" in the field')).toBe('Type `reserve_margin` or "p_nom_max" in the field')
   })
 })

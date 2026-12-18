@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import {
   GitBranch, Pencil, Play, Plus, Trash2, ArrowRight, Layers, ChevronRight, X,
 } from 'lucide-react'
@@ -8,7 +9,9 @@ import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import { formatApiDetail } from '../api/client'
 import { useUIStore } from '../store/uiStore'
-import { invalidateNetworkQueries, saveProjectQuietly, switchToProject } from '../utils/projectActions'
+import {
+  deleteProjectStoppingItsRun, invalidateNetworkQueries, saveProjectQuietly, switchToProject,
+} from '../utils/projectActions'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import type { ReadOnlyReason } from '../utils/lockState'
 import { useSolveQueue, useEnqueueSolve } from '../hooks/useSolveQueue'
@@ -23,6 +26,10 @@ import { STUDY_FORK_LABELS } from '../utils/decisionVocabulary'
 import { PageBody, PageSection, RowGrid, StatCard, Btn, Tag } from '../components/PageKit'
 import { Dialog } from '../components/Dialog'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { signFirstEuro } from '../utils/format'
+import ScenarioBundleManager from './scenarioBundle/ScenarioBundleManager'
+import { useHubTemplate } from './hubDesign/useHubData'
+import { hasStudyChain } from './scenarioBundle/bundleWords'
 
 // ── Tree-building helpers ────────────────────────────────────────────────────
 // The backend returns a flat list of projects with `parent_project` pointers.
@@ -33,14 +40,48 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 export interface ScenarioNode {
   project: ProjectInfo
   children: ScenarioNode[]
+  /** The base's scenario-bundle futures (DC chain 31): shown only under its
+   *  "Three futures" node, never as ordinary child scenarios. */
+  futures: ScenarioNode[]
   depth: number
+}
+
+/**
+ * Only the open project's own tree: its root plus everything under that root.
+ * The list endpoint is workspace-wide, so without this another template's
+ * children showed up next to the open study (issue 23c). Falls back to the
+ * whole list when no project is open or the open one isn't in it yet.
+ */
+export function scopeToProjectTree(projects: ProjectInfo[], current: string | null | undefined): ProjectInfo[] {
+  const byName = new Map(projects.map(p => [p.name, p]))
+  if (!current || !byName.has(current)) return projects
+  const seen = new Set<string>()
+  let root = current
+  while (!seen.has(root)) {
+    seen.add(root)
+    const pp = byName.get(root)?.parent_project
+    if (!pp || !byName.has(pp)) break
+    root = pp
+  }
+  const keep = new Set<string>([root])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const p of projects) {
+      if (!keep.has(p.name) && p.parent_project && keep.has(p.parent_project)) {
+        keep.add(p.name)
+        grew = true
+      }
+    }
+  }
+  return projects.filter(p => keep.has(p.name))
 }
 
 export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
   // Map by name for O(1) parent lookups.
   const byName = new Map<string, ScenarioNode>()
   for (const p of projects) {
-    byName.set(p.name, { project: p, children: [], depth: 0 })
+    byName.set(p.name, { project: p, children: [], futures: [], depth: 0 })
   }
   // First pass — classify nodes into "has valid parent in map" vs "root".
   // Self-parent (A.parent_project === A) is treated as no-parent to avoid
@@ -51,7 +92,9 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
   for (const node of byName.values()) {
     const pp = node.project.parent_project
     const isSelfParent = pp != null && pp === node.project.name
-    if (pp && !isSelfParent && byName.has(pp)) {
+    if (pp && !isSelfParent && byName.has(pp) && node.project.bundle_owned) {
+      byName.get(pp)!.futures.push(node)
+    } else if (pp && !isSelfParent && byName.has(pp)) {
       byName.get(pp)!.children.push(node)
     } else {
       roots.push(node)
@@ -67,6 +110,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
     seen.add(n.project.name)
     n.depth = d
     for (const c of n.children) propagate(c, d + 1)
+    for (const f of n.futures) propagate(f, d + 1)
   }
   for (const r of roots) propagate(r, 0)
   for (const node of byName.values()) {
@@ -75,6 +119,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
       // own edge doesn't render twice), then treat as root.
       for (const other of byName.values()) {
         other.children = other.children.filter(c => c.project.name !== node.project.name)
+        other.futures = other.futures.filter(c => c.project.name !== node.project.name)
       }
       roots.push(node)
       propagate(node, 0)
@@ -83,6 +128,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
   // Alphabetise siblings for stable rendering.
   const sortRec = (n: ScenarioNode) => {
     n.children.sort((a, b) => a.project.name.localeCompare(b.project.name))
+    n.futures.sort((a, b) => a.project.name.localeCompare(b.project.name))
     for (const c of n.children) sortRec(c)
   }
   roots.sort((a, b) => a.project.name.localeCompare(b.project.name))
@@ -240,7 +286,7 @@ function DeltaChips(
           className={
             delta.incomparable ? 'text-warn'
               : negligible ? 'text-muted'
-              : diff < 0 ? 'text-ok'
+              : diff < 0 ? 'text-success'
               : 'text-danger'
           }
           title={
@@ -286,6 +332,15 @@ function DeltaChips(
  * `descendants` array — which is why the detail is structured in the first
  * place — is what we render, and `message` is never surfaced.
  */
+/** True only for the delete route's "has child scenarios" 409. Its other
+ * 409s (a running study, a queued solve, a busy report, a lock) carry their
+ * own sentence and must not turn into the cascade prompt (template-e2e 60). */
+export function isDescendantsRefusal(detail: unknown): boolean {
+  if (!detail || typeof detail !== 'object') return false
+  const d = detail as { error_kind?: unknown; descendants?: unknown }
+  return d.error_kind === 'descendants_exist' || Array.isArray(d.descendants)
+}
+
 export function describeDescendants(detail: unknown, name: string): string {
   const kids = (detail && typeof detail === 'object' && Array.isArray((detail as { descendants?: unknown }).descendants))
     ? (detail as { descendants: unknown[] }).descendants.filter((d): d is string => typeof d === 'string')
@@ -293,12 +348,12 @@ export function describeDescendants(detail: unknown, name: string): string {
   if (kids.length === 0) {
     // Shape we don't recognise. Still a real 409, so still ask — just without
     // the names we couldn't read.
-    return `'${name}' still has child scenarios. Delete it and all of them?`
+    return `“${name}” still has child scenarios. Delete it and all of them?`
   }
   const shown = kids.slice(0, 5).join(', ')
   const rest = kids.length > 5 ? `, +${kids.length - 5} more` : ''
   const noun = kids.length === 1 ? 'child scenario' : 'child scenarios'
-  return `'${name}' has ${kids.length} ${noun} (${shown}${rest}). Delete it and all of them?`
+  return `“${name}” has ${kids.length} ${noun} (${shown}${rest}). Delete it and all of them?`
 }
 
 // ── Main panel ──────────────────────────────────────────────────────────────
@@ -319,14 +374,21 @@ export default function ScenariosPanel() {
   const readOnly = useUIStore(s => s.readOnly)
   const readOnlyReason = useUIStore(s => s.readOnlyReason)
 
-  const { data: projects = [], isLoading } = useQuery({
+  const { data: allProjects = [], isLoading } = useQuery({
     queryKey: ['projects'],
     queryFn: projectsApi.list,
     staleTime: 5_000,
     refetchInterval: 10_000,
   })
 
+  // This panel lists the open project's tree only (issue 23c).
+  const projects = useMemo(
+    () => scopeToProjectTree(allProjects as ProjectInfo[], currentProject),
+    [allProjects, currentProject],
+  )
   const forest = useMemo(() => buildScenarioForest(projects as ProjectInfo[]), [projects])
+  // "Three futures" is offered on a study-chain template only (DC chain 31).
+  const bundleCapable = hasStudyChain(useHubTemplate().template?.id)
 
   // Map project name → stable UUID (when known). Auth-mode routes are
   // UUID-backed; we prefer the id (falling back to the name for legacy
@@ -444,7 +506,7 @@ export default function ScenariosPanel() {
     // store still points at the outgoing project — an autosave tick in that
     // window would write the new network under the old project's folder.
     setProjectSwitchInProgress(true)
-    const tId = toast.loading(`Switching to '${name}'…`)
+    const tId = toast.loading(`Switching to “${name}”…`)
     try {
       // Auto-save the outgoing project so unsaved edits aren't lost, with this
       // panel's unique confirm-on-failure UX (the shared switchToProject saves
@@ -455,8 +517,8 @@ export default function ScenariosPanel() {
         if (!saved) {
           toast.dismiss(tId)
           const proceed = window.confirm(
-            `Couldn't save changes to '${currentProject}'.\n\n` +
-            `Switch to '${name}' anyway? Unsaved edits on '${currentProject}' will be lost.`,
+            `Couldn't save changes to “${currentProject}”.\n\n` +
+            `Switch to “${name}” anyway? Unsaved edits on “${currentProject}” will be lost.`,
           )
           if (!proceed) {
             appLog('WARN', `Switch to '${name}' cancelled — '${currentProject}' did not save`)
@@ -479,7 +541,7 @@ export default function ScenariosPanel() {
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Switched to scenario '${name}'`)
-          toast.success(`Now on '${name}'`, { id: tId })
+          toast.success(`Now on “${name}”`, { id: tId })
           break
         case 'noop':
           toast.dismiss(tId)
@@ -488,21 +550,21 @@ export default function ScenariosPanel() {
           toast.error('Could not abort the running simulation. Try again in a moment.', { id: tId })
           break
         case 'busy-solve':
-          toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
+          toast.error(`Finish or abort the running solve on “${currentProject}” first.`, { id: tId })
           break
         case 'busy-study':
-          toast.error(r.message, { id: tId })
+          toastBusyStudy(r, () => switchTo(name), tId)
           break
         case 'not-found':
-          toast.error(`'${name}' no longer exists`, { id: tId })
+          toast.error(`“${name}” no longer exists`, { id: tId })
           break
         case 'error':
-          toast.error(`Could not switch to '${name}'`, { id: tId })
+          toast.error(`Could not switch to “${name}”`, { id: tId })
           appLog('ERROR', `Switch to '${name}': ${r.message}`)
           break
       }
     } catch (e) {
-      toast.error(`Could not switch to '${name}'`, { id: tId })
+      toast.error(`Could not switch to “${name}”`, { id: tId })
       appLog('ERROR', `Switch to '${name}': ${String((e as Error).message ?? e)}`)
     } finally {
       setSwitching(null)
@@ -608,7 +670,7 @@ export default function ScenariosPanel() {
         }
         if (skippedActive) {
           toast.error(
-            `Skipped '${skippedActive}' — it could not be saved first, and the `
+            `Skipped “${skippedActive}” — it could not be saved first, and the `
             + `queue solves the saved file. Finish or abort the running solve, `
             + `then queue it on its own.`,
           )
@@ -629,12 +691,17 @@ export default function ScenariosPanel() {
     setCompareRailOpen(true)
   }
 
+  // Whether deleting `name` takes the open project with it: the project itself,
+  // or a cascade from one of its ancestors (template-e2e 60).
+  const takesOpenProject = (name: string, cascade: boolean): boolean =>
+    name === currentProject || (cascade && lineage.some(p => p.name === name))
+
   const deleteMut = useMutation({
     // Returns the full {deleted, failed} response — same shape as Projects.tsx
     // deleteMut so the two pages don't drift. `id` is the UUID-backed route key
     // (id||name); `name` is kept for display + the cascade re-prompt.
     mutationFn: (params: { id: string; name: string; cascade: boolean }) =>
-      projectsApi.delete(params.id, params.cascade),
+      deleteProjectStoppingItsRun(params.id, params.cascade, takesOpenProject(params.name, params.cascade)),
     onSuccess: async ({ deleted, failed }) => {
       setDeleting(null)
       qc.invalidateQueries({ queryKey: ['projects'] })
@@ -662,15 +729,16 @@ export default function ScenariosPanel() {
       }
       if (deleted.length > 0) {
         toast.success(deleted.length > 1
-          ? `Deleted '${deleted[0]}' + ${deleted.length - 1} more`
-          : `Deleted '${deleted[0]}'`)
+          ? `Deleted “${deleted[0]}” + ${deleted.length - 1} more`
+          : `Deleted “${deleted[0]}”`)
       }
     },
     onError: (err, params) => {
       const e = err as { response?: { status?: number; data?: { detail?: unknown } } }
       // Only re-prompt for cascade when this was a non-cascade attempt — a
       // 409 on a cascade=true call would otherwise loop the prompt.
-      if (e.response?.status === 409 && !params.cascade) {
+      if (e.response?.status === 409 && !params.cascade
+          && isDescendantsRefusal(e.response.data?.detail)) {
         setDeleting({
           id: params.id, name: params.name, cascade: true,
           message: describeDescendants(e.response.data?.detail, params.name),
@@ -686,8 +754,9 @@ export default function ScenariosPanel() {
   })
 
   const projectList = projects as ProjectInfo[]
+  // An optimisation solve (an objective) or a finished Guided study (issue 23).
   const solvedCount = projectList.filter(
-    p => p.objective != null && Number.isFinite(p.objective),
+    p => (p.objective != null && Number.isFinite(p.objective)) || p.study_finished,
   ).length
 
   return (
@@ -696,7 +765,12 @@ export default function ScenariosPanel() {
       <PageBody>
         <RowGrid cols={2}>
           <StatCard accent eyebrow="Scenarios" value={projectList.length} sub="project variants" />
-          <StatCard eyebrow="Solved" value={solvedCount} sub="have an objective" />
+          <StatCard
+            eyebrow="Solved"
+            value={solvedCount}
+            sub="have results"
+            title="Counts projects with an optimisation solve or a finished Guided study"
+          />
         </RowGrid>
 
         {/* Lineage breadcrumb — visible only when the active project has at
@@ -716,7 +790,7 @@ export default function ScenariosPanel() {
                     <button
                       onClick={() => switchTo(p.name)}
                       className="text-ink-700 hover:text-accent underline-offset-2 hover:underline transition-colors"
-                      title={`Switch to '${p.name}'`}
+                      title={`Switch to “${p.name}”`}
                     >
                       {p.name}
                     </button>
@@ -801,6 +875,7 @@ export default function ScenariosPanel() {
                   selected={selected}
                   onToggleSelect={toggleSelect}
                   onSolveSubtree={solveSubtree}
+                  bundleCapable={bundleCapable}
                   onSwitch={switchTo}
                   onCreateChild={(base) => { if (guardMutation(base)) setCreating({ base, baseId: apiIdFor(base) }) }}
                   onEdit={(project) => { if (guardMutation(project.name)) setEditing(project) }}
@@ -810,11 +885,11 @@ export default function ScenariosPanel() {
                     setDeleting({
                       id: apiIdFor(name), name, cascade: false,
                       message: row?.missing
-                        ? `Remove the registry entry for '${name}'? Its files are already gone.`
+                        ? `Remove the registry entry for “${name}”? Its files are already gone.`
                         // Plan F1-F, F3: a study's own fork says whose it is.
                         : row?.study_owned
                         ? STUDY_FORK_LABELS.deleteWarning(name, row.owner_study_name ?? null)
-                        : `Delete '${name}'? This removes its files from disk.`,
+                        : `Delete “${name}”? This removes its files from disk.`,
                     })
                   }}
                 />
@@ -833,7 +908,7 @@ export default function ScenariosPanel() {
             qc.invalidateQueries({ queryKey: ['projects'] })
             // The compare rail renders the description alongside the KPIs.
             qc.invalidateQueries({ queryKey: ['compare-state', info.name] })
-            toast.success(`Updated '${info.name}'`)
+            toast.success(`Updated “${info.name}”`)
           }}
         />
       )}
@@ -841,7 +916,9 @@ export default function ScenariosPanel() {
       <ConfirmDialog
         open={deleting != null}
         title={deleting?.cascade ? 'Delete project and descendants' : 'Delete project'}
-        message={deleting?.message ?? ''}
+        message={!deleting ? '' : !takesOpenProject(deleting.name, deleting.cascade) ? deleting.message
+          : `${deleting.message} ${deleting.cascade ? 'The open project is one of them' : 'It is the open project'}, `
+            + 'so it closes now, and any study running on it stops.'}
         confirmLabel={deleting?.cascade ? 'Delete all' : 'Delete'}
         danger
         pending={deleteMut.isPending}
@@ -862,7 +939,7 @@ export default function ScenariosPanel() {
             // (cold-miss) compare before the scenario existed — drop it so
             // the Compare panel reads the freshly-written state.
             qc.invalidateQueries({ queryKey: ['compare-state', info.name] })
-            toast.success(`Created scenario '${info.name}' from '${creating.base}'`)
+            toast.success(`Created scenario “${info.name}” from “${creating.base}”`)
             // The new scenario is on disk but the in-memory network is still
             // the parent's state. Don't auto-switch — leave that to the user.
           }}
@@ -895,11 +972,13 @@ interface RowProps {
   selected: ReadonlySet<string>
   onToggleSelect: (name: string) => void
   onSolveSubtree: (node: ScenarioNode) => void
+  /** The current project can hold "Three futures" (a study-chain template). */
+  bundleCapable: boolean
 }
 
 function ScenarioNodeRow({
   node, currentProject, readOnly, readOnlyReason, onSwitch, onCreateChild, onEdit, onDelete,
-  parent, collapsed, onToggleCollapse, selected, onToggleSelect, onSolveSubtree,
+  parent, collapsed, onToggleCollapse, selected, onToggleSelect, onSolveSubtree, bundleCapable,
 }: RowProps) {
   const isCurrent = node.project.name === currentProject
   const indent = node.depth * 16
@@ -1090,6 +1169,11 @@ function ScenarioNodeRow({
           </button>
         </div>
       </div>
+      {!isCollapsed && (node.futures.length > 0 || (isCurrent && bundleCapable
+        && !node.project.bundle_owned && !node.project.study_owned)) && (
+        <BundleNode node={node} indent={indent + 16} currentProject={currentProject}
+          onSwitch={onSwitch} readOnlyReason={lockedHint} />
+      )}
       {!isCollapsed && node.children.map(child => (
         <ScenarioNodeRow
           key={child.project.name}
@@ -1107,9 +1191,51 @@ function ScenarioNodeRow({
           selected={selected}
           onToggleSelect={onToggleSelect}
           onSolveSubtree={onSolveSubtree}
+          bundleCapable={bundleCapable}
         />
       ))}
     </>
+  )
+}
+
+// ── "Three futures" (DC chain 31) ──────────────────────────────────────────
+// The bundle's one Expert place: a group node under its base, the futures
+// listed under it, and the manager in its detail pane.
+function BundleNode({ node, indent, currentProject, onSwitch, readOnlyReason }: {
+  node: ScenarioNode
+  indent: number
+  currentProject: string | null
+  onSwitch: (name: string) => void
+  readOnlyReason: string | null
+}) {
+  const [open, setOpen] = useState(false)
+  const paneId = useId()
+  return (
+    <div data-testid="scenario-bundle-node" style={{ marginLeft: indent }}
+      className="flex flex-col gap-1.5 rounded-lg border border-border bg-bg px-3 py-2 text-[11.5px]">
+      <button type="button" data-testid="scenario-bundle-toggle" aria-expanded={open} aria-controls={open ? paneId : undefined}
+        onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-left font-semibold text-text">
+        <span aria-hidden>{open ? '▾' : '▸'}</span> Three futures
+      </button>
+      {node.futures.length > 0 && (
+        <ul className="flex flex-col gap-0.5 pl-4">
+          {node.futures.map(f => (
+            <li key={f.project.name} data-testid="scenario-bundle-future">
+              <button type="button" onClick={() => onSwitch(f.project.name)}
+                disabled={f.project.name === currentProject}
+                className="text-link underline underline-offset-2 disabled:no-underline disabled:text-muted">
+                {f.project.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <div id={paneId} data-testid="scenario-bundle-pane" className="border-t border-border pt-2">
+          <ScenarioBundleManager project={node.project.id ?? node.project.name} readOnlyReason={readOnlyReason} />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -1288,7 +1414,7 @@ function CreateScenarioDialog({ base, baseId, baseIsActive, onClose, onCreated }
           // point of the flush. `saveProjectQuietly` also declines while a
           // solve is running, which is the common way to land here.
           throw new Error(
-            `Couldn't save '${base}' first, so the scenario would branch from its `
+            `Couldn't save “${base}” first, so the scenario would branch from its `
             + `last saved state instead of what's on screen. `
             + `Finish or abort a running solve, then retry.`,
           )
@@ -1383,11 +1509,11 @@ function CreateScenarioDialog({ base, baseId, baseIsActive, onClose, onCreated }
 
 // ── Small formatters ────────────────────────────────────────────────────────
 
-function formatObjective(v: number): string {
+export function formatObjective(v: number): string {
   if (!Number.isFinite(v)) return '—'
   const abs = Math.abs(v)
-  if (abs >= 1e9) return `€${(v / 1e9).toFixed(2)}B`
-  if (abs >= 1e6) return `€${(v / 1e6).toFixed(2)}M`
-  if (abs >= 1e3) return `€${(v / 1e3).toFixed(2)}k`
-  return `€${v.toFixed(0)}`
+  if (abs >= 1e9) return signFirstEuro(v, `${(abs / 1e9).toFixed(2)}B`)
+  if (abs >= 1e6) return signFirstEuro(v, `${(abs / 1e6).toFixed(2)}M`)
+  if (abs >= 1e3) return signFirstEuro(v, `${(abs / 1e3).toFixed(2)}k`)
+  return signFirstEuro(v, abs.toFixed(0))
 }

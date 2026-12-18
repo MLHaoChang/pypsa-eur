@@ -10,15 +10,19 @@ What the plan writes, per the class's own pack convention (`price_from_pack`):
 on a Link, `efficiency` when the reference gives one. `capital_cost` and
 `discount_rate` are left as they are (PyPSA annuitises `overnight_cost`). An
 `input_electric` price is per MW of electrical input and is written as it is: it is
-never scaled by the Link's efficiency, before or after.
+never scaled by the Link's efficiency, before or after. The one scaled price is an
+`output_electric_dc` (PV, per MW of DC module rating) one: a Generator's `p_nom` is its
+AC rating, so `overnight_cost` is the reference × the generator's declared `dc_ac_ratio`
+(TC-02), and `fom_cost` follows from it; an undeclared or invalid ratio refuses
+(`dc_ac_ratio_missing`), never assumed 1.
 
 Refusals (`error_kind`): a target class the references do not price
 (`reference_target_unsupported`), an EUR reference beside a pack in another currency
 (`currency_mismatch`, nothing is converted), and a confirmation the plan needs and
 was not given (`reference_confirmation_needed`, naming each one):
 
-- `dc_ac`: an AC-output PV price on a generator whose capacity basis is DC or not
-  declared;
+- `dc_ac`: an AC-output PV price: the user confirms the generator's Capacity is its AC
+  rating, not its MWp (nothing enforces it on a hand-built network);
 - `grid_connection`: a reference that already includes grid connection, on a
   project that prices its connection (a PoC Link cost or a connection fee);
 - `money_year`: the reference's money year is not the money the project reads it in:
@@ -51,6 +55,18 @@ _ATTR = {"Generator": "generators", "Link": "links"}
 
 def _refuse(kind: str, message: str, status: int = 422, **extra):
     raise HTTPException(status, {"error_kind": kind, "message": message, **extra})
+
+
+def _dc_ac_ratio(frame, name: str) -> float:
+    """The generator's declared DC/AC ratio, checked as every write path checks it; undeclared or
+    invalid is a typed refusal before anything is planned, never 1."""
+    from services.adequacy.eh_columns import declared_dc_ac_ratio
+
+    try:
+        return declared_dc_ac_ratio(frame, name)
+    except ValueError as exc:
+        _refuse("dc_ac_ratio_missing", "This cost is priced per MW of DC module rating, and Capacity is the AC "
+                f"rating: set the generator's DC/AC ratio first ({exc}).")
 
 
 def _num(value) -> float | None:
@@ -186,7 +202,9 @@ def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: st
                 f"the reference is in {ref.currency}. Nothing is converted.")
 
     part = ref.cost_part
-    overnight = part.overnight.value  # per MW of the reference's own capacity basis, never scaled
+    # Per MW of the reference's own capacity basis; a DC price onto the AC p_nom by the DC/AC ratio.
+    ratio = _dc_ac_ratio(frame, name) if ref.capacity_basis_code == "output_electric_dc" else None
+    overnight = part.overnight.value * (ratio or 1.0)
     attrs: dict[str, float] = {"overnight_cost": overnight, "lifetime": part.lifetime.value,
                                "fom_cost": overnight * part.fom_share.value}
     if target == "Link" and part.efficiency is not None:
@@ -195,8 +213,9 @@ def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: st
     needs: list[dict] = []
     if ref.capacity_basis_code == "output_electric_ac":
         needs.append({"confirmation": "dc_ac", "text":
-                      "This PV cost is per MW of AC output. This generator's capacity isn't marked as AC or DC; "
-                      "if it is the DC module rating, the cost per MW is overstated by the DC/AC ratio. "
+                      "This PV cost is per MW of AC output, and Capacity is meant as the AC rating. Check that this "
+                      "plant's Capacity is its AC rating, not its DC module rating (MWp): if it is the DC rating, "
+                      "the cost per MW is overstated by the DC/AC ratio. "
                       f"{LEFT_UNCONFIRMED}"})
     why = _connection_priced(n, commercial) if ref.includes_grid_connection is True else None
     if why:
@@ -217,6 +236,9 @@ def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: st
 
     period = _asset_period(n, frame, name)
     notes = []
+    if ratio is not None:
+        notes.append(f"The reference is priced per MW of DC module rating; the overnight cost and fixed O&M "
+                     f"are scaled by this generator's DC/AC ratio ({ratio:g}) onto its AC capacity.")
     if period is not None and period != ref.projection_year:
         notes.append(f"The reference is the {ref.projection_year} projection; this asset's period is {period}.")
     if no_money_year:
@@ -248,6 +270,10 @@ def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: st
             "replaces": (stamps.get("overnight_cost") or {}).get("replaces")
             or (stamps.get("overnight_cost") or {}).get("source"),
             "currency": ref.currency, "currency_year": ref.currency_year,
+            # The DC/AC ratio the price was scaled by, recorded so a later change reads stale (TCU-05).
+            "scaled_by": None if ratio is None else {
+                "column": "dc_ac_ratio", "value": ratio, "technology": technology,
+                "capacity_basis": ref.capacity_basis_code},
             "licence": ref.licence, "attribution": ref.attribution}
 
 
@@ -286,3 +312,5 @@ def stamp(n, p: dict, *, approved_by: str | None, approved_at: str | None = None
                           currency_year=p["currency_year"] if field in ("overnight_cost", "fom_cost") else None,
                           currency=p["currency"] if field in ("overnight_cost", "fom_cost") else None,
                           approved_by=approved_by, approved_at=when)
+        if p.get("scaled_by") and field in ("overnight_cost", "fom_cost"):
+            provenance.annotate(n, p["component_class"], p["name"], field, scaled_by=dict(p["scaled_by"]))

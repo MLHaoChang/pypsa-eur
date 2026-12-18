@@ -53,7 +53,7 @@ function pct(v: number | null | undefined): string {
 export function scopeSentence(horizonWide: boolean): string {
   if (horizonWide) {
     return 'ONE horizon-wide standard at the maximum peak, not a per-period '
-      + 'one: `Generator-p_nom` is a single variable for the whole horizon, so '
+      + 'one: a generator’s capacity is a single variable for the whole horizon, so '
       + 'the periods below share it and their constraints collapse into that '
       + 'one. Each period is listed for inspection, but only the largest peak '
       + 'sets the requirement the plan was built to.'
@@ -200,7 +200,7 @@ export function forOptimisticNote(
     ([b, n]) => b.trim().toUpperCase() === 'FOR' && n > 0)
   if (!hasFor) return null
   return 'FOR-based rows are OPTIMISTIC: forced outage rate excludes '
-    + 'reserve-shutdown hours, so 1 − FOR overstates firmness — and it '
+    + 'reserve-shutdown hours, so 1 − FOR overstates firmness. It '
     + 'overstates it most for the peakers that sit at the margin, which are '
     + 'exactly the units this standard is buying. EFORd is the correct UCAP '
     + 'derate; the tool never silently converts one into the other.'
@@ -296,7 +296,7 @@ function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
             <th className="text-left font-medium py-1 pr-3">Kind</th>
             <th
               className="text-left font-medium py-1 pr-3"
-              title="The capacity in the SOLVED plan (`p_nom_opt` for an extendable — the capacity this standard forced into being), not the candidate's bound."
+              title="The capacity in the SOLVED plan (the optimised capacity for an extendable — the capacity this standard forced into being), not the candidate's bound."
             >
               Built capacity
             </th>
@@ -408,8 +408,8 @@ export function ReserveMarginPanel() {
           // before a margin-set solve, and the next action is a setting.
           <p className="text-[11px] text-muted" data-testid="reserve-margin-empty">
             No firm-capacity standard was enforced by the last solve, so there
-            is nothing to report against. Set{' '}
-            <code className="font-mono">reserve_margin</code> in solver settings
+            is nothing to report against. Set the{' '}
+            <em>Reserve margin</em> in solver settings
             (0.15 = 15% of peak) and re-solve to get one. The margin is a
             constraint, never a cost — the LP cannot buy its way out of it — so
             a solve that meets it has actually built the capacity.

@@ -1,0 +1,3 @@
+{"routes": {"routers/results.py::post_investment_case_sensitivities": [],
+            "routers/results.py::get_investment_case_sensitivities": [],
+            "routers/results.py::post_investment_case_sensitivities_abort": []}}

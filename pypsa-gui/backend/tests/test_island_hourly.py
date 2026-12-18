@@ -298,7 +298,7 @@ def test_the_tables_from_a_solve_survive_a_netcdf_round_trip(tmp_path):
     n = _hub(load=10.0, gensets=[("g", 6.0)])
     n.storage_units.at["bess", "p_nom_max"] = 7.0
     island = _uc(hub_units(gensets={"g": _genset(p_min_pu=_a(0.3))}))
-    # the islanding step's rows alone: u = 1/2 (with the event rows, 1; see
+    # the islanding step's rows alone: u = 5/8 (with the event rows, 1; see
     # test_island_study's first linearised-UC toy)
     n = _solve_uc(n, island, event_rows=False)
     before = island_hourly(n, island)
@@ -308,7 +308,7 @@ def test_the_tables_from_a_solve_survive_a_netcdf_round_trip(tmp_path):
     for a, b in zip(before, after):
         pd.testing.assert_frame_equal(a, b)
     unit, hourly = after
-    assert _row(unit, "g", 0)["online"] == pytest.approx(0.5)
+    assert _row(unit, "g", 0)["online"] == pytest.approx(5 / 8)
     assert _hrow(hourly, "seamless")["dp_up_mw"].tolist() == pytest.approx(
         list(10.0 - n.generators_t.p["g"]))
     assert np.isfinite(hourly["inertia_mws"]).all()
@@ -329,3 +329,69 @@ def test_the_data_center_template_gives_complete_tables():
     assert set(hourly["scenario"]) == {"ups_bridged"}
     assert hourly["inertia_mws"].tolist() == pytest.approx([125.0] * len(n.snapshots), abs=1e-3)
     assert unit.groupby("unit_id").size().eq(len(n.snapshots)).all()
+
+
+# ── DC 14b: an element a deployment-unit layout splits over several units ────
+
+_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+_STATE = ("online",)
+
+
+def test_every_unit_column_is_classified_for_a_split_unit():
+    """A unit column added to the contract must be classified (additive or
+    state) before a split unit can take it; the literal pins today's split."""
+    from services.solver.island import UNIT_COLUMN_SPLIT
+
+    values = [c for c in ISLAND_UNIT_HOURLY_COLUMNS if c not in ("period", "hour", "unit_id")]
+    assert sorted(UNIT_COLUMN_SPLIT) == sorted(values)
+    assert {c for c, k in UNIT_COLUMN_SPLIT.items() if k == "additive"} == set(_ADDITIVE)
+    assert {c for c, k in UNIT_COLUMN_SPLIT.items() if k == "state"} == set(_STATE)
+
+
+def test_an_unclassified_unit_column_is_refused(monkeypatch):
+    from services.solver import island as I
+
+    monkeypatch.setattr(I, "UNIT_COLUMN_SPLIT",
+                        {k: v for k, v in I.UNIT_COLUMN_SPLIT.items() if k != "online"})
+    with pytest.raises(I.IslandRefusal, match="online"):
+        island_hourly(_solved(), _sidecar(), unit_ids={"bess": [("B1", 0.3), ("B2", 0.7)]})
+
+
+def _summed(unit, ids):
+    """The rows of ``ids`` summed per period and hour (NaN stays NaN)."""
+    rows = unit[unit["unit_id"].isin(ids)]
+    return (rows.groupby(["period", "hour"])[list(_ADDITIVE)].sum(min_count=1)
+            .sort_index())
+
+
+@pytest.mark.parametrize("element,ids", [
+    ("bess", [("B1", 0.3), ("B2", 0.7)]),
+    ("ups", [("U1", 0.5), ("U2", 0.3), ("U3", 0.2)]),
+])
+def test_a_split_element_s_units_sum_back_to_its_rows_every_hour(element, ids):
+    n = _solved()
+    lumped, lumped_h = island_hourly(n, _sidecar())
+    split, split_h = island_hourly(n, _sidecar(), unit_ids={element: ids})
+    pd.testing.assert_frame_equal(split_h, lumped_h)          # the system rows are the element's
+    want = lumped[lumped["unit_id"] == element].set_index(["period", "hour"]).sort_index()
+    got = _summed(split, [u for u, _ in ids])
+    for col in _ADDITIVE:
+        assert got[col].to_numpy() == pytest.approx(want[col].to_numpy(), nan_ok=True), col
+    assert got[list(_ADDITIVE)].notna().to_numpy().any()
+    for uid, share in ids:                                     # each unit is its share; online is a state
+        mine = split[split["unit_id"] == uid].set_index(["period", "hour"]).sort_index()
+        for col in _ADDITIVE:
+            assert mine[col].to_numpy() == pytest.approx(want[col].to_numpy() * share, nan_ok=True)
+        for col in _STATE:
+            assert mine[col].to_numpy() == pytest.approx(want[col].to_numpy(), nan_ok=True), col
+    assert element not in set(split["unit_id"])
+
+
+def test_a_plain_unit_id_still_renames_one_unit():
+    n = _solved()
+    lumped, _ = island_hourly(n, _sidecar())
+    renamed, _ = island_hourly(n, _sidecar(), unit_ids={"bess": "BESS", "g1": [("G1", 1.0)]})
+    for old, new in (("bess", "BESS"), ("g1", "G1")):
+        a = lumped[lumped["unit_id"] == old].drop(columns="unit_id").reset_index(drop=True)
+        b = renamed[renamed["unit_id"] == new].drop(columns="unit_id").reset_index(drop=True)
+        pd.testing.assert_frame_equal(a, b)

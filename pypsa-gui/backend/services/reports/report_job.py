@@ -34,14 +34,17 @@ import logging
 import pathlib
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, UTC
 from typing import Any
 
-from models.report import Block, Bullets, Paragraph, ReportDocument, Section
+from models.report import Block, Bullets, Callout, Paragraph, ReportDocument, Section
 from services.atomic_io import atomic_write_text
+from services import project_write_gate
 from services.reports import store
 from services.reports.assemble import (
+    CHARTS_SECTION_ID,
     DEFAULT_TITLE,
     EXECUTIVE_SUMMARY_ID,
     evidence_only_document,
@@ -52,6 +55,7 @@ from services.reports.generator import (
     SectionFailure,
     generate_section,
 )
+from services.reports.formatting import is_withheld_block, withheld_placeholder
 from services.reports.number_audit import audit
 from services.reports.prompts import system_blocks
 
@@ -72,6 +76,31 @@ PENDING_INSTRUCTION_FIELD = "pending_instruction"
 
 class ReportJobInFlight(RuntimeError):
     """A report job is already running (→ 409 `report_job_in_flight`)."""
+
+
+class SummarySectionUnknown(ValueError):
+    """A summary declaration names a section the document does not have
+    (→ 400 `summary_section_unknown`, AA-05 Y1); never skipped."""
+
+
+def declare_summaries(document: ReportDocument,
+                      summaries: dict[str, list[str]] | None) -> ReportDocument:
+    """The document with each summary declaration applied (AA-05 Y1), then
+    every stored declaration checked: a declared or listed id the document
+    does not have raises `SummarySectionUnknown`. None keeps the stored ones."""
+    if summaries:
+        sections = [s.model_copy(update={"summarises": list(dict.fromkeys(summaries[s.section_id]))})
+                    if s.section_id in summaries else s for s in document.sections]
+        document = document.model_copy(update={"sections": sections})
+    known = {s.section_id for s in document.sections if s.section_id != CHARTS_SECTION_ID}
+    for sid in summaries or {}:
+        if sid not in known:
+            raise SummarySectionUnknown(sid)
+    for section in document.sections:
+        for listed in section.summarises or ():
+            if listed not in known:
+                raise SummarySectionUnknown(listed)
+    return document
 
 
 @dataclass
@@ -100,6 +129,20 @@ class ReportJob:
     meta_updates: dict[str, Any] = field(default_factory=dict)
     stop_event: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # Study harness issue 07: a run's report. Each section's prose may quote
+    # only the numbers of its own slice (its admitted facts, at most 12 for a
+    # network chapter), and a paragraph or bullet with a number the audit
+    # cannot verify against them is withheld, not flagged.
+    strict: bool = False
+    # (task path, boot): the run whose lease admits each send (C4, issue 24).
+    run_binding: tuple[pathlib.Path, str] | None = None
+    # The token of this job's on-disk marker, set by `_launch` (LC48B-RESUME-1).
+    marker_token: str | None = None
+    # Who started the job, and the project row's id, captured when it starts:
+    # the requester's role is read again before the save (project-viewer-role
+    # 02). None for both in local mode.
+    user_id: Any = None
+    project_id: Any = None
 
 
 # ── preparation ─────────────────────────────────────────────────────────────
@@ -132,7 +175,12 @@ def prepare_report_job(*, project_name: str, project_dir: pathlib.Path,
                        regenerate_section: str | None = None,
                        title: str | None = None,
                        template_file_id: str | None = None,
-                       meta_updates: dict[str, Any] | None = None) -> ReportJob:
+                       meta_updates: dict[str, Any] | None = None,
+                       strict: bool = False,
+                       summaries: dict[str, list[str]] | None = None,
+                       run_binding: tuple[pathlib.Path, str] | None = None,
+                       option_ranking: Any = None,
+                       user_id: Any = None, project_id: Any = None) -> ReportJob:
     """
     Everything `run_report_job` needs, validated, with the record it will
     publish. Raises `KeyError` for a section id the document does not have.
@@ -147,10 +195,13 @@ def prepare_report_job(*, project_name: str, project_dir: pathlib.Path,
         report_id = store.new_report_id()
         document = evidence_only_document(
             evidence, title=(title or "").strip() or f"{DEFAULT_TITLE} — {project_name}",
-            report_id=report_id, figure_pngs=figure_pngs)
+            report_id=report_id, figure_pngs=figure_pngs, option_ranking=option_ranking)
+        if option_ranking is not None:
+            document = document.model_copy(update={"variant": option_ranking.meta()})
         if template_file_id is not None:
             document = document.model_copy(update={"template_file_id": template_file_id})
-    known = {s.section_id for s in document.sections}
+    document = declare_summaries(document, summaries)
+    known = {s.section_id for s in document.sections if s.section_id != CHARTS_SECTION_ID}
     if regenerate_section is not None:
         wanted = [regenerate_section]
     elif sections:
@@ -179,6 +230,7 @@ def prepare_report_job(*, project_name: str, project_dir: pathlib.Path,
         "stop_event": None,
         "profile_id": profile_id,
         "model": model,
+        "variant": document.variant,
     }
     job = ReportJob(
         project_name=project_name, project_dir=pathlib.Path(project_dir),
@@ -188,8 +240,11 @@ def prepare_report_job(*, project_name: str, project_dir: pathlib.Path,
         instruction=instruction, document=document,
         regenerate_section=regenerate_section, report_id=report_id,
         record=record, new_report=new_report,
-        meta_updates=dict(meta_updates or {}),
+        meta_updates=dict(meta_updates or {}), strict=strict,
+        run_binding=run_binding, user_id=user_id, project_id=project_id,
     )
+    if run_binding is not None:
+        job.provider = RunSends(provider, *run_binding)
     record["stop_event"] = job.stop_event
     return job
 
@@ -248,11 +303,17 @@ def _without_pending(section: Section) -> Section:
     return section
 
 
+def _code_blocks(section: Section) -> list[Block]:
+    """The section's code-written blocks: not its prose, and not a strict
+    job's withheld placeholder (it stood for prose that is written anew)."""
+    return [b for b in section.blocks if b.type not in _PROSE_TYPES and not is_withheld_block(b)]
+
+
 def _with_prose(section: Section, draft: SectionDraft, facts) -> Section:
     prose: list[Block] = [Paragraph(md=p) for p in draft.paragraphs]
     if draft.bullets:
         prose.append(Bullets(items=list(draft.bullets)))
-    code_blocks = [b for b in section.blocks if b.type not in _PROSE_TYPES]
+    code_blocks = _code_blocks(section)
     return section.model_copy(update={
         "source": "llm",
         "blocks": prose + code_blocks,
@@ -261,11 +322,124 @@ def _with_prose(section: Section, draft: SectionDraft, facts) -> Section:
     })
 
 
+class RunSends:
+    """A harness run's report sends (GK B C4): each one is reserved through
+    `send_reservation.admit` under the run's live lease before the provider
+    is called (`ReservingProvider`), and settled after. A refusal makes no
+    provider call; its reason is kept in `refused` and the job stops."""
+
+    def __init__(self, inner: Any, task_path: pathlib.Path, boot: str) -> None:
+        from harness.send_reservation import ReservingProvider
+
+        self._inner = ReservingProvider(inner, task_path, boot=boot)
+        self.name = getattr(inner, "name", "run_report")
+        self.refused: str | None = None
+
+    def __getattr__(self, attr: str) -> Any:
+        return getattr(self._inner, attr)
+
+    def stream(self, request: Any):
+        from harness.send_reservation import SendRefused
+
+        try:
+            yield from self._inner.stream(request)
+        except SendRefused as exc:
+            self.refused = exc.reason
+            raise
+
+    def close(self) -> None:
+        """Job end (GK B C4): a hold one of this job's sends left open (the
+        provider raised before answering, so `ReservingProvider` kept it for a
+        retry that will not come) settles `uncertain` at its bound, the
+        runner's turn-end rule (`send_reservation.close_open`), limited to this
+        job's own sends."""
+        self._inner.settle_open()
+
+
+AUDIT_FAILED = "(the number audit could not read this statement)"
+WITHHELD_NOTE = ("{n} statement(s) withheld: each quoted a number that is not among "
+                 "this section's admitted facts.")
+
+
+def admitted_facts(job: ReportJob, section: Section):
+    """The numbers one section's prose may quote in a strict job: those of
+    its own slice (payload and headline), and for a declared summary (AA-05
+    Y1) the payload facts of each section it lists, one level: never their
+    prose, and never what a listed summary itself lists."""
+    from services.reports.evidence import _escape, _walk
+
+    sl = _slice(job, section)
+    out: list = []
+    _walk(sl.get("payload") or {}, f"/sections/{section.section_id}/payload", "", out)
+    _walk(sl.get("headline") or {}, "/headline", "", out)
+    by_id = {s.section_id: s for s in job.document.sections}
+    for sid in section.summarises or ():  # a listed summary's own list is not followed
+        listed = _slice(job, by_id[sid])
+        _walk(listed.get("payload") or {}, f"/sections/{_escape(sid)}/payload", "", out)
+    return out
+
+
+def summary_sources_note(job: ReportJob, section: Section) -> str | None:
+    """The note a strict declared summary carries (AA-05 Y5): the sections
+    its numbers may come from, so it never draws on them silently."""
+    if not section.summarises:
+        return None
+    by_id = {s.section_id: s for s in job.document.sections}
+    names = ", ".join(by_id[sid].heading for sid in section.summarises)
+    return f"This summary may quote numbers from: {names}."
+
+
+def withhold_unverified(draft: SectionDraft, facts,
+                        dropped: dict[str, list[int]] | None = None) -> tuple[SectionDraft, list[str]]:
+    """The draft without each paragraph or bullet the number audit cannot
+    verify against `facts`, and the numbers that withheld them. `dropped`,
+    when given, receives per kind ("paragraphs", "bullets") the count of
+    numbers each statement was withheld for, None for a kept one (0: the
+    audit could not read it), so the caller can place a placeholder there."""
+    tokens: list[str] = []
+    marks: dict[str, list] = {"paragraphs": [], "bullets": []}
+
+    def keep(text: str, kind: str) -> bool:
+        try:
+            bad = list(audit([text], facts).unverified)
+            count = len(bad)
+        except Exception:  # noqa: BLE001 -- fail closed (GK B C5): an audit that cannot run admits nothing
+            logger.warning("report audit failed on a statement; it is withheld")
+            bad = [AUDIT_FAILED]
+            count = 0
+        tokens.extend(bad)
+        marks[kind].append(count if bad else None)
+        return not bad
+    kept = draft.model_copy(update={"paragraphs": [p for p in draft.paragraphs if keep(p, "paragraphs")],
+                                    "bullets": [b for b in draft.bullets if keep(b, "bullets")]})
+    if dropped is not None:
+        dropped.update(marks)
+    return kept, tokens
+
+
+def _with_placeholders(section: Section, marks: dict[str, list]) -> Section:
+    """`section` with a placeholder callout (V1) where each withheld
+    paragraph stood, and after the bullets for each withheld bullet."""
+    paragraphs = iter([b for b in section.blocks if b.type == "paragraph"])
+    prose: list[Block] = []
+    for mark in marks.get("paragraphs") or []:
+        if mark is None:
+            prose.append(next(paragraphs))
+        else:
+            prose.append(Callout(kind="gap", text=withheld_placeholder(mark)))
+    prose.extend(paragraphs)
+    prose.extend(b for b in section.blocks if b.type == "bullets")
+    prose.extend(Callout(kind="gap", text=withheld_placeholder(mark))
+                 for mark in marks.get("bullets") or [] if mark is not None)
+    code_blocks = _code_blocks(section)
+    return section.model_copy(update={"blocks": prose + code_blocks})
+
+
 def _with_failure(section: Section, reason: str, job: ReportJob) -> Section:
     failure = (f"{_FAILURE_PREFIX}{reason} (profile {job.profile_id}, "
                f"model {job.model})")
     base = _clean_note(section.note)
-    code_blocks = [b for b in section.blocks if b.type not in _PROSE_TYPES]
+    code_blocks = _code_blocks(section)
     return section.model_copy(update={
         "source": "code",
         "blocks": code_blocks,
@@ -285,6 +459,17 @@ def _publish_report_evidence(record: dict[str, Any]) -> None:
             _re.publish_report_run(record)
     except Exception:  # noqa: BLE001
         pass
+
+
+def _finish(job: ReportJob | MappingJob, **updates: Any) -> None:
+    """Publish a terminal status, after the job's on-disk marker is gone: a
+    record that reads finished never has a marker behind it that a restart
+    would read as interrupted (LC48B-RESUME-1)."""
+    with _SLOT_LOCK:
+        _clear_job_marker(job.project_dir, job.marker_token)
+    with job.lock:
+        job.record.update(updates)
+        _publish_report_evidence(job.record)
 
 
 def _set(job: ReportJob, **updates: Any) -> None:
@@ -328,13 +513,48 @@ def _generate_all(job: ReportJob) -> tuple[ReportDocument, bool]:
         repairs = int(getattr(result, "repairs", 0) or 0)
         with job.lock:
             job.record["repairs"] += repairs
-        if isinstance(result, SectionDraft):
+        if isinstance(result, SectionDraft) and job.strict:
+            own = admitted_facts(job, section)
+            marks: dict[str, list] = {}
+            kept, withheld = withhold_unverified(result, own, marks)
+            try:
+                written = _with_placeholders(_with_prose(section, kept, own), marks)
+            except Exception:  # noqa: BLE001 -- fail closed (C5): no prose rather than an unaudited one
+                logger.warning("report audit failed on section %s; its prose is withheld", sid)
+                kept = kept.model_copy(update={"paragraphs": [], "bullets": []})
+                withheld = withheld or [AUDIT_FAILED]
+                written = section.model_copy(update={
+                    "source": "code", "note": _clean_note(section.note),
+                    "blocks": ([Callout(kind="gap", text=withheld_placeholder(0))]
+                               + _code_blocks(section))})
+            sources = summary_sources_note(job, section)
+            if sources:
+                written = written.model_copy(update={
+                    "note": f"{written.note} {sources}" if written.note else sources})
+            if withheld:
+                n = len(result.paragraphs) + len(result.bullets) - len(kept.paragraphs) - len(kept.bullets)
+                note = WITHHELD_NOTE.format(n=n)
+                written = written.model_copy(update={
+                    "note": f"{written.note} {note}" if written.note else note,
+                    "audit": written.audit.model_copy(update={"unverified": withheld})})
+                with job.lock:
+                    job.record.setdefault("withheld", []).append({"section_id": sid, "statements": n})
+        elif isinstance(result, SectionDraft):
             written = _with_prose(section, result, facts)
         else:
             assert isinstance(result, SectionFailure)
             if result.reason == "aborted":
                 aborted = True
                 break
+            refused = getattr(job.provider, "refused", None)
+            if refused is not None:
+                # C4: the run's reservation refused the send; nothing more goes out.
+                with job.lock:
+                    job.record["refused"] = refused
+                for rest in pending:
+                    doc.sections[by_id[rest]] = _with_failure(doc.sections[by_id[rest]], f"send refused ({refused})", job)
+                _progress(job, done, None)
+                return doc, False
             written = _with_failure(section, result.reason, job)
             with job.lock:
                 job.record["prose_failures"].append({
@@ -365,20 +585,84 @@ def _write_generation_meta(job: ReportJob, *, aborted: bool) -> None:
     and drops it, which is why the same facts also live in the job record.
     """
     path = store.report_dir(job.project_dir, job.report_id) / "meta.json"
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        logger.warning("reports: meta.json unreadable after save (%s)", path)
-        return
-    with job.lock:
-        raw["generation"] = {
-            "repairs": job.record["repairs"],
-            "prose_failures": list(job.record["prose_failures"]),
-            "sections": list(job.section_ids),
-            "language": job.language,
-            "aborted": aborted,
-        }
-    atomic_write_text(path, json.dumps(raw, indent=2, ensure_ascii=False))
+    # Read-modify-write under the report's lock (study harness 07c R5), so a
+    # comment revision saved meanwhile is not rolled back in the meta.
+    with store.report_lock(job.project_dir, job.report_id):
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            # Never `done` without the receipt (07f-b): the job fails, naming the version.
+            raise store.ReportStoreError(
+                f"meta.json of report {job.report_id} unreadable after save") from exc
+        # The receipt lands: it leaves the unrecorded mark (07f-b).
+        mark = store.without_unrecorded(raw.get("settings_unrecorded"), ("generation",),
+                                        raw.get("latest_version"))
+        if mark is None:
+            raw.pop("settings_unrecorded", None)
+        else:
+            raw["settings_unrecorded"] = mark
+        with job.lock:
+            raw["generation"] = {
+                "repairs": job.record["repairs"],
+                "prose_failures": list(job.record["prose_failures"]),
+                "sections": list(job.section_ids),
+                "language": job.language,
+                "aborted": aborted,
+            }
+        atomic_write_text(path, json.dumps(raw, indent=2, ensure_ascii=False))
+
+
+# AA-05 S4 (P1, V2): the assistant's report tools run the job strict. The
+# switch is this context variable, set in-process by the chat tool around
+# its route call, so no query, body or form field of the human routes can
+# reach it (`routers/report_jobs._start` reads it).
+_ASSISTANT_STRICT: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "report_assistant_strict", default=False)
+
+
+class assistant_strict:  # noqa: N801 -- used as `with assistant_strict():`
+    """Run the enclosed report-route call strict (the assistant's tools)."""
+
+    def __enter__(self) -> None:
+        self._token = _ASSISTANT_STRICT.set(True)
+
+    def __exit__(self, *exc: object) -> None:
+        _ASSISTANT_STRICT.reset(self._token)
+
+
+def assistant_strict_active() -> bool:
+    return _ASSISTANT_STRICT.get()
+
+
+class ReportDisclosureMissing(Exception):
+    """A strict job's or export's output lost a required disclosure (P4)."""
+
+    kind = "report_disclosure_missing"
+
+
+def disclosure_texts(doc: ReportDocument) -> list[str]:
+    """The required-disclosure callouts of `doc`, in document order."""
+    return [b.text for s in doc.sections for b in s.blocks
+            if b.type == "callout" and b.kind == "disclosure"]
+
+
+def missing_disclosures(required: list[str], present: list[str] | str) -> list[str]:
+    """Each of `required` that `present` does not carry as often (V5).
+    `present` is the written document's disclosure texts, or an export's
+    body text, where each one must occur as often as it is required."""
+    if isinstance(present, str):
+        need: dict[str, int] = {}
+        for text in required:
+            need[text] = need.get(text, 0) + 1
+        return [text for text, n in need.items() for _ in range(max(0, n - present.count(text)))]
+    left = list(present)
+    missing = []
+    for text in required:
+        if text in left:
+            left.remove(text)
+        else:
+            missing.append(text)
+    return missing
 
 
 def run_report_job(job: ReportJob) -> ReportDocument:
@@ -386,9 +670,28 @@ def run_report_job(job: ReportJob) -> ReportDocument:
     The worker body: generate, audit, save, publish the outcome on the
     record. Returns the saved document; raises after marking the record
     `failed` (the thread wrapper logs, a direct caller sees the exception).
+
+    A strict job checks before it saves that every required disclosure of
+    the version it started from (the evidence's skeleton for a generate,
+    the stored version for a regenerate, V5) is still in the document; a
+    lost one fails the job with `report_disclosure_missing` and saves
+    nothing.
+
+    A report lock held past its bound fails the job with `report_busy`
+    (07f-b). When that, or anything else, refuses a write after the version
+    was saved (its figures, settings or generation receipt), the record is
+    still `failed`, never `done`, and carries `version: n`: version n exists
+    and can be opened, and the error says what of it was not written.
     """
+    required = disclosure_texts(job.document) if job.strict else []
+    version: int | None = None
     try:
         doc, aborted = _generate_all(job)
+        lost = missing_disclosures(required, disclosure_texts(doc)) if job.strict else []
+        if lost:
+            raise ReportDisclosureMissing(
+                f"{len(lost)} required disclosure(s) are missing from the written report; "
+                "nothing was saved.")
         doc = doc.model_copy(update={
             "mode": "generated",
             "profile_id": job.profile_id or None,
@@ -396,26 +699,67 @@ def run_report_job(job: ReportJob) -> ReportDocument:
             "language": job.language,
             "created_at": datetime.now(tz=UTC).isoformat(),
         })
+        # The receipt and this job's settings are written for the version
+        # below; until then the meta marks them unrecorded and holds none,
+        # never the last version's (07f-b, GK B E1/E4).
+        pending = ("generation", *sorted(job.meta_updates))
+        # Project-viewer-role 02: a requester made a viewer, or removed,
+        # since the job started gets nothing saved.
+        project_write_gate.check_requester(job.user_id, job.project_id)
         if job.new_report:
-            store.create_report(job.project_dir, doc)
+            store.create_report(job.project_dir, doc, pending=pending)
+            version = 1
             for figure_id, png in job.figure_pngs.items():
                 if figure_id in doc.figures:
                     store.write_figure(job.project_dir, job.report_id, figure_id, png)
-            version = 1
         else:
-            version = store.save_version(job.project_dir, doc)
+            version = store.save_version(job.project_dir, doc, pending=pending)
         if job.meta_updates:
             store.update_meta(job.project_dir, job.report_id, **job.meta_updates)
         saved = store.load_report(job.project_dir, job.report_id, version)
         # Terminal status lets clients consume the generation receipt or
         # start another job, so publish it only after that receipt is saved.
         _write_generation_meta(job, aborted=aborted)
-        _set(job, status="aborted" if aborted else "done", version=version,
+        _finish(job, status="aborted" if aborted else "done", version=version,
              error=None, finished_at=time.time())
         return saved
     except Exception as exc:
-        _set(job, status="failed", error=str(exc), finished_at=time.time())
+        fields: dict[str, Any] = {}
+        if isinstance(exc, ReportDisclosureMissing):
+            fields["error_kind"] = exc.kind
+        elif isinstance(exc, store.ReportBusy):
+            fields["error_kind"] = "report_busy"
+        elif isinstance(exc, project_write_gate.RequesterViewOnly):
+            fields["error_kind"] = project_write_gate.KIND
+        error = str(exc)
+        if version is not None:
+            fields["version"] = version
+            unwritten = [*(["figures"] if job.new_report else []), "generation receipt",
+                         *([f"settings ({', '.join(sorted(job.meta_updates))})"]
+                           if job.meta_updates else [])]
+            error = (f"version {version} was saved, but not all of its "
+                     f"{', '.join(unwritten)} were written: {exc}")
+        _finish(job, status="failed", error=error, finished_at=time.time(), **fields)
         raise
+    finally:
+        if isinstance(job.provider, RunSends):
+            job.provider.close()
+        if job.run_binding is not None:
+            _settle_run_step(job)
+
+
+def _settle_run_step(job: ReportJob) -> None:
+    """Study harness 07 (B1-c): the job's outcome settles its run's report
+    step as the job ends, not only on the runner's next tick, which a run
+    stopped meanwhile (the budget) never gets."""
+    from harness import run_report
+
+    with job.lock:
+        record = dict(job.record)
+    try:
+        run_report.settle_record(job.run_binding[0], record, owner=job.run_binding[1])
+    except Exception:  # noqa: BLE001 -- the runner's tick settles it again
+        logger.exception("report job %s could not settle its run step", job.report_id)
 
 
 # ── the mapping job (WP11) ──────────────────────────────────────────────────
@@ -447,11 +791,15 @@ class MappingJob:
     record: dict[str, Any]
     stop_event: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    marker_token: str | None = None
+    user_id: Any = None               # as `ReportJob` (project-viewer-role 02)
+    project_id: Any = None
 
 
 def prepare_mapping_job(*, project_name: str, project_dir: pathlib.Path,
                         document: ReportDocument, outline: Any, profile: Any,
-                        provider: Any, language: str) -> MappingJob:
+                        provider: Any, language: str,
+                        user_id: Any = None, project_id: Any = None) -> MappingJob:
     profile_id = str(getattr(profile, "id", "") or "")
     model = str(getattr(profile, "model", "") or "")
     max_tokens = int(getattr(profile, "max_output_tokens", None) or SECTION_MAX_TOKENS)
@@ -477,6 +825,7 @@ def prepare_mapping_job(*, project_name: str, project_dir: pathlib.Path,
         report_id=document.report_id, document=document, outline=outline,
         profile_id=profile_id, model=model, max_tokens=max_tokens,
         provider=provider, language=language, record=record,
+        user_id=user_id, project_id=project_id,
     )
     record["stop_event"] = job.stop_event
     return job
@@ -491,10 +840,8 @@ def run_mapping_job(job: MappingJob) -> dict[str, Any] | None:
 
     try:
         if job.stop_event.is_set():
-            with job.lock:
-                job.record.update(status="aborted", finished_at=time.time(),
-                                  progress={"done": 0, "total": 1, "current": None})
-                _publish_report_evidence(job.record)
+            _finish(job, status="aborted", finished_at=time.time(),
+                    progress={"done": 0, "total": 1, "current": None})
             return None
         base = {"model": job.model, "max_tokens": job.max_tokens,
                 "system_blocks": system_blocks()}
@@ -514,16 +861,15 @@ def run_mapping_job(job: MappingJob) -> dict[str, Any] | None:
             proposed = result
         raw = proposed.model_dump() if hasattr(proposed, "model_dump") else dict(proposed)
         plan, _notes = templates.sanitise_plan(raw, job.outline, job.document)
+        project_write_gate.check_requester(job.user_id, job.project_id)
         store.update_meta(job.project_dir, job.report_id, mapping_plan=plan)
-        with job.lock:
-            job.record.update(status="done", error=None, finished_at=time.time(),
-                              progress={"done": 1, "total": 1, "current": None})
-            _publish_report_evidence(job.record)
+        _finish(job, status="done", error=None, finished_at=time.time(),
+                progress={"done": 1, "total": 1, "current": None})
         return plan
     except Exception as exc:
-        with job.lock:
-            job.record.update(status="failed", error=str(exc), finished_at=time.time())
-            _publish_report_evidence(job.record)
+        kind = ({"error_kind": project_write_gate.KIND}
+                if isinstance(exc, project_write_gate.RequesterViewOnly) else {})
+        _finish(job, status="failed", error=str(exc), finished_at=time.time(), **kind)
         raise
 
 
@@ -531,6 +877,72 @@ def run_mapping_job(job: MappingJob) -> dict[str, Any] | None:
 
 _SLOT_LOCK = threading.Lock()
 _ACTIVE: dict[str, Any] | None = None
+# The running job's project directory, kept off the wire record (07f).
+_ACTIVE_DIR: pathlib.Path | None = None
+
+
+# ── the job marker (LC48B-RESUME-1) ─────────────────────────────────────────
+
+
+def _marker_path(project_dir: pathlib.Path) -> pathlib.Path:
+    return store.reports_dir(project_dir) / store.JOB_MARKER
+
+
+def _write_job_marker(project_dir: pathlib.Path, record: dict[str, Any]) -> str | None:
+    """Persist the running job's record; returns the token that owns it. A
+    write that fails is logged and the job runs on: only the interrupted
+    reading after a restart is lost."""
+    token = uuid.uuid4().hex
+    path = _marker_path(project_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, json.dumps({
+            "status": "running", "report_id": record.get("report_id"),
+            "mode": record.get("mode"), "started_at": record.get("started_at"),
+            "token": token}))
+    except OSError as exc:
+        logger.warning("report job marker not written for %s: %s", project_dir, exc)
+        return None
+    return token
+
+
+def _read_job_marker(project_dir: pathlib.Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(_marker_path(project_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _clear_job_marker(project_dir: pathlib.Path, token: str | None) -> None:
+    """Remove the marker if this job's token still owns it (a later job's is
+    left alone). Called under `_SLOT_LOCK`, the lock `_launch` writes under."""
+    if token is None:
+        return
+    marker = _read_job_marker(project_dir)
+    if marker is None or marker.get("token") != token:
+        return
+    try:
+        _marker_path(project_dir).unlink(missing_ok=True)
+    except OSError as exc:
+        # One left reading `running` would read interrupted after a restart
+        # (GK B N1): mark it ended instead, and log if that fails too.
+        logger.warning("report job marker not removed for %s: %s", project_dir, exc)
+        try:
+            atomic_write_text(_marker_path(project_dir), json.dumps({**marker, "status": "ended"}))
+        except OSError as again:
+            logger.warning("report job marker not marked ended for %s: %s", project_dir, again)
+
+
+def interrupted_job(project_dir: pathlib.Path) -> dict[str, Any] | None:
+    """The job a restart interrupted in `project_dir`: a marker that still
+    reads running while this process runs no job for the directory. The
+    caller asks only when this process has no job record. None otherwise."""
+    marker = _read_job_marker(project_dir)
+    if marker is None or marker.get("status") != "running" or running_for(project_dir):
+        return None
+    return {"status": "interrupted", "report_id": marker.get("report_id"),
+            "mode": marker.get("mode"), "started_at": marker.get("started_at")}
 
 
 def record_is_running(record: dict[str, Any] | None) -> bool:
@@ -540,6 +952,25 @@ def record_is_running(record: dict[str, Any] | None) -> bool:
     if t is None:
         return True  # published, not yet started
     return t.ident is None or t.is_alive()
+
+
+def running_for(project_dir: pathlib.Path) -> bool:
+    """True while this process runs a report job (generate, regenerate or
+    mapping) for `project_dir`. A project delete or rename asks this after it
+    closed the directory (`store.reports_closed`), and `_launch` refuses a job
+    for a closing directory under the same `_SLOT_LOCK` hold as its claim, so
+    no job slips in between (study harness 07f, GK B C2)."""
+    with _SLOT_LOCK:
+        if not record_is_running(_ACTIVE) or _ACTIVE_DIR is None:
+            return False
+        return _same_dir(_ACTIVE_DIR, project_dir)
+
+
+def _same_dir(a: pathlib.Path, b: pathlib.Path) -> bool:
+    try:
+        return pathlib.Path(a).resolve() == pathlib.Path(b).resolve()
+    except OSError:
+        return False
 
 
 def slot_is_busy(state: dict[str, Any]) -> bool:
@@ -562,18 +993,25 @@ def _launch(*, prepare, run, lock: threading.Lock, state: dict[str, Any]) -> str
     `ReportJobInFlight`. `prepare()`'s own exceptions (a `KeyError` for an
     unknown section) propagate before anything is claimed.
     """
-    global _ACTIVE
+    global _ACTIVE, _ACTIVE_DIR
     with lock:
         with _SLOT_LOCK:
             if record_is_running(state.get("report_job")) or record_is_running(_ACTIVE):
                 raise ReportJobInFlight("a report is already being generated")
             job = prepare()
+            if store.reports_closing(job.project_dir):
+                raise store.ReportBusy("the project is being deleted or moved")
+
+            token = job.marker_token = _write_job_marker(job.project_dir, job.record)
 
             def worker() -> None:
                 try:
                     run(job)
                 except Exception:  # noqa: BLE001 — recorded on the job
                     logger.exception("report job %s failed", job.report_id)
+                finally:
+                    with _SLOT_LOCK:
+                        _clear_job_marker(job.project_dir, token)
 
             ctx = contextvars.copy_context()
             thread = threading.Thread(target=lambda: ctx.run(worker),
@@ -581,12 +1019,15 @@ def _launch(*, prepare, run, lock: threading.Lock, state: dict[str, Any]) -> str
             job.record["thread"] = thread
             state["report_job"] = job.record
             _ACTIVE = job.record
+            _ACTIVE_DIR = job.project_dir
             _publish_report_evidence(job.record)
             try:
                 thread.start()
             except BaseException:
                 state["report_job"] = None
                 _ACTIVE = None
+                _ACTIVE_DIR = None
+                _clear_job_marker(job.project_dir, token)
                 raise
     return job.report_id
 
@@ -601,6 +1042,11 @@ def start_report_job(*, project_name: str, project_dir: pathlib.Path,
                      title: str | None = None,
                      template_file_id: str | None = None,
                      meta_updates: dict[str, Any] | None = None,
+                     strict: bool = False,
+                     summaries: dict[str, list[str]] | None = None,
+                     run_binding: tuple[pathlib.Path, str] | None = None,
+                     option_ranking: Any = None,
+                     user_id: Any = None, project_id: Any = None,
                      lock: threading.Lock, state: dict[str, Any]) -> str:
     """
     Publish the record under `state["report_job"]` and start the daemon
@@ -614,24 +1060,29 @@ def start_report_job(*, project_name: str, project_dir: pathlib.Path,
             provider=provider, language=language, sections=sections,
             instruction=instruction, base_document=base_document,
             regenerate_section=regenerate_section, title=title,
-            template_file_id=template_file_id, meta_updates=meta_updates),
+            template_file_id=template_file_id, meta_updates=meta_updates, strict=strict,
+            summaries=summaries, run_binding=run_binding, option_ranking=option_ranking,
+            user_id=user_id, project_id=project_id),
         run=run_report_job, lock=lock, state=state)
 
 
 def start_mapping_job(*, project_name: str, project_dir: pathlib.Path,
                       document: ReportDocument, outline: Any, profile: Any,
                       provider: Any, language: str,
+                      user_id: Any = None, project_id: Any = None,
                       lock: threading.Lock, state: dict[str, Any]) -> str:
     """The mapping kind on the same slot: `state["report_job"]["mode"] == "mapping"`."""
     return _launch(
         prepare=lambda: prepare_mapping_job(
             project_name=project_name, project_dir=project_dir, document=document,
-            outline=outline, profile=profile, provider=provider, language=language),
+            outline=outline, profile=profile, provider=provider, language=language,
+            user_id=user_id, project_id=project_id),
         run=run_mapping_job, lock=lock, state=state)
 
 
 def public_record(record: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The record for the wire: no thread handle, no event."""
+    """The record for the wire: no thread handle, no event, no run-evidence token."""
     if not record:
         return None
-    return {k: v for k, v in record.items() if k not in ("thread", "stop_event")}
+    from services import run_evidence
+    return run_evidence.wire_record(record)

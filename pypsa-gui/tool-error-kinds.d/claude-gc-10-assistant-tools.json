@@ -1,0 +1,1 @@
+{"kinds": {"gc_unknown_deliverable": {"surface": "inline", "why": "grid_compliance_get was given a deliverable code the TRGC catalogue does not have; the assistant lists the codes with a read without code and asks which one."}}}

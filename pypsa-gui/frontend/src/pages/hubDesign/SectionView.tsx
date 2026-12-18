@@ -1,3 +1,4 @@
+import TimeBaseFidelity from '../../components/timeBase/TimeBaseFidelity'
 import type { ReactNode } from 'react'
 import { AlertTriangle, Info, XCircle } from 'lucide-react'
 import { FlowStateDot } from '../../components/FlowStateDot'
@@ -5,25 +6,41 @@ import { FLOW_STATE_WORDS, type FlowItem, type FlowSectionId } from '../../api/f
 import { countOpen, countWords, fieldWords, isOpenItem } from '../../utils/flowItems'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { SectionNotInScope } from '../../components/flowScope/NotInScopeGroup'
-import { useFieldLabels } from '../../hooks/useFieldLabels'
+import { useFieldWord } from '../../hooks/useFieldWord'
 import { useRunGate } from '../../hooks/useRunGate'
 import { useUIStore } from '../../store/uiStore'
+import { AssumptionsCard, isAssumedItem } from './AssumptionsCard'
 import { CommercialCard } from './cards/CommercialCard'
+import { SectionHoldings } from './SectionHoldings'
+import { BackupAndPowerCard } from './cards/BackupAndPowerCard'
+import { DcLoadCard } from './cards/DcLoadCard'
+import { DcLayoutSummary } from './cards/DcLayoutFields'
+import { LoadSmoothingBlock } from './cards/LoadSmoothingCard'
+import { PowerQualityBlock } from './cards/PowerQualityCard'
+import { DcCoolingPlantBlock } from './cards/DcCoolingPlant'
+import { useSizedAssets } from './useHubData'
+import { ExpertOnlyLines } from './ExpertOnlyLines'
+import { GridCodeSelect } from '../../components/GridCodeSelect'
 import { GoalStudyRun } from './shared/GoalStudyRun'
 import { NextSectionButton } from '../../components/NextSectionButton'
 import { sectionMeta } from '../../layout/flowSections'
-import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert } from '../../layout/flowNavigation'
+import { SITE_LOCATION_CODE } from '../../hooks/useSiteLocationGate'
+import { openFlowTarget, openFlowTargetInPlace, openSiteAnchor, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
 import { PROCESS_UNIT_ITEM } from '../../layout/paletteData'
+import { SectionTitle } from '../../components/PageKit'
 
 // One flow section in Guided: its name and state, the items that are still to
 // do or to check (a Guided user never has a blocker hidden: the field is named
 // and one button shows it in Expert, design §3.5), then the section's card.
 
-function ItemRow({ item }: { item: FlowItem }) {
+/** One open item. `expert`: Expert's study-chain card, where "here" is already Expert, so only its one opener shows. */
+export function ItemRow({ item, expert = false }: { item: FlowItem, expert?: boolean }) {
   const Icon = item.severity === 'error' ? XCircle : item.severity === 'warning' ? AlertTriangle : Info
   const tone = item.severity === 'error' ? 'text-danger' : item.severity === 'warning' ? 'text-warn' : 'text-muted'
-  const labels = useFieldLabels()
-  const field = fieldWords(item.target, labels, item.message)
+  const words = useFieldWord()
+  // The site-location blocker names its input, "Site location", as the card does.
+  const field = item.code === SITE_LOCATION_CODE ? `${sectionMeta(item.target.section).label} › Site location`
+    : fieldWords(item.target, words, item.message)
   return (
     <li data-testid="section-item" data-severity={item.severity}
       className="flex items-start gap-2 text-[12px] text-text">
@@ -32,18 +49,21 @@ function ItemRow({ item }: { item: FlowItem }) {
         {item.message}
         {field && <span className="text-muted"> ({field})</span>}
       </span>
-      <button type="button" data-testid="section-item-open"
-        onClick={() => openFlowTargetInPlace(item.target)}
+      {/* A study-chain row has no field to open and no Expert place that lists it. */}
+      {item.source !== 'study_chain' && (<>
+      {!expert && <button type="button" data-testid="section-item-open"
+        onClick={() => item.code === SITE_LOCATION_CODE ? openSiteAnchor() : openFlowTargetInPlace(item.target)}
         title={`Open ${field ?? 'this field'} here`}
-        className="shrink-0 inline-flex items-center gap-1 text-[11px] text-accent hover:underline">
+        className="shrink-0 inline-flex items-center gap-1 text-[11px] text-link underline underline-offset-2">
         Open here ›
-      </button>
+      </button>}
       <button type="button" data-testid="section-item-expert"
-        onClick={() => openFlowTarget(item.target)}
-        title="Open this section in Expert"
-        className="shrink-0 text-[11px] text-muted hover:text-accent hover:underline">
-        Open in Expert
+        onClick={() => item.code === SITE_LOCATION_CODE && expert ? openSiteAnchor() : openFlowTarget(item.target)}
+        title={expert ? `Open ${field ?? 'this field'}` : 'Open this section in Expert'}
+        className="shrink-0 text-[11px] text-link underline underline-offset-2">
+        {expert ? 'Open ›' : 'Open in Expert ›'}
       </button>
+      </>)}
     </li>
   )
 }
@@ -57,27 +77,35 @@ export function SectionView({ id, onNext, children }: {
   const meta = sectionMeta(id)
   const { section, isError } = useProjectFlow()
   const s = section(id)
+  const guidedProject = useUIStore(st => st.uiMode === 'guided' ? st.currentProject : null)
   const stateless = id === 'readiness' || id === 'results'
-  const items = (s?.items ?? []).filter(isOpenItem)
+  const open = (s?.items ?? []).filter(isOpenItem)
+  const assumed = open.filter(isAssumedItem)
+  const items = open.filter(i => !isAssumedItem(i))
   const infos = (s?.items ?? []).filter(i => !i.acknowledged && i.severity === 'info')
+  // The step rail's rule: the open-item count where there is one, else the state word.
+  const stateWord = countWords(countOpen(s?.items ?? [])) || FLOW_STATE_WORDS[s?.state ?? 'unknown']
   return (
     <div data-testid={`section-view-${id}`} className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
-        <span className="font-mono text-[11px] text-muted">{meta.number}</span>
-        <h2 className="text-[15px] font-semibold text-text">{meta.label}</h2>
+        <span className="font-mono text-body text-muted">{meta.number}</span>
+        <SectionTitle>{meta.label}</SectionTitle>
         {!stateless && <FlowStateDot state={s?.state ?? null} testId={`section-state-${id}`} />}
-        <span className="text-[12px] text-muted" data-testid="section-summary">
+        <span className="text-lead text-muted" data-testid="section-summary">
           {isError ? 'The flow could not be read from the server.'
             : stateless ? (s?.summary ?? '')
-              : `${FLOW_STATE_WORDS[s?.state ?? 'unknown']}${s?.summary ? ` — ${s.summary}` : ''}`}
+              : `${stateWord}${s?.summary ? ` · ${s.summary}` : ''}`}
         </span>
       </div>
       {items.length > 0 && (
         <ul data-testid="section-items"
-          className="flex flex-col gap-1.5 rounded border border-border bg-panel px-3 py-2">
+          className="flex flex-col gap-1.5 rounded-card border border-border bg-panel px-3 py-2">
           {items.map((it, i) => <ItemRow key={`${it.code}-${it.target.entity ?? ''}-${i}`} item={it} />)}
         </ul>
       )}
+      {/* Waiting: the section is "to check" only because of these defaults. */}
+      <AssumptionsCard key={id} items={assumed}
+        waiting={s?.state === 'warning' && items.length === 0 && assumed.length > 0} />
       {!stateless && <SectionNotInScope section={id} />}
       {infos.length > 0 && (
         <ul data-testid="section-infos" className="flex flex-col gap-0.5 text-[11px] text-muted">
@@ -85,10 +113,13 @@ export function SectionView({ id, onNext, children }: {
         </ul>
       )}
       {children}
+      {/* GRID-04: the project's grid code, the same control as Expert "Grid code and PCC" */}
+      {id === 'connection' && guidedProject && <GridCodeSelect name={guidedProject} />}
+      <ExpertOnlyLines section={id} />
       {onNext && (
         <div>
           <NextSectionButton from={id} onNext={onNext} testId={`section-next-${id}`}
-            label={items.length > 0 ? 'Continue anyway' : 'Next'} />
+            label={open.length > 0 ? 'Continue anyway' : 'Next'} />
         </div>
       )}
     </div>
@@ -99,9 +130,11 @@ export function SectionView({ id, onNext, children }: {
  *  and the one way there. Never a silent gap (design §3.5). */
 export function GenericSectionCard({ id }: { id: FlowSectionId }) {
   const meta = sectionMeta(id)
-  const { flow, section } = useProjectFlow()
+  const { flow, section, isError, isPending } = useProjectFlow()
   const setActiveSection = useUIStore(s => s.setActiveSection)
   const gate = useRunGate('all')
+  // Section 5's sized assets read the last study's sizes (walkthrough asset-investment 03).
+  const sized = useSizedAssets(id === 'assets')
   if (id === 'readiness') {
     return (
       <div data-testid="hub-card-readiness" className="flex flex-col gap-2 rounded border border-border bg-panel p-4">
@@ -117,14 +150,14 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
             Not ready to run: {gate.reason}
             {gate.blocker && (<>
               <button type="button" data-testid="readiness-open"
-                onClick={() => openFlowTargetInPlace(gate.blocker!.target)}
-                className="inline-flex items-center gap-1 text-accent hover:underline">
-                Open here ›
+                onClick={() => gate.blocker!.code === SITE_LOCATION_CODE ? openSiteAnchor() : openFlowTargetInPlace(gate.blocker!.target)}
+                className="inline-flex items-center gap-1 text-link underline underline-offset-2">
+                {gate.blocker.code === SITE_LOCATION_CODE ? 'Set latitude and longitude ›' : 'Open here ›'}
               </button>
               <button type="button" data-testid="readiness-open-expert"
                 onClick={() => openFlowTarget(gate.blocker!.target)}
-                className="text-muted hover:text-accent hover:underline">
-                Open in Expert
+                className="text-link underline underline-offset-2">
+                Open in Expert ›
               </button>
             </>)}
           </p>
@@ -160,10 +193,15 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
   if (id === 'commercial') return <CommercialCard />
   return (
     <div data-testid={`hub-card-${id}`} className="flex flex-col gap-3 rounded border border-border bg-panel p-4">
-      <p className="text-[12px] text-muted">
-        {s?.summary ? `${s.summary}. ` : ''}Anything this section still needs is listed above, and each item opens here.
-        The full {meta.label.toLowerCase()} editor is in Expert.
-      </p>
+      <SectionHoldings id={id} holds={s?.holds} total={s?.holds_total} pending={isPending} failed={isError}
+        deferred={flow?.deferred === true} sized={sized} />
+      {id === 'profiles' && <TimeBaseFidelity mode="guided" />}
+      {id === 'loads' && <DcLoadCard />}
+      {id === 'loads' && <DcLayoutSummary />}
+      {id === 'loads' && <LoadSmoothingBlock />}
+      {id === 'loads' && <PowerQualityBlock />}
+      {id === 'assets' && <BackupAndPowerCard />}
+      {id === 'assets' && <DcCoolingPlantBlock />}
       <div>
         <button type="button" data-testid={`section-open-expert-${id}`} onClick={() => openSectionInExpert(id)}
           className="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-[11px] text-muted hover:border-accent hover:text-accent">
@@ -172,10 +210,11 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
         {id === 'carriers' && (
           // A unit that turns inputs into a product, entered as rates per tonne. Its form is an Expert panel.
           <button type="button" data-testid="section-add-process-unit"
-            onClick={() => {
+            // Adding stays an Expert action (GAP03-ADD-1 a); "Back to Carriers & processes" returns.
+            onClick={() => withReturnFrom(() => {
               openSectionInExpert(id)
               useUIStore.getState().setCreationItem({ id: PROCESS_UNIT_ITEM.id, label: PROCESS_UNIT_ITEM.label })
-            }}
+            })}
             title="Add a unit that turns inputs into a product; you enter rates per tonne and the efficiencies are worked out"
             className="ml-2 inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-[11px] text-muted hover:border-accent hover:text-accent">
             Add a process unit in Expert ›

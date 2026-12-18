@@ -29,6 +29,8 @@ export interface AssetFieldSpec {
   unit_display: string
   unit_storage: string
   scale: number
+  /** Set on a tonne-bus cost field: says in words that the number is stored as entered, not rescaled. */
+  unit_note?: string
   kind: AssetFieldKind
   options: string[]
   required: boolean
@@ -64,6 +66,20 @@ export interface ProvenanceEntry {
   approved_at?: string
   /** The source the applied reference replaced (e.g. the defaults pack). */
   replaces?: string
+  /** The cost was priced through a scale input (DC/AC ratio, Link efficiency) that has since changed,
+   *  was never recorded or is unreadable (TCU-05). Absent: nothing to say. */
+  stale?: StaleVerdict
+}
+
+/** The provenance graph's verdict on a priced cost (`services/provenance_graph`, a broken `priced_through` edge):
+ *  `field`/`recorded` are what the price was made with, `current_field`/`current` what pricing would read now
+ *  (null: nothing readable). */
+export interface StaleVerdict {
+  field: string | null
+  recorded: number | null
+  current_field: string | null
+  current: number | null
+  reason: string
 }
 
 /** One investment part of an asset (`services/asset_schema/access.py` `upfront_parts`): EUR per unit of the
@@ -82,6 +98,8 @@ export interface AssetCostRow {
   name: string
   carrier: string
   basis: 'EUR/MW' | 'EUR/MWh' | 'EUR/MVA'
+  /** The size is in t/h or t: the money is per tonne, not per kW or kWh. */
+  tonne_bus?: boolean
   size_column: string
   size: number | null
   extendable: boolean
@@ -98,10 +116,33 @@ export interface AssetCostsPayload {
   assets: AssetCostRow[]
 }
 
+export interface TableUnits {
+  component: string
+  rows: Record<string, Record<string, { unit: string; scale: number }>>
+  unreadable: string[]
+  cost_fields: string[]
+}
+
 export const assetSchemaApi = {
   costs: () => client.get<AssetCostsPayload>('/network/asset_costs').then(r => r.data),
   get: (component: string) =>
     client.get<AssetSchema>(`/network/asset_schema/${component}`).then(r => r.data),
+  /** The same overrides for an asset not yet created, from the bus it will attach to. */
+  unitsForBus: (component: string, bus: string) =>
+    client.get<{ component: string; bus: string; units: Record<string, string>;
+      costs?: Record<string, { unit: string; scale: number }> }>(
+      `/network/asset_schema/${component}/units/new`, { params: { bus } }).then(r => r.data),
+
+  /** Size-field units that follow the asset's bus (t/h, t on a tonne bus); empty on an energy bus. */
+  units: (component: string, name: string) =>
+    client.get<{ component: string; name: string; units: Record<string, string>;
+      /** Cost-field unit and scale on a tonne bus (EUR/t, scale 1); empty on an energy bus. */
+      costs?: Record<string, { unit: string; scale: number }> }>(
+      `/network/asset_schema/${component}/units/${encodeURIComponent(name)}`).then(r => r.data),
+  /** For a table: each asset on a tonne bus with its cost units (the card's unit and scale), the assets whose bus is
+   *  unreadable (no per-unit claim) and the class's cost columns that follow the bus. */
+  tableUnits: (component: string) =>
+    client.get<TableUnits>(`/network/asset_schema/${component}/table_units`).then(r => r.data),
   provenance: (component: string, name: string) =>
     client.get<{ component: string; name: string; fields: Record<string, ProvenanceEntry> }>(
       `/network/asset_schema/${component}/provenance/${encodeURIComponent(name)}`).then(r => r.data),

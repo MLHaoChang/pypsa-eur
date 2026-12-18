@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { editCardWords, HEADLINE_CAP, type EditCard } from './EditCard'
+import { EditCardTable, editCardHeader, editCardWords, HEADLINE_CAP, type EditCard } from './EditCard'
 import { ConfirmationCard } from './ConfirmationCard'
 import AssistantResultCard from './AssistantResultCard'
 import { useChatStore } from '../store/chatStore'
@@ -27,13 +27,13 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-it.each([['expert', 's_nom'], ['guided', 'Rating']] as const)('shows old → new in %s mode', async (uiMode, field) => {
+it.each([['expert', 'Rating'], ['guided', 'Rating']] as const)('shows old → new in %s mode', async (uiMode, field) => {
   useUIStore.setState({ uiMode })
   render(<ConfirmationCard />)
   const rows = within(screen.getByRole('table', { name: 'Changes to apply' })).getAllByRole('row')
-  expect(within(rows[1]).getAllByRole('cell').map(c => c.textContent)).toEqual(["Line 'L2'", field, '300', '400', 'MVA'])
+  expect(within(rows[1]).getAllByRole('cell').map(c => c.textContent)).toEqual(["Line “L2”", field, '300', '400', 'MVA'])
   expect(rows[2].textContent).toContain('Follows from the change, read-only')
-  expect(screen.getByTestId('chat-edit-header').textContent).toBe("Line 'L2'")
+  expect(screen.getByTestId('chat-edit-header').textContent).toBe("Line “L2”")
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
   expect(postChatConfirm).toHaveBeenCalledWith('session-1', { token: 'token-1', decision: 'approve' })
 })
@@ -54,7 +54,8 @@ it('the receipt says read back, stale results and offers undo', async () => {
     rows: [{ ...typed, readback: 400 }], undo: { tool: 'undo_last', available: true } }
   render(<AssistantResultCard result={{ name: 'L2', _edit_receipt: receipt }} disabled={false} onRequest={onRequest} />)
   expect(screen.getByTestId('chat-edit-receipt').textContent).toContain('L2 s_nom 300 → 400 MVA. Read back')
-  expect(screen.getByTestId('chat-edit-stale')).toBeTruthy()
+  expect(screen.getByTestId('chat-edit-stale').textContent)
+    .toBe('Results are now out of date: they were computed before this change.')
   await userEvent.click(screen.getByTestId('chat-edit-undo'))
   expect(onRequest).toHaveBeenCalledWith('Undo that change with undo_last.')
 })
@@ -136,7 +137,7 @@ it('names the flow section and shows the field in Properties without leaving the
     section: { id: 'connection', label: 'Connection & grid' }, rows: [{ ...typed, target }] } } })
   useUIStore.setState({ selectedComponent: null, activeSlidePanel: null, assistantDockOpen: true })
   render(<ConfirmationCard />)
-  expect(screen.getByTestId('chat-edit-header').textContent).toBe("Connection & grid \u203a Line 'L2'")
+  expect(screen.getByTestId('chat-edit-header').textContent).toBe("Connection & grid \u203a Line “L2”")
   await userEvent.click(screen.getByTestId('chat-edit-show'))
   expect(useUIStore.getState().selectedComponent).toEqual({ type: 'Line', name: 'L2' })
   expect(useUIStore.getState().activeSlidePanel).toBeNull()
@@ -292,7 +293,7 @@ it('the inactive member is marked in the table', () => {
   useUIStore.setState({ uiMode: 'guided' })
   showSetCard(setCard)
   const assets = screen.getAllByTestId('chat-edit-row-typed').map(r => r.querySelector('td')!.textContent)
-  expect(assets).toEqual(["Generator 'Solar'", "Generator 'Solar roof'", "Generator 'Solar old' (inactive)"])
+  expect(assets).toEqual(["Generator “Solar”", "Generator “Solar roof”", "Generator “Solar old” (inactive)"])
 })
 
 it.each([
@@ -319,7 +320,7 @@ it('a names-form scale lists its members in the set line', () => {
   useUIStore.setState({ uiMode: 'guided' })
   showSetCard({ ...setCard, rows: [solar('Solar', 80)], sets: [{ ...solarSet, selector: null, names: ['Solar'],
     size: 1, inactive: 0 }] })
-  expect(screen.getByTestId('chat-edit-set').textContent).toBe("Generator 'Solar' · 1 asset · Capacity × 1.2 (+20 %)")
+  expect(screen.getByTestId('chat-edit-set').textContent).toBe("Generator “Solar” · 1 asset · Capacity × 1.2 (+20 %)")
 })
 
 it('a malformed set line cannot be approved', () => {
@@ -359,4 +360,128 @@ it('a card one line over the cap shows every line rather than "and 1 more"', () 
   const words = editCardWords({ rows, sets: [] } as unknown as EditCard)
   expect(words.split('; ')).toHaveLength(HEADLINE_CAP + 1)
   expect(words).not.toContain('more')
+})
+
+// SC-07 S5a: a 3D site receipt names each row that read back otherwise, in both modes.
+const sceneRow = (field: string, label: string, readback: string) => ({
+  component_class: 'Settings', name: '3D site', field, label, old: 'not attached', new: 'attached', unit: '',
+  role: 'typed', readback, check: { kind: 'attach' } })
+const sceneReceipt = (outcome: 'verified' | 'uncertain', readback: string) => ({ _edit_receipt: {
+  version: 1, digest: 'd', outcome, says: 'Attach model items in the 3D site (1 change)', results_stale: false,
+  undo: { tool: 'undo_last', available: false },
+  rows: [sceneRow('Item 1', 'Attach it · load (bus “B1”, carrier AC, MW) to Proposed building 1', readback)] } })
+
+it.each(['guided', 'expert'] as const)('SC-07 S5a: an uncertain 3D site receipt lists the row that differs (%s)', (mode) => {
+  useUIStore.setState({ uiMode: mode })
+  render(<AssistantResultCard result={sceneReceipt('uncertain', 'not attached')} disabled={false} onRequest={vi.fn()} />)
+  const receipt = screen.getByTestId('chat-edit-receipt')
+  expect(receipt.textContent).toContain('Attach model items in the 3D site (1 change): the project does not show')
+  expect(screen.getByTestId('chat-edit-receipt-differs').textContent)
+    .toBe('Attach it · load (bus “B1”, carrier AC, MW) to Proposed building 1: not attached.')
+  expect(receipt.textContent).not.toMatch(/;|—|Item 1/)
+})
+
+it('SC-07 S5a: a verified 3D site receipt says its one line and lists nothing', () => {
+  useUIStore.setState({ uiMode: 'guided' })
+  render(<AssistantResultCard result={sceneReceipt('verified', 'attached')} disabled={false} onRequest={vi.fn()} />)
+  expect(screen.getByTestId('chat-edit-receipt').textContent)
+    .toContain('Attach model items in the 3D site (1 change). Read back from the project.')
+  expect(screen.queryByTestId('chat-edit-receipt-differs')).toBeNull()
+})
+
+it('SC-07 S5a (UX): Expert shows a 3D site card in the same words as Guided, target rows prefixed "Item N"', () => {
+  const label = 'Attach it · load (bus “B1”, carrier AC, MW) to Proposed building 1'
+  const rows = [
+    { component_class: 'Settings', name: '3D site', field: 'change', label: 'Change', old: null, new: 'Attach model items',
+      unit: '', role: 'typed' as const },
+    { ...sceneRow('Item 1', label, 'attached'), role: 'typed' as const },
+    { component_class: 'Settings', name: '3D site', field: 'revision', label: 'Scene revision', old: 3, new: 4,
+      unit: '', role: 'typed' as const },
+  ]
+  render(<EditCardTable card={{ rows, sets: [] } as unknown as EditCard} guided={false} />)
+  const cells = screen.getAllByRole('cell').map(c => c.textContent)
+  expect(cells).toEqual(expect.arrayContaining([`Item 1: ${label}`, 'Change', 'Scene revision']))
+  expect(cells).not.toContain('change')
+  expect(cells).not.toContain('revision')
+})
+
+it('heads the columns of a card with typed rows, and not of one with note rows only (study harness 10a)', () => {
+  const note = { role: 'note', field: 'grid_code', unit: '', note: 'Grid-code profile: SAGC data centre' }
+  const { unmount } = render(<EditCardTable card={card as unknown as EditCard} guided={false} />)
+  expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Asset', 'Field', 'Old', 'New', 'Unit'])
+  unmount()
+  render(<EditCardTable card={{ ...card, rows: [note] } as unknown as EditCard} guided={false} />)
+  expect(screen.queryByRole('columnheader')).toBeNull()
+  expect(screen.getByTestId('chat-edit-card-note').textContent).toBe('Grid-code profile: SAGC data centre')
+})
+
+it.each([true, false])('RP-20 (UX #1396): a digest ending the old value is set in the mono id style (guided %s)', guided => {
+  const code = '1a2b3c4d5e6f7a8b'
+  const row = { component_class: 'Generator', name: 'wind_1', field: 'provenance', label: 'Series record',
+    old: `no record · values ${code}`, old_code: code, new: "the network's own", unit: '', role: 'typed' }
+  const plain = { ...row, name: 'wind_2', old: 'no record', old_code: code }
+  render(<EditCardTable card={{ ...card, says: 'Records 2 series', rows: [row, plain] } as unknown as EditCard} guided={guided} />)
+  const [first, second] = screen.getAllByTestId('chat-edit-row-typed').map(r => within(r).getAllByRole('cell')[2])
+  expect(first.textContent).toBe(`no record · values ${code}`)
+  expect(within(first).getByTestId('chat-edit-code').textContent).toBe(code)
+  expect(within(first).getByTestId('chat-edit-code').className).toContain('font-mono')
+  // A code the old value does not end with is never set apart.
+  expect(second.textContent).toBe('no record')
+  expect(within(second).queryByTestId('chat-edit-code')).toBeNull()
+})
+
+it('RP-20 (UX #1396): Guided heads the unrecorded-series card with its own sentence, not a line per row', () => {
+  useUIStore.setState({ uiMode: 'guided' })
+  const code = '1a2b3c4d5e6f7a8b'
+  const row = { component_class: 'Generator', name: 'wind_1', field: 'provenance', label: 'Series record',
+    old: `no record · values ${code}`, old_code: code, new: "the network's own", unit: '', role: 'typed' }
+  const says = "Records 1 series as the network's own. Their values are unchanged"
+  const pending = useChatStore.getState().pending!
+  useChatStore.setState({ pending: { ...pending, tool_name: 'confirm_unrecorded_series',
+    edit_card: { ...card, tool: 'confirm_unrecorded_series', says, rows: [row] } as unknown as EditCard } })
+  render(<ConfirmationCard />)
+  expect(screen.getByTestId('chat-confirmation-summary').textContent).toBe(says)
+})
+
+it('RP-20 (UX #1396): the unrecorded-series card names 5 series then "(N more)"; other cards name all', () => {
+  const rows = Array.from({ length: 24 }, (_, i) => ({ component_class: 'Generator', name: `wind_${i + 1}`,
+    field: 'provenance', label: 'Series record', old: 'no record', new: "the network's own", unit: '', role: 'typed',
+    target: { section: 'profiles', panel: 'timeseries', component: 'Generator', entity: `wind_${i + 1}`, field: 'provenance' } }))
+  const base = { ...card, section: { id: 'profiles', label: 'Profiles' }, rows }
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `Generator “wind_${i + 1}”`).join(', ')
+  expect(editCardHeader({ ...base, tool: 'confirm_unrecorded_series' } as unknown as EditCard))
+    .toBe(`Profiles › ${names(5)} (19 more)`)
+  expect(editCardHeader({ ...base, tool: 'update_component' } as unknown as EditCard)).toBe(`Profiles › ${names(24)}`)
+  // At the cap, no "(0 more)".
+  expect(editCardHeader({ ...base, tool: 'confirm_unrecorded_series', rows: rows.slice(0, 5) } as unknown as EditCard))
+    .toBe(`Profiles › ${names(5)}`)
+})
+
+it('RP-20 (GK B #1396): a 250-series card caps only its scope line; the table shows all 250 rows and digests', () => {
+  const code = (i: number) => i.toString(16).padStart(16, '0')
+  const rows = Array.from({ length: 250 }, (_, i) => ({ component_class: 'Generator', name: `wind_${i + 1}`,
+    field: 'provenance', label: 'Series record', old: `no record · values ${code(i)}`, old_code: code(i),
+    new: "the network's own", unit: '', role: 'typed',
+    target: { section: 'profiles', panel: 'timeseries', component: 'Generator', entity: `wind_${i + 1}`, field: 'provenance' } }))
+  const big = { ...card, tool: 'confirm_unrecorded_series', section: { id: 'profiles', label: 'Profiles' }, rows }
+  render(<EditCardTable card={big as unknown as EditCard} guided />)
+  expect(screen.getByTestId('chat-edit-header').textContent).toMatch(/ \(245 more\)$/)
+  const shown = screen.getAllByTestId('chat-edit-row-typed')
+  expect(shown).toHaveLength(250)
+  expect(shown.map(r => within(r).getByTestId('chat-edit-code').textContent)).toEqual(rows.map((_, i) => code(i)))
+})
+
+it.each([true, false])('a growth input the change leaves says "unchanged", with no arrow in the headline (guided %s)', guided => {
+  const rows = [
+    { component_class: 'Settings', name: 'Solver settings', field: 'load_growth_pct_per_year.electrical',
+      label: 'Load growth · Electrical', old: 2, new: 3, unit: '% per year', role: 'typed' as const },
+    { component_class: 'Settings', name: 'Solver settings', field: 'load_growth_base_year',
+      label: 'Growth from year', old: 2030, new: 2030, unit: '', role: 'typed' as const, unchanged: true },
+  ]
+  const card = { rows, sets: [] } as unknown as EditCard
+  render(<EditCardTable card={card} guided={guided} />)
+  const cells = screen.getAllByRole('cell').map(c => c.textContent)
+  expect(cells).toContain('unchanged')
+  expect(editCardWords(card)).not.toMatch(/2030 → 2030/)
+  expect(editCardWords(card)).not.toMatch(/Growth from year/)
 })

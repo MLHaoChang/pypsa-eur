@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Any
@@ -64,6 +66,8 @@ def _load_offline() -> dict[str, Any]:
     backend_root = Path(__file__).resolve().parent.parent
     if str(backend_root) not in sys.path:
         sys.path.insert(0, str(backend_root))
+    # The app refuses a missing key (live-voice 18); this run only reads routes.
+    os.environ.setdefault("SECRET_KEY", secrets.token_urlsafe(32))
     from main import app  # noqa: PLC0415
     return app.openapi()
 

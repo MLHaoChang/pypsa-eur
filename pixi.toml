@@ -17,7 +17,7 @@ atlite = "0d"
 
 [tasks]
 
-gui-backend  = { cmd = "uvicorn main:app --reload --port 8000", cwd = "pypsa-gui/backend" }
+gui-backend  = { cmd = "uvicorn main:app --reload --port 8000", cwd = "pypsa-gui/backend", env = { PYPSAGUI_DEV = "1" } }
 gui-frontend = { cmd = "npm run dev", cwd = "pypsa-gui/frontend" }
 gui          = { depends-on = ["gui-backend", "gui-frontend"] }
 # `gui-tests` is NOT here — it lives in `[feature.test.tasks]` so it resolves
@@ -197,6 +197,9 @@ pandapower = "==3.1.2"
 # `performance` extra, so the pair is the one pandapower tested against;
 # 1.0.0 is a major and is not adopted blind. Used only under gridspine/static/.
 lightsim2grid = "==0.10.1"
+# Exact pin (TZ-DEP-1): the site time zone (with DST) is derived from the
+# confirmed site location by `services/site_timezone.py`.
+timezonefinder = "==9.2.0"
 # The repository's own `gridspine/` package, installed editable so that
 # `import gridspine` works from ANY working directory — the pypsa-gui backend
 # runs from `pypsa-gui/backend` (increment-4 decision D5; the alternative was a
@@ -273,6 +276,7 @@ tsam = "==2.3.9"
 # stays here.
 gui-tests = { cmd = "python -m pytest", cwd = "pypsa-gui/backend" }
 gui-pilot-evaluation = { cmd = "python tools/run_pilot_evaluation.py --expanded --report pilot-evaluation.json", cwd = "pypsa-gui/backend" }
+gui-trajectory-evaluation = { cmd = "python tools/run_trajectory_evaluation.py --report trajectory-evaluation.json", cwd = "pypsa-gui/backend" }
 
 # The `qa_*.py` drivers, which `gui-tests` does NOT cover: `pytest.ini` sets
 # `python_files = test_*.py`, so pytest never collects them. That is a
@@ -361,6 +365,8 @@ desktop-gui = { cmd = "python -m desktop.gui", cwd = "pypsa-gui/backend" }
 
 [feature.test.dependencies]
 pytest = ">=8.4.2"
+# Test-only: runs each CI shard of the GUI backend suite across the runner's cores (SCALE-1).
+pytest-xdist = ">=3.6"
 # Test-only: the chat-harness, assurance and workflow tests validate tool
 # schemas with `jsonschema.Draft202012Validator`. No shipped backend code
 # imports it, so it is NOT in pypsa-gui/gui-requirements.txt. It used to be

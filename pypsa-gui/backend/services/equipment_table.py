@@ -211,13 +211,13 @@ def _read_xlsx(blob: bytes, sheet: str | None) -> tuple[str, list[str], list[str
     return name, sheets, headers, grid[1:]
 
 
-def read_table(project: str, upload_id: str, sheet: str | None = None) -> dict:
+def read_table(project: str, upload_id: str, sheet: str | None = None, *, project_dir=None) -> dict:
     """The upload as `{source, headers, rows}`; each data row `{row, cells}` keyed by header.
     `source` = `{upload_id, filename, sha256, sheet, sheets}`; `sha256` is of the bytes read."""
     from services import upload_service
 
-    meta = upload_service.get_upload_meta(project, upload_id)
-    blob = upload_service.get_upload_bytes(project, upload_id)
+    meta = upload_service.get_upload_meta(project, upload_id, project_dir=project_dir)
+    blob = upload_service.get_upload_bytes(project, upload_id, project_dir=project_dir)
     sha = hashlib.sha256(blob).hexdigest()
     if meta.sha256 and meta.sha256 != sha:
         _refuse("source_changed", "The upload's bytes no longer match its recorded digest.")
@@ -383,11 +383,11 @@ def plan(n, table: dict, component_class: str, name_column: str, columns: dict, 
             continue
         if counts[nm] > 1:
             unmapped.append({"row": row["row"], "cell": ref["cell"], "name": nm, "kind": "duplicate_entity",
-                             "message": f"{nm!r} appears on {counts[nm]} rows; none of them is mapped."})
+                             "message": f"\u201c{nm}\u201d appears on {counts[nm]} rows; none of them is mapped."})
             continue
         if nm not in frame.index:
             unmapped.append({"row": row["row"], "cell": ref["cell"], "name": nm, "kind": "component_not_found",
-                             "message": f"No {component_class} named {nm!r}."})
+                             "message": f"No {component_class.lower()} named \u201c{nm}\u201d."})
             continue
         for header, p in plans.items():
             cell = row["cells"][header]

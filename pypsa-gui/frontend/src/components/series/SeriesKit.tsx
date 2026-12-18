@@ -5,7 +5,7 @@
 // Properties panel, the Time Series drawer, later the asset form's
 // Availability block): host-agnostic props, no store reads besides the
 // query client.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -91,7 +91,7 @@ export function MeasuredFileTab({
       </p>
       <input aria-label="Measured file" type="file" accept=".csv,.xlsx,.xls" className="block max-w-full"
         onChange={e => { setFile(e.target.files?.[0] ?? null); read.reset() }} />
-      <button type="button" className="block text-[11px] text-accent hover:underline" onClick={() => void template()}>
+      <button type="button" className="block text-[11px] text-link underline underline-offset-2" onClick={() => void template()}>
         <Download size={11} className="inline" /> Download the template
       </button>
       <div className="flex items-center gap-2">
@@ -101,7 +101,7 @@ export function MeasuredFileTab({
         <DisabledReason reason={file ? null : 'Choose a measured file to read.'} />
       </div>
       {read.isError && (
-        <p className="text-[11px] text-red-600" data-testid="measured-file-error">
+        <p className="text-[11px] text-danger" data-testid="measured-file-error">
           {sentence(errorText(read.error))}
         </p>
       )}
@@ -129,7 +129,7 @@ export function SeriesStateLink({
     <div className="flex items-center gap-2 text-[11px]" data-testid="series-state">
       <span className="text-muted">Profile:</span>
       <span>{state}{data?.exists ? `, ${data.rows} h` : ''}</span>
-      <button type="button" className="text-accent hover:underline"
+      <button type="button" className="text-link underline underline-offset-2"
         onClick={() => openTimeSeriesFor(componentType === 'links' ? 'Link' : 'Generator', component,
           { field: attribute })}>
         Upload in Time Series ›
@@ -171,9 +171,9 @@ export function CurrentSeriesLine({
   return (
     <div className="flex items-center gap-2 text-[11px] mb-2" data-testid="current-series">
       <span className="text-muted">Current {fieldLabel(attribute)}:</span>
-      <span>{what}, {data.rows} h{data.refinements ? `, refined ×${data.refinements}` : ''}</span>
+      <span>{[what, `${data.rows} h`, data.refinements ? `refined ×${data.refinements}` : null, data.peak != null ? `peak ${Number(data.peak.toFixed(2))} ${data.unit ?? 'MW'}` : null].filter(Boolean).join(' · ')}</span>
       <Btn onClick={() => take.mutate()} disabled={take.isPending}><Wand2 size={12} /> Refine this series</Btn>
-      {take.isError && <span className="text-red-600" data-testid="current-error">{errorText(take.error)}</span>}
+      {take.isError && <span className="text-danger" data-testid="current-error">{errorText(take.error)}</span>}
     </div>
   )
 }
@@ -214,8 +214,23 @@ export function replayRefusalText(error: unknown): string {
   const op = typeof detail?.op === 'string' ? detail.op : null
   const index = typeof detail?.index === 'number' ? detail.index : null
   if (op == null || index == null) return 'The refinements no longer fit the new series.'
+  return `Step ${index + 1} of the refinements (${stepLabel(op)}) no longer fits the new series.`
+}
+
+const stepLabel = (op: string) => {
   const label = OP_LABELS[op as OpKind] ?? 'a refinement'
-  return `Step ${index + 1} of the refinements (${label.charAt(0).toLowerCase()}${label.slice(1)}) no longer fits the new series.`
+  return `${label.charAt(0).toLowerCase()}${label.slice(1)}`
+}
+
+/** A refused removal (TSG 05): a later step that no longer fits names it in
+ *  the replay's own words; any other refusal is the backend's sentence. */
+export function removalRefusalText(error: unknown, removed: number): string {
+  const detail = ((error as AxiosError)?.response?.data as { detail?: { op?: unknown; index?: unknown } } | undefined)?.detail
+  const op = typeof detail?.op === 'string' ? detail.op : null
+  const index = typeof detail?.index === 'number' ? detail.index : null
+  if (op == null || index == null) return sentence(errorText(error))
+  return `Step ${index + 1} of the refinements (${stepLabel(op)}) no longer fits without step ${removed + 1}: `
+    + `remove step ${index + 1} first, or keep step ${removed + 1}.`
 }
 
 /** A generate's refusal in place. A refused replay names the op and its
@@ -225,11 +240,11 @@ export function GenerateError({ error, onRetryWithoutOps }: {
 }) {
   if (!error) return null
   if (errorKind(error) !== 'replay_refused') {
-    return <p className="text-[11px] text-red-600 mt-1" data-testid="editor-error">{errorText(error)}</p>
+    return <p className="text-[11px] text-danger mt-1" data-testid="editor-error">{errorText(error)}</p>
   }
   return (
     <div className="flex items-center gap-2 text-[11px] mt-1" data-testid="replay-refused">
-      <span className="text-red-600">{replayRefusalText(error)}</span>
+      <span className="text-danger">{replayRefusalText(error)}</span>
       <Btn onClick={onRetryWithoutOps}>Preview without the refinements</Btn>
     </div>
   )
@@ -253,6 +268,10 @@ export const SERIES_WARNING_TITLES: Record<string, string> = {
   default_peak_above_connection: 'Peak above the grid connection',
 }
 
+// A warning the Apply button's disabled state depends on: its reason is visible
+// text, never behind a disclosure.
+const BLOCKING_CODES: ReadonlySet<string> = new Set(['not_applicable'])
+
 function splitWarning(w: string): { code: string | null; text: string } {
   const m = /^([a-z][a-z0-9_]*):\s*(.*)$/s.exec(w)
   return m ? { code: m[1], text: m[2] } : { code: null, text: w }
@@ -262,7 +281,7 @@ function splitWarning(w: string): { code: string | null; text: string } {
 export function WarningList({ warnings, testId }: { warnings: string[]; testId?: string }) {
   if (!warnings.length) return null
   return (
-    <ul className="mt-1 text-[11px] text-amber-700 space-y-0.5" data-testid={testId}>
+    <ul className="mt-1 text-[11px] text-warn space-y-0.5" data-testid={testId}>
       {warnings.map(w => {
         const { code, text } = splitWarning(w)
         // An unmapped code shows its sentence alone; the code stays in the
@@ -270,7 +289,9 @@ export function WarningList({ warnings, testId }: { warnings: string[]; testId?:
         const title = code ? SERIES_WARNING_TITLES[code] ?? null : null
         return (
           <li key={w} data-code={code ?? undefined}>
-            {title ? (
+            {title && code && BLOCKING_CODES.has(code) ? (
+              <><span className="font-medium">{title}.</span> {text}</>
+            ) : title ? (
               <details>
                 <summary className="cursor-pointer">{title}</summary>
                 <p className="pl-3 text-[10px]">{text}</p>
@@ -284,7 +305,7 @@ export function WarningList({ warnings, testId }: { warnings: string[]; testId?:
 }
 
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: 'UTC' })
-const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+export const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const FULL = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 // Snapshots are naive; read them as written (UTC), never shifted by the browser.
 const stamp = (s: string) => new Date(s.endsWith('Z') ? s : `${s}Z`)
@@ -297,6 +318,19 @@ export function weekDates(week: PreviewWeek): string {
     return `${DAY.format(a)}–${FULL.format(b)}`
   }
   return `${DAY_MONTH.format(a)} – ${FULL.format(b)}`
+}
+
+/** A planned outage as the availability generator records it (TSG-07). */
+export interface MaintenanceWindow { from: string; to: string; available?: number; dated?: boolean }
+
+/** "1–7 Jul", or "28 Jun–4 Jul" across a month; its ends are MM-DD or YYYY-MM-DD. */
+export function windowDates(w: MaintenanceWindow): string {
+  const day = (s: string) => new Date(`2000-${s.slice(-5)}T00:00Z`)
+  const a = day(w.from)
+  const b = day(w.to)
+  return a.getUTCMonth() === b.getUTCMonth() && a <= b
+    ? `${DAY.format(a)}–${DAY_MONTH.format(b)}`
+    : `${DAY_MONTH.format(a)}–${DAY_MONTH.format(b)}`
 }
 
 /** The preview week: what apply would write, the current series faint
@@ -322,7 +356,7 @@ export function WeekChart({ week, unit }: { week: PreviewWeek; unit?: string }) 
             {week.current && (
               <Line dataKey="current" stroke="currentColor" strokeOpacity={0.3} dot={false} isAnimationActive={false} />
             )}
-            <Line dataKey="new" stroke="var(--color-accent, #e5484d)" dot={false} isAnimationActive={false} />
+            <Line dataKey="new" stroke="var(--color-accent)" dot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -346,11 +380,14 @@ export function PendingCard({
   onApplied?: (r: SeriesApplyResult) => void
 }) {
   const qc = useQueryClient()
-  const [applied, setApplied] = useState<SeriesApplyResult | null>(null)
+  // The receipt belongs to the series it applied: a new preview (a refine or
+  // a removed step) needs its own Apply.
+  const [receipt, setReceipt] = useState<{ job: string; result: SeriesApplyResult } | null>(null)
+  const applied = receipt?.job === pending.job_id ? receipt.result : null
   const apply = useMutation({
     mutationFn: () => seriesApi.apply(project, { job_id: pending.job_id, component }),
     onSuccess: r => {
-      setApplied(r)
+      setReceipt({ job: pending.job_id, result: r })
       onApplied?.(r)
       void qc.invalidateQueries()
     },
@@ -397,6 +434,13 @@ export function PendingCard({
           )}
         </dl>
       )}
+      {power && stats.peak_share_of_connection != null && (
+        <div className={`text-[11px] mt-1 ${stats.peak_share_of_connection > 1 ? 'text-warn font-medium' : 'text-muted'}`}
+             data-testid="stat-connection-share"
+             title={stats.connection_link ? `Peak ÷ the rated power of ${stats.connection_link}` : undefined}>
+          {fmt(stats.peak_share_of_connection * 100, 0)} % of the grid connection{stats.peak_share_of_connection > 1 ? ': above it' : ''}
+        </div>
+      )}
       {pending.weeks?.[component] && (
         <WeekChart week={pending.weeks[component]} unit={power ? 'MW' : unit} />
       )}
@@ -409,13 +453,13 @@ export function PendingCard({
         </Btn>
         {blocked && (
           <span className="text-[11px] text-muted" data-testid="apply-blocked">
-            This network cannot take the series yet: see the warning above.
+            This network cannot take the series: the reason is above.
           </span>
         )}
-        {apply.isError && <span className="text-[11px] text-red-600" data-testid="apply-error">{errorText(apply.error)}</span>}
+        {apply.isError && <span className="text-[11px] text-danger" data-testid="apply-error">{errorText(apply.error)}</span>}
       </div>}
       {applied && (
-        <div className="text-[11px] text-green-700 mt-1" data-testid="applied">
+        <div className="text-[11px] text-success mt-1" data-testid="applied">
           Applied to {applied.component}&apos;s {fieldLabel(applied.attribute ?? attribute ?? '')}:
           {' '}{power ? 'peak' : 'max'} {applied.before ? `${fmt(applied.before.peak, 3)} → ` : ''}{fmt(applied.peak, 3)}{u}
           {!power && <>, min {applied.before ? `${fmt(applied.before.min, 3)} → ` : ''}{fmt(applied.min, 3)}{u}</>}.
@@ -431,6 +475,7 @@ export function PendingCard({
 // ── Refinement ops (TS-04): the same deterministic edits the copilot emits ──
 
 type OpKind = 'scale_peak_to' | 'scale_window' | 'set_floor' | 'set_cap' | 'shift' | 'smooth' | 'rescale_energy'
+  | 'move_window'
 
 const OP_LABELS: Record<OpKind, string> = {
   scale_peak_to: 'Scale the peak to',
@@ -440,6 +485,7 @@ const OP_LABELS: Record<OpKind, string> = {
   shift: 'Shift by hours',
   smooth: 'Smooth',
   rescale_energy: 'Rescale the annual energy',
+  move_window: 'Move the maintenance window',
 }
 
 interface Draft { kind: OpKind; a: string; b: string; c: string; of: string }
@@ -460,21 +506,57 @@ function draftToOp(d: Draft, power: boolean, windowSource = false): RefineOp {
       return { op: d.kind, window_h: Math.trunc(n(d.a)) }
     case 'rescale_energy':
       return windowSource ? { op: d.kind, mwh: n(d.a), basis: 'window' } : { op: d.kind, mwh: n(d.a) }
+    case 'move_window': {
+      // d.a: signed days; d.b: the window's index, left empty when there is one.
+      const by = `${n(d.a) > 0 ? '+' : ''}${n(d.a)}d`
+      return d.b === '' ? { op: d.kind, by } : { op: d.kind, window: n(d.b), by }
+    }
   }
 }
 
-function describe(op: RefineOp): string {
+/** A move's days, signed: "+3 days", "−14 days" ("2w" is 14 days). */
+function moveDays(by: unknown): string {
+  const m = /^([+-]?)(\d+)([dw])$/.exec(String(by))
+  if (!m) return String(by)
+  const days = Number(m[2]) * (m[3] === 'w' ? 7 : 1)
+  return `${m[1] === '-' ? '−' : '+'}${days} ${days === 1 ? 'day' : 'days'}`
+}
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A recorded weekday or month list in words: a run reads "Mon–Fri". */
+function runWords(raw: unknown, names: string[], first: number): string {
+  if (!Array.isArray(raw) || !raw.length) return ''
+  const xs = [...raw as number[]].sort((a, b) => a - b)
+  const run = xs.every((x, i) => i === 0 || x === xs[i - 1] + 1)
+  return run && xs.length > 2 ? ` ${names[xs[0] - first]}–${names[xs[xs.length - 1] - first]}`
+    : ` ${xs.map(x => names[x - first]).join(', ')}`
+}
+
+// What the server records beside an op's own parameters.
+const RECORDED = new Set(['op', 'target', 'connection', 'resolved_mw', 'window', 'moved', 'converted_from_rule'])
+
+function describe(op: RefineOp, windows: MaintenanceWindow[] = []): string {
   const o = op as Record<string, unknown>
   switch (op.op) {
+    case 'move_window': {
+      // A recorded move names the dates it moved from.
+      const moved = o.moved as { from: string[]; to: string[] } | undefined
+      const w = moved ? { from: moved.from[0], to: moved.to[0] } : windows[Number(o.window ?? 0)]
+      return `Move maintenance ${w ? `${windowDates(w)} ` : ''}by ${moveDays(o.by)}`
+    }
     case 'scale_peak_to':
       return o.of ? `peak to ${Number(o.fraction) * 100} % of the ${o.of === 'connection' ? 'grid connection' : 'current peak'}`
         : `peak to ${o.mw ?? o.value}`
     case 'scale_window': {
+      if (!Array.isArray(o.hours)) return OP_LABELS.scale_window
       const [s, e] = o.hours as number[]
-      return `${String(s).padStart(2, '0')}–${String(e).padStart(2, '0')} h × ${o.factor}`
+      return `${String(s).padStart(2, '0')}–${String(e).padStart(2, '0')} h`
+        + `${runWords(o.weekdays, WEEKDAYS, 0)}${runWords(o.months, MONTHS, 1)} × ${o.factor}`
     }
     default:
-      return `${OP_LABELS[op.op as OpKind] ?? op.op} ${Object.entries(o).filter(([k]) => k !== 'op').map(([, v]) => v).join(' ')}`
+      return `${OP_LABELS[op.op as OpKind] ?? op.op} ${Object.entries(o).filter(([k]) => !RECORDED.has(k)).map(([, v]) => v).join(' ')}`
   }
 }
 
@@ -493,26 +575,99 @@ export function RefinePanel({
     mutationFn: () => seriesApi.refine(project, pending.job_id, ops),
     onSuccess: r => { setOps([]); onRefined(r) },
   })
+  // TSG 05: a new pending series without one recorded step.
+  const undo = useMutation({
+    mutationFn: (index: number) => seriesApi.refine(project, pending.job_id, [], index),
+    onSuccess: r => { setFocusFor(r.job_id); onRefined(r) },
+  })
+  const recorded = (pending.refinements ?? []) as RefineOp[]
+  // A refusal belongs to the preview it was asked of.
+  const resetUndo = undo.reset
+  useEffect(() => resetUndo(), [pending.job_id, resetUndo])
+  // After a removal the new preview replaces this one in place: focus stays
+  // on the step list (or the panel, once no step is left).
+  const [focusFor, setFocusFor] = useState<string | null>(null)
+  const stepsRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focusFor == null || focusFor !== pending.job_id) return
+    setFocusFor(null)
+    const target = stepsRef.current ?? panelRef.current
+    target?.focus({ preventScroll: true })
+  }, [focusFor, pending.job_id])
   // A series read from a snapshot window knows no hours outside it: no
   // shift or smoothing, and its energy target is the window's MWh.
   const windowSource = pending.profile_annual_basis === 'window_mean'
-  const addMissing = !d.a ? (d.kind === 'scale_window' ? 'Enter the hours and the factor to add this edit.' : 'Enter a value to add this edit.')
-    : d.kind === 'scale_window' && (!d.b || !d.c) ? 'Enter the hours and the factor to add this edit.' : null
+  // A maintenance series' planned outages, which move_window moves (TSG-07).
+  const outages = pending.family === 'availability' && pending.kind === 'maintenance'
+    && Array.isArray(pending.windows) ? pending.windows as MaintenanceWindow[] : []
+  const days = d.a.trim()
+  const moveMissing = outages.length > 1 && d.b === '' ? 'Pick a window to move'
+    : !/^[+\-−]?\d+$/.test(days) || Number(days.replace('−', '-')) === 0 ? 'Enter a whole number of days other than 0'
+      : Math.abs(Number(days.replace('−', '-'))) > 365 ? 'Move by at most 365 days' : null
+  const addMissing = d.kind === 'move_window' ? moveMissing
+    : !d.a ? (d.kind === 'scale_window' ? 'Enter the hours and the factor to add this edit.' : 'Enter a value to add this edit.')
+      : d.kind === 'scale_window' && (!d.b || !d.c) ? 'Enter the hours and the factor to add this edit.' : null
   const kinds = (Object.keys(OP_LABELS) as OpKind[]).filter(k => (power || k !== 'rescale_energy')
-    && !(windowSource && (k === 'shift' || k === 'smooth')))
+    && !(windowSource && (k === 'shift' || k === 'smooth')) && (k !== 'move_window' || outages.length > 0))
 
   return (
-    <div className="mt-2 border-t border-border pt-2" data-testid="refine-panel">
+    <div ref={panelRef} tabIndex={-1} className="mt-2 border-t border-border pt-2 outline-none" data-testid="refine-panel">
       <p className="text-[11px] text-muted mb-1">
         Refine: each edit is applied in order. Put a peak or energy target last.
         {windowSource && ' Read from the snapshot window: energy is the window\'s MWh.'}
       </p>
+      {recorded.length > 0 && (
+        <div ref={stepsRef} tabIndex={-1} className="mb-1 outline-none" data-testid="refine-steps">
+          <p className="text-[11px] font-medium">Refinements in this preview</p>
+          <p className="text-[11px] text-muted">
+            Remove builds a new preview without that step; nothing changes until you apply it.
+          </p>
+          <ol className="text-[11px] list-decimal pl-5" data-testid="refine-edits">
+            {recorded.map((op, i) => (
+              <li key={i}>
+                <span data-testid="refine-step-words">{describe(op, outages)}</span>{' '}
+                <button type="button" aria-label={`Remove step ${i + 1} (${stepLabel(op.op)})`}
+                  disabled={undo.isPending || refine.isPending}
+                  className="text-muted enabled:hover:text-danger disabled:opacity-50"
+                  onClick={() => undo.mutate(i)}>Remove</button>
+              </li>
+            ))}
+          </ol>
+          {undo.isPending && (
+            <span className="text-[11px] text-muted" data-testid="refine-undo-pending">
+              Removing step {(undo.variables ?? 0) + 1}: building the new preview.
+            </span>
+          )}
+          {undo.isError && (
+            <span className="text-[11px] text-danger" data-testid="refine-undo-error">
+              {removalRefusalText(undo.error, undo.variables ?? 0)}
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1">
         <select aria-label="Refinement" className={INPUT} value={d.kind}
           onChange={e => setD({ ...d, kind: e.target.value as OpKind })}>
           {kinds.map(k => <option key={k} value={k}>{OP_LABELS[k]}</option>)}
         </select>
-        {d.kind === 'scale_window' ? (
+        {d.kind === 'move_window' ? (
+          <>
+            {outages.length > 1 ? (
+              <select aria-label="Window" className={INPUT} value={d.b} onChange={e => setD({ ...d, b: e.target.value })}>
+                <option value="" disabled>Pick a window</option>
+                {outages.map((w, i) => <option key={i} value={String(i)}>{windowDates(w)}</option>)}
+              </select>
+            ) : outages.length === 1 && (
+              <span className="text-[11px]" data-testid="move-window-dates">Window {windowDates(outages[0])}</span>
+            )}
+            <label className="flex items-center gap-1 text-[11px] text-muted">
+              By days (+ later, − earlier)
+              <input aria-label="By days (+ later, − earlier)" className={`${INPUT} w-16`} value={d.a}
+                onChange={e => setD({ ...d, a: e.target.value })} placeholder="e.g. 7" />
+            </label>
+          </>
+        ) : d.kind === 'scale_window' ? (
           <>
             <input aria-label="From hour" className={`${INPUT} w-14`} value={d.a} onChange={e => setD({ ...d, a: e.target.value })} placeholder="5" />
             <input aria-label="To hour" className={`${INPUT} w-14`} value={d.b} onChange={e => setD({ ...d, b: e.target.value })} placeholder="10" />
@@ -528,7 +683,7 @@ export function RefinePanel({
             {power && <option value="connection">% of the grid connection</option>}
           </select>
         )}
-        <Btn onClick={() => { setOps([...ops, draftToOp(d, power, windowSource)]); setD({ ...d, a: '', b: '', c: '' }) }}
+        <Btn onClick={() => { setOps([...ops, draftToOp({ ...d, a: d.a.trim().replace('−', '-') }, power, windowSource)]); setD({ ...d, a: '', b: '', c: '' }) }}
           disabled={!!addMissing}>
           <Plus size={12} /> Add
         </Btn>
@@ -538,7 +693,7 @@ export function RefinePanel({
         <ol className="mt-1 text-[11px] list-decimal pl-5" data-testid="refine-ops">
           {ops.map((op, i) => (
             <li key={i} className="flex items-center gap-1">
-              <span>{describe(op)}</span>
+              <span>{describe(op, outages)}</span>
               <button type="button" aria-label={`Remove edit ${i + 1}`} className="text-muted hover:text-danger"
                 onClick={() => setOps(ops.filter((_, j) => j !== i))}><Trash2 size={11} /></button>
             </li>
@@ -546,11 +701,11 @@ export function RefinePanel({
         </ol>
       )}
       <div className="flex items-center gap-2 mt-1">
-        <Btn onClick={() => refine.mutate()} disabled={!ops.length || refine.isPending}>
+        <Btn onClick={() => refine.mutate()} disabled={!ops.length || refine.isPending || undo.isPending}>
           <Wand2 size={12} /> Refine
         </Btn>
         {!ops.length && <span className="text-[11px] text-muted">Add an edit above to refine.</span>}
-        {refine.isError && <span className="text-[11px] text-red-600" data-testid="refine-error">{errorText(refine.error)}</span>}
+        {refine.isError && <span className="text-[11px] text-danger" data-testid="refine-error">{errorText(refine.error)}</span>}
       </div>
     </div>
   )

@@ -52,6 +52,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import contextlib
 import pathlib
 import queue
 import threading
@@ -60,6 +61,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import timezone
 from typing import Any
+from services import solve_snapshot
+from services.failure_taxonomy import classify_failure
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +79,8 @@ MAX_CONCURRENT_SOLVES: int = int(os.environ.get("PYPSA_GUI_MAX_CONCURRENT_SOLVES
 #: aborts in well under a second; the bound only stops a job that ignores its
 #: stop event from hanging the suite.
 _RESET_JOIN_TIMEOUT_S = 30.0
+# Queue item that tells one dispatcher thread to exit (test pool shrink).
+_RETIRE = object()
 
 
 def _row_epoch(value: Any) -> float:
@@ -104,6 +109,26 @@ def _row_epoch(value: Any) -> float:
 # dispatcher's pop-time re-check all treat it exactly like the other three.
 _TERMINAL = ("completed", "failed", "aborted", "interrupted")
 
+# live-voice 11e: who hears that a job was handed to a caller ("handed": every
+# enqueue, a duplicate's existing job included) or that a terminal status was
+# recorded ("terminal": `solve_job_store.record_status`, which writes every
+# terminal status). Listeners run outside the queue's lock; a listener's fault
+# is logged and never fails an enqueue or a solve.
+_JOB_LISTENERS: list = []
+
+
+def add_job_listener(fn) -> None:
+    if fn not in _JOB_LISTENERS:
+        _JOB_LISTENERS.append(fn)
+
+
+def notify_job(event: str, job: SolveJob) -> None:
+    for fn in list(_JOB_LISTENERS):
+        try:
+            fn(event, job)
+        except Exception:  # noqa: BLE001 - a listener must not fail the queue
+            logger.exception("solve_queue: job listener failed on %s %s", event, getattr(job, "id", None))
+
 # What a job RUNS. The queue owns one dispatcher thread, one status vocabulary
 # and one abort; a second job system would duplicate all three, which the
 # gridspine spec rules out ("the backend wraps drivers in the existing solve
@@ -123,7 +148,29 @@ KIND_CAMPUS = "campus"
 # PENDING artifact under the project's storage_dir — it never touches a
 # network. The spec rides as the job's `solver_config_json`, like campus.
 KIND_PROFILE_GEN = "profile_gen"
-KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN)
+# A site-scene Blender run (issue 06, Q-SS-2): `site_scene/blender_job.py` runs
+# the pinned Blender in its container wrapper on the native export GLB and
+# stores a download-only artifact under the project directory. It never
+# touches a network or the scene. The site id rides as `solver_config_json`.
+KIND_BLENDER_SCENE = "blender_scene"
+# One step of the investment case's sensitivities (business-case 20,
+# TRIAGE-1201): `services/ic_sensitivity.py` re-solves a copy of the
+# SAVED project with one driver changed and prices the case on it; it writes
+# only `investment_sensitivity.json`, never the network or a run record. The
+# step (run id, step key) rides as `solver_config_json`; the next step is
+# queued when this one has finished (GK B (80): chained, never all at once).
+KIND_IC_SENSITIVITY = "ic_sensitivity"
+# One fork of a scenario bundle (DC chain 31): `study_chain/bundle_run.py`
+# runs the chain on the fork's SAVED project and writes its stage records and
+# its planning table; it never touches the base. The run id, the base folder
+# and the fork's slot ride as `solver_config_json`; the next fork is queued
+# when this one has finished, as the sensitivities chain.
+KIND_SCENARIO_BUNDLE = "scenario_bundle"
+KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE,
+         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE)
+# Kinds that are steps of a chained run, not runs of their project: they
+# record no run evidence (business-case 20, GK B (80) C1).
+_CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -135,6 +182,36 @@ def check_kind(kind: str) -> None:
     """Raise `ValueError` naming `UNKNOWN_KIND_CONDITION` unless `kind` is in `KINDS`."""
     if kind not in KINDS:
         raise ValueError(f"{UNKNOWN_KIND_CONDITION}: {kind!r} is not one of {KINDS}")
+
+
+def _capture_public(record: dict) -> dict:
+    from services import solve_capture
+    return solve_capture.public(record)
+
+
+
+@contextlib.contextmanager
+def _owning_org(project_key: str | None):
+    """Bind the change log to the org a job was queued for, never the
+    foreground's (the dispatcher thread has no request, so the active context
+    is the process foreground). Every route queues an `org:uuid` key, local
+    mode included (its one org). A key with no org (a hand-made job's name, or
+    None) has no owner to log under, so its writes log nothing (SQ-FG)."""
+    from services import change_log_service
+
+    org, _, rest = (project_key or "").partition(":")
+    with (change_log_service.owning_org(org) if org and rest
+          else change_log_service.suppressed()):
+        yield
+
+
+class SiteLocationRefused(Exception):
+    """A queued solve's project has no site location; `detail` is the typed 422
+    dict of `site_location.refusal`."""
+
+    def __init__(self, detail: dict):
+        super().__init__(detail["message"])
+        self.detail = detail
 
 
 @dataclass
@@ -201,6 +278,10 @@ class SolveJob:
     # the same project. Deliberately NOT in `to_public` — it is an object, not
     # JSON, and the two log endpoints reach it through `get_log_queue`.
     log_queue: Any = None
+    # HH-10 (study harness 05): the captured input an envelope-admitted solve
+    # solves, `{id, dir, identity, files, exact, network_revision}`, and once
+    # settled `applied` (and `reason` when not). None for every other job.
+    capture: dict | None = None
 
     def to_public(self, position: int | None) -> dict:
         """
@@ -221,7 +302,41 @@ class SolveJob:
             "enqueued_at": self.enqueued_at,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
+            **({"capture": _capture_public(self.capture)} if self.capture is not None else {}),
         }
+
+
+def _same_config(a: str, b: str) -> bool:
+    """Equal as JSON (key order and whitespace are not a difference); raw text if either is not JSON."""
+    try:
+        return json.loads(a) == json.loads(b)
+    except ValueError:
+        return a == b
+
+
+class SolveConfigConflict(Exception):
+    """An active job exists for the project and the new call's solver config differs."""
+
+    def __init__(self, existing: SolveJob):
+        super().__init__("a solve with other settings is already queued or running")
+        self.existing = existing
+
+
+def _enqueuer_may_not_write(job: "SolveJob") -> bool:
+    """True when the person who queued `job` may no longer write its project:
+    they now only view it, their membership is gone, or their account is.
+
+    Read fresh from the database at the moment the job runs; a lost membership
+    fails closed like a demotion (GK B F3 on #1622). A job with no recorded
+    requester or project (local mode, unkeyed jobs) is not judged here, nor is
+    a deleted project.
+    """
+    key, requester = job.project_key, job.enqueued_by_user_id
+    if not key or requester is None or ":" not in key:
+        return False
+    from services import project_write_gate
+
+    return project_write_gate.requester_may_not_write(requester, key.split(":", 1)[1])
 
 
 class SolveQueue:
@@ -270,7 +385,13 @@ class SolveQueue:
         self._resumed.set()
 
     # ── public API ──────────────────────────────────────────────────────────
-    def enqueue(
+    def enqueue(self, project_id: str, **kwargs: Any) -> SolveJob:
+        """Queue `project_id` (see `_enqueue`); listeners hear the job was handed out."""
+        job = self._enqueue(project_id, **kwargs)
+        notify_job("handed", job)
+        return job
+
+    def _enqueue(
         self,
         project_id: str,
         *,
@@ -299,7 +420,13 @@ class SolveQueue:
         logger.info("solve_queue: enqueued job %s for project %r", jid, project_id)
         return job
 
-    def enqueue_unique(
+    def enqueue_unique(self, project_id: str, **kwargs: Any) -> tuple[SolveJob, bool]:
+        """See `_enqueue_unique`; listeners hear of the job handed back, new or existing."""
+        job, created = self._enqueue_unique(project_id, **kwargs)
+        notify_job("handed", job)
+        return job, created
+
+    def _enqueue_unique(
         self,
         project_id: str,
         *,
@@ -308,6 +435,8 @@ class SolveQueue:
         solver_config_json: str | None = None,
         enqueued_by_user_id: Any = None,
         kind: str = KIND_SOLVE,
+        capture: dict | None = None,
+        refuse_config_conflict: bool = False,
     ) -> tuple[SolveJob, bool]:
         """
         Enqueue `project_id` UNLESS it already has a queued or running job.
@@ -316,6 +445,10 @@ class SolveQueue:
         the existing one, untouched, and nothing was appended — `solver_config_json`
         is silently discarded in that case, so a re-enqueue of an already-active
         project can never overwrite the config the FIRST enqueue snapshotted.
+        With `refuse_config_conflict=True` a re-enqueue of the same `kind`
+        whose snapshot differs from the active job's raises
+        `SolveConfigConflict` instead, so the caller is told its settings
+        were not used. Identical (or missing) snapshots stay idempotent.
 
         This is the enforcement point. `enqueue` appended unconditionally and
         the one-active-job-per-project invariant lived in three separate client
@@ -373,6 +506,14 @@ class SolveQueue:
         with self._lock:
             existing = self._active_job_locked(project_id, project_key)
             if existing is not None:
+                if (
+                    refuse_config_conflict
+                    and existing.kind == kind
+                    and solver_config_json is not None
+                    and existing.solver_config_json is not None
+                    and not _same_config(existing.solver_config_json, solver_config_json)
+                ):
+                    raise SolveConfigConflict(existing)
                 logger.info(
                     "solve_queue: %r already has active job %s (%s) — not queuing a second",
                     project_id, existing.id, existing.status,
@@ -388,6 +529,7 @@ class SolveQueue:
                 kind=kind,
                 enqueued_at=time.time(),
                 enqueued_by_user_id=enqueued_by_user_id,
+                capture=capture,
             )
             self._jobs[jid] = job
             self._order.append(jid)
@@ -752,6 +894,7 @@ class SolveQueue:
         """
         events = []
         with self._lock:
+            in_flight_ids = [str(jid) for jid in self._running_ids]
             for jid in self._running_ids:
                 job = self._jobs.get(jid)
                 if job is not None and job.stop_event is not None:
@@ -796,6 +939,36 @@ class SolveQueue:
                     )
                     break
                 all_done.wait(remaining)
+        self._retire_surplus_dispatchers_for_tests(in_flight_ids)
+
+    def _retire_surplus_dispatchers_for_tests(self, in_flight_ids=()) -> None:
+        """Shrink the pool back to `MAX_CONCURRENT_SOLVES`.
+
+        `_ensure_dispatcher_locked` only tops the pool up, so a test that raised
+        the cap left extra dispatchers alive for the rest of the process. Two
+        dispatchers pop the queue concurrently, which loses FIFO start order for
+        every later test. A sentinel per surplus thread ends it; bounded wait.
+        """
+        if getattr(self._q, "all_tasks_done", None) is None:
+            return  # a stand-in `_q` dispatches nothing
+        with self._lock:
+            self._dispatchers = [t for t in self._dispatchers if t.is_alive()]
+            surplus = len(self._dispatchers) - max(1, MAX_CONCURRENT_SOLVES)
+            for _ in range(max(0, surplus)):
+                self._q.put(_RETIRE)
+        deadline = time.monotonic() + _RESET_JOIN_TIMEOUT_S
+        while time.monotonic() < deadline:
+            with self._lock:
+                alive = [t for t in self._dispatchers if t.is_alive()]
+                if len(alive) <= max(1, MAX_CONCURRENT_SOLVES):
+                    self._dispatchers = alive
+                    return
+            time.sleep(0.01)
+        logger.warning(
+            "solve_queue.reset_for_tests: surplus dispatchers still busy after "
+            "%ss; jobs running at reset: %s",
+            _RESET_JOIN_TIMEOUT_S, ", ".join(in_flight_ids) or "none",
+        )
 
     def restore(self, row: dict) -> tuple[SolveJob, bool]:
         """
@@ -873,6 +1046,7 @@ class SolveQueue:
                 solver_config_json=row.get("solver_config"),
                 kind=row.get("kind") or KIND_SOLVE,
                 enqueued_at=_row_epoch(row.get("enqueued_at")),
+                capture=row.get("capture"),
             )
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -922,6 +1096,10 @@ class SolveQueue:
     def _dispatch_loop(self) -> None:
         while True:
             jid = self._q.get()
+            if jid is _RETIRE:
+                # `reset_for_tests` retiring a surplus dispatcher.
+                self._q.task_done()
+                return
             try:
                 # Honour a pause here — after the pop, before the claim. This
                 # worker now holds the head of the queue and blocks on it, so
@@ -973,12 +1151,26 @@ class SolveQueue:
         """Dispatch on the job's kind. Everything else about a job — claiming
         it, the log queue, the stop event, the persisted status — is the same
         whichever runner takes it."""
+        if _enqueuer_may_not_write(job):
+            # The role is read again here, at execution: a person made a
+            # viewer, or removed, after queueing does not get the solve saved
+            # (project-viewer-role 01, GK B R3).
+            from services import project_write_gate
+
+            self._finish(job, "failed", error=f"{project_write_gate.KIND}: {project_write_gate.MESSAGE}")
+            return
         if job.kind == KIND_GRIDSPINE:
             self._run_gridspine_job(job)
         elif job.kind == KIND_CAMPUS:
             self._run_campus_job(job)
         elif job.kind == KIND_PROFILE_GEN:
             self._run_profile_gen_job(job)
+        elif job.kind == KIND_BLENDER_SCENE:
+            self._run_blender_scene_job(job)
+        elif job.kind == KIND_IC_SENSITIVITY:
+            self._run_ic_sensitivity_job(job)
+        elif job.kind == KIND_SCENARIO_BUNDLE:
+            self._run_scenario_bundle_job(job)
         elif job.kind == KIND_SOLVE:
             self._run_solve_job(job)
         else:
@@ -1019,10 +1211,13 @@ class SolveQueue:
             solve_job_store.record_status(job)
         except Exception:  # noqa: BLE001
             logger.exception("solve_queue: could not persist job %s", job.id)
-        # Issue 06 — running marker under the project's storage_dir.
+        # Issue 06 — running marker under the project's storage_dir. A
+        # sensitivity step is not a run of the project: it records none
+        # (business-case 20, GK B (80) C1).
         try:
             from services import run_evidence as _re
-            _re.start_queue_run(job)
+            if job.kind not in _CHAINED_KINDS:
+                _re.start_queue_run(job)
         except Exception:  # noqa: BLE001 — evidence must never stall the queue
             logger.exception("solve_queue: run evidence start failed for %s", job.id)
         return "claimed"
@@ -1035,7 +1230,8 @@ class SolveQueue:
         # the status is terminal, and its caller reads the evidence next.
         try:
             from services import run_evidence as _re
-            _re.publish_queue_run(job, status=status)
+            if job.kind not in _CHAINED_KINDS:
+                _re.publish_queue_run(job, status=status)
         except Exception:  # noqa: BLE001
             logger.exception("solve_queue: run evidence publish failed for %s", job.id)
         with self._lock:
@@ -1197,6 +1393,195 @@ class SolveQueue:
             log_queue.put(None)
             self._finish(job, status, error=error)
 
+    def _run_ic_sensitivity_job(self, job: SolveJob) -> None:
+        """Run one step of the investment case's sensitivities
+        (`ic_sensitivity.run_queued`) on the project the job's authorized
+        ``storage_dir`` names, then queue the run's next step (`chain`) once
+        this job is terminal, so the queue holds at most one of them."""
+        from routers import simulation as sim
+        from services import ic_sensitivity as ics
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            try:
+                ics.job_cancelled(job)
+            except Exception:  # noqa: BLE001 - `settle` stops the run on its next read
+                logger.exception("solve_queue: ic_sensitivity cancel of %s not recorded", job.id)
+            return
+        status, error = "failed", None
+        try:
+            if not job.storage_dir:
+                error = "sensitivity job has no authorized storage directory"
+                return
+            log_queue.put(f"investment case sensitivity step starting for {job.project_id}")
+            status = ics.run_queued(job, stop_event)
+            log_queue.put(f"investment case sensitivity step {status}")
+        except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception("solve_queue: ic_sensitivity job %s failed", job.id)
+        finally:
+            log_queue.put(None)
+            self._finish(job, status, error=error)
+            if status != "aborted":
+                try:
+                    ics.chain(job)
+                except Exception:  # noqa: BLE001 - the run is stopped, never left running
+                    logger.exception("solve_queue: ic_sensitivity chain after %s failed", job.id)
+                    try:
+                        ics.chain_failed(job)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("solve_queue: ic_sensitivity stop after %s failed", job.id)
+
+    def _run_scenario_bundle_job(self, job: SolveJob) -> None:
+        """Run the chain on one fork of a scenario bundle
+        (`bundle_run.run_queued`), then queue the next fork (`chain`) once
+        this job is terminal, so the queue holds at most one of them. A chain
+        that raises stops the run (`chain_failed`), never leaving it running."""
+        from routers import simulation as sim
+        from services.study_chain import bundle_run as br
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            try:
+                br.job_cancelled(job)
+            except Exception:  # noqa: BLE001 - `settle` stops the run on its next read
+                logger.exception("solve_queue: scenario_bundle cancel of %s not recorded", job.id)
+            return
+        status, error = "failed", None
+        try:
+            if not job.storage_dir:
+                error = "scenario bundle job has no authorized storage directory"
+                return
+            log_queue.put(f"scenario bundle: chain starting on {job.project_id}")
+            status = br.run_queued(job, stop_event)
+            log_queue.put(f"scenario bundle: {job.project_id} {status}")
+        except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception("solve_queue: scenario_bundle job %s failed", job.id)
+        finally:
+            log_queue.put(None)
+            if status != "aborted":
+                br.chain_pending(job)  # before terminal: a cleared job is not gone
+            self._finish(job, status, error=error)
+            if status != "aborted":
+                try:
+                    br.chain(job)
+                except Exception:  # noqa: BLE001 - the run is stopped, never left running
+                    logger.exception("solve_queue: scenario_bundle chain after %s failed", job.id)
+                    try:
+                        br.chain_failed(job)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("solve_queue: scenario_bundle stop after %s failed", job.id)
+
+    def _run_blender_scene_job(self, job: SolveJob) -> None:
+        """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).
+
+        The same claim, log, stop event and persisted status as every other
+        kind. The worker is bounded by a wall timeout, and a cancel kills its
+        process group within the grace period, so a queued solve behind it
+        starts promptly (one dispatcher, by decision)."""
+        from routers import simulation as sim
+        from services.site_scene import blender_job
+        from services.site_scene import blender_worker as bw
+        from services.site_scene.contract import SceneError
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            return
+
+        status, error = "failed", None
+        try:
+            log_queue.put(f"Blender scene run starting for {job.project_id}")
+            meta = blender_job.run_queued(job, stop_event)
+            status = "completed"
+            log_queue.put(f"Blender scene artifact stored: {meta['artifact_id']}")
+        except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
+            if isinstance(exc, bw.WorkerError) and exc.kind == bw.CANCELLED:
+                status = "aborted"
+                log_queue.put("Blender scene run aborted")
+            else:
+                # A WorkerError or SceneError message names no host path; anything
+                # else (an OSError's filename) is logged here and served by class only.
+                if isinstance(exc, (bw.WorkerError, SceneError)):
+                    error = str(exc)
+                else:
+                    error = f"{bw.FAILED}: an internal error stopped the run ({type(exc).__name__})"
+                    logger.exception("solve_queue: blender_scene job %s failed", job.id)
+                log_queue.put(f"Blender scene run failed: {error}")
+        finally:
+            log_queue.put(None)
+            self._finish(job, status, error=error)
+
+    def _apply_capture(self, job: SolveJob, solved, config, manifest, final_status) -> None:
+        """HH-10 write-back (C6e, C6f): the captured solve's result becomes the
+        project's only when, under the project's locks, its full identity
+        (exact input fingerprint, edit counter, sidecar sha256) still equals
+        the capture's. Otherwise nothing is written: the user's edit stays and
+        the job records `applied: false`, so its result is never read as the
+        project's."""
+        from routers.projects import _hydrate_context_from_disk, _save_context
+        from services import solve_capture
+        from services.pypsa_service import PyPSAService
+
+        def settle(applied, reason=None):
+            with self._lock:
+                job.capture = {**job.capture, "applied": applied, **({"reason": reason} if reason else {})}
+
+        if final_status != "completed":
+            settle(False, "not_completed")
+            return
+        project_dir = pathlib.Path(job.storage_dir)
+        with contextlib.ExitStack() as stack:
+            key = job.project_key
+            resident = stack.enter_context(PyPSAService.hydrate_or_adopt(key)) if key else None
+            if resident is not None:
+                stack.enter_context(resident.mutation_lock)
+                stack.enter_context(resident.solver_state_lock)
+                probe = resident
+            else:
+                probe = PyPSAService.build_context()
+                _hydrate_context_from_disk(probe, project_dir, job.project_id)
+            now = solve_capture.current(probe, project_dir)
+            if not solve_capture.unchanged(manifest, now):
+                settle(False, "inputs_changed")
+                return
+            # The solved context was hydrated from the capture; it saves into
+            # the project's own directory, so `_save_context` keeps that
+            # directory's settings table and study-fork owner keys.
+            solved.storage_dir = str(project_dir)
+            try:
+                _save_context(solved, job.project_id, expect=job.project_id,
+                              solver_config_override=config,
+                              persist_user_ts=True, storage_dir=project_dir)
+            except BaseException:
+                settle(False, "write_back_failed")  # never read as the project's
+                raise
+            if resident is not None:
+                _hydrate_context_from_disk(resident, project_dir, job.project_id)
+            # Sidecar writers (campus and island routes, the island-cuts apply
+            # loop, grid limits) hold no context lock, so one may have landed
+            # between the compare and the save: the result is then not the
+            # project's (GK B, 4 Nov).
+            if solve_capture.sidecar_hashes(project_dir) != now["sidecars"]:
+                settle(False, "inputs_changed")
+                return
+            settle(True)
+
     def _run_solve_job(self, job: SolveJob) -> None:
         """
         Solve one queued project on ITS OWN ProjectContext and persist the
@@ -1310,6 +1695,7 @@ class SolveQueue:
             # build, exactly like the other three cold paths.
             # Lock order: hydrate -> _registry_lock -> solve_queue._lock.
             key = job.project_key
+            manifest = None
 
             def _hydrate_fresh():
                 fresh = PyPSAService.build_context()
@@ -1324,7 +1710,16 @@ class SolveQueue:
                 _hydrate_context_from_disk(fresh, src, project_id)
                 return fresh
 
-            if key is None:
+            if job.capture is not None:
+                # HH-10 (study harness 05): solve the captured input on a private
+                # context, never the resident one and never registered; its
+                # island and template files are the capture's (`storage_dir`).
+                from services import solve_capture
+                manifest = solve_capture.verify(job.capture)
+                ctx = PyPSAService.build_context()
+                _hydrate_context_from_disk(ctx, pathlib.Path(job.capture["dir"]), project_id)
+                ctx.storage_dir = job.capture["dir"]
+            elif key is None:
                 # A legacy or hand-made job carries no registry identity: there
                 # is nothing to adopt and no key to register under. Unchanged
                 # behaviour for those, which `_may_see` already treats as
@@ -1384,9 +1779,35 @@ class SolveQueue:
             # of sim._state_update). run_simulation pushes its side-results
             # through this sink, so they land on the solving ctx — for a
             # background solve that is NOT the foreground's state.
+            @solve_snapshot.keeper  # the project's own state: a successful solve keeps its copy (pg 14)
             def ctx_state_update(**kw):
                 with ctx.solver_state_lock:
                     ctx.solver_state.update(kw)
+
+            # STUDY-GATE-1 (issue 48): re-checked on the network this job is
+            # about to solve, so a job queued or persisted before the enqueue
+            # gate (or whose anchor was since withdrawn) fails typed and is
+            # never solved. BEFORE the claim and the study check below
+            # (template-e2e 55): a refused job never shows the context as
+            # `running` nor wipes its results, and a project that is both
+            # unlocated and mid-study reads the location refusal. The card goes
+            # onto the context here, results untouched, unless a live worker or
+            # study owns it (its state is theirs; the job row says why).
+            from services import site_location
+            from services.project_context import running_study_key
+
+            _no_location = site_location.refusal(
+                n, pathlib.Path(job.storage_dir) if job.storage_dir else None)
+            if _no_location:
+                _kind = _no_location["error_kind"]
+                with ctx.solver_state_lock:
+                    if (ctx.solver_state.get("thread") is None
+                            and running_study_key(ctx.solver_state) is None):
+                        ctx.solver_state.update(
+                            status="failed", condition=_kind,
+                            last_failure=classify_failure("failed", _kind),
+                        )
+                raise SiteLocationRefused(_no_location)
 
             # 2. Claim the ctx lifecycle: status=running + a live worker handle
             #    (this thread) so a concurrent foreground /run on the SAME ctx
@@ -1501,24 +1922,34 @@ class SolveQueue:
                 #    foreground). network.nc carries the LOPF dispatch;
                 #    results_state.pkl carries AC-PF + lost-load (built from
                 #    ctx.solver_state). expect=project_id arms the identity guard.
-                if final_status == "completed":
-                    _save_context(
-                        ctx, project_id, expect=project_id,
-                        # THIS job's config — the snapshot it actually solved
-                        # with — so `solver_config.json` describes the solve
-                        # that `network.nc` holds. Without it the two files
-                        # disagreed whenever the context's config had moved on.
-                        solver_config_override=config,
-                        # The solved project's own series; see `may_rewrite_user_ts`.
-                        persist_user_ts=may_rewrite_user_ts(ctx),
-                        storage_dir=(
-                            pathlib.Path(job.storage_dir) if job.storage_dir else None
-                        ),
-                    )
+                #    The save is logged under THIS job's org (`_owning_org`).
+                with _owning_org(job.project_key):
+                    if manifest is not None:
+                        self._apply_capture(job, ctx, config, manifest, final_status)
+                    elif final_status == "completed":
+                        _save_context(
+                            ctx, project_id, expect=project_id,
+                            # THIS job's config — the snapshot it actually solved
+                            # with — so `solver_config.json` describes the solve
+                            # that `network.nc` holds. Without it the two files
+                            # disagreed whenever the context's config had moved on.
+                            solver_config_override=config,
+                            # The solved project's own series; see `may_rewrite_user_ts`.
+                            persist_user_ts=may_rewrite_user_ts(ctx),
+                            storage_dir=(
+                                pathlib.Path(job.storage_dir) if job.storage_dir else None
+                            ),
+                        )
         except Exception as exc:  # noqa: BLE001 — record + continue draining
             final_status = "failed"
             error = f"{type(exc).__name__}: {exc}"
             condition = "queue_error"
+            from services import solve_capture as _capture
+            if isinstance(exc, _capture.CaptureMismatch):
+                condition = _capture.MISMATCH  # HH-10 (C6a): nothing was solved
+            if isinstance(exc, SiteLocationRefused):
+                condition = exc.detail["error_kind"]  # nothing was solved
+                error = f"{condition}: {exc.detail['message']}"
             logger.exception("solve_queue: job %s (%r) failed", job.id, project_id)
             try:
                 if ctx is not None and ctx.solver_state.get("thread") is me:
@@ -1568,11 +1999,17 @@ class SolveQueue:
                 # that sees the terminal status reads the evidence next.
                 try:
                     from services import run_evidence as _re
-                    _re.publish_queue_run(job, status=final_status)
+                    _re.publish_queue_run(job, status=final_status, ctx=ctx)
                 except Exception:  # noqa: BLE001
                     logger.exception(
                         "solve_queue: run evidence publish failed for %s", job.id,
                     )
+                if job.capture is not None:
+                    # C6g: settled; the record stays on the job. Removed BEFORE
+                    # the status flip so a caller that sees the terminal status
+                    # never finds the directory still there.
+                    from services import solve_capture
+                    solve_capture.remove(job.capture)
                 with self._lock:
                     job.status = final_status
                     job.finished_at = time.time()

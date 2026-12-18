@@ -21,13 +21,14 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from services.carrier_catalog import CARRIER_CATALOG
 from services.issue_titles import issue_title
+from services.solver.split_storage import size_conflicts, tied_unpriced_members
 
 # Severity literal kept narrow on purpose — anything beyond error/warning
 # pushes UX complexity onto every callsite for marginal value.
@@ -597,6 +598,14 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
             out.append(_warn("voll_no_loads", "", "",
                 f"voll={cfg.voll} €/MWh set, but the network has no loads. "
                 "Slack generators will be added but never dispatched."))
+
+    # Load growth (homer-parity 04a): the stored multipliers must be what the
+    # rate gives for the periods this solve uses. Every period writer
+    # re-derives them; this refuses a solve on any that did not.
+    from services.solver.load_growth import stale_problem
+    stale = stale_problem(cfg, n)
+    if stale:
+        out.append(_err("load_growth_stale", "", "", stale))
 
     # investment_periods configured but no extendable asset → multi-period LP
     # has no decision variables differentiating across periods.
@@ -1251,6 +1260,132 @@ def _check_stage2_ac_pf(n, cfg) -> list[Issue]:
     return out
 
 
+def _check_inventory_cadence(n) -> list[Issue]:
+    """A representative-period network refuses a Store whose `delivery_interval_h` (hours between shipments out of
+    it, absent or 0 = continuous) exceeds the hours its period holds in a row (grid-to-process 09, design §2.4).
+
+    Representative: some period's snapshots stand for more hours than they hold (Σ objective weighting > Σ stores
+    weighting; the staged week templates: 8,760 vs 168). Its store cycles within that span and repeats, so it cannot
+    carry product to a shipment further away; the chronological year (`stage_network(time_base="year")`, every
+    weighting 1) can.
+    Inferred from the weightings, so it needs no marker on the network."""
+    if n.stores.empty or "delivery_interval_h" not in n.stores.columns:
+        return []
+    w = n.snapshot_weightings
+    period = w.index.get_level_values(0) if isinstance(w.index, pd.MultiIndex) else np.zeros(len(w))
+    hours = w[["objective", "stores"]].groupby(period).sum()
+    representative = hours[hours["objective"] > hours["stores"] * (1 + 1e-9)]
+    if representative.empty:
+        return []
+    span = float(representative["stores"].min())
+    interval = pd.to_numeric(n.stores["delivery_interval_h"], errors="coerce")
+    return [_err("inventory_cadence_needs_year", "Store", str(name),
+                 f"Inventory {name} is delivered every {float(h):g} h, but each period holds {span:g} hours in a "
+                 f"row (a representative period, repeated), so it cannot carry product to its next shipment. "
+                 f"Build the plan on the chronological year time base, or make the delivery continuous or at "
+                 f"most every {span:g} h.")
+            for name, h in interval.items() if _is_finite(h) and float(h) > span + 1e-9]
+
+
+def _positive_somewhere(n, list_name: str, attr: str, name: str) -> bool:
+    """Whether a component's `attr` is > 0 at any snapshot: its series where it has one, else its static value."""
+    series = getattr(n, f"{list_name}_t", {}).get(attr) if hasattr(n, f"{list_name}_t") else None
+    if series is not None and name in getattr(series, "columns", ()):
+        v = pd.to_numeric(series[name], errors="coerce")
+        return bool((v > 0).any())
+    static = getattr(n, list_name)
+    return attr in static.columns and _is_finite(static.at[name, attr]) and float(static.at[name, attr]) > 0
+
+
+def _link_outputs(n, name: str) -> list[str]:
+    """The buses a Link delivers to: bus1, and every further port (bus2 up to bus9) where efficiencyN is > 0 at
+    any snapshot (a heat pump's low-grade source has a negative efficiency2 and is an input). Not
+    `defaults_pack.pricing._link_outputs`: that one reads static efficiencies only and returns carriers."""
+    links = n.links
+    out = [str(links.at[name, "bus1"])]
+    for i in range(2, 10):
+        bus = str(links.at[name, f"bus{i}"]).strip() if f"bus{i}" in links.columns else ""
+        if bus and bus != "nan" and _positive_somewhere(n, "links", f"efficiency{i}", name):
+            out.append(bus)
+    return out
+
+
+def _can_deliver(n, list_name: str, name: str) -> bool:
+    """A Generator or Link with capacity (p_nom > 0 or extendable) and p_max_pu > 0 at some snapshot."""
+    df = getattr(n, list_name)
+    sized = (_is_finite(df.at[name, "p_nom"]) and float(df.at[name, "p_nom"]) > 0) or bool(
+        df.at[name, "p_nom_extendable"])
+    return sized and _positive_somewhere(n, list_name, "p_max_pu", name)
+
+
+class _LevelRule(NamedTuple):
+    level_col: str        # the Bus column stating the level
+    reach_col: str        # the Link column stating the device's reach
+    code: str
+    bus_label: str        # the card labels, in running text
+    reach_label: str
+    unit: str
+
+
+_LEVEL_RULES = (_LevelRule("temperature_c", "max_supply_temp_c", "heat_level_above_reach", "supply temperature",
+                           "max supply temperature", "°C"),
+                _LevelRule("pressure_bar", "max_pressure_bar", "steam_level_above_reach", "header pressure",
+                           "max steam pressure", "barg"))
+
+
+def _check_heat_levels(n) -> list[Issue]:
+    """Heat and steam levels (grid-to-process issue 15, design §2.6): a device may not feed a level above its
+    reach, and every level with demand has a supplier. The bus states its level (`temperature_c`, `pressure_bar`),
+    the Link its reach (`max_supply_temp_c`, `max_pressure_bar`); a level or reach left empty skips the rule, so a
+    network without levels is checked as before. Errors: the LP would deliver heat the device cannot make."""
+    from services.process_heat import LEVEL_COLUMNS, level_label
+
+    buses = n.buses
+    if not any(c in buses.columns for c in LEVEL_COLUMNS):
+        return []
+    out: list[Issue] = []
+    links = n.links
+    for level_col, reach_col, code, bus_label, reach_label, unit in _LEVEL_RULES:
+        if level_col not in buses.columns or reach_col not in links.columns:
+            continue
+        for name in links.index:
+            reach = links.at[name, reach_col]
+            if not _is_finite(reach):
+                continue
+            for bus in _link_outputs(n, name):
+                level = buses.at[bus, level_col] if bus in buses.index else None
+                if _is_finite(level) and float(level) > float(reach):
+                    out.append(_err(code, "Link", str(name),
+                                    f"Link \u201c{name}\u201d feeds bus \u201c{bus}\u201d, {level_label(n, bus)}, but its "
+                                    f"{reach_label} is {float(reach):g}\u00a0{unit}, below the {bus_label} of the "
+                                    f"bus: raise the {reach_label} if the device reaches {float(level):g}\u00a0{unit}, "
+                                    "or connect the link to a level it can reach."))
+
+    level_buses = [b for b in buses.index
+                   if any(c in buses.columns and _is_finite(buses.at[b, c]) for c in LEVEL_COLUMNS)]
+    if not level_buses:
+        return out
+    loads = n.loads
+    demand = {str(b) for b in level_buses
+              if any(_positive_somewhere(n, "loads", "p_set", ld) for ld in loads.index[loads["bus"] == b])}
+    supplied: set[str] = set()
+    for g in n.generators.index:
+        if _can_deliver(n, "generators", g):
+            supplied.add(str(n.generators.at[g, "bus"]))
+    for name in links.index:
+        if not _can_deliver(n, "links", name):
+            continue
+        outs = _link_outputs(n, name)
+        if not _positive_somewhere(n, "links", "efficiency", name):
+            outs = outs[1:]  # bus1 receives nothing at efficiency 0
+        supplied.update(outs)
+    for bus in sorted(demand - supplied):
+        out.append(_err("level_without_supplier", "Bus", bus,
+                        f"Bus \u201c{bus}\u201d, {level_label(n, bus)}, has demand but nothing that can supply it: add a "
+                        "generator or a link that delivers to it, with capacity above 0."))
+    return out
+
+
 def _check_storage_cyclic_initial(n) -> list[Issue]:
     """
     When cyclic_state_of_charge=True, PyPSA ignores state_of_charge_initial
@@ -1769,14 +1904,15 @@ def _zero_cost_generators(n) -> list[str]:
 def _check_unweighted_start_costs(n) -> list[Issue]:
     """PyPSA 1.1.2 leaves start-up and shut-down costs unweighted (``services.solver.process_uc``).
     On a weighted user network that is existing behaviour, so a warning, not a refusal; the
-    template rules (``services.process_template_rules``) refuse the same case."""
-    from services.solver.process_uc import weighted_start_cost_units
+    template rules (``services.process_template_rules``) refuse the same case. A cost the solve's
+    weighting term covers (``process_uc.add_start_cost_weighting``) is weighted and not listed."""
+    from services.solver.process_uc import unweighted_start_cost_units
 
     return [_warn("uc_start_cost_unweighted", comp, name,
                   f"{attr} = {value:g} on a weighted network: PyPSA does not multiply it by the "
                   "snapshot or period weighting, so the objective undercounts it. Model a restart "
                   "as min_down_time with the shortfall slack, or put the cost in stand_by_cost.")
-            for comp, name, attr, value in weighted_start_cost_units(n)]
+            for comp, name, attr, value in unweighted_start_cost_units(n)]
 
 
 def _check_safety_tier_off_critical_bus(n) -> list[Issue]:
@@ -1828,6 +1964,8 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_snapshot_weights_nyears(n)
     out += _check_loss_magnitude(n, solver_config)
     out += _check_storage_cyclic_initial(n)
+    out += _check_inventory_cadence(n)
+    out += _check_heat_levels(n)
     out += _check_p_max_pu_bounds(n)
     out += _check_unweighted_start_costs(n)
     out += _check_safety_tier_off_critical_bus(n)
@@ -1837,15 +1975,22 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_extendable_bounds(n.generators, "Generator", "p_nom", True)
     out += _check_efficiency(n.generators, "Generator", "efficiency")
     if not n.generators.empty:
+        from services import fuel_curve
+
         cmt = n.generators["committable"] if "committable" in n.generators.columns else None
         ext = n.generators["p_nom_extendable"] if "p_nom_extendable" in n.generators.columns else None
         for name in n.generators.index:
             committable = bool(cmt.loc[name]) if cmt is not None else False
             extendable = bool(ext.loc[name]) if ext is not None else False
-            if committable and extendable:
+            # A modular unit (p_nom_mod > 0) is exact in PyPSA 1.1.2: the build is an integer number of
+            # modules and the status counts the modules on (DC study chain 02). Without a module size the
+            # build would be continuous and u·p_nom bilinear (PyPSA's big-M), so that stays refused.
+            modular = fuel_curve.module_size(n.generators.loc[name]) is not None
+            if committable and extendable and not modular:
                 out.append(_err("gen_committable_extendable", "Generator", str(name),
-                    "PyPSA cannot solve unit-commitment AND capacity-expansion "
-                    "in the same generator. Disable one."))
+                    "PyPSA cannot solve unit-commitment AND continuous capacity-expansion "
+                    "in the same generator. Disable one, or set a module size (p_nom_mod) "
+                    "so the build is whole units."))
             if committable:
                 # UC requires these to be defined; PyPSA defaults are sane (≥0)
                 # so we mainly check for NaN / negative values.
@@ -1891,8 +2036,15 @@ def _check_lopf(n, solver_config) -> list[Issue]:
                     out.append(_err("storage_soc_oob", "StorageUnit", str(name),
                         f"state_of_charge_initial={soc} outside [0, {cap}] (=p_nom·max_hours)."))
 
-    # Stores
-    out += _check_extendable_bounds(n.stores, "Store", "e_nom", True)
+    # Stores. A split storage's Store and Links are sized together (AS-02:
+    # the power tie and the E/P-hour rows), so one priced member prices all
+    # three: an unpriced one is not "built free up to the max".
+    tied = tied_unpriced_members(n)
+    out += [i for i in _check_extendable_bounds(n.stores, "Store", "e_nom", True)
+            if not (i.code == "store_no_capital_cost" and ("Store", i.name) in tied)]
+    out += [_err("split_storage_sizes", "Store", name,
+                 f"Split storage {name}: {why}; change its sizes, bounds or hours.")
+            for name, why in size_conflicts(n)]
 
     # Links — Link.efficiency is a generic conversion coefficient (not
     # bounded by thermodynamics like Generator.efficiency). Heat pumps
@@ -1906,6 +2058,8 @@ def _check_lopf(n, solver_config) -> list[Issue]:
         # WP2.1c-iii): it is not "built free up to the max".
         link_issues = [i for i in link_issues
                        if not (i.code == "link_no_capital_cost" and i.name == priced_poc)]
+    link_issues = [i for i in link_issues
+                   if not (i.code == "link_no_capital_cost" and ("Link", i.name) in tied)]
     out += link_issues
     out += _check_efficiency(n.links, "Link", "efficiency", upper=None)
     # Multi-link efficiency2 / efficiency3 / efficiency4 are validated only
@@ -2153,6 +2307,56 @@ def _check_import_energy_cap(n, solver_config) -> list[Issue]:
     return issues
 
 
+def _check_min_renewable_fraction(solver_config) -> list[Issue]:
+    """homer-parity 01a: the minimum renewable fraction is one row per
+    investment period; rolling and myopic would build one per LP window."""
+    from services.solver.renewable_fraction import target_of
+
+    if target_of(solver_config) is None:
+        return []
+    strategy = str(getattr(solver_config, "solve_strategy", "full") or "full")
+    if strategy not in ("rolling", "myopic"):
+        return []
+    return [_err(
+        "min_renewable_fraction_unsupported_strategy", "", "",
+        f"The minimum renewable fraction is not supported with the '{strategy}' "
+        "solve strategy: each LP window would get its own target instead of one "
+        "per investment period. Use the full strategy, or unset the target.",
+    )]
+
+
+def _check_min_cfe_share(solver_config) -> list[Issue]:
+    """DC study chain 24: the carbon-free energy target is one row per
+    investment period (rolling and myopic would build one per LP window) and
+    is measured at the commercial meter (none: no site load to match)."""
+    from services.solver.cfe_constraint import CfeShareRefusal, target_of
+
+    try:
+        f = target_of(solver_config)
+    except CfeShareRefusal as exc:
+        # Only a hand-made config carries one (the schema refuses it).
+        return [_err("min_cfe_share_invalid", "", "", str(exc))]
+    if f is None:
+        return []
+    out: list[Issue] = []
+    strategy = str(getattr(solver_config, "solve_strategy", "full") or "full")
+    if strategy in ("rolling", "myopic"):
+        out.append(_err(
+            "min_cfe_share_unsupported_strategy", "", "",
+            f"The carbon-free energy target is not supported with the '{strategy}' "
+            "solve strategy: each LP window would get its own target instead of one "
+            "per investment period. Use the full strategy, or unset the target.",
+        ))
+    if not getattr(solver_config, "commercial", None):
+        out.append(_err(
+            "min_cfe_share_needs_meter", "", "",
+            "The carbon-free energy target needs the site's commercial meter (the PoC "
+            "link): without it there is no site load to match. Set up the meter, or "
+            "unset the target.",
+        ))
+    return out
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2244,11 +2448,33 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
         issues.append(_err(
             "reserve_margin_unpriceable_assets", "", "",
             f"The reserve margin cannot price {len(unpriceable)} asset(s) "
-            f"(no outage data, no availability profile): {names}{more}. They "
+            f"(no outage data, or an outage rate outside [0, 1), and no "
+            f"availability profile): {names}{more}. They "
             "are excluded from the firm-capacity total — never credited at "
             "1.0 — so the margin would be enforced against a fleet smaller "
             "than the one you built. Enter an outage rate and basis, or an "
             "availability profile, or unset the margin.",
+        ))
+
+    # Option (y): extendable capacity behind a grid_import Link. The margin
+    # cannot credit it, so the run is refused by name rather than enforced
+    # against a fleet that silently left the candidate out.
+    behind = list(facts.get("import_group_extendable") or [])
+    if behind:
+        from services.solver.adequacy import import_group_extendable_message
+        issues.append(_err(
+            "reserve_margin_import_group_extendable", "", "",
+            import_group_extendable_message(behind),
+        ))
+
+    # GK A on #1998 (4): an extendable grid_import Link with supply behind it.
+    # Its static p_nom is not what the solve builds, so it is refused by name.
+    ext_links = list(facts.get("import_link_extendable") or [])
+    if ext_links:
+        from services.solver.adequacy import import_link_extendable_message
+        issues.append(_err(
+            "reserve_margin_import_link_extendable", "", "",
+            import_link_extendable_message(ext_links),
         ))
 
     for P, per in (facts["stash"].get("periods") or {}).items():
@@ -2486,6 +2712,30 @@ def _check_profiled_occurrence_units(n) -> list[Issue]:
     return issues
 
 
+def _check_fuel_curves(n) -> list[Issue]:
+    """A generator fuel curve the solve cannot price (`services.fuel_curve.check`, homer-parity 02a), or whose
+    slope implies more than 100 % efficiency (`services.fuel_curve.slope_warning`, a warning, 02d).
+
+    The asset form refuses these; a network built or imported another way reaches the run with them, and the
+    staging step would otherwise derive a cost from half a curve."""
+    from services import fuel_curve
+
+    gens = n.generators
+    if gens.empty or not any(c in gens.columns for c in fuel_curve.INPUT_COLUMNS):
+        return []
+    issues = []
+    for name in gens.index:
+        if msg := fuel_curve.guard(gens.loc[name], cost_series=fuel_curve.cost_series(n, name)):
+            issues.append(Issue("error", "fuel_curve_invalid", "Generator", str(name), f"{msg}."))
+        elif msg := fuel_curve.co2_cap_refusal(n, name):
+            # GK B H2: the cap counts p / efficiency; refused rather than disagree with the reports.
+            issues.append(Issue("error", "fuel_curve_co2_cap", "Generator", str(name), f"{msg}."))
+        elif msg := fuel_curve.slope_warning(gens.loc[name]):
+            # homer-parity 02d: a warning, not a refusal; the run prices what was entered.
+            issues.append(Issue("warning", "fuel_curve_slope_low", "Generator", str(name), msg))
+    return issues
+
+
 def _check_outage_params(n) -> list[Issue]:
     """
     Adequacy occurrence attributes (design spec §5.4): warn on implausible
@@ -2536,6 +2786,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     issues += _check_carrier_emissions(n)
     # Adequacy occurrence data — warnings only, any mode.
     issues += _check_outage_params(n)
+    issues += _check_fuel_curves(n)
     # Uploaded-profile data quality — warnings only, any mode. Everything this
     # finds passes the LP cleanly and produces a confident, wrong answer, so it
     # belongs at preflight where the user still has a chance to look. Imported
@@ -2554,6 +2805,8 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     # Reliability-target coherence — pure config checks.
     issues += _check_ens_cap_coherence(solver_config)
     issues += _check_import_energy_cap(n, solver_config)
+    issues += _check_min_renewable_fraction(solver_config)
+    issues += _check_min_cfe_share(solver_config)
     # Demand-response tier coherence (spec §4.4).
     issues += _check_dsr_coherence(n, solver_config)
 
@@ -2563,6 +2816,18 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _fixed_sizes.issues(n, solver_config)]
+    # Operational run (DC 07): rolling on fixed sizes refuses the
+    # horizon-coupled rows no other guard refuses under rolling.
+    from services.solver import operational as _operational
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _operational.issues(n, solver_config)]
+    # Generator-contingency SCUC (DC 22): an unknown contingency name or a
+    # response time that is not a positive number is refused before the run.
+    from services.solver import scuc as _scuc
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _scuc.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":
@@ -2632,6 +2897,7 @@ def _capacity_priced_poc(solver_config) -> str | None:
 def _check_commercial(n, solver_config) -> list[Issue]:
     from services.commercial.preflight import commercial_findings
 
+    from services.commercial.binding import project_currency
     from services.commercial.lp_bindings import effective_strategy
 
     if not getattr(solver_config, "commercial", None):
@@ -2649,6 +2915,7 @@ def _check_commercial(n, solver_config) -> list[Issue]:
             for sev, code, cls, name, msg in commercial_findings(
                 n, getattr(solver_config, "commercial", None), solve_strategy=strategy,
                 multi_period=multi,
+                currency=project_currency(getattr(solver_config, "finance", None)),
                 dsr={"buses": list(getattr(solver_config, "dsr_buses", None) or []),
                      "price": float(getattr(solver_config, "dsr_price_eur_per_mwh", 0.0) or 0.0),
                      "share": float(getattr(solver_config, "dsr_share_of_load", 0.0) or 0.0)})]

@@ -17,10 +17,16 @@ from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
+from services.adequacy.campaign import unsupported_scope as _unsupported_scope
+from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
+
+# The study slot this runner publishes its record under (K3).
+KEY = "margin_loop"
 
 MARGIN_LOOP_WARNING_V1 = (
     "The map from the reserve margin to MC-LOLE is a step function, not a "
@@ -101,6 +107,14 @@ def start_margin_loop(
     the standard is defined against — the margin's own validator downgrades it
     to a warning, and refusing it here would deny a supported configuration).
     """
+    # A missing site location blocks every solve-the-network run (STUDY-GATE-1,
+    # issue 48): refuse before any worker, record or publish.
+    from services import site_location
+
+    _no_location = site_location.active_refusal()
+    if _no_location:
+        raise HTTPException(422, _no_location)
+
     import dataclasses
     import queue as _queue
     import time
@@ -117,9 +131,17 @@ def start_margin_loop(
         MAX_DRAWS,
         MC_WARNING_V1,
         mc_adequacy,
-        snapshot_inputs,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
+    from services.adequacy.private_study import (
+        FINAL_WITHHELD,
+        RESTORE_NOT_NEEDED,
+        enter_private_study,
+        final_apply_allowed,
+        mark_basis,
+        pin_project,
+        write_if_current,
+    )
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
     from services.solver_service import _prm_margin, reserve_margin_facts
     from services.validation_service import (
@@ -130,7 +152,16 @@ def start_margin_loop(
     # ── the synchronous 422 set (§2.4) ────────────────────────────────────
     # W3b-R: an omitted target or draws is the project's one stored goal
     # (its h/yr target on this network's horizon basis).
-    from services.reliability_goal import active_loop_goal
+    # GK A (53) 2: the edit counter the preflight reads against, read before
+    # any of them (`dirty_state.capture`, the one capture path). The study's
+    # record and its final-apply gate use it, so an edit landing between the
+    # preflight and the copy's hold reads the record stale and withholds a
+    # final apply.
+    from services import dirty_state as _dirty_state
+    _preflight = {}
+    preflight_revision = _dirty_state.capture(_preflight,
+                                              PyPSAService.get_active_context())
+    from services.reliability_goal import active_loop_goal, no_target_hint
     target, draws, goal_sources = active_loop_goal(body, solver_state)
     try:
         target = float(target) if target is not None else None
@@ -144,7 +175,7 @@ def start_margin_loop(
             "STANDARD, and a target of zero (or none) is not a standard — it "
             "is the demand that no draw ever sheds an hour, which no finite "
             "plan can buy. Set the reliability goal's allowed shortfall in "
-            "Scenarios & optimisation")
+            "Scenarios & optimisation" + no_target_hint(solver_state))
 
     if draws < 1:
         raise HTTPException(422, "draws must be a positive number of samples")
@@ -187,8 +218,7 @@ def start_margin_loop(
 
     strategy = str(getattr(cfg, "solve_strategy", "full") or "full")
     if strategy == "rolling":
-        raise HTTPException(
-            422,
+        raise _unsupported_scope(
             "the reserve margin is not supported with the 'rolling' solve "
             "strategy: PyPSA solves each window independently, so the "
             "constraint would be built against that WINDOW's peak demand "
@@ -212,19 +242,15 @@ def start_margin_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = snapshot_inputs(n, keep_zero_capacity=True, cfg=cfg)
+            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
 
-    if not inputs.units:
-        raise HTTPException(
-            422,
-            "nothing to sample: no electrical generator carries resolvable "
-            "occurrence data (unavailability + MTTR), so the sampled fleet is "
-            "empty — an empty fleet would report the entire horizon as loss of "
-            "load, which is a statement about missing input data, not about "
-            "the system")
+    # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
+    _refusal = nothing_to_sample(inputs)
+    if _refusal is not None:
+        raise HTTPException(422, _refusal)
 
     # The up-front resolution floor. One shortfall hour in one draw
     # contributes that hour's WEIGHT to the mean, so the smallest non-zero
@@ -284,9 +310,11 @@ def start_margin_loop(
         # listed the two 12f codes literally, so each category 12g adds would
         # have slipped past this guard and the loop would have spent its
         # budget refusing — the K6 outcome this guard exists to prevent.
-        if iss.code == "reserve_margin_unpriceable_assets" \
+        if iss.code in ("reserve_margin_unpriceable_assets",
+                        "reserve_margin_import_group_extendable",
+                        "reserve_margin_import_link_extendable") \
                 or iss.code.startswith("nonfinite_"):
-            raise HTTPException(422, iss.message)
+            raise _unsupported_scope(iss.message)
 
     # The ceiling: a margin is achievable iff EVERY period can reach it, so
     # the binding period is the one that fails first and the aggregate is
@@ -334,7 +362,7 @@ def start_margin_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return snapshot_inputs(n, keep_zero_capacity=True, cfg=base_cfg)
+            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
 
     def _hash(mc_inputs) -> str:
         """sha256 over exactly what the MC reads — the sorted
@@ -381,7 +409,9 @@ def start_margin_loop(
                     f"whole fleet tops out at {reach:,.1f} MW")
         return None
 
-    _ceiling_missed = [False]
+    # The at-ceiling iterate's goal verdict ("miss" / "not_confident") once
+    # it failed, else None: the refusal below words itself from it.
+    _ceiling_missed: list = [None]
     _last_at_ceiling = [False]
     # IEEE 39-bus review, F1. The CLAMP below evaluates `m_ceiling` when the
     # controller's step overshoots the fleet ceiling — but the controller
@@ -438,14 +468,18 @@ def start_margin_loop(
         # actually verified.
         if m > m_ceiling:
             if _ceiling_missed[0]:
-                # Already evaluated AT the ceiling and it missed. Nothing
-                # stricter exists to try, so this is a real refusal rather
-                # than another clamp to the same plan.
+                # Already evaluated AT the ceiling and it missed, or was not
+                # confidently met. Nothing stricter exists to try, so this is
+                # a real refusal rather than another clamp to the same plan.
+                outcome = (
+                    "could not be confirmed to meet"
+                    if _ceiling_missed[0] == "not_confident"
+                    else "still missed")
                 out.update(
                     status="error",
                     condition=(
                         f"infeasible: the strictest reachable margin "
-                        f"({m_ceiling:.1%}) was evaluated and still missed the "
+                        f"({m_ceiling:.1%}) was evaluated and {outcome} the "
                         "target — the candidate set, not the search, is the "
                         "limit"))
                 return out
@@ -507,7 +541,10 @@ def start_margin_loop(
 
         out.update(
             report=rep,
-            cost_eur=float(rep["cost"]["total_system_cost_eur"]),
+            # AA 21: a cost that was not established stays None, never 0;
+            # the controller ranks a None cost last.
+            cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
+                      else float(rep["cost"]["total_system_cost_eur"])),
             ens_mwh=ens,
             # §2.2, and it is LOAD-BEARING. The controller ends the search
             # with `unreachable` when `cap_mwh is not None and cap_mwh <
@@ -667,6 +704,8 @@ def start_margin_loop(
     record: dict = {
         "study": "margin_loop",
         "goal_sources": goal_sources,
+        # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
+        **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.
@@ -710,14 +749,20 @@ def start_margin_loop(
         "probe_solves": 0,
         "iterations": [],
         "final": None,
+        "nearest": None,
         "verdict": None,
         "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
+        # LC-37: the edit counter when the loop STARTED, as the EH study
+        # keeps it; `edited_since_study` compares it.
+        "network_revision": preflight_revision,
         "thread": None,
         "stop_event": stop_event,
     }
+    from services import dirty_state
+    study_ctx = PyPSAService.get_active_context()
 
     def on_iteration(row: dict) -> None:
         """Grow the record by REBINDING, never by appending in place.
@@ -731,13 +776,15 @@ def start_margin_loop(
         # Did the iterate that just finished sit AT the ceiling and miss? If
         # so no stricter margin exists to try, and `solve_at` refuses the next
         # request outright rather than clamping to the same plan forever.
+        # Adequacy loops 04: a not-confident iterate keeps the search going
+        # like a miss, so at the ceiling it leaves nothing stricter to try.
         mc = row.get("mc") or {}
-        lole = mc.get("lole_hours")
-        if (_last_at_ceiling[0] and lole is not None
-                and float(lole) > target):
-            _ceiling_missed[0] = True
-        with PyPSAService.get_solver_state_lock():
-            record["iterations"] = record["iterations"] + [_translate(row)]
+        verdict = (mc.get("goal") or {}).get("verdict")
+        if _last_at_ceiling[0] and verdict in ("miss", "not_confident"):
+            _ceiling_missed[0] = verdict
+        translated = _translate(row)
+        write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
+            iterations=r["iterations"] + [translated]))
 
     # The solver's own word on the closing re-solve, for the payload. A cell
     # rather than a return value because `_restore_closing` returns a bool
@@ -745,44 +792,55 @@ def start_margin_loop(
     _restore_word: list = [None]
 
     def _restore_closing(met: bool, m_star) -> bool:
-        """The closing re-solve — the route's job, on EVERY path. The loop
-        mutates the network once per iterate, so without this it is left on
-        whichever margin happened to be last while the foreground results
-        still describe the pre-study solve.
+        """The closing step — the route's job, on EVERY path.
 
-        `"final"` writes **`reserve_margin`** and nothing else: a user-set ENS
-        cap is carried through untouched (every config here is built from
-        `base_cfg`), because the study tuned one standard and the user asked
-        for both.
+        template-e2e 59 (2): every iterate solved the study's PRIVATE copy, so
+        the user's network was never touched and there is nothing to restore
+        (`RESTORE_NOT_NEEDED`). Only a met `restore="final"` touches the live
+        network: it writes **`reserve_margin`** and nothing else (a user-set
+        ENS cap is carried through untouched: every config here is built from
+        `base_cfg`) and re-solves the live network once, under the project's
+        shared lock — and only when the project was not edited during the run
+        (`final_apply_allowed`); otherwise it is withheld (`FINAL_WITHHELD`).
         """
         from services.adequacy.sweep import restore_is_clean
         from services.solver_service import run_simulation
 
         use_final = (restore == "final" and met and m_star is not None)
-        if use_final:
-            final_cfg = dataclasses.replace(
-                base_cfg, reserve_margin=float(m_star))
+        if not use_final:
+            _restore_word[0] = RESTORE_NOT_NEEDED
+            return True
+        # The private solving context is undone FIRST, so the live re-solve
+        # finds its project (`solve_target_context`), not the study's copy.
+        private_stack[0].close()
+        final_cfg = dataclasses.replace(base_cfg, reserve_margin=float(m_star))
+        with shared_lock:
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config does)
             # BEFORE the solve: the user asked to hold m*, and a restore whose
             # solve fails must still leave the setting they will re-run with,
-            # with `base_restored` reporting the failure.
+            # with `base_restored` reporting the failure. The gate is read in
+            # the same state-lock hold as the write (K1, K3).
             with PyPSAService.get_solver_state_lock():
+                if not final_apply_allowed(study_ctx, KEY, record,
+                                           private_revision[0]):
+                    _restore_word[0] = FINAL_WITHHELD
+                    return True
                 solver_state["solver_config"] = dataclasses.replace(
                     solver_state["solver_config"], reserve_margin=float(m_star))
-        else:
-            final_cfg = base_cfg
-        try:
-            status, condition = run_simulation(
-                final_cfg, n, lock, _threading.Event(), _queue.SimpleQueue(),
-                state_update=state_update)
-        except Exception as exc:                              # noqa: BLE001
-            logger.exception(
-                "margin loop: the closing re-solve FAILED — the network is "
-                "left on the last iterate's margin and the foreground results "
-                "do not describe the plan the verdict is about")
-            _restore_word[0] = f"raised: {exc}"
-            return False
+                # LC-40 hold (see `dirty_state.hold`).
+                dirty_state.hold(record, study_ctx)
+            try:
+                status, condition = run_simulation(
+                    final_cfg, live_n, shared_lock, _threading.Event(),
+                    _queue.SimpleQueue(), state_update=state_update)
+            except Exception as exc:                          # noqa: BLE001
+                logger.exception(
+                    "margin loop: The final re-solve failed: the network is "
+                    "left on the held margin unsolved and the foreground "
+                    "results do not describe the plan the verdict is about")
+                _restore_word[0] = f"raised: {exc}"
+                return False
         # The CONDITION, through the shared predicate — see the coupling
         # loop's twin for why the status is the wrong half to read.
         word = str(condition or status)
@@ -805,8 +863,35 @@ def start_margin_loop(
             "force for every iterate and was never rewritten, so the "
             "certified plan meets BOTH standards.")
 
-    def _verdict_copy(status: str, m_star, rows=None) -> str:
+    def _verdict_copy(status: str, m_star, rows=None, nearest=None,
+                      base_restored: bool = True) -> str:
+        if status == "not_confident" and nearest is not None:
+            # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
+            # so the user's own network was never touched.
+            return not_confident_copy(
+                nearest["mc"], target,
+                f"a reserve margin of {nearest['lever_value']:.1%}",
+                base_restored=base_restored)
         if status == "met" and m_star is not None:
+            if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
+                return (
+                    f"A plan meeting {target:g} h was verified at a reserve "
+                    f"margin of {m_star:.1%}, but not applied: your network "
+                    "was edited during the run. Nothing was written to your "
+                    "solver settings and nothing was re-solved. To keep it, set "
+                    f"reserve_margin = {format_lever_value(m_star)} and "
+                    "re-solve." + _both_standards_clause())
+            if restore == "final" and not base_restored:
+                # GK A (53) 3: the setting was written, the live re-solve
+                # did not put the plan in place; say so, never "applied".
+                return (
+                    f"A plan meeting {target:g} h was verified at a reserve "
+                    f"margin of {m_star:.1%}, and reserve_margin = "
+                    f"{format_lever_value(m_star)} was written to your solver "
+                    "settings, but the final re-solve failed, so your "
+                    "network does not hold that plan yet. Re-solve to hold "
+                    "it."
+                    + _both_standards_clause())
             if restore == "final":
                 return (
                     f"A plan meeting {target:g} h was verified at a reserve "
@@ -817,8 +902,8 @@ def start_margin_loop(
                     "is the certified plan." + _both_standards_clause())
             return (
                 f"A plan meeting {target:g} h was verified at a reserve "
-                f"margin of {m_star:.1%}. Your original config has been "
-                "re-solved, so the network you are holding is NOT that plan: "
+                f"margin of {m_star:.1%}. The study ran on a copy, so your "
+                "network is unchanged and does not hold that plan. "
                 # `format_lever_value`, never `%g`: the panel's own
                 # restore explainer prints this same number two lines
                 # above, and `%g`'s six significant figures made the
@@ -827,7 +912,7 @@ def start_margin_loop(
                 # margin is a THRESHOLD on required firm capacity, so
                 # the shorter value is a strictly LOOSER standard that
                 # need not reproduce the certified plan.
-                f"to keep it, set reserve_margin = "
+                f"To keep it, set reserve_margin = "
                 f"{format_lever_value(m_star)} and re-solve."
                 + _both_standards_clause())
         if status == "unreachable":
@@ -857,8 +942,8 @@ def start_margin_loop(
                 "candidate capacity, or lowering the target.")
         if status == "aborted":
             return ("The study was aborted between iterates. Any iterates "
-                    "already evaluated are shown; the closing restore ran, so "
-                    "the network is back on your own config.")
+                    "already evaluated are shown; the study ran on a copy, so "
+                    "your network is unchanged.")
         if status == "budget_exhausted":
             return (
                 f"The solve budget ({max_solves}) was spent without verifying "
@@ -874,10 +959,8 @@ def start_margin_loop(
         try:
             try:
                 x0, m_tight = _position_x0()
-                with PyPSAService.get_solver_state_lock():
-                    record["probe_solves"] = 1
-                    record["margin0"] = to_margin(x0)
-                    record["margin_tight"] = m_tight
+                write_if_current(study_ctx, KEY, record, probe_solves=1,
+                                 margin0=to_margin(x0), margin_tight=m_tight)
                 res = run_coupling_loop(
                     solve_at, evaluate, target_lole_h=target, eps0=x0,
                     max_solves=max_solves, stop_event=stop_event,
@@ -904,16 +987,20 @@ def start_margin_loop(
                     logger.exception("margin loop: unusable eps_star %r",
                                      x_star)
             try:
+                # Only "met" keeps the plan; "not_confident" (adequacy loops
+                # 04, D4) leaves the user's own config like every other
+                # status, since its nearest iterate is not the met plan.
                 base_restored = _restore_closing(status == "met", m_star)
             except BaseException:                             # noqa: BLE001
                 logger.exception("margin loop: the restore itself raised")
                 base_restored = False
-            # P22.9 bug 3: every solve of this study ran on the LIVE network,
-            # the closing one included — put the Bus topology columns back
-            # now, BEFORE the record below tells a poller the study is over.
+            # The private study ends here (its copy's topology, its solving
+            # context, its sidecar snapshot), BEFORE the record below tells a
+            # poller the study is over.
             topology.close()
 
             src_rows = (res or {}).get("iterations")
+            nearest_out = None
             if src_rows is None:
                 rows_out = record["iterations"]
                 final_out = None
@@ -927,6 +1014,10 @@ def start_margin_loop(
                 final_out = next(
                     (out for src, out in zip(src_rows, rows_out)
                      if src is final_src), None)
+                nearest_src = (res or {}).get("nearest")
+                nearest_out = next(
+                    (out for src, out in zip(src_rows, rows_out)
+                     if src is nearest_src), None)
 
             warning = MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1
             if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
@@ -936,33 +1027,65 @@ def start_margin_loop(
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
             # empty final, which is the one shape the panel cannot render.
-            with PyPSAService.get_solver_state_lock():
-                record.update(
-                    status=status,
-                    iterations=rows_out,
-                    final=final_out,
-                    confident=bool((res or {}).get("confident")),
-                    lever_star=m_star,
-                    solves_used=int((res or {}).get("solves_used") or 0),
-                    resolution_floor_h=eval_state["floor"],
-                    base_restored=bool(base_restored),
-                    base_restore_status=_restore_word[0],
-                    verdict=_verdict_copy(status, m_star, rows_out),
-                    warning=warning,
-                    error=err,
-                    finished_at=time.time(),
-                )
+            write_if_current(
+                study_ctx, KEY, record,
+                status=status,
+                iterations=rows_out,
+                final=final_out,
+                nearest=nearest_out,
+                confident=bool((res or {}).get("confident")),
+                # Adequacy loops 04 (D3): the goal verdict's numbers the
+                # gate reads, from the nearest (not-confident) or final
+                # iterate.
+                **goal_fields(nearest_out, final_out),
+                lever_star=m_star,
+                solves_used=int((res or {}).get("solves_used") or 0),
+                resolution_floor_h=eval_state["floor"],
+                base_restored=bool(base_restored),
+                base_restore_status=_restore_word[0],
+                verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
+                                      base_restored=bool(base_restored)),
+                warning=warning,
+                error=err,
+                finished_at=time.time(),
+            )
 
     # The worker carries the REQUEST's context (the /simulation/run pattern):
     # the active project lives in a ContextVar and a bare Thread does not
     # inherit it, so without this the closing restore's `state_update` and
     # the `restore="final"` config write would land in the PROCESS foreground
     # — a different project's state from the one the caller is polling.
+    live_n, shared_lock = n, lock
+    private_stack: list = [None]
+    private_revision: list = [None]
+
     def worker():
+        nonlocal n, lock
+        # The project the study started on, whatever the request's turn
+        # switches to meanwhile (K3).
+        pin_project(study_ctx)
         # The outer stack is the every-path guarantee (a raise before the
         # explicit close in `_worker`); closing it twice is a no-op.
         with contextlib.ExitStack() as topology:
-            topology.enter_context(preserve_bus_topology(n, lock))
+            private_stack[0] = topology
+            try:
+                # template-e2e 59 (2): ONE hold of the project's lock copies
+                # the network and snapshots the solve sidecars (the revision
+                # is the preflight's); every iterate then solves the copy
+                # under the study's own lock.
+                private = enter_private_study(
+                    live_n, lock=shared_lock, source_ctx=study_ctx,
+                    cleanup=topology)
+                private_revision[0] = preflight_revision
+                mark_basis(record, study_ctx, private, KEY)
+                n, lock = private.network, private.lock
+                topology.enter_context(preserve_bus_topology(n, lock))
+            except BaseException as exc:                      # noqa: BLE001
+                logger.exception("margin loop: the private copy failed")
+                topology.close()
+                write_if_current(study_ctx, KEY, record, status="failed",
+                                 error=str(exc), finished_at=time.time())
+                return
             _worker(topology)
 
     _ctx = _contextvars.copy_context()

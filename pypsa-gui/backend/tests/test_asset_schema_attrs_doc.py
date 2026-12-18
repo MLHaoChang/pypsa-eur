@@ -106,4 +106,14 @@ def test_the_outage_flag_is_a_generator_column_only():
 def test_the_docs_stay_compact():
     """They ride in the tool catalogue on every turn."""
     # 4300 (owner G2P-17A-DOCCAP): room for the Link's harmonic-screen fields, harmonic_source's list in full.
-    assert len(attrs_doc()) < 4300
+    # 4400 (owner G2P-14-DOCCAP): room for Bus lost_production_value and Generator process_role.
+    # 4500 (owner G2P-15-DOCCAP): room for Bus temperature_c and pressure_bar, Link max_supply_temp_c and
+    # max_pressure_bar (grid-to-process issue 15, heat and steam levels).
+    # 4600 (owner HOMER-02A-DOCCAP): room for the Generator fuel curve (fuel_price, fuel_curve_slope,
+    # fuel_curve_no_load) and its derived stand_by_cost (homer-parity 02a).
+    # 4700 (owner HOMER-02B-DOCCAP): room for the Generator run-hour pair (om_cost_per_run_hour,
+    # lifetime_run_hours; homer-parity 02b).
+    # 5000 (owner DGS-EXTRAS-DOCCAP): room for the PowerFactory DGS Generator and Load extras
+    # (short-circuit power, R/X ratios, rated MVA, harmonic source and spectrum; DGS-EXTRAS-1).
+    # 5200 (owner EC10-DOCCAP, expert-catalogue 10): room for the load-flow inputs of Bus, Line and Transformer.
+    assert len(attrs_doc()) < 5200

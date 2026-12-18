@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useUIStore } from '../store/uiStore'
+import { readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { projectsApi } from '../api/projects'
 import { solveQueueApi, isActive, isTerminal, type SolveJob, type SolveJobStatus, type ResultsBundle } from '../api/solveQueue'
@@ -15,6 +16,7 @@ import {
   usePauseQueue, useResumeQueue, useCancelQueued, useRequeueJob, useDismissJob,
 } from '../hooks/useSolveQueue'
 import { useAuth } from '../auth/AuthProvider'
+import { signFirstEuro } from '../utils/format'
 
 const STATUS_META: Record<SolveJobStatus, { label: string; cls: string; Icon: typeof Clock }> = {
   queued:      { label: 'Queued',      cls: 'text-muted bg-panel border-border',                Icon: Clock },
@@ -32,13 +34,13 @@ const STATUS_META: Record<SolveJobStatus, { label: string; cls: string; Icon: ty
 // panel only ever needs the visible tail.
 const LIVE_LOG_CAP = 2000
 
-function fmtObjective(v: number | null): string {
+export function fmtObjective(v: number | null): string {
   if (v == null || !isFinite(v)) return '—'
   const abs = Math.abs(v)
-  if (abs >= 1e9) return `€${(v / 1e9).toFixed(2)} B`
-  if (abs >= 1e6) return `€${(v / 1e6).toFixed(2)} M`
-  if (abs >= 1e3) return `€${(v / 1e3).toFixed(1)} k`
-  return `€${v.toFixed(0)}`
+  if (abs >= 1e9) return signFirstEuro(v, `${(abs / 1e9).toFixed(2)} B`)
+  if (abs >= 1e6) return signFirstEuro(v, `${(abs / 1e6).toFixed(2)} M`)
+  if (abs >= 1e3) return signFirstEuro(v, `${(abs / 1e3).toFixed(1)} k`)
+  return signFirstEuro(v, abs.toFixed(0))
 }
 
 function StatusBadge({ status }: { status: SolveJobStatus }) {
@@ -127,7 +129,14 @@ function JobResultsPreview({ name }: { name: string }) {
 // fields. Say so plainly rather than rendering an empty element — the row's id,
 // status, position and timings are legitimately visible and the queue depth is
 // the thing the caller actually needs from it.
-export const REDACTED_PROJECT_LABEL = 'Hidden — another organisation’s project'
+//
+// A FINISHED redacted row is dropped from the list altogether (see
+// `visibleJobs`): the backend redacts a job whose project was deleted exactly
+// like a foreign one, so a finished one is either the caller's own deleted
+// project or someone else's history — nothing the caller can act on. Only
+// queued/running rows reach this label, where the queue depth still matters,
+// so it stays neutral instead of claiming whose project it is.
+export const REDACTED_PROJECT_LABEL = 'Project unavailable'
 
 /**
  * Whether this row has a log worth opening.
@@ -292,9 +301,12 @@ function JobLogPanel({ jobId, live }: { jobId: string; live: boolean }) {
       {lines.length === 0 ? (
         <div className="px-3 py-2 text-[11px] text-muted">No log lines for this job.</div>
       ) : (
-        <pre className="px-3 py-2 max-h-56 overflow-auto text-[10px] leading-snug font-mono text-muted bg-bg-2/40 border-t border-border whitespace-pre-wrap">
-          {lines.join('\n')}
-        </pre>
+        <details className="border-t border-border" data-testid="job-log-details">
+          <summary className="px-3 py-1.5 text-[11px] text-muted cursor-pointer hover:text-text">Details ({lines.length} log lines)</summary>
+          <pre className="px-3 py-2 max-h-56 overflow-auto text-[10px] leading-snug font-mono text-muted bg-bg-2/40 border-t border-border whitespace-pre-wrap">
+            {lines.join('\n')}
+          </pre>
+        </details>
       )}
     </>
   )
@@ -318,8 +330,10 @@ export function canRequeueJob(job: SolveJob): boolean {
   return isTerminal(job)
 }
 
-function JobRow({ job, onAbort, onRequeue, onDismiss }: {
+function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
   job: SolveJob
+  // The caller is a viewer of the project this row would run again.
+  viewOnly: boolean
   onAbort: (id: string) => void
   onRequeue: (id: string) => void
   onDismiss: (id: string) => void
@@ -359,12 +373,12 @@ function JobRow({ job, onAbort, onRequeue, onDismiss }: {
                 {REDACTED_PROJECT_LABEL}
               </span>
             )}
-            {(job.kind === 'gridspine' || job.kind === 'campus' || job.kind === 'profile_gen') && (
+            {(job.kind === 'gridspine' || job.kind === 'campus' || job.kind === 'profile_gen' || job.kind === 'blender_scene' || job.kind === 'ic_sensitivity') && (
               // A study/generation has no objective and no network to preview; the
               // label is what tells the reader why this row's completed line is empty.
               <span className="text-[9.5px] font-semibold uppercase tracking-wide px-1.5 py-px rounded border border-border text-muted"
-                    title={job.kind === 'campus' ? 'Grid study' : job.kind === 'profile_gen' ? 'Renewable profile generation' : 'Planning → dynamics study'}>
-                {job.kind === 'campus' ? 'campus' : job.kind === 'profile_gen' ? 'profile' : 'study'}
+                    title={job.kind === 'campus' ? 'Grid study' : job.kind === 'profile_gen' ? 'Renewable profile generation' : job.kind === 'blender_scene' ? 'Blender scene export' : job.kind === 'ic_sensitivity' ? 'Investment case sensitivity step' : 'Planning → dynamics study'}>
+                {job.kind === 'campus' ? 'campus' : job.kind === 'profile_gen' ? 'profile' : job.kind === 'blender_scene' ? 'scene' : job.kind === 'ic_sensitivity' ? 'sensitivity' : 'study'}
               </span>
             )}
             {job.status === 'queued' && job.position != null && (
@@ -372,9 +386,10 @@ function JobRow({ job, onAbort, onRequeue, onDismiss }: {
             )}
           </div>
           <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted">
-            {job.status === 'completed' && job.kind !== 'gridspine' && job.kind !== 'campus' && job.kind !== 'profile_gen' && <span>{fmtObjective(job.objective)}{job.solve_time != null ? ` · ${job.solve_time}s` : ''}</span>}
+            {job.status === 'completed' && job.kind !== 'gridspine' && job.kind !== 'campus' && job.kind !== 'profile_gen' && job.kind !== 'blender_scene' && job.kind !== 'ic_sensitivity' && <span>{fmtObjective(job.objective)}{job.solve_time != null ? ` · ${job.solve_time}s` : ''}</span>}
             {job.status === 'completed' && job.kind === 'gridspine' && <span>Study finished — open Planning → dynamics for the results</span>}
             {job.status === 'completed' && job.kind === 'campus' && <span>Grid study finished — open Grid study results</span>}
+            {job.status === 'completed' && job.kind === 'ic_sensitivity' && <span>Step finished — open Results › Investment case › Sensitivities</span>}
             {job.status === 'completed' && job.kind === 'profile_gen' && <span>{uiMode === 'expert' ? 'Profile generated — open Profile Studio to apply it' : 'Profile generated — the assistant can apply it for you'}</span>}
             {job.status === 'failed' && <span className="text-danger truncate" title={job.error ?? job.condition ?? ''}>{job.error ?? job.condition ?? 'Failed'}</span>}
             {job.status === 'aborted' && (
@@ -390,8 +405,9 @@ function JobRow({ job, onAbort, onRequeue, onDismiss }: {
           <button
             onClick={() => onRequeue(job.id)}
             aria-label="Run again"
-            className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors"
-            title="Queue this project to solve again, with the same solver settings this run used"
+            disabled={viewOnly}
+            className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : 'Queue this project to solve again, with the same solver settings this run used'}
           >
             <RotateCcw size={14} />
           </button>
@@ -428,6 +444,7 @@ function JobRow({ job, onAbort, onRequeue, onDismiss }: {
 
 export default function SolveQueuePanel() {
   const { currentProject, openTabs, markProjectSaved } = useUIStore()
+  const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const { data, isLoading, isError } = useSolveQueue()
   const enqueue = useEnqueueSolve()
   const abortJob = useAbortJob()
@@ -459,7 +476,7 @@ export default function SolveQueuePanel() {
   // without a special case here.
   const canControlDispatcher = Boolean(user?.is_super_admin)
 
-  const jobs = data?.jobs ?? []
+  const jobs = (data?.jobs ?? []).filter(j => j.project_id != null || isActive(j))
   const paused = data?.paused ?? false
   const activeCount = jobs.filter(isActive).length
   const finishedCount = jobs.filter(isTerminal).length
@@ -488,19 +505,24 @@ export default function SolveQueuePanel() {
       // nothing (already_queued, routers/solve_queue.py). Claiming "Queued"
       // here would misreport a no-op as a new job.
       if (res?.already_queued) {
-        toast.success(`'${name}' is already in the queue — kept its existing job`)
+        toast.success(`“${name}” is already in the queue — kept its existing job`)
       } else {
-        toast.success(`Queued '${name}' to solve`)
+        toast.success(`Queued “${name}” to solve`)
       }
     } catch (e) {
-      const resp = (e as { response?: { status?: number; data?: { detail?: string } } })?.response
+      const resp = (e as { response?: { status?: number; data?: { detail?: string | { error_kind?: string; message?: string } } } })?.response
       const detail = resp?.data?.detail
       if (resp?.status === 409) {
-        toast.error(detail ?? 'Cannot queue while a solve is in progress — wait for the queue to finish.')
+        // A conflicting solver config answers with an object detail; the older 409s send a string.
+        if (typeof detail === 'object' && detail?.error_kind === 'solve_config_conflict') {
+          toast.error(detail.message ?? `“${name}” already has a solve with other settings in the queue.`)
+        } else if (typeof detail === 'string') {
+          toast.error(detail)
+        } else toast.error('Cannot queue while a solve is in progress — wait for the queue to finish.')
       } else if (resp?.status === 404) {
-        toast.error(`'${name}' has no saved network yet — save it first.`)
+        toast.error(`“${name}” has no saved network yet — save it first.`)
       } else {
-        toast.error(`Could not queue '${name}': ${(e as Error)?.message ?? e}`)
+        toast.error(`Could not queue “${name}”: ${(e as Error)?.message ?? e}`)
       }
     } finally {
       setAdding(null)
@@ -583,7 +605,7 @@ export default function SolveQueuePanel() {
           toast.success('That project is already in the queue — kept its existing job')
           return
         }
-        toast.success(`Queued '${res.project_id ?? 'the project'}' to solve again`)
+        toast.success(`Queued “${res.project_id ?? 'the project'}” to solve again`)
       },
       onError: (e) => {
         const status = statusOf(e)
@@ -636,9 +658,9 @@ export default function SolveQueuePanel() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => currentProject && addToQueue(currentProject)}
-            disabled={!currentProject || !!adding || (currentProject != null && activeProjects.has(currentProject))}
+            disabled={!currentProject || viewer || !!adding || (currentProject != null && activeProjects.has(currentProject))}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold bg-accent text-white hover:bg-accent/90 disabled:opacity-40 transition-colors"
-            title={currentProject ? `Save '${currentProject}' and add it to the solve queue` : 'No active project'}
+            title={viewer ? readOnlyMessage('viewer') ?? undefined : currentProject ? `Save “${currentProject}” and add it to the solve queue` : 'No active project'}
           >
             {adding === currentProject ? <Loader size={12} className="animate-spin" /> : <Play size={12} />}
             Queue current project
@@ -705,7 +727,7 @@ export default function SolveQueuePanel() {
                 onClick={() => addToQueue(t)}
                 disabled={!!adding}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border border-border text-muted hover:text-accent hover:border-accent/40 disabled:opacity-40 transition-colors"
-                title={`Add '${t}' to the queue`}
+                title={`Add “${t}” to the queue`}
               >
                 {adding === t ? <Loader size={10} className="animate-spin" /> : <Plus size={10} />}
                 {t}
@@ -732,6 +754,7 @@ export default function SolveQueuePanel() {
           <JobRow
             key={job.id}
             job={job}
+            viewOnly={viewer && job.project_id === currentProject}
             onAbort={onAbort}
             onRequeue={onRequeue}
             onDismiss={onDismiss}

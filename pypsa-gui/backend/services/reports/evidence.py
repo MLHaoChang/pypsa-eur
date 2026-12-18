@@ -39,11 +39,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from models.energy_hub import REPORT_SECTIONS
+from services import figure_words as FW
 from services.adequacy.study_report import (
     _SECTION_CAVEATS,
     _SECTION_QUESTION,
     SECTION_ORDER,
 )
+from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
 # ── vocabulary ───────────────────────────────────────────────────────────
@@ -66,7 +69,9 @@ def adequacy_section_id(study_id: str) -> str:
 ADEQUACY_SECTION_IDS: tuple[str, ...] = tuple(
     adequacy_section_id(s) for s in SECTION_ORDER)
 
-SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "template_ledger"]
+SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "grid_risk",
+                      "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load",
+                      "study_time_base"]
 SectionStatus = Literal["ok", "not_established", "skipped"]
 
 SECTION_TITLES: dict[str, str] = {
@@ -98,7 +103,22 @@ SECTION_TITLES: dict[str, str] = {
     "investment_case": "Investment case",
     "island": "Islanding and control",
     "grid_readiness": "Grid readiness (screening)",
+    "grid_risk": "Grid risk to production",
     "template_ledger": "Template assumptions",
+    "study_method": "Method and stage pipeline",
+    "study_limitations": "Limitations",
+    "study_inputs": "Inputs and assumptions",
+    "study_load": "High-resolution load and BESS requirements",
+    "study_time_base": "Time base and fidelity",
+    # The network-study chapters (LC-21 option A, ``network_chapters``).
+    "model_summary": "Model summary",
+    "headline_results": "Headline results",
+    "capacity": "Capacity",
+    "dispatch": "Dispatch",
+    "prices_costs": "Prices and costs",
+    "emissions": "Emissions",
+    "load_flow": "Load flow",
+    "harness_run": "How this study was run",
 }
 
 # Why a surface can be empty — the sentences ``get_adequacy_results`` gives
@@ -130,6 +150,15 @@ NO_DATA_HINTS: dict[str, str] = {
     WORKSHEET_SECTION: "no expert (class-D) rows have been entered in the "
                        "FMEA worksheet",
 }
+
+# What a reader sees in place of the hashed "eh_reference_design" note above.
+# The note itself stays as master hashes it, so `evidence_hash` of a stored
+# report is unchanged (MASTER-FIXTURE-IMMUTABLE-1); `assemble` swaps the
+# wording at render time.
+NO_STUDY_HINT_DISPLAY = (
+    "no reliability study has been stored. Run it from the Goal step in "
+    "Guided, or from Results, Reliability in Expert"
+)
 
 NOTHING_MEASURED_DISCLOSURE = (
     "Nothing was measured: no reliability surface and no Energy Hub "
@@ -196,6 +225,9 @@ class Evidence(BaseModel):
     not_established: list[str] = Field(default_factory=list)
     evidence_gaps: list[dict[str, Any]] = Field(default_factory=list)
     tables: dict[str, EvidenceTable] = Field(default_factory=dict)
+    # A plant with no load (template-e2e 27): the report has no reliability chapters.
+    # Not serialised, so every other report's evidence and hash stay byte-equal.
+    no_reliability: bool = Field(default=False, exclude=True)
 
 
 # ── sections ─────────────────────────────────────────────────────────────
@@ -366,10 +398,16 @@ def _eh_disclosures(sections: dict[str, EvidenceSection],
     return out
 
 
+#: Chapters shown to a reader but outside the evidence hash (DC chain 33): the Study chain's stage state
+#: depends on whether the network is open, so it must not make a saved report read "evidence changed", and
+#: a report saved before these chapters existed stays current (MASTER-FIXTURE-IMMUTABLE-1).
+DISPLAY_ONLY_KINDS = ("study_method", "study_limitations", "study_inputs", "study_load", "study_time_base")
+
+
 def _not_established(sections: dict[str, EvidenceSection]) -> list[str]:
     out: list[str] = []
     for section in sections.values():
-        if section.status == "ok":
+        if section.status == "ok" or section.kind in DISPLAY_ONLY_KINDS:
             continue
         if section.kind == "adequacy":
             study_id = section.study_id or section.section_id
@@ -418,9 +456,12 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
         ("Achieved shed hours (h/yr)", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
-        ("MC LOLE (h/yr)", F.fmt_number(headline.get("mc_lole_h"), unit="h/yr", digits=2)),
+        (FW.label("expected_shortfall"),
+         F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("Cost at target", cost),
-        ("LCOE", F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit="€/MWh", digits=1)),
+        # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
+        (FW.name("study_cost_per_mwh"),
+         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
         ("LCOH", lcoh),
         ("Pack hash", F.fmt_text(headline.get("pack_hash"))),
         ("Assumptions hash", F.fmt_text(headline.get("assumptions_hash"))),
@@ -461,7 +502,8 @@ def _t_certification(payload: dict) -> EvidenceTable:
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
-        ("MC LOLE", F.fmt_number(payload.get("mc_lole_h"), unit="h/yr", digits=2)),
+        (FW.name("expected_shortfall"),
+         F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("LOLE interval", F.fmt_ci(payload.get("lole_ci"), unit="h/yr")),
         ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
@@ -508,16 +550,235 @@ def _t_frontier(payload: dict) -> EvidenceTable:
         source_path="/sections/frontier/payload/points")
 
 
+#: The key only a sizing payload that leaves the grid supply and the product
+#: slacks out of the total carries (issue template-e2e 20). An older stored
+#: payload lacks it and renders as it always did (GK A 33 S4).
+NEW_SIZING_KEY = "grid_connection_mw"
+
+
+def _and(items: list[str]) -> str:
+    """"2030", "2030 and 2035", "2027, 2030 and 2035"."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _connection_cell(payload: dict) -> str:
+    """The connection's limit and the peak import checked against it, its
+    figures apart by "·"; the refusal's own sentence where the network fixes
+    no limit, never a number (issue template-e2e 20, UX 34, GK A 40 P3). The
+    verdict is the payload's (``peak > limit + 1e-6``); only the excess's
+    words round, and every period over the limit is named."""
+    check = payload.get("connection_check")
+    if check == "unbounded":
+        return ("unbounded connection: a grid generator sits at the point of "
+                "connection with no import link, so no limit applies")
+    if check == "off_grid":
+        # A tie that carries no power, in te 18's words (template-e2e 51).
+        return OFF_GRID_WORDS
+    limit = payload.get("grid_connection_mw")
+    if limit is None:
+        return ("Not established: "
+                f"{payload.get('grid_connection_refusal') or 'the network sets no connection limit.'}")
+    breaches = payload.get("grid_connection_breaches")
+    if breaches is not None and not _breaches_readable(breaches):
+        # A stored payload in no shape this reads: said, never raised (GK A 46).
+        return BREACHES_UNREADABLE
+    cell = F.fmt_number(limit, unit="MW", digits=1)
+    if breaches is not None:
+        # A limit that moves over time: its largest value, checked per hour
+        # (GK A 46 T1); each period over it at its worst hour.
+        cell = f"up to {cell}"
+    peak = payload.get("grid_import_peak_mw")
+    if peak is None or check not in ("within", "exceeds"):
+        return cell
+    each = _each_period_cell(payload, breaches)
+    if each is not None:
+        return each
+    cell += f" · peak import {F.fmt_number(peak, unit='MW', digits=1)}"
+    if check == "within":
+        return cell + " · within the limit"
+    if breaches is not None:
+        return cell + "".join(f" · {_breach_words(b)}" for b in breaches)
+    cell += f" · exceeds the limit {_excess_words(peak - limit)}"
+    over = [k for k, v in (payload.get("grid_import_peak_by_period") or {}).items()
+            if v > limit + CONNECTION_TOL_MW]
+    return cell + (f" · in {_and(over)}" if over else "")
+
+
+def _each_period_cell(payload: dict, breaches) -> str | None:
+    """A staged plan whose limit moves: each period's peak against that period's own limit, never the
+    overall peak against the largest limit (coherence 07, S19). None where either per-period figure is missing."""
+    limits = payload.get("grid_connection_by_period")
+    peaks = payload.get("grid_import_peak_by_period")
+    if breaches is None or not limits or not peaks:
+        return None
+    periods = [p for p in sorted(limits, key=lambda k: (len(str(k)), str(k))) if p in peaks]
+    if not periods:
+        return None
+    cell = " · ".join(f"{p}: peak import {F.fmt_number(peaks[p], unit='MW', digits=1)} "
+                      f"of {F.fmt_number(limits[p], unit='MW', digits=1)}" for p in periods)
+    if payload.get("connection_check") == "within":
+        return cell + " · within each period's limit"
+    return cell + "".join(f" · {_breach_words(b)}" for b in breaches)
+
+
+def _excess_words(excess: float) -> str:
+    # Rounded first: 40.05 - 40 is 0.04999..., an excess of 0.05 all the same.
+    excess = round(excess, 9)
+    return ("by less than 0.1 MW" if excess < 0.05 else
+            f"by {F.fmt_number(excess, unit='MW', digits=1)}")
+
+
+#: The connection cell for a stored breach list this can't read.
+BREACHES_UNREADABLE = "Not established: the stored connection check can't be read."
+
+
+def _breaches_readable(breaches) -> bool:
+    """Each breach a ``{period, at, margin_mw}`` with a numeric margin."""
+    return isinstance(breaches, list) and all(
+        isinstance(b, dict)
+        and isinstance(b.get("at"), str)
+        and isinstance(b.get("margin_mw"), (int, float))
+        and not isinstance(b.get("margin_mw"), bool)
+        and (b.get("period") is None or isinstance(b.get("period"), str))
+        for b in breaches)
+
+
+def _breach_words(b: dict) -> str:
+    """One period over a moving limit: "exceeds the limit in 2040 by 2.0 MW
+    at 1 Jan 01:00" (on one period, no period and "1 Jan 2030, 01:00")."""
+    where = f" in {b['period']}" if b.get("period") else ""
+    return f"exceeds the limit{where} {_excess_words(b['margin_mw'])} at {b['at']}"
+
+
+def _slack_rows(payload: dict) -> list[list[str]]:
+    """A product's shortfall or buy-in that delivered energy: its own row,
+    never in the total and never hidden (GK A 33 S3). Its size and energy in
+    their bus's units, and the horizon the energy is over."""
+    words = {"shortfall": "Shortfall", "buy_in": "Bought in"}
+    horizon = payload.get("horizon")
+    over = f"over the horizon ({horizon})" if horizon else "over the horizon"
+    rows = []
+    for s in payload.get("product_slacks") or []:
+        energy = s.get("energy")
+        if energy is None or abs(energy) < 1e-9:
+            continue
+        rows.append([f"{words.get(s.get('process_role'), s.get('process_role'))}, "
+                     f"{s.get('carrier') or s.get('name')} (not counted)",
+                     f"{F.fmt_number(s.get('p_nom'), unit=s.get('unit'), digits=1)} · "
+                     f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}"])
+    for line in payload.get("grid_supply_counted") or []:
+        rows.append(["Grid supply counted", str(line)])
+    return rows
+
+
 def _t_sizing(payload: dict) -> EvidenceTable:
+    """Installed capacity by carrier and its total: the site's own
+    generation. The grid connection's limit rides below, not summed: the
+    supply behind it is a placeholder price source (issue template-e2e 20)."""
     by_carrier = payload.get("by_carrier") or {}
     rows = [[str(k), F.fmt_number(v, unit="MW", digits=1)]
             for k, v in by_carrier.items()]
     rows.append(["Total", F.fmt_number(payload.get("total_p_nom_mw"),
                                        unit="MW", digits=1)])
+    if NEW_SIZING_KEY in payload:
+        rows.append(["Grid connection (import limit, not counted)", _connection_cell(payload)])
+        rows += _slack_rows(payload)
+    caption = "Installed capacity of the least-cost plan by carrier"
+    if NEW_SIZING_KEY in payload:
+        # A report stored before the key existed counted the grid supply:
+        # only a payload that left it out says so, and an old one renders as
+        # it did (GK A 33 S4).
+        caption += (": the site's own generation. Not counted: the grid supply "
+                    "behind the connection, a product's buy-in or shortfall, "
+                    "and load shedding")
     return EvidenceTable(
         table_id="sizing", columns=["Carrier", "Installed capacity"],
-        rows=rows, caption="Installed capacity of the least-cost plan by carrier",
-        source_path="/sections/sizing/payload")
+        rows=rows, caption=caption, source_path="/sections/sizing/payload")
+
+
+#: ``componentLabel`` (frontend ``utils/componentLabels.ts``) for the sized
+#: classes: the Kind cell reads as Guided and Expert's.
+_KIND = {"Generator": "Generator", "StorageUnit": "Storage", "Link": "Link", "Store": "Store"}
+#: A power unit's stock unit (``SizedDesignTable.STOCK_OF``).
+_STOCK_OF = {"MW": "MWh", "t/h": "t"}
+
+
+def _ui_num(v: float) -> str:
+    """``SizedDesignTable.num``: en-GB grouping, at most two decimals, no
+    trailing zeros; a solver's -0 or 1e-9 reads 0."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    if abs(v) < 0.005:
+        v = 0.0
+    d = Decimal(repr(float(v))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    text = f"{d:,.2f}".rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
+
+
+def _ui_with_unit(v: float, unit: str | None) -> str:
+    return f"{_ui_num(v)} {unit}" if unit else _ui_num(v)
+
+
+def _sized_built(a: dict) -> str:
+    """The Built cell, as ``SizedDesignTable.sizedBuilt`` writes it."""
+    unit = a.get("unit")
+    if a.get("component") == "Store":
+        mwh = a.get("built_mwh")
+        if mwh is None:
+            return "not reported"
+        return "none built" if abs(mwh) < 0.005 else _ui_with_unit(mwh, unit)
+    mw = a.get("built_mw")
+    if mw is None:
+        return "not reported"
+    if abs(mw) < 0.005:
+        return "none built"
+    power = _ui_with_unit(mw, unit)
+    if a.get("component") != "StorageUnit" or a.get("built_mwh") is None:
+        return power
+    hours = f" ({_ui_num(a['max_hours'])} h)" if a.get("max_hours") is not None else ""
+    stock = _STOCK_OF.get(unit) if unit else None
+    return f"{power} · {_ui_with_unit(a['built_mwh'], stock)}{hours}"
+
+
+def _sized_range(a: dict) -> str:
+    """The Allowed range cell, as ``SizedDesignTable.sizedRange`` writes it."""
+    unit = a.get("unit")
+    store = a.get("component") == "Store"
+    lo = a.get("min_mwh" if store else "min_mw")
+    hi = a.get("max_mwh" if store else "max_mw")
+    if hi is not None:
+        return f"up to {_ui_with_unit(hi, unit)}" if lo is None \
+            else f"{_ui_num(lo)}–{_ui_with_unit(hi, unit)}"
+    if lo is not None and lo > 0:
+        return f"at least {_ui_with_unit(lo, unit)}"
+    return "no limit"
+
+
+def sized_rows(assets: list[dict]) -> list[dict]:
+    """The sized assets in the order every view lists them: by stage (a
+    staged build's period), then as the network lists them."""
+    return sorted(assets, key=lambda a: a.get("stage") or 0)
+
+
+def _t_sized_assets(payload: dict) -> EvidenceTable:
+    """Every asset the study sized, with what it built (issue template-e2e
+    20): the rows and figures Guided and Expert's sized-design table shows,
+    with a Period column (the build year) on a staged template."""
+    assets = sized_rows([a for a in payload.get("assets") or [] if isinstance(a, dict)])
+    staged = any(a.get("stage") is not None for a in assets)
+    rows = []
+    for a in assets:
+        kind = _KIND.get(str(a.get("component")), str(a.get("component")))
+        if a.get("carrier"):
+            kind += f", {a['carrier']}"
+        row = [str(a.get("name")), kind, _sized_built(a), _sized_range(a)]
+        rows.append(([str(a.get("stage") or "")] if staged else []) + row)
+    return EvidenceTable(
+        table_id="sized_assets",
+        columns=(["Period"] if staged else []) + ["Asset", "Kind", "Built", "Allowed range"],
+        rows=rows,
+        caption="What the study chose to build: every asset it sized, per stage on a staged plan",
+        source_path="/sections/sizing/payload/assets")
 
 
 def fmea_top_modes(payload: dict | None) -> list[dict]:
@@ -531,9 +792,12 @@ def fmea_top_modes(payload: dict | None) -> list[dict]:
     present, else the class-B rows then the class-A rows, each ranked by
     position within its class (the two criticalities come from different
     engines, which is why they are not interleaved). Rows are copied; the
-    report is never mutated.
+    report is never mutated. A payload saved before LC-30 has its rows
+    marked ``criticality_basis="per_horizon_legacy"`` (``mark_legacy_fmea_top``).
     """
-    payload = payload if isinstance(payload, dict) else {}
+    from services.adequacy.eh_report import mark_legacy_fmea_top
+
+    payload = mark_legacy_fmea_top(payload if isinstance(payload, dict) else {})
     top = payload.get("top")
     if isinstance(top, list):
         return [dict(r) for r in top if isinstance(r, dict)]
@@ -559,6 +823,16 @@ def fmea_top_modes(payload: dict | None) -> list[dict]:
             + _ranked(class_a_rows, "A"))
 
 
+def _legacy_caveat(payload: dict) -> str:
+    from services.adequacy.eh_report import mark_legacy_fmea_top
+
+    marked = mark_legacy_fmea_top(payload) or {}
+    # C#14: a class-B ΔEUE saved before the expected basis is blanked; say why.
+    caveats = [c for c in (marked.get("criticality_caveat"),
+                           marked.get("delta_eue_caveat")) if c]
+    return "".join(f"{c} " for c in caveats)
+
+
 def _t_fmea_top(payload: dict) -> EvidenceTable:
     rows = []
     for r in fmea_top_modes(payload):
@@ -578,7 +852,8 @@ def _t_fmea_top(payload: dict) -> EvidenceTable:
         columns=["Rank", "Class", "Component", "Name", "Occurrence",
                  "Severity", "Criticality", "ΔEUE (MWh)", "Engine / fidelity"],
         rows=rows,
-        caption=(f"Ranked by criticality (€/yr) then mode id; classes "
+        caption=(_legacy_caveat(payload)
+                 + f"Ranked by criticality (€/yr) then mode id; classes "
                  f"included: {F.fmt_text(payload.get('classes_included'))}; "
                  f"{F.fmt_number(payload.get('n_total_modes'))} modes in "
                  f"total; VoLL "
@@ -615,7 +890,9 @@ def _t_expert_rows(payload: dict) -> EvidenceTable:
 
 def _t_tea(tea: dict) -> EvidenceTable:
     rows = [
-        ("LCOE", F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit="€/MWh", digits=1)),
+        # eh_report's TEA figure: cost at target / served energy, not the investment-case LCOE
+        (FW.name("study_cost_per_mwh"),
+         F.fmt_number(tea.get("lcoe_eur_per_mwh"), unit=FW.unit("study_cost_per_mwh"), digits=1)),
         ("LCOH", F.fmt_number(tea.get("lcoh_eur_per_kg"), unit="€/kg", digits=2)),
         ("LCOH status", F.fmt_status(tea.get("lcoh_status"))),
         ("Notes", F.fmt_text(tea.get("notes"))),
@@ -674,6 +951,8 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
         out["frontier"] = _t_frontier(p)
     if (p := ok("sizing")) is not None:
         out["sizing"] = _t_sizing(p)
+        if p.get("assets") and NEW_SIZING_KEY in p:
+            out["sized_assets"] = _t_sized_assets(p)
     if (p := ok("fmea_top")) is not None:
         out["fmea_top"] = _t_fmea_top(p)
     if (p := ok(WORKSHEET_SECTION)) is not None:
@@ -699,7 +978,10 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
 # ── entry points ─────────────────────────────────────────────────────────
 
 
-def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template_ledger=None) -> dict[str, EvidenceSection]:
+def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template_ledger=None,
+                      grid_risk=None, run_assumptions=None, load_growth=None,
+                      study_chain=None, study_assumptions=None,
+                      dc_load=None, time_base=None) -> dict[str, EvidenceSection]:
     """The investment-case, island and grid-readiness chapters
     (``services/reports/chapters``), each only when its source was passed."""
     from services.reports import chapters as C
@@ -729,8 +1011,16 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                 section_id=C.GRID_READINESS, title=SECTION_TITLES[C.GRID_READINESS],
                 kind="grid_readiness", status="ok", source=source, engine="grid_readiness",
                 payload=payload, note="advisory screening; never blocks a run")
+    if grid_risk is not None:
+        payload = C.grid_risk_payload(grid_risk)
+        source = "grid risk to production (services.results.grid_risk_production)"
+        out[C.GRID_RISK] = _missing(C.GRID_RISK, "grid_risk", C.NO_GRID_RISK, source=source) \
+            if payload is None else EvidenceSection(
+                section_id=C.GRID_RISK, title=SECTION_TITLES[C.GRID_RISK], kind="grid_risk", status="ok",
+                source=source, engine="grid_risk_production", payload=payload,
+                note="expected values per year; the total is an upper bound (the lines may overlap)")
     if template_ledger is not None:
-        payload = C.template_ledger_payload(template_ledger)
+        payload = C.template_ledger_payload(template_ledger, run_assumptions, load_growth)
         source = "eh_template.json (template ledger)"
         out[C.TEMPLATE_LEDGER] = _missing(C.TEMPLATE_LEDGER, "template_ledger", C.NO_TEMPLATE_LEDGER,
                                          source=source) \
@@ -739,7 +1029,137 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                 kind="template_ledger", status="not_established" if payload.get("missing_ledger") else "ok",
                 source=source, engine="template_metadata", payload=payload,
                 note=" ".join(C.template_ledger_disclosures(payload)) if payload.get("missing_ledger") else None)
+    if study_chain is not None:
+        stages = C.study_stages_payload(study_chain)
+        source = "study-chain stage record (services.study_chain.chain_state)"
+        out[C.STUDY_METHOD] = _missing(C.STUDY_METHOD, "study_method", C.NO_STUDY_METHOD, source=source) \
+            if stages is None else EvidenceSection(
+                section_id=C.STUDY_METHOD, title=SECTION_TITLES[C.STUDY_METHOD], kind="study_method",
+                status="ok", source=source, engine="study_chain", payload=stages)
+        limits = C.study_limitations_payload(
+            stages, (run_assumptions or {}).get("rows") if isinstance(run_assumptions, dict) else None)
+        out[C.STUDY_LIMITATIONS] = _missing(C.STUDY_LIMITATIONS, "study_limitations", C.NO_STUDY_LIMITATIONS,
+                                            source=source) \
+            if limits is None else EvidenceSection(
+                section_id=C.STUDY_LIMITATIONS, title=SECTION_TITLES[C.STUDY_LIMITATIONS],
+                kind="study_limitations", status="ok", source=source, engine="study_chain", payload=limits)
+    if study_assumptions is not None:
+        rows = C.study_inputs_payload(study_assumptions)
+        source = "study-chain assumptions (GET /study-chain/assumptions)"
+        out[C.STUDY_INPUTS] = _missing(C.STUDY_INPUTS, "study_inputs", C.NO_STUDY_INPUTS, source=source) \
+            if rows is None else EvidenceSection(
+                section_id=C.STUDY_INPUTS, title=SECTION_TITLES[C.STUDY_INPUTS], kind="study_inputs",
+                status="ok", source=source, engine="study_chain", payload=rows)
+    if dc_load is not None:
+        load = C.study_load_payload(dc_load)
+        source = "stored load-smoothing run (GET /dc-load/smoothing)"
+        out[C.STUDY_LOAD] = _missing(C.STUDY_LOAD, "study_load", C.study_load_reason(dc_load), source=source) \
+            if load is None else EvidenceSection(
+                section_id=C.STUDY_LOAD, title=SECTION_TITLES[C.STUDY_LOAD], kind="study_load", status="ok",
+                source=source, engine="load_smoothing", payload=load)
+    if time_base is not None:
+        figures = C.study_time_base_payload(time_base)
+        source = "time-base fidelity view (GET /time-base-fidelity)"
+        out[C.STUDY_TIME_BASE] = _missing(C.STUDY_TIME_BASE, "study_time_base", C.study_time_base_reason(time_base),
+                                          source=source) \
+            if figures is None else EvidenceSection(
+                section_id=C.STUDY_TIME_BASE, title=SECTION_TITLES[C.STUDY_TIME_BASE], kind="study_time_base",
+                status="ok", source=source, engine="time_base_fidelity", payload=figures)
     return out
+
+
+def _network_sections(network: dict | None, sections: dict[str, EvidenceSection]) -> dict[str, dict | None]:
+    """Add the network-study chapters to ``sections``; their payloads by id."""
+    from services.reports import network_chapters as NC
+
+    if not isinstance(network, dict):
+        return {}
+    out: dict[str, dict | None] = {}
+    for sid, (payload, reason) in NC.payloads(network).items():
+        source = "project_summary (LC-15)" if sid == NC.MODEL_SUMMARY else "retained_results (LC-03)"
+        sections[sid] = _missing(sid, "network", reason or "", source=source) if payload is None else \
+            EvidenceSection(section_id=sid, title=SECTION_TITLES[sid], kind="network", status="ok",
+                            source=source, engine="pypsa", payload=payload)
+        out[sid] = payload
+    return out
+
+
+def _harness_section(harness_run: dict | None,
+                     sections: dict[str, EvidenceSection]) -> dict[str, EvidenceTable]:
+    """Add a run's harness chapter to ``sections``; its tables by id. A
+    requested chapter that is missing or not established is a gap (SC-15)."""
+    from services.reports import harness_chapter as H
+
+    if not isinstance(harness_run, dict):
+        return {}
+    from harness import run_ic
+
+    missing = []
+    # Study harness 36 (GK B (60) follow-up (a)): the run's own case that did
+    # not end done is the chapter's gap with its typed error, whatever case
+    # the project stored before (that one is not this run's).
+    for sid, error in run_ic.chapter_gaps(harness_run.get("task") or {}).items():
+        sections[sid] = _missing(sid, "investment", error, source="the run's investment-case step")
+    for sid in harness_run.get("chapters") or []:
+        sec = sections.get(sid)
+        if sec is None or sec.status != "ok":
+            missing.append((sid, SECTION_TITLES.get(sid, sid), sec.note if sec is not None else "no source"))
+    payload, tables = H.build(harness_run.get("task") or {}, harness_run.get("envelope"), missing,
+                              harness_run.get("coverage"), fuel=harness_run.get("fuel"))
+    sections[H.SECTION_ID] = EvidenceSection(
+        section_id=H.SECTION_ID, title=H.TITLE, kind="harness_run", status="ok", source=H.SOURCE,
+        engine="study_harness", payload=payload)
+    return {tid: EvidenceTable(table_id=tid, columns=cols, rows=rows, caption=caption,
+                               source_path=f"/sections/{H.SECTION_ID}/payload/{tid}")
+            for tid, (cols, rows, caption) in tables.items()}
+
+
+SUMMARY_FIGURES = "summary_figures"
+
+
+def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable | None:
+    """Built at assembly, not collected: it is derived from `sections`, and a
+    table in `Evidence.tables` would change `evidence_hash` of every stored report.
+    The Executive summary's lead (owner RPT-04): the headline figures that
+    exist, read from the chapters that hold them: the solve's cost
+    (`cost_breakdown`, as the workbook Overview's total) and the investment
+    case's NPV and IRR (the investment table's). The reliability study's own
+    headline table follows the caveats, as before. None when none exists."""
+    from services.reports import chapters as C
+    from services.reports import network_chapters as NC
+
+    def ok(section_id: str, kind: str) -> dict | None:
+        s = sections.get(section_id)
+        return s.payload if s is not None and s.kind == kind and s.status == "ok" \
+            and isinstance(s.payload, dict) else None
+
+    rows: list[list[str]] = []
+    cost = (ok(NC.HEADLINE, "network") or {}).get("cost_eur") or {}
+    # The workbook Overview's "Total system cost" (`cost_breakdown.total`); its capex and opex
+    # rows read other services, so the split stays in the chapters (GK B R1).
+    if _finite_number(cost.get("total")):
+        rows.append(["Total system cost", F.fmt_number(cost["total"], unit="EUR")])
+    inv = ok(C.INVESTMENT, "investment")
+    if inv:
+        cur = FW.unit("project_npv", inv.get("currency"))
+        # The state sits in the value cell, never stacked on the name (UX 2 (1) 3).
+        stale = " · Out of date" if inv.get("stale") else ""
+        if _finite_number(inv.get("npv_at_wacc_eur")):
+            rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
+        # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
+        for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
+                           ("project_irr_pre_tax_pct", "Project IRR before tax")):
+            if _finite_number(inv.get(key)):
+                rows.append([label, F.fmt_number(inv[key], unit="%", digits=1) + stale])
+                break
+    if not rows:
+        return None
+    return EvidenceTable(table_id=SUMMARY_FIGURES, columns=["Figure", "Value"], rows=rows,
+                         caption="Headline figures", source_path="/tables/summary_figures")
+
+
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceTable]:
@@ -754,10 +1174,25 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
         out.update(C.island_tables(isl.payload, f"/sections/{C.ISLAND}/payload"))
     gr = sections.get(C.GRID_READINESS)
     if gr is not None and gr.status == "ok" and gr.payload:
-        out[C.GRID_READINESS] = C.grid_readiness_table(gr.payload, f"/sections/{C.GRID_READINESS}/payload")
+        out.update(C.grid_readiness_tables(gr.payload, f"/sections/{C.GRID_READINESS}/payload"))
+    risk = sections.get(C.GRID_RISK)
+    if risk is not None and risk.status == "ok" and risk.payload:
+        out[C.GRID_RISK] = C.grid_risk_table(risk.payload, f"/sections/{C.GRID_RISK}/payload")
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.status == "ok" and ledger.payload:
         out[C.TEMPLATE_LEDGER] = C.template_ledger_table(ledger.payload, f"/sections/{C.TEMPLATE_LEDGER}/payload")
+    method = sections.get(C.STUDY_METHOD)
+    if method is not None and method.status == "ok" and method.payload:
+        out[C.STUDY_METHOD] = C.study_method_table(method.payload, f"/sections/{C.STUDY_METHOD}/payload")
+    for kind, table in ((C.STUDY_INPUTS, C.study_inputs_table), (C.STUDY_LOAD, C.study_load_table),
+                         (C.STUDY_TIME_BASE, C.study_time_base_table)):
+        sec = sections.get(kind)
+        if sec is not None and sec.status == "ok" and sec.payload:
+            out[kind] = table(sec.payload, f"/sections/{kind}/payload")
+    limits = sections.get(C.STUDY_LIMITATIONS)
+    if limits is not None and limits.status == "ok" and limits.payload is not None:
+        out[C.STUDY_LIMITATIONS] = C.study_limitations_table(limits.payload,
+                                                              f"/sections/{C.STUDY_LIMITATIONS}/payload")
     return out
 
 
@@ -773,6 +1208,9 @@ def _chapter_disclosures(sections: dict[str, EvidenceSection]) -> list[str]:
     gr = sections.get(C.GRID_READINESS)
     if gr is not None and gr.status == "ok" and gr.payload:
         out += C.grid_readiness_disclosures(gr.payload)
+    risk = sections.get(C.GRID_RISK)
+    if risk is not None and risk.status == "ok" and risk.payload:
+        out += C.grid_risk_disclosures(risk.payload)
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.payload:
         out += C.template_ledger_disclosures(ledger.payload)
@@ -782,7 +1220,12 @@ def _chapter_disclosures(sections: dict[str, EvidenceSection]) -> list[str]:
 def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      worksheet: dict | None, ic_report: dict | None = None,
                      ic_stale: bool | None = None, island: dict | None = None,
-                     grid_readiness: dict | None = None, template_ledger: dict | None = None) -> Evidence:
+                     grid_readiness: dict | None = None, template_ledger: dict | None = None,
+                     grid_risk: dict | None = None, network: dict | None = None, harness_run: dict | None = None,
+                     run_assumptions: dict | None = None, no_reliability: bool = False,
+                     load_growth: dict | None = None, study_chain: dict | None = None,
+                     study_assumptions: dict | None = None, dc_load: dict | None = None,
+                     time_base: dict | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -793,16 +1236,33 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     ``ic_report`` (the stored investment case report, ``ic_stale`` its
     staleness) and ``island`` (``{report, gfm}``) add the investment and
     island chapters when passed (``chapters``), and ``grid_readiness`` (the
-    scorecard, DC grid readiness 02) its chapter; None leaves them out.
+    scorecard, DC grid readiness 02) its chapter, ``grid_risk`` (the grid risk to
+    production payload, grid-to-process 13) its; None leaves them out.
+    ``network`` (``network_chapters.read_sources``) adds the network-study
+    chapters (LC-21); None, a network never solved, adds none.
+    ``harness_run`` (``{task, envelope, chapters, coverage}``, a harness
+    run's report stage) adds the harness chapter (study harness issue 07).
+    ``run_assumptions`` (``{"recorded", "rows"}`` from the EH study record's
+    ``assumptions``, template-e2e 08) joins the template-assumptions chapter
+    as the run's own rows; None, no study run, adds nothing.
+    ``no_reliability`` (a generation-only plant with no load, template-e2e 27):
+    no study is offered, so the EH reference design and the adequacy write-up
+    are left out with their disclosures, never stated as "run the study first".
     """
+    if no_reliability:
+        study_report = eh_report = None
     has_study = isinstance(study_report, dict)
     has_eh = isinstance(eh_report, dict)
 
     sections: dict[str, EvidenceSection] = {}
-    sections.update(_eh_sections(eh_report))
-    sections.update(_adequacy_sections(study_report))
+    if not no_reliability:
+        sections.update(_eh_sections(eh_report))
+        sections.update(_adequacy_sections(study_report))
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
-    sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger))
+    sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
+                                      run_assumptions, load_growth, study_chain, study_assumptions, dc_load, time_base))
+    network_payloads = _network_sections(network, sections)
+    harness_tables = _harness_section(harness_run, sections)
 
     headline = _headline(eh_report)
     pipeline = copy.deepcopy(eh_report.get("pipeline")) if has_eh else None
@@ -812,9 +1272,12 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         disclosures += [str(d) for d in study_report.get("required_disclosures") or []]
     disclosures += _eh_disclosures(sections, headline)
     disclosures += _chapter_disclosures(sections)
+    if network_payloads:
+        from services.reports import network_chapters as NC
+        disclosures += NC.disclosures(network_payloads)
     # The grid-readiness screening measures nothing (an advisory read of the inputs).
     if not any(s.status == "ok" for s in sections.values()
-               if s.kind not in ("worksheet", "grid_readiness", "template_ledger")):
+               if s.kind not in ("worksheet", "grid_readiness", "template_ledger", *DISPLAY_ONLY_KINDS)):
         disclosures.insert(0, NOTHING_MEASURED_DISCLOSURE)
 
     not_established: list[str] = []
@@ -837,7 +1300,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         not_established=not_established,
         evidence_gaps=[g for g in gaps if isinstance(g, dict)],
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
-                          has_study=has_study), **_chapter_tables(sections)},
+                          has_study=has_study), **_chapter_tables(sections), **harness_tables},
+        no_reliability=no_reliability,
     )
 
 
@@ -863,7 +1327,15 @@ def _canonical(value: Any) -> Any:
 
 def evidence_hash(evidence: Evidence) -> str:
     """sha256 of the canonical JSON — what a report compares to know it is stale."""
+    shown = {sid: s for sid, s in evidence.sections.items() if s.kind not in DISPLAY_ONLY_KINDS}
+    if len(shown) != len(evidence.sections):
+        evidence = evidence.model_copy(update={
+            "sections": shown,
+            "tables": {t: v for t, v in evidence.tables.items() if t not in DISPLAY_ONLY_KINDS}})
     payload = _canonical(evidence.model_dump(mode="python"))
+    # Only when set (GK B3 P2): every other report's hash stays byte-equal.
+    if evidence.no_reliability:
+        payload["no_reliability"] = True
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

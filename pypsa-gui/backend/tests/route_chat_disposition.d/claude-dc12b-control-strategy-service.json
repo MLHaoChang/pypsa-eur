@@ -1,0 +1,6 @@
+{
+ "served_by_tool": {
+  "GET /api/campus-electrical/{name}/island/control-strategy": "campus_control_strategy",
+  "POST /api/campus-electrical/{name}/island/control-strategy/apply": "campus_apply_control_strategy"
+ }
+}

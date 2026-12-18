@@ -2,7 +2,7 @@
 
 A version-2 Load flow action records the view's binding (project, source, the
 exact input fingerprint, window positions). When the browser has confirmed the
-display (outcome "completed") in a checked `branch-loading/1` or
+display (outcome "completed") in a checked `branch-loading/1`, `branch-loading/2` or
 `network-loading/1` turn, the receipt says whether the tab is showing the solve
 and window that were checked. The claim is "same solve and same window", never
 "the same values": the view's data hash is the tab's own and is not recomputed.
@@ -10,7 +10,7 @@ An AC power flow at commit refuses the join, since the tab may then show PF
 values whatever the binding says.
 """
 
-PROFILES = frozenset({"branch-loading/1", "network-loading/1"})
+PROFILES = frozenset({"branch-loading/1", "branch-loading/2", "network-loading/1"})
 TARGET = {"panel_id": "results", "results_tab": "loadflow"}
 # Shown on the card for a mismatch; the answer's verdict is unchanged (the checked
 # numbers are still checked; only the tab differs).
@@ -41,7 +41,8 @@ def join(ctx, action, scope, evidence):
         reason = "source_not_lopf"
     elif not isinstance(recorded, str) or len(binding.get("input_sha256") or "") != 64:
         reason = "fingerprint_basis_unknown"
-    elif not (binding["input_sha256"] == recorded == workflow_tools._network_input_fingerprint(ctx, exact=True)):
+    elif not (binding["input_sha256"] == recorded  # the solve's stamp, under any recipe (FP-OLD-1)
+              == workflow_tools.matching_input_fingerprint(ctx, recorded, exact=True)):
         reason = "inputs_changed"
     elif (binding.get("window_from"), binding.get("window_to")) != (a, b):
         reason = "window_differs"

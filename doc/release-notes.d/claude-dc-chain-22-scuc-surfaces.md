@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Results › Summary shows a "Cover the loss of a unit" card after a run that covered the loss of a unit (DC study chain 22): the losses covered, the response time, and the runtime of adding the rows and solving, per window for a rolling run. Read-only route `GET /api/results/scuc`.

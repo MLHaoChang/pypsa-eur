@@ -1,20 +1,26 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ResponsiveContainer, LineChart, Line, AreaChart, Area,
+  ResponsiveContainer, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip as RTooltip, Legend, ReferenceLine,
 } from 'recharts'
 import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, isPricesWithheld } from '../../api/simulation'
 import { networkApi } from '../../api/network'
+import { displayedResultsApi } from '../../api/displayedResults'
+import ResultState from '../../components/ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import type { Bus } from '../../api/types'
 import { type TSPayload, shortStamp, downloadCSV, KPI, ChartActions,
-  ChartCard, Seg, CHART_GRID, CHART_AXIS, CHART_LEGEND, CHART_TOOLTIP, yAxisLabel,
-  useSeasonalViewMode, SeasonalLineCardGrid, durationCurvePoints, WindowCapBanner,
-  WEEKLY_MIN_DAYS, MONTHLY_MIN_DAYS, refLine } from './shared'
+  ChartFrame, CHART_HEIGHT, SERIES_TOKENS, SERIES_COLOURS, seriesDash, Seg, CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, thinNoteText, CHART_LEGEND, CHART_TOOLTIP, yAxisLabel,
+  useSeasonalViewMode, SeasonalLineCardGrid, seasonalReportTable, WindowCapBanner,
+  WEEKLY_MIN_DAYS, MONTHLY_MIN_DAYS, refLine, chartFigure, carrierColour, UnavailableBlock } from './shared'
+import { withheldBlock } from './sectionWords'
+import DurationCurve, { durationRows, type DurationSeries } from './DurationCurve'
+import HourDayHeatmap from './HourDayHeatmap'
+import { heatScale, hourDayGrid, spansPeriods, PICK_ONE_PERIOD } from './hourDay'
 import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import NotSolved from './NotSolved'
@@ -45,6 +51,9 @@ type PricesPayload = TSPayload & {
 }
 
 const PER_BUS_CHART_CAP = 12
+// The price duration curve's one series: the system mean electricity price. It takes the
+// electricity colour, which stays apart from the grey mean line in both themes.
+const PRICE_SERIES: DurationSeries = { key: 'price', name: 'Price', colour: carrierColour('electricity'), csv: 'price_EUR_per_MWh' }
 
 export default function Prices() {
   const currentProject = useUIStore(s => s.currentProject)
@@ -54,14 +63,22 @@ export default function Prices() {
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
   // Refs for SVG export — one per chart section.
   const hourlyChartRef   = useRef<HTMLDivElement | null>(null)
-  const durationChartRef = useRef<HTMLDivElement | null>(null)
   // Marginal prices are LP duals — they only exist on the LOPF/SCLOPF solve.
   // PyPSA's `n.pf()` doesn't compute duals, so always pin source='lopf'.
-  const { data: priceTS } = useQuery({
-    queryKey: nk(currentProject, 'results', 'prices', 'lopf', win.from, win.to),
-    queryFn: () => resultsApi.getPrices('lopf', fetchRange),
+  const [driverThreshold, setDriverThreshold] = useState<number>(2000)
+  // A5.2: the prices and their drivers as one bound view (one solve, one
+  // binding), so a chat navigation can prove the figures shown. On a MIP both
+  // parts come back withheld, with the reason, as the two routes answered.
+  const pricesKey = nk(currentProject, 'results', 'displayed', 'prices', 'lopf', win.from, win.to, driverThreshold)
+  const { data: displayed, isError } = useQuery({
+    queryKey: pricesKey,
+    queryFn: () => displayedResultsApi.prices(driverThreshold, 200, fetchRange),
     enabled: winValid,
+    // A new drivers threshold keeps the prices on screen while the view reloads.
+    placeholderData: (prev, prevQuery) => (
+      prevQuery?.queryKey.slice(0, -1).every((k, i) => k === pricesKey[i]) ? prev : undefined),
   })
+  const priceRaw = displayed?.data.prices
   // CO₂ emissions for the cap shadow price KPI. Other CO₂ data lives in the
   // Emissions tab.
   const { data: emissions } = useQuery({
@@ -71,7 +88,10 @@ export default function Prices() {
   const { data: buses = [] } = useQuery({ queryKey: nk(currentProject, 'buses'), queryFn: networkApi.getBuses })
 
   const filter = useResultsFilter()
-  const tsP = priceTS as PricesPayload | null
+  // assistant-assurance 17: on an integer (MIP) solve the prices are not marginal
+  // prices; the API withholds them, with the fallback, and says why.
+  const withheldReason = isPricesWithheld(priceRaw) ? priceRaw.reason : null
+  const tsP = (withheldReason ? null : priceRaw) as PricesPayload | null
   const refPeriods = tsP?.periods
   const range = resolveRange(tsP?.index ?? [], filter, refPeriods)
 
@@ -114,12 +134,8 @@ export default function Prices() {
     setViewMode: setViewModePersist, effectiveMode,
     weeklyAvailable, monthlyAvailable,
   } = useSeasonalViewMode('results:prices-viewmode', tsP?.index ?? [], range)
-  const [driverThreshold, setDriverThreshold] = useState<number>(2000)
-  const { data: priceDrivers } = useQuery({
-    queryKey: nk(currentProject, 'results', 'price_drivers', driverThreshold),
-    queryFn: () => resultsApi.getPriceDrivers(driverThreshold, 200),
-    enabled: !!tsP,
-  })
+  const driversRaw = displayed?.data.price_drivers ?? null
+  const priceDrivers = isPricesWithheld(driversRaw) ? null : driversRaw
 
   // Hourly chart rows — period-scoped.
   const priceChart = useMemo(() => {
@@ -163,11 +179,19 @@ export default function Prices() {
   // Price duration curve — sorted descending, x-axis = % of hours, y-axis = €/MWh.
   // Single trace (system mean). Reads "what % of hours did the price exceed X?"
   // off the chart at a glance.
+  // The same system mean price by calendar day and hour of day: when in the
+  // day and the season prices run high. The scale runs from the lowest to the
+  // highest price, since prices can be negative.
+  const priceMap = useMemo(() => {
+    if (!priceChart) return null
+    const grid = hourDayGrid(priceChart.avgRows.map(r => r.snapshot), priceChart.avgRows.map(r => r.avg))
+    return { grid, scale: heatScale([grid]) }
+  }, [priceChart])
   const durationCurve = useMemo(() => {
     if (!priceChart) return null
     const arr = priceChart.avgRows.map(r => r.avg).filter(v => Number.isFinite(v))
     if (arr.length === 0) return null
-    return durationCurvePoints(arr).map(p => ({ pct: p.pct, price: p.value }))
+    return durationRows({ price: arr })
   }, [priceChart])
 
   // KPI strip: weighted-mean / peak / trough across the slice + system spread
@@ -195,6 +219,28 @@ export default function Prices() {
     toast.success(`Exported ${busStats.length} rows`)
   }
 
+  const bindingMark = {
+    'data-result-tab': 'prices',
+    'data-result-binding': displayed ? JSON.stringify(displayed.binding) : undefined,
+  }
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !priceRaw) {
+    return (
+      <div className="p-6" data-testid="prices-error">
+        <ResultState state="unavailable" reason="The prices could not be read. Try again in a moment." />
+      </div>
+    )
+  }
+  if (withheldReason) {
+    // Words only: no chart skeleton, no 0 (UX condition, GK ruling b). The
+    // withheld answer is what the view bound, so this root carries its binding.
+    return (
+      <div className="p-5" {...bindingMark}>
+        <UnavailableBlock text={withheldBlock('Marginal prices', withheldReason)} />
+      </div>
+    )
+  }
+
   if (!tsP) {
     return (
       <NotSolved what="Marginal prices" why="They are the dual values of that solve." />
@@ -202,7 +248,8 @@ export default function Prices() {
   }
 
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+    <div data-testid="results-view-prices" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm results-scroll-clear [&>*]:shrink-0"
+      {...bindingMark}>
 
       {/* ── Truncated-window banner (FIX 1 secondary, results-tabs-window
           final review) — a narrow-but-wide window can still hit the
@@ -222,7 +269,7 @@ export default function Prices() {
 
       {/* ── KPI strip ──────────────────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text mb-2.5 tracking-[-0.005em]">System prices</h3>
+        <h3 className="text-h3 font-semibold text-text mb-2.5">System prices</h3>
         <div className="grid grid-cols-4 gap-3">
           <KPI accent label="System mean"
                value={kpis ? `${kpis.systemMean.toFixed(2)} €/MWh` : '—'}
@@ -252,7 +299,7 @@ export default function Prices() {
       {/* ── Per-bus table ──────────────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Buses · marginal prices ({busStats?.length ?? 0})</h3>
+          <h3 className="text-h3 font-semibold text-text">Buses · marginal prices ({busStats?.length ?? 0})</h3>
           <button onClick={exportBusStatsCSV} disabled={!busStats}
             className="flex items-center gap-1 text-[11px] text-muted hover:text-accent disabled:opacity-40"
           ><Download size={11} /> CSV</button>
@@ -268,7 +315,7 @@ export default function Prices() {
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Name</th>
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">v_nom</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Nominal voltage</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Mean €/MWh</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Peak</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Trough</th>
@@ -293,7 +340,7 @@ export default function Prices() {
 
       {/* ── Hourly marginal price chart ───────────────────────── */}
       {priceChart && (
-        <ChartCard
+        <ChartFrame
           title="Hourly marginal price"
           hint={priceView === 'per_bus' && priceChart.busTotal > priceChart.cols.length
             ? `top ${priceChart.cols.length} of ${priceChart.busTotal} buses by mean`
@@ -303,7 +350,7 @@ export default function Prices() {
               <Seg
                 value={priceSource}
                 onChange={setPriceSource}
-                title="LP dual = raw shadow price of the power-balance constraint. Merit order = LP dual + curtailment_cost added back at hours where a renewable was the marginal dispatch unit."
+                title="LP dual = raw shadow price of the power-balance constraint. Merit order = LP dual + the curtailment cost added back at hours where a renewable was the marginal dispatch unit."
                 options={[
                   { value: 'lp', label: 'LP dual' },
                   { value: 'merit', label: 'Merit order', disabled: !priceChart.hasAdjusted },
@@ -347,7 +394,28 @@ export default function Prices() {
                   }
                   toast.success('Exported')
                 }}
-                filename={`prices_hourly_${priceView}_${priceSource}`} />
+                filename={`prices_hourly_${priceView}_${priceSource}`}
+                report={(() => {
+                  const all = priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows
+                  const cols = priceView === 'avg' ? ['avg'] : priceChart.cols
+                  const busNote = priceView === 'per_bus' && priceChart.busTotal > priceChart.cols.length
+                    ? `top ${priceChart.cols.length} of ${priceChart.busTotal} buses by mean` : undefined
+                  if (effectiveMode !== 'timeframe') {
+                    const t = seasonalReportTable(all, cols, effectiveMode)
+                    return {
+                      view: 'prices', figure: `${effectiveMode}_${priceView}_${priceSource}`, unit: 'EUR/MWh',
+                      columns: t.columns, rows: t.rows, panels: true,
+                      note: [busNote, `averaged ${effectiveMode === 'weekly' ? 'week' : 'month'} per season`].filter(Boolean).join(' · '),
+                    }
+                  }
+                  return {
+                    view: 'prices', figure: `hourly_${priceView}_${priceSource}`, unit: 'EUR/MWh',
+                    columns: ['snapshot', ...cols],
+                    rows: thinRows(all).map(r => [r.snapshot, ...cols.map(c => (r as Record<string, unknown>)[c] ?? null)]),
+                    rowsTotal: all.length,
+                    note: [busNote, thinNoteText(all)].filter(Boolean).join(' · ') || undefined,
+                  }
+                })()} />
             </>
           }
           bodyClassName="p-3"
@@ -355,7 +423,7 @@ export default function Prices() {
           {priceSource === 'lp' && priceChart.negativeHours > 0 && (
             <div className="mb-2 text-[10px] text-muted italic">
               {priceChart.negativeHours} snapshot{priceChart.negativeHours === 1 ? '' : 's'} contain at least one
-              negative-price bus. This is the LP shadow price; setting <code>curtailment_cost</code> on renewables
+              negative-price bus. This is the LP shadow price; setting a curtailment cost on renewables
               subsidises their dispatch by that amount, which the LP dual reflects as a negative price when the
               renewable is marginal. Switch to <span className="font-medium">Merit order</span> to see prices
               without that subsidy.
@@ -367,23 +435,21 @@ export default function Prices() {
                 mode={effectiveMode}
                 rows={priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows}
                 cols={priceView === 'avg' ? ['avg'] : priceChart.cols}
-                colors={priceView === 'avg' ? ['#0369a1'] : [
-                  '#dc2626', '#0369a1', '#16a34a', '#d97706', '#7c3aed',
-                  '#db2777', '#0891b2', '#65a30d', '#c2410c', '#6d28d9',
-                  '#e11d48', '#1d4ed8',
-                ]}
+                colors={priceView === 'avg' ? [PRICE_SERIES.colour] : SERIES_COLOURS}
                 unit="€/MWh"
                 valueFormatter={(v: number) => `${v.toFixed(2)} €/MWh`}
+                dashed={priceView !== 'avg'}
                 height={170}
               />
             ) : (
-              <ResponsiveContainer width="100%" height={200}>
+              <>
+              <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
                 <LineChart
-                  data={priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows}
-                  margin={{ top: 18, right: 8, left: 0, bottom: 0 }}
+                  data={thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows)}
+                  margin={{ top: 18, right: 40, left: 0, bottom: 0 }}
                 >
                   <CartesianGrid {...CHART_GRID} />
-                  <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
+                  <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows).length)} />
                   <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
                   <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
                   {priceView === 'per_bus' && priceChart.cols.length <= 8 && (
@@ -394,23 +460,35 @@ export default function Prices() {
                   )}
                   {priceView === 'avg' ? (
                     <Line type="monotone" dataKey="avg" name="Average"
-                          stroke="#0369a1" strokeWidth={1.8} dot={false} />
+                          stroke={PRICE_SERIES.colour} strokeWidth={1.8} dot={false} />
                   ) : (
                     priceChart.cols.map((c, i) => (
                       <Line key={c} type="monotone" dataKey={c} name={c}
-                            stroke={[
-                              '#dc2626', '#0369a1', '#16a34a', '#d97706', '#7c3aed',
-                              '#db2777', '#0891b2', '#65a30d', '#c2410c', '#6d28d9',
-                              '#e11d48', '#1d4ed8',
-                            ][i % 12]}
+                            stroke={SERIES_COLOURS[i % SERIES_TOKENS]}
+                            strokeDasharray={seriesDash(i + Math.floor(i / SERIES_TOKENS))}
                             strokeWidth={1.2} dot={false} />
                     ))
                   )}
                 </LineChart>
               </ResponsiveContainer>
+              <ThinNote rows={priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows} />
+              </>
             )}
           </div>
-        </ChartCard>
+        </ChartFrame>
+      )}
+
+      {/* ── Price by hour and day ────────────────────────────── */}
+      {priceMap && (
+        <HourDayHeatmap
+          title="Price by hour and day"
+          figure={priceChart?.mean != null ? chartFigure(`${priceChart.mean.toFixed(2)} €/MWh`, 'mean') : undefined}
+          hint="system mean price in each hour"
+          grid={priceMap.grid} scale={priceMap.scale}
+          colour={PRICE_SERIES.colour}
+          format={v => `${v.toFixed(1)} €/MWh`}
+          csv="price_EUR_per_MWh" filename="prices_hour_by_day"
+          unavailable={spansPeriods(tsP?.periods, range.from, range.to) ? PICK_ONE_PERIOD : null} />
       )}
 
       {/* ── Price duration curve ─────────────────────────────── */}
@@ -418,54 +496,22 @@ export default function Prices() {
           Y axis = €/MWh. Reads "what % of hours did the price exceed X" at
           a glance — the natural shape for revenue/cost/utilisation analysis. */}
       {durationCurve && durationCurve.length > 0 && (
-        <ChartCard
+        <DurationCurve
           title="Price duration curve"
+          figure={chartFigure(`${durationCurve[0].price.toFixed(2)} €/MWh`, 'highest hourly mean')}
           hint="system mean, sorted descending"
-          right={
-            <ChartActions
-              chartRef={durationChartRef}
-              onExportCSV={() => {
-                downloadCSV('prices_duration_curve.csv',
-                  ['pct_of_hours', 'price_EUR_per_MWh'],
-                  durationCurve.map(r => [r.pct, r.price]))
-                toast.success('Exported')
-              }}
-              filename="prices_duration_curve" />
-          }
-          bodyClassName="p-3"
-        >
-          <div ref={durationChartRef}>
-            <ResponsiveContainer width="100%" height={180}>
-              <AreaChart data={durationCurve} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="price-duration-grad" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#0369a1" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#0369a1" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid {...CHART_GRID} />
-                <XAxis dataKey="pct" type="number" domain={[0, 100]}
-                  tickFormatter={(v: number) => `${v.toFixed(0)} %`} {...CHART_AXIS} />
-                <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
-                <RTooltip {...CHART_TOOLTIP}
-                  labelFormatter={(v: number) => `${v.toFixed(1)} % of hours`}
-                  formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
-                <Area type="monotone" dataKey="price" stroke="#0369a1" fill="url(#price-duration-grad)"
-                      strokeWidth={1.6} />
-                {priceChart?.mean != null && (
-                  <ReferenceLine {...refLine('mean', 'mean', priceChart.mean, '€/MWh')} />
-                )}
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </ChartCard>
+          rows={durationCurve}
+          series={[PRICE_SERIES]}
+          unit="€/MWh" format={v => `${v.toFixed(2)} €/MWh`}
+          mean={priceChart?.mean}
+          filename="prices_duration_curve" />
       )}
 
       {/* ── Price drivers table ───────────────────────────────── */}
-      {priceTS && (
+      {tsP && (
         <section>
           <div className="flex items-center gap-2 mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Price drivers</h3>
+            <h3 className="text-h3 font-semibold text-text">Price drivers</h3>
             <label className="text-[10px] text-muted ml-2">|price| ≥</label>
             <input type="number" step="100" min={0}
               value={driverThreshold}
@@ -501,7 +547,7 @@ export default function Prices() {
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Price (€/MWh)</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Marginal gen</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Gen MC</th>
+                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Running cost</th>
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Dispatch</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Diagnosis</th>
                   </tr>

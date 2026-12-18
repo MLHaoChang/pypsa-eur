@@ -16,6 +16,22 @@ export interface AdminUser {
   role: OrgRole | null
 }
 
+export interface CreatedAdminUser extends AdminUser {
+  email_sent: boolean
+  /** Present only for a super-admin when no email went out; give it to the
+   *  invitee yourself. Works once, until `set_password_expires_at`. */
+  set_password_link?: string
+  set_password_expires_at?: string | null
+  warning?: string
+}
+
+export interface ResendSetPasswordResult {
+  ok: true
+  email_sent: boolean
+  set_password_link?: string
+  set_password_expires_at?: string | null
+}
+
 export interface CreateAdminUserPayload {
   email: string
   role: OrgRole
@@ -79,9 +95,11 @@ export const adminApi = {
   listUsers: () =>
     client.get<AdminUser[]>('/admin/users').then(r => r.data),
   createUser: (payload: CreateAdminUserPayload) =>
-    client.post<AdminUser>('/admin/users', payload).then(r => r.data),
+    client.post<CreatedAdminUser>('/admin/users', payload).then(r => r.data),
   resendSetPassword: (userId: string) =>
-    client.post<{ ok: true }>(`/admin/users/${encodeURIComponent(userId)}/resend-set-password`).then(r => r.data),
+    client.post<ResendSetPasswordResult>(`/admin/users/${encodeURIComponent(userId)}/resend-set-password`).then(r => r.data),
+  revokeSetPassword: (userId: string) =>
+    client.post<{ ok: true; revoked: number }>(`/admin/users/${encodeURIComponent(userId)}/revoke-set-password`).then(r => r.data),
   listLegacyProjects: () =>
     client.get<LegacyProjectRow[]>('/admin/legacy-projects').then(r => r.data),
   claimLegacyProject: (legacyName: string, payload: ClaimLegacyProjectPayload) =>

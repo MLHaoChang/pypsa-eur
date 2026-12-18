@@ -1,3 +1,5 @@
+import type { ReserveDirection, ReserveKind } from './reserves'
+
 export interface Bus {
   name: string; v_nom: number; carrier: string; x: number; y: number
   country: string; unit: string; control: string; sub_network: string
@@ -119,6 +121,8 @@ export interface StorageUnit {
   discount_rate: number | null
   build_year: number
   lifetime: number | null
+  /** Battery role (DC chain 04): '' unset, load_side, generation_side or both. */
+  eh_bess_role?: string
 }
 export interface Store {
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).
@@ -208,6 +212,8 @@ export interface NetworkMeta {
   loaded_project?: string | null
 }
 export interface SolverConfig {
+  /** Read-only: the commercial block's `If-Match` token (SC-UX 06d). */
+  commercial_revision?: string
   solver_name: string; mode: string; transmission_losses: boolean
   multi_investment_periods: boolean; solver_options: Record<string, unknown>
   extra_functionality_code: string
@@ -226,6 +232,9 @@ export interface SolverConfig {
   // snapshot uses the period's price; periods missing from the dict fall
   // back to the scalar `co2_price`. Ignored on flat (single-period) networks.
   co2_price_per_period?: Record<string, number>
+  // The CO₂ limit goal (DC review 02, `services/solver/co2_cap.py`): t CO₂ per
+  // year, one cap row per investment period. null = off; 0 = no emissions.
+  co2_limit_t_per_yr?: number | null
   voll: number                       // €/MWh — when > 0, slack gens per bus
   // Reliability target (adequacy spec §5.1): unserved electrical energy cap
   // in parts per ten thousand (‱) of period demand; null = off.
@@ -242,6 +251,32 @@ export interface SolverConfig {
   // (0.15 = 15%) of each active period's peak that derated firm capacity must
   // cover; null = off. Schema bounds are ge=0, le=5.
   reserve_margin?: number | null
+  /** homer-parity 01a: share of the electricity used on site (load plus converter draw) from renewables, 0–1; null = off. */
+  /** Island limits in the optimisation (the hub solve reads island_config.json); off when absent. */
+  island_constraints?: boolean
+  min_renewable_fraction?: number | null
+  /** Minimum hourly-matched carbon-free energy share (DC chain 24), a fraction; null/0 = off. */
+  min_cfe_share?: number | null
+  /** homer-parity 01b operating reserve shares (0–1), null or 0 off. */
+  reserve_share_load?: number | null
+  reserve_share_pv?: number | null
+  reserve_share_wind?: number | null
+  /** Reserve products (DC chain 23): the fast product's share of the operating reserve; null/0 = off. */
+  reserve_fast_share?: number | null
+  /** Fast reserve response time in seconds; null = 10. */
+  reserve_fast_response_s?: number | null
+  /** Minutes a battery sustains its fast reserve; null = 10. */
+  reserve_fast_duration_min?: number | null
+  /** Spinning reserve response time in minutes (caps a unit at its ramp); null = 10. */
+  reserve_spinning_response_min?: number | null
+  /** Minutes a battery sustains its spinning reserve; null = 60. */
+  reserve_spinning_duration_min?: number | null
+  /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
+  scuc?: boolean
+  /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */
+  scuc_contingencies?: string[]
+  /** Minutes the rest of the fleet has to make up the loss; null = 10. */
+  scuc_response_min?: number | null
   // Demand-response tier (spec §4.4): voluntary, volume-capped, opt-in.
   dsr_price_eur_per_mwh?: number
   dsr_share_of_load?: number
@@ -269,6 +304,12 @@ export interface SolverConfig {
   // period year (str), value = multiplier. Overrides `load_scalers` (which
   // remains as a legacy all-carriers fallback) for the same period.
   load_scalers_by_carrier?: Record<string, Record<string, number>>
+  // Load growth, % per year per carrier (homer-parity 04a), compounded from
+  // `load_growth_base_year`. The server derives the `load_scalers_by_carrier`
+  // entries the user did not type and names them in `load_scalers_derived`.
+  load_growth_pct_per_year?: Record<string, number>
+  load_growth_base_year?: number | null
+  load_scalers_derived?: Record<string, string[]>
   // When true, the LP overwrites ipw.objective per period with
   // (1 + discount_rate)^-(P - ref_year) × years[P] at solve time. Stops
   // the LP from front-loading every CAPEX dollar into the first period.
@@ -382,6 +423,8 @@ export interface TariffItem {
 }
 export interface Tariff {
   id: string; name: string; jurisdiction: string
+  /** ISO 4217; absent: the jurisdiction's (stated only when it differs or none is implied). */
+  currency?: string | null
   dso_or_retailer?: string | null
   valid_from: string; valid_to?: string | null
   items: TariffItem[]
@@ -526,8 +569,12 @@ export interface AssetOwnership {
   owner: string
 }
 export interface HubMember { link: string; participant: string; contracted_mw?: number | null }
+/** One stream's split across parties (the party board, K4): `bill`,
+ *  `bill:<item_id>`, `connection` or `export_price`; shares sum to 1. */
+export interface StreamSplit { stream: string; shares: Record<string, number> }
 export interface ValueFlowConfig {
-  template?: 'single_owner' | 'btm_ppa' | 'landlord_tenant' | 'dso_developer' | 'energy_hub' | 'custom'
+  template?: 'single_owner' | 'btm_ppa' | 'landlord_tenant' | 'dso_developer' | 'energy_hub'
+    | 'data_centre' | 'c_and_i' | 'ipp' | 'e_mobility' | 'custom'
   template_version?: string | null
   built_digest?: string | null
   /** What the builder read (site assets, contracts, PoC); `template_stale` when they differ. */
@@ -542,6 +589,7 @@ export interface ValueFlowConfig {
   export_revenue_to?: 'site_party' | 'asset_owner'
   /** Who is paid the connection agreement's fees; null = "dso". */
   connection_fee_payee?: string | null
+  splits?: StreamSplit[]
 }
 /**
  * GET/PUT /api/simulation/commercial/value_flows (IC P3 WP3.0). Send `digest` back as
@@ -598,6 +646,22 @@ export interface CommercialConfig {
   reference_purchases?: ReferencePurchase[]
   /** A CO2 price by year on that purchase and, opt-in, on grid imports (H2e). */
   co2_price?: Co2Price | null
+  /** Reserve products the storage may commit headroom to (DC-06, SCU06 K8); a null price is "no price". */
+  reserve_products?: ReserveProduct[]
+  /** Storages the user confirms carry no backup obligation (SCU06 K8b); refused at save on a backup storage. */
+  reserve_no_backup_storages?: string[]
+}
+
+/** One reserve product as the commercial config stores it (the backend's `ReserveProduct`). */
+export interface ReserveProduct {
+  id: string
+  kind: ReserveKind
+  direction: ReserveDirection
+  sustain_h: number
+  capacity_price: LibraryRef | null
+  max_commit_mw: number | null
+  storages: string[]
+  counterparty: string
 }
 
 /** models/commercial.py::ReferencePurchase (H2e). */
@@ -627,6 +691,14 @@ export interface FailureInfo {
   title: string
   hint: string
   detail: string
+  /** Named constraints the infeasibility diagnosis blamed (homer-parity 05);
+   *  `setting` names the Solver-settings block that edits the row. */
+  constraint_hints?: ConstraintHint[]
+}
+export interface ConstraintHint {
+  constraint: string
+  text: string
+  setting: 'offgrid' | string
 }
 export interface SimulationStatus {
   running: boolean; status: string; condition: string | null
@@ -636,6 +708,15 @@ export interface SimulationStatus {
   // exist but columns diverge), 'none' (no/cleared results). A topology edit on
   // a solved network clears it → the UI flags "results invalidated, re-run".
   dispatch?: 'fresh' | 'stale' | 'none'
+  /** When the solve behind the dispatch was recorded (ISO-8601 UTC), saved with the project; null when the
+   *  dispatch is gone or the project predates the stamp (control-strategy 06). */
+  solved_at?: string | null
+  /** What `objective` is, from the solve's own record (template-e2e 18): the LP objective, or under myopic
+   *  foresight and rolling horizon the horizon system cost (undiscounted, as the Summary's total); "unknown"
+   *  for a result solved before the record. Null without an objective. */
+  objective_basis?: 'lp_objective' | 'system_cost' | 'unknown' | null
+  /** The year an LP objective is discounted to (auto period discount), null when it is not discounted. */
+  objective_discounted_to?: number | null
 }
 export interface ValidationIssue {
   severity: 'error' | 'warning'
@@ -672,8 +753,14 @@ export interface ImportSummary {
 }
 export interface ProjectInfo {
   id?: string | null
+  // The caller's access and who owns it (viewer role): 'edit' | 'view'.
+  my_access?: string | null
+  can_manage_members?: boolean | null
+  owner_email?: string | null
   name: string; created_at: string; has_solver_config: boolean
   bus_count: number; snapshot_count: number; objective: number | null
+  // A finished Guided (Energy Hub) study was saved with the project (issue 23).
+  study_finished?: boolean
   // True when an interrupted save left a `*.tmp` sibling next to the
   // main bundle file. The main file is still the previous good version
   // (atomic rename only commits at the end), but the partial write hasn't
@@ -709,6 +796,11 @@ export interface ProjectInfo {
   study_owned?: boolean
   owner_study_id?: string | null
   owner_study_name?: string | null
+  // A scenario-bundle future ("Three futures", DC chain 31): the backend
+  // verifies `owner_bundle_base` AND the database parent. Such a row is
+  // shown only under its base's bundle, never as an ordinary project.
+  bundle_owned?: boolean
+  owner_bundle_id?: string | null
   // Per-project settings from metadata.json (plan M2). Absent on an older
   // backend; every field defaults off, so read through `projectSetting`.
   settings?: ProjectSettings
@@ -721,6 +813,18 @@ export interface ProjectSettings {
    * impedance rescale, as a bus drag does for lines today.
    */
   derive_lengths_from_geometry?: boolean
+  /**
+   * AS-10 intent A's default backup autonomy in hours, 0 < h <= 720 (server
+   * default 4). Only the default a comparison run starts from: each run
+   * records the value it used.
+   */
+  backup_autonomy_h?: number
+  /**
+   * The grid-readiness RVC and flicker rows' source X/R at the point of
+   * connection, 0 < x <= 100. null/absent = none entered (the default 4
+   * applies); PATCH null clears it.
+   */
+  poc_xr?: number | null
 }
 
 // Compact summary returned by GET /api/projects/{name}/compare-state.
@@ -752,6 +856,24 @@ export interface CompareState {
   scenario_description: string | null
   created_at: string | null
   last_saved: string | null
+  // The saved Guided study's headline; null without a finished one (issue 23).
+  eh_study?: CompareStudy | null
+}
+
+// The headline of a saved Guided (Energy Hub) study (backend `CompareStudy`).
+export interface CompareStudy {
+  // `out_of_date`: the network was edited after the study ran.
+  state: 'current' | 'out_of_date'
+  // EUR, excluding shed load; per year when period_basis is single_period.
+  cost_at_target_eur: number | null
+  period_basis: string | null
+  // Unserved energy reached and allowed, ‱ of demand.
+  achieved_ens_permyriad: number | null
+  ens_cap_permyriad: number | null
+  // Expected loss of load, h per year.
+  mc_lole_h: number | null
+  // True on a pass, false on a fail, null when no goal was set.
+  certified: boolean | null
 }
 
 // ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────
@@ -816,7 +938,9 @@ export interface LineLoadingEntry {
   carrier?: string | null
   peak_loading: CarrierPeriodValue       // fraction (0..1)
   mean_loading: CarrierPeriodValue
-  binding_hours: CarrierPeriodValue
+  // null: not evaluated, the importer assumed this rating (rating_assumed). Never read it as 0.
+  binding_hours: CarrierPeriodValue | null
+  rating_assumed?: boolean
 }
 
 export interface LoadingComparison {
@@ -826,6 +950,7 @@ export interface LoadingComparison {
   // LoadingTable had no way to read it until Task 6 wired it through.
   available: boolean
   lines: LineLoadingEntry[]              // sorted by peak loading desc
+  assumed_rating_count?: number          // branches whose rating is assumed; no binding hours for them
 }
 
 export interface CarrierPriceStats {
@@ -867,20 +992,23 @@ export interface EmissionsComparison {
 }
 
 export interface CarrierEconomics {
-  revenue_meur: CarrierPeriodValue
+  // null (never 0) when priced at bus prices that are not prices: an integer
+  // (MIP) solve, flagged by EconomicsComparison.unavailable_reason.
+  revenue_meur: CarrierPeriodValue | null
   // Headline TOTAL OPEX — sum of the four split fields below. The split
   // lets the Compare View show users WHAT they paid for per carrier
   // (gas: mostly gen cost; battery: gen + charge cost; solar: curtailment
   // cost; etc.). Storage_charge_cost can be NEGATIVE when bus prices go
   // negative during charging hours (solar curtailment).
-  opex_meur: CarrierPeriodValue
+  // null on a MIP when it holds a storage charge cost (e.g. battery).
+  opex_meur: CarrierPeriodValue | null
   gen_cost_meur?: CarrierPeriodValue
-  storage_charge_cost_meur?: CarrierPeriodValue
+  storage_charge_cost_meur?: CarrierPeriodValue | null
   curtailment_cost_meur?: CarrierPeriodValue
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
   dispatch_gwh: CarrierPeriodValue
-  lcoe_eur_per_mwh: CarrierPeriodValue
+  lcoe_eur_per_mwh: CarrierPeriodValue | null
   // Grid-to-process shortfall at its lost-production value: lost revenue, not
   // part of opex_meur. null when the carrier has none, or (flagged
   // lost_production_value_missing) when it has no value (ADR-0001).
@@ -907,6 +1035,9 @@ export interface EconomicsComparison {
   // See CapacityComparison.available — same ADR-0001 contract.
   available: boolean
   by_carrier: Record<string, CarrierEconomics>
+  // "mip_duals_not_marginal" on an integer solve: the price-based figures
+  // above are null and per_asset_lcoh is empty. Absent on an LP.
+  unavailable_reason?: string
   // Per-Link LCOH rows (electrolysers, heat pumps, P2X, ...). Empty when
   // no extendable Link in either project has non-trivial dispatch.
   per_asset_lcoh?: AssetLCOHEntry[]
@@ -1030,8 +1161,14 @@ export interface LoadAggregate {
   values: (number | null)[]
   total_loads: number
   loads_with_profile: number
-  peak: number
-  mean: number
+  unknown_names: string[]
+  loads_without_profile: string[]
+  /** False when any target is unknown, has no profile or has a bad step. */
+  complete: boolean
+  gaps: string[]
+  /** Null unless `complete`. */
+  peak: number | null
+  mean: number | null
 }
 
 // Per-attribute metadata block. Used both for the top-level p_max_pu fields
@@ -1136,7 +1273,7 @@ export interface SolvePpa {
   target_year: number
 }
 
-/** The island break-even's outage hours, as the user states them with their source. */
+/** The island-capability break-even's outage hours, as the user states them with their source. */
 export interface IslandOutage {
   hours_per_year: number | null
   source: string | null
@@ -1324,10 +1461,28 @@ export interface FinanceState {
   message?: string
 }
 
+/** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):
+ *  `edge` is the input the edge pins; `needs_run` is true when only running the study again clears it. */
+export interface BrokenEdge {
+  edge: string
+  field: string | null
+  recorded: unknown
+  current_field: string | null
+  current: unknown
+  reason: string
+  needs_run: boolean
+}
+
+/** The provenance graph's verdict on a report or the investment case (PG-05): one state, with the edges that broke. */
+export interface GraphVerdict {
+  state: 'fresh' | 'stale' | 'uncompared' | 'from_memory' | (string & {})
+  broken: BrokenEdge[]
+}
+
 /** GET /results/investment_case: the study record (IC P4 WP4.6b); 204 when
  *  neither a run nor a report exists. Read defensively: the progress is a
  *  fraction / record (`progress`) or the runner's stages; the staleness is
- *  top-level (`stale`) or the stored report's block (`report.stale`). */
+ *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
 export interface InvestmentCaseStudy {
   status: 'idle' | 'running' | 'done' | 'aborted' | 'error' | 'refused' | 'failed' | (string & {})
   study?: string
@@ -1338,7 +1493,8 @@ export interface InvestmentCaseStudy {
   stages_done?: string[]
   /** The stored report's assumptions changed since it was computed. */
   stale?: boolean | null
-  report?: { present?: boolean; stale?: boolean | null; changed?: string[]; reason?: string | null } | null
+  report?: { present?: boolean; stale?: boolean | null; changed?: string[]; reason?: string | null;
+             verdict?: GraphVerdict } | null
   code?: string | null
   message?: string | null
   error?: string | null
@@ -1354,10 +1510,20 @@ export interface ProcessAmount {
   /** Tonnes (value × t_per_unit); null with `t_flag` when the bus has no tonne factor. */
   t: number | null
   t_flag?: string | null
+  /** The weighting the figure is on (`generators` energy weighting × period years) and its per-period split. */
+  weighting?: string
+  by_period?: Record<string, number>
+  /** The amount in MWh, null with `mwh_flag` when the bus is a material one. */
+  mwh?: number | null
+  mwh_flag?: string | null
   flag: string | null
-  /** Set on `lost` only: the shortfall priced, null with `eur_flag` when unknown. */
+  /** Set on `lost` (the shortfall priced) and `buy_in` (at its marginal cost); null with `eur_flag` when unknown. */
   eur?: number | null
   eur_flag?: string | null
+  /** Set on `buy_in` and `lost`: the carriers of the buy-in / shortfall generators (empty: none on the bus). */
+  carriers?: string[]
+  /** Set on `buy_in`: `role_from_name` when a generator's buy-in role was guessed from its name. */
+  role_flag?: string | null
 }
 export interface ProcessInventory { name: string; unit: string; e: (number | null)[]; flag: string | null }
 export interface ProcessProduct {
@@ -1371,4 +1537,39 @@ export interface ProcessProduct {
   lost: ProcessAmount
   inventory: ProcessInventory[]
 }
-export interface ProcessView { products: ProcessProduct[]; process_units: { name: string }[] }
+export interface ProcessUnit {
+  name: string
+  product_bus?: string
+  /** Hours the unit ran over the modelled snapshots, and the hours modelled (null when not finite). */
+  running_hours?: number | null
+  modelled_hours?: number | null
+  /** The horizon in the energy weighting running_hours and the product amounts use (years-weighted on a multi-period solve). */
+  weighted_hours?: number | null
+  flag?: string | null
+}
+export interface ProcessView { products: ProcessProduct[]; process_units: ProcessUnit[] }
+
+// Grid-to-process ticket 13: "Grid risk to production" (GET /results/grid_risk_production).
+export interface GridRiskTarget {
+  section: string; panel: string | null; component: string | null; entity: string | null; field: string | null
+}
+/** One figure of one period: t/yr and EUR/yr; null is unknown, never 0. */
+export interface GridRiskCell { t_per_year: number | null; eur_per_year: number | null; eur_flag: string | null }
+export interface GridRiskRow {
+  key: string; label: string; units?: string[]; flags: string[]; by_period: Record<string, Partial<GridRiskCell> & Record<string, unknown>>
+}
+export type GridRiskLineKey = 'ride_through' | 'island' | 'n_1' | 'connection'
+export interface GridRiskLine {
+  key: GridRiskLineKey; label: string; status: 'ok' | 'partial' | 'missing'
+  missing: string[]; missing_inputs: { word: string | null; target: GridRiskTarget | null }[]
+  flags: string[]; basis: string; source_files: string[]; stamp: Record<string, string>; stale: boolean
+  rows: GridRiskRow[]; by_period: Record<string, GridRiskCell>
+}
+export interface GridRiskProduction {
+  available: boolean; project_id?: string; omitted: 'no_process_unit' | null
+  periods?: string[]; unit?: string; currency?: string
+  eur_inputs?: { product: string; word: string; set: boolean; target: GridRiskTarget }[]
+  overlap_rule?: string; overlap_label?: string; lines?: GridRiskLine[]
+  total?: { label: string; overlap_rule: string; incomplete: boolean; lower_bound_lines: string[];
+            by_period: Record<string, GridRiskCell> }
+}

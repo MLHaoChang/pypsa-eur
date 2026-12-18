@@ -1,0 +1,1 @@
+* Test(pypsa-gui): The scheduled full template journey now also walks the Grid study (run, then the PCC compliance table of the Grid code tab), an Expert panel edit read back after a save, and the re-import of the exported input workbook as a new project, on the data-centre hub.

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): the sealed AC branch-loading facts leave the above-rating hours out for a branch whose rating was assumed, and name why, instead of judging it against a rating the file never stated.

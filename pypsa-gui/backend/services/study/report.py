@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from harness import solve_validity
+
 from models.study import (
     MVP1_BASIS,
     AssumptionsLedger,
@@ -281,6 +283,14 @@ HELP: dict[str, str] = {
     "currency_year_unknown": "No case states a currency year, so the money figure is not shown.",
     "fidelity_unknown": "The run that produced the figure is not recorded, so it is not shown.",
     "not_computed": "The figure was not computed.",
+    # assistant-assurance 27: the LP's figures priced at the bus duals, missing.
+    "asset_economics_unavailable": (
+        "The run did not record the option's per-asset economics, so the figures priced at "
+        "the model's prices are not established."),
+    "asset_economics_row_missing": (
+        "The run did not record the battery's per-asset economics, so its levelised cost at "
+        "the model's prices is not established."),
+    solve_validity.DUALS_NOT_MARGINAL: solve_validity.MIP_PRICES_TEXT,
     # stale reasons
     "ledger_changed_since_findings": (
         "The assumptions ledger changed after the findings were computed; re-run the study."),
@@ -633,30 +643,16 @@ def stale_reasons(report: DecisionReport, study: DecisionStudy, ledger: Assumpti
     U2 WP8 (plan §2 C10, gate C6): a report of a run that recorded no engine
     inputs is ``run_by_an_earlier_version``; a fork whose engine inputs were
     edited since is ``engine_inputs_changed_since_findings:<option>``.
-    """
-    from services.study import run_hashes
 
-    reasons = list(study.stale_reasons) if study.stale else []
-    hashes = report.hashes_at_findings
-    if hashes is None:
-        reasons.append("report_has_no_findings_hashes")
-        return list(dict.fromkeys(reasons))
-    if not run_hashes.engine_recorded(hashes):
-        reasons.append("run_by_an_earlier_version")
-    if not run_hashes.ledger_matches(ledger, hashes):
-        reasons.append("ledger_changed_since_findings")
-    if not run_hashes.intake_matches(study.intake, hashes):
-        reasons.append("intake_changed_since_findings")
-    forks = ((report.sections.get("appendix") or ReportSection(status="ok")).payload or {}).get(
-        "option_forks") or {}
-    for fork_uuid, recorded in sorted(hashes.option_network_hashes.items()):
-        if not run_hashes.fork_matches(recorded, fork_hash_now(fork_uuid)):
-            reasons.append(f"fork_changed_since_findings:{forks.get(fork_uuid, fork_uuid)}")
-        elif run_hashes.engine_recorded(hashes) and not run_hashes.compiled_matches(
-                hashes, fork_uuid, fork_engine_now(fork_uuid)):
-            reasons.append(
-                f"engine_inputs_changed_since_findings:{forks.get(fork_uuid, fork_uuid)}")
-    return list(dict.fromkeys(reasons))
+    The checks are the report's verdict on the provenance graph
+    (`provenance_graph.studies.report_verdict`, PG-05): these are its broken
+    edges in those codes, in this order. A current hash that cannot be read is
+    stale with its reason, never a raise.
+    """
+    from services.provenance_graph import studies
+
+    return studies.report_verdict(report, study, ledger, fork_hash_now,
+                                  fork_engine_now=fork_engine_now)[1]
 
 
 def money_unit(report: DecisionReport, *, per_year: bool = False) -> str:
@@ -807,6 +803,11 @@ _DUALS_PROSE = {
         "The market revenue at the model's prices, {{market_revenue_at_duals}}, is not a "
         "second revenue line; how it compares with the annualised cost is not established. "
         "It is excluded from the cash flow because the bill already prices the same energy."),
+    # assistant-assurance 17: the run was an integer (MIP) solve.
+    "mip": (
+        "The market revenue at the model's prices, {{market_revenue_at_duals}}, is not "
+        "available: an integer (MIP) solve has no marginal prices. It would be excluded from "
+        "the cash flow in any case, because the bill already prices the same energy."),
 }
 
 
@@ -1036,6 +1037,9 @@ def build_decision_report(inp: ReportInputs) -> DecisionReport:
         # flag. U2 WP10: the pro forma's charging-free LCOS, its fact
         # (`lcos_excl_charging`) and the `lcos_both` disclosure are gone with
         # it; a stored report keeps its own facts and sentences.
+        # assistant-assurance 17: on an integer (MIP) solve the figures priced
+        # at the bus duals are not established (the run record's `price_limit`).
+        price_limit = (inp.details.get(econ_oid) or {}).get("price_limit")
         keys = [
             cf("case_npv", "Option NPV", k.npv, "EUR"),
             cf("case_irr", "IRR", k.irr, "per unit"),
@@ -1045,20 +1049,20 @@ def build_decision_report(inp: ReportInputs) -> DecisionReport:
             cf("lcos_finance_engine", "LCOS, charging at what the site paid (investment case)",
                k.levelised_cost, "EUR/MWh", flag=k.unavailable.get("levelised_cost")),
             cf("lcos_incl_charging", "LCOS, charging at the model's hourly price (optimisation)",
-               _lcos_including_charging(inp.details, econ_oid), "EUR/MWh", "lp",
-               flag="asset_economics_row_missing"),
+               None if price_limit else _lcos_including_charging(inp.details, econ_oid),
+               "EUR/MWh", "lp", flag=price_limit or "asset_economics_row_missing"),
             cf("market_revenue_at_duals", "Market revenue at the model's prices (annual)",
                case.market_revenue_at_duals.annual_value
-               if case.market_revenue_at_duals is not None else None, "EUR/yr", "lp_duals",
-               flag="not_computed"),
+               if case.market_revenue_at_duals is not None and not price_limit else None,
+               "EUR/yr", "lp_duals", flag=price_limit or "not_computed"),
             cf("horizon_years", "Horizon", float(case.horizon_years), "years", "ledger"),
             cf("discount_rate", "Real discount rate", case.discount_rate, "per unit", "ledger"),
         ]
         if facts["lcos_finance_engine"].value is not None:
             tags.add("lcos_engine")
         tags.add("economics")
-        duals = _duals_relation(inp.details, econ_oid,
-                                "size_at_upper_bound" in v.disclosures and named == econ_oid)
+        duals = "mip" if price_limit else _duals_relation(
+            inp.details, econ_oid, "size_at_upper_bound" in v.disclosures and named == econ_oid)
         tags.add(f"duals_{duals}")
         prose = [
             "On a real, pre-tax basis without subsidy, in the currency year stated beside each "

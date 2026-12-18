@@ -17,6 +17,7 @@ import type { FlowSectionId } from '../../api/flow'
 import { StepRail } from './StepRail'
 import { AssistantSetupCard } from './shared/AssistantSetupCard'
 import { GoalCard } from './cards/GoalCard'
+import { IslandRequirementsCard } from './cards/IslandRequirementsCard'
 import { ImproveCard } from './cards/ImproveCard'
 import { ResultsCard } from './cards/ResultsCard'
 import { SiteCard } from './cards/SiteCard'
@@ -24,8 +25,13 @@ import { SiteThumbnailCard } from './cards/SiteThumbnailCard'
 import { StartCard } from './cards/StartCard'
 import { useHubReadiness, useHubReview, useHubStudy, useHubTemplate } from './useHubData'
 
+/** Section 8: the goal, then an island's requirements (control-strategy 03). */
+function GoalSection() {
+  return <><GoalCard /><IslandRequirementsCard /></>
+}
+
 const CARDS: Record<HubStep, ComponentType> = {
-  start: StartCard, site: SiteCard, goal: GoalCard, results: ResultsCard, improve: ImproveCard,
+  start: StartCard, site: SiteCard, goal: GoalSection, results: ResultsCard, improve: ImproveCard,
 }
 
 export default function HubDesignPanel() {
@@ -105,8 +111,9 @@ export default function HubDesignPanel() {
     const s = useHubDesignStore.getState()
     if (prev === 'running' && status === 'done') {
       if (!s.userMovedRail) s.setStep('results')
-    } else if (status === 'running') {
-      // The Run is in section 9 now (design §3.3): show its progress there.
+    } else if (status === 'running' && !(study?.stages ?? []).includes('front')) {
+      // The Run is in section 9 now (design §3.3): show its progress there. A front run starts
+      // from section 10's tile, which shows its own progress (DC COH 11): it stays there.
       useUIStore.getState().setActiveSection('readiness')
     }
     s.clearUserMoved()
@@ -142,7 +149,8 @@ export default function HubDesignPanel() {
           <StepRail flow={flow} section={viewSection} improveShown={cardStep === 'improve'}
             onPick={pickSection}
             onPickImprove={() => setStep('improve', { user: useUIStore.getState().guidedTourHolds === 0 })} />
-          <GuideButton tourId="hub_design" testId="hub-guide-button" label="Guide" />
+          <GuideButton tourId="hub_design" testId="hub-guide-button" label="Guide"
+            autoOfferFor={settled ? project : null} />
         </div>
         <AssistantSetupCard />
         {project !== null && loadError !== null && (

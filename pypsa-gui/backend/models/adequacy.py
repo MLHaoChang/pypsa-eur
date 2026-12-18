@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # "expert" / "expert_judgement": worksheet rows a person entered by hand
 # (class D, and any manual annotation). Honest provenance, not a loophole —
@@ -285,18 +285,36 @@ class MetricsBlock(BaseModel):
     horizon_years: float | None = None
 
 
+# Why the cost axis has no value: the objective was missing, NaN or infinite.
+CostNotEstablishedReason = Literal["objective_not_finite"]
+
+
 class CostBlock(BaseModel):
     """The cost axis of the trade-off (spec §5.2): CapEx + FOM + variable
     OpEx + CO2, EXCLUDING load-shedding cost. Including VoLL x ENS puts the
     x-axis inside the y-axis and makes the frontier self-referential — so
     the exclusion is a ``Literal[True]``: a consumer can never receive a
     report where it is false."""
-    total_system_cost_eur: float
+    # None when the solve recorded no finite objective (AA 21, never 0):
+    # the reason says why, and is set if and only if the cost is None.
+    total_system_cost_eur: float | None
+    total_system_cost_reason: CostNotEstablishedReason | None = None
     excludes_shed_cost: Literal[True] = True
     # Multi-period runs discount via investment_period_weightings.objective,
     # making the figure an NPV — not the annualised number a reliability
     # standard implies. The axis label depends on knowing which.
     period_basis: Literal["single_period", "npv_multi_period"]
+    # A multi-period run's cost spans the first period to the end of the last
+    # one's weighting years (template-e2e 28); recorded at solve time so the
+    # label "valued to 2045" holds still when the inputs are edited later.
+    valued_to_year: int | None = None
+
+    @model_validator(mode="after")
+    def _reason_iff_no_cost(self) -> CostBlock:
+        if (self.total_system_cost_eur is None) != (self.total_system_cost_reason is not None):
+            raise ValueError("total_system_cost_reason is set if and only if "
+                             "total_system_cost_eur is None")
+        return self
 
 
 class VollBlock(BaseModel):
@@ -344,6 +362,16 @@ class FailureModeResult(BaseModel):
     # "break the electrolyser" as beneficial is wrong, not insightful.
     severity_eur: float = Field(ge=0)
     criticality_eur_per_year: float = Field(ge=0)
+    # LC-30: "annualised" (A, B), "per_event" (C), "per_horizon" (no horizon
+    # to scale by); absent on expert rows, which are entered per year.
+    criticality_basis: str | None = None
+    # C#14: what the row's ΔEUE is — "expected_per_year" (B; A on a one-year
+    # horizon), "expected_per_horizon" (A, unscaled, over ``horizon_years``);
+    # "full_horizon_legacy" marks a class-B row saved before this basis.
+    delta_eue_basis: str | None = None
+    # C#14, class B: the energy lost with the element out the whole year.
+    full_outage_eue_mwh: float | None = Field(default=None, ge=0)
+    horizon_years: float | None = None
     in_metric_scope: bool = True
     mitigability: str | None = None  # expert-entered (worksheet, Phase 3)
     # P7: rate library vs typed override. Optional so class-B/C/D rows stay valid.

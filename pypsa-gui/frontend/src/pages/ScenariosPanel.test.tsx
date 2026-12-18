@@ -43,6 +43,10 @@ vi.mock('../utils/projectActions', async (orig) => ({
   switchToProject: vi.fn(),
   saveProjectQuietly: vi.fn().mockResolvedValue(true),
   invalidateNetworkQueries: vi.fn(),
+  // The real helper is tested in projectActions.test.ts; here only whether
+  // the panel asks it to stop the open project's run (template-e2e 60).
+  deleteProjectStoppingItsRun: vi.fn(async (id: string, cascade: boolean) =>
+    (await import('../api/projects')).projectsApi.delete(id, cascade)),
 }))
 
 const project = (over: Partial<Parameters<typeof Object>[0]> & { name: string } & Record<string, unknown>) => ({
@@ -83,7 +87,7 @@ const rowFor = async (name: string): Promise<HTMLElement> => {
   const row = screen.getAllByText(name)
     .map(el => el.closest('.group'))
     .find(Boolean)
-  if (!row) throw new Error(`no tree row for '${name}'`)
+  if (!row) throw new Error(`no tree row for “${name}”`)
   return row as HTMLElement
 }
 
@@ -106,7 +110,7 @@ beforeEach(() => {
   vi.mocked(projectsApi.createScenario).mockResolvedValue({ name: 'child' } as never)
   vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: [], failed: [] } as never)
   vi.mocked(switchToProject).mockResolvedValue({ status: 'switched' } as never)
-  useUIStore.setState({ currentProject: 'loaded', readOnly: false })
+  useUIStore.setState({ currentProject: null, readOnly: false })
   queueJobs = []
   enqueueMock.mockReset().mockResolvedValue({})
 })
@@ -154,6 +158,7 @@ describe('branching from a row that is not the active project', () => {
 
 describe('branching the active project captures what is on screen', () => {
   it('saves the base before copying it', async () => {
+    useUIStore.setState({ currentProject: 'loaded' })
     // `POST /{base}/scenarios` copies the base's on-DISK bundle. Without this
     // flush the child forks from the last autosave — up to five minutes of
     // edits missing, silently, until the branch is opened much later.
@@ -169,6 +174,7 @@ describe('branching the active project captures what is on screen', () => {
   })
 
   it('refuses to branch at all when that save fails', async () => {
+    useUIStore.setState({ currentProject: 'loaded' })
     // saveProjectQuietly returns false rather than throwing — notably while a
     // solve is running. Proceeding anyway would silently produce the stale
     // fork this flush exists to prevent.
@@ -210,12 +216,76 @@ describe('deleting a project that still has children', () => {
     // 409 → dialog re-opens with the descendant list, never a toast.
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/variant/)).toBeTruthy()
+    // Exact: no open-project sentence for a subtree without the open project (te 60).
+    expect(within(dialog).getByText(
+      "“base” has 1 child scenario (variant). Delete it and all of them?",
+    )).toBeTruthy()
     // The backend's own message ends with an API instruction. Never shown.
     expect(within(dialog).queryByText(/cascade=true/)).toBeNull()
     expect(vi.mocked(confirmToast)).not.toHaveBeenCalled()
     vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['base', 'variant'], failed: [] } as never)
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }))
     await waitFor(() => expect(vi.mocked(projectsApi.delete)).toHaveBeenCalledWith('id-base', true))
+  })
+
+  it('shows a study refusal in its own words, not as the cascade prompt (template-e2e 60)', async () => {
+    const sentence = "Cannot delete 'base' while the Guided study is running. Wait for it to finish, or abort it."
+    vi.mocked(projectsApi.delete).mockRejectedValueOnce({ response: { status: 409, data: { detail: sentence } } })
+    renderPanel()
+    const row = await rowFor('base')
+    await userEvent.click(within(row).getByTitle('Delete this scenario'))
+    // Exact: a project that is not open gets no open-project sentence.
+    expect(within(await screen.findByRole('dialog')).getByText(
+      "Delete “base”? This removes its files from disk.",
+    )).toBeTruthy()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(`Delete failed: ${sentence}`))
+    expect(screen.queryByRole('button', { name: 'Delete all' })).toBeNull()
+  })
+
+  it('names no open-project stop when deleting another project in the open tree (template-e2e 60)', async () => {
+    const { deleteProjectStoppingItsRun } = await import('../utils/projectActions')
+    vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['variant'], failed: [] } as never)
+    useUIStore.setState({ currentProject: 'base' })
+    renderPanel()
+    await userEvent.click(within(await rowFor('variant')).getByTitle('Delete this scenario'))
+    expect(within(await screen.findByRole('dialog')).getByText(
+      "Delete “variant”? This removes its files from disk.",
+    )).toBeTruthy()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-variant', false, false))
+  })
+
+  it('stops the run only when deleting the open project (template-e2e 60)', async () => {
+    const { deleteProjectStoppingItsRun } = await import('../utils/projectActions')
+    vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['base'], failed: [] } as never)
+    useUIStore.setState({ currentProject: 'base' })
+    renderPanel()
+    await userEvent.click(within(await rowFor('base')).getByTitle('Delete this scenario'))
+    // The confirm says the run stops (UX (46)).
+    expect(within(await screen.findByRole('dialog')).getByText(
+      "Delete “base”? This removes its files from disk. It is the open project, so it closes now, and any study running on it stops.",
+    )).toBeTruthy()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, true))
+  })
+
+  it('a cascade from the open project\'s parent takes the open project too (template-e2e 60)', async () => {
+    const { deleteProjectStoppingItsRun } = await import('../utils/projectActions')
+    vi.mocked(projectsApi.delete).mockRejectedValueOnce({
+      response: { status: 409, data: { detail: { error_kind: 'descendants_exist', message: 'x', descendants: ['variant'] } } },
+    })
+    useUIStore.setState({ currentProject: 'variant' })
+    renderPanel()
+    await userEvent.click(within(await rowFor('base')).getByTitle('Delete this scenario'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    // The first, non-cascade try does not take 'variant'; the cascade does.
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, false))
+    vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['variant', 'base'], failed: [] } as never)
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/The open project is one of them, so it closes now, and any study running on it stops\.$/)).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }))
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', true, true))
   })
 })
 
@@ -494,7 +564,7 @@ describe('difference from the parent, shown inline', () => {
       project({ name: 'dear', id: 'id-d', parent_project: 'base', objective: 1_100_000 }),
     ] as never)
     renderPanel()
-    expect(within(await rowFor('cheap')).getByText('−10.00%').className).toContain('text-ok')
+    expect(within(await rowFor('cheap')).getByText('−10.00%').className).toContain('text-success')
     expect(within(await rowFor('dear')).getByText('+10.00%').className).toContain('text-danger')
   })
 
@@ -521,7 +591,7 @@ describe('difference from the parent, shown inline', () => {
     renderPanel()
     const chip = within(await rowFor('same')).getByText('≈0%')
     expect(chip.className).toContain('text-muted')
-    expect(chip.className).not.toContain('text-ok')
+    expect(chip.className).not.toContain('text-success')
   })
 
   it('says nothing about the objective when the child is unsolved', async () => {
@@ -539,7 +609,7 @@ describe('difference from the parent, shown inline', () => {
 describe('picking two rows to compare', () => {
   it('routes the pair into the compare view', async () => {
     const requestCompareNav = vi.fn()
-    useUIStore.setState({ currentProject: 'loaded', readOnly: false, requestCompareNav })
+    useUIStore.setState({ currentProject: null, readOnly: false, requestCompareNav })
     renderPanel()
     const a = await rowFor('base')
     await userEvent.click(within(a).getByRole('checkbox'))
@@ -605,7 +675,7 @@ describe('picking two rows to compare', () => {
 
   it('the section Compare button uses the ticked pair', async () => {
     const requestCompareNav = vi.fn()
-    useUIStore.setState({ currentProject: 'loaded', readOnly: false, requestCompareNav })
+    useUIStore.setState({ currentProject: null, readOnly: false, requestCompareNav })
     renderPanel()
     for (const name of ['base', 'variant']) {
       await userEvent.click(within(await rowFor(name)).getByRole('checkbox'))
@@ -810,10 +880,24 @@ describe('the edit lock covers the project it is held on', () => {
     // loaded; the backend gates that delete on the ACL, not on any lock.
     // Disabling it here only produced a button that looked broken.
     useUIStore.setState({ currentProject: 'loaded', readOnly: true })
+    // The panel lists only the open project's tree, so 'base' is a child here.
+    vi.mocked(projectsApi.list).mockResolvedValue([
+      project({ name: 'loaded', id: 'id-loaded' }),
+      project({ name: 'base', id: 'id-base', parent_project: 'loaded' }),
+    ] as never)
     renderPanel()
     const row = await rowFor('base')
     expect(within(row).getByTitle('Delete this scenario')).toHaveProperty('disabled', false)
     expect(within(row).getByTitle(/^Branch a child scenario/)).toHaveProperty('disabled', false)
+  })
+})
+
+describe('the list is per project (issue 23c)', () => {
+  it('hides another template\'s projects while a project is open', async () => {
+    useUIStore.setState({ currentProject: 'base' })
+    renderPanel()
+    await screen.findAllByText('variant')
+    expect(screen.queryByText('loaded')).toBeNull()
   })
 })
 

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant now checks the nine grid-code tools (upload and delete a document, extract, new, save, confirm and delete a draft, publish, delete a published code) by reading the saved grid-code files back after the call, so a "done" that left the wrong files no longer reads as completed.

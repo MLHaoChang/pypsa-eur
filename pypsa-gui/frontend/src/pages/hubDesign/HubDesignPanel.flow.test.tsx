@@ -60,6 +60,7 @@ const RUNNING = { status: 'running', archetype: 'weak_flexible' as const }
 const DONE = { status: 'done', archetype: 'weak_flexible' as const, report: REPORT }
 
 beforeEach(() => {
+  for (const p of ['Demo', 'Fresh', 'Other', 'P1', 'P2']) window.localStorage.setItem(`pypsa-guide-offered:hub_design:${p}`, '1')
   useUIStore.setState({ currentProject: 'Demo', activeSection: null, fieldDrawer: null, uiMode: 'guided' })
   vi.mocked(flowApi.getProjectFlow).mockResolvedValue(flowPayload())
   vi.mocked(flowApi.getReliabilityGoal).mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'template'] }))
@@ -97,7 +98,7 @@ describe('flowState → rail and card (§5.4)', () => {
     await screen.findByTestId('hub-card-start')
     expect(railStates()).toEqual({ start: 'current', site: 'blocked', goal: 'blocked',
       results: 'blocked', improve: 'blocked' })
-    expect(rail('site').getAttribute('title')).toBe(BLOCKED_NO_PROJECT)
+    expect(rail('site').getAttribute('title')).toContain(BLOCKED_NO_PROJECT)
     expect((rail('goal') as HTMLButtonElement).disabled).toBe(true)
     expect(resultsApi.getEhStudy).not.toHaveBeenCalled()
   })
@@ -107,7 +108,7 @@ describe('flowState → rail and card (§5.4)', () => {
     await screen.findByTestId('hub-card-site')
     expect(railStates()).toEqual({ start: 'done', site: 'current', goal: 'todo',
       results: 'todo', improve: 'blocked' })
-    expect(rail('improve').getAttribute('title')).toBe(BLOCKED_NO_STUDY)
+    expect(rail('improve').getAttribute('title')).toContain(BLOCKED_NO_STUDY)
     expect((rail('results') as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -138,6 +139,19 @@ describe('flowState → rail and card (§5.4)', () => {
     expect(screen.getByTestId('hub-rail-spinner')).toBeTruthy()
     await user.click(rail('results'))
     expect((await screen.findByTestId('hub-card-results')).textContent).toContain('The study is running')
+  })
+
+  it('running with the flow not read: a step says "run in progress", not "not known yet" (te 25)', async () => {
+    const held = flowPayload()
+    held.deferred = true
+    for (const sec of held.sections) { if (sec.state != null) sec.state = 'unknown' as never; sec.items = [] }
+    vi.mocked(flowApi.getProjectFlow).mockResolvedValue(held)
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(RUNNING)
+    mount()
+    await screen.findByTestId('hub-run-running')
+    const site = rail('site')
+    await waitFor(() => expect(site.getAttribute('aria-label')).toContain('run in progress'))
+    expect(site.getAttribute('aria-label')).not.toContain('not known yet')
   })
 
   it('done: opens on Results; every step enabled', async () => {
@@ -203,6 +217,17 @@ describe('auto-advance (§5.6)', () => {
     expect(useUIStore.getState().activeSection).toBe('readiness')
   })
 
+  it('a run started from the front tile stays on Results, where its progress shows (DC COH 11)', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(DONE)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review())
+    mount()
+    await screen.findByTestId('hub-card-results')
+    useUIStore.getState().setActiveSection('results')
+    setStudy({ ...RUNNING, stages: ['apply_pack', 'ens_solve', 'front'] })
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(useUIStore.getState().activeSection).toBe('results')
+  })
+
   it('a new project resets the store and derives its own step', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(DONE)
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review())
@@ -262,8 +287,10 @@ describe('hub_design tour before any study (gate B2)', () => {
       await waitFor(() => expect(screen.getByTestId('guide-tour')
         .getAttribute('data-step-target')).not.toBe(target))
     }
-    expect(seen).toEqual(['hub-rail', 'hub-start-templates', 'hub-site-readiness',
-      'hub-site-type', 'hub-goal-lole', 'hub-run-start'])
+    expect(seen).toEqual(['hub-start-templates', 'hub-rail-section-carriers',
+      'hub-site-readiness', 'hub-rail-section-loads', 'hub-rail-section-assets',
+      'hub-rail-section-profiles', 'hub-rail-section-commercial', 'hub-goal-lole',
+      'hub-run-start'])
     expect(screen.queryByTestId('guide-tour')).toBeNull()
     // the tour's reveal clicks did not count as the user moving the rail
     expect(useHubDesignStore.getState().userMovedRail).toBe(false)
@@ -326,7 +353,7 @@ describe('a failed first read (re-gate B4)', () => {
     await user.click(readinessRail())
     const run = await screen.findByTestId('hub-run-start') as HTMLButtonElement
     expect(run.disabled).toBe(true)
-    expect(run.title).toBe('The template could not be read — retry below.')
+    expect(run.title).toBe('The template could not be read: retry below.')
   })
 
   it('study 500 → the line names the study state', async () => {
@@ -484,7 +511,7 @@ describe('the rail is the ten flow sections', () => {
     expect(useUIStore.getState().activeSection).toBe('loads')
     const item = await screen.findByTestId('section-item')
     expect(item.textContent).toContain('Add a demand')
-    expect(item.textContent).toContain("Loads & demand › Load 'dc_it'")
+    expect(item.textContent).toContain("Loads & demand › Load “dc_it”")
     expect(item.textContent).not.toContain('p_set')
     // The primary action opens the field here, in Guided (design §3.5).
     await user.click(screen.getByTestId('section-item-open'))
@@ -492,6 +519,7 @@ describe('the rail is the ten flow sections', () => {
     expect(useUIStore.getState().fieldDrawer?.entity).toBe('dc_it')
     expect(useUIStore.getState().selectedComponent).toEqual({ type: 'Load', name: 'dc_it' })
     // The secondary link takes the section to Expert and closes the drawer.
+    expect(screen.getByTestId('section-item-expert').textContent).toBe('Open in Expert ›')
     await user.click(screen.getByTestId('section-item-expert'))
     expect(useUIStore.getState().uiMode).toBe('expert')
     expect(useUIStore.getState().fieldDrawer).toBeNull()

@@ -10,7 +10,8 @@
 // buttons pointing at the same directory.
 import { describe, expect, it } from 'vitest'
 import {
-  buildScenarioForest, collectSubtree, describeDescendants, formatSignedCount,
+  buildScenarioForest,
+  scopeToProjectTree, collectSubtree, describeDescendants, isDescendantsRefusal, formatSignedCount,
   formatSignedPct, scenarioDelta, solvableSubtree, type ScenarioNode,
 } from './ScenariosPanel'
 import type { ProjectInfo } from '../api/types'
@@ -274,24 +275,44 @@ describe('collectSubtree / solvableSubtree', () => {
   })
 })
 
+describe('isDescendantsRefusal', () => {
+  it('is the "has child scenarios" 409 only', () => {
+    expect(isDescendantsRefusal({ error_kind: 'descendants_exist', message: 'x', descendants: ['a'] })).toBe(true)
+    expect(isDescendantsRefusal({ descendants: [] })).toBe(true)
+  })
+
+  it('is not the delete route\'s other 409s (template-e2e 60)', () => {
+    for (const detail of [
+      "Cannot delete 'base' while the Guided study is running. Wait for it to finish, or abort it.",
+      { error_kind: 'solver_in_flight', message: 'Abort the job(s) in the Solve Queue panel, then delete.' },
+      { error_kind: 'study_in_flight', study: 'frontier', message: 'x' },
+      {},
+      null,
+      undefined,
+    ]) {
+      expect(isDescendantsRefusal(detail)).toBe(false)
+    }
+  })
+})
+
 describe('describeDescendants', () => {
   it('names the children from the structured 409 detail', () => {
     const msg = describeDescendants(
       { error_kind: 'descendants_exist', message: 'Pass ?cascade=true …', descendants: ['a', 'b'] },
       'base',
     )
-    expect(msg).toBe("'base' has 2 child scenarios (a, b). Delete it and all of them?")
+    expect(msg).toBe("“base” has 2 child scenarios (a, b). Delete it and all of them?")
   })
 
   it('uses the singular for one child', () => {
     expect(describeDescendants({ descendants: ['solo'] }, 'base'))
-      .toBe("'base' has 1 child scenario (solo). Delete it and all of them?")
+      .toBe("“base” has 1 child scenario (solo). Delete it and all of them?")
   })
 
   it('caps a long list rather than filling the toast', () => {
     const kids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
     expect(describeDescendants({ descendants: kids }, 'base'))
-      .toBe("'base' has 7 child scenarios (a, b, c, d, e, +2 more). Delete it and all of them?")
+      .toBe("“base” has 7 child scenarios (a, b, c, d, e, +2 more). Delete it and all of them?")
   })
 
   it('never renders the raw detail object', () => {
@@ -312,7 +333,7 @@ describe('describeDescendants', () => {
     // A 409 we could not parse is still a 409 — dropping the prompt would
     // leave the user with a delete button that silently does nothing.
     expect(describeDescendants('unexpected shape', 'base'))
-      .toBe("'base' still has child scenarios. Delete it and all of them?")
+      .toBe("“base” still has child scenarios. Delete it and all of them?")
   })
 
   it('never leaks the API instruction from the backend message', () => {
@@ -321,5 +342,31 @@ describe('describeDescendants', () => {
       'base',
     )
     expect(msg).not.toContain('cascade=true')
+  })
+})
+
+describe('scopeToProjectTree', () => {
+  const all = [
+    p('DC1'), p('DC1-kid', 'DC1'), p('DC1-grandkid', 'DC1-kid'),
+    p('MG1'), p('MG1-kid', 'MG1'),
+  ]
+  const n = (l: ProjectInfo[]) => l.map(x => x.name).sort()
+
+  it('keeps the root and every descendant when the root is open', () => {
+    expect(n(scopeToProjectTree(all, 'DC1'))).toEqual(['DC1', 'DC1-grandkid', 'DC1-kid'])
+  })
+  it('keeps the whole tree when a child is open', () => {
+    expect(n(scopeToProjectTree(all, 'DC1-kid'))).toEqual(['DC1', 'DC1-grandkid', 'DC1-kid'])
+  })
+  it('drops other templates children', () => {
+    expect(n(scopeToProjectTree(all, 'MG1'))).toEqual(['MG1', 'MG1-kid'])
+  })
+  it('returns the whole list with no open project or an unknown one', () => {
+    expect(scopeToProjectTree(all, null)).toBe(all)
+    expect(scopeToProjectTree(all, 'gone')).toBe(all)
+  })
+  it('survives a parent cycle', () => {
+    const cyc = [p('A', 'B'), p('B', 'A')]
+    expect(n(scopeToProjectTree(cyc, 'A'))).toEqual(['A', 'B'])
   })
 })

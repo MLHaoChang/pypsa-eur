@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "dc_cooling_plant_outputs",
+  "title": "Data-centre cooling plant outputs (PUE, water)",
+  "disposition": "unbuilt",
+  "reason": "Reading the data-centre cooling plant's hourly PUE, water use and WUE is not available from chat yet. Open the project and see them in the Assets and sizing section of the set-up.",
+  "page": "Set up site",
+  "panel": null,
+  "keywords": ["chiller", "wue"],
+  "routes": [["GET", "/api/campus-electrical/{name}/dc-cooling-plant"]]
+ }]
+}

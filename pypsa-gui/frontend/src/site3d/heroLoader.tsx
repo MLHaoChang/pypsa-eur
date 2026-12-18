@@ -121,9 +121,11 @@ export interface HeroInstancesProps {
   /** The type's colour: the model's texture is lightly tinted with it. */
   tint: string
   glow: { color: string; intensity: number }
+  /** Below 1: the function lens dims this asset (canvas/assetStates). */
+  opacity?: number
 }
 
-export function HeroInstances({ parts, pieces, model, tint, glow }: HeroInstancesProps) {
+export function HeroInstances({ parts, pieces, model, tint, glow, opacity = 1 }: HeroInstancesProps) {
   const instances = useMemo(() => heroInstances(parts, model), [parts, model])
   const bases = useMemo(() => instances.map(instanceMatrix), [instances])
   const materials = useMemo(() => pieces.map(p => tintMaterial(p.material, tint)), [pieces, tint])
@@ -132,8 +134,10 @@ export function HeroInstances({ parts, pieces, model, tint, glow }: HeroInstance
     for (const m of materials) {
       m.emissive = new THREE.Color(glow.color)
       m.emissiveIntensity = glow.intensity
+      m.transparent = opacity < 1
+      m.opacity = opacity
     }
-  }, [materials, glow.color, glow.intensity])
+  }, [materials, glow.color, glow.intensity, opacity])
 
   const refs = useRef<(THREE.InstancedMesh | null)[]>([])
   useLayoutEffect(() => {

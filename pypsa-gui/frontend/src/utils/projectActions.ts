@@ -1,8 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import { projectsApi } from '../api/projects'
 import type { ProjectInfo } from '../api/types'
 import { networkApi } from '../api/network'
-import { simulationApi } from '../api/simulation'
+import { simulationApi, resultsApi } from '../api/simulation'
 import { appLog, useSimulationStore } from '../store/simulationStore'
 import { useUIStore } from '../store/uiStore'
 import { authEnabled } from '../auth/config'
@@ -11,6 +12,7 @@ import { nk } from './queryKeys'
 import { flushPendingEdgeDeletes } from './pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
+import { capitalised, studyAbortPath, studyLabel } from './studyAbortTable'
 
 // Query keys invalidated by any operation that swaps the underlying PyPSA
 // network in memory (load, restore, import). Includes:
@@ -36,7 +38,7 @@ export const ALL_NETWORK_KEYS = [
   // them explicitly so a network swap clears the lot.)
   'vintageBounds', 'vintage_results', 'preflight',
   'results_generators', 'results_lines', 'results_loads', 'results_prices',
-  'results_storage', 'results_statistics', 'resultsBundle',
+  'results_storage', 'resultsBundle',
   // Status query shared by App/AppHeader/SnapshotPicker/Results/OverviewPanel/
   // SolverSettings — invalidate on network swap so the StatusBar / picker
   // don't lag behind a project load by up to their staleTime.
@@ -97,6 +99,109 @@ export function invalidateNetworkQueries(qc: QueryClient, projectId: string | nu
 }
 
 /**
+ * A Guided goal study runs in its own worker and does not hold the PyPSA lock,
+ * so the lock probe below cannot see it; a project switch or delete during a
+ * study got 409 (template-e2e 25). Abort it and wait until it reports not
+ * running. Returns false when it is still running after the budget.
+ */
+async function abortRunningStudy(): Promise<boolean> {
+  const isRunning = async () =>
+    (await resultsApi.getEhStudy({ quiet: true }))?.status === 'running'
+  try {
+    if (!(await isRunning())) return true
+    appLog('INFO', 'Aborting the running study before switching projects…')
+    await resultsApi.abortEhStudy()
+    const started = Date.now()
+    while (Date.now() - started < 60_000) {
+      if (!(await isRunning())) return true
+      await new Promise(r => setTimeout(r, 500))
+    }
+  } catch {
+    appLog('WARN', 'Study status probe failed — proceeding optimistically')
+    return true
+  }
+  appLog('ERROR', 'The study did not stop within 60 s of abort — wait a moment and retry.')
+  return false
+}
+
+export type StopStudyResult = { ok: true } | { ok: false; label: string; message: string }
+
+const STOP_TOAST_ID = 'stop-running-study'
+
+/** A failed first probe: nothing is known to be stopping, so say so. */
+export const STUDY_PROBE_FAILED = 'Could not check whether a study is running. Try again in a moment.'
+
+/**
+ * Stop every study running on the active project and wait until none runs
+ * (template-e2e 59 item 3). `abortRunningStudy` above sees only the Guided
+ * study; this asks `GET /results/running_study`, POSTs each live study's own
+ * abort path (`studyAbortTable`, pinned to the backend's table, with `{name}`
+ * the project the backend reports), never a second abort to one already
+ * stopping, and polls until `study` is null. The 60 s budget is checked
+ * before every abort POST and every poll. A timeout or a failed probe refuses
+ * with the study's label, so the switch or delete does not go ahead while a
+ * study still runs; a failed first probe refuses with STUDY_PROBE_FAILED.
+ */
+export async function stopRunningStudy(before: 'switching' | 'deleting'): Promise<StopStudyResult> {
+  const BUDGET_MS = 60_000
+  const POLL_MS = 500
+  let label: string | null = null
+  const refuse = (): StopStudyResult => {
+    const l = label ?? 'the study'
+    return { ok: false, label: l, message: `${capitalised(l)} is still stopping. Try again in a moment.` }
+  }
+  let probe
+  try {
+    probe = await resultsApi.getRunningStudy()
+  } catch {
+    appLog('WARN', 'Could not read which study is running.')
+    return { ok: false, label: 'the study', message: STUDY_PROBE_FAILED }
+  }
+  if (!probe?.study) return { ok: true }
+  label = probe.label ?? 'the study'
+  toast.loading(`Stopping ${label} before ${before}…`, { id: STOP_TOAST_ID })
+  // The keys already sent an abort. A key that leaves the running list is
+  // dropped, so a study that starts again under it is aborted again.
+  const asked = new Set<string>()
+  const started = Date.now()
+  const overBudget = () => {
+    if (Date.now() - started < BUDGET_MS) return false
+    appLog('ERROR', `${capitalised(label ?? 'the study')} did not stop within 60 s of abort.`)
+    return true
+  }
+  try {
+    while (probe?.study) {
+      const rows = probe.running ?? []
+      for (const key of [...asked]) if (!rows.some(r => r.study === key)) asked.delete(key)
+      const project = probe.project?.id || probe.project?.name || null
+      for (const row of rows) {
+        if (row.aborting || asked.has(row.study)) continue
+        if (overBudget()) return refuse()
+        asked.add(row.study)
+        const path = studyAbortPath(row, project)
+        if (!path) continue
+        appLog('INFO', `Stopping ${row.label} before ${before} projects…`)
+        // A refused abort (the study finished in between, or a 5xx) is read
+        // from the next probe: the poll, not the POST, decides.
+        try { await resultsApi.abortStudyAt(path) } catch { /* the poll decides */ }
+      }
+      if (overBudget()) return refuse()
+      await new Promise(r => setTimeout(r, POLL_MS))
+      try {
+        probe = await resultsApi.getRunningStudy()
+      } catch {
+        appLog('WARN', 'Could not read whether the study has stopped.')
+        return refuse()
+      }
+      if (probe?.label) label = probe.label
+    }
+    return { ok: true }
+  } finally {
+    toast.dismiss(STOP_TOAST_ID)
+  }
+}
+
+/**
  * Abort any in-flight simulation and wait for the PyPSA lock to ACTUALLY
  * release before returning. Project-switch flows call this before any
  * save / load that needs the lock — otherwise the load blocks at axios'
@@ -129,6 +234,8 @@ export async function abortRunningSim(): Promise<boolean> {
   const SHORT_TIMEOUT_MS = 2_500
   const TOTAL_BUDGET_MS = 60_000
   const POLL_INTERVAL_MS = 500
+
+  if (!(await abortRunningStudy())) return false
 
   // Authoritative pre-check: is the lock free RIGHT NOW? If yes, nothing
   // to abort. (Store-flag check would be wrong: status could still say
@@ -199,6 +306,32 @@ export async function abortRunningSim(): Promise<boolean> {
   return false
 }
 
+/**
+ * Delete a project (template-e2e 60). The backend refuses (409) a delete
+ * while the project's own context runs a study. When the delete takes the
+ * OPEN project with it, that refusal stops the run, as a project switch
+ * does, and the delete is tried once more; the confirm has already said the
+ * open project closes now. The run is stopped only on that refusal (the one
+ * 409 whose detail is a plain sentence): a refusal for child scenarios, a
+ * queued solve, a busy report or a lock leaves it running, and deleting any
+ * other project never touches it. Both confirms say so (UX (46)).
+ */
+export async function deleteProjectStoppingItsRun(
+  id: string, cascade: boolean, takesOpenProject: boolean,
+): Promise<{ deleted: string[]; failed: string[] }> {
+  try {
+    return await projectsApi.delete(id, cascade)
+  } catch (err) {
+    const r = (err as { response?: { status?: number; data?: { detail?: unknown } } }).response
+    if (!takesOpenProject || r?.status !== 409 || typeof r.data?.detail !== 'string') throw err
+  }
+  // Any study, not only the Guided one (template-e2e 59 item 3). The user
+  // confirmed the delete, and the confirm says the study stops.
+  const stopped = await stopRunningStudy('deleting')
+  if (!stopped.ok) throw new Error(stopped.message)
+  return projectsApi.delete(id, cascade)
+}
+
 // Result of the shared instant-switch flow. Callers map this to their own
 // toast / appLog conventions (which differ across the four entry points).
 //   'switched'  — `target` is now the active project (instant if its cache was
@@ -212,7 +345,10 @@ export async function abortRunningSim(): Promise<boolean> {
 //                 (backend 409 with `error_kind: "study_in_flight"`); the
 //                 backend's own sentence names the study in `.message`, and
 //                 the Abort button the 'busy-solve' copy points at would NOT
-//                 stop it.
+//                 stop it. When the switch's own probe found the study (any
+//                 but the Guided one, which is stopped on the way out),
+//                 `.label` names it and the entry point's toast offers
+//                 "Abort and switch" (`studySwitchToast`).
 //   'not-found' — `target` no longer exists on disk (backend 404).
 //   'error'     — any other failure (network, unexpected status); message in
 //                 `.message`.
@@ -221,7 +357,7 @@ export type SwitchResult =
   | { status: 'noop' }
   | { status: 'abort-failed' }
   | { status: 'busy-solve' }
-  | { status: 'busy-study'; message: string }
+  | { status: 'busy-study'; message: string; label?: string }
   | { status: 'not-found' }
   | { status: 'error'; message: string }
 
@@ -364,8 +500,17 @@ export async function acquireProjectLock(projectId: string): Promise<boolean> {
     const lock = _lockFromErrorDetail(e)
     // Both a 409 and an unexpected failure resolve to read-only: never let two
     // users each believe they hold the edit lock.
-    _applyLock({ ok: false, lock })
     const status = (e as { response?: { status?: number } })?.response?.status
+    const kind = (e as { response?: { data?: { detail?: { error_kind?: string } } } })?.response?.data?.detail?.error_kind
+    if (status === 403 && kind === 'project_view_only') {
+      // A viewer is refused the lock by role, not by another editor: read-only
+      // for the viewer reason, with no foreign holder to name (issue 08).
+      const ui = useUIStore.getState()
+      ui.setProjectAccess({ my_access: 'view', owner_email: ui.ownerEmail, can_manage_members: false })
+      appLog('INFO', `'${projectId}' opened read-only: you can view it but not edit it.`)
+      return true
+    }
+    _applyLock({ ok: false, lock })
     if (status === 409) {
       appLog('WARN', `'${projectId}' is being edited${lock?.holder_email ? ` by ${lock.holder_email}` : ' by another user'} — opened read-only.`)
     } else {
@@ -392,7 +537,7 @@ export async function releaseProjectLock(projectId: string): Promise<void> {
 }
 
 /** The project kind of a planning → dynamics (gridspine) study. */
-const STUDY_KIND = 'planning_dynamics'
+export const STUDY_KIND = 'planning_dynamics'
 
 /**
  * `ref` (an id or a name) as a planning → dynamics STUDY, or null when it is an
@@ -444,6 +589,45 @@ async function studyFor(ref: string | null, qc: QueryClient): Promise<ProjectInf
  * the network + store core they all share.
  */
 export async function switchToProject(target: string, qc: QueryClient): Promise<SwitchResult> {
+  if (target === useUIStore.getState().currentProject) return { status: 'noop' }
+  useUIStore.getState().setOpeningProject(target)
+  try {
+    return await switchToProjectInner(target, qc)
+  } finally {
+    // Only clear our own marker: a newer switch may already have replaced it.
+    if (useUIStore.getState().openingProject === target) useUIStore.getState().setOpeningProject(null)
+  }
+}
+
+/**
+ * The backend's own 409 sentence, with the study's label from the abort table
+ * when `detail.study` names a known key, so the toast offers "Abort and
+ * switch" on this path too (a study that started after the probe).
+ */
+function busyStudyFrom409(detail: { study?: unknown; message: string }): SwitchResult {
+  const label = typeof detail.study === 'string' ? studyLabel(detail.study) : null
+  return label ? { status: 'busy-study', message: detail.message, label }
+    : { status: 'busy-study', message: detail.message }
+}
+
+async function studyBlockingSwitch(currentProject: string | null): Promise<SwitchResult | null> {
+  let probe
+  try {
+    probe = await resultsApi.getRunningStudy()
+  } catch {
+    // As a delete does: an unknown study state refuses rather than switching blind.
+    return { status: 'busy-study', message: STUDY_PROBE_FAILED }
+  }
+  const row = probe?.running?.find(r => r.study !== 'eh_study')
+  if (!row) return null
+  const where = currentProject ? `\u201c${currentProject}\u201d` : 'this project'
+  return {
+    status: 'busy-study', label: row.label,
+    message: `${capitalised(row.label)} is running on ${where}. Wait for it to finish, or abort it, then switch.`,
+  }
+}
+
+async function switchToProjectInner(target: string, qc: QueryClient): Promise<SwitchResult> {
   const ui = useUIStore.getState()
   const currentProject = ui.currentProject
   if (target === currentProject) return { status: 'noop' }
@@ -467,6 +651,13 @@ export async function switchToProject(target: string, qc: QueryClient): Promise<
     j => j.project_id === currentProject && j.status === 'running',
   )
 
+  // A study other than the Guided one is not stopped by a switch: the user is
+  // told which, cause first, and chooses (template-e2e 59 item 3, #2604). The
+  // Guided study is still stopped by `abortRunningSim` (template-e2e 25). A
+  // failed probe leaves it to the backend's 409, as before.
+  const blocking = await studyBlockingSwitch(currentProject)
+  if (blocking) return blocking
+
   if (targetStudy) {
     if (currentProject && !currentIsStudy && !currentSolvingInQueue) {
       // Leaving a NETWORK project for a study: the outgoing edits still get the
@@ -482,7 +673,7 @@ export async function switchToProject(target: string, qc: QueryClient): Promise<
       const err = e as { response?: { status?: number; data?: { detail?: { error_kind?: string; message?: string } } } }
       if (err.response?.status === 409) {
         const detail = err.response.data?.detail
-        if (detail?.error_kind === 'study_in_flight' && detail.message) return { status: 'busy-study', message: detail.message }
+        if (detail?.error_kind === 'study_in_flight' && detail.message) return busyStudyFrom409({ ...detail, message: detail.message })
         return { status: 'busy-solve' }
       }
       if (err.response?.status === 404) return { status: 'not-found' }
@@ -524,7 +715,7 @@ export async function switchToProject(target: string, qc: QueryClient): Promise<
       const detail = err?.response?.data?.detail as
         { error_kind?: string; message?: string } | undefined
       if (detail?.error_kind === 'study_in_flight' && typeof detail.message === 'string') {
-        return { status: 'busy-study', message: detail.message }
+        return busyStudyFrom409({ ...detail, message: detail.message })
       }
       return { status: 'busy-solve' }
     }

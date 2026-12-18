@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): FMECA worksheet from the reliability-block diagram (DC study chain 16): ``GET /api/results/fmeca`` and ``/fmeca.xlsx`` list each failure mode with its effect, occurrence, severity, detection and criticality (€ per year), flag every order-1 minimal cut set as a single point of failure, and recommend a redundancy step for it.

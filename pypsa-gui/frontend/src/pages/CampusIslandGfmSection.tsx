@@ -24,6 +24,7 @@ import { EditCardTable, EditReceiptLine, type EditCard, type EditReceipt } from 
 import { useUIStore } from '../store/uiStore'
 import { StatePill } from '../components/ResultState'
 import { GFM_NOTHING_TO_TUNE, ISLAND_ROWS_OFF_NOTE, nothingToTune } from './hubDesign/chapters'
+import { CONTROL_STRATEGY_KEY } from './controlStrategyWords'
 
 export const GFM_KEY = (name: string) => ['campusElectrical', 'gfmSettings', name] as const
 const STATE_KEY = (name: string) => ['campusElectrical', 'state', name] as const   // CAMPUS_KEY (the panel imports this file)
@@ -74,6 +75,7 @@ export default function CampusIslandGfmSection({ name }: { name: string }) {
     qc.invalidateQueries({ queryKey: GFM_KEY(name) })
     qc.invalidateQueries({ queryKey: STATE_KEY(name) })
     qc.invalidateQueries({ queryKey: ['campusElectrical', 'island', name] })
+    qc.invalidateQueries({ queryKey: CONTROL_STRATEGY_KEY(name) })
   }
   const review = useMutation({
     mutationFn: () => campusApi.gfmApplyCard(name),

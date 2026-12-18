@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from models.commercial import CommercialConfig
+from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
+from models.envelope_floors import EnvelopeFloors
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
+from services.project_settings import POC_XR_MAX
 
 # Frontend Edit-card UX sends `null` for blanked optional bounds (so the
 # spread-then-override idiom can actually un-set a previously-typed value).
@@ -22,6 +25,8 @@ from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 # The `int` fields of the same set (`build_year`, `min_up_time`, `tap_side`…)
 # already refuse non-finite values as `int` and stay `int`.
 Finite = Annotated[float, Field(allow_inf_nan=False)]
+# A finite number that refuses a tick (float(True) is 1.0) and a numeric string; JSON ints still pass (GK B X2).
+StrictFinite = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 # An outage rate is a probability-like unavailability: finite and in [0, 1).
 # Whole-branch review, finding S1: the five create/update models accepted any
 # float here, the occurrence validator only WARNED, and `/copt` runs on demand
@@ -30,6 +35,24 @@ Finite = Annotated[float, Field(allow_inf_nan=False)]
 # margin credited 0. Refused at the boundary like every other finite-default
 # input (12g); `null` is still "unset → carrier default".
 OutageRate = Annotated[float, Field(ge=0.0, lt=1.0, allow_inf_nan=False)]
+
+# The mean time to repair is a duration in hours: finite and >= 0 (0 is a valid
+# instant repair). Same boundary rule as OutageRate; `null` stays "unset".
+MTTR_TEXT = "Repair time (MTTR) must be a whole or decimal number of hours, 0 or more."
+
+
+def _mttr_sentence(v, handler):
+    """One plain sentence for every refusal (the form, chat and import show it), not Pydantic's wording."""
+    from pydantic import ValidationError
+    from pydantic_core import PydanticCustomError
+
+    try:
+        return handler(v)
+    except ValidationError:
+        raise PydanticCustomError("mttr_hours", MTTR_TEXT) from None
+
+
+MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False), WrapValidator(_mttr_sentence)]
 
 
 def _blank_basis_is_none(v):
@@ -83,10 +106,20 @@ class BusCreate(BaseModel):
     unit: str = "MW"
     control: str = "PQ"
     sub_network: str = ""
+    # Load-flow voltage set point and band, per unit; written only when sent (expert-catalogue 10).
+    v_mag_pu_set: float | None = None
+    v_mag_pu_min: float | None = None
+    v_mag_pu_max: float | None = None
     # Tonne factor of an energy product bus counted in MWh (CONTEXT.md, Product); written only when sent.
     mwh_per_t: float | None = None
     # Value of one unit of the product, EUR per bus unit (ticket 04); written only when sent.
     product_value: float | None = None
+    # Price of one undelivered unit of the product, EUR per bus unit (ticket 08); written only when sent.
+    lost_production_value: float | None = None
+    # Heat level: the supply temperature a heat bus delivers at, °C (issue 15); written only when sent.
+    temperature_c: float | None = None
+    # Steam level: the header pressure of a steam bus, barg (issue 15); written only when sent.
+    pressure_bar: float | None = None
 
 
 class CarrierCreate(BaseModel):
@@ -124,7 +157,7 @@ class LineCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
     length: Finite = 1.0
@@ -132,6 +165,9 @@ class LineCreate(BaseModel):
     r: Finite = 0.0
     x: Finite = 0.01
     b: Finite = 0.0
+    g: Finite = 0.0
+    s_max_pu: Finite = 1.0
+    num_parallel: Finite = 1.0
     s_nom: Finite = 0.0
     s_nom_extendable: bool = False
     s_nom_min: Finite = 0.0
@@ -186,8 +222,18 @@ class LengthsFromGeometryRequest(BaseModel):
 LINK_LAZY_COLUMNS = frozenset({"eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t",
                                "rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter",
                                "flicker_step_mva", "flicker_changes_per_min",
-                               "single_phase_share"})
-BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value"})
+                               "single_phase_share", "motor_kw", "start_method", "i_start_pu",
+                               "ride_through_curve", "restart_time_h", "max_supply_temp_c", "max_pressure_bar"})
+BUS_LAZY_COLUMNS = frozenset({"mwh_per_t", "product_value", "lost_production_value", "temperature_c",
+                              "pressure_bar"})
+# The fuel curve (homer-parity 02a, `services.fuel_curve`) is written only when sent: a generator without one
+# keeps no column for it and its own marginal_cost.
+GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load",
+                                    "fuel_price", "om_cost_per_run_hour", "lifetime_run_hours",
+                                    # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
+                                    "rated_mva", "harmonic_source", "harmonic_spectrum",
+                                    "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
+LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
 
 
 class LinkCreate(BaseModel):
@@ -207,7 +253,7 @@ class LinkCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
     bus2: str = ""
@@ -270,6 +316,16 @@ class LinkCreate(BaseModel):
     flicker_changes_per_min: float | None = None
     # The unbalance screen's input, lazy the same way.
     single_phase_share: float | None = None
+    # The motor-start screen's inputs (grid-to-process issue 18), lazy the same way.
+    motor_kw: float | None = None
+    start_method: str | None = None
+    i_start_pu: float | None = None
+    # The ride-through and restart screen's inputs (grid-to-process issue 12b), lazy the same way.
+    ride_through_curve: str | None = None
+    restart_time_h: float | None = None
+    # A heat or steam device's reach (issue 15), lazy the same way: °C and barg.
+    max_supply_temp_c: float | None = None
+    max_pressure_bar: float | None = None
 
     @model_validator(mode="after")
     def _process_unit_ports_state_their_efficiency(self):
@@ -306,7 +362,7 @@ class GeneratorCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     # Phase 12h. "The availability I gave this asset ALREADY includes forced
     # outages" — PyPSA-Eur's nuclear capacity-factor table is the case. Set,
     # the adequacy engines and the reserve margin alike credit the unit at
@@ -316,6 +372,20 @@ class GeneratorCreate(BaseModel):
     # Typed `bool | None` so an explicit `null` from a scripted PUT or the
     # chat tools is 200 and means the default rather than a 422.
     p_max_pu_includes_outages: bool | None = None
+    # `buy_in` | `shortfall` on a product bus's Generator (ticket 08); written only when sent.
+    process_role: str | None = None
+    # DGS-EXTRAS-1: the harmonic screen's inputs, and on the slack the external grid's strength; written only
+    # when sent (`GENERATOR_LAZY_COLUMNS`), checked by `models/process_unit.py` PROCESS_CUSTOM_COLUMNS.
+    rated_mva: StrictFinite | None = None
+    harmonic_source: str | None = None
+    harmonic_spectrum: str | None = None
+    sk_max_mva: StrictFinite | None = None
+    sk_min_mva: StrictFinite | None = None
+    rx_max: StrictFinite | None = None
+    rx_min: StrictFinite | None = None
+    # A PV generator's DC module rating / p_nom (p_nom is the AC rating); written only when sent, checked by
+    # `eh_columns.dc_ac_ratio` (TC-02). None or blank = not declared.
+    dc_ac_ratio: float | None = None
     bus: str
     carrier: str = ""
     # PyPSA control mode for power flow / unit commitment. PQ = fixed P & Q,
@@ -350,8 +420,20 @@ class GeneratorCreate(BaseModel):
     ramp_limit_down: float | None = None
     start_up_cost: Finite = 0.0
     shut_down_cost: Finite = 0.0
+    # PyPSA-native: EUR per hour while committed, at any output. A fuel curve's no-load term writes it.
+    stand_by_cost: Finite = 0.0
     min_up_time: int = 0
     min_down_time: int = 0
+    # Fuel curve (homer-parity 02a): fuel = no_load × p_nom × on + slope × p. `services.fuel_curve` derives
+    # marginal_cost (slope × price) and stand_by_cost (no_load × p_nom × price) from them and refuses a curve it
+    # cannot price. None = not set; all three None = no curve.
+    fuel_curve_slope: Finite | None = None    # MWh fuel per MWh generated
+    fuel_curve_no_load: Finite | None = None  # MWh fuel per h per MW rated
+    fuel_price: Finite | None = None          # EUR per MWh fuel
+    # Run hours (homer-parity 02b): O&M per running hour adds to stand_by_cost; the lifetime in running hours
+    # wears the finance case's parts at the solved rate. None = not set.
+    om_cost_per_run_hour: Finite | None = None  # EUR per hour while committed
+    lifetime_run_hours: Finite | None = None    # running hours
     # Per-generator annual energy floor / ceiling (MWh). PyPSA enforces
     # `e_sum_min ≤ Σ_t (p_t × weight_t) ≤ e_sum_max` on the dispatch.
     # Default to PyPSA's own sentinels (-inf / +inf) meaning "no bound".
@@ -389,7 +471,7 @@ class StorageUnitCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus: str
     carrier: str = ""
     p_nom: Finite = 0.0
@@ -448,7 +530,7 @@ class StoreCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus: str
     carrier: str = ""
     e_nom: Finite = 0.0
@@ -483,6 +565,10 @@ class LoadCreate(BaseModel):
     p_set: Finite = 0.0
     q_set: Finite = 0.0
     sign: Finite = -1.0
+    # DGS-EXTRAS-1: the harmonic screen's inputs, written only when sent (`LOAD_LAZY_COLUMNS`).
+    rated_mva: StrictFinite | None = None
+    harmonic_source: str | None = None
+    harmonic_spectrum: str | None = None
 
 
 class TransformerCreate(BaseModel):
@@ -500,6 +586,11 @@ class TransformerCreate(BaseModel):
     x: Finite = 0.1
     tap_ratio: Finite = 1.0
     tap_side: int = 0
+    tap_position: int = 0
+    b: Finite = 0.0
+    g: Finite = 0.0
+    s_max_pu: Finite = 1.0
+    num_parallel: Finite = 1.0
     phase_shift: Finite = 0.0
     s_nom_extendable: bool = False
     s_nom_min: Finite = 0.0
@@ -611,6 +702,20 @@ class SolverConfigSchema(BaseModel):
     # safe defaults that exactly reproduce the pre-feature behaviour (zero
     # surcharges, no slack, single period).
     discount_rate: float = 0.07
+
+    @field_validator("discount_rate", mode="before")
+    @classmethod
+    def _discount_rate_the_annuity_takes(cls, v):
+        """The raw value, before pydantic coerces a bool or a string to a float: held to
+        `periodized_costs.discount_rate_problem` (TCU 13). Raises the typed 422 itself (an HTTPException
+        passes through pydantic), so the route and an in-process caller refuse alike, before anything is stored."""
+        from fastapi import HTTPException
+
+        from services.solver.periodized_costs import discount_rate_problem
+        if problem := discount_rate_problem(v):
+            raise HTTPException(422, {"code": "invalid_discount_rate", "error_kind": "invalid_discount_rate",
+                                      "message": f"Discount rate {v} refused: {problem}. Nothing was changed."})
+        return v
     # Expected inflation rate (decimal). Combined with `discount_rate` via the
     # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real
     # discount used in the cross-period PV factor when `auto_discount_periods`
@@ -661,6 +766,41 @@ class SolverConfigSchema(BaseModel):
     # 1500 % margin, which is not a margin, and a plan sized against it is a
     # fiction the LP would spend an hour building.
     reserve_margin: float | None = Field(default=None, ge=0, le=5)
+    # Minimum renewable fraction (homer-parity 01a, HOMER-GAPS-1): the share
+    # of electricity served that must come from renewable sources, a FRACTION
+    # (0.8 == 80 %); None/0 = off. One LP row per investment period
+    # (`services/solver/renewable_fraction.py`). `allow_inf_nan=False`: a NaN
+    # would read as "off" downstream, the same silent coercion as a negative.
+    min_renewable_fraction: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # Minimum hourly-matched carbon-free energy share (DC study chain 24,
+    # DC-CHAIN-D6): the share `cfe_score` reports, a FRACTION; None/0 = off.
+    # One LP row per investment period (`services/solver/cfe_constraint.py`);
+    # needs the commercial meter.
+    min_cfe_share: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # CO2 limit goal (DC template review 02): t CO2 per year, None = off, 0 =
+    # no emissions (`services/solver/co2_cap.py`). Finite: pydantic's ge=0
+    # alone accepts inf, which would read as a limit that is never there.
+    co2_limit_t_per_yr: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # Operating reserve (homer-parity 01b): dispatchable headroom held every
+    # snapshot of at least these FRACTIONS of the load, the PV output and the
+    # wind output; all None/0 = off (`services/solver/operating_reserve.py`).
+    reserve_share_load: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    reserve_share_pv: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    reserve_share_wind: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # Reserve products (DC study chain 23): the fast product's share of the
+    # requirement (None/0 = off) and each product's response time and sustain
+    # duration (None = the assumed defaults in `operating_reserve.products_of`).
+    reserve_fast_share: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    reserve_fast_response_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reserve_fast_duration_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reserve_spinning_response_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reserve_spinning_duration_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    # Generator-contingency SCUC (DC study chain 22): off by default; the
+    # contingency list (empty = automatic) and the response time in minutes
+    # (None = 10) (`services/solver/scuc.py`).
+    scuc: bool = False
+    scuc_contingencies: list[str] = Field(default_factory=list)
+    scuc_response_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     # Island ride-through rows (campus island I2a), opt-in per project (Q5).
     island_constraints: bool = False
     # Peak-coincidence window (snapshots) for must-take VRE credit; None ⇒ the
@@ -692,6 +832,21 @@ class SolverConfigSchema(BaseModel):
     # `load_scalers` for the same period; carriers without an entry fall
     # back to `load_scalers[period]` or 1.0. See solver_service step 5.
     load_scalers_by_carrier: dict[str, dict[str, float]] = {}
+    # Load growth as a rate per year (homer-parity 04a): canonical carrier →
+    # % per year, compounded from `load_growth_base_year`. It derives the
+    # entries of `load_scalers_by_carrier` it does not hold typed
+    # (`services/solver/load_growth.py`); `load_scalers_derived` names the
+    # derived ones. Each rate is taken as sent and judged by the route's own
+    # check (`load_growth_problems`): a bool, a text, a non-finite rate or one
+    # at or below -100 % is refused there as a typed, plain-words 422, never
+    # coerced (`true` → 1.0, `"1.5"` → 1.5) or refused by the schema with a
+    # message the settings page cannot show (GK #1617 K4).
+    load_growth_pct_per_year: dict[str, Any] = {}
+    # Any here: the route's own check (`services/solver/load_growth.py`)
+    # refuses a bool, text or fractional year with a typed, plain-words 422,
+    # never read as 1 / 0 or parsed.
+    load_growth_base_year: Any = None
+    load_scalers_derived: dict[str, list[str]] = {}
     # Per-period auto-discount via ipw.objective. When True, the LP applies a
     # uniform PV factor (1+discount_rate)^-(P-ref_year) to every period's
     # cost (capex AND opex) — encourages deferring investment until needed
@@ -768,6 +923,14 @@ class SolverConfigSchema(BaseModel):
     lf_period_length_h: int = 168
     lf_cluster_method: str = "hierarchical"
     lf_include_extreme: bool = True
+    # Time base of a reduced solve (DC-CHAIN-D5): "clustered" is the tsam path
+    # above; "monthly_linked" takes one representative day per month (medoid, or
+    # the peak-load day), weighted by the month's days, with the storage SOC
+    # chained day to day (`lf_linkage`; off = each day cyclic on its own).
+    # See services/solver/linked_periods.py.
+    lf_time_base: Literal["clustered", "monthly_linked"] = "clustered"
+    lf_linkage: bool = True
+    lf_day_selection: Literal["medoid", "peak_load"] = "medoid"
     # MIP knobs. Only consumed when at least one generator has committable=True
     # (the LP becomes a MILP). mip_gap is a relative tolerance; 0 = exact;
     # 0.01 = stop within 1 % of optimal. mip_time_limit_s = 0 disables the cap.
@@ -787,6 +950,12 @@ class SolverConfigSchema(BaseModel):
     # echo is ignored, a change is refused (422 `finance_via_dedicated_route`).
     # A plain dict, compared as stored (the dedicated route validates it).
     finance: dict[str, Any] | None = None
+    # Business case 08: owned by `PUT /api/results/business_case/inputs`; an
+    # unchanged echo is ignored, a change refused (422 `business_case_via_dedicated_route`).
+    business_case: dict[str, Any] | None = None
+    # AS-03: the site-wide envelope floors and backup reserve (services/solver/envelope_floors.py).
+    # None = no rows. Changes LP input, so it is in every solve fingerprint.
+    envelope_floors: EnvelopeFloors | None = None
 
 
 class ImportSummary(BaseModel):
@@ -799,6 +968,17 @@ class ImportSummary(BaseModel):
     loads: int
     transformers: int
     snapshots: int
+    # 01a-3b: the import's range flags (ranges.import_flags), capped; the values
+    # load unchanged (C9) and the flags are never persisted (R10). A total of
+    # None means the sweep failed.
+    range_flags: list[dict] = []
+    range_flags_total: int | None = 0
+
+
+class ExcelImportSummary(ImportSummary):
+    """/api/io/import/excel: the summary, and what the reader could not read or assumed (an ImportReport)."""
+
+    report: dict
 
 
 class ImportFolderRequest(BaseModel):
@@ -825,6 +1005,14 @@ class ProjectSettings(BaseModel):
     # length of the affected Lines and Links from the map geometry (the route
     # when one exists, else the chord) and offers the impedance rescale.
     derive_lengths_from_geometry: bool = False
+    # AS-AUTONOMY-1 (owner decision AS10-AUTONOMY-2): the intent-A backup
+    # autonomy, in hours, the intent comparison starts from. Same default and
+    # bound as `DesignIntentSpec.backup_autonomy_h`.
+    backup_autonomy_h: float = Field(default=BACKUP_AUTONOMY_DEFAULT_H, gt=0, le=BACKUP_AUTONOMY_MAX_H,
+                                     allow_inf_nan=False)
+    # AS-17 (owner decision FILL-10-2): the point-of-connection X/R the network
+    # operator gives; None = not entered (the grid-readiness scorecard assumes one).
+    poc_xr: float | None = Field(default=None, gt=0, le=POC_XR_MAX, allow_inf_nan=False)
 
 
 class UpdateProjectSettingsRequest(BaseModel):
@@ -833,7 +1021,19 @@ class UpdateProjectSettingsRequest(BaseModel):
     PATCH: only the keys present are written, read via `exclude_unset`.
     """
 
+    # Unknown keys are refused, so a misspelled setting is a 422 rather than a
+    # 200 that changed nothing.
+    model_config = ConfigDict(extra="forbid")
+
     derive_lengths_from_geometry: StrictBool | None = None
+    # Finite, > 0 and bounded; a bool or a string is refused. null = default.
+    backup_autonomy_h: Annotated[
+        float, Field(strict=True, gt=0, le=BACKUP_AUTONOMY_MAX_H, allow_inf_nan=False)
+    ] | None = None
+    # Finite, > 0 and at most 100; a bool or a string is refused. null = none entered.
+    poc_xr: Annotated[
+        float, Field(strict=True, gt=0, le=POC_XR_MAX, allow_inf_nan=False)
+    ] | None = None
 
 
 class ProjectInfo(BaseModel):
@@ -847,6 +1047,10 @@ class ProjectInfo(BaseModel):
     bus_count: int
     snapshot_count: int
     objective: float | None = None
+    #: A finished Guided (Energy Hub) study was saved with the project
+    #: (``metadata.json`` ``eh_study_done``; issue 23). False for a project
+    #: saved before it was recorded, until its next save.
+    study_finished: bool = False
     # True when the project dir contains an orphaned `*.tmp` sibling — left
     # behind by `_atomic_write_with` if the process was killed mid-save.
     # The main `network.nc` is still the previous good version (atomic rename
@@ -866,6 +1070,13 @@ class ProjectInfo(BaseModel):
     # a handle to delete the row) or purged (a project on an unmounted share
     # would be destroyed).
     missing: bool = False
+    # The caller's access: "edit" or "view" (project-viewer-role 01), from
+    # `project_acl.project_role`. None where the route does not report it.
+    my_access: str | None = None
+    # Whether the caller may change membership, and who owns the project: the
+    # Share button and the viewer's "ask <owner>" line (project-viewer-role 05).
+    can_manage_members: bool | None = None
+    owner_email: str | None = None
     # Name of the parent project (None = root scenario, not a child).
     # A non-null value means this project is a scenario branched off another.
     # The frontend reconstructs the scenario tree by walking these pointers.
@@ -895,6 +1106,10 @@ class ProjectInfo(BaseModel):
     study_owned: bool = False
     owner_study_id: str | None = None
     owner_study_name: str | None = None
+    # A scenario-bundle fork (DC chain 31): listed as a child scenario of its
+    # base, marked with its bundle, by `forks.is_bundle_owned`'s rule.
+    bundle_owned: bool = False
+    owner_bundle_id: str | None = None
     # Per-project settings from `metadata.json` (plan M2). Defaults when the
     # project has never been saved or its metadata predates the table.
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
@@ -959,6 +1174,27 @@ class RenameProjectRequest(BaseModel):
     new_name: str = Field(..., min_length=1, max_length=64)
 
 
+class CompareStudy(BaseModel):
+    """The headline of a project's saved, finished Guided (Energy Hub) study,
+    as Compare shows it side by side (issue 23). Read from the study's report
+    (``ReferenceDesignReport``)."""
+
+    #: ``current`` when the study ran on the network as saved; ``out_of_date``
+    #: when the network was edited after it ran, or that cannot be told.
+    state: Literal["current", "out_of_date"]
+    #: EUR, excluding the cost of shed load; ``period_basis`` says per year
+    #: (``single_period``) or a multi-period NPV.
+    cost_at_target_eur: float | None = None
+    period_basis: str | None = None
+    #: Unserved energy reached and allowed, ‱ of demand.
+    achieved_ens_permyriad: float | None = None
+    ens_cap_permyriad: float | None = None
+    #: Expected loss of load, h per year (Monte Carlo).
+    mc_lole_h: float | None = None
+    #: True on a pass verdict, False on a fail, None when no goal was set.
+    certified: bool | None = None
+
+
 class CompareState(BaseModel):
     """
     Compact snapshot of a non-active project's state, suitable for
@@ -1017,6 +1253,9 @@ class CompareState(BaseModel):
     scenario_type: str | None = None
     created_at: str | None = None
     last_saved: str | None = None
+    # The saved Guided (Energy Hub) study's headline, or None when the
+    # project has no finished study (issue 23).
+    eh_study: CompareStudy | None = None
 
 
 # ── Results-Summary types (Compare Scenarios v2) ─────────────────────────────
@@ -1166,7 +1405,12 @@ class LineLoadingEntry(BaseModel):
     # Hours where loading ≥ 0.99 — proxy for "binding N-0 thermal limit".
     # Already snapshot-weight × period-year multiplied so a representative-
     # week network reports the equivalent annual hour count.
-    binding_hours: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    # None: not evaluated because the importer assumed this rating (below). A 0 would
+    # read as "never binding", a pass on a rating the file never stated.
+    binding_hours: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
+    # The importer assumed this rating (s_nom_source/p_nom_source == "assumed"):
+    # loading stays, binding hours are not evaluated against it (psse-import 06).
+    rating_assumed: bool = False
 
 
 class LoadingComparison(BaseModel):
@@ -1184,6 +1428,8 @@ class LoadingComparison(BaseModel):
     # Ordered by peak loading (descending) on the SCENARIO-WIDE aggregate so
     # the worst-loaded branches surface first. Frontend renders top-N.
     lines: list[LineLoadingEntry] = Field(default_factory=list)
+    # Branches whose rating is assumed; left out of the binding-hours figures.
+    assumed_rating_count: int = 0
 
 
 class CarrierPriceStats(BaseModel):
@@ -1219,6 +1465,10 @@ class PricesComparison(BaseModel):
     # default zero, not a measurement — see ADR-0001. True guarantees the
     # figures were computed from a solved network.
     available: bool = False
+    # Why `available` is False when a reason is known: "mip_duals_not_marginal"
+    # on an integer (MIP) solve, whose 0.0 bus prices are not prices
+    # (assistant-assurance 17).
+    unavailable_reason: str | None = None
     # Sampled duration curve. Index 0 = highest price (0th percentile), index
     # 100 = lowest. Empty for unsolved networks.
     duration_curve: list[float] = Field(default_factory=list)
@@ -1278,16 +1528,16 @@ class CarrierEconomics(BaseModel):
     are in M€.
     """
 
-    revenue_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    revenue_meur: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Headline total OPEX = gen + charge + curtailment + lost_load.
-    opex_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    opex_meur: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Marginal-cost OPEX from generators on this carrier (Σ p × mc × w).
     # NOT storage charge cost (that's split out into storage_charge_cost_meur).
     gen_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     # Net cost the storage units paid for charging — Σ |charge| × bus_price × w.
     # Can be NEGATIVE when bus prices are negative during charging hours
     # (e.g. solar-curtailment-driven negative AC prices).
-    storage_charge_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    storage_charge_cost_meur: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Renewable curtailment penalty Σ over carrier's generators of
     # (max_p_max_pu × p_nom_opt − dispatch) × curtailment_cost × weights.
     curtailment_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
@@ -1296,7 +1546,7 @@ class CarrierEconomics(BaseModel):
     lost_load_cost_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     capex_meur: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
     dispatch_gwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
-    lcoe_eur_per_mwh: CarrierPeriodValue = Field(default_factory=CarrierPeriodValue)
+    lcoe_eur_per_mwh: CarrierPeriodValue | None = Field(default_factory=CarrierPeriodValue)
     # Grid-to-process shortfall (ticket 04): Σ shortfall-generator dispatch × its lost-production value × w. Lost
     # revenue, NOT part of opex_meur, booked under the product bus's carrier. None where the carrier has no
     # shortfall generator, or (with lost_production_flag "lost_production_value_missing") where one has no value
@@ -1353,6 +1603,10 @@ class EconomicsComparison(BaseModel):
     # cost on average?"; this list answers "which individual electrolyser
     # is most/least competitive in scenario A vs B?".
     per_asset_lcoh: list[AssetLCOHEntry] = Field(default_factory=list)
+    # "mip_duals_not_marginal" on an integer (MIP) solve: every figure priced at the bus duals is None
+    # (revenue, storage charge cost, the opex and LCOE that hold a charge cost) and per_asset_lcoh is
+    # empty (assistant-assurance 17). Left out of the JSON when None, so an LP serialises as before.
+    unavailable_reason: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class CurtailmentComparison(BaseModel):

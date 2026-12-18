@@ -22,6 +22,10 @@ kept, 29 Feb dropped) and taken as start-year money, no conversion; the ledger s
 """
 from __future__ import annotations
 
+import importlib.util
+import pathlib
+import sys
+
 import numpy as np
 import pandas as pd
 
@@ -33,6 +37,8 @@ PACK_VERSION = "2026-10-26"
 # ── The plant and the connection (owner Q-IPP2 = A, Q-IPP3 = A) ────────────
 WIND_MW = 60.0
 PV_MWP = 50.0
+PV_DC_AC_RATIO = 1.2   # TCU06-AC-1: the plant's DC/AC ratio
+PV_MW_AC = PV_MWP / PV_DC_AC_RATIO   # p_nom is the AC rating (about 41.7 MW)
 EXPORT_MW = 70.0
 IMPORT_MW = 20.0
 BESS_MAX_MW = 50.0
@@ -106,6 +112,19 @@ def profiles(year: int = YEAR) -> tuple[pd.Series, pd.Series]:
     return (pd.Series(wind.to_numpy(dtype=float), index=idx), pd.Series(pv, index=idx))
 
 
+def _cpu_stable_fn():
+    """``eh_templates._cpu_stable`` (the one copy), via the module key eh_site uses."""
+    key = "_eh_templates_for_site"
+    mod = sys.modules.get(key)
+    if mod is None:
+        path = pathlib.Path(__file__).resolve().with_name("eh_templates.py")
+        spec = importlib.util.spec_from_file_location(key, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return mod._cpu_stable
+
+
 def price_shape(case: str = "base", year: int = YEAR) -> pd.Series:
     """An illustrative hourly day-ahead price (EUR/MWh, 2030 money, UTC): never market data.
     Another ``year`` gets the same values re-dated (hour of year kept)."""
@@ -117,9 +136,12 @@ def price_shape(case: str = "base", year: int = YEAR) -> pd.Series:
     if case == "cannibalised":
         s["solar_dip"] = CANNIBALISED_SOLAR_DIP
     rng = np.random.default_rng(PRICE_SEED)
-    p = (s["level"] + s["winter"] * np.cos(2 * np.pi * (doy - 15) / 365.25)
-         + s["evening"] * np.exp(-((h - 19) ** 2) / 6.0)
-         + s["morning"] * np.exp(-((h - 8) ** 2) / 4.0)
+    stable = _cpu_stable_fn()
+    # Array np.exp/np.sin/np.cos last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+    # float.hex, so round right after the call (#1881, _cpu_stable).
+    p = (s["level"] + s["winter"] * stable(np.cos(2 * np.pi * (doy - 15) / 365.25))
+         + s["evening"] * stable(np.exp(-((h - 19) ** 2) / 6.0))
+         + s["morning"] * stable(np.exp(-((h - 8) ** 2) / 4.0))
          - s["solar_dip"] * sun.to_numpy()
          - s["wind_dip"] * (wind.to_numpy() - wind.mean())
          + rng.normal(0.0, s["noise"], len(idx)))
@@ -168,12 +190,14 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
     # Forced-size candidates (G5): the investment case counts their capex and the
     # counterfactual (the site without its candidates) is empty.
     for name, carrier, mw, tech in (("wind_farm", "wind", WIND_MW, "onwind"),
-                                    ("pv_plant", "solar", PV_MWP, "solar-utility")):
+                                    ("pv_plant", "solar", PV_MW_AC, "solar-utility")):
         n.add("Generator", name, bus="poi", carrier=carrier, p_nom=mw, p_nom_extendable=True,
               p_nom_min=mw, p_nom_max=mw, marginal_cost=0.0)
+        if name == "pv_plant":
+            n.generators.loc[name, "dc_ac_ratio"] = PV_DC_AC_RATIO
         _price(n, "generators", name, tech)
     n.generators_t.p_max_pu = pd.DataFrame({"wind_farm": wind.to_numpy(),
-                                            "pv_plant": sun.to_numpy()}, index=idx)
+                                            "pv_plant": np.minimum(sun.to_numpy() * PV_DC_AC_RATIO, 1.0)}, index=idx)
     n.add("StorageUnit", "bess", bus="poi", carrier="battery", p_nom=0.0,
           p_nom_extendable=True, p_nom_max=BESS_MAX_MW, max_hours=BESS_HOURS,
           efficiency_store=BESS_EFF, efficiency_dispatch=BESS_EFF,
@@ -383,6 +407,7 @@ def _write_csv(p: pd.Series, path) -> None:
 
 
 def write_price_series(out_dir, planning=None) -> None:
+    import hashlib
     import json
     import pathlib
 
@@ -393,7 +418,12 @@ def write_price_series(out_dir, planning=None) -> None:
         _write_csv(price_shape(case, year), d / f"{case}.csv")
     for name, spec in OBSERVED.items():
         _write_csv(observed_series(name, year), d / spec["file"])
-    (d / "meta.json").write_text(json.dumps(series_meta(year), indent=2, sort_keys=True) + "\n")
+    meta = series_meta(year)
+    for entry in meta["series"]:
+        # The content hash the harness verifies before it admits a case that names this
+        # series (study harness 14, I8); the one writer, so a file and its hash never differ.
+        entry["sha256"] = hashlib.sha256((d / entry["file"]).read_bytes()).hexdigest()
+    (d / "meta.json").write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
 
 
 # ── The ledger and the registration ────────────────────────────────────────
@@ -421,14 +451,14 @@ def _ledger(planning=None) -> list[dict]:
         {"item": "bidding zone", "value": "DE-LU", "source": "assumed",
          "note": "re-derived from the pin once it is set"},
         {"item": "export limit", "value": f"{EXPORT_MW:g} MW (grid_export)", "source": "assumed",
-         "note": f"from the connection offer; below the plants' {WIND_MW + PV_MWP:g} MW "
-                 f"(overbuild {(WIND_MW + PV_MWP) / EXPORT_MW:.2f})"},
+         "note": f"from the connection offer; below the plants' {WIND_MW + PV_MW_AC:.1f} MW "
+                 f"(overbuild {(WIND_MW + PV_MW_AC) / EXPORT_MW:.2f})"},
         {"item": "import limit", "value": f"{IMPORT_MW:g} MW (grid_import)", "source": "assumed",
          "note": "auxiliaries and battery grid charging"},
         {"item": "wind farm", "value": f"{WIND_MW:g} MW, fixed new build", "source": "pack",
          "note": f"onwind costs from defaults pack {PACK_VERSION}; forced size (the IC counts "
                  "the capex)"},
-        {"item": "PV plant", "value": f"{PV_MWP:g} MWp, fixed new build", "source": "pack",
+        {"item": "PV plant", "value": f"{PV_MWP:g} MWp ({PV_MW_AC:.1f} MW AC at DC/AC {PV_DC_AC_RATIO:g}), fixed new build", "source": "pack",
          "note": f"solar-utility costs from defaults pack {PACK_VERSION}"},
         {"item": "battery", "value": f"candidate 0–{BESS_MAX_MW:g} MW at {BESS_HOURS:g} h, "
                                      f"round trip {BESS_EFF ** 2:.2f}", "source": "pack",

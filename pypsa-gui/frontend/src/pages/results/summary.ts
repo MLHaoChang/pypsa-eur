@@ -30,7 +30,7 @@ export interface EmissionsPayload {
   total_tCO2: number
   caps: Array<{
     name: string; investment_period: number | null; scope: 'period' | 'horizon'
-    cap_tCO2: number | null; used_tCO2: number; shadow_price_eur_per_tCO2: number; binding: boolean
+    cap_tCO2: number | null; used_tCO2: number; shadow_price_eur_per_tCO2: number | null; binding: boolean | null
   }>
   by_period: Array<{ period: number | string; total_tCO2: number }>
 }
@@ -67,6 +67,17 @@ const CAPACITY_UNIT: Record<string, 'MW' | 'MWh'> = { Generator: 'MW', StorageUn
 
 type StatsRow = Record<string, unknown>
 
+/** Template-e2e 18: a `grid` Generator is the wholesale supply beyond the point of connection, not a size
+ *  the site has or built. Its p_nom is a placeholder (500 MW behind the data centre's 40 MW connection,
+ *  100 MW behind the island microgrid's open tie), so it is not a key capacity: what the site can import
+ *  is the connection's rating. */
+const isGridSupply = (component: string, carrier: string) => component === 'Generator' && /^grid$/i.test(carrier.trim())
+
+/** Whether the statistics carry a grid supply `capacityRows` leaves out (the card says so). */
+export function hasGridSupply(stats: StatsRow[] | null | undefined): boolean {
+  return !!stats?.some(r => isGridSupply(String(r.component ?? r.level_0 ?? ''), String(r.carrier ?? r.level_1 ?? '')))
+}
+
 function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
@@ -75,7 +86,7 @@ function num(v: unknown): number | null {
  * The capacity card from `/results/statistics` (PyPSA `n.statistics()`): one row per (component, carrier), largest
  * first. The index columns arrive unnamed (`level_0`, `level_1`) from PyPSA 1.1. A multi-period table has
  * "<metric> | <period>" columns: the selected period's, or the last period's (the fleet at the end of the
- * horizon) when none is selected.
+ * horizon) when none is selected. The grid supply is left out (`isGridSupply`).
  */
 export function capacityRows(stats: StatsRow[] | null | undefined, period: Period): CapacityRow[] {
   if (!stats?.length) return []
@@ -91,6 +102,7 @@ export function capacityRows(stats: StatsRow[] | null | undefined, period: Perio
     const component = String(r.component ?? r.level_0 ?? '')
     const carrier = String(r.carrier ?? r.level_1 ?? '')
     const unit = CAPACITY_UNIT[component]
+    if (isGridSupply(component, carrier)) continue
     const capacity = num(r[col('Optimal Capacity')])
     if (!unit || capacity == null || capacity <= 0) continue
     const installed = num(r[col('Installed Capacity')]) ?? 0
@@ -100,10 +112,22 @@ export function capacityRows(stats: StatsRow[] | null | undefined, period: Perio
 }
 
 export interface LostLoadPayload {
-  total_mwh: number
-  total_cost_eur: number
-  voll_eur_per_mwh: number
+  total_mwh: number | null
+  total_cost_eur: number | null
+  voll_eur_per_mwh: number | null
   shed_hours?: { total: number; by_period: Record<string, number> }
+}
+
+/** The lost-load totals a reader may hold (any of them null or absent). */
+export type LostLoadMeta = Partial<Pick<LostLoadPayload, 'total_mwh' | 'total_cost_eur' | 'voll_eur_per_mwh'>>
+
+/** The lost-load payload's VOLL (€/MWh), else cost / MWh from two known
+ *  totals with MWh > 0 (pre-fix payloads, stale caches); null when neither is
+ *  known — an unknown VOLL prices nothing, never at €0. */
+export function vollOf(ll: LostLoadMeta | null | undefined): number | null {
+  if (ll?.voll_eur_per_mwh != null) return ll.voll_eur_per_mwh
+  return ll?.total_mwh != null && ll.total_mwh > 0 && ll.total_cost_eur != null
+    ? ll.total_cost_eur / ll.total_mwh : null
 }
 
 export interface ReserveMarginSummary {

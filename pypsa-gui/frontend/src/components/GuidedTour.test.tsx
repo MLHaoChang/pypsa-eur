@@ -418,3 +418,49 @@ describe('GuidedTour optional steps (P30 B7)', () => {
     expect(tourSeen('late')).toBe(true)
   })
 })
+
+describe('GuideButton auto-offer (TOUR-AUTO-1)', () => {
+  it('opens the tour once per project, then stays opt-in', async () => {
+    window.localStorage.clear()
+    const { GuideButton } = await import('./GuidedTour')
+    const view = (p: string | null) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <GuideButton tourId="demo" testId="g" autoOfferFor={p} />
+      </QueryClientProvider>)
+    const r = render(view(null))
+    expect(screen.queryByTestId('guide-tour')).toBeNull()
+    r.unmount()
+    const a = render(view('A'))
+    expect(await screen.findByTestId('guide-tour')).toBeTruthy()
+    a.unmount()
+    render(view('A'))
+    expect(screen.queryByTestId('guide-tour')).toBeNull()
+  })
+})
+
+// OJ-05: the tour offered on entering Guided (TOUR-AUTO-1) can appear while the
+// Ctrl+K palette is open; it must not take the keyboard from that modal, or the
+// palette's Enter presses the tour's Next instead.
+describe('GuidedTour focus', () => {
+  it('takes focus on Next when nothing modal is open', async () => {
+    renderWith(<GuideButton tourId="demo" testId="start" autoOfferFor="p1" />)
+    await screen.findByTestId('guide-step-title')
+    expect(document.activeElement).toBe(screen.getByTestId('guide-next'))
+  })
+
+  it('leaves focus in an open modal dialog', async () => {
+    const user = userEvent.setup()
+    renderWith(
+      <div>
+        <div role="dialog" aria-modal="true" aria-label="Command palette">
+          <input data-testid="palette-input" autoFocus />
+        </div>
+        <GuideButton tourId="demo" testId="start" autoOfferFor="p2" />
+      </div>)
+    await screen.findByTestId('guide-step-title')
+    const input = screen.getByTestId('palette-input')
+    expect(document.activeElement).toBe(input)
+    await user.keyboard('{Enter}')
+    expect(screen.getByTestId('guide-tour').textContent).toMatch(/1\/3/)
+  })
+})

@@ -169,7 +169,7 @@ export function DataGrid<T extends Record<string, unknown>>({
         )}
         {!isLoading && rows.length === 0 && (
           <div className="p-8 text-center text-muted text-sm">
-            No data yet. {onAdd && <button onClick={onAdd} className="text-accent underline">Add the first entry</button>}
+            No data yet. {onAdd && <button onClick={onAdd} className="text-link underline">Add the first entry</button>}
           </div>
         )}
       </div>

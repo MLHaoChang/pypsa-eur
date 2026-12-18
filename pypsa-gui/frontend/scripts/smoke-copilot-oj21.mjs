@@ -88,6 +88,10 @@ try {
   assert(imported.ok(), `NetCDF import failed: ${imported.status()}`)
   const saved = await context.request.post(base + '/api/projects/oj-grid', { headers })
   assert(saved.ok(), `Native project creation failed: ${saved.status()}`)
+  // A missing site location blocks Run (template-e2e 01): confirm the fixture's site coordinates.
+  const anchored = await context.request.put(base + '/api/projects/oj-grid/site-anchor', { headers,
+    data: { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: 0 } })
+  assert(anchored.ok(), `Site anchor failed: ${anchored.status()}`)
   await context.route(url => ['http:', 'https:'].includes(url.protocol) && url.hostname !== '127.0.0.1', route => route.abort())
   await page.addInitScript(() => {
     localStorage.setItem('network-diagram:current-project', 'oj-grid')
@@ -132,9 +136,9 @@ try {
     assert.equal(await page.getByText(/wants to use preview project changes/i).count(), 0, 'no card for the preview')
     const rows = await shown.getByTestId('chat-edit-row-typed').allInnerTexts()
     assert.equal(rows.length, 3, rows.join('\n'))
-    const capacity = mode === 'guided' ? 'Capacity' : 's_nom'
-    assert.match(rows[0], new RegExp(`L1'?\\s+${capacity}\\s+(?:Show in Properties\\s+)?300\\s+500\\s+MVA`), rows[0])
-    assert.match(rows[1], new RegExp(`L2'?\\s+${capacity}\\s+(?:Show in Properties\\s+)?300\\s+450\\s+MVA`), rows[1])
+    const capacity = 'Capacity'
+    assert.match(rows[0], new RegExp(`L1”?\\s+${capacity}\\s+(?:Show in Properties\\s+)?300\\s+500\\s+MVA`), rows[0])
+    assert.match(rows[1], new RegExp(`L2”?\\s+${capacity}\\s+(?:Show in Properties\\s+)?300\\s+450\\s+MVA`), rows[1])
     assert.match(rows[2], /Battery[\s\S]*150[\s,.]?000\s+EUR\/MW/, rows[2])
     shots[`card_${mode}`] = `oj21-card-${mode}.png`
     await page.screenshot({ path: path.join(artifacts, shots[`card_${mode}`]) })
@@ -151,7 +155,7 @@ try {
   assert.deepEqual(await read(), [500, 450, 150000], 'native read-back')
   const words = await receipt.innerText()
   assert.match(words, /Read back from the project/)
-  assert.match(words, /Results are now stale/)
+  assert.match(words, /Results are now out of date/)
   assert(await page.getByTestId('chat-edit-undo').last().isVisible(), 'the receipt offers undo')
   shots.receipt = 'oj21-receipt-expert.png'
   await page.screenshot({ path: path.join(artifacts, shots.receipt) })
@@ -163,7 +167,7 @@ try {
   await undo.waitFor({ timeout: 60000 })
   shots.undo = 'oj21-undo-expert.png'
   await undo.screenshot({ path: path.join(artifacts, shots.undo) })
-  assert.match(await undo.innerText(), /Battery[\s\S]*inv_power_overnight/, 'the undo card names the battery')
+  assert.match(await undo.innerText(), /Battery[\s\S]*Power part: overnight cost/, 'the undo card names the battery')
   await page.getByTestId('chat-confirm-approve').last().click()
   for (let i = 0; JSON.stringify(await read()) !== JSON.stringify(BEFORE); i += 1) {
     assert(i < 60, `undo did not restore all three: ${JSON.stringify(await read())}`)

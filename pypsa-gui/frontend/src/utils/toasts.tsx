@@ -49,7 +49,7 @@ export function confirmToast(
           className={
             'px-2 py-1 rounded text-[11px] font-semibold transition-colors ' +
             (danger
-              ? 'bg-danger text-white hover:bg-danger/80'
+              ? 'bg-danger text-on-status hover:bg-danger/90'
               : 'bg-accent text-white hover:bg-accent/80')
           }
         >
@@ -214,4 +214,16 @@ export function showUndoToast(
     ),
     { duration },
   )
+}
+
+/**
+ * A refused Properties save: ONE toast. The response interceptor has already
+ * toasted the backend sentence (under the sentence as its id), so that one is
+ * replaced by "Save failed: <sentence>" instead of stacking beside it. Shown
+ * top-centre: the Save button sits at the bottom of the panel or Guided
+ * drawer, where a bottom-right toast covered it.
+ */
+export function saveFailedToast(sentence: string): void {
+  toast.remove(sentence)
+  toast.error(`Save failed: ${sentence}`, { id: 'save-failed', position: 'top-center' })
 }

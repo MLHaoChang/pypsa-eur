@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The assistant's solver progress no longer stops behind a proxy that closes quiet connections. The server now sends a keepalive every 15 s while it waits, and a final frame whenever it ends the stream itself. A connection that closes without that frame is resumed, with a capped number of retries.

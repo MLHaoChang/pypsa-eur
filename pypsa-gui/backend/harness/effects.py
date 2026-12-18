@@ -7,11 +7,35 @@ import socket
 import time
 import uuid
 
+from typing import Literal
+
 from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt
 
 from harness.durable import network_guard, transaction
 from services import assurance_records as records, workflow_tools
 from services.pypsa_service import PyPSAService
+
+
+class UpdateComponentArguments(BaseModel):
+    """Exact arguments of the one checked effect: static inputs from records.INPUT_METRICS."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    component_class: Literal[tuple(records.INPUT_METRICS)]
+    name: str = Field(min_length=1, max_length=128)
+    attrs: dict[str, StrictInt | StrictFloat] = Field(min_length=1)
+
+
+class EffectContract(BaseModel):
+    """Published guard schema (A0.4); `validate` adds the domain checks it cannot express."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: Literal[1]
+    operation_id: str = Field(min_length=36, max_length=36)
+    project_id: str = Field(min_length=1, max_length=128)
+    tool_name: Literal["update_component"]
+    arguments: UpdateComponentArguments
+    before_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 def refuse():
@@ -78,6 +102,7 @@ def validate(value):
         for k, v in attrs.items()
     ):
         raise ValueError("invalid_domain_value")
+    EffectContract.model_validate(value)
     return json.loads(json.dumps(value, allow_nan=False))
 
 
@@ -113,7 +138,8 @@ def reserve(turn, args):
             ctx.project_uuid != contract["project_id"]
             or turn.session.abort_event.is_set()
             or ctx.solver_state.get("status") == "running"
-            or workflow_tools._network_input_fingerprint(ctx)
+            # Matched under every vouching recipe (FP-OLD-1).
+            or workflow_tools.matching_input_fingerprint(ctx, contract["before_sha256"])
             != contract["before_sha256"]
         ):
             refuse()
@@ -201,8 +227,10 @@ def reconcile(owner, operation_id, contract_sha256):
             refuse()
         if record["outcome"] in {"completed", "failed"}:
             return record
-        actual = workflow_tools._network_input_fingerprint(ctx)
-        if actual == record["expected_after_sha256"]:
+        # One walk; a recorded digest under any vouching recipe matches and is echoed (FP-OLD-1).
+        _newest, digests = workflow_tools.input_digest_set(ctx)
+        if record["expected_after_sha256"] in digests:
+            actual = record["expected_after_sha256"]
             record.update(
                 outcome="completed",
                 actual_after_sha256=actual,
@@ -210,7 +238,8 @@ def reconcile(owner, operation_id, contract_sha256):
                 finished_at=record.get("finished_at", time.time()),
                 verification="independent_readback",
             )
-        elif actual == record["before_sha256"]:
+        elif record["before_sha256"] in digests:
+            actual = record["before_sha256"]
             record.update(
                 outcome="failed",
                 actual_after_sha256=actual,
@@ -224,13 +253,22 @@ def reconcile(owner, operation_id, contract_sha256):
         return record
 
 
-def execute(turn, tool_name, args, handler):
+def execute(turn, tool_name, args, handler, *, gate_note):
     """
     Runs inside the ordinary handler worker AFTER existing confirmation.
 
     Keep validation, reservation, handler and read-back under the project lock.
     No handler JSON can create a completion receipt. An interrupted reservation
     blocks retries; a late worker can finish its own reservation only.
+
+    `handler` runs behind the row-write gate (`harness.write_gate`, AA 49 item 1):
+    `gate_note` is the note the loop wrapped it with, naming the context locked
+    here. The input fingerprint alone misses an extra edit outside the model
+    inputs (`n.meta`) and restores nothing; the gate diffs every path and puts
+    an extra edit back, so the call is refused with the network as it was.
+    Without a gate note for this context nothing runs. Above the gate's backup
+    cap the gate stages nothing and only the fingerprint judges (a known gap,
+    `harness/write_gate.py`).
     """
     contract = turn.operation_contract
     from harness.rollout import effects_enabled
@@ -273,8 +311,9 @@ def execute(turn, tool_name, args, handler):
         if (
             turn.effect_pending
             or ctx.solver_state.get("status") == "running"
-            or workflow_tools._network_input_fingerprint(ctx)
+            or workflow_tools.matching_input_fingerprint(ctx, contract["before_sha256"])
             != contract["before_sha256"]
+            or not _gated(gate_note, ctx)
         ):
             records.save(
                 {
@@ -290,24 +329,51 @@ def execute(turn, tool_name, args, handler):
         record = {**existing, "outcome": "running", "started_at": time.time()}
         # A durable reservation precedes any effect, including a handler failure.
         records.save(record, oid)
+        changed_paths = [
+            f"/{args['component_class']}/{args['name']}/{key}" for key in args["attrs"]
+        ]
         try:
             result = handler(**args)
+            gate = gate_note.get("gate") or {}
             actual = workflow_tools._network_input_fingerprint(ctx)
-            completed = actual == after and not (
-                isinstance(result, dict)
-                and (result.get("error") or result.get("ok") is False)
-            )
-            record.update(
-                outcome="completed" if completed else "uncertain",
-                actual_after_sha256=actual,
-                finished_at=time.time(),
-                changed_paths=[
-                    f"/{args['component_class']}/{args['name']}/{key}"
-                    for key in args["attrs"]
-                ],
-            )
+            if gate.get("rolled_back"):
+                # The gate put the extra edit back, and the asked cells with it.
+                completed = False
+                record.update(
+                    outcome="failed",
+                    verification=(
+                        "rolled_back_unreadable"
+                        if gate.get("unreadable")
+                        else "rolled_back_extra_edits"
+                    ),
+                    actual_after_sha256=actual,
+                    finished_at=time.time(),
+                    changed_paths=changed_paths,
+                    paths_extra=list(gate.get("paths_extra") or ()),
+                )
+            else:
+                completed = actual == after and not (
+                    isinstance(result, dict)
+                    and (result.get("error") or result.get("ok") is False)
+                )
+                record.update(
+                    outcome="completed" if completed else "uncertain",
+                    actual_after_sha256=actual,
+                    finished_at=time.time(),
+                    changed_paths=changed_paths,
+                )
         except Exception:
-            record.update(outcome="uncertain", finished_at=time.time())
+            gate = gate_note.get("gate") or {}
+            reverted = gate.get("refused") or (
+                "rolled_back_on_raise" if gate.get("rolled_back_on_raise") else None
+            )
+            if reverted:
+                # Nothing of the call stands: a known failure, not an unknown state.
+                record.update(
+                    outcome="failed", verification=reverted, finished_at=time.time()
+                )
+            else:
+                record.update(outcome="uncertain", finished_at=time.time())
             records.save(record, oid)
             turn.operations[oid] = record
             raise
@@ -323,3 +389,28 @@ def execute(turn, tool_name, args, handler):
                 "after_sha256": actual,
             }
         }
+
+
+def note_for_gate(args) -> dict | None:
+    """The write gate's note for a checked `update_component` (AA 49 item 1):
+    the cells it names, as the row-write note of the same cell write, so the
+    gate diffs and judges it as it does an ordinary turn's. `strict`: a diff
+    the gate cannot read rolls back too, where an ordinary write would stand."""
+    from harness import outcomes
+
+    note = outcomes.note_write(
+        "bulk_update_components",
+        {
+            "component_class": args.get("component_class"),
+            "names": [args.get("name")],
+            "updates": args.get("attrs"),
+        },
+    )
+    if note is not None:
+        note["strict"] = True
+    return note
+
+
+def _gated(note, ctx) -> bool:
+    """The loop wrapped the handler in the write gate with this note, on `ctx`."""
+    return isinstance(note, dict) and note.get("ctx") is ctx

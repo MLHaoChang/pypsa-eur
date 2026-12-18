@@ -21,9 +21,11 @@ import {
   ASSET_TYPES, deepFreeze, labelOf, matchType as matchTypeIn, validateAssetTypes,
   type AssetTypeSpec, type MatchComponent, type MatchContext, type MatchResult as MatchResultOf, type PyPSAClass,
 } from '../utils/assetTypes'
+import { assetColourToken, colourOf } from '../utils/cssTokens'
 
 export type { Match, MatchComponent, MatchContext, Port, PyPSAClass } from '../utils/assetTypes'
 export { labelOf, legendFor, type LegendEntry } from '../utils/assetTypes'
+import type { LegendEntry } from '../utils/assetTypes'
 
 export type Zone = 'north' | 'west' | 'east' | 'northeast' | 'south' | 'roof'
 
@@ -133,7 +135,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const eachBox = (each: number, word = 'box') => (each > 1 ? ` (each ${word} = ${each})` : '')
 const typeLabel = (id: string, carrier: string) => labelOf(ASSET_TYPES.find(t => t.id === id)!, carrier)
 
-const STEEL = '#e5e7eb'
+const STEEL = '--color-scene-steel'
 
 // Keyed by the shared type id; every ASSET_TYPES entry needs one and no key
 // may name a type the taxonomy lacks (checked when the library is built).
@@ -142,7 +144,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   pvRoof: {
     hero: 'pvTable', zone: 'roof',
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'pvRoof', params: { m2PerMwp: 6000, minMw: 0.05, rowLength: 10, tableDepth: 2, tableGap: 1, tiltDeg: 10, canopyHeight: 4, postColor: '#9ca3af' } },
+    geometry: { template: 'pvRoof', params: { m2PerMwp: 6000, minMw: 0.05, rowLength: 10, tableDepth: 2, tableGap: 1, tiltDeg: 10, canopyHeight: 4, postColor: '--color-scene-post' } },
     summary: s => `Rooftop PV: ${fmt(s.amount, 'MW')} (no land take)${eachBox(s.each, 'table')}`,
   },
   pv: {
@@ -156,13 +158,13 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   wind: {
     hero: 'turbine', zone: 'south',
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'turbineArray', params: { per: 5, hubHeight: 100, rotorDiameter: 140, spacingD: 4, perRow: 4, towerDiameter: 4, ratedRpm: 12, towerColor: STEEL, bladeColor: '#f3f4f6' } },
+    geometry: { template: 'turbineArray', params: { per: 5, hubHeight: 100, rotorDiameter: 140, spacingD: 4, perRow: 4, towerDiameter: 4, ratedRpm: 12, towerColor: STEEL, bladeColor: '--color-scene-blade' } },
     summary: s => `Wind turbines: ${fmt(s.amount, 'MW')} as ${s.count} × ${s.params.per} MW, ${s.params.hubHeight} m hub, ${s.params.rotorDiameter} m rotor${eachBox(s.each, 'turbine')}`,
   },
   gasTurbine: {
     zone: 'west',
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'plant', params: { minM2: 600, m2PerMw: 12, hallHeight: 20, extra: 'hrsg', extraHeight: 25, extraColor: '#9ca3af', stackDiameter: 6, stackHeight: 45, stackColor: '#9ca3af' } },
+    geometry: { template: 'plant', params: { minM2: 600, m2PerMw: 12, hallHeight: 20, extra: 'hrsg', extraHeight: 25, extraColor: '--color-scene-stack', stackDiameter: 6, stackHeight: 45, stackColor: '--color-scene-stack' } },
     // 30 m from a data hall: noise and exhaust separation from an occupied building (placeholder; NFPA 37 §4.1.4 asks only 1.5 m of a structure — the owner's norm sets this).
     placement: { keepOutM: [{ from: ['load'], m: 30 }] },
     summary: s => `Gas turbine plant (${s.carrier}): ${fmt(s.amount, 'MW')}`,
@@ -171,7 +173,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     // The Generator fallback: engine gensets, or a generic plant block named by its carrier (the shared label says which).
     hero: 'container', zone: 'west',
     size: { Generator: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { unitW: 12.2, unitD: 2.44, unitH: 2.9, per: 2.5, perRow: 6, gap: 3, extra: 'stack', extraColor: '#9ca3af', heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { unitW: 12.2, unitD: 2.44, unitH: 2.9, per: 2.5, perRow: 6, gap: 3, extra: 'stack', extraColor: '--color-scene-stack', heroable: true, anchor: 'emissive' } },
     // 30 m from a data hall: genset noise and exhaust separation from an occupied building (placeholder; NFPA 37 §4.1.4 asks only 1.5 m — the owner's norm sets this).
     placement: { keepOutM: [{ from: ['load'], m: 30 }] },
     summary: s => `${typeLabel('thermal', s.carrier)}: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'enclosure')}${eachBox(s.each)}`,
@@ -187,13 +189,13 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   pumpedHydro: {
     zone: 'south',
     size: { StorageUnit: { param: 'mwh', unit: 'MWh' } },
-    geometry: { template: 'reservoir', params: { minM2: 2500, m2PerMwh: 80, wallHeight: 6, powerhouseW: 20, powerhouseD: 15, powerhouseH: 10, waterColor: '#38bdf8', embankmentColor: '#a8a29e', powerhouseColor: '#64748b' } },
+    geometry: { template: 'reservoir', params: { minM2: 2500, m2PerMwh: 80, wallHeight: 6, powerhouseW: 20, powerhouseD: 15, powerhouseH: 10, waterColor: '--color-scene-water', embankmentColor: '--color-scene-embankment', powerhouseColor: '--color-scene-powerhouse' } },
     summary: s => `Pumped hydro: ${fmt(s.amount, 'MWh')}${s.mw != null ? ` / ${fmt(s.mw, 'MW')}` : ''}, upper basin ~${(s.areaM2 / 10_000).toFixed(1)} ha`,
   },
   caes: {
     zone: 'west',
     size: { StorageUnit: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'plant', params: { minM2: 400, m2PerMw: 10, hallHeight: 15, extra: 'receivers', mwPerReceiver: 50, extraColor: '#cbd5e1', stackDiameter: 0.01, stackHeight: 0.01, stackColor: '#9ca3af' } },
+    geometry: { template: 'plant', params: { minM2: 400, m2PerMw: 10, hallHeight: 15, extra: 'receivers', mwPerReceiver: 50, extraColor: '--color-scene-receiver', stackDiameter: 0.01, stackHeight: 0.01, stackColor: '--color-scene-stack' } },
     summary: s => `Compressed air storage: ${fmt(s.amount, 'MW')}`,
   },
   h2store: {
@@ -214,7 +216,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     // The StorageUnit fallback: battery containers (Phase 1 drew every StorageUnit so).
     hero: 'container', zone: 'east',
     size: { StorageUnit: { param: 'mwh', unit: 'MWh' }, Store: { param: 'e_nom', unit: 'MWh' } },
-    geometry: { template: 'unitGrid', params: { unitW: 6.1, unitD: 2.44, unitH: 2.9, per: 4, perRow: 8, gap: 1.5, extra: 'pcs', extraColor: '#a78bfa', heroable: true, anchor: 'fill' } },
+    geometry: { template: 'unitGrid', params: { unitW: 6.1, unitD: 2.44, unitH: 2.9, per: 4, perRow: 8, gap: 1.5, extra: 'pcs', extraColor: '--color-scene-pcs', heroable: true, anchor: 'fill' } },
     // Next to its transformer, else the yard: a BESS connects through its own MV transformer and short cable runs (owner decision O1; placeholder order).
     placement: { adjacentTo: ['transformer', 'switchyard'] },
     summary: s => `Battery storage: ${fmt(s.amount, 'MWh')}${s.mw != null ? ` / ${fmt(s.mw, 'MW')}` : ''} in ${plural(s.count, 'container')}${eachBox(s.each)}`,
@@ -231,7 +233,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   electrolyser: {
     hero: 'container', zone: 'west',
     size: { Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { unitW: 12.2, unitD: 2.44, unitH: 2.9, per: 5, perRow: 4, gap: 3, extra: 'bop', extraColor: '#67e8f9', heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { unitW: 12.2, unitD: 2.44, unitH: 2.9, per: 5, perRow: 4, gap: 3, extra: 'bop', extraColor: '--color-scene-bop', heroable: true, anchor: 'emissive' } },
     summary: s => `Electrolyser: ${fmt(s.amount, 'MW')} in ${plural(s.count, 'skid')}${eachBox(s.each)}`,
   },
   fuelCell: {
@@ -243,13 +245,13 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   heatPump: {
     hero: 'container', zone: 'west',
     size: { Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'unitGrid', params: { unitW: 6.1, unitD: 2.44, unitH: 2.9, per: 5, perRow: 6, gap: 2, extra: 'coolers', extraColor: '#cbd5e1', heroable: true, anchor: 'emissive' } },
+    geometry: { template: 'unitGrid', params: { unitW: 6.1, unitD: 2.44, unitH: 2.9, per: 5, perRow: 6, gap: 2, extra: 'coolers', extraColor: '--color-scene-cooler', heroable: true, anchor: 'emissive' } },
     summary: s => `${/resistive|boiler/i.test(s.carrier) ? 'Electric boiler' : 'Heat pumps'} (${s.carrier}): ${fmt(s.amount, 'MW')} in ${plural(s.count, 'skid')}${eachBox(s.each)}`,
   },
   chp: {
     zone: 'west',
     size: { Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'plant', params: { minM2: 300, m2PerMw: 20, hallHeight: 10, extra: 'heatExchanger', extraHeight: 4, extraColor: '#fdba74', stackDiameter: 2, stackHeight: 25, stackColor: '#9ca3af' } },
+    geometry: { template: 'plant', params: { minM2: 300, m2PerMw: 20, hallHeight: 10, extra: 'heatExchanger', extraHeight: 4, extraColor: '--color-scene-heat-exchanger', stackDiameter: 2, stackHeight: 25, stackColor: '--color-scene-stack' } },
     summary: s => `CHP plant (${s.carrier}): ${fmt(s.amount, 'MW')} fuel in`,
   },
 
@@ -264,7 +266,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     // The Load fallback: a data hall, sized from its IT load.
     hero: 'hall', zone: 'northeast',
     size: { Load: { param: 'p_set', unit: 'MW' }, Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'hall', params: { minM2: 200, m2PerMw: 800, aspect: 1.6, height: 12, roofColor: '#fbbf24' } },
+    geometry: { template: 'hall', params: { minM2: 200, m2PerMw: 800, aspect: 1.6, height: 12, roofColor: '--color-scene-roof' } },
     summary: s => `Load (${s.carrier || 'electricity'}): ${fmt(s.amount, 'MW')} peak, ~${Math.round(s.areaM2)} m² hall`,
   },
 
@@ -272,7 +274,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   transformer: {
     zone: 'north', flags: { bay: true, infrastructure: true },
     size: { Transformer: { param: 's_nom', unit: 'MVA' } },
-    geometry: { template: 'transformer', params: { clearance: 4, radiatorColor: '#93c5fd', bushingColor: STEEL } },
+    geometry: { template: 'transformer', params: { clearance: 4, radiatorColor: '--color-scene-radiator', bushingColor: STEEL } },
     // Midway between its two buses' yards, front (the +north flow side) towards the far bus — a transformer stands where its two voltage levels meet (owner decision O1, 2026-10-06).
     placement: { anchor: 'between', orientation: 'faceFar' },
     summary: s => `Transformer: ${fmt(s.amount, 'MVA')}${s.vHi && s.vLo ? ` ${s.vHi}/${s.vLo} kV` : ''}`,
@@ -281,7 +283,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
     // The Line and Link fallbacks: a feeder bay (HVDC links, pipelines, anything unmatched).
     zone: 'north', flags: { bay: true, infrastructure: true },
     size: { Line: { param: 's_nom', unit: 'MVA' }, Link: { param: 'p_nom', unit: 'MW' } },
-    geometry: { template: 'bay', params: { width: 6, depth: 4, gantryHeight: 6, slabColor: '#94a3b8' } },
+    geometry: { template: 'bay', params: { width: 6, depth: 4, gantryHeight: 6, slabColor: '--color-scene-slab' } },
     // In its own yard, the bay's gantry turned towards the bus the line leaves for (owner decision O1; the far bus must be a member for the bearing to be known).
     placement: { anchor: 'yard', orientation: 'faceFar' },
     summary: s => `${s.cls} to ${s.far ?? '?'}: ${fmt(s.amount, s.unit)}`,
@@ -289,20 +291,104 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   manifold: {
     zone: 'north', flags: { infrastructure: true },
     size: { Bus: { param: 'none', unit: '' } },
-    geometry: { template: 'manifold', params: { minWidth: 20, baseWidth: 12, widthPerBay: 6, depth: 10, pipeDiameter: 0.8, rackHeight: 3, pipeColor: '#fbbf24', padColor: '#d6d3d1', steelColor: STEEL } },
+    geometry: { template: 'manifold', params: { minWidth: 20, baseWidth: 12, widthPerBay: 6, depth: 10, pipeDiameter: 0.8, rackHeight: 3, pipeColor: '--color-scene-pipe', padColor: '--color-scene-manifold-pad', steelColor: STEEL } },
     summary: s => `${s.carrier} manifold: bus ${s.name}`,
   },
   switchyard: {
     // The Bus fallback: an AC/DC switchyard.
     zone: 'north', flags: { infrastructure: true },
     size: { Bus: { param: 'none', unit: '' } },
-    geometry: { template: 'yard', params: { minWidth: 30, baseWidth: 12, widthPerBay: 8, minDepth: 20, baseDepth: 10, depthVoltageCap: 400, kvPerDepthM: 10, padColor: '#cbd5e1', steelColor: STEEL } },
+    geometry: { template: 'yard', params: { minWidth: 30, baseWidth: 12, widthPerBay: 8, minDepth: 20, baseDepth: 10, depthVoltageCap: 400, kvPerDepthM: 10, padColor: '--color-scene-pad', steelColor: STEEL } },
     summary: s => `${s.vNom ?? 0} kV switchyard: bus ${s.name}`,
   },
 }
 
+/**
+ * Data-centre plant: types only the 3D view knows (no schematic or catalogue
+ * entry), matched by the component's name, each placed ahead of its class's
+ * fallback. Footprints are placeholder sizes (no per-kind footprint service
+ * exists); a user-entered asset footprint still overrides them. `before` is
+ * the shared type the extra is inserted ahead of.
+ */
+const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourToken'>; look: SiteAppearance }[] = [
+  {
+    before: 'load',
+    spec: { id: 'dcCooling', label: 'Cooling plant', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
+    // Sized from the cooling load; the fill gauge is what results colour by it (loading bands).
+    look: {
+      zone: 'northeast',
+      size: { Load: { param: 'p_set', unit: 'MW' } },
+      geometry: { template: 'unitGrid', params: { unitW: 8, unitD: 3, unitH: 3.5, per: 2, perRow: 4, gap: 2, extra: 'coolers', extraColor: '--color-scene-pcs', anchor: 'fill' } },
+      summary: s => `Cooling plant (placeholder size): ${fmt(s.amount, 'MW')} cooling load, ${plural(s.count, 'chiller')}`,
+    },
+  },
+  {
+    before: 'feeder',
+    spec: { id: 'dcSubstation', label: 'HV/MV substation', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
+    look: {
+      zone: 'north', flags: { bay: true, infrastructure: true },
+      size: { Link: { param: 'p_nom', unit: 'MVA' } },
+      geometry: { template: 'transformer', params: { clearance: 4, radiatorColor: '--color-scene-radiator', bushingColor: STEEL } },
+      placement: { anchor: 'between', orientation: 'faceFar' },
+      summary: s => `HV/MV substation transformer (placeholder size): ${fmt(s.amount, 'MVA')}`,
+    },
+  },
+  {
+    before: 'switchyard',
+    spec: { id: 'dcSwitchgear', label: 'MV switchgear building', icon: 'bus', match: [{ cls: 'Bus', name: /(^|[_\s-])mv([_\s-]|$)|switchgear/i }] },
+    look: {
+      zone: 'north', flags: { infrastructure: true },
+      size: { Bus: { param: 'none', unit: '' } },
+      geometry: { template: 'cube', params: { minSide: 12 } },
+      summary: s => `MV switchgear building (placeholder size): bus ${s.name}`,
+    },
+  },
+  {
+    before: 'bess',
+    spec: { id: 'dcUps', label: 'Battery / UPS room', icon: 'battery', match: [{ cls: 'StorageUnit', name: /ups/i }] },
+    look: {
+      zone: 'east',
+      size: { StorageUnit: { param: 'mwh', unit: 'MWh' } },
+      geometry: { template: 'unitGrid', params: { unitW: 6.1, unitD: 2.44, unitH: 2.9, per: 2, perRow: 6, gap: 1.5, anchor: 'fill' } },
+      placement: { adjacentTo: ['transformer', 'switchyard'] },
+      summary: s => `UPS battery room (placeholder size): ${fmt(s.amount, 'MWh')}${s.mw != null ? ` / ${fmt(s.mw, 'MW')}` : ''}`,
+    },
+  },
+]
+
+/** The DC kinds whose size is a placeholder until the user enters a footprint. */
+const PLACEHOLDER_KINDS: ReadonlySet<string> = new Set(DC_TYPES.map(d => d.spec.id))
+
+/**
+ * The legend with " (placeholder size)" on each DC kind that still has an
+ * object without a user footprint (`Class:name` in site.asset_footprints);
+ * the note goes once every object of the kind has one.
+ */
+export function withPlaceholderNote(
+  entries: readonly LegendEntry[],
+  objects: readonly { type: string; name: string; kind: string }[],
+  footprints: Readonly<Record<string, unknown>> | undefined,
+): LegendEntry[] {
+  return entries.map(e => PLACEHOLDER_KINDS.has(e.id) && objects.some(o => o.kind === e.id && !footprints?.[`${o.type}:${o.name}`])
+    ? { ...e, label: `${e.label} (placeholder size)` }
+    : e)
+}
+
+/** The shared types with the DC extras spliced in, and the extras' appearances. */
+function withDcTypes(types: readonly AssetTypeSpec[], appearance: Record<string, SiteAppearance>): { types: AssetTypeSpec[]; appearance: Record<string, SiteAppearance> } {
+  const out = [...types]
+  const look = { ...appearance }
+  for (const d of DC_TYPES) {
+    const colourToken = assetColourToken(d.spec.id)
+    const t = Object.defineProperty({ ...d.spec, colourToken } as AssetTypeSpec, 'color', { enumerable: true, get: () => colourOf(colourToken) })
+    out.splice(out.findIndex(x => x.id === d.before), 0, t)
+    look[d.spec.id] = d.look
+  }
+  return { types: out, appearance: look }
+}
+
 /** The shared types, each with its 3D appearance, in the shared (match) order. */
-function buildLibrary(types: readonly AssetTypeSpec[], appearance: Record<string, SiteAppearance>): AssetType[] {
+function buildLibrary({ types, appearance }: { types: readonly AssetTypeSpec[]; appearance: Record<string, SiteAppearance> }): AssetType[] {
   const ids = new Set(types.map(t => t.id))
   for (const id of Object.keys(appearance)) {
     if (!ids.has(id)) throw new Error(`asset library: appearance for '${id}', which utils/assetTypes.ts does not define`)
@@ -310,7 +396,9 @@ function buildLibrary(types: readonly AssetTypeSpec[], appearance: Record<string
   return types.map(t => {
     const a = appearance[t.id]
     if (!a) throw new Error(`asset library: type '${t.id}' has no 3D appearance`)
-    return { ...t, ...a }
+    // Spreading snapshots ASSET_TYPES' `color` getter; keep it live (per theme).
+    const e = { ...t, ...a }
+    return Object.defineProperty(e, 'color', { enumerable: true, get: () => colourOf(t.colourToken) })
   })
 }
 
@@ -346,7 +434,7 @@ export function validateLibrary(lib: readonly AssetType[]): void {
   }
 }
 
-export const DEFAULT_LIBRARY: readonly AssetType[] = deepFreeze(buildLibrary(ASSET_TYPES, APPEARANCE))
+export const DEFAULT_LIBRARY: readonly AssetType[] = deepFreeze(buildLibrary(withDcTypes(ASSET_TYPES, APPEARANCE)))
 validateLibrary(DEFAULT_LIBRARY)
 
 // ── matching ────────────────────────────────────────────────────────────────

@@ -98,8 +98,13 @@ def _rows(frame, sel, index) -> pd.DataFrame | None:
 def _raw_frames(n, result_df) -> dict:
     """Generator output, StorageUnit discharge and Link output at bus1 as
     SOLVED — NaN kept (the seam's intervals zero-fill, which would settle an
-    unknown hour confidently; review F5). A Store is not an EaaS asset, so
-    only StorageUnits discharge here (F4: no name collisions)."""
+    unknown hour confidently; review F5). A plain Store is not an EaaS asset
+    (F4: no name collisions); a split storage (AS-11) is, under its Store's
+    name, so a StorageUnit's contract settles the same after migration: its
+    discharge is the discharger Link's output at the AC bus. `split_dischargers`
+    maps each such Store to that Link."""
+    from services.solver.storage_inventory import results_splits
+
     sns = n.snapshots
 
     def frame(attr, col, names):
@@ -123,8 +128,21 @@ def _raw_frames(n, result_df) -> dict:
                 1.0 if eff is None else eff.get(c, 1.0))
         else:
             link_out[str(c)] = pd.Series(np.nan, index=sns)
-    return {"generators": gens, "storage_discharge": su.clip(lower=0.0),
-            "link_output": pd.DataFrame(link_out, index=sns)}
+    splits = {e.name: e.discharger for e in results_splits(n)}
+    split_dis = pd.DataFrame({name: (-p1[d].reindex(sns).astype(float) if p1 is not None and d in p1.columns
+                                     else pd.Series(np.nan, index=sns)) for name, d in splits.items()},
+                             index=sns)
+    return {"generators": gens, "storage_discharge": pd.concat([su, split_dis], axis=1).clip(lower=0.0),
+            "link_output": pd.DataFrame(link_out, index=sns), "split_dischargers": splits}
+
+
+def _refuse_double_count(contract, split_dischargers: dict) -> None:
+    """A contract naming both a split storage's Store and its discharger Link would settle the same MWh twice."""
+    ids = set(getattr(contract, "asset_ids", None) or ())
+    both = sorted(s for s, d in split_dischargers.items() if s in ids and d in ids)
+    if both:
+        raise _K.ContractError(f"contract {contract.id!r}: names both split storage {both[0]!r} and its "
+                               f"discharger {split_dischargers[both[0]]!r}; name one")
 
 
 def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
@@ -192,6 +210,7 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
             site_link_generation=cut_frame(site_links) if not site_links.empty else None)
         for c in cfg.contracts:
             try:
+                _refuse_double_count(c, raw["split_dischargers"])
                 got = _K.settle(c, inputs)
             except _K.ContractError as exc:
                 flags.append(f"contract_not_settled:{c.id}:{str(exc)[:160]}")
@@ -206,6 +225,83 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
                        for ln in got]
             lines.extend(got)
     return lines, flags
+
+
+#: The settlement stream of a reserve product's capacity payment (DC 06); the
+#: ledger books it as `ancillary`.
+RESERVE_STREAM = "reserve_capacity"
+#: What a reserve line does not value (GK B L7).
+RESERVE_NOT_MODELLED = ("activation energy and its price, cycling wear and non-delivery "
+                        "penalties are not modelled: capacity payments only")
+
+
+def reserve_lines(n, cfg, site_party: str = "site", *,
+                  backup: tuple[dict, frozenset] | None = None,
+                  read=None) -> tuple[list[_K.Line], list[str]]:
+    """One capacity-payment line per reserve product and period (DC 06):
+    Σ hours × price × committed MW over that period's snapshots, hours from
+    `reserve_weights` (the LP's), never the period weight (the investment case
+    applies the years). The counterparty pays the site. A missing or stale
+    solve (the products or floors changed since) is an amount of None flagged
+    `reserve_not_solved`, never 0; a directional product is flagged
+    `activation_not_valued`. ``backup`` defaults to the project's floors.
+    ``read`` (`reserve_products.solved_read`) is the caller's read of the
+    commitments, when it has one; the lines price its frame at the hours read
+    in the same bracket, never at a later reweighting (PG-13). No products: no
+    lines."""
+    from services.solver import reserve_products as RP
+
+    products = RP.products_of(cfg)
+    if not products:
+        return [], []
+    floors, _strings = RP.project_backup(n, cfg) if backup is None else backup
+    if read is None or (not read.flags and read.inputs != _digest_or_none(RP, products, floors)):
+        # A read taken for other products or floors is never priced here: read again (GK B P1).
+        read = RP.solved_read(n, lambda: RP.inputs_digest(products, floors))
+    frame, flags, hours, _inputs = read
+    if hours is None or not hours.index.equals(n.snapshots):
+        # No hours for these snapshots: no price, never 0 or a partial one (GK B P3).
+        frame, hours = None, None
+        flags = sorted({*flags, "reserve_not_solved"})
+    h = np.full(len(n.snapshots), np.nan) if hours is None else hours.to_numpy(dtype=float)
+    multi = isinstance(n.snapshots, pd.MultiIndex)
+    periods = list(n.snapshots.get_level_values(0).unique()) if multi else [None]
+    lines: list[_K.Line] = []
+    for prod in products:
+        price, price_flags = RP.bound_price(n, prod)
+        mw = None
+        if frame is not None:
+            cols = [c for c in frame.columns if c.rpartition(RP.SEP)[2] == prod.id]
+            mw = frame[cols].sum(axis=1).to_numpy(dtype=float) if cols else np.zeros(len(h))
+        base = [] if prod.direction == "symmetric" else ["activation_not_valued"]
+        for p in periods:
+            sel = (np.asarray(n.snapshots.get_level_values(0)) == p) if multi \
+                else np.ones(len(h), bool)
+            why = list(flags)
+            if mw is not None and price is None:
+                why += ["reserve_price_not_bound", *price_flags]
+            amount = None
+            if not why:
+                pr = price.to_numpy(dtype=float)[sel]
+                r = mw[sel]
+                if np.isfinite(pr).all() and np.isfinite(r).all():
+                    amount = float((h[sel] * pr * r).sum())
+                else:
+                    why.append("reserve_not_solved")
+            lines.append(_K.Line(period=None if p is None else int(p),
+                                 contract_id=f"reserve:{prod.id}", payer=prod.counterparty,
+                                 payee=site_party, value_stream=RESERVE_STREAM,
+                                 quantity_mwh=None, amount=amount,
+                                 flags=sorted(set(base + why))))
+    return lines, sorted(set(flags))
+
+
+def _digest_or_none(RP, products, floors) -> str | None:
+    """The current reserve inputs digest, or None when it cannot be read (then no handed read matches)."""
+    try:
+        return RP.inputs_digest(products, floors)
+    except Exception:  # noqa: BLE001 — unreadable reads again, and that read is stale
+        return None
 
 
 def _committed_ppa(n, c, got, sel, w_all, frame) -> list[_K.Line]:
@@ -312,6 +408,7 @@ def compute_billing(n, cfg, *, state: dict | None = None,
         store_billing_frames(state, _billing.compact_frames(bill))
     record = _SI.contracts_record(parsed)
     per_period = {_key(p): _period_payload(r) for p, r in bill.per_period.items()}
+    reserve, reserve_flags = reserve_lines(n, cfg, parsed.site_party)
     # Summary first, detail last: a chat reads the head of the payload (F7).
     return _json({
         "summary": {k: (None if v is None else {"total": v["total"],
@@ -324,9 +421,22 @@ def compute_billing(n, cfg, *, state: dict | None = None,
                       "retail": retail},
         "gap_summary": _gap_summary(gap),
         "per_period": per_period,
+        "export": _export(n, commercial),
         "gap": gap,
         "provenance": {**bill.provenance, "contracts": record},
+        # Reserve capacity payments (DC 06): only when the config has products.
+        **({"reserve": {"lines": [asdict(ln) for ln in reserve],
+                        "flags": reserve_flags, "not_modelled": RESERVE_NOT_MODELLED}}
+           if reserve else {}),
     })
+
+
+def _export(n, commercial) -> dict:
+    """Per period: the export's volume (MWh), revenue and average price; {} when the
+    config prices no export (guided-results 08)."""
+    from services.results.value_flows import export_block
+
+    return export_block(n, commercial)
 
 
 # ── the bill preview of a draft tariff (IC P3 WP3.7b) ──────────────────────

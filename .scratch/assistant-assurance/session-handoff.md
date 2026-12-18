@@ -9,6 +9,10 @@ Historical sections below describe earlier
 states and commands. The current [implementation status](implementation-status.md)
 and [API contracts](harness-contracts.md) supersede them. Independent domain/release
 approval remains pending.
+Per-metric domain review (issue 10 R5, 2026-11-27): see the R5 note in
+[coverage-ledger](coverage-ledger.md). The 38 rows still pending are tracked in
+[issue 29](issues/29-metric-ledger-unpinned-tolerances.md), and the 10 metrics with
+no checked profile are in `metric_ledger_pending.json`.
 Baseline: master d43809ae. Dictation PR 106 has merged; existing Claude/tool
 behavior remains the baseline. Do not reuse the old failed environment.
 
@@ -920,3 +924,193 @@ Regressions: `tests/assurance_acceptance` 205 passed; `tests/test_*assur*.py` wi
 
 Remaining for P1: A1.4-RETAINED (retained scoped results are still certified by an unkeyed hash; a server-keyed MAC on the envelope closes it), A1.3 historical as-of runs, A1.5 complete-source aggregates, A1.6/A1.7 validity and masks, the other `read_unvalidated` families, frontend `assurance_state`, SERIES-WINDOW, REVOKE-KIND.
 
+
+### 2026-10-28 — P1 tracer: A1.3 a completed run, checked as of its finish (issue 02)
+
+Policy version 1. `get_run_evidence` with an exact `run_id` is the fourth checked read (`run_metric_evidence`, `run-metrics/1`). Facts are the run's recorded metrics (`/<metric>`, `entity_id` = run id). The scope (kind, mode, `finished_at`, `unsaved_inputs`) is rebuilt from the manifest on every lookup. Failed, running, missing, malformed or unverifiable runs are refused before the handler with `run_not_checkable` (manifest `pypsa-gui/tool-error-kinds.d/claude-assurance-02-run-as-of.json`).
+
+`test_p1_run_as_of.py`: 38 cases; on master 25 of the first 36 fail and 11 pass (refusals that must stay refusals); after the change 38 pass. GK B (6) NOT OK @e4446459: a running or interrupted run was refused as "corrupt" (shape checks ran before the status check); the refusal test now asserts the status each message names (failed, running, interrupted, not found, corrupt), red on e4446459 for 3 of 5. Mutants, each red: no manifest digest on lookup (2), no fact re-derivation (1), no scope rebuild (3), no capture digest (1), no manifest shape check (1).
+
+Regressions: `tests/assurance_acceptance` with run-evidence, reference ladder, lv08 tools, inventory, dispositions, kinds manifest and JSON fragments: 898 passed, 6 skipped. `tests/test_*assur*.py` and the checked-answer pilot: 282 passed. `ChatPanel.manifest.test.tsx`: 458 passed.
+
+Remaining for P1: A1.5 complete-source aggregates, A1.6/A1.7 validity and masks, the other `read_unvalidated` families (run sections, `compare_project_runs`), frontend `assurance_state`, SERIES-WINDOW, REVOKE-KIND.
+
+### 2026-10-28 — P1 tracer: A1.4-RETAINED, a server-keyed record MAC (issue 02)
+
+Policy version 1. Every assurance record envelope carries `mac`: HMAC-SHA256 over the canonical `{id, record}`, keyed from `SECRET_KEY` and a 32-byte per-install key at `<app data>/assistant_assurance.key` (beside the record store, mode 0600). `load()` and `checked_charts.verify` read only through `unseal()`. `test_p1_retained_mac.py`: 8 cases; on the base 7 fail, 1 passes (a missing checksum was already refused); after the change 8 pass (`python -m pytest -q -o addopts='' tests/assurance_acceptance/test_p1_retained_mac.py`).
+
+Mutants, each red: no MAC comparison in `unseal` (5), no id in the MAC (2).
+
+Tests that rewrite a record to reach the deeper checks re-seal it with `records.seal(record, record_id)` (`test_p1_integrity`, `test_conversation_recovery`, `test_checked_charts`); `test_assurance_storage` reads the workers' key root. Regressions: `tests/assurance_acceptance` with conversation recovery/scope, checked charts, harness reliability and the navigation/drain/lock-policy files: 457 passed, 1 skipped; `tests/test_*assur*.py`: 277 passed.
+
+Not covered: replay of an older sealed version of a mutable record within 24 hours; pre-change unresolved operation reservations keep a quota slot. Records saved before this change, or after `SECRET_KEY` or the key file changes, read as unavailable.
+
+Remaining for P1: A1.6/A1.7 validity and masks, the other `read_unvalidated` families (run sections, `compare_project_runs`), frontend `assurance_state`, SERIES-WINDOW, REVOKE-KIND.
+
+### 2026-10-30 — P1 slices S1–S4 merged (issue 02)
+
+Each slice's details, GK B conditions, test counts and mutants are in the
+[issue](issues/02-evidence-identity-and-access.md) under its own heading; this
+entry records only where each landed.
+
+- **S1, one aggregate gap helper; pilot POLICY_VERSION** (#895, 497c3f17).
+  `assurance_records.aggregate_gaps` names the gaps for both aggregate paths;
+  handler JSON byte-equal to master's on 19 scenarios; 14 of 14 gap-swap mutants
+  killed (`aggregate_gap_mutations.py`).
+- **S2, REPLAY** (#898, 904fc506). A DB high-water mark (`assurance_record_seq`,
+  migration 0010) sealed into every mutable record; `load()` accepts only an exact
+  match. `test_p1_replay.py` 32 cases; `replay_mutation.py` reds all 21 red-first
+  cases. Upgrade effect: pre-migration mutable records read unavailable for up to
+  24 h (no backfill).
+- **S3, shared fact builder** (#916, 561c5a6b). `assurance_records._fact` at all
+  six sites; `fact_record_dump.py` byte-equal on both trees (sha256 `45313c17…`);
+  15 of 15 mutants killed (`fact_builder_mutations.py`).
+- **S4, SERIES-WINDOW** (#927, cab2e5aa). A series record stores
+  `{rows, certified, index_sha256, values_sha256}` (adapter `series-input/2`);
+  `MAX_SERIES_POINTS` 8784; old per-step records read unavailable. 5 of 5 mutants
+  killed (`series_window_mutations.py`). `harness/loop.py` now puts `_assurance`
+  first in a checked dict result so the 4000-character cut keeps it.
+
+Also merged since the last entry: run manifest MAC (#930), checked run sections
+and compare deltas (#941), REVOKE-KIND (#929), frontend `assurance_state` (#946).
+
+Last merged SHA: cab2e5aa (S4). Every listed P1 slice is merged.
+
+Open, not started:
+- Windowed `get_timeseries` args need `harness/catalogue.py` (held by #851).
+- Per-family unit maps for retained results sections; runs outside `run_evidence`.
+- Follow-ups from S4/REVOKE-KIND, none blocking: `records.discard` after
+  REVOKE-TOCTOU reads `assurance_publication_failed` (fails closed, GK B agreed);
+  the error/`session_done` triple in `harness/loop.py`; helper duplication in
+  `test_p1_revocation.py`; a deleted project's 404 reads "You no longer have access
+  to this project" in commit; `services/assurance_records.py` is not
+  ruff-formatted (131 changed lines, layout only).
+
+## 2026-11-04 — issue 01 A0.4 contract freeze
+
+Branch `claude/assurance-01-a04-contracts` (from master 30417e89).
+`harness/assurance_contracts.py` with its snapshot `assurance_contracts.v1.json`,
+`effects.EffectContract` (enforced at the end of `effects.validate`),
+`tests/test_assurance_contracts.py` (25 passed) and
+`tests/assurance_acceptance/test_p0_server_owned_contracts.py` (15 passed).
+The spoof cases passed on first run. They pin behaviour master already had, so
+no red phase came from them. The drift and compatibility cases were written with
+the module. Policy version: contracts v1, additive-only rule (AA-V1-CHANGE-1).
+GK B OK @d36109ae is the contract review (AA-A04-REVIEW-1); issue 01 done. Next runnable tracer:
+issue 02 adds evidence/receipt identity as an additive `pending` → frozen entry.
+
+## 2026-11-05 — issue 03 audit and S1 failure modes
+
+Branch `claude/aa03-s1-failure-modes` (from master ad12e8c7). The audit table is
+in issue 03 under "Case state". Baseline on master: five p2 suites, 165 passed.
+S1 adds `tests/assurance_acceptance/test_p2_failure_modes.py`. Red on master:
+4 cases, the truncated-but-parsing draft certified `passed`. Fix: the
+`LLMEvent.truncated` flag, the loop skipping review, and `Turn.commit` refusing
+the draft. Policy version unchanged (no contract snapshot change). Repair policy pinned at zero
+repairs, frozen by the owner in AA03-FREEZE-1. Command, from
+`pypsa-gui/backend`:
+
+```bash
+python -m pytest -o addopts='' tests/assurance_acceptance/test_p2_failure_modes.py -q
+```
+
+Next runnable tracer: S3, ambiguous capacity ("what is G1's capacity") → choice
+card, no checked number. S2, S4 and S5 are frozen (AA03-FREEZE-1); each sends GK B a plan delta first.
+
+## 2026-11-05 — issue 04 S1: blocking foreground-job outcomes
+
+Audit against master ad12e8c79 and the slice plan S1–S5 are in issue 04's
+Comments (GK B (24) verdicts, UX (9) S1b rules). S1 adds `harness/outcomes.py`
+and an `_outcome` block on run_simulation, run_ac_pf_stage, wait_for_job and
+abort_simulation results in ordinary turns. Tests:
+`tests/assurance_acceptance/test_p3_job_outcomes.py` (59; GK B (25) NOT OK @23d07886: `_outcome` now leads the result so truncation keeps it, red-then-green test). First red: the
+module import, then `KeyError: '_outcome'` on wait_for_job over a failed job;
+green after the build. Mutation check: 20 mutants of `classify`/`project`, 20
+killed. Regression set (p3 outcomes, harness reliability effect/reconcile,
+chat restrictions, task outcomes, task solver outcome, nonblocking D-C1,
+completion observer): 199 passed, 0 failed. Policy version 1. Pending:
+wait_for_job on ad:/rpt:/queue jobs (adapter_pending), nonblocking jobs
+(live-voice 11), display (S1b), S2–S5; S4/S5 wait for the owner's A3.5–A3.6
+freeze. Next runnable tracer: S1b, a chat tool line for a failed
+run_simulation shows "✕ … (failed)", not "✓".
+
+## 2026-11-09 — AA-05 (verified artifacts) complete
+
+Commands: `pytest tests/assurance_acceptance -k p4` in `pypsa-gui/backend`
+(test env `/root/.venv-pypsa-gui`) on the tree with #1289 merged and #1292's
+head: 455 passed, 0 failed (red before S5b/Y; green after each merged slice).
+`scripts/coord/mutants.py` on the changed modules: S5b 17/17 killed, Y 38
+killed (two documented equivalent survivors). Policy version unchanged.
+Remaining blockers: none for issue 05. Not run: the full backend suite
+locally (CI shards cover it). Follow-ups: the readiness oracle does not
+compute project_value/limit; the Y "prose admitted" mutant is an
+approximation; the B4 number scan reads tokens, so a number inside a word is
+not seen. Next runnable tracer: SH-07c's `revised_from` on sealed exports must
+keep `test_p4_fact_free_reports.py`'s exact-key pin green.
+
+
+## 2026-11-27 — AA-04 S6 (Excel/MATPOWER read-backs, export edge cases)
+
+Branch `claude/aa04-s6-file-formats`, plan GO from GK B (73) with conditions (Q1 MATPOWER
+not_carried in the model's text, MATPOWER_ABS pinned, Q2 the export reads only the file
+its result names, route-reader spies, P7 mutants).
+Commands, in `pypsa-gui/backend` with `/root/.venv-pypsa-gui/bin/python -m pytest`:
+`tests/assurance_acceptance/test_p3_file_outcomes.py`: 25 new cases red on master's
+`harness/outcomes.py`, all green after; `tests/assurance_acceptance -k "p3 or p4_imports"`:
+682 passed, 0 failed (before the last mutant tests, which add 7 more, passing).
+`scripts/coord/mutants.py harness/outcomes.py` against the file test: 72 of 100 mutants
+ran in the 7000 s cap, 54 killed; the survivors are listed in the PR body (index and
+bus-field checks, now covered by new tests, plus equivalent no-note guards and the
+`<=` boundary). Policy version unchanged (`outcomes.VERSION` 1).
+Rows: AA04-P1..P7 passing, P8 a named limit with its test, P10 closed by issue 15 (#1261).
+Remaining blockers: none for S6. Next runnable tracer (S7): wait_for_job on an `ad:`
+handle returns an outcome from an independent job_adapters snapshot read instead of
+`adapter_pending` (`test_p3_job_outcomes.py::test_wait_on_a_study_or_queue_job_is_pending_not_completed`
+turns red first); live-voice 11c has landed (#1550, #1556).
+Not done: the frontend's "this file format cannot be checked yet" word stays (no file
+tool emits adapter_pending now; UI slice).
+
+## 2026-11-27 — AA-04 S7 (wait_for_job on study, report and queue jobs)
+
+Branch `claude/aa04-s7-job-outcomes`, stacked on #2070 (S6). Plan GO and delta GO from
+GK B (74) (conditions 1–6, additions a–d). `outcomes.read_job` + pure `classify_job`
+map `job_adapters.job_status`'s neutral outcome through `NEUTRAL_OUTCOMES`; queue
+jobs are bound to the open project's registry key.
+Commands, in `pypsa-gui/backend` with `/root/.venv-pypsa-gui/bin/python -m pytest`:
+`tests/assurance_acceptance/test_p3_job_outcomes.py` 104 passed (the S7 cases red on
+#2070's head); nonblocking + lv11 + p3 job/outcome/guard suites 638 passed, 0 failed.
+25 hand-written mutants (after GK B (74) NOT OK @af90b669: queue cancel by kind allow-list, the None guard) (every map and live branch, id/project checks, error kinds,
+the cancel re-read and worker-exit steps, unknown→completed, reading the handler
+result in loop.py): all killed.
+Remaining: AA04-P11 and AA04-P12 (tool-line words for the S7 reasons), one UI slice
+with UX review; mismatched artifacts (issue 05).
+
+## 2026-11-27 — AA-06 (evidence UX and navigation): S3b-2 and S5 merged
+
+Merged: #2046 S3b-2 (Dispatch and Overview displayed data, master df206ed7) and #2050 S5 (Chromium result journeys, master 96ccce9a). The earlier slices were #2027, #2029, #2032, #2035 and #2045.
+
+Commands, from `pypsa-gui/backend` with `/root/.venv-pypsa-gui`:
+- `pytest tests/test_harness_reliability.py`: 66 passed.
+- The Dispatch-navigating suites passed: `test_discuss_project_run`, `test_loadflow_navigation`, `test_reference_ladder`, `test_lv03_current_view`, `test_chat_compare_navigate`, `test_run_evidence_acceptance`, `test_aa06_displayed_s3b2` and `test_aa06_displayed_adapters`.
+- `pytest tests/test_assistant_inventory.py tests/test_assistant_control_matrix.py`: 41 passed.
+
+From `pypsa-gui/frontend`, `node scripts/smoke-result-navigation.mjs <schemas.json>` passed on Expert and Guided × single and multi, after `dump_ui_tool_schemas.py`. `scripts/coord/prepush.sh` passed on both heads. GK B (73) killed both #2046 delta mutants (the fall-through at `navigation.py:208`, and a Dispatch.tsx sentence edit). Policy version unchanged.
+
+Not run: the full backend and vitest suites locally; CI covers them.
+
+Remaining blockers: A5.4's failure trail waits on issue 04. The rest of the open scope is named in issue 06 under "Close-out (2026-11-27)" and in issues 28–31.
+
+Next runnable tracer: issue 30. Navigate Prices to a non-default window and expect an ACK bound to that window that says "showing"; today it gets 409 and says "opened".
+
+## 2026-12-01 — AA-11 (required guards and effect verification): S1–S4
+
+Slices: S1 #2188 (effect map, guard order), S2 (unverified outcome),
+S3 (write holds) and S4 (task-resolution evidence), reviewed by GK B (77).
+S4 found a gap: a tasked write whose handler also edited another class read
+partial/extra_edits, yet its step completed, because the loop settled the step
+before projecting the outcome. The loop now hands the write's `_outcome` to
+`assistant_tasks.finish_step(outcome=...)`, and anything short of completed
+leaves the step uncertain. Tests: `pytest tests/assurance_acceptance -k p3` in
+`pypsa-gui/backend`. Issue 11 stays open on the A3.5 pre-effect
+authorized-path clause ([issue 39](issues/39-pre-effect-authorized-path-check.md)),
+and on the S3 gap (a second chat on the same project is not write-held).

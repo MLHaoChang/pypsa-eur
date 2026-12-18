@@ -1,0 +1,9 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/results/fmeca.xlsx",
+   "reason": "binary-transfer"
+  }
+ ]
+}

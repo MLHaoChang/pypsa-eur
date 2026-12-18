@@ -9,22 +9,26 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   ResponsiveContainer, Sankey, Tooltip, Layer, Rectangle,
   AreaChart, Area, XAxis, YAxis, CartesianGrid,
+  Legend,
 } from 'recharts'
+import toast from 'react-hot-toast'
 import ResultState from '../../components/ResultState'
 import { energyFlowsApi, type EnergyFlowsPayload } from '../../api/energyFlows'
 import { useUIStore } from '../../store/uiStore'
+import { showResultsTab } from '../../layout/flowNavigation'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
+import { useResultsViewRequest } from './useResultsViewRequest'
 import WindowSlider, { useWindowRange } from './WindowSlider'
 import {
-  CHART_AXIS, CHART_GRID, CHART_TOOLTIP, downloadCSV, downloadSVG, shortStamp, yAxisLabel,
+  CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_GRID, CHART_TOOLTIP, downloadCSV, shortStamp, yAxisLabel,
+  ChartFrame, ChartSourceProvider, useChartSource, type ChartSource, ChartActions, ChartZero, chartFigure, LABEL_PASS, CHART_LEGEND, CHART_HEIGHT, carrierColour, directLabel, bandLabelIndices, legendName, fmtPower,
 } from './shared'
 import {
-  CSV_HEADER, csvRows, fmtMwh, periodLabel, sankeyData, share,
+  CSV_HEADER, csvRows, flowTotal, fmtMwh, isProcessNode, PROCESS_COLOR, periodLabel, sankeyData, share,
   type FlowNode, type FlowSankey,
 } from './energyFlows'
 
-const STACK_COLORS = ['#f59e0b', '#0ea5e9', '#6b7280', '#16a34a', '#9333ea', '#db2777', '#0d9488', '#a16207']
 
 function FlowNodeShape(props: {
   x: number; y: number; width: number; height: number; payload: FlowNode
@@ -39,7 +43,7 @@ function FlowNodeShape(props: {
             dy={payload.column === 'via' ? 0 : '0.35em'}
             textAnchor={payload.column === 'via' ? 'middle' : anchor}
             fontSize={10} fill="currentColor">
-        {payload.name}
+        {payload.column === 'source' && isProcessNode(payload.name) ? '' : legendName(payload.name)}
       </text>
     </Layer>
   )
@@ -62,7 +66,7 @@ type TipLink = {
   value?: number; rows?: Array<{ source: string; via: string; destination: string; mwh: number }>
 }
 
-function FlowTip({ active, payload }: {
+export function FlowTip({ active, payload }: {
   active?: boolean
   payload?: Array<{ payload?: { payload?: TipLink } }>
 }) {
@@ -102,7 +106,7 @@ export function FlowSankeyChart({ data, width }: {
   const height = Math.max(240, 30 * Math.max(perColumn('source'), perColumn('via'), perColumn('destination')))
   const chart = (w?: number) => (
     <Sankey width={w} height={height} data={data} nodePadding={16} nodeWidth={10}
-            margin={{ left: 110, right: 130, top: 16, bottom: 8 }}
+            margin={{ left: 160, right: 130, top: 16, bottom: 8 }}
             node={FlowNodeShape as never} link={FlowLinkShape as never}>
       <Tooltip content={<FlowTip />} />
     </Sankey>
@@ -116,7 +120,9 @@ function ConservationChip({ c }: { c: NonNullable<EnergyFlowsPayload['conservati
   const ok = c.status === 'ok'
   return (
     <span role="status" data-testid="ef-conservation" data-status={c.status}
-          title={`generation ${fmtMwh(c.generation_mwh)} = destinations ${fmtMwh(c.destinations_mwh)}`
+          title={`generation ${fmtMwh(c.generation_mwh)}`
+            + (c.process_output_mwh ? ` + process output ${fmtMwh(c.process_output_mwh)}` : '')
+            + ` = destinations ${fmtMwh(c.destinations_mwh)}`
             + ` + stored ${fmtMwh(c.storage_delta_mwh)}; residual ${c.residual_mwh.toExponential(1)} MWh`}
           className={`inline-block rounded border px-2 py-0.5 text-[11px] ${
             ok ? 'text-success border-success/40' : 'text-danger border-danger/40'}`}>
@@ -125,34 +131,52 @@ function ConservationChip({ c }: { c: NonNullable<EnergyFlowsPayload['conservati
   )
 }
 
+/** A series key in plain words: "ups_battery discharge" reads "UPS battery discharge". */
+export function seriesName(key: string): string {
+  const m = /^(.*) (discharge|charge)$/.exec(key)
+  return m ? `${legendName(m[1])} ${m[2]}` : legendName(key)
+}
+
 function SeriesChart({ title, series, index }: {
   title: string; series: Record<string, number[]>; index: string[]
 }) {
   const keys = Object.keys(series)
   if (!keys.length || !index.length) return null
-  const data = index.map((t, i) => ({ t: shortStamp(t), ...Object.fromEntries(keys.map(k => [k, series[k][i]])) }))
+  const full = index.map((t, i) => ({ t: shortStamp(t), ...Object.fromEntries(keys.map(k => [k, series[k][i]])) }))
+  const data = thinRows(full)
+  const peak = data.reduce((a, r) => Math.max(a, keys.reduce((b, k) => b + Math.max(Number(r[k as keyof typeof r]) || 0, 0), 0)), 0)
+  // A band is named on itself (not hue alone); the legend alone when names could collide.
+  const labelAt = bandLabelIndices(data, keys, peak)
+  const bandLabel = (k: string) => {
+    const i = labelAt.get(k)
+    return i == null ? undefined : directLabel(seriesName(k), i)
+  }
   return (
-    <div className="space-y-1" data-testid={`ef-series-${title.toLowerCase()}`}>
-      <h3 className="text-[11px] font-semibold">{title}</h3>
-      <ResponsiveContainer width="100%" height={150}>
-        <AreaChart data={data} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
+    <ChartFrame testId={`ef-series-${title.toLowerCase()}`}
+      title={`${title} by carrier`} figure={chartFigure(fmtPower(peak), 'peak')} hint="hourly average">
+      <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
+        <AreaChart data={data} margin={{ top: 18, right: 40, left: 0, bottom: 0 }}>
           <CartesianGrid {...CHART_GRID} />
-          <XAxis dataKey="t" {...CHART_AXIS} minTickGap={40} />
+          <XAxis dataKey="t" {...CHART_AXIS} minTickGap={40} {...timeAxis(data.length)} />
           <YAxis {...CHART_AXIS} label={yAxisLabel('MW (average)')} />
           <Tooltip {...CHART_TOOLTIP} />
+          <Legend {...CHART_LEGEND} />
           {keys.map((k, i) => (
-            <Area key={k} type="monotone" dataKey={k} stackId="s" stroke={STACK_COLORS[i % STACK_COLORS.length]}
-                  fill={STACK_COLORS[i % STACK_COLORS.length]} fillOpacity={0.6} isAnimationActive={false} />
+            <Area key={k} type="monotone" dataKey={k} name={seriesName(k)} stackId="s" stroke={carrierColour(k, i)}
+                  fill={carrierColour(k, i)} fillOpacity={0.6} isAnimationActive={false} />
+          ))}
+          {keys.map(k => (
+            <Area key={`label:${k}`} type="monotone" dataKey={k} stackId="labels" {...LABEL_PASS} label={bandLabel(k)} />
           ))}
         </AreaChart>
       </ResponsiveContainer>
-    </div>
+      <ThinNote rows={full} />
+    </ChartFrame>
   )
 }
 
 export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }) {
   const currentProject = useUIStore(s => s.currentProject)
-  const requestResultsTab = useUIStore(s => s.requestResultsTab)
   const filter = useResultsFilter()
   const shellPeriod = typeof filter.selectedPeriod === 'number' ? filter.selectedPeriod
     : filter.selectedPeriod != null && filter.selectedPeriod !== 'all' && !Number.isNaN(Number(filter.selectedPeriod))
@@ -162,14 +186,35 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
 
   // The slider edits `drag`; the request follows it after a pause.
   const { drag, range, setDrag, clear, whole } = useWindowRange()
+  // AA 33: a chat navigation opens the period, window it names. A pinned
+  // Horizon period is moved to it, so the shell and the tab show one period.
+  useResultsViewRequest('flows', request => {
+    // No period named: a pin is kept (UX 38) and the tab opens on it; its view
+    // then differs from the ACK's first period, so the chat says "opened".
+    if (request.period != null && shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period)
+    setLocalPeriod(request.period)
+    if (request.window) setDrag(request.window)
+    else clear()
+  })
 
-  const { data, isFetched } = useQuery({
-    queryKey: nk(currentProject, 'results', 'energy_flows', period, range?.[0], range?.[1]),
-    queryFn: () => energyFlowsApi.get({ period, from: range?.[0], to: range?.[1] }),
+  // A5.2: the bound view, so a chat navigation can prove the flows shown.
+  const { data: displayed, isFetched, isError } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'flows', period, range?.[0], range?.[1]),
+    queryFn: () => energyFlowsApi.displayed({ period, from: range?.[0], to: range?.[1] }),
     placeholderData: keepPreviousData,
   })
+  const data = displayed?.data
   const chartRef = useRef<HTMLDivElement>(null)
+  const source = useChartSource()
 
+  // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
+  if (isError && !data) {
+    return (
+      <div className="p-6" data-testid="ef-error">
+        <ResultState state="unavailable" reason="The energy flows could not be read. Try again in a moment." />
+      </div>
+    )
+  }
   if (!data) {
     if (!isFetched) return null
     return (
@@ -181,7 +226,8 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
   }
   if (data.status !== 'ok') {
     return (
-      <div className="p-6 space-y-2" data-testid="ef-unavailable">
+      <div className="p-6 space-y-2" data-testid="ef-unavailable"
+        data-result-tab="flows" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
         <ResultState state="unavailable"
           reason={data.reason ?? 'The flows could not be shown to conserve energy for this run.'}>
           {data.flags.length > 0 && (
@@ -196,12 +242,21 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
 
   const win = data.window!
   const graph = sankeyData(data.rows)
-  const total = data.rows.reduce((s, r) => s + r.mwh, 0)
+  const total = flowTotal(data.rows)
+  // With "all periods" chosen above, this tab still draws ONE period (its own
+  // picker, the first by default): its charts' source line names that period
+  // and drops the dates, which are the whole horizon's and not that period's.
+  const frameSource: ChartSource = shellPeriod == null && data.period != null && source.line
+    ? { ...source, line: source.line.replace(/(?: · [^·]*→[^·]*)? · all periods$/, ` · period ${data.period}`) }
+    : source
+  const hasProcess = data.rows.some(r => isProcessNode(r.destination))
   const lossShare = share(data.rows.filter(r => r.destination === 'Losses').reduce((s, r) => s + r.mwh, 0), total)
   const periods = data.periods.filter((p): p is number => p != null)
+  const exportName = `energy_flows_${data.period ?? 'year'}`
 
   return (
-    <div className="space-y-3 p-3" data-testid="ef-view">
+    <div className="space-y-3 p-3" data-testid="ef-view"
+       data-result-tab="flows" data-result-binding={displayed ? JSON.stringify(displayed.binding) : undefined}>
       <div className="flex flex-wrap items-center gap-3 text-[11px]">
         {data.conservation && <ConservationChip c={data.conservation} />}
         {periods.length > 1 && shellPeriod == null && (
@@ -213,7 +268,7 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
           </label>
         )}
         <span className="text-muted">
-          {fmtMwh(total)} delivered or lost{lossShare != null ? ` · ${(lossShare * 100).toFixed(1)} % losses` : ''}
+          {lossShare != null ? `${(lossShare * 100).toFixed(1)} % losses` : ''}
         </span>
         {Object.entries(data.unserved_product_mwh ?? {}).filter(([, v]) => v > 0).map(([load, v]) => (
           <span key={load} className="text-danger" data-testid={`ef-undelivered-${load}`}>
@@ -228,36 +283,52 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
       <WindowSlider testId="ef-window" snapshots={win.snapshots} from={win.from} to={win.to}
                     start={win.start} end={win.end} drag={drag} setDrag={setDrag} whole={whole} />
 
-      <div className="space-y-1">
-        <div className="flex justify-between">
-          <h3 className="text-[11px] font-semibold">Energy flow, {periodLabel(data.period)} (MWh)</h3>
-          <span className="flex gap-3 text-[11px]">
-            <button type="button" className="underline"
-                    onClick={() => downloadCSV(`energy_flows_${data.period ?? 'year'}.csv`, CSV_HEADER, csvRows(data.rows))}>
-              Export CSV
-            </button>
-            <button type="button" className="underline"
-                    onClick={() => downloadSVG(chartRef.current, `energy_flows_${data.period ?? 'year'}.svg`)}>
-              Export SVG
-            </button>
-          </span>
-        </div>
+      <ChartSourceProvider value={frameSource}>
+      <ChartFrame testId="ef-flow"
+        title={`Energy flow · ${periodLabel(data.period)}`}
+        figure={graph.links.length ? chartFigure(fmtMwh(total), hasProcess ? 'entered the site; process outputs left out' : 'delivered or lost') : undefined}
+        hint="source → via → destination"
+        right={
+          <ChartActions chartRef={graph.links.length ? chartRef : undefined} filename={exportName}
+            report={{
+              view: 'energy-flows', figure: `${exportName}_${win.from}-${win.to}`, unit: 'MWh',
+              columns: CSV_HEADER, rows: csvRows(data.rows),
+            }}
+            onExportCSV={() => {
+              downloadCSV(`${exportName}.csv`, CSV_HEADER, csvRows(data.rows))
+              toast.success('Exported')
+            }} />
+        }
+        bodyClassName="p-3">
+        {frameSource !== source && (
+          <p className="mb-2 text-[11px] text-muted" data-testid="ef-one-period">
+            All periods are selected above. The diagram draws one period: {periodLabel(data.period)}.
+          </p>
+        )}
         {graph.links.length ? (
           <div ref={chartRef} data-testid="ef-sankey"><FlowSankeyChart data={graph} width={sankeyWidth} /></div>
         ) : (
-          <p className="text-[11px] text-muted py-2" data-testid="ef-empty">
-            No energy moved in this window.</p>
+          <div data-testid="ef-empty"><ChartZero>No energy moved in this window.</ChartZero></div>
         )}
-        <p className="text-[11px] text-muted">
-          Source → Via → Destination. “Via” is Direct, or the storage the energy was last held in;
+        {hasProcess && (
+          <p className="mt-1 text-[11px] text-muted" data-testid="ef-process-key">
+            <span className="mr-1 inline-block h-2 w-2 align-baseline" aria-hidden="true"
+                  style={{ background: PROCESS_COLOR }} data-testid="ef-process-swatch" />
+            <span className="font-medium" data-testid="ef-process-label">Process nodes</span>:
+            the electricity into a process unit ends here, and what it delivers starts again from here. All links are energy; the “entered the site” total
+            leaves out the energy that restarts at a process unit.
+          </p>
+        )}
+        <p className="mt-1 text-[11px] text-muted">
+          “Via” is Direct, or the storage the energy was last held in;
           a storage hands back the mix it was charged with.{' '}
           Money flows:{' '}
           <button type="button" className="underline" data-testid="ef-to-value-flows"
-                  onClick={() => requestResultsTab('investment')}>
-            Investment → Value flows
+                  onClick={() => showResultsTab('investment', { from: 'Energy flow' })}>
+            Investment: value flows ›
           </button>
         </p>
-      </div>
+      </ChartFrame>
 
       {data.series && (
         <div className="grid gap-3 md:grid-cols-2">
@@ -265,6 +336,7 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
           <SeriesChart title="Demand" series={data.series.demand} index={data.series.index} />
         </div>
       )}
+      </ChartSourceProvider>
     </div>
   )
 }

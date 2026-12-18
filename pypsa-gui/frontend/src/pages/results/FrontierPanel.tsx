@@ -9,7 +9,9 @@ import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
+import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
+import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
 // feature is named for, as a CURVE. Phases 1–4 give one point on it.
@@ -38,6 +40,8 @@ export interface FrontierRow {
 }
 export interface FrontierPayload {
   status: string
+  /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
+  edited_since_study?: boolean | null
   points: FrontierRow[]
   error?: string | null
   warning?: string | null
@@ -49,17 +53,13 @@ export interface FrontierPayload {
   reserve_margin?: number | null
   voll_eur_per_mwh?: number
   targets_permyriad?: number[]
-  /** Phase 12e: whether the closing base re-solve put the user's plan back —
-   *  the engine has always computed something here and the route used to
-   *  discard it. Since the shipped-code review this means the re-solve ran
-   *  AND its termination condition is one the fleet can be read against, not
-   *  merely that nothing raised. */
+  /** template-e2e 59: the sweep solves a private copy, so there is no
+   *  closing re-solve and the user's network is never touched; the backend
+   *  reports True with `not_needed (private copy)`. */
   base_restored?: boolean | null
   /** Phase 12e (shipped-code review, findings 13 and S1): the solver's own
-   *  word on that closing re-solve, for the message. Whether the plan is back
-   *  is `base_restored` and is decided in the BACKEND — the frontend used to
-   *  re-derive it from this string, which is how the reading that
-   *  `SolverStatus.ok` means optimal got into two panels at once. */
+   *  word on the closing re-solve, kept for records written before the
+   *  private copy. */
   base_restore_status?: string | null
 }
 
@@ -67,13 +67,15 @@ export interface FrontierPayload {
 // an SVG stroke here, which silently renders the curve as a bare scatter —
 // the line simply never draws. Every other chart in this directory uses a
 // literal for the same reason.
-const CURVE = '#dc2626'   // matches the Lost load tab this panel lives on
-const KNEE = '#f59e0b'    // amber, so the economic point reads as distinct
+const CURVE = 'var(--color-danger)'   // matches the Lost load tab this panel lives on
+const KNEE = 'var(--color-warn)'    // amber, so the economic point reads as distinct
 
-const eur = (v: number) =>
-  v >= 1e9 ? `€${(v / 1e9).toFixed(2)}bn`
-    : v >= 1e6 ? `€${(v / 1e6).toFixed(1)}m`
-      : `€${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+const eur = (v: number) => {
+  const a = Math.abs(v)
+  return a >= 1e9 ? signFirstEuro(v, `${(a / 1e9).toFixed(2)}bn`)
+    : a >= 1e6 ? signFirstEuro(v, `${(a / 1e6).toFixed(1)}m`)
+      : signFirstEuro(v, a.toLocaleString(undefined, { maximumFractionDigits: 0 }))
+}
 
 /**
  * The economic reading of the curve. `knee` is the index of the step where
@@ -197,6 +199,7 @@ export function FrontierPanel({ goalMwh }: {
       >
         <Activity size={11} /> Cost vs availability {open ? '▾' : '▸'}
       </button>
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="frontier-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -217,7 +220,7 @@ export function FrontierPanel({ goalMwh }: {
                 onClick={() => abort.mutate()}
                 data-testid="frontier-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between targets — the solve already in flight finishes, the points swept so far are kept, and the closing restore still runs."
+                title="Stops between targets — the solve already in flight finishes, the points swept so far are kept. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>
@@ -226,14 +229,6 @@ export function FrontierPanel({ goalMwh }: {
               <span className="text-[10px] text-warn" data-testid="frontier-aborted">
                 Stopped — these are the targets swept before you aborted, not
                 the whole frontier. The knee is the knee of what was swept.
-              </span>
-            )}
-            {payload?.base_restored === false && (
-              <span className="text-[10px] text-warn" data-testid="frontier-not-restored">
-                The closing re-solve did not restore your plan
-                {payload.base_restore_status
-                  ? ` (${payload.base_restore_status})` : ''} — the network is
-                on the last swept target. Re-run your solve.
               </span>
             )}
             {rows.length > 0 && (

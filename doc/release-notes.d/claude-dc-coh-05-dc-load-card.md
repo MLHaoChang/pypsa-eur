@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Data centre card in Loads & demand (Guided and Expert): IT load, workload, critical share, PUE and ambient with their source, edited after create; the create form keeps the template, the location and the compute, racks and layout helpers.

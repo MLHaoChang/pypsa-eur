@@ -27,6 +27,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from services import change_log_service, growth_placeholders
+from services.assurance_records import aggregate_gaps
 from services.http_filenames import content_disposition
 from services.profile_shapes import (
     _double_peak_profile,
@@ -50,6 +51,7 @@ from services.user_timeseries import (
     _parse_upload,
     _reapply_user_ts_to_network,
     _reject_nonfinite_timeseries,
+    _reject_out_of_range_timeseries,
     _user_ts,
     _user_ts_lock,
     _user_ts_meta,
@@ -216,48 +218,68 @@ def aggregate_load_profile(
       - ``names``: comma-separated explicit load names (takes precedence).
       - ``section``: aggregate every load in this section.
     Either may be supplied; if both, ``names`` wins. The response shape mirrors
-    /timeseries: ``{index, values, total_loads, peak, mean}``.
+    /timeseries: ``{index, values, total_loads, peak, mean}``, plus
+    ``loads_with_profile``, ``unknown_names``, ``loads_without_profile``,
+    ``complete`` and ``gaps``.
+
+    A repeated name counts once. A step where any member is missing or
+    non-finite is null, never 0. ``peak`` and ``mean`` are null unless the sum
+    is complete: every target exists, has a profile on the network's
+    snapshots, and every step is finite (A1.6/A1.7).
     """
     n = PyPSAService.get_network()
     targets: list[str]
+    unknown: list[str] = []
     if names:
-        targets = [c.strip() for c in names.split(",") if c.strip()]
-        targets = [c for c in targets if c in n.loads.index]
+        requested = list(dict.fromkeys(c.strip() for c in names.split(",") if c.strip()))
+        targets = [c for c in requested if c in n.loads.index]
+        unknown = [c for c in requested if c not in n.loads.index]
     elif section:
         sec = section.lower().strip()
         targets = [name for name in n.loads.index if _load_section(n, name) == sec]
     else:
         targets = list(n.loads.index)
 
-    if not targets:
-        return {"index": [], "values": [], "total_loads": 0, "peak": 0.0, "mean": 0.0}
-
+    out = {
+        "index": [],
+        "values": [],
+        "total_loads": len(targets),
+        "loads_with_profile": 0,
+        "unknown_names": unknown,
+        "loads_without_profile": [],
+        "complete": False,
+        "gaps": [],
+        "peak": None,
+        "mean": None,
+    }
     # Pull each series from _user_ts first, fall back to n.loads_t.p_set.
     net_p_set = getattr(n.loads_t, "p_set", None)
-    series_list: list[pd.Series] = []
+    members: list[pd.Series | None] = []
     for name in targets:
         s = _user_ts.get(("loads", "p_set", name))
         if s is None and net_p_set is not None and not net_p_set.empty and name in net_p_set.columns:
             s = net_p_set[name]
-        if s is not None:
-            series_list.append(s.rename(name))
-
-    if not series_list:
-        return {"index": [], "values": [], "total_loads": len(targets), "peak": 0.0, "mean": 0.0}
-
-    df = pd.concat(series_list, axis=1).fillna(0.0)
-    total = df.sum(axis=1)
-    idx = [ts.isoformat() if hasattr(ts, "isoformat") else str(ts) for ts in total.index]
-    values = [None if isinstance(v, float) and not math.isfinite(v) else float(v) for v in total.tolist()]
-    finite_vals = [v for v in values if v is not None]
-    return {
-        "index": idx,
-        "values": values,
-        "total_loads": len(targets),
-        "loads_with_profile": len(series_list),
-        "peak": float(max(finite_vals)) if finite_vals else 0.0,
-        "mean": float(sum(finite_vals) / len(finite_vals)) if finite_vals else 0.0,
-    }
+        members.append(None if s is None else s.rename(name))
+        if s is None:
+            out["loads_without_profile"].append(name)
+    out["loads_with_profile"] = len(targets) - len(out["loads_without_profile"])
+    # The same gaps, in the same order and wording, as the checked path.
+    gaps, raw, values = aggregate_gaps(n.snapshots, unknown, members)
+    out["gaps"] = gaps
+    if raw is None:
+        return out
+    finite = np.isfinite(values)
+    # A complete sum keeps the handler's own expression, so a value the
+    # checked path captured matches what is shown bit for bit.
+    total = raw.sum(axis=1) if not gaps else pd.DataFrame(values, index=raw.index).sum(axis=1)
+    total = total.where(finite.all(axis=1))
+    out["index"] = [ts.isoformat() if hasattr(ts, "isoformat") else str(ts) for ts in total.index]
+    out["values"] = [None if not math.isfinite(v) else float(v) for v in total.tolist()]
+    if not gaps:
+        out["complete"] = True
+        out["peak"] = float(max(out["values"]))
+        out["mean"] = float(sum(out["values"]) / len(out["values"]))
+    return out
 
 _COMPONENT_LISTS = ("loads", "generators", "links", "buses", "lines", "stores",
                     "storage_units", "transformers", "carriers", "global_constraints")
@@ -324,6 +346,9 @@ def _apply_profile_upload(n, comp_attr: str, attribute: str, display_class: str,
     # an unmatched one is discarded anyway and its blanks are not the user's
     # problem.
     _reject_nonfinite_timeseries(df[matched], display_class, attribute)
+    _reject_out_of_range_timeseries(
+        df[matched], display_class, attribute,
+        stored=getattr(n, f"{comp_attr}_t", {}).get(attribute))
     # One PyPSA-lock block, so the growth placeholders' prior peaks stay current.
     with PyPSAService.get_lock():
         prior = growth_placeholders.before(n, comp_attr, attribute, matched)

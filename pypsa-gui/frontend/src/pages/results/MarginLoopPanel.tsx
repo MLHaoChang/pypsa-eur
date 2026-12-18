@@ -6,14 +6,18 @@ import type {
   McStatus, MarginIteration, MarginLoopPayload, MarginLoopRequestBody,
 } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
+import { loopStatusWord, NOT_CONFIDENT_KEY } from '../../components/activityWords'
 import { useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
+import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import {
   compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
+  notHeldWord,
+  restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
 
@@ -134,6 +138,8 @@ export function ceilingLabel(fleet: number | null,
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
   met: 'bg-accent/10 text-accent',
+  // Adequacy loops 04: at or below the goal but not confidently; never met.
+  not_confident: 'bg-warn/10 text-warn',
   unreachable: 'bg-warn/10 text-warn',
   budget_exhausted: 'bg-warn/10 text-warn',
   aborted: 'bg-panel border border-border text-muted',
@@ -231,6 +237,7 @@ export function MarginLoopPanel() {
         <Gauge size={11} /> Reliability-targeted reserve margin loop{' '}
         {open ? '▾' : '▸'}
       </button>
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} testId="margin-loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
@@ -263,7 +270,7 @@ export function MarginLoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="margin-loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes, and the closing restore still runs."
+                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>
@@ -327,7 +334,7 @@ export function MarginLoopPanel() {
               No reserve-margin loop has been run in this session. Nothing below
               is a result of zero: there is no result. A run costs one probing
               solve plus up to {MAX_LOOP_SOLVES} full capacity expansions with a
-              sampling study each, and it holds the network throughout.
+              sampling study each, and it runs on a copy of the network.
             </p>
           )}
 
@@ -340,8 +347,9 @@ export function MarginLoopPanel() {
                     + (STATUS_CLASS[payload.status]
                       ?? 'bg-panel border border-border')}
                   data-testid="margin-loop-status"
+                  data-status={payload.status}
                 >
-                  {payload.status}
+                  {loopStatusWord(payload.status)}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] font-mono"
@@ -397,14 +405,15 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-restored"
                 >
                   {payload.base_restored
-                    ? `restored (${payload.restore})`
-                    : `NOT restored${payload.base_restore_status
-                        ? ` (${payload.base_restore_status})` : ''} — the closing re-solve `
-                      + 'did not put your plan back, so the '
-                      + 'network you are holding is the last iterate\'s '
-                      + 'margin, not the plan this verdict is about'}
+                    ? restoredWord(payload)
+                    : notHeldWord(payload)}
                 </span>
               </div>
+              {payload.status === 'not_confident' && (
+                <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
+                  {NOT_CONFIDENT_KEY}
+                </p>
+              )}
               {payload.verdict && (
                 <p className="text-[11px] text-text" data-testid="margin-loop-verdict">
                   {payload.verdict}

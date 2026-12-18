@@ -25,8 +25,10 @@ reindexing:
   * a constant whole-hour step k > 1 (3-hourly, …) → each snapshot takes the
     MEAN of the hourly weather series over its own k hours, aligned by the
     rules above (renewable and load families only; weightings play no part);
-    meta ``step_hours``. Refused by name: a step that is not whole hours
-    (``step_not_whole_hours``), steps of unequal length (``step_irregular``),
+    meta ``step_hours``. The step is constant inside each run of a sampled
+    window (two 3-hourly weeks), the gap between runs at least one step.
+    Refused by name: a step that is not whole hours
+    (``step_not_whole_hours``), a run whose own step differs from the others (``step_irregular``),
     a step over the skipped spring hour of a local clock
     (``step_over_dst_gap``), another family or several investment periods
     (``step_aggregation_unsupported``);
@@ -50,7 +52,8 @@ from __future__ import annotations
 import datetime as _dt
 from types import SimpleNamespace
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -61,6 +64,7 @@ from services.profile_gen.engine import ProfileGenError
 from services.profile_gen.families import family_of, get_family
 from services.pypsa_service import PyPSAService
 from services.user_timeseries import (
+    NETWORK_NATIVE,
     _reapply_user_ts_to_network,
     _user_ts_lock,
 )
@@ -174,7 +178,11 @@ def commercial_config(ctx) -> dict[str, Any]:
     timezone) as a plain dict, whether stored as a dict or a model; {} when
     unset."""
     state = getattr(ctx, "solver_state", None) or {}
-    cfg = state.get("solver_config") if isinstance(state, Mapping) else None
+    return config_commercial(state.get("solver_config") if isinstance(state, Mapping) else None)
+
+
+def config_commercial(cfg) -> dict[str, Any]:
+    """A solver config's commercial block as a plain dict, whether stored as a dict or a model; {} when unset."""
     commercial = getattr(cfg, "commercial", None)
     if commercial is None:
         return {}
@@ -557,7 +565,8 @@ STEP_MEAN_FAMILIES = frozenset({"renewable", "load"})
 
 
 def _step_hours(snapshots) -> int:
-    """The constant whole-hour step k > 1 of multi-hour snapshots, else 1
+    """The constant whole-hour step k > 1 of multi-hour snapshots (per run, gaps
+    between runs at least k), else 1
     (hourly or finer, or a shape the hourly path judges itself)."""
     idx = snapshots.get_level_values(-1) if isinstance(snapshots, pd.MultiIndex) else snapshots
     if (not isinstance(idx, pd.DatetimeIndex) or idx.tz is not None or len(idx) < 2
@@ -576,10 +585,24 @@ def _step_hours(snapshots) -> int:
         raise StepNotWholeHoursError(
             f"snapshot step {d} is not a whole number of hours — generated "
             "profiles are hourly; use hourly or whole-hour steps")
-    if (diffs != d).any():
-        raise StepIrregularError(
-            "snapshot steps are not one constant length (the shortest is "
-            f"{d}) — a multi-hour step needs the same length throughout")
+    # A constant step k inside each run, any gap between runs at least k (a
+    # difference of at least 2k; k itself continues the run): a longer difference is a gap. Three equal such differences in a row are a
+    # run of its own, longer step, refused by name (a lone snapshot between
+    # two equal gaps makes just two equal differences, so three are needed).
+    for b in blocks:
+        df = b.to_series().diff().dropna().to_numpy()
+        short = df[(df != d) & (df < 2 * d)]
+        if len(short):
+            raise StepIrregularError(
+                f"a gap of {pd.Timedelta(short[0]) - d} between runs is shorter "
+                f"than the {d} step — runs of a window need a gap of at least "
+                "one step (or none, to continue the run)")
+        for a, c, e in zip(df[:-2], df[1:-1], df[2:]):
+            if a != d and a == c == e:
+                raise StepIrregularError(
+                    f"a run of the snapshots steps {pd.Timedelta(a)} while the "
+                    f"others step {d} — a multi-hour step needs the same length "
+                    "in every run")
     return int(d // _ONE_HOUR)
 
 
@@ -1011,7 +1034,9 @@ def _replaced_series(ctx, key: tuple[str, str, str], family: str,
     say so; never compose silently)."""
     component_type, attribute, component = key
     previous_meta = ctx.user_ts_meta.get(key)
-    if previous_meta is not None:
+    if previous_meta is not None and previous_meta.get("provenance") == NETWORK_NATIVE:
+        what, same = "network series", False   # seeded from the network (RP-14)
+    elif previous_meta is not None:
         prev_family = family_of(previous_meta)
         what = f"{prev_family} profile"
         # Regenerating the same kind replaces quietly; another kind of the
@@ -1408,7 +1433,7 @@ def prepare_profile(
         warnings = [*warnings, *energy_warnings]
 
     if now is None:
-        applied_at = _dt.datetime.now(_dt.timezone.utc)
+        applied_at = _dt.datetime.now(_dt.UTC)
     elif isinstance(now, str):
         applied_at = _dt.datetime.fromisoformat(now)
     else:
@@ -1503,26 +1528,34 @@ def assign_profile(
         # the read above, so the growth placeholders' prior peaks stay current —
         # the same nesting as the upload path (`_apply_profile_upload`).
         # Overwrite semantics: regeneration replaces the same key.
-        with _user_ts_lock:
-            ctx.user_ts[key] = aligned
-            ctx.user_ts_meta[key] = full_meta
-            if companion is not None:
-                ckey = ("links", "p_min_pu", component)
-                ctx.user_ts[ckey] = companion
-                companion_meta = {k: v for k, v in full_meta.items()
-                                  if k not in ("replaced_series", "target", "meaning")}
-                ctx.user_ts_meta[ckey] = {
-                    **companion_meta, "target": ["links", "p_min_pu"],
-                    "kind": f"{full_meta.get('kind', 'availability')} (reverse bound)",
-                    "companion_of": "p_max_pu",
-                    "meaning": "reverse bound scaled by the same availability"}
-        _reapply_user_ts_to_network(n, store=ctx.user_ts)
-        # A user's profile sets the growth placeholders it covers (E1 follow-up).
-        growth_placeholders.mark_set(n, key[0], key[1], {key[2]: aligned}, prior,
-                                     project_dir=getattr(ctx, "storage_dir", None))
-        # A new profile invalidates solved dispatch exactly like a topology
-        # edit — flip freshness so Results can't serve the old solve.
-        dispatch_cleared = clear_dispatch(n)
+        # PG-04a F1: these routes cross no edit seam (/api/projects), so the
+        # fingerprint cache learns of the write here, after it, even when a
+        # step past the store write raises.
+        try:
+            with _user_ts_lock:
+                ctx.user_ts[key] = aligned
+                ctx.user_ts_meta[key] = full_meta
+                if companion is not None:
+                    ckey = ("links", "p_min_pu", component)
+                    ctx.user_ts[ckey] = companion
+                    companion_meta = {k: v for k, v in full_meta.items()
+                                      if k not in ("replaced_series", "target", "meaning")}
+                    ctx.user_ts_meta[ckey] = {
+                        **companion_meta, "target": ["links", "p_min_pu"],
+                        "kind": f"{full_meta.get('kind', 'availability')} (reverse bound)",
+                        "companion_of": "p_max_pu",
+                        "meaning": "reverse bound scaled by the same availability"}
+            _reapply_user_ts_to_network(n, store=ctx.user_ts)
+            # A user's profile sets the growth placeholders it covers (E1 follow-up).
+            growth_placeholders.mark_set(n, key[0], key[1], {key[2]: aligned}, prior,
+                                         project_dir=getattr(ctx, "storage_dir", None))
+            # A new profile invalidates solved dispatch exactly like a topology
+            # edit — flip freshness so Results can't serve the old solve.
+            dispatch_cleared = clear_dispatch(n)
+        finally:
+            from services import dirty_state
+
+            dirty_state.bump_inputs(ctx)
 
     if family_name == "renewable":
         what = f"generated {meta.get('technology', '?')} profile"
@@ -1541,7 +1574,9 @@ def assign_profile(
     if align_meta.get("window"):
         desc += ", sliced to the snapshot window"
     if meta.get("refinements"):
-        desc += ", refined by " + ", ".join(str(r.get("op")) for r in meta["refinements"])
+        from services.profile_gen.refine import op_words
+
+        desc += ", refined by " + "; ".join(op_words(r) for r in meta["refinements"])
     change_log_service.log("timeseries", target.display, component, desc)
 
     return {

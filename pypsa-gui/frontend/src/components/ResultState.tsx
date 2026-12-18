@@ -19,6 +19,7 @@
 // no lines), render one <ResultState> for the group instead of repeating the
 // pill, reason and action on each tile. Kpi's own `state` is for a tile whose
 // neighbours have values.
+import { plainReason } from '../pages/hubDesign/plainWords'
 import type { ReactNode } from 'react'
 
 export type ResultStateKind =
@@ -30,6 +31,8 @@ export type NonValueState = Exclude<ResultStateKind, 'ready' | 'zero'>
 export interface ResultAction {
   label: string
   onClick: () => void
+  /** Shown greyed and inert; the caller says why beside it (never a silent dead button). */
+  disabled?: boolean
 }
 
 export const STATE_PILL: Record<NonValueState, { label: string; tone: string }> = {
@@ -42,11 +45,13 @@ export const STATE_PILL: Record<NonValueState, { label: string; tone: string }> 
   study_only: { label: 'From the study', tone: 'text-info bg-info/12' },
 }
 
-export function StatePill({ state }: { state: NonValueState }) {
+/** `label` names what is missing when the generic words would be wrong
+ *  ("Investment case not run yet" on a solved project). */
+export function StatePill({ state, label }: { state: NonValueState; label?: string }) {
   const pill = STATE_PILL[state]
   return (
     <span className={`self-start whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${pill.tone}`}>
-      {pill.label}
+      {label ?? pill.label}
     </span>
   )
 }
@@ -56,7 +61,8 @@ export function StateAction({ action }: { action: ResultAction }) {
     <button
       type="button"
       onClick={action.onClick}
-      className="self-start rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3"
+      disabled={action.disabled}
+      className="self-start rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:cursor-not-allowed disabled:opacity-50"
     >
       {action.label}
     </button>
@@ -75,7 +81,7 @@ export default function ResultState({
   return (
     <div data-state={state} className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
       <StatePill state={state} />
-      <p className="text-[12px] leading-snug text-muted">{reason}</p>
+      <p className="text-[12px] leading-snug text-muted">{plainReason(reason)}</p>
       {children}
       {action && <StateAction action={action} />}
     </div>

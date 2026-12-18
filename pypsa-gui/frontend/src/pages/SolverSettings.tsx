@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, AlertCircle, Leaf, ArrowRight, Pencil } from 'lucide-react'
@@ -8,7 +8,7 @@ import { ensTargetWarning, RESERVE_MARGIN_CAVEAT } from './results/adequacy'
 import { networkApi } from '../api/network'
 import type { SolverConfig } from '../api/types'
 import { useUIStore } from '../store/uiStore'
-import { openSectionInExpert } from '../layout/flowNavigation'
+import { openSectionInExpert, showResultsTab } from '../layout/flowNavigation'
 import { nk } from '../utils/queryKeys'
 import { errorText } from '../utils/errorText'
 import type { ReliabilityGoal } from '../api/flow'
@@ -20,10 +20,18 @@ import { invalidateNetworkQueries } from '../utils/projectActions'
 import { PageHeader } from '../components/PageKit'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import CarrierSelect from '../components/CarrierSelect'
+import { ROLLING_WORDS } from './solver/rollingWords'
 import GlobalConstraintForm, { NEW_CONSTRAINT, type GlobalConstraintRow } from './solver/GlobalConstraintForm'
+import { OffGridConstraints } from './solver/OffGridConstraints'
+import { OperatingReserveBlock } from './solver/OperatingReserveBlock'
+import { ScucSettings } from './solver/ScucSettings'
 import { ScopeCards } from '../components/flowScope/ScopeCards'
 import { useLoadFlowOn, useN1On } from '../components/flowScope/useFlowScope'
 import { ScopeGate } from '../components/flowScope/ScopeGate'
+import { takeImprovePrefill, useImprovePrefillStore } from './hubDesign/improvePrefill'
+import { StudyBasisTable } from '../components/studyBasis/StudyBasis'
+import { hasStudyChain } from './scenarioBundle/bundleWords'
+import { useHubTemplate } from './hubDesign/useHubData'
 
 // Two-tier UI: a "common" form per-solver covering ~6 parameters most users
 // touch, and an "advanced" key:value table that flows straight into
@@ -148,10 +156,29 @@ export function StressConditionsSection({ project }: { project: string | null })
   )
 }
 
+/** The line above Save while an Improve card's change is unsaved. A goal
+ *  change says it is the project's goal for every study, not one run (GK B3
+ *  on #1757). */
+export function improveFillText(f: { title: string; voll: boolean; goal: boolean }): string {
+  const what = f.voll && f.goal ? 'the value of lost load and the reliability goal'
+    : f.voll ? 'the value of lost load' : 'the reliability goal'
+  const head = `Not saved yet: ${what} filled in from the Improve card (${f.title}).`
+  return f.goal
+    ? `${head} Saving changes the project's goal for every study, not only the next run. Then run the study again in Results › Adequacy. Or Revert.`
+    : `${head} Save settings to keep it, or Revert.`
+}
+
+/** The tag on a block whose value an Improve card filled in, unsaved. */
+function NotSavedYet({ testId }: { testId: string }) {
+  return <span data-testid={testId} className="ml-2 normal-case tracking-normal font-normal text-warn">Not saved yet</span>
+}
+
 export default function SolverSettings() {
   const qc = useQueryClient()
   const currentProject = useUIStore(s => s.currentProject)
   const { data: cfg } = useQuery({ queryKey: nk(currentProject, 'solverConfig'), queryFn: simulationApi.getSolverConfig })
+  // DC chain 40b: the study basis table shows on a study-chain template only.
+  const studyChain = hasStudyChain(useHubTemplate().template?.id)
   const { data: solvers } = useQuery({ queryKey: ['checkSolvers'], queryFn: simulationApi.checkSolvers })
   const [draft, setDraft] = useState<SolverConfig | null>(null)
   // The reliability goal's editor (W3b-R): what was typed, per field. Valid
@@ -159,6 +186,10 @@ export default function SolverSettings() {
   const { goal } = useReliabilityGoal()
   const [goalEdits, setGoalEdits] = useState<GoalEdits>({})
   const goalError = goalPatchFromEdits(goalEdits).error
+  const [offGridError, setOffGridError] = useState<string | null>(null)
+  const [reserveError, setReserveError] = useState<string | null>(null)
+  const [scucError, setScucError] = useState<string | null>(null)
+  const saveBlock = goalError ?? offGridError ?? reserveError ?? scucError
   // Snapshot of `cfg` at the moment `draft` was hydrated. Used at Save
   // time to compute a DIFF — we send only the fields the user actually
   // changed in this form, never the unchanged ones. Without this, Save
@@ -216,6 +247,7 @@ export default function SolverSettings() {
       // Guided's Goal card and every Results study read the goal (W3b-R).
       invalidateReliabilityGoal(qc, useUIStore.getState().currentProject)
       setGoalEdits({})
+      setImproveFill(f => (f?.goal && !noOp ? { ...f, saved: true } : null))
       if (noOp) {
         toast('No changes to save', { icon: 'ℹ️' })
       } else {
@@ -267,11 +299,29 @@ export default function SolverSettings() {
     if (!blockRequest || !draft) return
     const [want, target] = blockRequest === 'sclopf'
       ? ['network', 'solver-sclopf-panel'] as const
+      : blockRequest === 'offgrid'
+      ? ['network', 'solver-offgrid-constraints'] as const
+      : blockRequest === 'reserve'
+      ? ['dispatch', 'solver-operating-reserve'] as const
+      : blockRequest === 'island'
+      ? ['network', 'solver-island-constraints'] as const
       : blockRequest === 'goal'
         ? ['network', 'solver-reliability-goal'] as const
-        : ['dispatch', 'solver-economic-assumptions'] as const
+      : blockRequest === 'scuc'
+        ? ['network', 'solver-scuc'] as const
+      : blockRequest === 'basis'
+        ? ['network', 'solver-study-basis'] as const
+      : blockRequest === 'cfe'
+        ? ['network', 'solver-goal-cfe'] as const
+      : blockRequest === 'voll'
+        ? ['network', 'solver-voll'] as const
+        : blockRequest === 'strategy'
+          ? ['general', 'solver-solve-strategy'] as const
+          : ['dispatch', 'solver-economic-assumptions'] as const
     if (tab !== want) { setTab(want); return }
-    document.getElementById(target)?.scrollIntoView({ block: 'start' })
+    const el = document.getElementById(target)
+    el?.scrollIntoView({ block: 'center' })
+    if (blockRequest === 'island' || blockRequest === 'cfe') el?.focus()
     clearBlockRequest()
   }, [blockRequest, draft, tab, clearBlockRequest])
   // "Switch it under What the Run computes › N-1 security" (or › Load flow): the
@@ -284,6 +334,35 @@ export default function SolverSettings() {
       ?.scrollIntoView({ block: 'center' })
     setShowScopeRow(null)
   }, [showScopeRow, tab])
+
+  // Template-e2e 22 (IMPROVE-MANUAL-1): an Improve card's "Open in Expert"
+  // hands over a VOLL or goal value, once, for this project. It goes into the
+  // draft, unsaved; the fields say so until Save or Revert, and leaving
+  // without saving says it was not saved (UX 2 S1 condition 2).
+  const prefillPending = useImprovePrefillStore(s => !!s.prefill && (!!s.prefill.goal || s.prefill.voll !== undefined))
+  // `saved`: a goal change was saved; the line then points to running the
+  // study again (GK B3 on #1757), and nothing is left unsaved.
+  const [improveFill, setImproveFill] = useState<{ title: string; voll: boolean; goal: boolean; saved?: boolean } | null>(null)
+  useEffect(() => {
+    if (!prefillPending || !draft) return
+    const got = takeImprovePrefill(currentProject, 'solver')
+    if (!got) return
+    const voll = got.voll
+    if (voll !== undefined) setDraft(d => (d ? { ...d, voll } : d))
+    if (got.goal) {
+      const next = { ...goalEdits, ...got.goal }
+      setGoalEdits(next)
+      const { patch: p, error } = goalPatchFromEdits(next)
+      if (!error) setDraft(d => (d ? { ...d, ...p } : d))
+    }
+    setImproveFill({ title: got.title, voll: got.voll !== undefined, goal: !!got.goal })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillPending, draft === null, currentProject])
+  const unsavedFill = useRef(improveFill)
+  unsavedFill.current = improveFill
+  useEffect(() => () => {
+    if (unsavedFill.current && !unsavedFill.current.saved) toast(`Not saved: the change from the Improve card (${unsavedFill.current.title}).`, { icon: 'ℹ️' })
+  }, [])
 
   if (!draft) return <div className="p-6 text-muted text-xs">Loading…</div>
 
@@ -324,8 +403,7 @@ export default function SolverSettings() {
   return (
     <div className="flex flex-col h-full text-sm">
       <PageHeader
-        eyebrow="RUN · SOLVER"
-        title="Solver &amp; mode"
+        title="Solver settings"
         subtitle="Pick how PyPSA builds and solves the optimization model — backend, optimization mode, physics, and forwarded solver options."
       />
       {/* Sticky tab bar — keeps the section selector visible while the user
@@ -367,8 +445,8 @@ export default function SolverSettings() {
           (typically > ~1000 snapshots × > ~100 buses).
           Incompatible with SCLOPF and Load flow — backend validation
           rejects those combinations. */}
-      <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Solve strategy</h3>
+      <section id="solver-solve-strategy">
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Solve strategy</h3>
         <div className="space-y-1">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -422,7 +500,7 @@ export default function SolverSettings() {
                 onChange={e => patch({ rolling_horizon: Math.max(1, parseInt(e.target.value || '168', 10) || 168) })}
                 className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
               />
-              <span className="text-[10px] text-muted">snapshots per window</span>
+              <span className="text-[10px] text-muted">{ROLLING_WORDS.horizon}</span>
             </div>
             <div className="flex items-center gap-2">
               <label className="text-[11px] text-muted w-20">Overlap</label>
@@ -434,7 +512,7 @@ export default function SolverSettings() {
                 onChange={e => patch({ rolling_overlap: Math.max(0, parseInt(e.target.value || '24', 10) || 0) })}
                 className="bg-bg border border-border rounded px-2 py-1 text-xs font-mono text-text w-24 focus:outline-none focus:border-accent"
               />
-              <span className="text-[10px] text-muted">snapshots of SoC carry between windows</span>
+              <span className="text-[10px] text-muted">{ROLLING_WORDS.overlap}</span>
             </div>
             {/* Surface the SCLOPF / AC PF incompatibility BEFORE the user
                 clicks Run. The backend will also reject these — this is a
@@ -463,7 +541,7 @@ export default function SolverSettings() {
             <p className="text-[10px] text-muted leading-relaxed">
               Solves each investment period sequentially at full hourly detail.
               Capacities decided in one period are frozen
-              (<code>extendable=False</code>, <code>p_nom = p_nom_opt</code>)
+              (<code>extendable=False</code>, <code>capacity = optimised capacity</code>)
               before the next period is optimised, so each period sees the
               earlier ones as fixed existing capacity. Matches the way real
               planners commit to investments — pure myopic has no forward
@@ -597,7 +675,7 @@ export default function SolverSettings() {
       {tab === 'solver' && <>
       {/* ── Solver selection ─────────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Solver</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Solver</h3>
         <select
           value={draft.solver_name}
           onChange={e => patch({ solver_name: e.target.value })}
@@ -619,7 +697,7 @@ export default function SolverSettings() {
 
       {/* ── Common solver options ────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">{solver.toUpperCase()} options — common</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">{solver.toUpperCase()} options — common</h3>
         <div className="grid grid-cols-1 gap-2">
           {commonSpec.map(spec => {
             const v = opts[spec.key]
@@ -663,7 +741,7 @@ export default function SolverSettings() {
           Turn off only when debugging infeasibility — presolve frequently
           rewrites the culprit row before the solver can report it. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Presolve</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Presolve</h3>
         <label className="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -690,7 +768,7 @@ export default function SolverSettings() {
           (closer to 1.0 = less aggressive). The slider/input below is the
           authoritative control — covers values the buttons don't. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">
           Objective scaling
           <span className="ml-2 font-mono text-[10px] font-normal text-muted">(user_objective_scale)</span>
         </h3>
@@ -809,7 +887,7 @@ export default function SolverSettings() {
       {/* ── Advanced free-form ───────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Advanced — raw solver_options</h3>
+          <h3 className="text-h3 font-semibold text-text tracking-[-0.005em]">Advanced — raw solver_options</h3>
           <button
             type="button"
             onClick={() => setOption(`option_${advancedEntries.length + 1}`, '')}
@@ -856,7 +934,7 @@ export default function SolverSettings() {
           solver works to close the gap between the best integer solution
           and the LP relaxation lower bound. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <label className="text-[11px] text-muted w-28">MIP gap</label>
@@ -885,7 +963,7 @@ export default function SolverSettings() {
           </div>
         </div>
         <p className="text-[10px] text-muted mt-1.5">
-          Active only when at least one generator has <code>committable=True</code>.
+          Active only when at least one generator has a switch for “Must start and stop”.
           Tightening the gap can multiply solve time; loosening can leave dispatched
           units off that should be on. <code>0.01</code> is a sensible default.
         </p>
@@ -896,12 +974,15 @@ export default function SolverSettings() {
           solve time and reverted after the solve — the network on disk
           stays unchanged. */}
       <EconomicAssumptions draft={draft} patch={patch} />
+
+      {/* ── Operating reserve (homer-parity 01b; control-strategy 03) ── */}
+      <OperatingReserveBlock draft={draft} patch={patch} onError={setReserveError} />
       </>}
 
       {tab === 'network' && <>
       {/* ── Transmission losses ──────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Transmission losses</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Transmission losses</h3>
         {/* Losses are ignored when SCLOPF is on — PyPSA's
             optimize_security_constrained doesn't accept the kwarg and the
             LODF formulation assumes a lossless DC network. Grey out so the
@@ -925,11 +1006,18 @@ export default function SolverSettings() {
 
       {/* ── Value of Lost Load (VOLL) ────────────────────────── */}
       <ReliabilityAssumptions draft={draft} patch={patch} goal={goal} goalEdits={goalEdits}
+        studyBasis={studyChain ? <StudyBasisTable /> : undefined}
+        unsaved={improveFill && !improveFill.saved ? { voll: improveFill.voll, goal: improveFill.goal } : undefined}
         onGoalEdits={e => {
           setGoalEdits(e)
           const { patch: p, error } = goalPatchFromEdits(e)
           if (!error) patch(p)
-        }} />
+        }}>
+        <ScucSettings draft={draft} patch={patch} onError={setScucError} />
+      </ReliabilityAssumptions>
+
+      {/* ── Off-grid constraints (homer-parity 01a; 01b joins it) ── */}
+      <OffGridConstraints draft={draft} patch={patch} onError={setOffGridError} />
 
       {/* ── Stress scenarios (the registry the B/C sweep reads) ─── */}
       <StressConditionsSection project={currentProject} />
@@ -947,11 +1035,23 @@ export default function SolverSettings() {
       {/* ── Save ─────────────────────────────────────────────── */}
       {/* Outside the tab body so it's always reachable. Pinned to the
           bottom edge of the panel with a top border for separation. */}
+      {improveFill && !improveFill.saved && (
+        <p role="status" data-testid="solver-improve-unsaved" className="px-3 pt-2 text-[11px] text-warn">
+          {improveFillText(improveFill)}
+        </p>
+      )}
+      {improveFill?.saved && (
+        <p role="status" data-testid="solver-improve-saved" className="px-3 pt-2 text-[11px] text-muted">
+          Goal saved for every study. Run the study again to see its effect:{' '}
+          <button type="button" data-testid="solver-improve-run-study" onClick={() => showResultsTab('adequacy')}
+            className="text-link underline underline-offset-2 hover:text-accent">Results › Adequacy</button>
+        </p>
+      )}
       <div className="flex gap-2 p-3 border-t border-border bg-bg">
         <button
           onClick={() => draft && save.mutate(draft)}
-          disabled={save.isPending || goalError !== null}
-          title={goalError ?? undefined}
+          disabled={save.isPending || saveBlock !== null}
+          title={saveBlock ?? undefined}
           className="flex-1 px-3 py-1.5 bg-accent text-white rounded text-xs font-medium hover:bg-accent/90 disabled:opacity-40"
         >{save.isPending ? 'Saving…' : 'Save settings'}</button>
         <button
@@ -967,6 +1067,7 @@ export default function SolverSettings() {
             setDraft(cfg)
             baselineRef.current = JSON.parse(JSON.stringify(cfg))
             setGoalEdits({})
+            setImproveFill(null)
           }}
           className="px-3 py-1.5 border border-border rounded text-xs text-muted hover:text-text"
         >Revert</button>
@@ -1027,7 +1128,7 @@ export function GlobalConstraints() {
   return (
     <section className="border-t border-border pt-4">
       <div className="flex items-center justify-between mb-2">
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Global constraints</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em]">Global constraints</h3>
         <button
           onClick={presetCO2}
           className="flex items-center gap-1 text-[11px] text-muted hover:text-success"
@@ -1232,7 +1333,7 @@ function FuelLimitsPerPeriod({ existingRows }: { existingRows: GlobalConstraint[
         </div>
         <p className="text-[11px] text-muted">
           No fuel-bearing carriers detected. Add carriers with{' '}
-          <code>co2_emissions &gt; 0</code> (or named like
+          a CO₂ emissions factor above zero (or named like
           <code> coal / gas / oil / biomass / nuclear / h2</code>) to use
           this shortcut. Visit the <span className="font-medium text-text">Carriers</span> tab
           (bottom panel) to set CO₂ intensities.
@@ -1258,7 +1359,7 @@ function FuelLimitsPerPeriod({ existingRows }: { existingRows: GlobalConstraint[
         Cap the total dispatch (MWh) of each fuel-bearing carrier per
         investment period. Blank cell = no cap. Each non-empty cell is
         saved as one <code>operational_limit</code> global constraint
-        named <code>fuel_limit_&lt;carrier&gt;_&lt;period&gt;</code>.
+        named <code>fuel_limit_&lt;fuel&gt;_&lt;period&gt;</code>.
       </p>
       <div className="border border-border rounded overflow-auto max-h-72">
         <table className="w-full text-xs">
@@ -1468,7 +1569,7 @@ function Co2PricePerPeriod({
         Override the default CO₂ price per period — e.g. 20 €/tCO₂ in 2026,
         25 €/tCO₂ in 2027. Empty cell falls back to the default above.
         Backend applies these via the time-varying{' '}
-        <code>generators_t.marginal_cost</code> at solve time, so the LP sees
+        each generator’s running-cost series at solve time, so the LP sees
         the right surcharge at every snapshot.
       </p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -1532,9 +1633,15 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
 // tested) without mounting the whole settings page: this component is pure
 // `(draft, patch)` with no hooks of its own.
 export function ReliabilityAssumptions({
-  draft, patch, goal = null, goalEdits = {}, onGoalEdits,
+  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved, studyBasis, children,
 }: {
   draft: SolverConfig
+  /** The study basis table (DC chain 40b), on a study-chain template only. */
+  studyBasis?: ReactNode
+  /** Sub-blocks shown after the reserve margin (DC 22: Cover the loss of a unit). */
+  children?: ReactNode
+  /** Filled in from an Improve card and not saved yet (template-e2e 22). */
+  unsaved?: { voll: boolean; goal: boolean }
   patch: (p: Partial<SolverConfig>) => void
   /** The stored goal with its fallbacks; without it, the draft's values. */
   goal?: ReliabilityGoal | null
@@ -1553,9 +1660,10 @@ export function ReliabilityAssumptions({
     if (!error) patch(p)
   })
   return (
-    <section className="border border-border rounded">
+    <section id="solver-voll" className="border border-border rounded">
       <div className="px-3 py-1.5 border-b border-border bg-panel text-[10px] font-semibold uppercase tracking-wide text-muted">
         Reliability — Value of Lost Load
+        {unsaved?.voll && <NotSavedYet testId="solver-voll-unsaved" />}
       </div>
       <div className="p-3">
         <NumberField
@@ -1580,10 +1688,13 @@ export function ReliabilityAssumptions({
             className="flex flex-col gap-2 mb-2">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
               Reliability goal
+              {unsaved?.goal && <NotSavedYet testId="solver-goal-unsaved" />}
             </span>
             <ReliabilityGoalEditor mode="expert"
-              goal={goal ?? goalFromDraft(draft)} edits={edits} onChange={onEdits} />
+              goal={goal ?? goalFromDraft(draft)} edits={edits} onChange={onEdits}
+              co2Limit={draft.co2_limit_t_per_yr ?? null} cfeShare={draft.min_cfe_share ?? null} />
           </div>
+          {/* DC chain 40b: the criteria the study chain judges, beside the goal they share. */}
           {ensTargetWarning(ensShown) && (
             <p className="text-[10px] text-danger mt-1">
               {ensTargetWarning(ensShown)}
@@ -1628,6 +1739,9 @@ export function ReliabilityAssumptions({
             {RESERVE_MARGIN_CAVEAT}
           </p>
         </div>
+        {/* DC chain 40b: the criteria the study chain judges, after the goal they share. */}
+        {studyBasis && <div id="solver-study-basis" className="mt-3 pt-3 border-t border-border">{studyBasis}</div>}
+        {children}
 
         {/* ── Demand-response tier (spec §4.4) — opt-in, never global ── */}
         <div className="mt-3 pt-3 border-t border-border">
@@ -1758,7 +1872,7 @@ export function SclopfPanel({
   return (
     <section id="solver-sclopf-panel" className="border-t border-border pt-4">
       <div className="flex items-center gap-2 mb-1">
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">N-1 security (contingency constraints)</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em]">N-1 security (contingency constraints)</h3>
       </div>
       <p className="text-[11px] text-muted mb-3">
         Adds one constraint per (contingency × monitored branch) so no branch is
@@ -1773,7 +1887,7 @@ export function SclopfPanel({
         {n1On ? 'N-1 security is applied in each solve.' : 'N-1 security is not applied in a solve.'}{' '}
         Switch it under{' '}
         <button type="button" data-testid="sclopf-show-switch" onClick={onShowSwitch}
-          className="text-accent hover:underline">
+          className="text-link underline underline-offset-2 hover:text-accent">
           What the Run computes › N-1 security ›
         </button>
         {' '}Choose the branches to check here.
@@ -1973,7 +2087,7 @@ export function Stage2Panel({
 
   return (
     <section>
-      <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Stage 2: AC Power Flow</h3>
+      <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Stage 2: AC Power Flow</h3>
       <p className="text-xs text-muted mb-3">
         After the solve, fix the optimal dispatch and run a
         non-linear Newton-Raphson AC power flow per snapshot to recover real
@@ -1989,7 +2103,7 @@ export function Stage2Panel({
           : 'AC power flow does not run after a solve.'}{' '}
         Switch it under{' '}
         <button type="button" data-testid="stage2-show-switch" onClick={onShowSwitch}
-          className="text-accent hover:underline">
+          className="text-link underline underline-offset-2 hover:text-accent">
           What the Run computes › Load flow ›
         </button>
       </p>
@@ -2009,7 +2123,7 @@ export function Stage2Panel({
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty ⇒ backend picks the bus with the largest aggregate p_nom.
+            Empty ⇒ backend picks the bus with the largest total capacity.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">
@@ -2212,7 +2326,7 @@ export function ClusteringSection() {
   const modeDesc: Record<ClusterMode, string> = {
     nodal:  `Keep the network as-is (${nBuses} buses).`,
     zone:   `One cluster per country (${nCountries} distinct, requires bus.country to be set).`,
-    region: `One cluster per sub-network. Buses with the same bus.sub_network value collapse together; blank values auto-fill from electrical connectivity. ${nSubNets === 0 ? 'No manual labels yet — full auto-determination.' : `${nSubNets} manual label${nSubNets === 1 ? '' : 's'}, rest auto-determined.`}`,
+    region: `One cluster per sub-network. Buses with the same sub-network collapse together; blank values auto-fill from electrical connectivity. ${nSubNets === 0 ? 'No manual labels yet — full auto-determination.' : `${nSubNets} manual label${nSubNets === 1 ? '' : 's'}, rest auto-determined.`}`,
     custom: 'Pick a PyPSA clustering algorithm and target cluster count.',
   }
 
@@ -2291,7 +2405,7 @@ export function ClusteringSection() {
                   onChange={e => setReq(r => ({ ...r, weighting: e.target.value as 'uniform' | 'load' }))}
                   className="flex-1 px-2 py-1 border border-border rounded text-xs bg-bg"
                 >
-                  <option value="load">By peak load (Σ p_set on each bus)</option>
+                  <option value="load">By peak load (sum of the demand on each bus)</option>
                   <option value="uniform">Uniform (every bus weighted 1)</option>
                 </select>
               </div>
@@ -2364,7 +2478,7 @@ export function ClusteringSection() {
                     className="px-2 py-1 border border-border rounded text-xs bg-bg"
                   >
                     <option value="none">None — equal similarity (uniform feature)</option>
-                    <option value="renewable_cf">Renewable CF — wind/solar p_max_pu time-series</option>
+                    <option value="renewable_cf">Renewable CF — wind/solar availability time series</option>
                   </select>
                   <span className="text-[10px] text-muted">
                     With <code>ward</code> linkage only <code>euclidean</code> affinity is accepted.
@@ -2427,7 +2541,7 @@ export function ClusteringSection() {
             <span className="flex-1 min-w-0">{done.text}</span>
             {/* The one gated Run (as RunFromReadiness), never a second solve path. */}
             <button type="button" onClick={() => { setDone(null); requestRunSolve() }}
-              className="text-accent font-medium hover:underline">
+              className="text-link font-medium underline underline-offset-2 hover:text-accent">
               Run the solve ›
             </button>
           </div>

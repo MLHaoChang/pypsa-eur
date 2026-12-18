@@ -214,6 +214,8 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
     n.links.loc["haber_bosch", ["overnight_cost", "discount_rate", "lifetime"]] = \
         [0.0, DISCOUNT_RATE, float("inf")]
     n.name = "Green Ammonia Hub (staged growth)"
+    # Links without a port 2 read NaN in a fresh process and 1.0 once any network has used one (issue 226).
+    n.links["efficiency2"] = n.links["efficiency2"].fillna(1.0)
     return n
 
 

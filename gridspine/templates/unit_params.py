@@ -103,6 +103,54 @@ REECA1_CONS = (
 IBR_PARAMS = REGCA1_ICONS + REGCA1_CONS + REECA1_ICONS + REECA1_CONS
 IBR_FLAGS = frozenset(REGCA1_ICONS + REECA1_ICONS)
 
+#: REECC1, the battery electrical control (PSS/E 35 library; REECCU1 is a
+#: user model before it): REECA1's fields without PFLAG, Iqfrz, Thld, Thld2 and
+#: Vref1 (``reec_vbias``), then the state-of-charge block. Shared fields keep
+#: REECA1's names, so ``_check_ibr``'s ranges apply to both. A unit carries
+#: REGCA1 + REECA1 or REGCA1 + REECC1; any ``REECC1_ONLY`` field selects REECC1.
+REECC1_ICONS = ("reec_pfflag", "reec_vflag", "reec_qflag", "reec_pqflag")
+REECC1_ONLY = ("reec_t", "reec_socini", "reec_socmax", "reec_socmin")
+REECC1_CONS = tuple(
+    c for c in REECA1_CONS if c not in ("reec_iqfrz", "reec_thld", "reec_thld2", "reec_vbias")
+) + REECC1_ONLY
+REECC1_PARAMS = REGCA1_ICONS + REGCA1_CONS + REECC1_ICONS + REECC1_CONS
+
+#: The rest of the WECC second-generation set (GC-04 PR3), as optional groups
+#: on an inverter on top of REGCA1 + REECA1. ICONs then CONs, each in the PSS/E
+#: library order (the counts and their sources are ``dyr_writer.MODEL_PIN``).
+#: REPCA1, the plant controller: its first four ICONs (BUSR, BUS1, BUS2, CKT)
+#: are RAW identities, so the .dyr writer authors them from the PoC branch.
+REPCA1_ICONS = ("repc_vcflag", "repc_refflag", "repc_fflag")
+REPCA1_CONS = (
+    "repc_tfltr", "repc_kp", "repc_ki", "repc_tft", "repc_tfv", "repc_vfrz",
+    "repc_rc", "repc_xc", "repc_kc", "repc_emax", "repc_emin", "repc_dbd1",
+    "repc_dbd2", "repc_qmax", "repc_qmin", "repc_kpg", "repc_kig", "repc_tp",
+    "repc_fdbd1", "repc_fdbd2", "repc_femax", "repc_femin", "repc_pmax",
+    "repc_pmin", "repc_tg", "repc_ddn", "repc_dup",
+)
+#: The type 3 wind set: drive train, aero, pitch, torque control.
+WTDTA1_CONS = ("wtdt_h", "wtdt_damp", "wtdt_htfrac", "wtdt_freq1", "wtdt_dshaft")
+WTARA1_CONS = ("wtar_ka", "wtar_theta0")
+WTPTA1_CONS = (
+    "wtpt_kiw", "wtpt_kpw", "wtpt_kic", "wtpt_kpc", "wtpt_kcc", "wtpt_tp",
+    "wtpt_thetamax", "wtpt_thetamin", "wtpt_rthetamax", "wtpt_rthetamin",
+)
+WTTQA1_ICONS = ("wttq_tflag",)
+WTTQA1_CONS = (
+    "wttq_kpp", "wttq_kip", "wttq_tp", "wttq_twref", "wttq_temax", "wttq_temin",
+    "wttq_p1", "wttq_spd1", "wttq_p2", "wttq_spd2", "wttq_p3", "wttq_spd3",
+    "wttq_p4", "wttq_spd4", "wttq_trate",
+)
+#: Optional groups, each all-or-nothing, each needing the REGCA1/REECA1 group:
+#: name -> fields. ``wt3`` is the whole type 3 set (a torque controller without
+#: its drive train or pitch is no machine).
+WECC_GROUPS = {
+    "repca1": REPCA1_ICONS + REPCA1_CONS,
+    "wt3": WTDTA1_CONS + WTARA1_CONS + WTPTA1_CONS + WTTQA1_ICONS + WTTQA1_CONS,
+}
+WECC_GROUP_PARAMS = tuple(p for fields in WECC_GROUPS.values() for p in fields)
+WECC_FLAGS = frozenset(REPCA1_ICONS + WTTQA1_ICONS)
+
 #: Parameters a model MAY carry beyond its dynamic record: the IEC 60909 data
 #: for synchronous machines (R/X ratio, rated power factor). Optional here so
 #: the .dyr layout and its fixtures are untouched; ``static/shortcircuit`` asserts
@@ -111,7 +159,7 @@ IBR_FLAGS = frozenset(REGCA1_ICONS + REECA1_ICONS)
 MODEL_OPTIONAL_PARAMS = {
     "GENROU": ("rx_sc", "cos_phi"),
     "GENSAL": ("rx_sc", "cos_phi"),
-    "inverter": IBR_PARAMS,
+    "inverter": IBR_PARAMS + REECC1_ONLY + WECC_GROUP_PARAMS,
     "legacy": (),
 }
 _V2_MODELS = frozenset(MODEL_PARAMS) - {"legacy"}
@@ -214,6 +262,7 @@ def _check_physics(uid, model, values, include_in_inertia, mbase):
         if mbase <= 0:
             raise ContractError(f"unit {uid}: mbase_mva must be > 0, got {mbase}")
         _check_ibr(uid, values)
+        _check_wecc(uid, values)
         return
     needs_h = include_in_inertia or model in ("GENROU", "GENSAL")
     if needs_h and (values["h_s"] <= 0 or mbase <= 0):
@@ -265,15 +314,23 @@ def _check_ibr(uid, values):
     import as zero, and a converter with a zero current limit is a plausible,
     wrong machine.
     """
-    present = [p for p in IBR_PARAMS if p in values]
+    group, name = IBR_PARAMS, "REGCA1/REECA1"
+    if any(p in values for p in REECC1_ONLY):
+        group, name = REECC1_PARAMS, "REGCA1/REECC1"
+    present = [p for p in group if p in values]
     if not present:
         return
-    missing = [p for p in IBR_PARAMS if p not in values]
+    missing = [p for p in group if p not in values]
     if missing:
         raise ContractError(
-            f"unit {uid}: the REGCA1/REECA1 group is all-or-nothing; missing {missing}"
+            f"unit {uid}: the {name} group is all-or-nothing; missing {missing}"
         )
-    for flag in sorted(IBR_FLAGS):
+    extra = sorted(p for p in IBR_PARAMS if p in values and p not in group)
+    if extra:
+        raise ContractError(f"unit {uid}: REECC1 has no {extra}; a unit carries REECA1 or REECC1, not both")
+    if group is REECC1_PARAMS:
+        _check_soc(uid, values)
+    for flag in sorted(IBR_FLAGS & set(values)):
         if values[flag] not in (0.0, 1.0):
             raise ContractError(f"unit {uid}: {flag} is a switch and must be 0 or 1, got {values[flag]}")
     for name in ("regc_tg", "reec_imax"):
@@ -301,6 +358,103 @@ def _check_ibr(uid, values):
             raise ContractError(
                 f"unit {uid}: VDL voltages {axis}1..4 must strictly increase, got {points}"
             )
+
+
+def _check_soc(uid, values):
+    """REECC1's state-of-charge block: 0 <= SOCmin < SOCmax <= 1, the initial
+    charge between them, and a positive discharge time T (PSS/E divides by it)."""
+    t, ini, hi, lo = (values[p] for p in REECC1_ONLY)  # T, SOCini, SOCmax, SOCmin
+    if not t > 0:
+        raise ContractError(f"unit {uid}: reec_t must be > 0, got {t}")
+    if not 0 <= lo < hi <= 1:
+        raise ContractError(
+            f"unit {uid}: need 0 <= reec_socmin < reec_socmax <= 1, got {lo}, {hi}"
+        )
+    if not lo <= ini <= hi:
+        raise ContractError(
+            f"unit {uid}: reec_socini {ini} must lie in [reec_socmin, reec_socmax] = [{lo}, {hi}]"
+        )
+
+
+#: (lower, upper, strict) pairs in the optional WECC groups.
+_WECC_ORDERED = (
+    ("repc_emin", "repc_emax", True),
+    ("repc_dbd1", "repc_dbd2", False),
+    ("repc_qmin", "repc_qmax", True),
+    ("repc_fdbd1", "repc_fdbd2", False),
+    ("repc_femin", "repc_femax", True),
+    ("repc_pmin", "repc_pmax", True),
+    ("wtpt_thetamin", "wtpt_thetamax", True),
+    ("wtpt_rthetamin", "wtpt_rthetamax", True),
+    ("wttq_temin", "wttq_temax", True),
+)
+#: Divided by in the model (an integrator rate, an inertia, a rating): > 0.
+_WECC_POSITIVE = ("wtdt_h", "wtdt_freq1", "wttq_twref", "wttq_trate")
+#: Lags PSS/E bypasses at 0, never below; droop and damping gains >= 0.
+_WECC_NON_NEGATIVE = (
+    "repc_tfltr", "repc_tft", "repc_tfv", "repc_tp", "repc_tg", "repc_kc",
+    "repc_ddn", "repc_dup", "wtdt_damp", "wtdt_dshaft", "wtpt_tp", "wttq_tp",
+)
+
+
+def _check_wecc(uid, values):
+    """The optional REPCA1 and type 3 wind groups: each absent, or complete,
+    on top of a REGCA1/REECA1 group, in range, and consistent as a flag set.
+
+    Flag rules (GK P4): REPCA1 drives REECA1's Qext, so a plant-controlled
+    unit has REECA1 PFFLAG = 0 (a power-factor reference would ignore the
+    plant controller); a type 3 torque controller (WTTQA1) feeds REECA1 a
+    speed-dependent power order, which REECA1 uses only with PFLAG = 1.
+    """
+    for group, fields in WECC_GROUPS.items():
+        present = [p for p in fields if p in values]
+        if not present:
+            continue
+        missing = [p for p in fields if p not in values]
+        if missing:
+            raise ContractError(f"unit {uid}: the {group} group is all-or-nothing; missing {missing}")
+        if "regc_tg" not in values:
+            raise ContractError(f"unit {uid}: the {group} group needs the REGCA1/REECA1 group")
+    for flag in sorted(WECC_FLAGS & set(values)):
+        if values[flag] not in (0.0, 1.0):
+            raise ContractError(f"unit {uid}: {flag} is a switch and must be 0 or 1, got {values[flag]}")
+    for name in _WECC_POSITIVE:
+        if name in values and values[name] <= 0:
+            raise ContractError(f"unit {uid}: {name} must be > 0, got {values[name]}")
+    for name in _WECC_NON_NEGATIVE:
+        if name in values and values[name] < 0:
+            raise ContractError(f"unit {uid}: {name} must be >= 0, got {values[name]}")
+    if "wtdt_htfrac" in values and not 0 < values["wtdt_htfrac"] < 1:
+        raise ContractError(
+            f"unit {uid}: wtdt_htfrac splits H between turbine and generator and "
+            f"must lie in (0, 1), got {values['wtdt_htfrac']}"
+        )
+    for lo, hi, strict in _WECC_ORDERED:
+        if lo not in values:
+            continue
+        ok = values[lo] < values[hi] if strict else values[lo] <= values[hi]
+        if not ok:
+            raise ContractError(
+                f"unit {uid}: {lo} must be {'<' if strict else '<='} {hi}: "
+                f"{lo}={values[lo]}, {hi}={values[hi]}"
+            )
+    if "wttq_p1" in values:
+        for axis in ("wttq_p", "wttq_spd"):
+            points = [values[f"{axis}{k}"] for k in range(1, 5)]
+            if any(b <= a for a, b in zip(points, points[1:])):
+                raise ContractError(
+                    f"unit {uid}: WTTQA1 breakpoints {axis}1..4 must strictly increase, got {points}"
+                )
+    if "repc_kp" in values and values["reec_pfflag"] != 0.0:
+        raise ContractError(
+            f"unit {uid}: REPCA1 drives REECA1's Qext, so reec_pfflag must be 0 "
+            "under plant control (a power-factor reference ignores the plant controller)"
+        )
+    if "wttq_kpp" in values and values.get("reec_pflag") != 1.0:
+        raise ContractError(
+            f"unit {uid}: a type 3 set (WTTQA1) needs reec_pflag = 1 (power order "
+            "follows rotor speed)"
+        )
 
 
 def _overlay_for(overlay) -> dict:
@@ -358,6 +512,10 @@ def _apply_overlay(uid, parsed, entries):
             raise ContractError(
                 f"overlay entry {uid}.{name} value must be a number, got {spec['value']!r}"
             ) from exc
+        if not math.isfinite(value):
+            raise ContractError(
+                f"overlay entry {uid}.{name} value must be a finite number, got {spec['value']!r}"
+            )
         parsed[name] = (value, spec["source"])
     return parsed
 
@@ -431,11 +589,33 @@ def ibr_params(templates: UnitTemplates) -> pd.DataFrame:
     already made every group complete, so a unit is here with all of it or
     not at all. This is what the .dyr writer reads for converter records."""
     inv = templates.units.index[templates.units["model"] == "inverter"]
+    reecc1 = templates.params.loc[templates.params["param"].isin(REECC1_ONLY), "unit_id"]
     rows = templates.params[
-        templates.params["unit_id"].isin(inv) & templates.params["param"].isin(IBR_PARAMS)
+        templates.params["unit_id"].isin(inv)
+        & ~templates.params["unit_id"].isin(reecc1)
+        & templates.params["param"].isin(IBR_PARAMS)
     ]
     wide = rows.pivot(index="unit_id", columns="param", values="value")
     wide = wide.reindex(columns=list(IBR_PARAMS))
+    wide.insert(0, "mbase_mva", templates.units.loc[wide.index, "mbase_mva"])
+    wide.index.name = "unit_id"
+    return wide
+
+
+def wecc_params(templates: UnitTemplates) -> pd.DataFrame:
+    """Every inverter with a converter group (REGCA1 + REECA1 or REGCA1 +
+    REECC1), wide: index ``unit_id``, columns ``mbase_mva``, ``IBR_PARAMS``,
+    ``REECC1_ONLY`` and ``WECC_GROUP_PARAMS``, NaN where a unit does not carry
+    a field. ``ibr_params`` is unchanged, so a caller that passes it to the
+    .dyr writer gets the REGCA1 + REECA1 output it always had."""
+    inv = templates.units.index[templates.units["model"] == "inverter"]
+    cols = list(IBR_PARAMS + REECC1_ONLY + WECC_GROUP_PARAMS)
+    rows = templates.params[
+        templates.params["unit_id"].isin(inv) & templates.params["param"].isin(cols)
+    ]
+    units = rows.loc[rows["param"] == "regc_tg", "unit_id"]
+    rows = rows[rows["unit_id"].isin(units)]
+    wide = rows.pivot(index="unit_id", columns="param", values="value").reindex(columns=cols)
     wide.insert(0, "mbase_mva", templates.units.loc[wide.index, "mbase_mva"])
     wide.index.name = "unit_id"
     return wide
@@ -445,3 +625,82 @@ def provenance_counts(templates: UnitTemplates) -> pd.Series:
     """How many (unit, param) values carry each tag — the ledger's headline."""
     counts = templates.params["source"].value_counts()
     return counts.reindex(sorted(SOURCES), fill_value=0).astype("int64")
+
+
+# ── control parameter sets for the gas-fired campus (DC 48) ──────────────────
+#
+# The governor, exciter and stabiliser a gas-turbine or combined-cycle genset
+# gets in the campus bundle. Each field carries its value AND its source: a
+# public citation, or ``PLACEHOLDER`` when no public, unit-independent value
+# exists. A unit drawn from a placeholder field is a ``placeholder`` unit in
+# the bundle's model assignment, never ``modelled``. The fields a campus
+# states (droop, rating) are overwritten from the campus with its own tag.
+# Field names and order are the .dyr layouts' (``handoff.dyr_writer``).
+
+#: The source tag of a value with no public, unit-independent citation.
+PLACEHOLDER = "placeholder (typical value, generic engineering)"
+
+#: A zero here switches a block off (no derivative term, no MW controller, no
+#: damping, no deadband, no lead-lag, no engine delay): a structural choice
+#: of the typical set, not a missing value.
+_GGOV1_TYPICAL = {
+    "rselect": 1, "fswitch": 0, "r": 0.04, "tpelec": 1.0, "maxerr": 0.05, "minerr": -0.05, "kpgov": 10.0,
+    "kigov": 2.0, "kdgov": 0.0, "tdgov": 1.0, "vmax": 1.0, "vmin": 0.15, "tact": 0.5, "kturb": 1.5,
+    "wfnl": 0.2, "tb": 0.1, "tc": 0.0, "teng": 0.0, "tfload": 3.0, "kpload": 2.0, "kiload": 0.67,
+    "ldref": 1.0, "dm": 0.0, "ropen": 0.1, "rclose": -0.1, "kimw": 0.0, "aset": 0.01, "ka": 10.0,
+    "ta": 0.1, "trate": 0.0, "db": 0.0, "tsa": 4.0, "tsb": 5.0, "rup": 99.0, "rdown": -99.0,
+}
+_ESST4B_TYPICAL = {
+    "tr": 0.0, "kpr": 3.15, "kir": 3.15, "vrmax": 1.0, "vrmin": -0.87, "ta": 0.02, "kpm": 1.0, "kim": 0.0,
+    "vmmax": 1.0, "vmmin": -0.87, "kg": 0.0, "kp": 6.73, "ki": 0.0, "vbmax": 11.63, "kc": 0.1, "xl": 0.0,
+    "thetap": 0.0,
+}
+#: IEEEST on rotor speed deviation (MODE 1), BUSR 0 (the unit's own bus).
+_IEEEST_TYPICAL = {
+    "mode": 1, "busr": 0, "a1": 0.0, "a2": 0.0, "a3": 0.0, "a4": 0.0, "a5": 0.0, "a6": 0.0,
+    "t1": 0.2, "t2": 0.02, "t3": 0.2, "t4": 0.02, "t5": 10.0, "t6": 10.0, "ks": 10.0,
+    "lsmax": 0.1, "lsmin": -0.1, "vcu": 0.0, "vcl": 0.0,
+}
+#: TGOV1 for a combined-cycle unit's steam turbine (GK A D4): the steam
+#: cycle's output follows the gas turbine's exhaust through the heat-recovery
+#: steam generator, a first-order lag T1 (form: IEEE Working Group on Prime
+#: Mover and Energy Supply Models, "Dynamic models for combined cycle plants
+#: in power system studies", IEEE Trans. Power Systems 9(3), 1994). T1 is a
+#: typical value until plant data; T2 = T3 cancels the lead-lag; Dt = 0 (no
+#: turbine damping). R, VMAX and VMIN are set by the bundle from the gas
+#: turbine (no free droop), so the values here are never written as they are.
+_TGOV1_TYPICAL = {"r": 0.04, "t1": 30.0, "vmax": 1.0, "vmin": 0.15, "t2": 1.0, "t3": 1.0, "dt": 0.0}
+
+#: model -> {field: (value, source)}.
+CONTROL_SETS = {
+    model: {k: (v, PLACEHOLDER) for k, v in values.items()}
+    for model, values in (("GGOV1", _GGOV1_TYPICAL), ("ESST4B", _ESST4B_TYPICAL), ("IEEEST", _IEEEST_TYPICAL),
+                          ("TGOV1", _TGOV1_TYPICAL))
+}
+
+#: A combined-cycle unit's steam-turbine share of its rating and dispatch
+#: (GK A D4); the gas turbine has the rest.
+CC_ST_SHARE = 1.0 / 3.0
+CC_ST_SHARE_SOURCE = ("generic engineering: the steam turbine gives about one third of a combined cycle's output "
+                      "(Kehlhofer et al., Combined-Cycle Gas & Steam Turbine Power Plants, 3rd ed., 2009) (assumed)")
+
+
+def control_set(model: str) -> dict:
+    """A copy of ``model``'s set, ``{field: (value, source)}``. An unknown
+    model, a value that is not a finite number, or a field without a source
+    is refused: nothing reaches a .dyr unsourced."""
+    if model not in CONTROL_SETS:
+        raise ContractError(f"no control parameter set for {model!r}; sets: {sorted(CONTROL_SETS)}")
+    out = {}
+    for k, (v, src) in CONTROL_SETS[model].items():
+        if not (isinstance(src, str) and src.strip()):
+            raise ContractError(f"{model}.{k}: no source; cite one or mark it {PLACEHOLDER!r}")
+        if not _is_number(v):  # a finite int or float, not a bool
+            raise ContractError(f"{model}.{k}: {v!r} is not a finite number")
+        out[k] = (v, src)
+    return out
+
+
+def is_placeholder(source: str) -> bool:
+    """True for a value tagged ``PLACEHOLDER``."""
+    return source == PLACEHOLDER

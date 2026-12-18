@@ -32,13 +32,30 @@ export function fmtMwhNumber(mwh: number | null | undefined): string {
   return mwh.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+const NBSP = '\u00a0'
+
+/** "€" + body with the minus in front of it: "-€16.31 M", never "€-16.31 M"
+ *  (UX 2 (6)). A figure that rounds to zero keeps no sign. `body` is the
+ *  unsigned magnitude as shown ("16.31 M", "830 k", "12"). */
+export function signFirstEuro(eur: number, body: string, opts?: { space?: boolean }): string {
+  // `space`: a price's money notation, "-€ 12.0" (PRICE-TILE-1); amounts stay "-€16.31 M".
+  return `${eur < 0 && parseFloat(body) !== 0 ? '-' : ''}€${opts?.space ? NBSP : ''}${body}`
+}
+
+/** Euros scaled to B / M / k. The minus goes before the € ("-€16.31 M", never
+ *  "€-16.31 M"; UX 2 (6)). Every euro formatter agrees on this. */
 export function fmtCurrency(eur: number | null | undefined, digits = 2): string {
   if (eur == null || !Number.isFinite(eur)) return '—'
   const a = Math.abs(eur)
-  if (a >= 1e9) return `€${(eur / 1e9).toFixed(digits)} B`
-  if (a >= 1e6) return `€${(eur / 1e6).toFixed(digits)} M`
-  if (a >= 1e3) return `€${(eur / 1e3).toFixed(digits)} k`
-  return `€${eur.toFixed(digits)}`
+  const [scaled, unit] = a >= 1e9 ? [a / 1e9, ' B'] : a >= 1e6 ? [a / 1e6, ' M'] : a >= 1e3 ? [a / 1e3, ' k'] : [a, '']
+  const body = scaled.toFixed(digits)
+  return signFirstEuro(eur, `${body}${unit}`)
+}
+
+/** Tonnes of CO₂ as the CO₂ limit and its figures read them (DC review 02): never
+ *  scaled, grouped, whole tonnes (one decimal under 10): "50,000", "7.5". */
+export function fmtCo2Tonnes(t: number): string {
+  return t.toLocaleString('en', { maximumFractionDigits: Math.abs(t) < 10 ? 1 : 0 })
 }
 
 /** Tonnes of product, scaled like fmtEnergy: t, kt, Mt. */
@@ -76,7 +93,9 @@ export function splitValueUnit(s: string): { value: string; unit: string | undef
 // components/Kpi.tsx to the figure it is given, so a tile and its CSV can
 // never disagree by more than this display rounding.
 const FIGURE = /^([-+−]?)(€?)([-+−]?)(\d[\d,]*(?:\.\d+)?)$/
-const ONE_DECIMAL = (unit: string) => unit === '%' || unit === 'h/yr' || unit.startsWith('€/')
+// GR11-ROUND-1: the hydrogen cost tile keeps the two decimals Products and the report show.
+const TWO_DECIMALS = (unit: string) => unit === '€/kg'
+const ONE_DECIMAL = (unit: string) => unit === '%' || unit === 'h/yr' || (unit.startsWith('€/') && !TWO_DECIMALS(unit))
 
 function sigFig3(x: number): string {
   if (x === 0) return '0'
@@ -98,8 +117,19 @@ export function kpiFigure(value: string, unit: string | undefined): { value: str
     else if (x >= 1e3) { x /= 1e3; u = 'kt CO₂' }
     else u = 't CO₂'
   }
-  const digits = u !== undefined && ONE_DECIMAL(u)
+  const digits = u !== undefined && TWO_DECIMALS(u)
+    ? x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : u !== undefined && ONE_DECIMAL(u)
     ? x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
     : sigFig3(x)
+  // PRICE-TILE-1 (owner, 2026-12-13): a price tile reads "€ 413.2/MWh", the euro sign before
+  // the figure in the one money notation, the per-unit after it.
+  if (u !== undefined && u.startsWith('€/')) return { value: signFirstEuro(sign ? -x : x, digits, { space: true }), unit: u.slice(1) }
   return { value: `${sign}${euro}${digits}`, unit: u }
+}
+
+/** A tile figure as one string: "47.2 MW", and a price flush with its per-unit, "€ 413.2/MWh". */
+export function joinFigure(parts: { value: string; unit: string | undefined }): string {
+  if (!parts.unit) return parts.value
+  return parts.unit.startsWith('/') ? `${parts.value}${parts.unit}` : `${parts.value} ${parts.unit}`
 }

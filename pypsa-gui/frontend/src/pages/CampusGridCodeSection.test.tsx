@@ -15,12 +15,14 @@ import CampusElectricalPanel from './campusTestParts'
 
 const store = vi.hoisted(() => ({ currentProject: 'Hub A' as string | null }))
 vi.mock('../store/uiStore', () => ({
-  useUIStore: (sel: (s: { currentProject: string | null }) => unknown) => sel({ currentProject: store.currentProject }),
+  // improvePrefill subscribes to the store at import (#1757).
+  useUIStore: Object.assign((sel: (s: { currentProject: string | null }) => unknown) => sel({ currentProject: store.currentProject }), { subscribe: () => () => {} }),
 }))
 
 const api = vi.hoisted(() => ({
   state: vi.fn(), draft: vi.fn(), save: vi.fn(), run: vi.fn(),
   gridCodes: vi.fn(), uploadGridCodeDocument: vi.fn(), deleteGridCodeDocument: vi.fn(),
+  gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(),
   extractGridCode: vi.fn(), newGridCodeDraft: vi.fn(), getGridCodeDraft: vi.fn(),
   saveGridCodeDraft: vi.fn(), deleteGridCodeDraft: vi.fn(), confirmGridCodeLimit: vi.fn(),
   publishGridCode: vi.fn(), getPublishedGridCode: vi.fn(), deletePublishedGridCode: vi.fn(),
@@ -99,6 +101,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   api.state.mockResolvedValue(state)
   api.gridCodes.mockResolvedValue(list())
+  api.gridCodeSetting.mockResolvedValue({ id: 'eu_rfg_dcc_ce', title: 'EU RfG', source: 'default', missing: false, unreadable: null, process: null, trgc: false })
   api.library.mockResolvedValue({ yaml: 'x: 1', is_default: true })
 })
 afterEach(() => cleanup())
@@ -251,7 +254,7 @@ describe('grid codes: extract', () => {
     for (const path of ['rvc_limit_infrequent_pct', 'q_capability_pq', 'pf_min_lagging', 'pf_min_leading',
       'thd_limit_pct', 'harmonic_limits_pct', 'harmonic_resonance_clearance_h', 'pst_limit', 'plt_limit',
       'unbalance_limit_pct', 'current_tdd_standard', 'q_capability_unit', 'voltage_deadband_pct',
-      'angle_limit_deg']) {
+      'angle_limit_deg', 'pv_margin_min_pct', 'qv_margin_min_mvar']) {
       expect(screen.queryByTestId(`limit-${path}`)).toBeNull()
     }
   })
@@ -332,6 +335,20 @@ describe('grid codes: extract', () => {
     const angle = (await screen.findByTestId('limit-angle_limit_deg')).textContent
     expect(angle).toContain('Voltage-angle difference across a branch')
     expect(angle).toContain('30°')
+  })
+
+  it('shows the P–V and Q–V least margins (study harness 18) a profile sets', async () => {
+    const base = draft()
+    api.extractGridCode.mockResolvedValue(draft({ profile: { ...base.profile,
+      pv_margin_min_pct: { value: 5, clause: 'generic clause', source: 'code' as const },
+      qv_margin_min_mvar: { value: 0, clause: 'generic clause', source: 'code' as const } } }))
+    renderPanel()
+    const row = await screen.findByTestId(`document-${DOC_ID}`)
+    await userEvent.click(within(row).getByRole('button', { name: 'Extract limits' }))
+    const pv = (await screen.findByTestId('limit-pv_margin_min_pct')).textContent
+    expect(pv).toContain('P–V real-power margin at the PCC (screening)')
+    expect(pv).toContain('≥\u00A05\u00A0% of the planned import')
+    expect((await screen.findByTestId('limit-qv_margin_min_mvar')).textContent).toContain('≥\u00A00\u00A0Mvar')
   })
 
   it('confirms the per-unit curve and the deadband by their own paths', async () => {
@@ -735,7 +752,8 @@ describe('grid codes: the study picker', () => {
     const picker = await screen.findByLabelText('Grid code')
     await waitFor(() => {
       const labels = Array.from((picker as HTMLSelectElement).options).map(o => o.textContent)
-      expect(labels).toContain('VDE-AR-N 4110 (draft) (unconfirmed limits)')
+      // GRID-04: the select lists the grid-codes listing's titles (shipped, then published)
+      expect(labels).toContain('Title of vde_4110 (unconfirmed limits)')
     })
     const plain = Array.from((picker as HTMLSelectElement).options).map(o => o.textContent)
     expect(plain).toContain('EU RfG')

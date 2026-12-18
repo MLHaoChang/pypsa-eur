@@ -9,6 +9,7 @@ router. Never imports ``routers.*``.
 from __future__ import annotations
 
 import math
+import pathlib
 import re
 from functools import lru_cache
 from typing import Any
@@ -16,24 +17,29 @@ from typing import Any
 import pandas as pd
 from fastapi import HTTPException
 
-from services import attribute_catalog, change_log_service, vintage_service
+from services import attribute_catalog, change_log_service, fuel_curve, vintage_service
 from services.adequacy.occurrence import BLANK_SPELLINGS as _BLANK_SPELLINGS
 from services.asset_schema.derive import (
     apply_parts,
+    class_label,
     derive_composite,
     effective_discount_rate,
     has_parts,
+    number,
+    owned_columns,
     part_scales,
     split_parts,
 )
-from services.asset_schema.schema import CLASS_ATTR
+from services.asset_schema.schema import CLASS_ATTR, COMPOSITE, composite_parts
 from services.asset_schema import fields as asset_fields
 from services.asset_schema import provenance as asset_provenance
-from services import component_identity
+from services.asset_schema import ranges as asset_ranges
+from services import component_identity, template_display_names
 from services.carrier_catalog import ensure_carrier
 from services.component_names import require_valid_name
 from services.pypsa_service import PyPSAService
 from services.serialization import df_to_json
+from services.solver.periodized_costs import discount_rate_problem
 from services.study_state import refuse_edit_during_live_study
 from services.user_timeseries import (
     _user_ts_delete_asset,
@@ -137,7 +143,7 @@ def _get_component(component_class: str, attr: str) -> list[dict]:
     return _serialize_component(n, attr, transient)
 
 
-def _meta_payload(n: Any, loaded_project: str | None) -> dict:
+def _meta_payload(n: Any, loaded_project: str | None, project_dir: str | pathlib.Path | None = None) -> dict:
     """
     The /network/meta response shape for a given network + its on-disk
     binding. `name` is the (mutable) display title; `loaded_project` is the
@@ -148,12 +154,17 @@ def _meta_payload(n: Any, loaded_project: str | None) -> dict:
     Shared by the active-network shim (`GET /api/network/meta`) and the B6
     path-scoped `GET /api/projects/{id}/network/meta`, so the two payloads
     can't drift.
+
+    `display_names` is `{class: {id: name}}` from the template the project
+    at `project_dir` was made from (`services.template_display_names`);
+    `{}` when there is none. Each caller passes its own context's directory.
     """
     return {
         "name": n.name,
         "loaded_project": loaded_project,
         "snapshot_count": len(n.snapshots),
         "bus_count": len(n.buses),
+        "display_names": template_display_names.names_for_network(n, project_dir),
     }
 # PyPSA's multi-port Link columns: `bus2`, `bus3`, … and the matching
 # `efficiency2`, `efficiency3`, …. Mirrors `pypsa.constants.RE_PORTS_GE_2`
@@ -322,21 +333,91 @@ def _normalise_flag_column(n, attr: str) -> None:
 
 
 def _global_discount_rate() -> float:
+    """The rate in force: the open project's, else the `SolverConfig` default. A stored null or unusable rate
+    refuses (422) rather than reading as the default (TCU 12)."""
+    from services.solver.periodized_costs import rate_in_force
+    from services.solver_service import SolverConfig
+
     cfg = PyPSAService.get_solver_state().get("solver_config")
-    rate = cfg.get("discount_rate") if isinstance(cfg, dict) else getattr(cfg, "discount_rate", None)
-    return 0.07 if rate is None else float(rate)
+    if cfg is None:
+        return float(SolverConfig().discount_rate)
+    raw = cfg.get("discount_rate", SolverConfig().discount_rate) if isinstance(cfg, dict) \
+        else getattr(cfg, "discount_rate", SolverConfig().discount_rate)
+    try:
+        return rate_in_force(raw)
+    except ValueError as exc:
+        raise HTTPException(422, {"error_kind": "invalid_discount_rate",
+                                  "message": f"The project's discount rate is unusable: {exc}"}) from exc
 
 
-def _check_investment_parts(component_class: str, parts: dict, *, row: dict) -> None:
+def refusal_text(exc: HTTPException) -> str:
+    """A refusal's words: a typed refusal's `message`, else its plain detail."""
+    return str(exc.detail["message"]) if isinstance(exc.detail, dict) and "message" in exc.detail else str(exc.detail)
+
+
+def _check_investment_parts(component_class: str, parts: dict, *, row: dict, name: str | None = None) -> None:
     """Refuse a priced part without a lifetime BEFORE anything is mutated (422). `row`: the asset's other
-    columns as they will be written (they hold the parts' scales, `max_hours` or `length`)."""
+    columns as they will be written (they hold the parts' scales, `max_hours` or `length`). A rate or lifetime
+    the annuity cannot take (an own rate at or below -1, an overflowing lifetime) is the typed
+    `invalid_edit_value`, naming the row (`name`) and the part (TCU 14)."""
     if not has_parts(component_class, parts):
         return
+    flat = {**row, **parts}
+    own = flat.get("discount_rate")
+    # The project rate is read only when the row has no rate of its own (a bad project rate must not
+    # refuse an asset that never uses it).
+    rate = effective_discount_rate(own, _global_discount_rate() if number(own) is None else 0.0)
+    label = f"{class_label(component_class)} “{name}”" if name else class_label(component_class)
+
+    def refuse(problem: str):
+        return HTTPException(422, {"error_kind": "invalid_edit_value", "message": f"{label}: {problem}."})
+
+    if why := discount_rate_problem(rate):
+        raise refuse(f"its discount rate {rate:g} cannot be used ({why})")
     try:
         derive_composite(component_class, parts, scales=part_scales(component_class, row),
-                         discount_rate=_global_discount_rate(), asset_lifetime=row.get("lifetime"))
+                         discount_rate=rate, asset_lifetime=row.get("lifetime"))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except ArithmeticError as exc:  # (1 + r)^L overflows (an enormous lifetime), or divides by zero
+        named = ", ".join(
+            f"{spec.name} part {life:g} years" for spec in composite_parts(component_class)
+            if number(flat.get(spec.column("overnight"))) is not None
+            and (life := number(flat.get(spec.column("lifetime")) if spec.own_lifetime
+                                else flat.get("lifetime"))) is not None)
+        raise refuse(f"its investment parts cannot be annuitised at rate {rate:g} ({named})") from exc
+
+
+def _as_float(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def check_parts_own_costs(component_class: str, parts: dict, *, before: dict, submitted: dict) -> None:
+    """Refuse (422) an edit of a cost column the investment parts own (`derive.owned_columns`) when the row as
+    written still prices a part: the value would be reported written and then re-derived away. Like the fuel
+    curve's guard (`fuel_curve.guard`), a blank or the stored value is not an edit, since the form may send its
+    read-only rows. The single and bulk edits and the sweep share it."""
+    if not has_parts(component_class, parts):
+        return
+    for col in owned_columns(component_class):
+        if col not in submitted:
+            continue
+        fv = _as_float(submitted[col])
+        if fv is None or math.isnan(fv):
+            continue  # a blank (None, "", NaN) is not an edit; a non-number is the type check's to refuse
+        # Exact (GK B, TCU 09 P1): the form echoes the stored float, which JSON round-trips; no tolerance.
+        if fv == _as_float(before.get(col)):
+            continue
+        # overnight_cost has no field spec on a composite class (it stays empty there): its plain name.
+        label = next((f.label for f in asset_fields.fields_for(component_class) if f.key == col),
+                     col.replace("_", " ").capitalize())
+        raise HTTPException(
+            422,
+            f"{label}: set by the investment parts. Change a part's overnight cost, lifetime "
+            "or FOM share, or clear the parts to enter it directly")
 
 
 def _apply_investment_parts(n, component_class: str, name: str, parts: dict) -> None:
@@ -353,18 +434,104 @@ def _apply_investment_parts(n, component_class: str, name: str, parts: dict) -> 
                 discount_rate=effective_discount_rate(own_rate, _global_discount_rate()))
 
 
-def rederive_scaled_parts(n, component_class: str, name: str) -> None:
+def check_fuel_curve(component_class: str, row: dict, *, n=None, name: str | None = None,
+                     before: dict | None = None, submitted: dict | None = None) -> str | None:
+    """Refuse a generator fuel curve write `fuel_curve.guard` refuses (homer-parity 02a), before anything is
+    written; else the notice of what a newly set curve replaces (None when nothing). The single and bulk
+    edits share it."""
+    if component_class != "Generator":
+        return None
+    series = fuel_curve.cost_series(n, name) if n is not None and name is not None else []
+    if msg := fuel_curve.guard(row, before=before, submitted=submitted, cost_series=series):
+        raise HTTPException(422, msg)
+    return fuel_curve.replace_notice(row, before=before)
+
+
+def _apply_fuel_curve(n, component_class: str, name: str, *, stamp: bool) -> None:
+    """Derive a curve generator's marginal_cost and stand_by_cost from its fuel curve (`services.fuel_curve`)."""
+    if component_class == "Generator":
+        fuel_curve.apply(n, [name], stamp=stamp)
+
+
+def rederive_scaled_parts(n, component_class: str, name: str, *, global_rate: float | None = None) -> None:
     """
     Re-derive a composite asset's cost columns after one of its parts' scales changed outside the edit form
     (a line's `length` rewritten from coordinates or map geometry). A no-op for an asset without priced
-    parts. The caller holds `PyPSAService.get_lock()`.
+    parts. The caller holds `PyPSAService.get_lock()`. `global_rate`: the project rate when the asset has
+    none of its own (default: the open project's).
     """
     df = getattr(n, CLASS_ATTR[component_class])
     if not has_parts(component_class, df.loc[name]):
         return
     own_rate = df.at[name, "discount_rate"] if "discount_rate" in df.columns else None
-    apply_parts(n, component_class, name, {},
-                discount_rate=effective_discount_rate(own_rate, _global_discount_rate()))
+    project_rate = _global_discount_rate() if global_rate is None else global_rate
+    rate = effective_discount_rate(own_rate, project_rate)
+    # A row loaded or imported with a rate or lifetime the annuity cannot take is a typed refusal here too,
+    # not a raw ZeroDivisionError / OverflowError (TCU 14).
+    if problem := _imported_parts_problem(component_class, df.loc[name], project_rate):
+        raise HTTPException(422, {"error_kind": "invalid_edit_value",
+                                  "message": f"{class_label(component_class)} “{name}”: {problem}."})
+    apply_parts(n, component_class, name, {}, discount_rate=rate)
+
+
+def _imported_parts_problem(component_class: str, row, global_rate: float) -> str | None:
+    """Why an imported priced row's parts cannot be derived, in words; None when they can."""
+    for spec in composite_parts(component_class):
+        for field in spec.fields:
+            v = _as_float(row.get(spec.column(field)))
+            if v is not None and math.isinf(v):
+                return f"the {spec.name} part's {field.replace('_', ' ')} must be a finite number"
+    rate = effective_discount_rate(row.get("discount_rate"), global_rate)
+    # The row's own rate, else the rate in force, held to the rate rule first (GK B 65): at -1 or below
+    # (1 + r)^L is zero, negative or complex, which the annuity below would not catch.
+    if why := discount_rate_problem(rate):
+        return f"its discount rate {rate:g} cannot be used ({why})"
+    try:
+        derived = derive_composite(component_class, dict(row), scales=part_scales(component_class, row),
+                                   discount_rate=rate, asset_lifetime=row.get("lifetime"))
+    except ValueError as exc:
+        return str(exc)
+    except ArithmeticError:  # (1 + r)^L overflows, or 1 + r = ±1 divides by zero (GK B 64)
+        lives = sorted({life for spec in composite_parts(component_class)
+                        if number(row.get(spec.column("overnight"))) is not None
+                        and (life := number(row.get(spec.column("lifetime")) if spec.own_lifetime
+                                            else row.get("lifetime"))) is not None})
+        over = " and ".join(f"{life:g}" for life in lives)
+        return f"its investment parts cannot be annuitised at rate {rate:g} over {over} years"
+    if not all(math.isfinite(derived[c]) for c in ("capital_cost", "fom_cost")):
+        scale = ", ".join(sorted({s.scale_by for s in composite_parts(component_class) if s.scale_by}))
+        return f"its derived cost is not finite (check {scale or 'the parts'})"
+    return None
+
+
+def rederive_imported_parts(n, *, global_rate: float | None = None, new_project: bool = False) -> list[str]:
+    """An imported network's composite rows (TCU 10, N5). Every priced row is checked first, as the create path
+    checks one (`_check_investment_parts`), and also for a non-finite part or scale: the first bad row refuses
+    the import (422 `invalid_edit_value`, naming it) before anything is written. Then every priced row is
+    re-derived so its parts own its costs (a stale `capital_cost`, `fom_cost` or `lifetime` from the file
+    included) at the rate in force: the asset's own, else the open project's (a network file carries no
+    solver settings; a project bundle does, and passes its rate as `global_rate`). Returns the re-derived rows
+    as "Storage 'name'". `n` is the import's candidate, not yet open, so no lock is needed. `new_project`: the
+    upload would create a new project (the Excel input workbook), so the refusal says nothing was imported
+    rather than that the open network is unchanged."""
+    if global_rate is None:
+        global_rate = _global_discount_rate()
+    priced = []
+    for component_class in COMPOSITE:
+        df = getattr(n, CLASS_ATTR[component_class])
+        for name in df.index:
+            row = df.loc[name]
+            if not has_parts(component_class, row):
+                continue
+            if problem := _imported_parts_problem(component_class, row, global_rate):
+                raise HTTPException(422, {
+                    "error_kind": "invalid_edit_value",
+                    "message": f"{class_label(component_class)} “{name}”: {problem}. "
+                               + ("Nothing was imported." if new_project else "The open network is unchanged.")})
+            priced.append((component_class, name))
+    for component_class, name in priced:
+        rederive_scaled_parts(n, component_class, name, global_rate=global_rate)
+    return [f"{class_label(component_class)} “{name}”" for component_class, name in priced]
 
 
 def _refuse_edit_during_live_study() -> None:
@@ -377,7 +544,43 @@ def _refuse_edit_during_live_study() -> None:
     refuse_edit_during_live_study()
 
 
-def _create_component(component_class: str, attr: str, name: str, kwargs: dict) -> dict:
+def _refuse_cost_basis_mismatch(n, component_class: str, row: dict, claimed: str | None,
+                                stored_row: dict | None = None) -> None:
+    """05d: a client that scaled a typed cost sends the basis it assumed (``X-Cost-Basis``: tonne or energy). When the
+    asset's bus, as it will be stored, says otherwise (the bus or its unit changed under the form, a restore
+    rewound the network, or the same save moved the bus) nothing is written: 409 ``cost_basis_mismatch``."""
+    if claimed is None:
+        return
+    if claimed not in ("tonne", "energy"):
+        raise HTTPException(400, "X-Cost-Basis must be 'tonne' or 'energy'.")
+    actual = asset_fields.cost_basis_of_row(n, component_class, row)
+    if actual is not None and actual != claimed:
+        words = {"tonne": "t/h or t", "energy": "kW or kWh"}
+        col = asset_fields._SIZE_BUS.get(component_class)
+        if stored_row is not None and col is not None and stored_row.get(col) != row.get(col):
+            # U1: the card prices in the stored bus's unit; a bus move saves alone, then the costs follow the new bus.
+            message = (f"This save moves the asset to a bus priced per {words[actual]}, but the costs on the form "
+                       f"are per {words[claimed]}. Nothing was saved. Save the bus change on its own first, then "
+                       "enter the costs in the new unit.")
+        else:
+            message = (f"This asset's costs are per {words[actual]}, but the form assumed per {words[claimed]}. "
+                       "Nothing was saved; reopen the card and enter the costs again.")
+        raise HTTPException(409, detail={
+            "error_kind": "cost_basis_mismatch", "claimed": claimed, "actual": actual, "message": message})
+
+
+def _refuse_reversed_grid_strength(component_class: str, row: dict, submitted=None) -> None:
+    """Catalogue 06: 422 when an edit leaves a slack's `sk_min_mva` above its `sk_max_mva`."""
+    from services.adequacy.eh_columns import check_grid_strength_pair
+
+    try:
+        check_grid_strength_pair(component_class, row, submitted)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
+                      cost_basis: str | None = None) -> dict:
     _refuse_edit_during_live_study()
     # Dispatch invalidation lives in the undo middleware (main.py) — it runs
     # after every successful /api/network/* mutation, so cascade-delete,
@@ -394,8 +597,12 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict) 
             raise HTTPException(422, f"bus names starting 'ic:' are reserved (got {name!r})")
     kwargs, parts = split_parts(component_class, kwargs)
     kwargs = _drop_unknown_extras(component_class, attr, kwargs)
-    _check_investment_parts(component_class, parts, row=kwargs)
+    _check_investment_parts(component_class, parts, row=kwargs, name=name)
+    _refuse_reversed_grid_strength(component_class, kwargs)
+    asset_ranges.check(component_class, kwargs)
+    notice = check_fuel_curve(component_class, kwargs)
     with PyPSAService.get_lock():
+        _refuse_cost_basis_mismatch(n, component_class, kwargs, cost_basis)
         df = getattr(n, attr)
         if name in df.index:
             raise HTTPException(409, f"{component_class} '{name}' already exists")
@@ -403,9 +610,11 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict) 
             ensure_carrier(n, kwargs.get("carrier", ""))
         n.add(component_class, name, **kwargs)
         _apply_investment_parts(n, component_class, name, parts)
+        _apply_fuel_curve(n, component_class, name, stamp=False)
         _normalise_flag_column(n, attr)
-    change_log_service.log("add", component_class, name, f"Added {component_class.lower()} '{name}'")
-    return {"name": name}
+    change_log_service.log("add", component_class, name,
+                           f"Added {component_class.lower()} '{name}'" + (f". {notice}" if notice else ""))
+    return {"name": name, "notice": notice} if notice else {"name": name}
 
 
 def _merge_partial_update(n, attr: str, name: str, submitted: dict) -> dict:
@@ -441,7 +650,8 @@ def _merge_partial_update(n, attr: str, name: str, submitted: dict) -> dict:
     return {**current, **submitted}
 
 
-def _detach_component_series(n, attr: str, name: str) -> list[tuple[str, "pd.Series"]]:
+def _detach_component_series(n, attr: str, name: str, *,
+                             keep_results: bool = False) -> list[tuple[str, "pd.Series"]]:
     """Every time-varying INPUT column this component owns, copied out before
     a remove+add drops it (IEEE 39-bus review, F2).
 
@@ -462,6 +672,11 @@ def _detach_component_series(n, attr: str, name: str) -> list[tuple[str, "pd.Ser
     network no longer has. If the component defaults cannot be read, every
     column is carried — preserving is strictly safer than dropping, which is
     the behaviour this exists to end.
+
+    ``keep_results`` (provenance-graph 13) carries the solver OUTPUT columns too. An in-place value edit leaves
+    the last run's dispatch the same shape as the network, so it reads stale by the input fingerprint (slice 04
+    D1 a) and Results keeps the figures, marked out of date; dropping this component's columns made the shape
+    differ and the route middleware clear the lot.
     """
     ts_store = getattr(n, f"{attr}_t", None)
     if ts_store is None:
@@ -479,7 +694,7 @@ def _detach_component_series(n, attr: str, name: str) -> list[tuple[str, "pd.Ser
     except Exception:                                         # noqa: BLE001
         return []
     for ts_attr in ts_attrs:
-        if input_attrs is not None and ts_attr not in input_attrs:
+        if not keep_results and input_attrs is not None and ts_attr not in input_attrs:
             continue
         df = (ts_store.get(ts_attr) if hasattr(ts_store, "get")
               else getattr(ts_store, ts_attr, None))
@@ -594,7 +809,8 @@ def _same_value(a, b) -> bool:
     return math.isclose(fa, fb, rel_tol=1e-12, abs_tol=1e-12)
 
 
-def _update_component(component_class: str, attr: str, name: str, kwargs: dict) -> dict:
+def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
+                      cost_basis: str | None = None) -> dict:
     """
     Update by remove+add. `kwargs` should be the user's *partial* dict
     (produced via `model_dump(exclude_unset=True)`). Reads the current row from
@@ -617,8 +833,18 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict) 
         # Read current row + overlay the user's partial dict (shared helper).
         merged = _merge_partial_update(n, attr, name, kwargs)
         merged, current_parts = split_parts(component_class, merged)
+        _refuse_cost_basis_mismatch(n, component_class, merged, cost_basis,
+                                    stored_row=df.loc[name].to_dict() if cost_basis else None)
         parts = {**current_parts, **submitted_parts}
-        _check_investment_parts(component_class, parts, row=merged)
+        _check_investment_parts(component_class, parts, row=merged, name=name)
+        _refuse_reversed_grid_strength(component_class, merged, submitted=kwargs)
+        stored = df.loc[name].to_dict()
+        asset_ranges.check(component_class, kwargs, stored=stored)
+        check_parts_own_costs(component_class, parts, before=stored, submitted=kwargs)
+        notice = check_fuel_curve(component_class, merged, n=n, name=name, before=stored, submitted=kwargs)
+        if component_class == "Generator":
+            notice = fuel_curve.clear_notice(merged, before=stored) or notice
+            merged.update(fuel_curve.cleared(merged, before=stored))
         if merged.get("name", name) != name:
             # OPEN-ITEMS item 8. Before `ensure_carrier`, which can add a
             # carrier: a refused rename must leave nothing behind.
@@ -643,7 +869,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict) 
         # remove, so carry them across the remove+add. Taken BEFORE the
         # remove and put back straight after the add, under the old name, so
         # the rename below re-keys them with everything else.
-        saved_series = _detach_component_series(n, attr, name)
+        saved_series = _detach_component_series(n, attr, name, keep_results=new_name == name)
         # An edit keeps the instance: the remove drops its uid (D06), put back after the add.
         held_uid = component_identity.get(n, component_class, name)
         n.remove(component_class, name)
@@ -662,7 +888,12 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict) 
         n.add(component_class, name, **merged)
         component_identity.keep(n, component_class, name, held_uid)
         _apply_investment_parts(n, component_class, name, parts)
+        _apply_fuel_curve(n, component_class, name, stamp=True)
         _reattach_component_series(n, attr, name, saved_series)
+        if new_name == name:
+            from services.dispatch_status import note_edit_kept
+
+            note_edit_kept(n)
         # Re-key any saved per-period bounds so the modal data follows the
         # rename instead of stranding under the old key.
         if new_name != name:
@@ -694,8 +925,8 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict) 
         _normalise_flag_column(n, attr)
     desc = (f"Renamed {component_class.lower()} '{name}' → '{new_name}'"
             if new_name != name else f"Updated {component_class.lower()} '{name}'")
-    change_log_service.log("update", component_class, new_name, desc)
-    return {"name": new_name}
+    change_log_service.log("update", component_class, new_name, desc + (f". {notice}" if notice else ""))
+    return {"name": new_name, "notice": notice} if notice else {"name": new_name}
 
 
 def _rename_map_route(component_class: str, old: str, new: str) -> None:
@@ -736,7 +967,14 @@ def purge_component_side_data(n, component_class: str, attr: str, name: str) -> 
     from services import site_service
 
     storage_dir = getattr(PyPSAService.get_active_context(), "storage_dir", None)
-    site_service.remove_asset_footprint_on_disk(storage_dir, component_class, name)
+    # AA 39 (b): under the chat write gate the disk half waits for its commit,
+    # so a rolled-back delete leaves the footprint and 3D placement in place.
+    from harness import write_gate
+
+    if not write_gate.defer_disk(
+        site_service.remove_asset_footprint_on_disk, storage_dir, component_class, name
+    ):
+        site_service.remove_asset_footprint_on_disk(storage_dir, component_class, name)
 
 
 

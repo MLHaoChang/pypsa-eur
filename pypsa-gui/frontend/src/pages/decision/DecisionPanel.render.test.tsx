@@ -13,8 +13,9 @@ import { EXPERT_WARNING, ERROR_COPY } from '../../utils/decisionVocabulary'
 
 const authMode = vi.hoisted(() => ({ authEnabled: false }))
 vi.mock('../../auth/AuthModeProvider', () => ({ useAuthMode: () => authMode }))
-const switchToProject = vi.hoisted(() => vi.fn(async () => ({ status: 'switched' })))
-vi.mock('../../utils/projectActions', () => ({ switchToProject }))
+const switchToProject = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ status: 'switched' })))
+const stopRunningStudy = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
+vi.mock('../../utils/projectActions', () => ({ switchToProject, stopRunningStudy }))
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: toastMock }))
 const uploadFile = vi.hoisted(() => vi.fn())
@@ -127,6 +128,21 @@ describe('polling', () => {
   })
 })
 
+describe('starting a run', () => {
+  it('renders the run step from the fetched record, not the 202 body, without a throw', async () => {
+    const running = { ...(run as RunRecord), status: 'running' as const, solved: [], current: 'none', pending: run.options }
+    api.run.mockRejectedValueOnce(axErr(404, { error_kind: 'run_never_started', message: 'x' })).mockResolvedValue(running)
+    api.startRun.mockResolvedValue({ status: 'running', study_id: study.study_id, fidelity: 'screening', options: run.options })
+    useDecisionStore.setState({ active: REF, view: 'run' })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: 'Run the optimisation' }))
+    await waitFor(() => expect(api.startRun).toHaveBeenCalled())
+    const stages = await screen.findByTestId('run-stages')
+    await waitFor(() => expect(stages.querySelector('[data-option="none"]')!.textContent).toContain('Solving'))
+    expect(screen.queryByText(/This panel crashed/)).toBeNull()
+  })
+})
+
 describe('the Expert view', () => {
   it('warns, then opens the option fork the verdict names — never the base project', async () => {
     useDecisionStore.setState({ active: REF, view: 'verdict' })
@@ -173,6 +189,25 @@ describe('the Expert view', () => {
     await waitFor(() => expect(switchToProject).toHaveBeenCalled())
     expect(useUIStore.getState().uiMode).toBe('guided')
     expect(useUIStore.getState().activeSlidePanel).toBe('decision')
+  })
+
+  it('a running study: its own sentence and "Abort and switch", which stops it and opens the fork (te 59 item 3)', async () => {
+    const message = 'A margin-loop study is running on “Base”. Wait for it to finish, or abort it, then switch.'
+    switchToProject.mockResolvedValueOnce({ status: 'busy-study', message, label: 'a margin-loop study' })
+    useUIStore.setState({ uiMode: 'guided', activeSlidePanel: 'decision', resultsTabRequest: null })
+    useDecisionStore.setState({ active: REF, view: 'verdict' })
+    renderPanel()
+    await screen.findByTestId('verdict-class')
+    const btn = screen.getByTestId('expert-view')
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(btn)
+    fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }))
+    expect(await screen.findByText(message)).toBeTruthy()
+    const fork = switchToProject.mock.calls[0][0]
+    fireEvent.click(screen.getByTestId('study-switch-abort'))
+    await waitFor(() => expect(useUIStore.getState().uiMode).toBe('expert'))
+    expect(stopRunningStudy).toHaveBeenCalledWith('switching')
+    expect(switchToProject).toHaveBeenLastCalledWith(fork, expect.anything())
   })
 })
 

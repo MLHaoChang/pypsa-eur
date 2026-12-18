@@ -1,0 +1,9 @@
+{"kinds": {
+  "ic_sensitivity_network_busy": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities answers 409 while a solve or the investment case runs, or the network lock is held. Nothing is queued; wait for the run, then start the sensitivities again."},
+  "ic_sensitivity_no_case": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities answers 409 when no investment case with an NPV is stored (never run, or refused). Run the investment case first."},
+  "ic_sensitivity_case_stale": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities answers 409 when the stored investment case is out of date or its freshness cannot be read now. Run the investment case again first."},
+  "ic_sensitivity_unsaved": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities answers 409 when the project has unsaved edits or its saved copy differs from the open one: the steps solve the saved copy. Save the project, then start again."},
+  "ic_sensitivity_campus_unsupported": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities answers 409 when the case buys campus equipment, which the sensitivity steps do not re-price yet. Nothing is queued."},
+  "ic_sensitivity_project_busy": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities answers 409 when the project already has a queued or running job (the queue's one-job rule). Wait for that job or stop it."},
+  "ic_sensitivity_not_running": {"surface": "inline", "why": "POST /api/results/investment_case/sensitivities/abort answers 409 when no sensitivities are running. Nothing to stop."}
+}}

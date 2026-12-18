@@ -27,9 +27,10 @@ from services.user_timeseries import (
 )
 
 
-def push_undo_snapshot() -> None:
+def push_undo_snapshot():
     """
     Capture current network + user-ts state and push onto the undo stack.
+    Returns the entry's ``undo_service.discard`` token, or None when skipped.
 
     Called by the HTTP middleware in main.py before every mutating request so
     that the state *before* each change is always restorable. The middleware
@@ -60,10 +61,17 @@ def push_undo_snapshot() -> None:
                 tmp.unlink(missing_ok=True)
             user_ts_payload = _serialize_user_ts()
             template_meta = growth_placeholders.snapshot_meta()
-        undo_service.push(netcdf_bytes, user_ts_payload, template_meta)
+            profile_cutouts = _snapshot_cutouts()
+            from services import dc_candidates
+
+            candidate_config = dc_candidates.snapshot_config(
+                PyPSAService.get_active_context())
+        return undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
+                                 profile_cutouts, candidate_config)
     except Exception as exc:
         # Log instead of swallowing silently so future regressions are visible.
         _logging.getLogger(__name__).warning("undo snapshot skipped: %s", exc)
+        return None
 
 
 def get_undo_info():
@@ -113,6 +121,17 @@ def apply_undo():
         raise HTTPException(409, "Nothing to undo")
 
     netcdf_bytes, user_ts_data = result["netcdf"], result["user_ts"]
+    # The gas and fuel-cell candidates' stored rows go back first, in one marker
+    # write that can refuse: a step that cannot put them back stays on the stack
+    # and changes nothing (GK B (100) 1, DC COH 12b).
+    from services import dc_candidates
+
+    try:
+        candidate_plan = dc_candidates.undo_plan(result)
+    except dc_candidates.UndoRefused as exc:
+        undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
+                          result["profile_cutouts"], result["candidate_config"])
+        raise HTTPException(500, str(exc)) from exc
     # PyPSA ≥ 1.0 import_from_netcdf also requires a path — round-trip via tempfile.
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
@@ -165,6 +184,10 @@ def apply_undo():
                     n.name = prev_loaded
                 except Exception:
                     pass
+    except BaseException:
+        if candidate_plan is not None:
+            candidate_plan.rollback()
+        raise
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -173,9 +196,51 @@ def apply_undo():
     _reapply_user_ts_to_network(n)
     # An undone series edit leaves its growth placeholder as it was (C3).
     with PyPSAService.get_lock():
-        growth_placeholders.restore_meta(result["template_meta"])
+        not_restored = growth_placeholders.restore_meta(result["template_meta"])
+        # Under the lock a save's metadata.json rewrite holds (GK B3 #2).
+        _restore_cutouts(result.get("profile_cutouts"))
+        # The undo stack holds the network, not the solver config: the load
+        # growth multipliers follow the restored periods (homer-parity 04a).
+        from services.solver.load_growth import follow_network
+
+        follow_network(PyPSAService.get_active_context())
+        # The candidates' finance entries go back with their marker rows (DC COH 12b).
+        if candidate_plan is not None:
+            candidate_plan.finish(PyPSAService.get_active_context())
     change_log_service.log("undo", "Network", "", "Undone last action")
-    return {"undone": True, "remaining": undo_service.depth()}
+    out = {"undone": True, "remaining": undo_service.depth()}
+    if not_restored:
+        # The network is back but the growth rows are not: never fully done
+        # (GK B K4, UM10-UNDO-1).
+        out["template_meta"] = {"restored": False, "reason": not_restored}
+    return out
+
+
+def _snapshot_cutouts() -> dict | None:
+    """The active project's cutout record for the undo entry (project-io 03)."""
+    from services.network_lengths import active_project_dir
+    from services.profile_gen import weather_prefs
+
+    project_dir = active_project_dir()
+    return None if project_dir is None else weather_prefs.snapshot_cutouts(project_dir)
+
+
+def _restore_cutouts(snapshot: dict | None) -> None:
+    """Put back the cutout record with the profile it describes (GK B3 A1).
+    The network is already back, so a failure is logged, never raised."""
+    import logging as _logging
+
+    from services.network_lengths import active_project_dir
+    from services.profile_gen import weather_prefs
+
+    project_dir = active_project_dir()
+    if project_dir is None:
+        return
+    try:
+        weather_prefs.restore_cutouts(project_dir, snapshot)
+    except OSError:
+        _logging.getLogger(__name__).warning(
+            "undo: cutout record of %s not restored", project_dir, exc_info=True)
 
 
 # Alias for the middleware / facade identity pin.

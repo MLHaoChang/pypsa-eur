@@ -148,9 +148,11 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
     not re-derived here — it is READ OFF the very structures the run itself
     resolves against:
 
-    * ``kind="generator"`` — the occurrence-bearing units of
-      ``fleet_and_residual``, i.e. ``inputs.units``, which is exactly the list
-      ``_resolve`` scans for a generator name. Nameplate = ``capacity_mw``.
+    * ``kind="generator"`` — the occurrence-bearing units of the sampled
+      fleet (``link_supply.assemble_fleet``), i.e. ``inputs.units``, which is
+      exactly the list ``_resolve`` scans for a generator name. A sampled
+      supplying Link is one of them, as ``link:<name>``. Nameplate =
+      ``capacity_mw``.
     * ``kind="storage_unit"`` — the storage rows ``snapshot_inputs`` built,
       i.e. ``inputs.storage``, the list ``_resolve`` scans by name.
       Nameplate = ``p_nom_mw``.
@@ -173,10 +175,19 @@ def elcc_candidates(n, cfg=None) -> list[dict]:
     PyPSAService lock for the duration (same discipline as ``post_mc``).
     """
     from services.adequacy.copt import must_take_generators
-    from services.adequacy.mc import snapshot_inputs
+    from services.adequacy.link_supply import (
+        assemble_fleet,
+        fleet_side,
+        loop_scope,
+    )
 
-    must_take = must_take_generators(n)
-    inputs = snapshot_inputs(n, vre_assets=must_take, cfg=cfg)
+    # Adequacy loops 03: the fleet `start_mc` samples — the hub side of a
+    # trusted import Link, with the Link (``link:<name>``) as a unit — so a
+    # sampled Link is offered as a generator and a grid-side asset is not.
+    scope = loop_scope(n)
+    side = fleet_side(n, scope)
+    must_take = must_take_generators(side)
+    inputs = assemble_fleet(n, scope, side=side, vre_assets=must_take, cfg=cfg)
 
     # Phase 12c-pre: a profiled unit's nameplate for the bracket is its
     # best hour, max_h(a_{i,h}) — the firm block then dominates the unit
@@ -303,6 +314,24 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     h.update(np.ascontiguousarray(inputs.residual, dtype=np.float64).tobytes())
     h.update(np.ascontiguousarray(inputs.weights, dtype=np.float64).tobytes())
     h.update(repr(tuple(inputs.periods)).encode())
+    # DC chain 72: the common-cause events, only when there are any, so a key
+    # without groups is the key it always was; two groupings with the same β
+    # differ by their members, rates and repair times.
+    for e in getattr(inputs, "common_cause", ()) or ():
+        h.update(f"\x1c{e.name!r}\x1f{float(e.q)!r}\x1f{float(e.mttr_hours)!r}"  # repr-ok: key
+                 f"\x1f{tuple(e.members)!r}".encode())  # repr-ok: hash key material
+    # DC COH 28 (GK A C3): the sampled pockets, only when there are any, so
+    # a key without pockets is the key it always was.
+    for p in getattr(inputs, "pockets", ()) or ():
+        h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
+                 f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
+        h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
+    # DC chain 72 PR 2a (GK A (55) M2): the planned outages, only when there
+    # are any, so a key without windows is the key it always was.
+    for i, m in getattr(inputs, "planned_out", ()) or ():
+        m = np.asarray(m, dtype=bool)
+        h.update(f"\x1a{int(i)}\x1f{m.size}\x1f".encode())
+        h.update(np.packbits(m).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):
@@ -521,6 +550,37 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
     return _row(nameplate=nameplate, baseline=baseline, elcc_mw=hi, period=period)
 
 
+def _refuse_unsampled_link(inputs, name: str) -> None:
+    """A supplying Link the fleet knows but does not sample, refused by name
+    with the fleet's own reason (GK A (25) C2, C3) rather than a bare 404:
+
+    * an import Link taken as a firm block: un-netting it is well defined,
+      but its ELCC would only restate the never-failing assumption;
+    * a firm backup AL-1 withholds, or an import Link not counted: it is not
+      in the sampled fleet, so it has no credit to price.
+    """
+    lk = name[len("link:") :] if name.startswith("link:") else name
+    if lk not in tuple(getattr(inputs, "supply_links", ()) or ()):
+        return
+    notes = [str(x) for x in (getattr(inputs, "fleet_notes", ()) or ())]
+    firm_block = "grid import taken as never failing: "
+    for note in notes:
+        if note.startswith(firm_block) and note.endswith(f" for {lk}"):
+            cause = note[len(firm_block) : -len(f" for {lk}")]
+            raise ValueError(
+                f"{lk} is taken as never failing ({cause}); its credit would "
+                "restate that assumption, so none is priced")
+    for prefix in (f"firm Link {lk}: ", f"import Link {lk}: "):
+        for note in notes:
+            if note.startswith(prefix):
+                raise ValueError(
+                    f"{prefix[:-2]} is not in the sampled fleet "
+                    f"({note[len(prefix):]}), so no credit is priced")
+    raise ValueError(
+        f"Link {lk} supplies the fleet but is not a sampled unit, so no "
+        "credit is priced")
+
+
 def _resolve(inputs, kind: str, name: str):
     """(reduced inputs, exclude, exclude_storage, nameplate) for one asset.
 
@@ -541,6 +601,7 @@ def _resolve(inputs, kind: str, name: str):
         for i, u in enumerate(inputs.units):
             if u.name == name:
                 return inputs, frozenset({i}), frozenset(), unit_nameplate_mw(u)
+        _refuse_unsampled_link(inputs, name)
         raise KeyError(f"no occurrence-bearing generator named {name!r} in the "
                        "sampled fleet")
 

@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ASSET_TYPE_ICONS, assetIcon, iconFor } from './assetTypeIcon'
 import { ASSET_ICON_NAMES, ASSET_TYPES } from './assetTypes'
-import { PALETTE_ICONS } from '../layout/paletteIcons'
+import { PALETTE_GLYPHS as PALETTE_ICONS } from '../canvas/glyphs/palette'
 
 describe('asset type icons', () => {
   it('every icon name has an icon that renders an svg', () => {
@@ -18,7 +18,7 @@ describe('asset type icons', () => {
   })
   it('a palette-named icon is the palette\'s own node, so the sidebar and the legends share the glyph', () => {
     for (const id of Object.keys(PALETTE_ICONS)) {
-      expect(ASSET_TYPE_ICONS[id as keyof typeof ASSET_TYPE_ICONS], id).toBe(PALETTE_ICONS[id])
+      expect(ASSET_TYPE_ICONS[id as keyof typeof ASSET_TYPE_ICONS], id).toBe(PALETTE_ICONS[id as keyof typeof PALETTE_ICONS])
     }
   })
 })

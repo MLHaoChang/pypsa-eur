@@ -52,6 +52,41 @@ def parse_value_flows(raw) -> ValueFlowConfig | None:
                                 f"{first.get('msg', str(exc))})") from exc
 
 
+def carry_splits(vf: ValueFlowConfig, stored) -> tuple[ValueFlowConfig, list[str]]:
+    """`vf` with the stored config's party-board splits (K4) carried over —
+    each one whose parties are all participants of `vf` — and a
+    `split_dropped:<stream>` note for each one that is not (never dropped
+    silently). A split the template built itself (K6 `data_centre`) stays on
+    every stream no carried split names, with a `split_from_template:<stream>`
+    note: a rebuild can bring back a split the user deleted on the board, and
+    says so (GK B, K6a plan). A stored value that does not parse carries
+    nothing."""
+    try:
+        old = parse_value_flows(stored)
+    except ValueFlowsInvalid:
+        old = None
+    ids = [x.id for x in vf.participants]
+    keep, notes = [], []
+    for sp in (old.splits if old is not None else []):
+        if all(_in(q, ids) for q in sp.shares):
+            keep.append(sp)
+        else:
+            notes.append(f"split_dropped:{sp.stream}")
+    carried = {sp.stream for sp in keep}
+    own = [sp for sp in vf.splits if sp.stream not in carried]
+    notes += [f"split_from_template:{sp.stream}" for sp in own]
+    if not keep and not notes:
+        return vf, []
+    return vf.model_copy(update={"splits": keep + own}), notes
+
+
+def template_view(vf: ValueFlowConfig) -> ValueFlowConfig:
+    """`vf` as the template builder wrote it: without the party board's
+    splits (K4), which are not template output, so a split edit is not a
+    `template_edited` (`value_flow_templates.template_status`)."""
+    return vf.model_copy(update={"splits": []}) if vf.splits else vf
+
+
 def value_flows_digest(raw) -> str:
     """The `If-Match` token of a stored value: sha256 of its canonical JSON
     (the raw value, so an unparseable stored value still has one)."""
@@ -174,6 +209,29 @@ def value_flows_problems(vf: ValueFlowConfig, commercial: CommercialConfig, n) -
             # A typo would silently fall back to the default payee.
             problems.append(f"tariff payee rule names item {rule.item_id!r}, which the import "
                             f"tariff does not have (items: {item_ids})")
+
+    split_seen: list[str] = []
+    for sp in vf.splits:
+        if sp.stream in split_seen:
+            problems.append(f"stream {sp.stream} is split twice")
+        split_seen.append(sp.stream)
+        _, _, item = sp.stream.partition(":")
+        if item and item_ids is not None and item not in item_ids:
+            problems.append(f"split names bill item {item}, which the import tariff does "
+                            f"not have (items: {item_ids})")
+        named: list[str] = []
+        for party in sp.shares:
+            if not _in(party, ids):
+                problems.append(f"split of {sp.stream}: {party} is not a participant")
+            elif _in(party, named):
+                problems.append(f"split of {sp.stream}: {party} is named twice "
+                                "(trimmed, case-insensitive)")
+            named.append(party)
+        if vf.allocation is not None and vf.hub_members:
+            # The hub key already splits every shared source (WP3.3a): a board
+            # split beside it would book the same bill twice.
+            problems.append(f"split of {sp.stream}: the hub allocation key already splits "
+                            "the shared sources; use one or the other")
 
     grouped = commercial.group_contract is not None
     if vf.template == "energy_hub" and not grouped:
@@ -373,6 +431,9 @@ class LedgerInputs:
     # The wholesale import cost per period (IPP ticket 07, `import_price_ref`): + the
     # site pays the market; {} when the config prices no import series.
     import_cost: dict[str, float | None] = field(default_factory=dict)
+    # Reserve capacity payments (DC 06, `results.billing.reserve_lines`):
+    # settlement-shaped dicts, period keyed "_"/"<year>"; booked `ancillary`.
+    reserve: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -560,6 +621,13 @@ def _sources(inputs: LedgerInputs, vf: ValueFlowConfig, p: str) -> list[_Source]
         if kind == "other":
             src.flags.append(f"unmapped_stream:{s.get('value_stream')}")
         out.append(src)
+    for r in inputs.reserve:
+        if r.get("period") != p:
+            continue
+        v = r.get("amount")
+        out.append(_Source("reserve", str(r.get("contract_id")).partition(":")[2], "ancillary",
+                           legs=[(r.get("payer"), r.get("payee"), v if _finite(v) else None)],
+                           flags=list(r.get("flags") or [])))
     for cid, reason in inputs.unsettled_contracts:
         # Its parties' money is unknown too (WP3.4 review #4): the leg names
         # them when the contract does, so their totals are null, not numbers.
@@ -610,7 +678,7 @@ def _sources(inputs: LedgerInputs, vf: ValueFlowConfig, p: str) -> list[_Source]
                 out.append(_Source("asset", f"{kind}:{tag}", stream,
                                    legs=[(owner, payee, value)], basis=basis, meta=meta,
                                    flags=[*a.flags, *extra]))
-    return out + _allocation_sources(out, inputs, vf, p)
+    return out + _allocation_sources(out, inputs, vf, p) + _split_sources(out, inputs, vf)
 
 
 # ── energy-hub allocation (WP3.3a) ─────────────────────────────────────────
@@ -664,14 +732,11 @@ def _stale_hub(hub: HubInputs, vf: ValueFlowConfig) -> bool:
     """The saved hub no longer matches the group (the solver-config route can
     change `group_members` without re-validating `value_flows`): a member
     outside the hub, a hub member outside the group, or fixed shares keyed on
-    other participants (WP3.3a review #1)."""
-    links = sorted(m.link for m in vf.hub_members)
-    if sorted(hub.group_links) != links:
-        return True
-    if vf.allocation.basis == "fixed_shares":
-        keys = sorted(k.strip().casefold() for k in (vf.allocation.shares or {}))
-        return keys != sorted(m.participant.strip().casefold() for m in vf.hub_members)
-    return False
+    other participants (WP3.3a review #1). Read as the hub's verdict on the
+    provenance graph (`provenance_graph.studies.hub_verdict`, PG-05)."""
+    from services.provenance_graph import studies
+
+    return studies.hub_verdict(hub, vf).state != "fresh"  # uncompared is never fresh (V2)
 
 
 def _allocation_sources(shared: list[_Source], inputs: LedgerInputs, vf: ValueFlowConfig,
@@ -741,6 +806,58 @@ def _allocation_sources(shared: list[_Source], inputs: LedgerInputs, vf: ValueFl
         if legs:
             out.append(_Source("allocation", f"{src.source}:{src.source_id}", src.stream,
                                legs=legs, meta=dict(src.meta), flags=flags))
+    return out
+
+
+# ── party-board splits (site-commercial-ux 04, K4) ─────────────────────────
+#
+# Outside a hub, a split names a shared source and the parties' shares of it:
+# the site party still pays (or is paid) the source, and each other party in
+# the split pays the site its share — a recharge line party → site (a revenue
+# share, negative, runs site → party). The site keeps the remainder (its own
+# share). `bill:<item>` wins over `bill`. Under a hub allocation key the key
+# splits every shared source, so a board split is not applied again.
+
+
+def _split_for(vf: ValueFlowConfig, src: _Source):
+    by = {sp.stream: sp for sp in vf.splits}
+    if src.source == "bill":
+        return by.get(f"bill:{src.source_id}") or by.get("bill")
+    return by.get(src.source)
+
+
+def _split_sources(shared: list[_Source], inputs: LedgerInputs,
+                   vf: ValueFlowConfig) -> list[_Source]:
+    if not vf.splits:
+        return []
+    site = inputs.site_party
+    hub_keyed = inputs.hub is not None and vf.allocation is not None and bool(vf.hub_members)
+    out: list[_Source] = []
+    for src in shared:
+        if src.source not in _SHARED:
+            continue
+        sp = _split_for(vf, src)
+        if sp is None:
+            continue
+        touched, amount = _hub_amount(src, site)
+        if not touched or amount == 0:
+            continue
+        if hub_keyed:
+            src.flags.append(f"split_skipped_hub_allocated:{sp.stream}")
+            continue
+        flags = [f"split:{sp.stream}"]
+        if amount is None:
+            flags.append(f"split_not_established:{src.source}:{src.source_id}")
+        # One source per party, so each party's recharge is its own line key
+        # downstream (an owner case keys lines by source id).
+        for q in sorted(sp.shares, key=lambda x: x.strip().casefold()):
+            if same_party(q, site) or sp.shares[q] == 0:
+                continue
+            leg = (q, site, None if amount is None else amount * sp.shares[q])
+            out.append(_Source("split", f"{src.source}:{src.source_id}:{q}", src.stream,
+                               legs=[leg], basis=src.basis,
+                               meta=dict(src.meta),
+                               flags=list(flags)))
     return out
 
 
@@ -952,6 +1069,15 @@ def check_conservation(ledger: Ledger, inputs: LedgerInputs,
                     terms.append(s.get("amount"))
                 elif a == "external" and b == "internal":
                     terms.append(None if s.get("amount") is None else -s["amount"])
+            for s in inputs.reserve:
+                # Earned in the LP's objective, outside cost_breakdown (DC 06).
+                if s.get("period") != p:
+                    continue
+                a, b = _side(s.get("payer"), vf), _side(s.get("payee"), vf)
+                if a == "external" and b == "internal":
+                    terms.append(None if s.get("amount") is None else -s["amount"])
+                elif a == "internal" and b == "external":
+                    terms.append(s.get("amount"))
             if p in inputs.export_revenue:
                 v = inputs.export_revenue[p]
                 terms.append(None if v is None else -v)
@@ -1191,6 +1317,10 @@ def designer_context(n, commercial: CommercialConfig) -> dict:
     market's), the tariff items with the payee they resolve to by default, the
     parties the contracts name and the group members."""
     sides = classify_buses(n, commercial)
+    # The Generators a dispatch PPA may bind: the LP's own definition, so the 7b
+    # form's dispatch rule reads what the binding reads (SCU04 K7a).
+    from services.commercial.lp_bindings import site_generators
+    site_gen = set(site_generators(n, commercial))
     assets = []
     for comp, frame in _DESIGNER_FRAMES:
         df = getattr(n, frame)
@@ -1199,6 +1329,7 @@ def designer_context(n, commercial: CommercialConfig) -> dict:
             bus = str(df.at[name, "bus"] if "bus" in df.columns else df.at[name, "bus0"])
             assets.append({"component": comp, "name": str(name), "bus": bus, "side": side,
                            "ownable": side != "grid", "flags": flags,
+                           "site_generator": comp == "Generator" and str(name) in site_gen,
                            "carrier": str(df.at[name, "carrier"]) if "carrier" in df.columns
                            else ""})
     retail = [c for c in commercial.contracts if c.type == "retail"]

@@ -7,9 +7,10 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import type { SceneBuilding } from '../api/siteScene'
 import { footprintToParts, type HeightAt } from './context'
+import { colourOf } from '../utils/cssTokens'
 
-const ACCEPTED = '#cfd3da'
-const SELECTED = '#b3261e'
+const ACCEPTED = '--color-scene-native-building'
+const SELECTED = '--color-scene-building-selected'
 
 function geometryFor(b: SceneBuilding, heightAt: HeightAt): BufferGeometry {
   const ring = b.footprint.map(([x, y]) => ({ x, y }))
@@ -33,7 +34,7 @@ function Building({ b, heightAt, ghost, selected, onSelect }: {
   const click = onSelect ? (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(b.id) } : undefined
   return (
     <mesh geometry={geometry} castShadow={!ghost} receiveShadow={!ghost} onClick={click} userData={{ buildingId: b.id }}>
-      <meshStandardMaterial color={selected ? SELECTED : ghost ? SELECTED : ACCEPTED} transparent={ghost} opacity={ghost ? 0.35 : 1}
+      <meshStandardMaterial color={colourOf(selected ? SELECTED : ghost ? SELECTED : ACCEPTED)} transparent={ghost} opacity={ghost ? 0.35 : 1}
         depthWrite={!ghost} roughness={0.9} metalness={0} />
     </mesh>
   )

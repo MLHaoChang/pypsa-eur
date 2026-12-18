@@ -57,11 +57,16 @@ from routers.reports import (
     _render_figures,
     _resolve_template,
     _template_not_untagged,
+    store_evidence_only_report,
 )
 from services.pypsa_service import PyPSAService
 from services.reports import store, templates
+from services.reports.evidence import DISPLAY_ONLY_KINDS
 from services.reports.report_job import (
     ReportJobInFlight,
+    SummarySectionUnknown,
+    assistant_strict_active,
+    interrupted_job,
     pending_instruction_of,
     public_record,
     start_mapping_job,
@@ -74,6 +79,12 @@ router = APIRouter()
 JOB_KEY = "report_job"
 
 
+class SummaryDeclaration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    section_id: str
+    sections: list[str]
+
+
 class GenerateReportBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
     title: str | None = None
@@ -82,6 +93,14 @@ class GenerateReportBody(BaseModel):
     sections: list[str] | None = Field(default=None, min_length=1)
     instruction: str | None = None
     template_file_id: str | None = None
+    # AA-05 Y1: each declared summary section and the section ids whose
+    # evidence facts it may quote in a strict job.
+    summaries: list[SummaryDeclaration] | None = None
+    # business-case 19: "top_npv" (with n, 1..10, default 3) or "greatest_irr", ranked over
+    # the decision study `study_id` (default: the newest with an assembled report).
+    variant: str | None = None
+    n: int | None = None
+    study_id: str | None = None
 
 
 class ProposeMappingBody(BaseModel):
@@ -141,8 +160,10 @@ def _state() -> Any:
 # ── evidence ────────────────────────────────────────────────────────────────
 
 
-def _evidence_for(project: AuthorizedProject):
-    """The session's evidence and WP4's figures, as the evidence-only POST reads them."""
+def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None):
+    """The session's evidence and WP4's figures, as the evidence-only POST reads them.
+    `harness_run` (a run's harness chapter source) is passed only by the
+    harness's stage-7 launch (`harness/run_report.py`), never by a route."""
     from services.adequacy.worksheet import load_worksheet
     from services.reports.evidence import collect_evidence
 
@@ -150,18 +171,23 @@ def _evidence_for(project: AuthorizedProject):
     study_report = _current_study_report()
     worksheet = load_worksheet(project.directory)
     evidence = collect_evidence(study_report=study_report, eh_report=eh_report,
-                                worksheet=worksheet, **_current_chapter_sources(project))
-    # Screening and template assumptions alone are not evidence to report on.
+                                worksheet=worksheet, harness_run=harness_run,
+                                **_current_chapter_sources(project))
+    # Screening, template assumptions and the model summary alone are not
+    # evidence to report on; a current solve's network chapters are (LC-21).
     if not any(s.status == "ok" for s in evidence.sections.values()
-               if s.kind not in ("grid_readiness", "template_ledger")):
+               if s.kind not in ("grid_readiness", "template_ledger", "harness_run",
+                                 *DISPLAY_ONLY_KINDS)
+               and s.section_id != "model_summary"):
         raise HTTPException(400, {
             "error_kind": "no_evidence",
-            "message": "Nothing to report on: no Energy Hub reference design, no "
-                       "reliability surface and no expert worksheet rows exist in "
-                       "this session. Run a study first (run_eh_study or an "
-                       "adequacy study), or create an evidence-only report.",
+            "message": "Nothing to report on: no current solve, no Energy Hub reference "
+                       "design, no reliability surface and no expert worksheet rows exist "
+                       "in this session. Solve the network, run a study (run_eh_study or "
+                       "an adequacy study), or create an evidence-only report.",
         })
-    return evidence, _render_figures(eh_report, project.directory)
+    return evidence, _render_figures(eh_report, project.directory,
+                                     charts=harness_run is None and not assistant_strict_active())
 
 
 def _in_flight(exc: Exception) -> HTTPException:
@@ -172,13 +198,27 @@ def _in_flight(exc: Exception) -> HTTPException:
     })
 
 
-def _start(project: AuthorizedProject, **kwargs: Any) -> str:
+def _start(project: AuthorizedProject, *, user_id: Any, **kwargs: Any) -> str:
+    # AA-05 S4 (V2): strict only from the assistant's in-process switch;
+    # no request field reaches it.
+    if "strict" not in kwargs and assistant_strict_active():
+        kwargs["strict"] = True
     try:
+        # Project-viewer-role 02: the requester and the project row's id, so
+        # the job reads the role again before it saves.
         return start_report_job(
             project_name=project.name, project_dir=project.directory,
+            user_id=user_id, project_id=project.uuid,
             lock=PyPSAService.get_solver_state_lock(), state=_state(), **kwargs)
     except ReportJobInFlight as exc:
         raise _in_flight(exc) from exc
+    except store.ReportBusy as exc:
+        raise _http(exc) from exc
+    except SummarySectionUnknown as exc:
+        raise HTTPException(400, {
+            "error_kind": "summary_section_unknown",
+            "message": f"The summary declaration names the section {exc.args[0]}, which the report does not have.",
+        }) from exc
     except KeyError as exc:
         raise HTTPException(404, {
             "error_kind": "report_section_not_found",
@@ -186,7 +226,85 @@ def _start(project: AuthorizedProject, **kwargs: Any) -> str:
         }) from exc
 
 
+def _summaries(declared: list[SummaryDeclaration] | None) -> dict[str, list[str]] | None:
+    """The body's summary declarations as {section_id: listed ids}; a section
+    declared twice refuses, as an unknown one does (AA-05 Y1)."""
+    if not declared:
+        return None
+    out: dict[str, list[str]] = {}
+    for item in declared:
+        if item.section_id in out:
+            raise HTTPException(400, {
+                "error_kind": "summary_section_unknown",
+                "message": f"The summary section {item.section_id} is declared twice.",
+            })
+        out[item.section_id] = list(item.sections)
+    return out
+
+
+def _option_ranking(project: AuthorizedProject, db: DBSession, body: GenerateReportBody):
+    """The body's report variant as a ranking (business-case 19), or None for the standard
+    report. A stray `n` or `study_id` without a variant refuses as an unknown variant does."""
+    from routers import studies
+    from services.study import option_ranking as OR
+
+    if body.variant is None:
+        if body.n is not None or body.study_id is not None:
+            raise HTTPException(422, {"error_kind": "report_variant_invalid",
+                                      "message": "n and study_id go with a report variant."})
+        return None
+    try:
+        OR.check_request(body.variant, body.n)
+    except OR.VariantError as exc:
+        raise HTTPException(exc.status, {"error_kind": exc.kind, "message": exc.message}) from None
+    study_id = body.study_id or studies.report_variants(project, db)["study_id"]
+    if study_id is None:
+        raise HTTPException(422, {"error_kind": "report_variant_too_few_options",
+                                  "message": "No compared options: run a study first."})
+    return studies.ranking_for_study(project, study_id, db, body.variant, body.n)
+
+
+_NO_LLM_KINDS = ("missing_api_key", "sdk_not_installed")
+
+
+def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
+                            body: GenerateReportBody, option_ranking: Any = None) -> dict | None:
+    """TE2E-16-PLAIN-1: with no usable LLM profile (`missing_api_key` or
+    `sdk_not_installed` only), Generate report stores the plain evidence-only
+    report built from the stored results (no key needed) and answers
+    `{status: "done", mode: "plain"}`; no job starts. `None` keeps today's path.
+
+    Never plain: the assistant's strict call (the chat tool polls a job), and a
+    body with an LLM-only input — a template, an instruction, summaries, a
+    section subset or a language other than English — which a plain report
+    cannot honour, so those keep the 400 naming the missing key. `title`
+    carries over."""
+    if assistant_strict_active():
+        return None
+    if (body.template_file_id is not None or (body.instruction or "").strip()
+            or body.summaries or body.sections
+            or (body.language or "en").strip().lower() != "en"):
+        return None
+    _provider, err = _provider_for_profile(profile)
+    if err not in _NO_LLM_KINDS:
+        return None
+    evidence, figure_pngs = _evidence_for(project)
+    stored = store_evidence_only_report(project, evidence, figure_pngs, body.title,
+                                        option_ranking=option_ranking)
+    return {"status": "done", "report_id": stored["report_id"], "mode": "plain"}
+
+
 # ── routes ──────────────────────────────────────────────────────────────────
+
+
+@router.get("/{name}/report-variants")
+def report_variants(project: AuthorizedProject = ProjectAccessDep,
+                    db: DBSession = Depends(get_db)) -> dict:
+    """What Generate report may offer as variants (business-case 19): the newest study with an
+    assembled report, how many options carry an NPV or an IRR, and whether its compare is stale."""
+    from routers import studies
+
+    return studies.report_variants(project, db)
 
 
 @router.post("/{name}/reports/generate")
@@ -212,13 +330,18 @@ def generate_report(body: GenerateReportBody,
                              "template_language": outline.language},
         }
         language = language or outline.language
+    option_ranking = _option_ranking(project, db, body)
     profile = _resolve_profile()
+    plain = _plain_report_if_no_llm(project, profile, body, option_ranking)
+    if plain is not None:
+        return plain
     provider = _provider_or_400(profile)
     evidence, figure_pngs = _evidence_for(project)
     report_id = _start(
-        project, evidence=evidence, figure_pngs=figure_pngs, profile=profile,
+        project, user_id=user.id if user else None, evidence=evidence, figure_pngs=figure_pngs, profile=profile,
         provider=provider, language=language or "en",
         sections=body.sections, instruction=body.instruction, title=body.title,
+        summaries=_summaries(body.summaries), option_ranking=option_ranking,
         **template_kwargs)
     return {"status": "running", "report_id": report_id}
 
@@ -258,20 +381,37 @@ def propose_template_plan(report_id: str, body: ProposeMappingBody,
         start_mapping_job(
             project_name=project.name, project_dir=project.directory,
             document=doc, outline=outline, profile=profile, provider=provider,
-            language=language, lock=PyPSAService.get_solver_state_lock(), state=_state())
+            language=language, user_id=user.id if user else None, project_id=project.uuid,
+            lock=PyPSAService.get_solver_state_lock(), state=_state())
     except ReportJobInFlight as exc:
         raise _in_flight(exc) from exc
+    except store.ReportBusy as exc:
+        raise _http(exc) from exc
     return {"status": "running", "report_id": report_id}
 
 
 @router.get("/{name}/reports/generate/status")
 def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
-    """The job record without its thread handle and stop event; 204 when never run."""
+    """The job record without its thread handle and stop event; 204 when never run.
+
+    LC48B-RESUME-1: with no record in this process but a job marker on disk
+    that still reads running, a restart interrupted that job: 409
+    `report_interrupted` (status `interrupted`, its report id). Nothing
+    re-runs it; generating again replaces the marker."""
     from starlette.responses import Response
 
     with PyPSAService.get_solver_state_lock():
         record = public_record(_state().get(JOB_KEY))
     if record is None:
+        lost = interrupted_job(project.directory)
+        if lost is not None:
+            raise HTTPException(409, {
+                "error_kind": "report_interrupted",
+                **lost,
+                "message": "The report job was interrupted by a server restart "
+                           "before it finished.",
+                "hint": "generate the report again",
+            })
         return Response(status_code=204)
     return record
 
@@ -333,7 +473,7 @@ def regenerate_section(report_id: str, section_id: str, body: RegenerateSectionB
     provider = _provider_or_400(profile)
     evidence, figure_pngs = _evidence_for(project)
     _start(
-        project, evidence=evidence, figure_pngs=figure_pngs, profile=profile,
+        project, user_id=user.id if user else None, evidence=evidence, figure_pngs=figure_pngs, profile=profile,
         provider=provider, language=body.language or base.language or "en",
         instruction=instruction, base_document=base,
         regenerate_section=section_id)

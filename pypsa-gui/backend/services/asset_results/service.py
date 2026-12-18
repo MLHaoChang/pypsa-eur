@@ -221,7 +221,15 @@ def apply_view_mode(
     }
 
 
-def _compute_one(n, component_class: str, name: str, metric, *, source: str, sns):
+def _none_reason(metric, ctx) -> str:
+    """Why a metric that passed its preconditions computed to nothing."""
+    if metric.compute is C.br_congested_hours and C.rating_assumed(ctx):
+        return "rating assumed: not evaluated"
+    return "not produced by this solve"
+
+
+def _compute_one(n, component_class: str, name: str, metric, *, source: str, sns,
+                 solver_config: Any = C.LIVE_SOLVE):
     """
     Run a single metric and return a JSON-ready value, or None.
 
@@ -234,6 +242,7 @@ def _compute_one(n, component_class: str, name: str, metric, *, source: str, sns
     ctx = C.build_ctx(
         n, component_class, name,
         source=(metric.source_override or source), sns=sns,
+        solver_config=solver_config,
     )
     try:
         value = metric.compute(ctx)
@@ -249,7 +258,7 @@ def _compute_one(n, component_class: str, name: str, metric, *, source: str, sns
 
 
 def build_headline(n, component_class: str, name: str, *, precond: dict,
-                   source: str, sns) -> list[dict]:
+                   source: str, sns, solver_config: Any = C.LIVE_SOLVE) -> list[dict]:
     """
     The Summary tab's aggregated KPIs, lifted from the OTHER categories.
 
@@ -283,13 +292,15 @@ def build_headline(n, component_class: str, name: str, *, precond: dict,
             row["formula"] = m.formula
         if st.status == "ok":
             value = _compute_one(n, component_class, name, m,
-                                 source=source, sns=sns)
+                                 source=source, sns=sns, solver_config=solver_config)
             if value is None:
                 # Same downgrade the per-category path applies: `ok` means
                 # every precondition passed, which does not guarantee the
                 # solver actually wrote the column.
                 row["status"] = "blocked"
-                row["reason"] = "not produced by this solve"
+                row["reason"] = _none_reason(
+                    m, C.build_ctx(n, component_class, name, source=source, sns=sns,
+                                   solver_config=solver_config))
                 row.pop("remedy", None)
             else:
                 row["value"] = value
@@ -300,14 +311,18 @@ def build_headline(n, component_class: str, name: str, *, precond: dict,
 def build_response(
     n, component_class: str, name: str, *, category: str,
     metric_ids: list[str], source: str, from_iso: str | None,
-    to_iso: str | None, period, mode: str,
+    to_iso: str | None, period, mode: str, price_limit: Any = C.LIVE_SOLVE,
+    solver_config: Any = C.LIVE_SOLVE,
 ) -> dict:
+    """`price_limit`: the limit of the solve behind `n`'s prices; `solver_config`: that solve's config.
+    By default the live solve's."""
     from services.results.economics_caveats import interior_optimum_notes
     from services.serialization import clean_scalar
 
     from routers.simulation import _state_snapshot
 
-    precond = C.preconditions(n, component_class, name)
+    precond = C.preconditions(n, component_class, name, price_limit=price_limit,
+                              solver_config=solver_config)
     sns = slice_snapshots(n, from_iso, to_iso, period)
     stamps, periods = _stamps_and_periods(n, sns)
 
@@ -350,6 +365,7 @@ def build_response(
         ctx = C.build_ctx(
             n, component_class, name,
             source=(m.source_override or source), sns=sns,
+            solver_config=solver_config,
         )
         try:
             value = m.compute(ctx)
@@ -368,7 +384,7 @@ def build_response(
             # row in place so the checklist tells the truth.
             row = rows_by_id[mid]
             row["status"] = "blocked"
-            row["reason"] = "not produced by this solve"
+            row["reason"] = _none_reason(m, ctx)
             row.pop("remedy", None)
             continue
         if m.kind == "series":
@@ -383,7 +399,8 @@ def build_response(
     # single weights vector is correct for every series this shapes). Build
     # one `Ctx` for the un-overridden `source` to get it; cheap (no compute
     # call), and reused below for the response's `asset` field too.
-    ctx0 = C.build_ctx(n, component_class, name, source=source, sns=sns)
+    ctx0 = C.build_ctx(n, component_class, name, source=source, sns=sns,
+                       solver_config=solver_config)
     weights = [float(w) for w in ctx0.weights.values]
     shaped = apply_view_mode(stamps, periods, series_map, by_id, mode, weights)
     state = _state_snapshot()
@@ -393,12 +410,13 @@ def build_response(
     # the same ~8 metrics seven extra times for a payload nobody reads.
     headline = (
         build_headline(n, component_class, name, precond=precond,
-                       source=source, sns=sns)
+                       source=source, sns=sns, solver_config=solver_config)
         if category == "summary" else []
     )
 
     return {
-        "asset": {**C.summary_identity(ctx0), "params": C.summary_params(ctx0)},
+        "asset": {**C.summary_identity(ctx0), "params": C.summary_params(ctx0),
+                  **C.rating_assumed_flags(ctx0)},
         "solve": {
             "source": source,
             "objective": clean_scalar(state.get("objective")),

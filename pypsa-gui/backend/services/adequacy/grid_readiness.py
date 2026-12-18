@@ -41,9 +41,17 @@ Rules (gatekeeper review of 02):
 from __future__ import annotations
 
 import json
+import logging
 import math
+import re
 import pathlib
 from typing import Any
+
+logger = logging.getLogger(__name__)
+try:
+    from gridspine.drivers.process_chain import truthy as _truthy
+except ImportError:  # a build without gridspine: the one pinned fallback, not a new copy
+    from services.solver.process_uc import _fallback_truthy as _truthy
 
 SCHEMA = 1
 VERDICTS = ("pass", "warn", "fail", "unknown")
@@ -61,20 +69,83 @@ SERVICE_WORDS = {"grid_forming": "grid forming", "synthetic_inertia": "synthetic
                  "fast_frequency_response": "fast frequency response", "voltage_control": "voltage control"}
 
 
+def _asset_names(names) -> str:
+    """Asset ids as the app reads them (utils/displayName.ts), each in curly quotes."""
+    from services.run_actions import _display_name
+
+    return ", ".join(f"\u201c{_display_name(n)}\u201d" for n in names)
+
+
 def _services_text(services) -> str:
     return ", ".join(SERVICE_WORDS.get(x, x) for x in services)
 
 
 _FREQUENCY_SERVICES = ("grid_forming", "synthetic_inertia", "frequency_containment",
                        "fast_frequency_response")
-_BEFORE_MITIGATION = ("the AI-training load is read at the point of connection before any UPS or "
-                      "battery smoothing, so the verdict is before mitigation, not final")
+#: What a template calls the load whose step the connection rows read; only the
+#: data-centre templates have an AI-training load, every other template says "site load".
+_LOAD_WORDS = {"eh_datacenter": "AI-training load", "eh_datacenter_staged": "AI-training load"}
+_SITE_LOAD = "site load"
+#: DC 05: a data-centre project names its load by the workload kind stored in
+#: ``dc_load.spec.utilisation``, in the Workload select's words (frontend
+#: ``UTILISATION_OPTIONS``, a test holds them equal) lowercased; no spec (or an
+#: unreadable one) keeps the template's words. A flat load has no step of its
+#: own, so it is just "load".
+_KIND_WORDS = {"ai_training": "AI-training load", "inference": "inference load",
+               "mixed": "mixed load", "flat": "load"}
+
+
+def _load_words(inp) -> str:
+    words = _LOAD_WORDS.get(inp.meta.get("id"), _SITE_LOAD)
+    if words == _SITE_LOAD:
+        return words
+    raw = getattr(inp, "dc_spec", None)
+    if raw is None:
+        return words
+    from models.flex_archetypes import DataCentreLoadSpec
+    try:                       # the kind as the profile builder reads it (field and default)
+        kind = DataCentreLoadSpec.model_validate(raw).utilisation
+    except ValueError:         # unreadable spec: keep the template's words, claim no kind
+        return words
+    return _KIND_WORDS.get(kind, words)
+
+
+def _load_words_key(inp) -> dict:
+    """``load_words`` for the report, only where it changes the default wording,
+    so an AI-training project's report keeps its evidence hash."""
+    words = _load_words(inp)
+    return {} if words == _LOAD_WORDS["eh_datacenter"] else {"load_words": words}
+
+
+def _layout_key(inp) -> dict:
+    """``dc_layout`` for the report (DC 14 S3, ``dc_layout.report``): the
+    deployment-unit layout's class table, DUs in service per phase and the
+    one-transformer-out sentence. Only when the marker has a layout, so a
+    report without one keeps its evidence hash. Read by the scorecard's JSON
+    and by ``reports.chapters.grid_readiness_payload``."""
+    from services import dc_layout
+
+    out = dc_layout.report(inp.meta.get("dc_load"))
+    return {} if out is None else {"dc_layout": out}
+
+
+def _before_mitigation(inp) -> str:
+    cushion = "UPS or battery" if _load_words(inp) != _SITE_LOAD else "battery"
+    return (f"the {_load_words(inp)} is read at the point of connection before any {cushion} "
+            "smoothing, so the verdict is before mitigation, not final")
 #: The island study's scenarios in words.
 SCENARIO_WORDS = {"ups_bridged": "UPS-bridged", "seamless": "seamless", "planned": "planned"}
 #: Who a dynamic requirement applies to, in words.
 _APPLIES_WORDS = {"ibr": "the site's inverter-based units", "facility": "the site", "load": "the load"}
-_NO_ENVELOPE = ("No AI-training load profile on this project, so its ramp, swing and oscillation "
-                "are not known (a data-centre project created with the AI-training profile has one)")
+def _no_envelope(inp) -> str:
+    if _load_words(inp) == _SITE_LOAD:
+        return ("No load-step profile on this project, so the site load's ramp, swing and oscillation "
+                "are not known")
+    if _load_words(inp) != _LOAD_WORDS["eh_datacenter"]:
+        return (f"No {_load_words(inp)} profile on this project, so its ramp, swing and oscillation "
+                "are not known (a data-centre project created with a load profile has one)")
+    return ("No AI-training load profile on this project, so its ramp, swing and oscillation "
+            "are not known (a data-centre project created with the AI-training profile has one)")
 
 
 def _target(section, component=None, entity=None, field=None, panel=None) -> dict:
@@ -115,6 +186,13 @@ RULE_TDD = {"comparator": "<=", "otherwise": "warn", "tolerance": 1e-9}
 #: The oscillation row's after-mitigation value only (the before verdict also
 #: reads the band of concern, which is not a scalar): in band, ≤ the limit.
 RULE_OSC = {"comparator": "<=", "otherwise": "fail", "tolerance": 1e-9}
+#: A motor-start row's voltage change against the rapid-voltage-change limit (grid-to-process issue 18): a
+#: screening estimate, so over it warns, as the rapid-voltage-change row.
+RULE_MOTOR_START = {"comparator": "<=", "otherwise": "warn", "tolerance": 1e-9}
+#: The P–V and Q–V margins at the PoC against their least margin (study harness issue 18): screening, so below
+#: the limit warns and never fails.
+RULE_PV = {"comparator": ">=", "otherwise": "warn", "tolerance": 1e-9}
+RULE_QV = {"comparator": ">=", "otherwise": "warn", "tolerance": 1e-9}
 
 
 def _judge(value: float, limit: float, rule: dict) -> str:
@@ -159,7 +237,8 @@ class _Inputs:
         self.n = n
         self.profile = profile
         self.profile_error = profile_error
-        meta = _read_json(self.dir / "eh_template.json")
+        from services.template_marker import read_marker
+        meta = read_marker(self.dir)
         self.meta = meta if isinstance(meta, dict) else {}
         self.ledger = {r["item"]: r for r in self.meta.get("ledger") or []
                        if isinstance(r, dict) and isinstance(r.get("item"), str)}
@@ -184,6 +263,9 @@ class _Inputs:
         self.links = import_links(n) if n is not None else []
         self.connection_mw = (sum(float(n.links.at[l, "p_nom"]) for l in self.links)
                               if self.links else None)
+        from services.project_settings import poc_xr
+        # AS-17: the PoC X/R the project enters (metadata.json settings); None = assume fi.DEFAULT_XR.
+        self.poc_xr = poc_xr(self.dir)
 
     def marking(self, item):
         """The limit's row: the user's own (``origin: user``) first, then the
@@ -210,7 +292,7 @@ class _Inputs:
         return self.links[0] if self.links else None
 
 
-def _profile_title(inp: "_Inputs") -> str:
+def _profile_title(inp: _Inputs) -> str:
     """The grid code by its title (a project profile may have none: then its id)."""
     return str((inp.profile or {}).get("title") or (inp.profile or {}).get("name") or "the grid code")
 
@@ -244,6 +326,14 @@ def _marking_source(row: dict) -> tuple[str, bool]:
 # ── rows ───────────────────────────────────────────────────────────────────
 
 
+def _archetype(inp: _Inputs) -> str:
+    """The project's site type as the study runs it (``flow_service._archetype``): a stored reliability goal
+    first, then the template's recommendation."""
+    from services.flow_service import _archetype as archetype
+
+    return archetype(inp.meta or None, _read_json(inp.dir / "solver_config.json") or {})
+
+
 def _scr_rows(inp: _Inputs) -> list[dict]:
     from services.adequacy.scr_gate import PASS_SCR, evaluate_network_scr_gate
 
@@ -255,43 +345,146 @@ def _scr_rows(inp: _Inputs) -> list[dict]:
                         "assumed, not a grid-code value"),
                 section="connection", target=target)
     if inp.n is None:
-        return [_row("scr", "Short-circuit ratio at the PoC", project_value=None,
+        return [_row("scr", "Short-circuit ratio at the connection point", project_value=None,
                      verdict="unknown", assumed=True, note="The project has no saved network",
                      **base)]
-    gates, status, payload, note = evaluate_network_scr_gate(inp.n)
-    if status != "ok" or gates is None:
-        return [_row("scr", "Short-circuit ratio at the PoC", project_value=None,
+    arch = _arch_offer(inp)
+    from services.dc_architecture import LABEL, behind_architecture
+    behind = behind_architecture(inp.n, inp.island, arch[0] if arch else None)
+    gates, status, payload, note = evaluate_network_scr_gate(inp.n, behind=behind)
+    # A capped gate (not_established with a computed payload) still shows its figure.
+    if payload is None or payload.get("min_scr") is None:
+        from services.adequacy.scr_gate import unattributed_converters
+        off = unattributed_converters(inp.n, behind)
+        return [_row("scr", "Short-circuit ratio at the connection point", project_value=None,
                      verdict="unknown", assumed=True,
                      note=("No short-circuit level and inverter capacity at every point of connection, "
-                           "so the SCR is not known"), **base)]
-    verdict = _judge(float(payload["min_scr"]), PASS_SCR, RULE_SCR)
-    extra = "; below it an EMT study is recommended" if gates.emt_recommended else ""
-    return [_row("scr", "Short-circuit ratio at the PoC", project_value=round(payload["min_scr"], 3),
+                           "so the SCR is not known: enter the fault level and, where the network has no "
+                           "inverter-based generator or battery to derive it from (or has several points of "
+                           "connection), the IBR capacity field of each point of connection's bus"
+                           + (f". Converters on no point of connection's bus, so their point of connection is "
+                              f"unknown: {', '.join(map(_display, off))}" if off else "")),
+                     **base)]
+    # GK A (walkthrough 05, GK A 31): the gate itself withholds a Pass when any
+    # PoC's capacity is capped (stated below its converters, or a converter not
+    # sized yet), for every caller. It reads unknown, not warn, so the verdict
+    # stays the declared rule's wherever it is given (checked results S9: a
+    # checker withholds unknown). A real SCR below 3.0 still warns.
+    verdict = "unknown" if gates is None else _judge(float(payload["min_scr"]), PASS_SCR, RULE_SCR)
+    extra = "; below it an EMT study is recommended" if gates is not None and gates.emt_recommended else ""
+    low = next(r for r in payload["buses"] if r["bus"] == payload["min_bus"])
+    label = LABEL[arch[0]] if arch else None
+    capped = [r for r in payload["buses"] if r["bus"] in payload.get("capped_pocs", ())]
+    others = "".join(f". At {r['bus']} (SCR {r['scr']:.4g}): {_capacity_words(r, label)}"
+                     for r in capped if r is not low)
+    return [_row("scr", "Short-circuit ratio at the connection point", project_value=round(payload["min_scr"], 3),
                  verdict=verdict, assumed=True,
                  note=(f"Lowest SCR, at {payload['min_bus']}: fault level over inverter-based capacity "
                        f"(MVA){extra}; " + ("fault level assumed" if fault_assumed
-                                            else "fault level as entered")),
+                                            else "fault level as entered")
+                       + f". {_capacity_words(low, label)}{others}"),
                  **base)]
 
 
-def _in_hour_uplift_mw(inp: _Inputs, period: str) -> float | None:
+def _display(name: str) -> str:
+    from services.run_actions import _display_name
+    return _display_name(name)
+
+
+def _stated_below(row: dict) -> bool:
+    from services.adequacy.scr_gate import stated_below
+    return stated_below(row)
+
+
+def _unsized(row: dict) -> bool:
+    from services.adequacy.scr_gate import unsized
+    return unsized(row)
+
+
+def _capacity_words(row: dict, architecture: str | None) -> str:
+    """Where the SCR's inverter capacity comes from (DC grid-readiness walkthrough 05)."""
+    mva, assets, derived = row["ibr_mva"], row.get("ibr_assets") or {}, row.get("ibr_derived_mva")
+    solved = set(row.get("ibr_solved") or ())
+    listed = ", ".join(f"{_display(k)} {v:.4g}" + (" (from the last solve)" if k in solved else "")
+                       for k, v in assets.items() if v > 0) or "none sized"
+    if row.get("ibr_source") == "stated":
+        text = (f"Inverter capacity {mva:.4g} MVA, stated in the PoC bus's IBR capacity field; "
+                "assumed unless you sourced it")
+        if _stated_below(row):
+            text += (f". It is below the converter-coupled assets the network now holds ({derived:.4g} MVA: "
+                     f"{listed}): it predates them, so a Pass is not established; clear it to derive "
+                     "the capacity from them")
+    else:
+        text = (f"Inverter capacity {mva:.4g} MVA, derived from the converter-coupled assets ({listed}), "
+                "installed MW read as MVA (assumed)")
+    if _unsized(row):
+        text += (f"; not sized yet, counted 0: {', '.join(map(_display, row['ibr_unsized']))}, so a "
+                 "Pass is not established before sizing")
+    if row.get("ibr_excluded") and architecture:
+        text += (f"; not counted: behind the {architecture} ({', '.join(map(_display, row['ibr_excluded']))}). "
+                 "The architecture's own grid-facing converter is not in this figure")
+    return text
+
+
+def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     """The in-hour step above the hourly mean for the phase in service in
-    ``period``: IT MW × (full share − hourly-mean share) × PUE at design (DC 01's
-    ``peak_note``). None without an AI-training spec."""
+    ``period``, and its words for the note. The step is the training part's
+    (DC 01's ``peak_note``): IT MW × (full share − training hourly mean) × PUE at
+    design, times the training share of the stored kind (DC 05c): all of it for
+    AI training (and any kind not listed here), ``workload_mix.training_share``
+    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec.
+    With the cooling plant on (DC 13, GK A S2-4) the PUE factor is the plant's peak
+    hourly PUE with no storage dispatch for the phase in service, never the PUE at
+    design or the annual PUE; ``dc_cooling_plant.CoolingPlantUnreadable`` when the
+    plant's figures cannot be computed."""
     if not inp.dc_spec:
         return None
+    from models.dc_compute_spec import WorkloadMixSpec
     from models.flex_archetypes import DataCentreLoadSpec
     from services.dc_load_profile import training_utilisation, workload
 
     try:
         spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        if inp.dc_spec.get("cooling") is None:
+            return None
+        # A stored plant that does not validate is refused by name (S2-2), not
+        # skipped: skipping would let the headroom read as met.
+        from services.dc_cooling_plant import CoolingPlantUnreadable
+
+        raise CoolingPlantUnreadable(
+            f"dc_load: the stored data-centre spec with its cooling plant does not "
+            f"validate ({exc.__class__.__name__})",
+            "dc_load.cooling",
+        ) from exc
+    kind = spec.utilisation
+    if kind in ("inference", "flat"):
+        return 0.0, (f"the {_KIND_WORDS[kind]}: no in-hour step is modelled above the hourly mean "
+                     "(its hourly shape is assumed)")
+    # Mixed: the training share of the same mix the hourly shape blends. Any
+    # other kind, AI training or one added later, keeps the full training step.
+    share = (spec.workload_mix or WorkloadMixSpec()).training_share if kind == "mixed" else 1.0
     w = workload(spec)
     year = int(period) if period.isdigit() else None
     live = [p for p in spec.phases if year is None or p.cod.year <= year] or list(spec.phases)
-    it = live[-1].it_mw
-    return it * (w.full_share - training_utilisation(w)) * spec.pue_at_design
+    factor, plant_words = spec.pue_at_design, ""
+    if spec.cooling is not None:
+        from project_templates.eh_templates import _dc_timezone
+        from services import dc_cooling_plant
+        from services.dc_load_profile import _basis_snapshots
+
+        phase = live[-1]
+        index = next(i for i, p in enumerate(spec.phases) if p is phase)
+        it, facility = dc_cooling_plant.no_storage_parts(
+            spec, index, _basis_snapshots(spec), phase.it_mw, _dc_timezone(inp.meta.get("id")))
+        factor = dc_cooling_plant.peak_pue(it, facility)
+        plant_words = (f" (times the cooling plant's peak hourly PUE {factor:.3g}, with no "
+                       "chilled-water storage)")
+    mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * factor
+    words = _KIND_WORDS.get(kind, "load")
+    load = f"{words} (its {share:g} training share)" if kind == "mixed" else words
+    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean"
+                f"{plant_words}, so headroom below that is a warning")
 
 
 def _peak_rows(inp: _Inputs) -> list[dict]:
@@ -314,6 +507,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
     rows = []
     for r in checked:
         if r["unset"]:
@@ -328,9 +523,16 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                                    "until it is set; editing the period's series sets it"),
                              section="connection", target=target))
             continue
-        uplift = _in_hour_uplift_mw(inp, r["period"])
+        try:
+            step = _in_hour_step(inp, r["period"])
+        except CoolingPlantUnreadable as exc:
+            # DC 13: the step's PUE is the plant's; never the PUE at design instead.
+            step = (None, f"the in-hour step is not known: {exc}")
+        uplift = None if step is None else step[0]
         if r["headroom_mw"] < -1e-9:
             verdict = "fail"
+        elif step is not None and uplift is None:
+            verdict = "unknown"
         elif uplift is not None and r["headroom_mw"] < uplift:
             verdict = "warn"
         else:
@@ -340,7 +542,7 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
         if loss is not None and abs(float(loss["value"]) - r["efficiency"]) > 1e-9:
             loss_src += (f"; the network's {r['efficiency']:.4g} is used, not the ledger's "
                          f"{float(loss['value']):.4g} (the Link was edited)")
-        notes = [f"{r['period']}: binding hour {r['binding_snapshot']}, hourly-mean load "
+        notes = [f"{r['period']}: binding hour {r.get('binding_hour', r['binding_snapshot'])}, hourly-mean load "
                  f"{r['load_mw']:.4g} MW against {describe(r)} (checked hour by hour; the period's "
                  f"peak is {r['peak_mw']:.4g} MW)",
                  "energization schedule" if r["scheduled"] else "no energization schedule: the connection's capacity",
@@ -348,9 +550,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
-        if uplift is not None:
-            notes.append(f"the in-hour AI-training step is about {uplift:.3g} MW above the hourly "
-                         "mean, so headroom below that is a warning")
+        if step is not None:
+            notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
                          limit=round(r["cap_mw"], 4), unit="MW",
                          source=("The energization schedule (a template assumption) and the island "
@@ -405,7 +606,7 @@ def _ramp_row(inp: _Inputs) -> dict:
     if inp.envelope is None or limit is None:
         return _row("ramp_rate", req, rule=RULE_RAMP, limit=limit, unit="MW/min", source=source,
                     project_value=None, verdict="unknown", assumed=assumed,
-                    note=_NO_ENVELOPE if inp.envelope is None else "No grid connection to scale the limit by",
+                    note=_no_envelope(inp) if inp.envelope is None else "No grid connection to scale the limit by",
                     section="connection", target=target)
     per_s = float(inp.envelope["max"]["max_dp_dt_mw_per_s"])
     per_min = mw_per_s_to_mw_per_min(per_s)
@@ -413,7 +614,7 @@ def _ramp_row(inp: _Inputs) -> dict:
                 project_value=round(per_min, 4), verdict=_judge(per_min, limit, RULE_RAMP),
                 assumed=assumed or _envelope_assumed(inp),
                 note=(f"Steepest load change {per_s:.4g} MW/s = {per_min:.4g} MW/min (the steeper of the "
-                      f"training step and the oscillation); {_BEFORE_MITIGATION}"),
+                      f"load step and the oscillation); {_before_mitigation(inp)}"),
                 section="connection", target=target)
 
 
@@ -431,7 +632,7 @@ def _oscillation_row(inp: _Inputs) -> dict:
     if inp.envelope is None or not inp.connection_mw:
         return _row("oscillation", req, limit=limit, unit="% of connection, peak-to-peak",
                     source=source, project_value=None, verdict="unknown", assumed=assumed,
-                    note=_NO_ENVELOPE if inp.envelope is None else "No grid connection to compare against",
+                    note=_no_envelope(inp) if inp.envelope is None else "No grid connection to compare against",
                     section="connection", target=target)
     amp = float(inp.envelope["max"]["oscillation_amplitude_mw"])
     period = float(inp.envelope["max"]["oscillation_period_s"])
@@ -445,7 +646,7 @@ def _oscillation_row(inp: _Inputs) -> dict:
                 source=source, project_value=round(pct, 4), verdict=verdict,
                 assumed=assumed or _envelope_assumed(inp),
                 note=(f"{2 * amp:.4g} MW peak-to-peak over the {inp.connection_mw:g} MW connection, "
-                      f"{band}; {_BEFORE_MITIGATION}"),
+                      f"{band}; {_before_mitigation(inp)}"),
                 section="connection", target=target)
 
 
@@ -480,10 +681,61 @@ def _rvc_infrequent_row(inp: _Inputs) -> dict:
                 section="connection", target=target)
 
 
+def _rvc_forms(p_mw: float, swing_mw: float, tan_phi: float, sk: float, limit: float,
+               xr: float | None = None) -> dict:
+    """The rapid voltage change of a real step ``p_mw`` with the load's reactive swing
+    ``tan φ·swing_mw`` (a battery takes P only; ``Q_res`` floored at 0), in % of nominal (AS-16, owner
+    decision AS11B-RVC-1): the voltage form ``(cos ψ·ΔP + sin ψ·ΔQ)/S_k`` at the PoC X/R and the
+    X/R-free bound ``√(ΔP² + ΔQ²)/S_k`` (the form's maximum over ψ). ``xr`` is the X/R the project
+    enters (AS-17); None assumes ``fi.DEFAULT_XR``, and then a pass needs both under the limit
+    (GK A); otherwise the value shown is the one that decided the verdict, so the stored value
+    re-judges to it. An entered X/R is judged on the voltage form alone."""
+    from services.adequacy import flicker_inputs as fi
+
+    _, q = fi.residual_swing(swing_mw, 0.0, 0.0, tan_phi)
+    p = max(0.0, float(p_mw))
+    form = fi.voltage_form_mva(p, q, fi.DEFAULT_XR if xr is None else xr) / sk * 100.0
+    bound = math.hypot(p, q) / sk * 100.0
+    # The guard holds only while the PoC X/R is assumed (AS11B-RVC-1).
+    only_xr = (xr is None and _judge(form, limit, RULE_RVC) == "pass"
+               and _judge(bound, limit, RULE_RVC) != "pass")
+    value = bound if only_xr else form
+    return {"value": value, "form": form, "bound": bound, "q": q, "only_xr": only_xr,
+            "verdict": _judge(value, limit, RULE_RVC),
+            "words": (f"the voltage form at the assumed X/R {fi.DEFAULT_XR:g} passes ({form:.4g} %), the X/R-free "
+                      f"bound √(ΔP² + ΔQ²)/S_k does not ({bound:.4g} %); enter the network operator's X/R in Project info, Settings"
+                      if only_xr else "")}
+
+
+def _xr_words(inp: _Inputs) -> str:
+    """The PoC X/R and where it comes from: the assumed default's words, unchanged, or the entered
+    value at the PoC it is applied to, the governing (lowest S_k'') one when there are several (GK A)."""
+    from services.adequacy import flicker_inputs as fi
+
+    if inp.poc_xr is None:
+        return f"X/R {fi.DEFAULT_XR:g} ({fi.XR_ASSUMED})"
+    bus, count = _governing_poc(inp.n) if inp.n is not None else (None, 0)
+    at = "" if bus is None else f", at PoC {bus}" + (
+        f", the governing (lowest S_k'') of {count} PoCs" if count > 1 else "")
+    return f"X/R {inp.poc_xr:g} (entered for the project){at}"
+
+
+def _rvc_tan_phi(inp: _Inputs) -> tuple[float, str]:
+    """The envelope's ``tan_phi_swing`` and its words; the AI workload's assumed default when the
+    envelope has none."""
+    from models.flex_archetypes import AiWorkloadSpec
+
+    raw = ((inp.envelope or {}).get("max") or {}).get("tan_phi_swing")
+    if raw is None:
+        assumed = float(AiWorkloadSpec.model_fields["tan_phi_swing"].default)
+        return assumed, f"assumed tan φ_swing {assumed:g} (the envelope has none)"
+    return float(raw), f"tan φ_swing {float(raw):g} from the envelope"
+
+
 def _rvc_row(inp: _Inputs) -> dict:
     target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"),
                      "eh_sk_mva")
-    req = "Rapid voltage change at the PoC on the AI-training load step"
+    req = f"Rapid voltage change at the PoC on the {_load_words(inp)} step"
     lim = (inp.profile or {}).get("rvc_limit_pct")
     if not isinstance(lim, dict):
         return _row("rapid_voltage_change", req, rule=RULE_RVC, limit=None, unit="% of nominal",
@@ -497,18 +749,29 @@ def _rvc_row(inp: _Inputs) -> dict:
     if inp.envelope is None or sk is None:
         return _row("rapid_voltage_change", req, rule=RULE_RVC, limit=limit, unit="% of nominal", source=source,
                     project_value=None, verdict="unknown", assumed=lim_assumed or fault_assumed,
-                    note=_NO_ENVELOPE if inp.envelope is None
+                    note=_no_envelope(inp) if inp.envelope is None
                     else "No short-circuit level at the point of connection",
                     section="connection", target=target)
     swing = float(inp.envelope["max"]["swing_mw"])
-    d = swing / sk * 100.0
-    return _row("rapid_voltage_change", req, rule=RULE_RVC, limit=limit, unit="% of nominal", source=source,
-                project_value=round(d, 4), verdict=_judge(d, limit, RULE_RVC),
-                assumed=lim_assumed or fault_assumed or _envelope_assumed(inp),
-                note=(f"Voltage change ≈ load step / fault level × 100 = {swing:.4g} MW / {sk:g} MVA: a screening upper bound "
-                      "(IEC 61000-3-7 style) that ignores the grid X/R; above the limit a power-flow "
-                      f"or EMT study is needed; {_BEFORE_MITIGATION}"),
-                section="connection", target=target)
+    tan_phi, tan_words = _rvc_tan_phi(inp)
+    xr_assumed = inp.poc_xr is None                    # AS-17: else the X/R the project enters
+    f = _rvc_forms(swing, swing, tan_phi, sk, limit, inp.poc_xr)
+    row = _row("rapid_voltage_change", req, rule=RULE_RVC, limit=limit, unit="% of nominal", source=source,
+               project_value=round(f["value"], 4), verdict=f["verdict"],
+               assumed=lim_assumed or fault_assumed or _envelope_assumed(inp) or xr_assumed,
+               note=(f"Voltage change on the voltage form (cos ψ·ΔP + sin ψ·ΔQ)/S_k, ψ = atan(X/R), IEC TR 61000-3-7: "
+                     f"ΔP {swing:.4g} MW, ΔQ {f['q']:.4g} Mvar ({tan_words}), {_xr_words(inp)} "
+                     f"gives {f['form']:.4g} %; the X/R-free bound √(ΔP² + ΔQ²)/S_k is {f['bound']:.4g} %"
+                     + (f"; {f['words']}" if f["words"] else "")
+                     + f"; for reference the P-only ΔS/S_k = {swing:.4g} MW / {sk:g} MVA = {swing / sk * 100.0:.4g} %; "
+                     "S_k is the entered S_k'' with the IEC 60909 c factor, so d may be understated by up to 1.1; "
+                     f"above the limit a power-flow or EMT study is needed; {_before_mitigation(inp)}"),
+               section="connection", target=target)
+    if xr_assumed:
+        row["xr_assumed"] = True                       # AS-18: the scorecard links to the PoC X/R field
+    row["voltage_form_pct"] = round(f["form"], 4)
+    row["xr_free_bound_pct"] = round(f["bound"], 4)
+    return row
 
 
 _HARMONIC_SCREENING = ("a screening estimate (IEC 61000-3-6 summation, U_h = I_h · h / S_k) that ignores network "
@@ -861,6 +1124,22 @@ def _flicker_row(inp: _Inputs) -> dict:
     part = {"pst_limit": "Pst", "plt_limit": "Plt"}
     source = f"{_profile_title(inp)}: " + "; ".join(f"{part[c['key']]}: {c['clause']}" for c in cited)
     units = flicker_units(inp.n, "PoC") if inp.n is not None else None
+    env_unit = None
+    if units is not None and inp.envelope is not None:
+        import pandas as pd
+        from services.adequacy import flicker_inputs as fi
+        from services.adequacy.smoothing import _reserve, _year
+
+        p_sm = 0.0
+        if inp.island_raw is not None:
+            p_sm = float(_reserve(inp.n, inp.island_raw, _year((inp.envelope["phases"][-1] or {}).get("cod")))["mw"])
+        env_unit = fi.envelope_unit(inp.envelope, p_sm, fi.DEFAULT_XR if inp.poc_xr is None else inp.poc_xr)
+        cycles = env_unit.pop("cycles_per_min")
+        env_unit["changes_per_min"] = fl.changes_per_min(cycles) if cycles is not None else None
+        units = pd.concat([units, pd.DataFrame([{"unit": env_unit["unit"], "poc": "PoC",
+                                                 "step_mva": env_unit["step_mva"],
+                                                 "changes_per_min": env_unit["changes_per_min"]}])],
+                          ignore_index=True)
     if units is None or units.empty:
         return _row(rid, req, rule=RULE_FLICKER, limit=limit, unit=unit, source=source, project_value=None,
                     verdict="unknown", assumed=True,
@@ -923,23 +1202,982 @@ def _flicker_row(inp: _Inputs) -> dict:
                note="; ".join(notes), section="assets", target=target)
     row["flicker"] = {"sk_mva": sk, "pst": p, "plt": plt, "pst_limit": limits.pst, "plt_limit": limits.plt,
                       "no_input_units": missing, "outside_range_units": outside}
+    if env_unit is not None:
+        row["flicker"]["envelope"] = env_unit
+        row["assumed"] = True
+        if inp.poc_xr is None:
+            row["xr_assumed"] = True                   # AS-18: the scorecard links to the PoC X/R field
+        row["note"] += (f"; GPU envelope (the one row that applies the grid X/R, through the voltage form) after smoothing: {env_unit['p_res_mw']:.3g} MW and "
+                        f"{env_unit['q_res_mvar']:.3g} Mvar residual ({env_unit['p_sm_mw']:.3g} MW smoothed), "
+                        f"step cos ψ·ΔP + sin ψ·ΔQ = {env_unit['step_mva']:.3g} MVA at {env_unit['changes_per_min']:g} "
+                        f"voltage changes/min (two per cycle), {_xr_words(inp)}; tan φ_swing is assumed")
     return row
 
 
-def _poc_sk_mva(n) -> float | None:
-    if "eh_poc" not in n.buses.columns or "eh_sk_mva" not in n.buses.columns:
+_MOTOR_START_SCREENING = ("a screening estimate (dU = (S_start · sin φ_start − Q_gfm) / S_sc, the grid's R ignored, "
+                          "one motor starting at a time); the start current multiples and starting power factors are "
+                          "demo values; above the limit a motor-start load-flow or RMS study is needed")
+_MOTOR_FIELDS = ("motor_kw", "start_method", "i_start_pu")
+
+
+def _poc_sk_min(inp: _Inputs):
+    """``(S_k''min MVA, PoC kV)`` from the project's campus description when it states a minimum case of its own
+    for a PoC bus (``campus_study._sk_source`` reads SK_CAMPUS: not the bus's S_k'' copied, not the typical
+    fallback), else ``(None, None)``."""
+    try:
+        import yaml
+        from gridspine.drivers.campus_study import SK_CAMPUS, _pcc_sk_min, _sk_source
+    except ImportError:  # pragma: no cover - build-shape branch
+        return None, None
+    try:
+        campus = yaml.safe_load((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
+        pcc = campus["campus"]["pcc"]
+        bus = pcc.get("pypsa_name")
+        if bus not in inp.n.buses.index or not _truthy(inp.n.buses.at[bus, "eh_poc"]):
+            return None, None
+        if _sk_source(campus, inp.n)[0] != SK_CAMPUS:
+            return None, None
+        return _pcc_sk_min(pcc), _num(pcc.get("vn_kv"))
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+        # No, or no readable, campus description: the entered S_k'' is used, and the row says so.
+        return None, None
+
+
+def _process_units(links) -> list[str]:
+    """The Links flagged ``eh_process``, by the one flag rule (``process_chain.truthy``)."""
+    try:
+        from gridspine.drivers.process_chain import truthy
+    except ImportError:  # no gridspine in this build: no process units to screen
+        return []
+    if links is None or "eh_process" not in links.columns:
+        return []
+    return [u for u in links.index if truthy(links.at[u, "eh_process"])]
+
+
+def _q_gfm_mvar(inp: _Inputs) -> tuple[float | None, str | None]:
+    """The reactive power the grid-forming storage at the PoC can give, Mvar: Σ rating · tan(acos pf_rated) over
+    the island's battery units offering grid forming, as the reactive-range row counts it; None when the project
+    has no island requirements. A unit without a size or rated power factor counts zero, named in the note."""
+    services = _services(inp)
+    if services is None:
+        return None, None
+    have, parts, unstated = 0.0, [], []
+    for name, u in services["units"].items():
+        if u["kind"] != "bess" or "grid_forming" not in u["services"]:
+            continue
+        pf = _num(inp.island["units"][name].get("values", {}).get("pf_rated"))
+        rating, _ = _unit_rating(inp.n, name)
+        if pf is None or not rating or not 0 < pf <= 1:
+            unstated.append(name)
+            continue
+        q = rating * math.tan(math.acos(pf))
+        have += q
+        parts.append(f"{name} {q:.3g} Mvar")
+    note = (f"Q_gfm {have:.4g} Mvar ({', '.join(parts) or 'no grid-forming storage'}) as rating × tan(acos rated "
+            "power factor), an assumed capability")
+    if unstated:
+        note += f"; {', '.join(unstated)} counted zero: no size or no rated power factor"
+    return have, note
+
+
+def _motor_start_rows(inp: _Inputs) -> list[dict]:
+    """The voltage change at the PoC when each process unit's motor starts (grid-to-process issue 18,
+    ``gridspine.static.motor_start``): one row per process unit, for its own start method, judged on the
+    profile's ``rvc_limit_pct``. With no process unit, one ``unknown`` row says so."""
+    req = "Voltage change at the PoC when the unit's motor starts"
+    unit_target = _target("assets", "Link", None, "motor_kw")
+    try:
+        import pandas as pd
+        from gridspine.schema.contracts import ContractError
+        from gridspine.static import motor_start as ms
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        note = f"The motor-start screen needs gridspine ({exc})"
+        return [_row("motor_start", req, rule=RULE_MOTOR_START, limit=None, unit="% of nominal", source=note,
+                     project_value=None, verdict="unknown", assumed=True, note=note, section="assets",
+                     target=unit_target)]
+    limit, clause = ms.limit_from_profile(inp.profile)
+    source = (f"{_profile_title(inp)}: {clause}" if limit is not None
+              else inp.profile_error or "The grid code sets no rapid-voltage-change limit")
+    lim = (inp.profile or {}).get("rvc_limit_pct")
+    lim_assumed = limit is None or lim.get("source") != "code"
+    links = inp.n.links if inp.n is not None else None
+    process = _process_units(links)
+    if not process:
+        return [_row("motor_start", req, rule=RULE_MOTOR_START, limit=limit, unit="% of nominal", source=source,
+                     project_value=None, verdict="unknown", assumed=True,
+                     note="No process unit on this project: the screen reads each unit's Motor rating and Start "
+                          "method",
+                     section="assets", target=_target("assets", "Link", None, "eh_process"))]
+    units = pd.DataFrame({"unit": process, "poc": "PoC",
+                          **{c: [links.at[u, c] if c in links.columns else None for u in process]
+                             for c in _MOTOR_FIELDS}})
+    sk_min, vn = _poc_sk_min(inp)
+    sources = {"PoC": ms.Source(sk_mva=_poc_sk_mva(inp.n), sk_min_mva=sk_min,
+                                vn_kv=vn if vn is not None else _poc_vn_kv(inp.n))}
+    q_gfm, q_note = _q_gfm_mvar(inp)
+    fault_assumed = _marking_assumed(inp.marking("fault_level"))
+    rows = []
+    for rec in units.to_dict("records"):
+        rid, name = f"motor_start:{rec['unit']}", rec["unit"]
+        try:
+            r = ms.motor_start_table(pd.DataFrame([rec]), sources, {"PoC": q_gfm}, limit).iloc[0]
+        except ContractError as exc:
+            # One unit's malformed stored input reads as unknown on its own row, not a failed scorecard.
+            rows.append(_row(rid, f"{req}: {name}", rule=RULE_MOTOR_START, limit=limit, unit="% of nominal",
+                             source=source, project_value=None, verdict="unknown", assumed=True, note=str(exc),
+                             section="assets", target=_target("assets", "Link", name, "motor_kw")))
+            continue
+        d = _num(r["du_pct"])
+        if r["note"] == ms.NO_SK:
+            target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"), "eh_sk_mva")
+        else:
+            # A missing input first, else the start method: the lever on the voltage change.
+            field = "motor_kw" if d is None and _num(rec["motor_kw"]) is None else "start_method"
+            target = _target("assets", "Link", name, field)
+        notes = [r["note"]]
+        if d is not None:
+            notes += [q_note] if q_note else []
+            notes.append(_MOTOR_START_SCREENING)
+        verdict = {"pass": "pass", "fail": RULE_MOTOR_START["otherwise"]}.get(r["verdict"], "unknown")
+        # A computed value rests on the demo start multiples and power factors, so it is always assumed.
+        row = _row(rid, f"{req}: {name}", rule=RULE_MOTOR_START, limit=limit, unit="% of nominal", source=source,
+                   project_value=None if d is None else round(d, 4), verdict=verdict,
+                   assumed=lim_assumed or fault_assumed or d is not None, note="; ".join(notes), section="assets",
+                   target=target)
+        row["motor_start"] = {k: (r[k] if isinstance(r[k], str) or r[k] is None else _num(r[k]))
+                              for k in ("motor_kw", "start_method", "start_multiple", "start_pf", "s_start_mva",
+                                        "q_gfm_mvar", "sk_mva", "sk_case", "c", "s_sc_mva", "du_pct")}
+        rows.append(row)
+    return rows
+
+
+#: The P–V/Q–V placeholders when neither the profile nor the user sets a least margin (GK A, 28 Oct).
+GENERIC_PV_MARGIN_PCT = 5.0
+GENERIC_QV_MARGIN_MVAR = 0.0
+_VS_PLACEHOLDER = "planning practice placeholder, not a requirement of this project's grid code"
+_VS_SCREENING = "A screening estimate: an RMS study gives the binding answer."
+_VS_NO_NOSE = "the sweep did not reach the nose"
+_VS_NO_QMIN = "the sweep did not reach the Q–V minimum"
+#: Why both rows leave the scorecard on an off-grid project.
+VS_OFF_GRID = "off-grid, so there is no grid connection to check"
+_VS = {
+    "voltage_stability_pv": {"req": "Voltage stability margin (P–V)", "key": "pv_margin_min_pct",
+                             "generic": GENERIC_PV_MARGIN_PCT, "unit": "% of planned load", "rule": RULE_PV,
+                             "value": "margin_pct", "bound": "nose_is_lower_bound", "no_bound": _VS_NO_NOSE,
+                             "placeholder": f"P–V margin of at least {GENERIC_PV_MARGIN_PCT:g} % of the planned "
+                                            f"load, {_VS_PLACEHOLDER}"},
+    "voltage_stability_qv": {"req": "Voltage stability margin (Q–V)", "key": "qv_margin_min_mvar",
+                             "generic": GENERIC_QV_MARGIN_MVAR, "unit": "Mvar", "rule": RULE_QV,
+                             "value": "q_margin_mvar", "bound": "qmin_at_sweep_edge", "no_bound": _VS_NO_QMIN,
+                             "placeholder": "Q–V margin of at least 0 Mvar (the Q–V curve's minimum at or below "
+                                            f"zero injection at the operating voltage), {_VS_PLACEHOLDER}"},
+}
+
+
+def _vs_blank_reason(rid: str, row) -> str:
+    """Why a period has no value for the row, in plain words, from the period's own record: the nose below the
+    planned load, the load flow at the planned load not solving (the engine's note), else that no Q–V point solved."""
+    if rid != "voltage_stability_qv":
+        return "the check gave no P–V margin"
+    engine = row["engine_note"] if isinstance(row.get("engine_note"), str) else ""
+    if str(row["nose_below_planned"]) == "True":
+        cause = "the grid connection can't carry the planned load (its maximum power is below it)"
+    elif "did not converge" in engine:
+        cause = "the load flow at the planned load did not solve"
+    else:
+        cause = "no Q–V point could be solved"
+    return f"no Q–V margin, because {cause}"
+
+
+def _vs_limit(inp: _Inputs, spec: dict) -> tuple[float | None, str, bool]:
+    """(least margin, its source, assumed): the profile's own key (the row cites the profile), else
+    ``_limit_from`` (the user's limit, the ledger row, else the placeholder)."""
+    lim = (inp.profile or {}).get(spec["key"])
+    if isinstance(lim, dict) and _num(lim.get("value")) is not None:
+        return (float(lim["value"]), f"{_profile_title(inp)}: {lim.get('clause') or spec['key']}",
+                lim.get("source") != "code")
+    return _limit_from(inp, spec["key"], spec["generic"], spec["placeholder"])
+
+
+def judge_bounded(periods: list[tuple], limit: float, rule: dict) -> tuple[str, tuple]:
+    """The verdict of per-period margins ``[(period, value, is_lower_bound)]`` against ``limit``, worst period
+    first: a found value is judged by ``rule``; a lower bound at or above the limit passes (the margin is at
+    least that), one below it is ``unknown``, never ``otherwise``, since it says nothing about the margin.
+    Returns ``(verdict, the period shown)``: the worst warning period, else the worst bound below the limit,
+    else the worst period."""
+    judged = [(per, v, b, (("pass" if v >= limit - rule["tolerance"] else "unknown") if b
+                           else _judge(v, limit, rule))) for per, v, b in periods]
+    for want in (rule["otherwise"], "unknown", "pass"):
+        hit = [j for j in judged if j[3] == want]
+        if hit:
+            return want, min(hit, key=lambda j: j[1])[:3]
+    raise ValueError("no period to judge")
+
+
+def _vs_rows(inp: _Inputs) -> list[dict]:
+    """The P–V and Q–V margins at the PoC (study harness issue 18, ``campus_study.voltage_stability_campus``),
+    worst over the campus run's periods, each against its least margin: screening, so below warns."""
+    import pandas as pd
+
+    target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"), "eh_sk_mva")
+    try:
+        from gridspine.drivers.campus_study import NO_SK_MIN, VOLTAGE_STABILITY_CSV, VS_NO_OPERATING_POINT
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        note = f"The voltage stability screen needs gridspine ({exc})"
+        return [_row(rid, spec["req"], rule=spec["rule"], limit=None, unit=spec["unit"], source=note,
+                     project_value=None, verdict="unknown", assumed=True, note=note, section="connection",
+                     target=target) for rid, spec in _VS.items()]
+    from services import campus_electrical_service as ce
+
+    run = inp.dir / ce.SUBDIR / "run"
+    error = _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
+    reason, frame = None, None
+    if isinstance(error, dict):
+        text = str(error.get("error") or "")
+        reason = ("No minimum short-circuit power entered at the PCC: the screen needs the grid's weakest state"
+                  if text == NO_SK_MIN else f"The P–V/Q–V screen could not run: {text}")
+    elif not (run / ce.VOLTAGE_STABILITY_META).is_file() or not (run / VOLTAGE_STABILITY_CSV).is_file():
+        reason = "No grid study with the voltage stability check yet: run the grid study"
+    else:
+        frame = pd.read_csv(run / VOLTAGE_STABILITY_CSV)
+        bad = frame[frame["verdict"] != "solved"]
+        if not bad.empty:
+            r = bad.iloc[0]
+            why = ("no operating point" if r["verdict"] == VS_NO_OPERATING_POINT
+                   else "the intact case does not solve")
+            reason = f"Period {int(r['period'])}: {why} ({r['note']})"
+        elif frame.empty:
+            reason = "The campus run has no period to screen"
+    rows = []
+    for rid, spec in _VS.items():
+        limit, source, _ = _vs_limit(inp, spec)
+        common = dict(rule=spec["rule"], limit=limit, unit=spec["unit"], source=source, assumed=True,
+                      section="connection", target=target)
+        if reason is not None:
+            rows.append(_row(rid, spec["req"], project_value=None, verdict="unknown",
+                             note=f"{reason}. {_VS_SCREENING}", **common))
+            continue
+        # A flag read back as anything but True/False (a blank cell) is no answer, never a bound.
+        blank = [int(r["period"]) for _, r in frame.iterrows()
+                 if not math.isfinite(float(r[spec["value"]])) or str(r[spec["bound"]]) not in ("True", "False")]
+        periods = [(int(r["period"]), float(r[spec["value"]]), str(r[spec["bound"]]) == "True")
+                   for _, r in frame.iterrows()]
+        if blank:
+            gap = _vs_blank_reason(rid, frame[frame["period"] == blank[0]].iloc[0])
+            rows.append(_row(rid, spec["req"], project_value=None, verdict="unknown",
+                             note=f"Period {blank[0]}: {gap}. {_VS_SCREENING}", **common))
+            continue
+        verdict, (period, value, bound) = judge_bounded(periods, limit, spec["rule"])
+        shown = f"≥ {value:.4g}" if bound else f"{value:.4g}"
+        words = {"pass": "within the screening margin", "warn": "below the screening margin",
+                 "unknown": spec["no_bound"]}[verdict]
+        r = frame[frame["period"] == period].iloc[0]
+        note = (f"Worst period {period}: {shown} {spec['unit']}, {words}; planned load {r['planned_mw']:.4g} MW "
+                f"({r['note']}). {_VS_SCREENING}")
+        row = _row(rid, spec["req"], project_value=round(value, 4), verdict=verdict, note=note, **common)
+        row["project_value_is_lower_bound"] = bound
+        row["period"] = period
+        rows.append(row)
+    return rows
+
+
+# ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
+
+SSTI_SCREENING = "This is a screening. The EMT study gives the binding answer."
+#: The engine's own comparisons, exactly (tolerance 0): UIF above the threshold flags (equal clears); a torsional
+#: margin below the clearance flags. The row takes the engine's verdict; the rule lets a checker recompute it.
+RULE_UIF = {"comparator": "<=", "otherwise": "warn", "tolerance": 0.0}
+RULE_SUBSYNC = {"comparator": ">=", "otherwise": "warn", "tolerance": 0.0}
+SSTI_UIF, SUBSYNC_SR, SSCI = "ssti_uif", "subsync_series_resonance", "ssci"
+_SSTI_REQ = {SSTI_UIF: "Sub-synchronous torsional interaction: unit interaction factor (TRGC 19)",
+             SUBSYNC_SR: "Sub-synchronous resonance: series resonance against torsional modes (TRGC 20)",
+             SSCI: "Sub-synchronous control interaction (TRGC 20)"}
+#: The engine's verdict → the row's: a flag warns (screening), a clear passes, and a screen that
+#: could not decide (``check``: no torsional modes; ``not evaluated``) is unknown with its reason.
+#: Any other verdict is unknown with the raw string (fail closed, GK A2 R2).
+SSTI_VERDICTS = {SSTI_UIF: {"flag": "warn", "clear": "pass", "not evaluated": "unknown"},
+                 SUBSYNC_SR: {"flag": "warn", "clear": "pass", "check": "unknown", "not evaluated": "unknown"}}
+#: The rows scanned from the PCC: off-grid there is no PCC to scan from, so they leave the scorecard.
+SUBSYNC_PCC_ROWS = (SUBSYNC_SR, SSCI)
+SUBSYNC_OFF_GRID = "off-grid, so there is no grid connection to scan from"
+#: Why the UIF row is unknown on an off-grid project whose tie is open: the screen counts the
+#: grid's infeed in every fault level, which understates the islanded UIF.
+SSTI_ISLAND = "the screen counts the grid's infeed; the islanded case is not evaluated"
+#: A judged UIF row's scope (GK A2 R4d) on a campus the run did not screen islanded (no island rows).
+SSTI_GRID_ONLY = "the grid-connected state only"
+#: The scope on a campus the run screened islanded (GC-08e): both states for a grid project, the island
+#: alone for an islanded one. These notes take UX 29's sentence shape; GC-08g moves the rest of the set to it.
+SSTI_BOTH_STATES = "the grid-connected and islanded states"
+SSTI_ISLAND_ONLY = "the islanded state only"
+#: A run with island rows whose record has no islanded verdict (written before the card judged them, GC-08b):
+#: never judged on its grid rows alone.
+SSTI_ISLAND_PREDATES = "This run was saved before islanded cases were judged. Run the grid study again"
+#: Any disagreement between the run's island rows and its record: one plain line; the cause goes to the log
+#: (UX 29, UX-RULES-1122).
+SSTI_ISLAND_UNCHECKED = ("The islanded UIF result could not be checked: the run's results are incomplete or disagree with each "
+                         "other. Run the grid study again")
+#: An island bus no synchronous machine feeds (the engine's ``NO_ISLAND_SOURCE``): no UIF there.
+SSTI_ISLAND_UNFED = "no synchronous machine feeds {it} with the grid out"
+#: The UIF table's judged roles: a converter bus with the grid in, and an island converter bus with the grid
+#: out. ``UIF_ROLE_ISLAND`` is ``gridspine.static.ssti_uif.ROLE_ISLAND`` (a test holds them equal, and pins the
+#: tuple whole); the second island role is the one GC-08b wrote, so a saved run of that time still reads its
+#: island rows (GC-08e, GK A2 C4).
+UIF_ROLE_GRID = "converter bus"
+UIF_ROLE_ISLAND = "island converter bus"
+UIF_ROLES_ISLAND = (UIF_ROLE_ISLAND, "island converter bus (not judged)")
+SSCI_REASON = "not evaluated: converter damping not modelled"
+NO_MODES = "no torsional modes given"
+UIF_CHANGED = "the UIF threshold changed since the run: rerun the grid study"
+CLEARANCE_CHANGED = "the torsional clearance changed since the run: rerun the grid study"
+#: The UIF table's columns the worst row is read from (the UIF, then where it sits).
+UIF_ROW_COLUMNS = ("uif", "bus", "case", "machine")
+#: The resonance table's columns the least-margin row's note names.
+SUBSYNC_ROW_COLUMNS = ("f_comp_hz", "mode_hz", "machine", "case")
+SSTI_RECORD_UNREADABLE = "The SSTI screens' record is unreadable: rerun the grid study"
+
+
+def _finite_number(v) -> float | None:
+    """A JSON number that is finite (never a bool or a numeric string: the engine writes numbers)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         return None
-    vals = [_num(n.buses.at[b, "eh_sk_mva"]) for b in n.buses.index
+    return float(v)
+
+
+def _ssti_shown(v) -> str:
+    """A value the run wrote, as a note shows it: plainly, with an empty or blank cell named (GC-08c: never
+    "( )")."""
+    if v is None or (isinstance(v, float) and math.isnan(v)) or (isinstance(v, str) and not v.strip()):
+        return "an empty value"
+    if not isinstance(v, (str, int, float)):
+        return "an unreadable value"
+    return str(v)
+
+
+def _ssti_unchecked(rid: str, what: str, cause: str, unknown: dict) -> dict:
+    """A screening row whose run disagrees with itself or holds a value the card cannot read: one plain line
+    on the card, the cause in the log (UX 29, UX-RULES-1122, GC-08g)."""
+    logger.warning("SSTI %s: the result could not be checked: %s", what, cause)
+    return _row(rid, _SSTI_REQ[rid], note=_ssti_say(
+        f"The {what} result could not be checked: the run's results are incomplete or disagree with each other. "
+        "Run the grid study again"), **unknown)
+
+
+def _ssti_verdict(screen: dict, verdicts: dict) -> tuple[str | None, str | None]:
+    """(the run's verdict, None) when it is one the map reads, else (None, why the row is unknown). A blank,
+    non-string or unknown verdict is refused, never raised on (GK A2 R2, B1)."""
+    verdict = screen.get("verdict")
+    if not isinstance(verdict, str):
+        return None, ("The screen gave no verdict" if verdict is None else "The screen's verdict is unreadable")
+    if not verdict.strip():
+        return None, "The screen gave no verdict"
+    if verdict not in verdicts:
+        return None, f"The screen returned {verdict}"
+    return verdict, None
+
+
+def _ssti_notes(notes) -> str:
+    """The engine's notes as one reason: a string is one note; a list joins its string entries, skipping
+    blank ones as ``_subsync_reasons`` does (GC-08c); anything else reads unreadable (B4)."""
+    if notes is None:
+        return ""
+    if isinstance(notes, str):
+        return ssti_words(notes.strip())
+    if not isinstance(notes, list):
+        return "the screen's notes are unreadable"
+    return "; ".join(ssti_words(x.strip()) if isinstance(x, str) else "an unreadable note"
+                     for x in notes if not isinstance(x, str) or x.strip())
+
+
+#: The engine's note for a normal case not given names its input field (``pcc.sk_normal_mva``); the app names
+#: none, so the scorecard and the pack say it in words (GC-08c, UX; the harmonic panel's ``_scan_note``).
+SSTI_NO_NORMAL = "no normal short-circuit level is entered, so the normal case is not scanned"
+#: The engine's scope note, said without its bracketed clause (GC-08c, UX).
+SSTI_NO_MACHINES = "the scan covers the network's branches, banks and grid only, not synchronous machine impedance"
+
+
+def ssti_words(note: str) -> str:
+    """An engine note in the app's words: each "; " clause that names an input field, or brackets its
+    scope, is said plainly."""
+    try:
+        from gridspine.static.harmonic_scan import NO_NORMAL
+        from gridspine.static.subsync_scan import NO_MACHINES
+    except ImportError:  # pragma: no cover - build-shape branch
+        return note
+    said = {NO_NORMAL: SSTI_NO_NORMAL, NO_MACHINES: SSTI_NO_MACHINES}
+    return "; ".join(said.get(c, c) for c in note.split("; "))
+
+
+def _subsync_reasons(resonance, series: str, verdict: str) -> str:
+    """The engine's own reasons for a series-resonance verdict with no judged margin (GK A2 B7, GC-TEXT-1): the
+    distinct notes on the series rows that carry that verdict, as plain text, in the run's order."""
+    import pandas as pd
+
+    if resonance is None or not {"kind", "verdict", "note"} <= set(resonance.columns):
+        return ""
+    rows = resonance[(resonance["kind"].astype(str) == series) & (resonance["verdict"].astype(str) == verdict)]
+    seen: list[str] = []
+    for v in rows["note"]:
+        text = "" if pd.isna(v) else ssti_words(v.strip()) if isinstance(v, str) else "an unreadable note"
+        if text and text not in seen:
+            seen.append(text)
+    return "; ".join(seen)
+
+
+def _ssti_hz(v) -> float | None:
+    """A frequency or margin the run wrote: a finite number, never a bool (B2, B3)."""
+    import pandas as pd
+
+    return None if pd.api.types.is_bool(v) else _num(v)
+
+
+def _ssti_say(text: str) -> str:
+    """A screening row's note: each "; " clause of ``text`` as its own sentence, then the screening caveat
+    (GC-08c, UX: short sentences, never a "; " chain)."""
+    clauses = [c.strip().rstrip(".").strip() for c in text.split("; ")]
+    clauses = [c for c in clauses if c] or ["no reason given"]
+    return " ".join(f"{c[0].upper()}{c[1:]}." for c in clauses) + f" {SSTI_SCREENING}"
+
+
+def _ssti_limit_source(screen: dict, what: str) -> tuple[str, bool]:
+    """(the source of the limit the run judged on, assumed): the profile clause the run cited, else the
+    assumed screening default. Read from the run's meta only, never from today's profile, whose title
+    may have changed since the run (GK A2 R1; the profile id in the meta is GC-08b)."""
+    clause, source = screen.get("clause"), screen.get("source")
+    if source == "code" and clause:
+        return str(clause), False
+    if clause:
+        return f"{clause} ({source or 'assumed'})", True
+    if source == "code":
+        return f"The grid code's {what}, its clause not recorded by the run (assumed)", True
+    return f"Assumed screening {what} (the grid code sets none)", True
+
+
+def _profile_moved(inp: _Inputs, key: str, default: float, judged_on, changed: str) -> str | None:
+    """Why the run's limit no longer stands, or None: today's profile sets ``key`` (or its absence the
+    ``default``) to other than what the run judged on, compared exactly (GK #1386 A3: the engine judged on
+    the profile's value as written), or today's profile or its key is unreadable (GK #1390 F2)."""
+    if inp.profile is None:
+        return f"today's grid-code profile is unreadable ({inp.profile_error}): its limit is unknown"
+    lim = inp.profile.get(key)
+    if lim is None:
+        now = default
+    elif isinstance(lim, dict):
+        now = _finite_number(lim.get("value"))
+    else:
+        now = None
+    # a None ``now`` never equals the run's limit, which the callers checked is a finite number
+    return changed if now != judged_on else None
+
+
+def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid") -> dict:
+    """The UIF row from the run's meta ``screen`` and UIF table (GK A2 R1, R2, R9), for a project in ``case``
+    (``grid_case``). On a campus the run screened islanded the row judges the rows ``uif_judged`` picks: the
+    worst over both states for a grid project, the island alone for an islanded one (GC-08e)."""
+    import pandas as pd
+
+    try:
+        from gridspine.static.ssti_uif import DEFAULT_THRESHOLD, ISLAND_CASES, PROFILE_KEY
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], project_value=None, verdict="unknown",
+                    note=_ssti_say(f"The SSTI screens need gridspine ({exc})"), **common)
+
+    limit = _finite_number(screen.get("threshold"))
+    source, assumed_limit = _ssti_limit_source(screen, "threshold")
+    unknown = dict(common, limit=limit, source=source, unit="UIF", project_value=None, verdict="unknown")
+    verdict, why = _ssti_verdict(screen, SSTI_VERDICTS[SSTI_UIF])
+    if why:
+        return _ssti_unchecked(SSTI_UIF, "UIF", why, unknown)
+    if verdict == "not evaluated":
+        why = _ssti_notes(screen.get("notes")) or "the screen was not evaluated"
+        return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(why),
+                    **dict(unknown, verdict=SSTI_VERDICTS[SSTI_UIF][verdict]))
+    worst = _finite_number(screen.get("worst_uif"))
+    if limit is None or worst is None:
+        bad = "threshold" if limit is None else "worst UIF"
+        raw = screen.get("threshold" if limit is None else "worst_uif")
+        return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's {bad} is not a finite number ({_ssti_shown(raw)})",
+                               unknown)
+    if moved := _profile_moved(inp, PROFILE_KEY, DEFAULT_THRESHOLD, limit, UIF_CHANGED):
+        return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(moved), **unknown)
+    # GC-08e: the rows the card judges (``uif_judged``, which the pack reads too): the converter-bus rows and,
+    # on a campus the run screened islanded, the island rows; an islanded project's island rows alone
+    chosen = table[uif_judged(table, case)] if table is not None else None
+    in_island = uif_island(chosen) if chosen is not None else None
+    island_rows = chosen[in_island] if chosen is not None else None
+    judged = chosen[~in_island] if chosen is not None else None
+    alone = uif_islanded(table, case) == "screened"
+    pairs, flagged, scope, unfed = [], False, SSTI_GRID_ONLY, []
+    if alone:
+        missing = [c for c in UIF_ROW_COLUMNS if c not in island_rows]
+        if missing:
+            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF],
+                        note=_ssti_say(f"The run's UIF table has no {', '.join(missing)} column"), **unknown)
+    else:
+        if judged is None or judged.empty:
+            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF],
+                        note=_ssti_say("The run wrote no UIF rows at a converter bus"), **unknown)
+        # The worst row names where the worst UIF sits; a table that cannot say so, or that disagrees with the
+        # meta's worst UIF, reads unknown rather than naming the wrong bus (GK A2 R2).
+        missing = [c for c in UIF_ROW_COLUMNS if c not in judged]
+        if missing:
+            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF],
+                        note=_ssti_say(f"The run's UIF table has no {', '.join(missing)} column"), **unknown)
+        uifs = [None if pd.api.types.is_bool(v) else _num(v) for v in judged["uif"]]
+        if any(u is None for u in uifs):
+            bad = next(v for v, u in zip(judged["uif"], uifs) if u is None)
+            return _ssti_unchecked(SSTI_UIF, "UIF", "the run's UIF table has a UIF that is not a finite number "
+                                   f"({_ssti_shown(bad)})", unknown)
+        if max(uifs) != worst:
+            return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's UIF table's worst UIF {max(uifs):.6g} is not the "
+                                   f"worst UIF {worst:.6g} its record gives", unknown)
+        if (worst > limit) != (verdict == "flag"):
+            return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's worst UIF {worst:.6g} contradicts its verdict "
+                                   f"{_ssti_shown(verdict)} against the threshold {limit:g}", unknown)
+        pairs, flagged = list(zip(uifs, (r for _, r in judged.iterrows()))), verdict == "flag"
+    if island_rows is None or island_rows.empty:
+        if screen.get("island_verdict", "not evaluated") != "not evaluated":
+            return _uif_unchecked(
+                f"the record gives the islanded verdict {_ssti_shown(screen.get('island_verdict'))}, but the UIF "
+                "table has no islanded rows", unknown)
+    else:
+        island = _uif_island(screen, island_rows, limit)
+        if island == SSTI_ISLAND_PREDATES:
+            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(island), **unknown)
+        if isinstance(island, str):
+            return _uif_unchecked(island, unknown)
+        island_verdict, island_pairs, unfed = island
+        if alone:
+            pairs, flagged, scope = island_pairs, island_verdict == "flag", SSTI_ISLAND_ONLY
+        else:
+            pairs, flagged, scope = pairs + island_pairs, flagged or island_verdict == "flag", SSTI_BOTH_STATES
+        if not flagged and island_verdict == "not evaluated":
+            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(_uif_unfed(unfed)), **unknown)
+    # the first worst row on a tie: the grid rows come first, as the run wrote them
+    value, top = max(pairs, key=lambda p: p[0])
+    blank = [c for c in UIF_ROW_COLUMNS[1:] if pd.isna(top[c]) or not str(top[c]).strip()]
+    if blank:
+        return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's UIF table's worst row has no {', '.join(blank)}",
+                               unknown)
+    against = "the assumed screening threshold" if assumed_limit else "the threshold"
+    words = "above" if flagged else "at or below"
+    from services.grid_compliance.ssti_source import _text
+
+    where = (f"islanded, {ISLAND_CASES.get(str(top['case']), top['case'])}"
+             if str(top["role"]) in UIF_ROLES_ISLAND else top["case"])
+    shown, bound = ssti_apart(value, limit)  # the note is the pack's caption: never "0.1 above 0.1"
+    note = (f"Worst UIF {shown} · bus {_text(top['bus'])} · {where} fault level · machine "
+            f"{_text(top['machine'])}. This is {words} {against} {bound}, so "
+            + ("an EMT SSTI study is warranted" if flagged else "no EMT SSTI study is indicated")
+            + f" for {scope}. " + (f"{_uif_unfed(unfed)}. " if unfed else "") + SSTI_SCREENING)
+    return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], limit=limit, source=source, unit="UIF", rule=RULE_UIF,
+                project_value=value, verdict=SSTI_VERDICTS[SSTI_UIF]["flag" if flagged else "clear"], note=note,
+                **{k: v for k, v in common.items() if k not in ("limit", "source", "unit", "rule")})
+
+
+def ssti_apart(x: float, y: float) -> tuple[str, str]:
+    """``x`` and the limit ``y`` it is judged against, in four significant figures, with more where four would
+    print two different values alike (GK A2 B3: 0.10004 against 0.1 never reads "0.1"). The pack's cells and
+    the islanding UIF notes share it."""
+    figures = 4
+    a, b = f"{x:.{figures}g}", f"{y:.{figures}g}"
+    while a == b and x != y and figures < 17:
+        figures += 1
+        a, b = f"{x:.{figures}g}", f"{y:.{figures}g}"
+    return a, b
+
+
+def _uif_unchecked(cause: str, unknown: dict) -> dict:
+    """The UIF row when the run's island rows and its record disagree: one plain line on the card, the cause
+    in the log (UX-RULES-1122)."""
+    logger.warning("SSTI UIF: the islanded result could not be checked: %s", cause)
+    return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(SSTI_ISLAND_UNCHECKED), **unknown)
+
+
+def _uif_unfed(buses: list[str]) -> str:
+    """Why the islanded UIF is missing at ``buses``: no machine feeds them with the grid out."""
+    many = len(buses) > 1
+    return (f"The islanded UIF is not evaluated at bus{'es' if many else ''} {', '.join(buses)}: "
+            + SSTI_ISLAND_UNFED.format(it="them" if many else "it"))
+
+
+def _uif_island(screen: dict, island, limit: float):
+    """The island rows checked against the run's record, as the grid rows are (GK A2 R2, GC-08e C7): (the
+    islanded verdict, the (UIF, row) pairs with a finite UIF, the buses no machine feeds islanded), or why
+    the row is unknown. A run whose record has no islanded verdict predates it (``SSTI_ISLAND_PREDATES``)."""
+    import pandas as pd
+
+    from services.grid_compliance.ssti_source import _text
+
+    if "island_verdict" not in screen:
+        return SSTI_ISLAND_PREDATES
+    verdict = screen["island_verdict"]
+    if not isinstance(verdict, str) or verdict not in SSTI_VERDICTS[SSTI_UIF]:
+        return f"the screen returned {_ssti_shown(verdict)} for the islanded case"
+    raw = screen.get("island_worst_uif")
+    worst = _finite_number(raw)
+    if raw is not None and worst is None:
+        return f"the islanded worst UIF is not a finite number ({_ssti_shown(raw)})"
+    pairs, unfed = [], []
+    for _, r in island.iterrows():
+        v = r["uif"]
+        u = None if pd.api.types.is_bool(v) else _num(v)
+        if u is not None:
+            pairs.append((u, r))
+        elif not isinstance(v, str) and pd.isna(v) and str(r.get("verdict")) == "not evaluated":
+            if _text(r["bus"]) not in unfed:
+                unfed.append(_text(r["bus"]))
+        else:
+            return f"the UIF table has an islanded UIF that is not a finite number ({_ssti_shown(v)})"
+    top = max((u for u, _ in pairs), default=None)
+
+    def num(x):
+        return "no value" if x is None else f"{x:.6g}"
+
+    if top != worst:
+        return (f"the UIF table's worst islanded UIF {num(top)} is not the worst islanded UIF "
+                f"{num(worst)} the record gives")
+    expect = "flag" if worst is not None and worst > limit else "not evaluated" if unfed or worst is None else "clear"
+    if verdict != expect:
+        return (f"the worst islanded UIF {num(worst)} contradicts the islanded verdict "
+                f"{_ssti_shown(verdict)} against the threshold {limit:g}")
+    return verdict, pairs, unfed
+
+
+def uif_island(table):
+    """True on the UIF table's island rows (the grid out, GC-08b), under either role a run has written them;
+    none in a table without roles."""
+    import pandas as pd
+
+    if table is None or "role" not in table:
+        return pd.Series(False, index=getattr(table, "index", None), dtype=bool)
+    return table["role"].astype(str).isin(UIF_ROLES_ISLAND)
+
+
+def uif_judged(table, case: str):
+    """True on the UIF rows the card judges for a project in ``case`` (``grid_case``), which the pack prints
+    judged (GC-08e, GK A2 C1): the converter-bus rows and the island rows, or the island rows alone for an
+    islanded project when the run wrote any. Islanded with no island rows (a run before GC-08b), the
+    converter-bus rows stay, and the card reads them unknown (``SSTI_ISLAND``)."""
+    import pandas as pd
+
+    if table is None or "role" not in table:
+        return pd.Series(False, index=getattr(table, "index", None), dtype=bool)
+    island = uif_island(table)
+    if uif_islanded(table, case) == "screened":
+        return island
+    return (table["role"].astype(str) == UIF_ROLE_GRID) | island
+
+
+def uif_islanded(table, case: str) -> str | None:
+    """How the run screened an islanded project (``case``, ``grid_case``): ``"screened"`` when it wrote island
+    rows, which the card and the pack judge alone; ``"unscreened"`` when it did not, so its grid rows counted
+    an infeed the island lacks (``SSTI_ISLAND``); None for any other project (GC-08e, GK A2 N2)."""
+    if case != "islanded":
+        return None
+    return "screened" if uif_island(table).any() else "unscreened"
+
+
+def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
+    """The series-resonance row from the run's meta ``screen`` and resonance table (GK A2 R1-R3)."""
+    import pandas as pd
+
+    try:
+        from gridspine.static.subsync_scan import DEFAULT_CLEARANCE_HZ, PROFILE_KEY, SERIES
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], project_value=None, verdict="unknown",
+                    note=_ssti_say(f"The SSTI screens need gridspine ({exc})"), **common)
+
+    limit = _finite_number(screen.get("clearance_hz"))
+    source, _ = _ssti_limit_source(screen, "torsional clearance")
+    unknown = dict(common, limit=limit, source=source, unit="Hz", project_value=None, verdict="unknown")
+    verdict, why = _ssti_verdict(screen, SSTI_VERDICTS[SUBSYNC_SR])
+    if why:
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", why, unknown)
+    if verdict in ("check", "not evaluated"):
+        why = (_subsync_reasons(resonance, SERIES, verdict) or _ssti_notes(screen.get("notes"))
+               or (NO_MODES if verdict == "check" else "the scan was not evaluated"))
+        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(why),
+                    **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR][verdict]))
+    if limit is None:
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's torsional clearance is not a finite "
+                               f"number ({_ssti_shown(screen.get('clearance_hz'))})", unknown)
+    if moved := _profile_moved(inp, PROFILE_KEY, DEFAULT_CLEARANCE_HZ, limit, CLEARANCE_CHANGED):
+        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(moved), **unknown)
+    series = (resonance[resonance["kind"].astype(str) == SERIES] if resonance is not None and "kind" in resonance
+              else None)
+    if series is not None:
+        # a row worse than the run's verdict contradicts it (GK A2 H2); margins come from judged rows only (G1)
+        if worse := _worse_rows(series, verdict):
+            return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table has a row with "
+                                   f"verdict {_ssti_shown(worse[0])}, worse than its verdict {_ssti_shown(verdict)}",
+                                   unknown)
+        # only far-side rows with no crossing in the scan band (clear, no f_er, no margin): the run found no
+        # series resonance to judge a margin on, so the row passes on the band its notes name (GC-08d2)
+        band = _band_clear(series) if verdict == "clear" else None
+        if band is not None:
+            return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(_subsync_reasons(band, SERIES, "clear")),
+                        **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR]["clear"], project_value=SUBSYNC_NO_RESONANCE))
+        series = series[subsync_judged(series)]
+    if series is None or series.empty or "margin_hz" not in series:
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance",
+                               "the run wrote no torsional margin for a series resonance", unknown)
+    # Fail closed like the UIF row (GK A2 R2): a margin that is not a number, a least margin that
+    # contradicts the run's verdict, or a least-margin row that cannot say where it sits reads unknown.
+    margins = [(_ssti_hz(r["margin_hz"]), r) for _, r in series.iterrows()]
+    if bad := [r["margin_hz"] for m, r in margins if m is None]:
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table has a torsional "
+                               f"margin that is not a finite number ({_ssti_shown(bad[0])})", unknown)
+    margin, r = min(margins, key=lambda mr: mr[0])
+    if (margin < limit) != (verdict == "flag"):
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", f"the run's least margin {margin:.6g} Hz "
+                               f"contradicts its verdict {_ssti_shown(verdict)} against the clearance {limit:g} Hz",
+                               unknown)
+    if blank := [c for c in SUBSYNC_ROW_COLUMNS if c not in r or pd.isna(r[c]) or not str(r[c]).strip()]:
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance",
+                               f"the run's resonance table's least-margin row has no {', '.join(blank)}", unknown)
+    f_comp, f_mode = _ssti_hz(r["f_comp_hz"]), _ssti_hz(r["mode_hz"])
+    if f_comp is None or f_mode is None:
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table's least-margin row "
+                               "has a frequency that is not a finite number "
+                               f"({_ssti_shown(r['f_comp_hz'] if f_comp is None else r['mode_hz'])})", unknown)
+    words = "below" if verdict == "flag" else "at or above"
+    note = (f"Least margin {margin:.4g} Hz: the electrical resonance's complement {f_comp:g} Hz "
+            f"against the torsional mode {f_mode:g} Hz of {r['machine']} ({r['case']}), {words} "
+            f"the clearance {limit:g} Hz. {_assumed_modes(series) if verdict == 'clear' else ''}{SSTI_SCREENING}")
+    return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], limit=limit, source=source, unit="Hz", rule=RULE_SUBSYNC,
+                project_value=margin, verdict=SSTI_VERDICTS[SUBSYNC_SR][verdict], note=note,
+                **{k: v for k, v in common.items() if k not in ("limit", "source", "unit", "rule")})
+
+
+def subsync_judged(series):
+    """True on the series-resonance rows the card judges a margin on (GC-01c, GK A2 G1, H1): not a row the
+    scan left undecided (check, not evaluated), not a band row with no series resonance in it (no f_er, no
+    margin); none at all in a table without verdicts or margins (fail closed). The pack reads the same."""
+    import pandas as pd
+
+    if "margin_hz" not in series or "verdict" not in series:
+        return pd.Series(False, index=series.index)
+    undecided = series["verdict"].astype(str).isin(("check", "not evaluated"))
+    no_resonance = (series["f_er_hz"].isna() if "f_er_hz" in series else True) & series["margin_hz"].isna()
+    return ~undecided & ~no_resonance
+
+
+#: The series-resonance row's value when the run found no series resonance in the scan band (GC-08d2): a pass
+#: with no margin to show says why, never "not known" beside it.
+SUBSYNC_NO_RESONANCE = "no series resonance in the scan band"
+
+
+def _band_clear(series):
+    """``series`` when every row is a far-side band row the engine wrote for a scan with no crossing
+    (``ssti_screens_campus``: verdict ``clear``, an empty f_er and margin, a note naming the band), else None
+    (GC-08d2, GK A2 H1-H3). A table without those columns has none, and a blank or unreadable note is not
+    one (fail closed)."""
+    if series.empty or not {"verdict", "f_er_hz", "margin_hz", "note"} <= set(series.columns):
+        return None
+    named = series["note"].map(lambda v: isinstance(v, str) and bool(v.strip()))
+    band = ((series["verdict"].astype(str) == "clear") & series["f_er_hz"].isna() & series["margin_hz"].isna()
+            & named)
+    return series if band.all() else None
+
+
+#: ``gridspine.drivers.campus_study.SUBSYNC_VERDICT_ORDER`` for a build without gridspine (worst first);
+#: ``test_grid_readiness_ssti`` holds it equal to the engine's.
+FALLBACK_SUBSYNC_VERDICT_ORDER = ("flag", "check", "not evaluated", "clear")
+
+
+def _worse_rows(series, verdict: str) -> list:
+    """The series rows' verdicts worse than the run's ``verdict`` (``SUBSYNC_VERDICT_ORDER``, worst first; a
+    blank, non-string or other value outside it counts as worst), GK A2 H2, J1."""
+    try:
+        from gridspine.drivers.campus_study import SUBSYNC_VERDICT_ORDER as order
+    except ImportError:  # a build without gridspine: the engine's order, pinned by a test
+        order = FALLBACK_SUBSYNC_VERDICT_ORDER
+
+    if "verdict" not in series:
+        return []
+    rank = {v: i for i, v in enumerate(order)}
+    return [v for v in series["verdict"] if rank.get(v if isinstance(v, str) else None, -1) < rank[verdict]]
+
+
+def _assumed_modes(series) -> str:
+    """The sentence a pass resting on assumed torsional modes adds (GC-01c, GK A2 G2, H3): the engine's
+    ``assumed_modes`` of the first judged row that has one, else ``""``."""
+    try:
+        from gridspine.drivers.campus_study import ASSUMED_MODES
+    except ImportError:  # pragma: no cover - build-shape branch
+        return ""
+    for said in series["assumed_modes"] if "assumed_modes" in series else ():
+        if isinstance(said, str) and said.strip():
+            clause = ASSUMED_MODES.format(said.strip())
+            return f"{clause[0].upper()}{clause[1:]}. "
+    return ""
+
+
+def _ssti_read(project_dir: pathlib.Path) -> dict:
+    """The campus run's SSTI files, read once for the scorecard rows and the report pack (GC-08 slice B, GK A2
+    S1). ``state`` is ``read`` (with ``meta``, a dict, and the ``uif`` and ``resonance`` tables, each a frame or
+    None when unreadable), ``pending`` (no run with the screens yet), ``error`` (the stage failed or gridspine
+    is missing) or ``unreadable`` (the meta is not a record); every state but ``read`` carries the
+    ``reason`` the rows state."""
+    import pandas as pd
+
+    try:
+        from gridspine.drivers.campus_study import SSTI_UIF_CSV, SUBSYNC_RESONANCE_CSV
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        return {"state": "error", "reason": f"The SSTI screens need gridspine ({exc})"}
+    from services import campus_electrical_service as ce
+
+    run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
+    error = _read_json(run / ce.SSTI_SCREENS_ERROR)
+    if isinstance(error, dict) or (run / ce.SSTI_SCREENS_ERROR).exists():
+        reason = error.get("error") if isinstance(error, dict) else None
+        text = ("its error file is unreadable" if not isinstance(error, dict)
+                else (reason.strip() or "no reason given") if isinstance(reason, str)
+                else "no reason given" if reason is None else "its error is unreadable")
+        return {"state": "error", "reason": f"The SSTI screens could not run: {text}"}
+    meta = _read_json(run / ce.SSTI_SCREENS_META)
+    # a meta path that is there but not a file (a directory) is unreadable, as an error path is (GC-08c, N2)
+    if (run / ce.SSTI_SCREENS_META).exists() and not (run / ce.SSTI_SCREENS_META).is_file():
+        return {"state": "unreadable", "reason": SSTI_RECORD_UNREADABLE}
+    if not (run / ce.SSTI_SCREENS_META).is_file():
+        ran = run.is_dir() and any(run.iterdir())
+        return {"state": "pending",
+                "reason": "The grid study ran before the SSTI screens were added: rerun the grid study" if ran
+                else "No grid study with the SSTI screens yet: run the grid study"}
+    if not isinstance(meta, dict):
+        return {"state": "unreadable", "reason": SSTI_RECORD_UNREADABLE}
+
+    def table(name):
+        try:
+            return pd.read_csv(run / name, float_precision="round_trip")
+        except (OSError, ValueError):
+            return None
+
+    return {"state": "read", "meta": meta, "uif": table(SSTI_UIF_CSV), "resonance": table(SUBSYNC_RESONANCE_CSV),
+            "files": {"uif": f"{ce.SUBDIR}/run/{SSTI_UIF_CSV}", "resonance": f"{ce.SUBDIR}/run/{SUBSYNC_RESONANCE_CSV}"}}
+
+
+def ssti_record(meta: dict, screen: str) -> dict | None:
+    """The run's record of one SSTI screen (``"uif"`` or ``"subsync"``), or None when it is not a record:
+    the one test the card and the report pack both use, so a defect in one screen's record blanks that
+    screen alone in both (GK A2 N1, N3; GC-08c)."""
+    record = meta.get(screen)
+    return record if isinstance(record, dict) else None
+
+
+def _ssti_rows(inp: _Inputs) -> list[dict]:
+    """The three SSTI screening rows of the campus run (see ``_ssti_judged``)."""
+    return _ssti_judged(inp, _ssti_read(inp.dir))
+
+
+def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
+    """The SSTI unit-interaction-factor screen and the sub-synchronous scan of the campus run (grid-compliance
+    GC-08, ``campus_study.ssti_screens_campus``): three screening rows, judged as the run judged them (the
+    threshold and clearance from the run's meta), so a flag warns and anything the screens could not decide
+    reads unknown with its reason. SSCI is never evaluated here (converter damping is not modelled)."""
+    # The screens read the campus run, not the PoC's entered fault level: the target is the section, where
+    # the grid study runs.
+    target = _target("connection")
+    common = dict(rule=None, limit=None, unit=None, source="the campus run", assumed=True,
+                  section="connection", target=target)
+
+    def all_unknown(reason: str) -> list[dict]:
+        return [_row(rid, req, project_value=None, verdict="unknown", note=_ssti_say(reason),
+                     **common) for rid, req in _SSTI_REQ.items()]
+
+    if read["state"] != "read":
+        return all_unknown(read["reason"])
+    meta = read["meta"]
+
+    # A defect in one screen's record blanks that screen's row only (GK A2 N1).
+    def unreadable(rid):
+        return _row(rid, _SSTI_REQ[rid], project_value=None, verdict="unknown",
+                    note=_ssti_say(SSTI_RECORD_UNREADABLE), **common)
+
+    case = grid_case(inp)
+    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if ssti_record(meta, "uif") is not None
+           else unreadable(SSTI_UIF))
+    # an islanded project the run did not screen islanded: its grid rows count an infeed the island lacks
+    if uif["verdict"] in ("pass", "warn") and uif_islanded(read["uif"], case) == "unscreened":
+        uif.update(verdict="unknown", project_value=None,
+                   note=_ssti_say(SSTI_ISLAND))
+    sub = (_subsync_row(inp, meta["subsync"], read["resonance"], common)
+           if ssti_record(meta, "subsync") is not None else unreadable(SUBSYNC_SR))
+    ssci = _row(SSCI, _SSTI_REQ[SSCI], project_value=None, verdict="unknown",
+                note=_ssti_say(SSCI_REASON), **common)
+    return [uif, sub, ssci]
+
+
+def readiness_fact(card: dict, row_id: str):
+    """A scorecard row as a gate fact (study harness 10's ``dc.readiness.<id>``): the row's verdict, or
+    ``run_gates.NoEvidence`` with the reason when the row was excluded or is not on the scorecard, so an
+    excluded row never passes and never raises."""
+    from services.run_gates import NoEvidence
+
+    for r in card.get("rows") or []:
+        if r["id"] == row_id:
+            return r["verdict"]
+    for r in card.get("excluded") or []:
+        if r["id"] == row_id:
+            return NoEvidence("excluded", f"excluded: {r['reason']}")
+    return NoEvidence("missing", f"no scorecard row {row_id!r}")
+
+
+def _poc_sks(n) -> list[tuple[float, str]]:
+    """``(S_k'' MVA, bus)`` of every marked PoC bus with a positive short-circuit level."""
+    if "eh_poc" not in n.buses.columns or "eh_sk_mva" not in n.buses.columns:
+        return []
+    vals = [(_num(n.buses.at[b, "eh_sk_mva"]), b) for b in n.buses.index
             if n.buses.at[b, "eh_poc"] is True or str(n.buses.at[b, "eh_poc"]).lower() in ("true", "1")]
-    vals = [v for v in vals if v is not None and v > 0]
-    return min(vals) if vals else None
+    return [(v, b) for v, b in vals if v is not None and v > 0]
+
+
+def _poc_sk_mva(n) -> float | None:
+    vals = _poc_sks(n)
+    return min(v for v, _ in vals) if vals else None
+
+
+#: Public readers of the governing PoC, for the power-quality check (DC 46b), so
+#: the check and the scorecard read the same S_k'' and voltage.
+poc_sk_mva = _poc_sk_mva
+poc_vn_kv = _poc_vn_kv
+
+
+def _governing_poc(n) -> tuple[str | None, int]:
+    """The PoC bus whose S_k'' governs (the lowest), and how many PoCs there are. On a tie the first of the
+    tied buses in `n.buses` index order governs (`min` keeps the first minimum); not the name order."""
+    vals = _poc_sks(n)
+    return (min(vals, key=lambda vb: vb[0])[1], len(vals)) if vals else (None, 0)
 
 
 def _services(inp: _Inputs):
     if inp.island is None:
         return None
-    from services.adequacy.island_config import offered_services
-    return offered_services(inp.island)
+    arch = _arch_offer(inp)
+    return grid_facing_offer(inp.n, inp.island, arch[0] if arch else None)
+
+
+def grid_facing_offer(n, island: dict, architecture: str | None) -> dict:
+    """The island's ``offered_services`` as the PoC sees them (DC grid-readiness
+    walkthrough 03). Under a set power ``architecture`` a unit behind it
+    (``dc_architecture.behind_architecture``) reaches the grid only through
+    the architecture's converters, so its services are not credited here: the
+    architecture's own (assumed) services stand in for them. ``behind`` names
+    those units; ``sources`` maps each credited service to the units offering
+    it. An unset architecture keeps every unit, as before."""
+    from services.adequacy.island_config import SERVICES, offered_services
+    from services.dc_architecture import behind_architecture
+
+    got = offered_services(island)
+    behind = behind_architecture(n, island, architecture)
+    units = {k: v for k, v in got["units"].items() if k not in behind}
+    sources: dict[str, list[str]] = {}
+    for name, u in units.items():
+        for x in u["services"]:
+            sources.setdefault(x, []).append(name)
+    order = list(SERVICES) or list(sources)
+    services = got["services"] if not behind else [x for x in order if x in sources]
+    return {**got, "units": units, "services": services, "behind": behind, "sources": sources}
 
 
 def _no_island_note(inp: _Inputs) -> str:
@@ -1008,10 +2246,10 @@ def _reactive_row(inp: _Inputs) -> dict:
         derivation += f"; {', '.join(unrated)} counted zero: no rated power factor or no rating"
     source = f"{source}. {derivation}"
     if unsized and verdict == "unknown":
-        note = (f"Not sized yet: {', '.join(unsized)} — run the plan to see the reactive range "
+        note = (f"Not sized yet: {_asset_names(unsized)}: run the plan to see the reactive range "
                 f"{'it adds' if len(unsized) == 1 else 'they add'}.")
     elif unsized:
-        note = f"Enough without {', '.join(unsized)}, which are not sized yet"
+        note = f"Enough without {_asset_names(unsized)}, which are not sized yet"
     elif verdict == "warn":
         note = f"Short by {need - have:.4g} Mvar"
     else:
@@ -1021,21 +2259,96 @@ def _reactive_row(inp: _Inputs) -> dict:
                 section="assets", target=target)
 
 
+def service_verdict(offered, arch_counted=(), *, wanted=None, conditional=(),
+                    architecture: str | None = None,
+                    offered_sources: dict[str, list[str]] | None = None) -> dict:
+    """The support rule (DC 05, shared with the architecture compare): a
+    service the island's units offer passes; one only the power architecture
+    can offer is assumed and reads warn, never pass on that alone (GK A C6);
+    a service waiting for DC-bus storage is listed as conditional and never
+    counts. ``wanted`` defaults to the frequency services; an explicit
+    ``wanted`` also limits the value to those services, so the voltage-control
+    cell does not repeat the frequency ones (DC walk 05 shots). ``offered`` None
+    (no island) with nothing from the architecture is unknown.
+    ``offered_sources`` (``grid_facing_offer``'s ``sources``) names the units
+    offering each service, in the value and in ``sources``
+    ([{service, label, units}], each service's credited units in full)."""
+    shown = (lambda xs: [x for x in xs if x in wanted]) if wanted else list
+    wanted = tuple(wanted or _FREQUENCY_SERVICES)
+    arch = [x for x in (arch_counted or ()) if x not in (offered or [])]
+    have = [x for x in (offered or []) if x in wanted]
+    arch_have = [x for x in arch if x in wanted]
+    cond = [x for x in (conditional or ()) if x in wanted]
+    if offered is None and not arch and not cond:
+        return {"verdict": "unknown", "project_value": None, "assumed_from_architecture": [],
+                "sources": [], "value_rest": None}
+    own, arch, cond_shown = shown(offered or []), shown(arch), shown(conditional or ())
+    sources = ([{"service": x, "label": SERVICE_WORDS.get(x, x),
+                 "units": [_display(u) for u in offered_sources.get(x, [])]}
+                for x in own] if offered_sources is not None else [])
+    parts = []
+    if own:
+        parts.append(" · ".join(f"{r['label']} ({', '.join(r['units'])})" for r in sources)
+                     if sources else _services_text(own))
+    if arch:
+        # never counted toward a Pass (GK A C6), said in the value, not only the note (UX 2)
+        parts.append(f"{_services_text(arch)} (assumed, {architecture or 'architecture'}: not counted)")
+    if cond_shown:
+        parts.append(f"{_services_text(cond_shown)} (conditional on DC-bus storage)")
+    value = "; ".join(parts) if parts else "none"
+    # ``value_rest``: the value after the unit-named services, for a UI that
+    # renders ``sources`` itself (folded) and this text after it.
+    return {"verdict": "pass" if have else "warn", "project_value": value,
+            "assumed_from_architecture": arch_have, "conditional": cond, "sources": sources,
+            "value_rest": "; ".join(parts[1:] if sources else parts) or None}
+
+
+def _arch_offer(inp: _Inputs):
+    """The services an explicitly set power architecture offers (DC 05); None
+    when the stored spec names none, so an unset project reads as before."""
+    from services import dc_architecture as A
+
+    raw = inp.dc_spec
+    if not A.is_set(raw):
+        return None
+    from models.flex_archetypes import DataCentreLoadSpec
+    try:
+        spec = DataCentreLoadSpec.model_validate(raw)
+        return spec.architecture, A.services(spec.architecture, A.dc_bus_storage(spec))
+    except (ValueError, A.DcArchitectureError):
+        return None
+
+
 def _support_rows(inp: _Inputs) -> list[dict]:
     services = _services(inp)
     offered = services["services"] if services else None
     target = _target("assets", None, None, "preset")
-    freq = [s for s in (offered or []) if s in _FREQUENCY_SERVICES]
+    arch = _arch_offer(inp)
+    note = (_no_island_note(inp) if offered is None else
+            f"Control preset: {(services['preset'] or 'none').replace('_', ' ')}; what each "
+            "unit offers follows its control mode")
+    if arch is None:
+        freq = [s for s in (offered or []) if s in _FREQUENCY_SERVICES]
+        verdict = "unknown" if offered is None else ("pass" if freq else "warn")
+        value = _services_text(offered) if offered else ("none" if offered is not None else None)
+    else:
+        from services import dc_architecture as A
+        got = service_verdict(offered, arch[1]["counted"], conditional=arch[1]["conditional"],
+                              architecture=A.LABEL[arch[0]],
+                              offered_sources=services["sources"] if services else None)
+        verdict, value = got["verdict"], got["project_value"]
+        note += f". Power architecture {A.LABEL[arch[0]]}: {A.SERVICE_WHY[arch[0]]}"
+        if services and services["behind"]:
+            note += (f"; behind it, not credited at the PoC: {', '.join(map(_display, services['behind']))}")
+        if got["assumed_from_architecture"] or got.get("conditional"):
+            note += f". {A.RMS_CAVEAT}"
     rows = [_row("frequency_support", "Frequency support offered by the site's converters",
                  limit="at least one of " + _services_text(_FREQUENCY_SERVICES), unit=None,
                  source="Assumed: the scorecard's own expectation for a large connection; the grid "
-                        "code sets no limit", project_value=_services_text(offered) if offered else
-                 ("none" if offered is not None else None),
-                 verdict="unknown" if offered is None else ("pass" if freq else "warn"),
-                 assumed=True,
-                 note=_no_island_note(inp) if offered is None else
-                 f"Control preset: {(services['preset'] or 'none').replace('_', ' ')}; what each unit "
-                 "offers follows its control mode", section="assets", target=target)]
+                        "code sets no limit", project_value=value,
+                 verdict=verdict, assumed=True, note=note, section="assets", target=target)]
+    if arch is not None:  # each credited service's units, for the UI to fold (unset: as before)
+        rows[0]["sources"], rows[0]["value_rest"] = got["sources"], got["value_rest"]
     for r in (inp.profile or {}).get("dynamic_requirements") or []:
         rows.append(_row(f"dynamic:{r['id']}", r["requirement"], limit=r["value"], unit=None,
                          source=f"{_profile_title(inp)}: {r['clause']}",
@@ -1089,7 +2402,7 @@ def _island_rows(inp: _Inputs) -> list[dict]:
         if inp.island_study is not None:
             note += "; the study is the stored one, re-run it after a network edit"
         rows.append(_row(f"ride_through:{sc}", f"Island ride-through ({SCENARIO_WORDS.get(sc, sc)})",
-                         limit=(f"bridge {bridge:g} s on {', '.join(storage) or 'the site storage'}"
+                         limit=(f"bridge {bridge:g} s on {_asset_names(storage) or 'the site storage'}"
                                 if bridge is not None else "the island requirements"),
                          unit=None, source="The island requirements (each value tagged with its source)",
                          project_value=value, verdict=verdict,
@@ -1146,18 +2459,62 @@ def _lole_row(inp: _Inputs) -> dict:
                        else "The study's network revision is not known")
     ci = payload.get("lole_ci") or []
     lo, hi = (_num(ci[0]), _num(ci[1])) if len(ci) == 2 else (None, None)
+    # GK R1 (shared gate): the certification's own feeder bound counts toward
+    # "within the goal", a chained feeder has none, and a verdict the
+    # certification withheld is never read as a pass here.
+    bound = _num(payload.get("critical_pocket_bound_h_per_year"))
+    chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
+                     if isinstance(f, dict) and f.get("chained"))
+    held = payload.get("verdict") == "inconclusive" and isinstance(payload.get("feeder_bound"), dict)
     if lo is None or hi is None:
         verdict, why = "warn", "the study gives no confidence interval"
     else:
         lo, hi = lo / years, hi / years
-        verdict = "pass" if hi <= limit else ("fail" if lo > limit else "warn")
+        verdict = "pass" if hi + (bound or 0.0) <= limit else ("fail" if lo > limit else "warn")
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
+        pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
+        # DC COH 03: a held verdict names each pocket's bound below; said once.
+        # A pocket with no recorded bound has no number there (GK A 52 N1), so
+        # the total stays in the generic clause.
+        every_bound = bool(pockets) and all(_num(p.get("bound_h_per_year")) is not None for p in pockets)
+        if bound is not None and not every_bound:
+            why += (f"; a must-stay-on bus behind its feeder adds up to {bound:.3g} h/yr to the upper bound "
+                    "(an upper bound, so it never makes a fail)")
+        if chained and verdict == "pass":
+            verdict = "warn"
+            why += f"; {', '.join(chained)} feeds a must-stay-on bus through a bus with no supply, which has no bound"
+        if payload.get("verdict") in ("inconclusive", "fail") and verdict == "pass":
+            verdict = "warn"
+            why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
+        if held:
+            # DC COH 03 (GK A 51): both measures in plain words, one sentence
+            # each: the expected shortfall against the goal first, then each
+            # pocket's bound as hours of that expectation the study did not resolve.
+            where = "within" if hi <= limit else ("above" if lo > limit else "around")
+            why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
+                    f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
+            for p in pockets:
+                pb = _num(p.get("bound_h_per_year"))
+                why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
+                        f"{', '.join(map(str, p.get('feeders') or []))} could add "
+                        + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
+                           else "hours the study did not resolve, and its bound was not recorded"))
+    if payload.get("common_cause_note"):
+        # DC chain 72 1b: the certification it reads did not model the
+        # project's stored common-cause groups, and this verdict says so.
+        why += f"; {payload['common_cause_note']}"
+    if payload.get("maintenance_note"):
+        # DC chain 72 2b: nor its stored maintenance windows.
+        why += f"; {payload['maintenance_note']}"
+    # DC COH 03: a horizon summed from snapshot weights carries float noise
+    # (4.000000000000004); it is a count of years, read as one.
+    years = round(years, 6)
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
                                "horizon_years": years},
                 verdict=verdict, assumed=assumed,
-                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year(s); {why}",
+                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 
 
@@ -1211,7 +2568,11 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
         hz = 1.0 / period if period > 0 else math.inf
         o = (2.0 * a_res / inp.connection_mw * 100.0
              if inp.connection_mw and OSCILLATION_BAND_HZ[0] <= hz <= OSCILLATION_BAND_HZ[1] else None)
-        v = after["residual_step_mw"] / sk * 100.0 if sk else None
+        # AS-16: the same voltage form as the row; the battery takes P only, so the load's reactive
+        # swing tan φ·step stays.
+        rv = (_rvc_forms(after["residual_step_mw"], s, tan_phi, sk, rvc_limit, inp.poc_xr)
+              if sk and rvc_limit is not None else None)
+        v = rv["value"] if rv else None
         parts = [f"{ph['cod'][:4] if ph.get('cod') else 'the phase'}: of the {s:.3g} MW step, batteries "
                  f"hold {after['covered_battery_mw']:.3g} MW to the {limit:g} MW/min limit"]
         if after["covered_ups_mw"] > 0:
@@ -1219,9 +2580,13 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
                          f"({after['ups_ramp_mw_per_min']:.3g} MW/min)")
         parts.append(f"the uncovered part ({after['residual_step_mw']:.3g} MW) is counted at the envelope's "
                      f"rate, conservatively, and a {a_res:.3g} MW oscillation remains")
+        if rv and rv["words"]:
+            parts.append(f"for the voltage change {rv['words']}")
         return r, o, v, "; ".join(parts) + f"; {ph['verdict']} by the smoothing screen: {ph['note']}"
 
     sk = _poc_sk_mva(inp.n)
+    tan_phi, _ = _rvc_tan_phi(inp)
+    rvc_limit = (by_id.get("rapid_voltage_change") or {}).get("limit")
     per_phase = [values(ph, after) for ph, after in screened]
 
     def worst(i):
@@ -1237,12 +2602,13 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
             if row is osc and value is None and row["project_value"] is not None:
                 return                     # outside the band of concern: nothing to smooth
             row["after_battery"] = {"value": None, "verdict": "unknown", "rule": dict(rule), "units": units,
-                                    "unit_detail": detail, "note": "not known yet: the row itself has no value"}
+                                    "unit_detail": detail, "note": "Not known yet: the row itself has no value."}
             return
         v = round(value, 4)
         row["after_battery"] = {"value": v, "verdict": _judge(v, row["limit"], rule), "rule": dict(rule),
-                                "units": units, "unit_detail": detail, "note": how}
+                                "units": units, "unit_detail": detail, "note": _after_note(how, units, names)}
 
+    names = list(dict.fromkeys([*units, *(map(str, inp.n.storage_units.index) if inp.n is not None else [])]))
     attach(ramp, 0, RULE_RAMP)
     attach(osc, 1, RULE_OSC)
     rvc = by_id.get("rapid_voltage_change")
@@ -1265,6 +2631,493 @@ def _load_profile(profile_id: str, profile_dirs) -> tuple[dict | None, str | Non
         return None, str(exc)
 
 
+#: Why the SCR row and every row built from the PoC's entered S_k'' leave the
+#: scorecard on an off-grid project (study harness 12, GK A).
+SK_OFF_GRID = ("off-grid: the tie is open, so the PoC's fault level does not apply; "
+               "the island's fault level comes from its own units")
+#: The scorecard's row builders, in the scorecard's order.
+def _grid_strength_rows(inp: _Inputs) -> list[dict]:
+    """One warning per generator whose stored minimum short-circuit power is above its maximum (catalogue 06).
+
+    Every edit path refuses such a pair, but an import (Excel workbook, DGS, PSS/E, legacy) loads it as the file
+    gives it (C9). No row at all when no pair is reversed; no gate reads these two columns."""
+    from services.adequacy.eh_columns import sk_number, sk_shown
+
+    gens = getattr(inp.n, "generators", None)
+    if gens is None or not {"sk_min_mva", "sk_max_mva"} <= set(gens.columns):
+        return []
+    rows = []
+    for name, g in gens.iterrows():
+        lo, hi = sk_number(g["sk_min_mva"]), sk_number(g["sk_max_mva"])
+        if lo is None or hi is None or lo <= hi:
+            continue
+        rows.append(_row(
+            f"grid_strength_pair:{name}", "Minimum short-circuit power not above the maximum",
+            limit=hi, unit="MVA", source="the generator's entered short-circuit powers", project_value=lo,
+            verdict="warn", assumed=False,
+            note=(f"Generator {name}: the minimum short-circuit power ({sk_shown(lo)} MVA) is above the maximum "
+                  f"({sk_shown(hi)} MVA). It was imported as given; correct one of the two. No check reads these "
+                  "two values as they stand."),
+            section="connection", target=_target("connection", "Generator", name, "sk_min_mva")))
+    return rows
+
+
+# ── planning criteria and grid strength in the campus run (grid-compliance GC-03, TRGC 15) ──
+
+#: The strength rows' basis, once in each row's note.
+STRENGTH_BASIS = "Static screen: the RMS or EMT study gives the final answer."
+#: A strength ratio below the code's stated minimum warns: the static screen is not the binding study.
+RULE_STRENGTH = RULE_SCR
+PLANNING_ID = "planning_criteria"
+_PLANNING_REQ = "Planning criteria under contingency (TRGC 15)"
+#: The planning summary's verdict on the scorecard: anything but "pass" or "fail" (incomplete, not
+#: evaluated, error, blank, a value from another version) is unknown, never a pass.
+#: The planning row's line on an off-grid scorecard: the campus N-1 still applies, the TSO's code does not.
+PLANNING_OFF_GRID = "Off-grid, this screens the campus's own N-1, and the TSO's grid code does not apply."
+PLANNING_VERDICTS = {"pass": "pass", "fail": "fail"}
+#: Each strength row: its profile key, its ratio, the run table and column it reads.
+_STRENGTH = {
+    "campus_scr": {"req": "Short-circuit ratio at each PoC, worst outage", "key": "scr_min", "what": "SCR",
+                   "table": "pocs", "value": "scr_worst", "intact": "scr_intact", "where": "poc"},
+    "campus_escr": {"req": "Effective short-circuit ratio at each PoC, worst outage", "key": "escr_min",
+                    "what": "ESCR", "table": "pocs", "value": "escr_worst", "intact": "escr_intact", "where": "poc"},
+    "campus_wscr": {"req": "Weighted short-circuit ratio of the PoCs, worst outage", "key": "wscr_min",
+                    "what": "WSCR", "table": "groups", "value": "wscr_worst", "intact": "wscr_intact",
+                    "where": "group"},
+}
+
+
+def planning_verdict(value) -> str:
+    """The scorecard verdict of a planning summary's verdict string (``PLANNING_VERDICTS``, else unknown)."""
+    return PLANNING_VERDICTS.get(value, "unknown") if isinstance(value, str) else "unknown"
+
+
+def _count(v) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _gc03_run(inp: _Inputs):
+    from services import campus_electrical_service as ce
+
+    return ce, inp.dir / ce.SUBDIR / "run"
+
+
+def _gc03_failed(what: str, error: dict) -> str:
+    """The note of a GC-03 screen that could not run, with the run's reason when it gave one."""
+    why = error.get("error")
+    return (f"The {what} screen could not run: {why}" if isinstance(why, str) and why.strip()
+            else f"The {what} screen could not run, and the run gave no reason")
+
+
+def _gc03_missing(run: pathlib.Path, what: str, campus_yaml: str) -> str:
+    """Why a GC-03 screen has no record: ``campus_yaml`` (``campus_study.CAMPUS_YAML``, imported by the
+    caller under its ImportError guard) marks a run from before the screen."""
+    if (run / campus_yaml).is_file():
+        return f"This campus run is from before the {what}: rerun the campus study"
+    return f"No campus run with the {what} yet: run the campus study"
+
+
+def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
+    """(verdict, note) of a planning summary, judged on its own counts: a pass needs the summary's "pass"
+    and no failing, non-converged, unscreened or excluded case; a summary whose verdict or counts disagree
+    with themselves or with its table is unreadable (verdict None)."""
+    cases, failures = _count(meta.get("cases")), _count(meta.get("failures"))
+    lists = {k: meta.get(k) for k in ("not_converged", "unscreened", "excluded")}
+    if cases is None or failures is None or not all(isinstance(v, list) for v in lists.values()):
+        return None, "The run's planning record is unreadable"
+    nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
+    if nc or failures:
+        expect = "fail"
+    elif cases == 0:
+        expect = "not_evaluated"
+    elif un or ex:
+        expect = "incomplete"
+    else:
+        expect = "pass"
+    table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
+                and int((frame["verdict"].astype(str) == "fail").sum()) == failures) if cases else True
+    if meta.get("verdict") != expect or failures > cases or not table_ok:
+        return None, "The run's planning record disagrees with its own counts"
+    words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
+             f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
+    if expect == "not_evaluated":
+        words = ["No contingency was screened, so the screen cannot pass."]
+    if nc:
+        words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
+                     f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
+    if un:
+        words.append(f"{un} hour{'s' if un != 1 else ''} had no contingency to screen.")
+    if ex:
+        words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
+                     f"left out, so the screen cannot pass "
+                     f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
+    return planning_verdict(expect), " ".join(words)
+
+
+def _planning_rows(inp: _Inputs) -> list[dict]:
+    """The planning-criteria row (``_planning_judged``); off-grid its note says the campus's own N-1 is
+    screened and the TSO's code does not apply."""
+    rows = _planning_judged(inp)
+    if grid_case(inp) != "grid":
+        for r in rows:
+            r["note"] = f"{r['note'].rstrip('.')}. {PLANNING_OFF_GRID}"
+    return rows
+
+
+def _planning_judged(inp: _Inputs) -> list[dict]:
+    """The planning-criteria screen of the campus run (``campus_study.planning_campus``): thermal, voltage
+    and angle limits after each contingency of the campus N-1 or of the TSO's stored list (GC-26), at each
+    period's maximum-import and maximum-export hour. A pass needs every case screened and passing (fail
+    closed), and the run must have screened the list stored now."""
+    import pandas as pd
+
+    common = dict(limit=None, unit="violations", section="connection", target=_target("connection"),
+                  source=inp.profile_error
+                  or f"{_profile_title(inp)}: thermal, voltage and angle limits after each contingency")
+    try:
+        ce, run = _gc03_run(inp)
+        from gridspine.drivers.campus_study import CAMPUS_YAML, PLANNING_CSV
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=f"The planning screen needs gridspine ({exc})", **common)]
+    error = _read_json(run / ce.PLANNING_ERROR)
+    meta = _read_json(run / ce.PLANNING_META)
+    if (isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent):
+        # GC-26: the run screened another list than the one stored now (or none): it no longer answers
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=ce.CONTINGENCY_CHANGED, **common)]
+    if isinstance(error, dict):
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=_gc03_failed("planning", error),
+                     **common)]
+    if not isinstance(meta, dict):
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=_gc03_missing(run, "planning screen", CAMPUS_YAML), **common)]
+    try:
+        frame = pd.read_csv(run / PLANNING_CSV)
+    except (OSError, ValueError):
+        frame = None
+    verdict, note = _planning_counts(meta, frame)
+    if verdict is None:
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=f"{note}: rerun the campus study", **common)]
+    source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
+    # the violations: failing cases and load flows that did not solve
+    violations = meta["failures"] + len(meta["not_converged"])
+    return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
+                 note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
+
+
+def _planning_unmatched(ce, meta: dict) -> str:
+    """The TSO list's elements the screen left out (GC-26), each by its line in the list and why; first
+    three, then a count. Empty for the campus N-1 or a run from before GC-26."""
+    rows = [r for r in meta.get("unmatched") or [] if isinstance(r, dict)]
+    if not rows:
+        return ""
+    words = []
+    for r in rows[:3]:
+        element = str(r.get("element") or "").strip()
+        element = element if len(element) <= 60 else f"{element[:59]}…"
+        why = ce.CONTINGENCY_REASONS.get(str(r.get("reason")), "not matched")
+        words.append(f"line {r.get('line')} “{element}”: {why}" if element else f"line {r.get('line')}: {why}")
+    more = f", and {len(rows) - 3} more" if len(rows) > 3 else ""
+    return f" Not screened from the list: {' · '.join(words)}{more}."
+
+
+def _islanding(v) -> list:
+    """The islanding outages a strength table cell lists (written as a Python list), else []."""
+    import ast
+
+    if isinstance(v, list):
+        return v
+    if not isinstance(v, str) or not v.strip():
+        return []
+    try:
+        out = ast.literal_eval(v)
+    except (ValueError, SyntaxError):
+        return [v]
+    return list(out) if isinstance(out, (list, tuple)) else [out]
+
+
+def _outage_name(v) -> str | None:
+    """An outage cell as text, None when empty (NaN)."""
+    return None if v is None or (isinstance(v, float) and math.isnan(v)) else str(v)
+
+
+def _strength_worst(frame, spec: dict) -> dict | None:
+    """What a strength table says for ``spec`` over its connected rows (P = 0 rows have no converter and are
+    left out), in (stage, PoC or group) order:
+
+    - ``worst``: ``(value, row, outage)`` of the least finite ratio (ties go to the first row), or None;
+    - ``gap``: ``(row, outage)`` of the first row with no ratio and no islanding outage to explain it, or None;
+    - ``islands``: ``[(outage, row)]``, each outage that islands a PoC (or the group). The engine leaves those
+      out of the worst (``static/strength.py``): a ratio under them is not evaluated, never 0.
+
+    None when no row is connected."""
+    worst, gap, islands, connected = None, None, [], False
+    for _, r in frame.sort_values(["stage", spec["where"]], kind="mergesort").iterrows():
+        p = _num(r.get("p_mw"))
+        if p is not None and p == 0:
+            continue
+        connected = True
+        isl = sorted(map(str, _islanding(r.get("islanding_outages"))))
+        islands += [(o, r) for o in isl]
+        v = _num(r.get(spec["value"]))
+        if v is None or p is None:
+            if gap is None and not (isl and p is not None):
+                gap = (r, _outage_name(r.get("worst_outage")))
+            continue
+        if worst is None or v < worst[0]:
+            worst = (v, r, _outage_name(r.get("worst_outage")))
+    if not connected:
+        return None
+    return {"worst": worst, "gap": gap, "islands": islands}
+
+
+def _strength_at(spec: dict, r) -> str:
+    return f"{'PoC' if spec['where'] == 'poc' else 'group'} {r[spec['where']]!s}, stage {r['stage']!s}"
+
+
+def _strength_rows(inp: _Inputs) -> list[dict]:
+    """SCR, ESCR and WSCR at the PoCs of the campus run (``campus_study.strength_campus``): the least
+    ratio over the PoCs and stages under the worst campus outage, each judged on the profile's own
+    minimum for that ratio only (``scr_min``, ``escr_min``, ``wscr_min``). No minimum stated reads
+    unknown with the value shown, never a pass."""
+    import pandas as pd
+
+    target = _target("connection", "Bus", (inp.marking("fault_level") or {}).get("entity"), "eh_sk_mva")
+    try:
+        ce, run = _gc03_run(inp)
+        from gridspine.drivers.campus_study import CAMPUS_YAML, STRENGTH_CSV, STRENGTH_GROUPS_CSV
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        ce = run = None
+        reason = f"The strength screen needs gridspine ({exc})"
+    else:
+        reason = None
+        error = _read_json(run / ce.STRENGTH_ERROR)
+        meta = _read_json(run / ce.STRENGTH_META)
+        tables = {}
+        if isinstance(error, dict):
+            reason = _gc03_failed("strength", error)
+        elif not isinstance(meta, dict):
+            reason = _gc03_missing(run, "strength screen", CAMPUS_YAML)
+        elif meta.get("verdict") == ce.STRENGTH_NOT_EVALUATED:
+            reason = f"{meta.get('note') or 'There is no grid infeed'}. Strength is not evaluated."
+        else:
+            try:
+                # ids and outage names stay text: "001" or "7" reads as written, never as a number
+                names = dict.fromkeys(("poc", "group", "worst_outage", "islanding_outages"), str)
+                tables = {"pocs": pd.read_csv(run / STRENGTH_CSV, dtype=names),
+                          "groups": pd.read_csv(run / STRENGTH_GROUPS_CSV, dtype=names)}
+            except (OSError, ValueError):
+                reason = "The run's strength tables are missing or unreadable: rerun the campus study"
+    rows = []
+    for rid, spec in _STRENGTH.items():
+        lim = (inp.profile or {}).get(spec["key"])
+        limit = _num(lim.get("value")) if isinstance(lim, dict) else None
+        if limit is not None:
+            source = f"{_profile_title(inp)}: {lim.get('clause') or spec['key']}"
+            assumed = lim.get("source") != "code"
+        else:
+            source, assumed = inp.profile_error or f"{_profile_title(inp)} states no {spec['what']} minimum", True
+        common = dict(rule=RULE_STRENGTH, limit=limit, unit=None, source=source, section="connection",
+                      target=target)
+
+        def unknown(why, value=None):
+            return _row(rid, spec["req"], project_value=value, verdict="unknown", assumed=True,
+                        note=f"{why.rstrip('.')}. {STRENGTH_BASIS}", **common)
+
+        if reason is not None:
+            rows.append(unknown(reason))
+            continue
+        frame = tables[spec["table"]]
+        missing = [c for c in ("stage", spec["where"], "p_mw", spec["value"], "worst_outage", "islanding_outages")
+                   if c not in frame.columns]
+        if missing:
+            rows.append(unknown(f"The run's strength table has no {', '.join(missing)} column: "
+                                "rerun the campus study"))
+            continue
+        hit = _strength_worst(frame, spec)
+        if hit is None:
+            rows.append(unknown(f"No converter is connected at any stage, so there is no {spec['what']} to judge"))
+            continue
+        kind = "PoC" if spec["where"] == "poc" else "group"
+        extra = []
+        if hit["gap"] is not None:
+            r, outage = hit["gap"]
+            gap_at = _strength_at(spec, r) + (f" (worst outage {outage})" if outage is not None else "")
+            extra.append(f"No {spec['what']} at {gap_at}: the fault level under its worst outage was not found.")
+        if hit["islands"]:
+            k = len(hit["islands"])
+            named = ", ".join(f"{o} at {_strength_at(spec, r)}" for o, r in hit["islands"][:3])
+            extra.append(f"{k} outage{'s' if k != 1 else ''} island{'' if k != 1 else 's'} the {kind} from the "
+                         f"grid, so the {spec['what']} under {'them' if k != 1 else 'it'} is not evaluated "
+                         f"({named}{', …' if k > 3 else ''}). The planning-criteria row judges that loss of "
+                         "supply.")
+        if hit["worst"] is None:
+            # every connected row islands under its outages or has no ratio: nothing to show
+            rows.append(unknown(" ".join(extra)))
+            continue
+        value, r, outage = hit["worst"]
+        how = f"worst outage {outage}" if outage is not None else "no outage lowers it"
+        intact = _num(r.get(spec["intact"]))
+        if limit is None:
+            shown = f"{value:.4g}"
+            words = f"the profile states no {spec['what']} minimum, so it is shown, not judged"
+            verdict = "unknown"
+        else:
+            shown, lim_shown = ssti_apart(value, limit)
+            verdict = _judge(value, limit, RULE_STRENGTH)
+            words = (f"at or above the minimum {lim_shown}" if verdict == "pass"
+                     else f"below the minimum {lim_shown}")
+        if extra and verdict == "pass":
+            # a ratio not evaluated somewhere can only be lower: never a pass (a warn found elsewhere stays)
+            verdict = "unknown"
+        note = (f"Lowest {spec['what']} {shown} at {_strength_at(spec, r)} ({how}"
+                + (f" · intact {intact:.4g}" if intact is not None else "") + f"): {words}."
+                + "".join(f" {e}" for e in extra) + f" {STRENGTH_BASIS}")
+        rows.append(_row(rid, spec["req"], project_value=value, verdict=verdict, assumed=assumed,
+                         note=note, **common))
+    return rows
+
+
+_BUILDERS = (_grid_strength_rows, _scr_rows, _peak_rows, _ramp_row, _oscillation_row, _rvc_row, _rvc_infrequent_row,
+             _harmonic_row, _tdd_row, _flicker_row, _motor_start_rows, _unbalance_row, _vs_rows,
+             _ssti_rows, _reactive_row, _support_rows, _island_rows, _lole_row,
+             _planning_rows, _strength_rows)
+#: The builders whose rows are judged against the PoC's fault level: the SCR
+#: row and each builder that reads ``_poc_sk_mva`` (pinned by a test that
+#: reads the builders' source, so a new S_k''-built row cannot stay on an
+#: off-grid scorecard unnoticed).
+SK_BUILDERS = frozenset({_scr_rows, _rvc_row, _rvc_infrequent_row, _harmonic_row, _tdd_row,
+                         _flicker_row, _motor_start_rows, _unbalance_row})
+#: Why the ramp, oscillation and energization-peak rows leave the scorecard on
+#: an off-grid project whose connection cannot conduct (SH41-OFFGRID-1).
+CONN_OFF_GRID = ("off-grid: the tie is open, so the island draws nothing through the connection; "
+                 "the connection's ramp, oscillation and import limits do not apply")
+#: The note those rows carry when the project is labelled off-grid but its
+#: saved connection can still import, so they stay judged (GK A, SH 41 O1).
+CONN_LABEL_ONLY = "labelled off-grid, but the connection can import"
+#: The builders whose rows are judged against the grid connection's own limits.
+CONN_BUILDERS = frozenset({_peak_rows, _ramp_row, _oscillation_row})
+
+
+def grid_case(inp: _Inputs) -> str:
+    """The scorecard's one off-grid rule (GK A2 S2), read by its off-grid exclusions, the SSTI UIF row and the
+    report pack: ``"grid"``, ``"off_grid"`` (off-grid with the tie closed or labelled only, so the rows stay
+    judged) or ``"islanded"`` (off-grid with the tie open)."""
+    if _archetype(inp) != "off_grid":
+        return "grid"
+    return "islanded" if _tie_open(inp) else "off_grid"
+
+
+def _tie_open(inp: _Inputs) -> bool:
+    """True when the saved network shows the connection open: at least one bus
+    is marked as the PoC, each is joined to the campus by Links alone, with at
+    least one Link, every one held at 0 MW in every hour, and no Line or
+    Transformer at it (SH 40's structural PCC rule, `_open_tie_rating`); and
+    every import Link is held at 0 MW too. No saved network, no PoC, no Link at
+    a PoC, or a conducting path reads False, so the rows stay judged (fail
+    closed, GK A #1516)."""
+    n = inp.n
+    if n is None or "eh_poc" not in n.buses.columns:
+        return False
+    try:
+        from gridspine.producers.campus import _never_conducts, _open_tie_rating
+    except ImportError:  # a build without gridspine: the rows stay judged (fail closed)
+        return False
+    pocs = [b for b in n.buses.index if _truthy(n.buses.at[b, "eh_poc"])]
+    return (bool(pocs) and all(_open_tie_rating(n, b) for b in pocs)
+            and all(_never_conducts(n, x) for x in inp.links))
+
+
+#: Rows that rate a unit by its solved size (``_unit_rating``, the SCR gate's capacity): the same
+#: "edited since" check as the LOLE row, against the edit counter the solve stamped on the network.
+SOLVED_SIZE_ROWS = ("scr", "reactive_range")
+STALE_SOLVE_NOTE = "The network was edited after the solve these sizes come from: re-run the solve"
+
+
+def _edited_since_solve(ctx) -> bool:
+    """True when the context's network was edited after the solve that stamped it; False when it was
+    not, or when no stamp is known (an unsolved or reloaded network says nothing)."""
+    stamp = getattr(ctx.network, "_solved_network_revision", None)
+    if not isinstance(stamp, int) or isinstance(stamp, bool):
+        return False
+    from services import dirty_state
+    return dirty_state.revision(ctx) != stamp
+
+
+def _flag_stale_solve(inp: _Inputs, rows: list[dict]) -> None:
+    if inp.n is None or not getattr(inp.n, "_solve_edited", False):
+        return
+    for r in rows:
+        if r["id"] in SOLVED_SIZE_ROWS or r["id"].startswith("motor_start"):
+            r["note"] = f"{r['note']}; {STALE_SOLVE_NOTE}" if r.get("note") else STALE_SOLVE_NOTE
+
+
+def _note_sentences(note: str, keep=()) -> str:
+    """A row's note as separate sentences, each ending in a full stop (DC 05d): each "; " clause outside
+    brackets becomes its own sentence, its first word capitalised unless it is a name (a label before a
+    colon, or one with digits, underscores or capitals)."""
+    if not note:
+        return note
+    held = sorted((k for k in dict.fromkeys(keep) if k and k in note), key=len, reverse=True)
+    for i, k in enumerate(held):
+        note = note.replace(k, f"\ue000{i}\ue001")
+    clauses, depth, cur = [], 0, ""
+    for i, ch in enumerate(note):
+        depth = max(0, depth + (ch in "([“") - (ch in ")]”"))
+        if ch == ";" and depth <= 0:
+            clauses.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    clauses.append(cur)
+    out = []
+    for c in clauses:
+        c = c.strip()
+        if not c:
+            continue
+        first = c.split(" ", 1)[0].rstrip(".,!?")
+        if first.isalpha() and first.islower():
+            c = c[0].upper() + c[1:]
+        out.append(c if c[-1] in ".?!" else c.rstrip(":").rstrip() + ".")
+    text = " ".join(out)
+    for i, k in enumerate(held):
+        text = text.replace(f"\ue000{i}\ue001", k)
+    return text
+
+
+def _after_note(text: str, units, unsized=()) -> str:
+    """The after-mitigation note as sentences, with each unit id named as the app names it, in quotes,
+    only where the screen wrote one: a ``'id'`` in the latency words, the ``UPS id: … kept to bridge`` lead, or the ids listed before "sized by
+    the run, not counted". Any other word that happens to equal a unit's id is left alone."""
+    ids = sorted(dict.fromkeys(map(str, units)), key=len, reverse=True)
+    if ids:
+        alt = "|".join(map(re.escape, ids))
+        text = re.sub(rf"'({alt})'", lambda m: f"“{_display(m.group(1))}”", text)
+        text = re.sub(rf"(?<=UPS )({alt})(?=: [\d.e+-]+ MWh kept to bridge)",
+                      lambda m: f"“{_display(m.group(1))}”", text)
+    every = sorted(dict.fromkeys([*map(str, units), *map(str, unsized)]), key=len, reverse=True)
+    if every:
+        alt = "|".join(map(re.escape, every))
+        text = re.sub(rf"(?<![\w“])((?:{alt})(?:, (?:{alt}))*)(?= sized by the run, not counted)",
+                      lambda m: ", ".join(f"“{_display(u)}”" for u in m.group(1).split(", ")), text)
+    return _note_sentences(text)
+
+
+_TRGC_TAG = re.compile(r" \(TRGC \d+\)$")
+
+
+def _own_reference(rows: list[dict], profile: dict | None) -> None:
+    """A requirement name cites TRGC clause numbers only under a grid code whose process is ``trgc``
+    (the SAGC chain); under RfG/DCC or a generic code the name stands without them."""
+    if (profile or {}).get("process") == "trgc":
+        return
+    for r in rows:
+        r["requirement"] = _TRGC_TAG.sub("", r["requirement"])
+
+
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                    eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
@@ -1275,10 +3128,30 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
     whether the network was edited since (``study_state.edited_since``)."""
     profile, error = _load_profile(profile_id, profile_dirs)
     inp = _Inputs(project_dir, network, profile, error, eh_study, study_edited)
-    rows = [*_scr_rows(inp), *_peak_rows(inp), _ramp_row(inp), _oscillation_row(inp),
-            _rvc_row(inp), _rvc_infrequent_row(inp), _harmonic_row(inp), _tdd_row(inp), _flicker_row(inp),
-            _unbalance_row(inp),
-            _reactive_row(inp), *_support_rows(inp), *_island_rows(inp), _lole_row(inp)]
+    rows, sk_built, conn_built = [], set(), set()
+    for build in _BUILDERS:
+        out = build(inp)
+        out = out if isinstance(out, list) else [out]
+        if build in SK_BUILDERS:
+            sk_built.update(r["id"] for r in out)
+        if build in CONN_BUILDERS:
+            conn_built.update(r["id"] for r in out)
+        rows += out
+    _own_reference(rows, inp.profile)
+    excluded = []
+    if (case := grid_case(inp)) != "grid":
+        why = {**dict.fromkeys(sk_built, SK_OFF_GRID), **dict.fromkeys(_VS, VS_OFF_GRID), **dict.fromkeys(_STRENGTH, VS_OFF_GRID),
+               **dict.fromkeys(SUBSYNC_PCC_ROWS, SUBSYNC_OFF_GRID)}
+        if case == "islanded":
+            why.update(dict.fromkeys(conn_built, CONN_OFF_GRID))
+        elif inp.links:
+            for r in rows:
+                if r["id"] in conn_built:
+                    r["note"] = f"{r['note']}; {CONN_LABEL_ONLY}" if r.get("note") else CONN_LABEL_ONLY
+        excluded = [{"id": r["id"], "requirement": r["requirement"], "reason": why[r["id"]]}
+                    for r in rows if r["id"] in why]
+        rows = [r for r in rows if r["id"] not in why]
+    _flag_stale_solve(inp, rows)
     _after_battery(inp, rows)
     settings = {"ramp_rate": ("connection_ramp", _generic_ramp(inp)),
                 "oscillation": ("oscillation", GENERIC_OSCILLATION_PCT),
@@ -1286,13 +3159,17 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
     for r in rows:
         if r["id"] in settings:
             r["setting"] = _setting(inp, *settings[r["id"]])
+    kept = [u.get("note") for u in inp.user_limits.values() if u.get("note")]
+    for r in rows:
+        r["note"] = _note_sentences(r.get("note") or "", kept)
     counts = {v: sum(r["verdict"] == v for r in rows) for v in VERDICTS}
     after = sum(r["verdict"] in ("fail", "warn") and (r.get("after_battery") or {}).get("verdict") == "pass"
                 for r in rows)
     return {"schema": SCHEMA, "profile": {"id": profile_id, "title": (profile or {}).get("title"),
                                           "error": error},
-            "template_id": inp.meta.get("id"), "envelope": inp.envelope is not None,
-            "rows": rows, "summary": {**counts, "assumed": sum(r["assumed"] for r in rows),
+            "template_id": inp.meta.get("id"), **_load_words_key(inp), **_layout_key(inp),
+            "envelope": inp.envelope is not None,
+            "rows": rows, "excluded": excluded, "summary": {**counts, "assumed": sum(r["assumed"] for r in rows),
                                       "red_flags": counts["fail"] + counts["warn"],
                                       "pass_after_mitigation": after},
             "basis": ("advisory screening of the saved network and its sidecars; never blocks Run. "
@@ -1300,11 +3177,189 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                       "input is missing, never a pass")}
 
 
-def grid_readiness_for(project, profile: str | None = None) -> dict:
-    """The scorecard of a registered project: its saved network, its
-    published grid codes, and the active session's reliability study when
-    this project is the active one. ``profile`` defaults to the campus
-    study's last-run profile, else its default."""
+def _no_limit_details() -> tuple[str, ...]:
+    """The details a campus check row carries for "the grid code sets no limit" (never copied here)."""
+    try:
+        from gridspine.static import campus_compliance, unbalance
+    except ImportError:  # a build without gridspine has no campus run to read
+        return ()
+
+    return (campus_compliance.NO_LIMIT, unbalance.NO_LIMIT)
+
+
+_JUDGED = ("pass", "warn", "fail")
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: bool = False,
+                    unreadable: bool = False) -> dict:
+    """The one grid-readiness count (coherence 07, DC-COH-D3 (a)), built once for
+    Guided section 3, the Expert Issues scorecard, the Results Summary and the
+    Guided results line.
+
+    ``before_run`` is the scorecard's own count (input checks, known before any
+    solve); ``after_run`` counts the campus run's PCC grid checks with the
+    proposed measures (``after_run_rows``: its compliance rows, None when no run
+    exists). An unknown row is neither passed nor judged; "no limit" and "not
+    checked" say why. ``text`` holds the sentences every reader shows."""
+    s = summary
+    total = s["pass"] + s["warn"] + s["fail"] + s["unknown"]
+    before = {"red_flags": s["red_flags"], "unknown": s["unknown"], "assumed": s["assumed"],
+              "pass": s["pass"], "pass_after_mitigation": s["pass_after_mitigation"], "total": total}
+    rows = after_run_rows or []
+    if unreadable or not rows:
+        # Not judged is not zero: every figure is None, never 0 (GK B4); an unreadable run says so.
+        after = {"state": "unreadable" if unreadable else "not_run", "pass": None, "judged": None,
+                 "without_limit": None, "not_checked": None}
+    else:
+        # Only a pass, warn or fail is judged; unknown, blank or NaN is not, and says why it was left out.
+        judged = [r for r in rows if r.get("status_with_measures") in _JUDGED]
+        no_limit = sum(str(r.get("detail") or "").startswith(_no_limit_details())
+                       for r in rows if r.get("status_with_measures") not in _JUDGED)
+        after = {"state": "stale" if stale else "ready",
+                 "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
+                 "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+    late = {"not_run": "grid checks fill in after the run",
+            "unreadable": "grid checks could not be read: run the study again",
+            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
+            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+    mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
+    flags = _plural(s["red_flags"], "red flag", "red flags")
+    text = {
+        "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
+                   f"{mitig} · {late}"),
+        "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
+        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+    }
+    return {"before_run": before, "after_run": after, "text": text}
+
+
+def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
+    """The campus run's PCC grid-check rows (with the proposed measures when it
+    invested), whether the run is stale and whether its table could not be read;
+    ``(None, False, False)`` with no run. The invested table is preferred, as
+    the results panel shows it. Read only: no campus directory is made for a
+    project that never had one."""
+    import pandas as pd
+    from services import campus_electrical_service as ce, project_registry
+
+    d = project_registry.project_dir(project) / ce.SUBDIR
+    try:
+        from gridspine.drivers import campus_study as cs
+    except ImportError:
+        # A build without gridspine cannot read a run: one that is there reads unreadable, never "not run yet".
+        return None, False, (d / "run").is_dir()
+    for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
+        f = d / "run" / name
+        if f.is_file():
+            try:
+                rows = pd.read_csv(f).fillna("").to_dict("records")
+            except (OSError, ValueError, pd.errors.ParserError):
+                return None, False, True
+            if not rows:
+                return rows, False, False
+            # ``ce._stale`` reads "fresh" when a file it compares is missing and raises on a bad manifest:
+            # either way the run's freshness is unknown, which is unreadable, never fresh.
+            if not all(x.is_file() for x in (d / "run" / cs.CAMPUS_MANIFEST, d / ce.CAMPUS_FILE,
+                                              project_registry.project_dir(project) / ce.NETWORK_FILE)):
+                return None, False, True
+            try:
+                return rows, ce._stale(project, d), False
+            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+                return None, False, True
+    return None, False, False
+
+
+def grid_readiness_for(project, profile: str | None = None, *, source: str = "live") -> dict:
+    """The scorecard of a registered project: its network, its published
+    grid codes, and the active session's reliability study when this project
+    is the active one. ``profile`` defaults to the project's grid code
+    (``grid_code_setting.resolve``). ``source="live"`` (the screen) reads the loaded
+    network when the project is loaded, unsaved edits included (DC
+    grid-readiness walkthrough 04); ``"saved"`` (the report, whose other
+    chapters read the saved project) reads the saved file only. The answer's
+    ``network`` names which: ``live``, ``saved`` or ``out_of_date``."""
+    from services import campus_electrical_service as ce
+
+    d, n, profile, codes, unsaved = _project_inputs(project, profile, source)
+    record, edited = _active_study(d)
+    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited)
+    # "live": the rows read the loaded network, unsaved edits included;
+    # "out_of_date": it was busy, so the saved file was read and may lag them.
+    out["network"] = unsaved
+    # SCORECARD-STALE-1: whether this profile is still the code the last campus run was held to.
+    out["profile"]["since_run"] = ce.grid_code_since_run(project, profile)
+    # Coherence 07: the one count; the campus run's PCC grid checks are its after-the-run rows.
+    after_rows, after_stale, after_unreadable = _campus_after_run(project)
+    out["count"] = readiness_count(out["summary"], after_rows, stale=after_stale, unreadable=after_unreadable)
+    return out
+
+
+def connection_ramp(project) -> float | None:
+    """The project's connection ramp limit (MW/min): the scorecard's ``ramp_rate`` row, built alone with the same
+    `_ramp_row` the full scorecard uses, so the sizing paths and the load views share one source (study-chain 09).
+    None when the row has no limit, the project is islanded (its connection rows are excluded), or the inputs
+    cannot be read: the caller then claims nothing about the ramp. A read: no lock, nothing written."""
+    try:
+        d, n, profile, codes, _ = _project_inputs(project, None, "live")
+        prof, error = _load_profile(profile, (codes,))
+        inp = _Inputs(d, n, prof, error, None, None)
+        if grid_case(inp) == "islanded":
+            return None
+        limit = _ramp_row(inp).get("limit")
+    except Exception:  # noqa: BLE001 — an unreadable project reads as "no ramp", never a traceback
+        return None
+    ramp = float(limit) if limit is not None else None
+    return ramp if ramp is not None and ramp > 0 and ramp == ramp and ramp != float("inf") else None
+
+
+def ssti_screens_for(project) -> dict:
+    """The SSTI screens of a registered project as its saved scorecard reads them, for the report pack
+    (GC-08 slice B, GK A2 S1, S2): ``read`` (the run's files, ``_ssti_read``), ``rows`` (the scorecard's three
+    SSTI rows, before the off-grid exclusions) and ``case`` (``grid_case``).
+
+    A project whose inputs cannot be read (settings that are not a record, an unknown profile, a network file
+    that does not load) reads ``pending`` while the run has no SSTI screens yet, else ``unreadable`` with a
+    plain reason; ``rows`` is then empty and ``case`` None (GC-08c, GK A2 N1)."""
+    from services import project_registry
+
+    try:
+        d, n, profile, codes, _ = _project_inputs(project, None, "saved")
+    except Exception as exc:  # noqa: BLE001 — every failure reads pending or a plain reason, never a traceback
+        logger.warning("GC-08: the project's inputs could not be read", exc_info=True)
+        read = _ssti_read(project_registry.project_dir(project))
+        why = _inputs_reason(exc)
+        if read["state"] == "read":
+            read = {"state": "unreadable", "reason": f"The SSTI screens cannot be judged: {why}"}
+        elif read["state"] == "pending":
+            # a broken settings file is never hidden behind "not run yet" (GK A2 C3)
+            read = dict(read, reason=f"{read['reason']}. {why[0].upper()}{why[1:]}")
+        return {"read": read, "rows": [], "case": None}
+    loaded, error = _load_profile(profile, (codes,))
+    inp = _Inputs(d, n, loaded, error, None, None)
+    read = _ssti_read(d)
+    return {"read": read, "rows": _ssti_judged(inp, read), "case": grid_case(inp)}
+
+
+def _inputs_reason(exc: Exception) -> str:
+    """The plain reason a project's unreadable inputs give in the pack, as a clause: an HTTP error's own
+    message (an unknown grid-code profile), else what could not be read and the error's kind; never a path
+    or a traceback."""
+    from fastapi import HTTPException
+
+    detail = exc.detail if isinstance(exc, HTTPException) else None
+    message = detail.get("message") if isinstance(detail, dict) else detail
+    if isinstance(message, str) and message.strip():
+        return message.strip()
+    return f"the saved project's settings or network could not be read ({type(exc).__name__})"
+
+
+def _project_inputs(project, profile: str | None, source: str):
+    """A registered project's directory, network, profile id, grid-code folder and network source, as
+    ``grid_readiness_for`` documents them."""
     import pypsa
     from fastapi import HTTPException
 
@@ -1314,23 +3369,72 @@ def grid_readiness_for(project, profile: str | None = None) -> dict:
     d = project_registry.project_dir(project)
     codes = d / ce.SUBDIR / ce.GRID_CODES_SUBDIR
     if profile is None:
-        saved = _read_json(d / ce.SUBDIR / ce.SETTINGS_FILE)
-        profile = (saved or {}).get("profile") or ce.DEFAULTS["profile"]
+        # GRID-04: the project's grid code (its setting, else the last run's, else the default).
+        from services import grid_code_setting
+
+        code = grid_code_setting.resolve(project)
+        if code["unreadable"]:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "grid_code_setting_unreadable", "message": code["unreadable"]})
+        if code["missing"] and code["source"] == "set":
+            # G4-2: the project's own setting no longer loads: named as the setting, never replaced.
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "unknown_grid_code_profile",
+                "message": f"The project's grid code {code['id']} is not found: it was deleted or renamed. "
+                           "Set the grid code again in Connection."})
+        if code["source"] == "set":
+            profile = code["id"]
+        else:
+            # No code set: the last run's, read as before GRID-04 (G4-5), so a saved settings file that is not
+            # a record is named as unreadable rather than taken as "no last run".
+            saved = _read_json(d / ce.SUBDIR / ce.SETTINGS_FILE)
+            profile = (saved or {}).get("profile") or ce.DEFAULTS["profile"]
     known = _known_profiles(codes)
     if known is not None and profile not in known:
         raise HTTPException(status_code=422, detail={
             "error_kind": "unknown_grid_code_profile",
             "message": f"unknown grid-code profile {profile!r}; known {sorted(known)}"})
-    nc = d / ce.NETWORK_FILE
-    n = None
-    if nc.is_file():
-        with ce._netcdf_lock():
-            n = pypsa.Network(str(nc))
-    record, edited = _active_study(d)
-    out = grid_readiness(d, n, profile, profile_dirs=(codes,), eh_study=record, study_edited=edited)
-    # SCORECARD-STALE-1: whether this profile is still the code the last campus run was held to.
-    out["profile"]["since_run"] = ce.grid_code_since_run(project, profile)
-    return out
+    # DC grid-readiness walkthrough 04: unsaved edits are read, not the saved file.
+    n, unsaved = _live_network(project) if source == "live" else (None, "saved")
+    if n is None:
+        nc = d / ce.NETWORK_FILE
+        if nc.is_file():
+            with ce._netcdf_lock():
+                n = pypsa.Network(str(nc))
+    return d, n, profile, codes, unsaved
+
+
+#: How long the scorecard waits for a busy network before it reads the saved file.
+LIVE_LOCK_TIMEOUT_S = 2.0
+
+
+def _live_network(project) -> tuple[Any, str]:
+    """A copy of the project's in-memory network when it is loaded, with
+    ``"live"`` (it holds every edit, saved or not); ``(None, "saved")`` when
+    it is not loaded; ``(None, "out_of_date")`` when its mutation lock stays
+    held (a solve), so the saved file is read and may lag unsaved edits."""
+    try:
+        from services import project_registry
+        from services.pypsa_service import PyPSAService
+
+        # The registry key is the project's org and uuid: only the context of the
+        # project the route authorised is read (GK A L2).
+        ctx = PyPSAService.get_context(project_registry.registry_key(project))
+    except Exception:  # noqa: BLE001 — not loaded reads the saved file
+        return None, "saved"
+    if ctx is None:
+        return None, "saved"
+    lock = ctx.mutation_lock
+    if not lock.acquire(timeout=LIVE_LOCK_TIMEOUT_S):
+        return None, "out_of_date"
+    try:
+        from services.study.findings import copy_network
+
+        live = copy_network(ctx.network)  # a solved network holds its solver model, which PyPSA will not copy
+        live._solve_edited = _edited_since_solve(ctx)
+        return live, "live"
+    finally:
+        lock.release()
 
 
 def _known_profiles(codes: pathlib.Path) -> set | None:

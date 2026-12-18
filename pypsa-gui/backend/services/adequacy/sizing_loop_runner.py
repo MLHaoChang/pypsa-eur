@@ -1,0 +1,975 @@
+"""The asset-sizing loop runner (AS-06, `.scratch/asset-sizing-loop/issues/06-sizing-loop-runner.md`).
+
+Wires `services.adequacy.sizing_loop.run_sizing_loop` to real solves and the forward checks:
+
+* **solve**: one LP on a private copy of the network, through the project solve's own extra_functionality chain
+  (`solver_service.build_lp_chain`: user code, curtailment cost, capex budget, ENS cap, import-energy cap, reserve
+  margin, island, the AS rows, commercial bindings, objective scale), after the commercial layer (AS-20:
+  `apply_commercial_for_solve`, undone after the round, never committed), the energization schedule and the
+  modelling assumptions are applied to the copy, and `n.optimize`. Not `run_simulation`: that publishes a sizing
+  record, a DSR commit, commercial terms and solve state for the open project, and the loop must leave the
+  project as it found it. The runner writes nothing of the caller's network or config; applying a result is
+  AS-10's job. Settings whose pre-solve step the copy does not reproduce are refused by name (`refusals`):
+  commercial terms other than a per-hour energy tariff, Capacity > sizing off. What the loop
+  does not follow is named in `basis_note`:
+  a rolling, myopic or SCLOPF solve (the loop sizes one full-horizon LP), unit commitment and the project's
+  solver options, and a missing tsam (the inner rounds then solve, and are labelled, full year). The transforms'
+  restores run once that round's forward checks are done (the last round's after the sheet), so one solved copy is
+  alive at a time and the open project's transient rows are left as found; the loop marks and clears them on a private `solving_context`, never the project's. A stop request lands between rounds and
+  inside a solve: `runtime._AbortWatcher` interrupts a running LP, and the loop ends `aborted`. Inner rounds solve a tsam-reduced year (`services.time_aggregation_service`, the limited-foresight
+  clustering, with `SolverConfig.lf_*`); the final solve is the full year, and its forward pass gives the verdict.
+* **forward**: the checks on the solved, fixed capacities. Each is a scalar check with gridspine or the AS
+  helpers:
+
+  - transformer: peak flow / pf rounded up to the library; a frozen size that the flow outgrows, or a flow past
+    the largest size, cuts the import flow;
+  - pq: the exact PQ circle of each PCS (`gridspine.static.campus_reactive.pcs_s_mva`) plus the STATCOM,
+    against the worst hour's need; a shortfall raises the PQ margin;
+  - escr: (S_sc + credit x GFM MVA) / P_n; a shortfall raises the GFM floor, or is unresolved without a GFM store;
+  - smoothing: sum P_sm and E_sm against the AS-03 floors of the envelope (`floors_from_envelope`);
+  - pst: gridspine's analytic Pst on the AS-04 voltage-form step with the Q_dyn the steady need leaves
+    (`campus_reactive.statcom_split`), S_sc,min = S_k'' / c; a breach tightens the Pst row
+    (`sizing_cuts.tightened_pst_rhs`);
+  - harmonics: an optional filter-cost callable, never a cut;
+  - campus_flow, campus_reactive, grid_readiness, gfm_tuning: optional adapters that need a campus model;
+    one not given is named as not run.
+
+After a converged run the AS-07 control-settings sheet is built from the final solve, while its model is still
+attached, and written next to `dyr_path` when one is given.
+
+Assumed values, marked as such (SAGC-1): tan phi_swing 0.1 (the GPU load's reactive swing per MW needs vendor
+data), X/R 4 (`flicker_inputs.DEFAULT_XR`) unless the project enters its PoC X/R (`project_inputs`, AS-17b), the
+GFM fault-current credit 1.2 pu, ESCR >= 3.
+"""
+from __future__ import annotations
+
+import contextlib
+import copy
+import dataclasses
+import logging
+import math
+import threading
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+
+from services.adequacy import bess_four_stage as bfs
+from services.adequacy import sizing_loop as sl
+from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
+from services.solver import sizing_cuts as sc
+from services.solver.envelope_floors import _flagged, floors_from_envelope
+from services.solver.load_smoothing_store import floors_with_smoothing
+from services.solver.pcs_statcom import pcs_statcom_tags, solution
+from services.solver.runtime import _AbortWatcher
+from services.solver.vintage_store import _frozen_vintage_store
+
+logger = logging.getLogger(__name__)
+
+#: The checks that need a campus model; each runs only through an adapter the caller supplies.
+CAMPUS_CHECKS = ("campus_flow", "campus_reactive", "grid_readiness", "gfm_tuning")
+#: The load's reactive swing per MW of active swing when the envelope gives none. Assumed: needs vendor data.
+TAN_PHI_SWING_ASSUMED = 0.1
+#: Fault-current credit per MVA of grid-forming converter, pu (assumed).
+GFM_CREDIT = 1.2
+ESCR_MIN = 3.0
+#: Where `SizingInputs.xr` came from (AS-17b): the request's own, the project's `poc_xr`, or `DEFAULT_XR`.
+XR_SOURCE_REQUEST, XR_SOURCE_PROJECT, XR_SOURCE_ASSUMED = "request", "project", "assumed"
+XR_SOURCES = (XR_SOURCE_REQUEST, XR_SOURCE_PROJECT, XR_SOURCE_ASSUMED)
+#: DC chain 25: how the inner rounds commit units. "project": as the project solve does (`solver_service.plan_uc`
+#: and `full_solve_uc`: process and island UC keywords, MIP gap and time limit). "relaxed": the speed path, the
+#: inner rounds solve linearised UC and the full-year solve commits as the project does.
+UC_INNER = ("project", "relaxed")
+#: A row's `info["uc"]`: how its solve committed units.
+UC_NONE, UC_BINARY, UC_LINEARISED, UC_RELAXED = "none", "binary", "linearised", "relaxed"
+#: What every result's sizes rest on, before the per-setting lines of `basis_lines`.
+BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functionality chain "
+              "(solver_service.build_lp_chain), energization and modelling assumptions, on a private copy")
+
+
+#: The only `commercial` keys with no effect on a solve's LP: the PoC link and timezone are read by the
+#: connection agreement and the price adders, the site party by contract checks, and the value flows
+#: only after the solve (participants, results, finance case). An allowlist: any other truthy key
+#: (a contract, connection, price ref, a key added later) refuses (GK A, #1711).
+COMMERCIAL_NO_LP_KEYS = frozenset({"poc_link", "site_party", "timezone", "value_flows"})
+#: The `commercial` keys the loop applies itself, per solve, as the project solve does (AS-20): the import tariff,
+#: admitted while its LP terms are per-hour energy adders (`_tariff_refusals`).
+COMMERCIAL_APPLIED_KEYS = frozenset({"import_tariff", "import_tariff_id", "import_tariff_ref"})
+_COMMERCIAL_LINE = ("sizing loop: commercial bindings are set on this project and are not applied to the loop "
+                    "(the PoC price writer and connection agreement run only in a project solve)")
+
+
+def _tariff_refusals(commercial: dict) -> list[str]:
+    """The tariff items the loop cannot carry: its inner rounds solve a reduced year, so a month's peak or volume
+    and a year's capacity peak are not the project's. Per-hour energy adders land on the kept hours as they are."""
+    from pydantic import ValidationError
+
+    from models.commercial import CommercialConfig
+    from services.commercial import lp_bindings as lp
+
+    try:
+        cfg = CommercialConfig.model_validate(commercial)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return [f"sizing loop: commercial bindings are set on this project and cannot be read "
+                f"({'.'.join(str(x) for x in first['loc'])}: {first['msg']})"]
+    out = []
+    for what, items in (("demand charges", lp.demand_lp_items(cfg)), ("tiered energy rates", lp._energy_tiered(cfg)),
+                        ("capacity charges", lp.capacity_lp_items(cfg))):
+        if items:
+            out.append(f"sizing loop: the import tariff's {what} ({', '.join(i.id for i in items)}) are not "
+                       "applied to the loop: its inner rounds solve a reduced year, so a month's peak or volume and "
+                       "a year's capacity peak are not the project's")
+    return out
+
+
+def refusals(config) -> list[str]:
+    """One line per project setting whose pre-solve step the loop does not reproduce on its copy."""
+    out = []
+    commercial = getattr(config, "commercial", None)
+    if commercial:
+        if not isinstance(commercial, dict) or any(
+                v for k, v in commercial.items() if k not in COMMERCIAL_NO_LP_KEYS | COMMERCIAL_APPLIED_KEYS):
+            out.append(_COMMERCIAL_LINE)
+        elif any(commercial.get(k) for k in COMMERCIAL_APPLIED_KEYS):
+            out.extend(_tariff_refusals(commercial))
+    if getattr(config, "fixed_sizes", "off") != "off":
+        out.append("sizing loop: Capacity > sizing is off for this project; the loop sizes, so turn sizing on")
+    if _linked_days(config):
+        # The linked days chain storage within one full-horizon LP (DC-CHAIN-D5); a rolling, myopic or SCLOPF
+        # project would read them as a time base its own solve never uses.
+        mode = getattr(config, "solve_strategy", "full")
+        if mode in ("rolling", "myopic"):
+            out.append(f"sizing loop: the linked representative days (lf_time_base monthly_linked) are for a "
+                       f"full-horizon solve; this project solves {mode}")
+        if getattr(config, "sclopf", False):
+            out.append("sizing loop: the linked representative days (lf_time_base monthly_linked) are not combined "
+                       "with security-constrained (SCLOPF) solves")
+    from services.solver.cfe_constraint import LABEL as _CFE_LABEL
+    from services.solver.cfe_constraint import CfeShareRefusal
+    from services.solver.cfe_constraint import target_of as _cfe_target
+
+    try:
+        cfe = _cfe_target(config)
+    except CfeShareRefusal as exc:
+        out.append(f"sizing loop: {exc}")
+        cfe = None
+    if cfe is not None:
+        out.append(f"sizing loop: the {_CFE_LABEL.lower()} ({cfe * 100:g} % hourly matched) is set for this "
+                   "project; the loop's inner rounds solve a reduced year, where an hourly-matched share is "
+                   "not the project's, so unset the target to run the loop")
+    return out
+
+
+def _linked_days(config) -> bool:
+    return str(getattr(config, "lf_time_base", "clustered")) == "monthly_linked"
+
+
+def linked_days_line(config, info: dict) -> str:
+    """The `basis_note` line of reduced rounds on the linked representative days, from the reduction `info` of a
+    round (`reduce_year`): the day count and hours are the network's, not a calendar year's."""
+    pick = "peak-load day" if getattr(config, "lf_day_selection", "medoid") == "peak_load" else "medoid day"
+    link = ("storage SOC chained day to day" if getattr(config, "lf_linkage", True)
+            else "linkage off: each day's storage cycles on its own")
+    days, hours = int(info["typical_periods"]), float(info["hours"])
+    return (f"inner rounds solve {days} linked representative day{'s' if days != 1 else ''} (one {pick} per "
+            f"month, {hours:g} h, weighted by the month's days; {link}); unit commitment, ramp limits, the island "
+            "rows and the envelope SOC terms run on from one representative day's last step into the next day's "
+            "first, and a day's repeats within its month are not joined to each other; the final round solves "
+            "the full year")
+
+
+def basis_lines(config, network=None) -> list[str]:
+    """One line per project solve option the loop's single full-horizon LP does not follow."""
+    out = []
+    mode = getattr(config, "solve_strategy", "full")
+    if mode in ("rolling", "myopic"):
+        out.append(f"the project solves {mode}; the loop sizes one full-horizon LP")
+    if getattr(config, "sclopf", False):
+        out.append("the project solves security-constrained (SCLOPF); the loop sizes the plain LOPF")
+    if (getattr(config, "extra_functionality_code", "") or "").strip():
+        out.append("the project's extra_functionality code is applied in the loop")
+    if network is not None:
+        from services.solver import process_uc
+
+        gens, links = process_uc.committable_counts(network)
+        if gens or links:
+            k = gens + links
+            out.append(f"The {_plural(k, 'committable unit')} {'is' if k == 1 else 'are'} committed as the project "
+                       f"solve commits {'it' if k == 1 else 'them'}, with its unit-commitment settings, MIP gap and "
+                       "time limit. On the reduced year, start-ups and minimum up and down times across "
+                       "representative-period joins are approximate.")
+    from services.solver import scuc
+
+    if scuc.enabled(config):
+        out.append("Every solve includes the generator-contingency rows (SCUC), as the project solve does.")
+    if getattr(config, "solver_options", None) or not getattr(config, "presolve_enabled", True):
+        out.append("the project's solver and presolve options are not merged; the loop uses its own solver_options")
+    return out
+
+
+#: A failed row's `kind` when its MIP hit the time limit with no incumbent (GK A U5).
+KIND_MIP_NO_INCUMBENT = "mip_time_limit_no_incumbent"
+
+
+def _plural(k: int, word: str) -> str:
+    return f"{k} {word}" + ("" if k == 1 else "s")
+
+
+def _who(row: dict) -> str:
+    return "Full year" if row.get("basis") == "full_year" else f"Round {row.get('round')}"
+
+
+def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
+    """DC chain 25: `uc_inner`, the verdict row's `committed` units and its `committed_basis` (`UC_*`), and
+    `uc_lines` for the basis note. GK A U5: each MIP stop is a basis sentence per solve, and the verdict says the
+    MIP stopped early; a time limit with no incumbent is the failed verdict's own sentence. U4: a verdict whose
+    units were committed only relaxed says so in the verdict itself. Wording: UX (48) on #2691."""
+    out["uc_inner"] = inp.uc_inner
+    rows = list(out.get("rounds", []))
+    if out.get("final") and all(out["final"] is not r for r in rows):   # `final` is the verdict row: a round or
+        rows.append(out["final"])                                        # the full-year solve's
+    solved = [r for r in rows if "uc" in (r.get("info") or {})]
+    basis = (out.get("final") or {}).get("info") or {}           # the verdict row's own solve, never an earlier one
+    out["committed_basis"] = basis.get("uc")
+    out["committed"] = basis.get("committed")
+    lines = []
+    stops = [r for r in rows if (r.get("info") or {}).get("mip")]
+    for r in stops:
+        lines.append(f"{_who(r)}: {r['info']['mip']}.")
+    if stops:
+        out["verdict"] = (f"{out['verdict']}. The MIP stopped before proving optimality in "
+                          f"{_plural(len(stops), 'solve')}. The basis note names each.")
+    last = out.get("final") or {}
+    if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
+        limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
+        who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
+        out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
+    if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
+        out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
+                          "linearised, not binary.")
+    if inp.uc_inner == "relaxed" and any(r["info"].get("uc") == UC_RELAXED for r in solved):
+        lines.append("The inner rounds use relaxed unit commitment for speed. The full-year solve commits the units "
+                     "as the project solve does.")
+    out["uc_lines"] = lines
+
+
+def _join_basis(lines: list[str]) -> str:
+    """The basis note: lines joined by "; ", or by a space after a line that ends a sentence (GK A nit on #2691)."""
+    out = ""
+    for line in lines:
+        out = line if not out else f"{out}{' ' if out.endswith('.') else '; '}{line}"
+    return out
+
+
+def _tsam_available() -> bool:
+    try:
+        import tsam  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+class SizingLoopRefusal(ValueError):
+    """The network or inputs cannot carry the sizing loop."""
+
+
+@dataclasses.dataclass
+class SizingInputs:
+    """What the loop needs beyond the network. `envelope` is a `dynamic_envelope` result (its `phases` and `max`).
+    `xr` is the PoC X/R; with none, `DEFAULT_XR` (assumed). `xr_source` says where it came from: "request" (the
+    caller's own), "project" (the project's `poc_xr`, set only by `project_inputs`) or "assumed".
+    `harmonics(n, sizes)` and each `campus` adapter `(n, result)` read the solved round: n.* results are in EUR
+    (objective scale reversed); n.model duals and n.model.objective.value stay in solver scale."""
+
+    link: str
+    envelope: dict
+    ramp_mw_per_min: float
+    sk_mva: float
+    pst_limit: float
+    transformer_library_mva: tuple
+    xr: float | None = None
+    xr_source: str | None = None
+    tan_phi_swing: float | None = None
+    escr_min: float = ESCR_MIN
+    gfm_credit: float = GFM_CREDIT
+    p_n_mw: float | None = None
+    reduce: bool = True
+    #: DC chain 25: `UC_INNER`; "relaxed" needs `reduce` (its full-year solve is what commits binary).
+    uc_inner: str = "project"
+    harmonics: Callable | None = None
+    campus: dict = dataclasses.field(default_factory=dict)
+    dyr_path: str | None = None
+    #: DC chain 07: `{power_floor_mw, energy_floor_mwh}` a current smoothing run simulated
+    #: (`load_smoothing_store.smoothing_floors`); each raises its closed-form floor (`sizing_floor`). None: the
+    #: closed form alone.
+    simulated_floors: dict | None = None
+    #: DC chain 19, read only by the BESS requirement table (`bess_four_stage`), never by a solve: the
+    #: `dc_backup.size_bess` result, the issue 17 availability target (a fraction) and one string's reliability.
+    backup_sizing: dict | None = None
+    availability_target: float | None = None
+    string_reliability: bfs.StringReliability | None = None
+    #: DC chain 19 PR 2: why a stage-4 input could not be read from the project (`bess_stage4_inputs`); the
+    #: table's `notes` carry them.
+    bess_input_notes: list = dataclasses.field(default_factory=list)
+    #: The study-basis criterion `availability_target` was converted from (`bess_stage4_inputs`).
+    availability_basis: dict | None = None
+
+    def __post_init__(self):
+        if self.xr is None:
+            self.xr, self.xr_source = DEFAULT_XR, XR_SOURCE_ASSUMED
+        elif self.xr_source is None:
+            self.xr_source = XR_SOURCE_REQUEST
+        if self.xr_source not in XR_SOURCES:
+            raise SizingLoopRefusal(f"xr_source must be one of {', '.join(XR_SOURCES)}, got {self.xr_source!r}")
+        if self.uc_inner not in UC_INNER:
+            raise SizingLoopRefusal(f"uc_inner must be one of {', '.join(UC_INNER)}, got {self.uc_inner}")
+        if self.uc_inner == "relaxed" and not self.reduce:
+            # GK A U4: a relaxed verdict is never certified; only the full-year solve after reduced rounds commits.
+            raise SizingLoopRefusal("uc_inner relaxed needs reduce on: the full-year solve after the reduced rounds "
+                                    "is what commits the units as the project does")
+        if isinstance(self.string_reliability, dict):           # a request body's JSON
+            try:
+                self.string_reliability = bfs.StringReliability(**self.string_reliability)
+            except TypeError as exc:
+                raise SizingLoopRefusal(f"string_reliability needs q, mttr_hours and source ({exc})") from None
+
+
+# ── inputs ──────────────────────────────────────────────────────────────────
+
+
+def _request_xr(v) -> float:
+    """A request's `xr` as a float: a number, or a string that reads as one ("2" → 2.0). A bool, a string that is
+    not a number or anything else is refused with the reason, so a typed-wrong value never reaches the Pst check."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise SizingLoopRefusal(f"xr must be a number, got {type(v).__name__}")
+    try:
+        return float(v)
+    except ValueError:
+        raise SizingLoopRefusal("xr must be a number, got a text that is not one") from None
+
+
+def project_inputs(inputs: dict, project_dir) -> dict:
+    """`inputs` (the `SizingInputs` fields) for a run on the project at `project_dir`, with the PoC X/R resolved:
+    the request's own `xr`, else the project's (AS-17 `poc_xr`), else `DEFAULT_XR` (assumed). Each path still
+    goes through `_check_inputs`. `xr_source` is the server's to set, so a request carrying one is refused.
+    `inputs` is not changed."""
+    from services.project_settings import poc_xr
+
+    if "xr_source" in inputs:
+        raise SizingLoopRefusal("xr_source is not an input: it is set from where the X/R comes from")
+    if inputs.get("xr") is not None:
+        return {**inputs, "xr": _request_xr(inputs["xr"]), "xr_source": XR_SOURCE_REQUEST}
+    xr = poc_xr(project_dir)
+    if xr is None:
+        return {**inputs, "xr": None, "xr_source": XR_SOURCE_ASSUMED}
+    return {**inputs, "xr": xr, "xr_source": XR_SOURCE_PROJECT}
+
+
+def xr_note(inp: SizingInputs) -> str:
+    """The X/R the Pst check used, and where it came from."""
+    words = {XR_SOURCE_REQUEST: "given for this run", XR_SOURCE_PROJECT: "entered for the project",
+             XR_SOURCE_ASSUMED: XR_ASSUMED}[inp.xr_source]
+    return f"X/R {inp.xr:g} ({words})"
+
+
+def _envelope_max(env: dict) -> dict:
+    mx = env.get("max") or {}
+    for key in ("swing_mw", "oscillation_amplitude_mw", "oscillation_period_s"):
+        if mx.get(key) is None:
+            raise SizingLoopRefusal(f"the envelope's max has no {key}")
+    return mx
+
+
+def _check_inputs(n, inp: SizingInputs) -> None:
+    if inp.link not in n.links.index:
+        raise SizingLoopRefusal(f"link {inp.link} is not in the network")
+    _, links = pcs_statcom_tags(n)
+    if links is None or inp.link not in links.index:
+        raise SizingLoopRefusal(f"link {inp.link} carries no AS-05 PQ tags; the PQ and Pst checks need them")
+    if not inp.transformer_library_mva:
+        raise SizingLoopRefusal("the transformer library is empty")
+    for name, v in (("sk_mva", inp.sk_mva), ("pst_limit", inp.pst_limit), ("ramp_mw_per_min", inp.ramp_mw_per_min),
+                    ("xr", inp.xr)):
+        if not (math.isfinite(float(v)) and float(v) > 0):
+            raise SizingLoopRefusal(f"{name} must be > 0, got {v}")
+    if float(_envelope_max(inp.envelope)["oscillation_period_s"]) <= 0:
+        raise SizingLoopRefusal("the envelope's oscillation period must be > 0")
+    if inp.uc_inner == "relaxed":
+        from services.solver import process_uc
+
+        process_uc.refuse_linearised_modular(n, {"linearized_unit_commitment": True}, error=SizingLoopRefusal)
+
+
+# ── the reduced year ────────────────────────────────────────────────────────
+
+
+class _PeriodView:
+    """The single-period MultiIndex view `aggregate_period_snapshots` reads (snapshots, load and availability
+    profiles, objective weights), over a network without investment periods. Snapshots that are not timestamps
+    (a RangeIndex) are read as hourly, so tsam's step length is an hour, not a nanosecond."""
+
+    def __init__(self, n):
+        sns = n.snapshots
+        self.timesteps = sns if isinstance(sns, pd.DatetimeIndex) else pd.date_range("2001-01-01", periods=len(sns),
+                                                                                     freq="h")
+        idx = pd.MultiIndex.from_product([[0], self.timesteps], names=["period", "timestep"])
+        self.snapshots = idx
+        self.snapshot_weightings = pd.DataFrame(n.snapshot_weightings.to_numpy(), index=idx,
+                                                columns=n.snapshot_weightings.columns)
+        self.loads_t = _Frames(p_set=_reindex(n.loads_t.p_set, idx))
+        self.generators_t = _Frames(p_max_pu=_reindex(n.generators_t.p_max_pu, idx))
+
+
+class _Frames:
+    def __init__(self, **frames):
+        self.__dict__.update(frames)
+
+
+def _reindex(frame: pd.DataFrame, idx: pd.MultiIndex) -> pd.DataFrame:
+    out = frame.copy()
+    out.index = idx[: len(out)] if len(out) == len(idx) else idx[:0]
+    return out
+
+
+def _forget(view) -> None:
+    """Drop the clustering cache's entries for `view`: they are keyed by id(view), which a later object may reuse
+    once this one is freed."""
+    from services import time_aggregation_service as tas
+
+    with tas._cache_lock:
+        for key in [k for k in tas._cache if k[0] == id(view)]:
+            del tas._cache[key]
+
+
+def reduce_year(n, config) -> tuple[object, dict]:
+    """A copy of `n` on tsam's representative snapshots, weighted to the full year, and `{"snapshots",
+    "of", "typical_periods"}`. Falls back to the full year where the limited-foresight clustering does."""
+    from services.time_aggregation_service import aggregate_period_snapshots
+
+    if isinstance(n.snapshots, pd.MultiIndex):
+        raise SizingLoopRefusal("the sizing loop solves one investment period; run the periods myopically")
+    view = _PeriodView(n)
+    try:
+        agg = aggregate_period_snapshots(view, 0, config)
+    finally:
+        _forget(view)
+    keep = n.snapshots[view.timesteps.get_indexer(agg.snapshots.get_level_values(1))]
+    out = n.copy()
+    if agg.mode == "monthly_linked":
+        # Twelve linked days (DC-CHAIN-D5): the month weights and the SOC chain the LP reads (linked_periods).
+        from services.solver.linked_periods import apply_linked_days
+
+        apply_linked_days(out, agg, keep)
+        return out, {"snapshots": len(out.snapshots), "of": len(n.snapshots), "typical_periods": agg.typical_periods,
+                     "reduced": True, "time_base": "monthly_linked", "linkage": agg.linkage,
+                     "hours": float(out.snapshot_weightings.stores.sum())}
+    reduced = len(keep) < len(n.snapshots)
+    if reduced:
+        # tsam's weight is cluster size x the objective weight; each column takes the cluster size x its own.
+        orig = n.snapshot_weightings.loc[keep]
+        count = pd.Series(agg.weights.to_numpy(), index=keep) / orig["objective"]
+        out.set_snapshots(keep)
+        for col in out.snapshot_weightings.columns:
+            out.snapshot_weightings[col] = orig[col] * count
+    return out, {"snapshots": len(out.snapshots), "of": len(n.snapshots), "typical_periods": agg.typical_periods,
+                 "reduced": reduced}
+
+
+# ── one solve ───────────────────────────────────────────────────────────────
+
+
+def _config_with_floors(config, cuts: dict):
+    cfg = copy.deepcopy(config)
+    floors = dict(getattr(cfg, "envelope_floors", None) or {})
+    for key, cut in (("power_floor_mw", "p_floor_mw"), ("energy_floor_mwh", "e_floor_mwh")):
+        if cut in cuts:
+            floors[key] = max(float(floors.get(key) or 0.0), cuts[cut])
+    cfg.envelope_floors = floors or None
+    return cfg
+
+
+def _freeze(n, link: str, size_mva: float) -> None:
+    n.links.at[link, "p_nom"] = size_mva
+    n.links.at[link, "p_nom_extendable"] = False
+    pu = max(n.get_switchable_as_dense("Link", "p_max_pu")[link].abs().max(),
+             n.get_switchable_as_dense("Link", "p_min_pu")[link].abs().max())
+    n.links.at[link, "pq_s_n_mva"] = size_mva           # AS-05: resize the loss chord with the transformer
+    n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
+
+
+def _prepare(n, cfg, undo: list) -> dict:
+    """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
+    Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
+    open project's transient rows, and only their restore clears them."""
+    from services import fuel_curve
+    from services import solver_service as ss
+    from services.adequacy.energization import apply_energization
+    from services.commercial import connection
+
+    # homer-parity 02a (GK B ruling 1, option A): stage the fuel curve costs on the copy, then build the chain
+    # before the transforms, as `run_simulation` does: the chain reads the network as the solve starts, and a CO2
+    # price's cost series is not a user's. Every other wrap reads the network inside its callback.
+    fuel_curve.apply(n, stamp=False)
+    kw = {"extra_functionality": ss.build_lp_chain(n, cfg, None)}
+    # AS-20: the commercial layer for this solve, as `run_simulation` applies it (before energization and the
+    # assumptions, so its undo runs after theirs); never committed. One full-horizon LP: strategy "full".
+    undo.append(connection.apply_commercial_for_solve(
+        n, getattr(cfg, "commercial", None), solve_strategy="full",
+        multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
+    undo.append(apply_energization(n))
+    undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
+    if getattr(cfg, "transmission_losses", False):
+        kw["transmission_losses"] = ss._compute_loss_atol(n)
+    return kw
+
+
+def _nominal(frame, attr, name) -> float:
+    return float(frame.at[name, f"{attr}_opt" if bool(frame.at[name, f"{attr}_extendable"]) else attr])
+
+
+def _sum_var(m, var) -> float:
+    return float(m.variables[var].solution.sum()) if var in m.variables else 0.0
+
+
+def _sizes(n, link: str) -> dict:
+    m = n.model
+    pq = solution(n)
+    sizes = {link: _nominal(n.links, "p_nom", link), "q_ss": pq["q_ss"], "q_dyn": pq["q_dyn"],
+             "p_sm": _sum_var(m, "EnvelopeFloor-p_smooth"), "e_sm": _sum_var(m, "EnvelopeFloor-e_smooth")}
+    for s in n.stores.index:
+        sizes[f"store:{s}"] = _nominal(n.stores, "e_nom", s)
+        ch = n.stores.at[s, "charger"] if "charger" in n.stores.columns else None
+        if isinstance(ch, str) and ch in n.links.index:
+            sizes[f"charger:{s}"] = _nominal(n.links, "p_nom", ch)
+    for s, v in pq["s_x"].items():
+        sizes[f"s_x:{s}"] = float(v)
+    return sizes
+
+
+@contextlib.contextmanager
+def inner_uc(n, cfg, solver_options: dict | None, undo: list, *, solver_name: str, relaxed: bool):
+    """DC chain 25: `(optimize_kwargs, label)` for one inner solve of the copy `n`, built as run_simulation builds
+    them (GK A U1): `solver_service.plan_uc` (MIP knobs, process UC, the linearised-modular refusal), the plain
+    mode's relax (`process_uc.relax_for_plan`, its restore on `undo`, which the caller runs in a finally: U2) and
+    `solver_service.full_solve_uc` (the island's keywords) around the solve. `solver_options` are the loop's own
+    `optimize` keywords; their `solver_options` entry gains the MIP knobs. `relaxed` is the speed path."""
+    from services import solver_service as ss
+    from services.solver import process_uc
+
+    extra = dict(solver_options or {})
+    opts, proc = ss.plan_uc(n, cfg, dict(extra.pop("solver_options", None) or {}), solver_name=solver_name)
+    undo.append(process_uc.relax_for_plan(n, cfg))
+    with ss.full_solve_uc(n, cfg, proc) as uc_kwargs:
+        uc_kwargs, label = _inner_uc(n, uc_kwargs, relaxed)
+        yield {**uc_kwargs, **({"solver_options": opts} if opts else {}), **extra}, label
+
+
+def _inner_uc(n, uc_kwargs: dict, relaxed: bool) -> tuple[dict, str]:
+    """`(uc_kwargs, label)` of one solve after the plain relax: the speed path (`relaxed`) linearises every
+    committable unit; the label (`UC_*`) is what the solve committed with."""
+    from services.solver import process_uc
+
+    if not sum(process_uc.committable_counts(n)):
+        return uc_kwargs, UC_NONE
+    if relaxed:
+        return {**uc_kwargs, "linearized_unit_commitment": True}, UC_RELAXED
+    return uc_kwargs, UC_LINEARISED if uc_kwargs.get("linearized_unit_commitment") else UC_BINARY
+
+
+def _achieved_gap(n) -> float | None:
+    """The MIP's relative gap at its stop, where the solver reports one (HiGHS); else None."""
+    try:
+        gap = float(n.model.solver_model.getInfo().mip_gap)
+    except Exception:                                         # noqa: BLE001 - another solver, or no model kept
+        return None
+    return gap if math.isfinite(gap) else None
+
+
+#: An achieved gap at or below this is a proven optimum: the gap setting did not bind.
+_GAP_BINDS = 1e-6
+
+
+def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
+    """GK A U5: the MIP's stop, named only where it binds: the time limit, or a gap above `_GAP_BINDS`."""
+    gap = _achieved_gap(n)
+    if time_limit:
+        at = f", at gap {gap:.3g}" if gap is not None else ""
+        return f"the MIP stopped at its {float(getattr(cfg, 'mip_time_limit_s', 0) or 0):g} s time limit{at}"
+    if gap is not None and gap > _GAP_BINDS:
+        return f"the MIP stopped at gap {gap:.3g}, within its {float(getattr(cfg, 'mip_gap', 0.01)):.3g} limit"
+    return None
+
+
+def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+    """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
+    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
+    if info.get("uc") != UC_BINARY:
+        return "ok", condition
+    if condition == "time_limit":
+        limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
+        if not math.isfinite(float(n.objective)):
+            return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
+        info["mip"] = _mip_note(n, cfg, time_limit=True)
+        return "ok", "optimal"
+    note = _mip_note(n, cfg, time_limit=False)
+    if note:
+        info["mip"] = note
+    return "ok", condition
+
+
+def committed_units(n, base=None) -> list[dict]:
+    """DC chain 25: each committable unit's committed hours and start-ups over the year the solve represents (GK A
+    U6). Hours weigh `status` by the `generators` snapshot weighting (the hours a reduced or linked-day snapshot
+    stands for). Start-ups are a count: `start_up` times how many of the full year's snapshots each solved one
+    represents, its `generators` weighting over the same snapshot's in `base` (the unreduced network; 1 on the
+    full year or without `base`). Neither is discounted. On a linearised solve both are fractional."""
+    from services.solver import process_uc
+
+    w_h = n.snapshot_weightings["generators"].astype(float)
+    own = (base.snapshot_weightings["generators"].reindex(n.snapshots).astype(float) if base is not None
+           else w_h)
+    own = own.where(own > 0, w_h).fillna(w_h)                    # a snapshot the base lacks represents itself
+    w_s = w_h / own.where(own > 0, 1.0)
+    out = []
+    for comp, df, dyn in (("Generator", n.generators, n.generators_t), ("Link", n.links, n.links_t)):
+        for name in df.index[process_uc.committable_mask(df)]:
+            row = {"component": comp, "name": str(name)}
+            for key, attr, w in (("committed_h", "status", w_h), ("starts", "start_up", w_s)):
+                frame = dyn[attr] if attr in dyn else None
+                if frame is not None and name in frame.columns:
+                    row[key] = float((frame[name].astype(float) * w).sum())
+            out.append(row)
+    return out
+
+
+def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, solver_name: str = "highs",
+               solver_options: dict | None = None, stop_event=None, undo: list | None = None) -> dict:
+    """One LP under `state` (cuts, frozen) on a copy of `base`; the result `run_sizing_loop` reads, plus the
+    solved `network` for the forward pass. A stop request during the solve interrupts it (status "aborted").
+    The copy's transform restores go on `undo` for the caller to run once it has read the network; without
+    `undo` they run before returning."""
+    n, info = reduce_year(base, config) if reduce else (base.copy(), {"snapshots": len(base.snapshots),
+                                                                      "of": len(base.snapshots)})
+    info["basis"] = "reduced_year" if reduce and info.get("reduced") else "full_year"
+    from services.solver.link_ports import ensure_link_port_frames
+
+    ensure_link_port_frames(n)  # the private copy; study harness #42
+    cuts, frozen = state["cuts"], state["frozen"]
+    mx = _envelope_max(inp.envelope)
+    lp = {k: v for k, v in cuts.items() if k in sc.CUT_COLUMNS}
+    sc.tag_cuts(n, inp.link, lp, swing_mw=float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"]),
+                tan_phi_swing=_tan_phi(inp), xr=inp.xr)
+    if inp.link in frozen:
+        _freeze(n, inp.link, frozen[inp.link])
+    cfg = _config_with_floors(config, cuts)
+    watcher = _AbortWatcher(stop_event, threading.get_ident())
+    watcher.start()
+    own = undo is None
+    undo = [] if own else undo
+    vintages = dict(_frozen_vintage_store())
+    try:
+        watcher.arm()
+        kw = _prepare(n, cfg, undo)
+        with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
+                      relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
+            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
+        watcher.disarm()
+        # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
+        # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
+        from services.solver.objective import _rescale_results_for_objective
+
+        _rescale_results_for_objective(n)
+        if status != "ok":
+            return {"status": status, "condition": condition, "info": info}
+        status, condition = _classify_mip(n, cfg, condition, info)
+        if status != "ok":
+            return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
+        if info["uc"] != UC_NONE:
+            info["committed"] = committed_units(n, base)
+        return {"status": status, "condition": condition, "cost_eur": float(n.objective),
+                "sizes": _sizes(n, inp.link), "info": info, "network": n}
+    except KeyboardInterrupt:                                 # the watcher's interrupt: a stop request
+        return {"status": "aborted", "condition": "stopped during the solve", "info": info}
+    except Exception as exc:                                  # noqa: BLE001 - the controller reads a status
+        logger.exception("sizing loop: the solve raised")
+        # A fuel curve refusal (homer-parity 02a) reads as its user-facing words; anything else names its type.
+        from services.fuel_curve import FuelCurveError
+
+        if type(exc) is FuelCurveError:
+            return {"status": "error", "condition": str(exc), "kind": "fuel_curve_invalid", "info": info}
+        from services.commercial.lp_bindings import CommercialBindingError
+
+        if isinstance(exc, CommercialBindingError):                # AS-20: the project solve's condition key
+            return {"status": "error", "condition": str(exc), "kind": "commercial_binding_failed", "info": info}
+        return {"status": "error", "condition": f"{type(exc).__name__}: {exc}", "info": info}
+    finally:
+        watcher.disarm()
+        watcher.shutdown()
+        if own:
+            _restore(undo, vintages)
+
+
+def _restore(undo: list, vintages: dict | None = None) -> None:
+    """Run a copy's transform restores, last first, as run_simulation does, and empty `undo`; with `vintages`, put
+    the thread's frozen-vintage store back. The modelling assumptions mark VOLL and DSR slacks as transient rows,
+    and only their restore clears them."""
+    while undo:
+        try:
+            undo.pop()()
+        except Exception:                                     # noqa: BLE001 - one failed restore must not skip the rest
+            logger.exception("sizing loop: a restore raised")
+    if vintages is None:
+        return
+    store = _frozen_vintage_store()
+    store.clear()
+    store.update(vintages)
+
+
+# ── the forward pass ────────────────────────────────────────────────────────
+
+
+def _tan_phi(inp: SizingInputs) -> float:
+    if inp.tan_phi_swing is not None:
+        return float(inp.tan_phi_swing)
+    v = (inp.envelope.get("max") or {}).get("tan_phi_swing")
+    return TAN_PHI_SWING_ASSUMED if v is None else float(v)
+
+
+def _check(name, ok, *, lever="cut", cut=None, value=None, limit=None, note="", **kw) -> dict:
+    return {"name": name, "ok": bool(ok), "lever": lever, "cut": cut or {}, "value": value, "limit": limit,
+            "note": note, **kw}
+
+
+def _bus1_load(n, link, col) -> pd.Series:
+    frame = n.get_switchable_as_dense("Load", col)
+    return frame[n.loads.index[n.loads["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
+
+
+def _transformer(n, inp, state, flow) -> tuple[dict, float]:
+    pf = float(n.links.at[inp.link, "pq_pf"])
+    s_need = float(np.abs(flow).max()) / pf
+    lib = sorted(float(s) for s in inp.transformer_library_mva)
+    up = next((s for s in lib if s >= s_need - 1e-6), None)
+    frozen = state["frozen"].get(inp.link)
+    s_n = frozen if frozen is not None else (up or lib[-1])
+    if frozen is not None and s_need > frozen + 1e-6:
+        return _check("transformer", False, cut={"import_cap_mw": frozen * pf}, value=s_need, limit=frozen,
+                      note="the flow outgrows the frozen transformer"), s_n
+    if up is None:
+        return _check("transformer", False, cut={"import_cap_mw": lib[-1] * pf}, value=s_need, limit=lib[-1],
+                      note="the flow needs more than the largest library transformer"), s_n
+    return _check("transformer", True, value=s_need, limit=s_n, library={inp.link: up}), s_n
+
+
+def _gridspine():
+    """(campus_reactive, flicker, island_sc_seq, strength), or a refusal naming what the build lacks."""
+    try:
+        from gridspine.static import campus_reactive, flicker, island_sc_seq, strength
+    except ImportError as exc:  # pragma: no cover - build-shape branch
+        raise SizingLoopRefusal(f"the sizing loop's forward checks need gridspine ({exc})") from exc
+    return campus_reactive, flicker, island_sc_seq, strength
+
+
+def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
+    cr = _gridspine()[0]
+    pcs_s_mva, statcom_split = cr.pcs_s_mva, cr.statcom_split
+    t = n.links.loc[inp.link]
+    q_load = _bus1_load(n, inp.link, "q_set").reindex(flow.index).to_numpy()
+    p = flow.to_numpy()
+    q_need = float((q_load + float(t["pq_x_pu"]) * (p / float(t["pq_pf"])) ** 2 / s_n
+                    - math.tan(math.acos(float(t["pq_pf_req"]))) * p).max())   # signed, as AS-05's pq row
+    pq = solution(n)
+    q_pcs = 0.0
+    for s, s_x in pq["s_x"].items():
+        p_mw = _nominal(n.links, "p_nom", n.stores.at[s, "charger"])
+        q_pcs += math.sqrt(max(pcs_s_mva(p_mw, float(s_x)) ** 2 - p_mw ** 2, 0.0))
+    statcom = pq["q_ss"] + pq["q_dyn"]
+    steady_need = max(0.0, q_need - q_pcs)
+    _, q_dyn_free = statcom_split(statcom, steady_need)
+    short = steady_need - statcom
+    if short > 1e-3:
+        margin = state["cuts"].get("pq_margin_mvar", 0.0) + short
+        return _check("pq", False, cut={"pq_margin_mvar": margin}, value=q_pcs + statcom, limit=q_need), q_dyn_free
+    return _check("pq", True, value=q_pcs + statcom, limit=q_need), q_dyn_free
+
+
+def _escr(n, inp, sizes) -> dict:
+    gfm = sc._gfm_stores(n)
+    gfm_mva = sum(sizes.get(f"charger:{s}", 0.0) + sizes.get(f"s_x:{s}", 0.0) for s in gfm)
+    p_n = inp.p_n_mw if inp.p_n_mw is not None else float(_bus1_load(n, inp.link, "p_set").max())
+    if not p_n > 0:
+        raise SizingLoopRefusal(f"P_n must be > 0 for the ESCR check, got {p_n}")
+    escr = _gridspine()[3].escr(inp.sk_mva + inp.gfm_credit * gfm_mva, 0.0, p_n)   # no shunt Mvar here
+    if escr >= inp.escr_min - 1e-9:
+        return _check("escr", True, value=escr, limit=inp.escr_min)
+    if not gfm:
+        return _check("escr", False, lever="none", value=escr, limit=inp.escr_min,
+                      note="no grid-forming store is offered; the grid alone sets the ESCR")
+    return _check("escr", False, cut={"gfm_mva_min": sc.gfm_mva_min(inp.escr_min, p_n, inp.sk_mva, inp.gfm_credit)},
+                  value=escr, limit=inp.escr_min)
+
+
+def _smoothing_floors(inp) -> tuple[dict, dict]:
+    """The closed-form smoothing floors and the floors the LP takes (raised by a current smoothing run)."""
+    closed = floors_from_envelope(inp.envelope, inp.ramp_mw_per_min)
+    return closed, floors_with_smoothing(closed, inp.simulated_floors)
+
+
+def _smoothing(n, inp, sizes) -> dict:
+    closed, floors = _smoothing_floors(inp)
+    p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
+    # DC07-FLOORS-1: the floor is the larger of the two, and both are shown. Without a run nothing is added.
+    shown = {} if inp.simulated_floors is None else {
+        "floors": {"closed_form": {k: closed[k] for k in floors}, "simulated": dict(inp.simulated_floors)}}
+    ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
+    if ok:
+        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, **shown)
+    if not _flagged(n.stores, "smoothing_tier"):
+        return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
+                      note="no store is flagged smoothing_tier", **shown)
+    return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
+                  limit=p_floor, **shown)
+
+
+def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
+    _, fl, sc_seq, _ = _gridspine()
+    c_factor = sc_seq.c_factor
+    mx = _envelope_max(inp.envelope)
+    swing = float(mx["swing_mw"]) + float(mx["oscillation_amplitude_mw"])
+    tan_phi = _tan_phi(inp)
+    r = fl.changes_per_min(60.0 / float(mx["oscillation_period_s"]))
+    sk_min = inp.sk_mva / c_factor(None, "max")
+    step = sc.pst_step_mva(swing, sizes["p_sm"], q_dyn_free, tan_phi, inp.xr)
+    d_pct = step / sk_min * 100.0
+    pst = fl.pst(d_pct, r)
+    if pst <= inp.pst_limit * (1 + 1e-6):
+        return _check("pst", True, value=pst, limit=inp.pst_limit, note=xr_note(inp))
+    rhs0 = sc.pst_rhs_mva(inp.pst_limit, r, inp.sk_mva)
+    d_lim_pct = rhs0 / sk_min * 100.0
+    step_lp = sc.pst_step_mva(swing, sizes["p_sm"], sizes["q_dyn"], tan_phi, inp.xr)
+    rhs = sc.tightened_pst_rhs(state["cuts"].get("pst_rhs_mva", rhs0), step_lp_mva=step_lp, d_pct=d_pct,
+                               d_lim_pct=d_lim_pct, sk_min_mva=sk_min)
+    return _check("pst", False, cut={"pst_rhs_mva": max(rhs, 0.0)}, value=pst, limit=inp.pst_limit,
+                  note=xr_note(inp))
+
+
+def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
+    """The forward pass on the solved, fixed capacities of `result["network"]`."""
+    n, sizes = result["network"], result["sizes"]
+    flow = n.links_t.p0[inp.link]
+    tr, s_n = _transformer(n, inp, state, flow)
+    pq, q_dyn_free = _pq(n, inp, state, flow, s_n)
+    checks = [tr, pq, _escr(n, inp, sizes), _smoothing(n, inp, sizes), _pst(n, inp, state, sizes, q_dyn_free)]
+    if inp.harmonics is not None:
+        cost = float(inp.harmonics(n, sizes) or 0.0)
+        checks.append(_check("harmonics", cost <= 0, lever="filter_cost", filter_cost_eur=cost))
+    for name in CAMPUS_CHECKS:
+        fn = inp.campus.get(name)
+        checks.append(_check(name, True, skipped=True, note="needs a campus model") if fn is None
+                      else {**fn(n, result), "name": name})
+    return checks
+
+
+# ── the loop ────────────────────────────────────────────────────────────────
+
+
+def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
+               freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
+               solver_options: dict | None = None, solve=None, storage_dir=None) -> dict:
+    """Run the sizing loop on a copy of `network`; `network` and `config` are left untouched. `solve` (tests)
+    replaces `solve_once` with the same signature. `storage_dir` is where the solves read the project's solve
+    sidecars (the island config, its cuts and campus file, the template marker, the grid limits): a private copy,
+    `front_runner._snapshot_sidecars`, as the front reads since DC coherence C#02 (C#18). The result is `run_sizing_loop`'s, plus `sheet` (the AS-07
+    control-settings sheet of a converged run, or None) and `sheet_paths`."""
+    refused = refusals(config)
+    if refused:
+        raise SizingLoopRefusal("; ".join(refused))
+    base = network.copy()
+    _check_inputs(base, inp)
+    solve = solve or solve_once
+    last: dict = {}
+    undo: list = []
+    vintages = dict(_frozen_vintage_store())
+    from services.project_context import ProjectContext
+    from services.pypsa_service import PyPSAService
+
+    # The transient marks, and the restore's clear of every mark, land on a private context, never the open
+    # project's (a project solve may hold marks there). Its sidecars are the caller's private copy.
+    with PyPSAService.solving_context(ProjectContext(network=base, storage_dir=storage_dir)):
+        try:
+            return _run(base, config, inp, solve, last, undo, max_rounds=max_rounds, freeze_after=freeze_after,
+                        stop_event=stop_event, on_iteration=on_iteration, solver_name=solver_name,
+                        solver_options=solver_options)
+        finally:
+            _restore(undo, vintages)                          # the last round's, after its checks and the sheet
+
+
+def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop_event, on_iteration, solver_name,
+         solver_options) -> dict:
+    def run(state, reduce):
+        # The previous round's forward checks are done: restore its copy now, so one solved copy is alive at a time.
+        _restore(undo)
+        last.pop("network", None)
+        try:
+            res = solve(base, config, inp, state, reduce=reduce, solver_name=solver_name,
+                        solver_options=solver_options, stop_event=stop_event, undo=undo)
+        except KeyboardInterrupt:
+            if stop_event is None or not stop_event.is_set():
+                raise
+            # The watcher's interrupt landed just outside solve_once's handler.
+            return {"status": "aborted", "condition": "stopped during the solve"}
+        if res.get("network") is not None:
+            last["network"] = res["network"]
+        return res
+
+    out = sl.run_sizing_loop(lambda s: run(s, inp.reduce), lambda r, s: forward_checks(r, s, inp),
+                             max_rounds=max_rounds, freeze_after=freeze_after,
+                             final_solve=(lambda s: run(s, False)) if inp.reduce else None,
+                             stop_event=stop_event, on_iteration=on_iteration)
+    lines = basis_lines(config, base)
+    linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
+    if inp.reduce and linked:
+        lines.append(linked_days_line(config, linked[0]))
+    if inp.reduce and any(r.get("info", {}).get("basis") == "full_year" for r in out["rounds"]
+                          if r.get("basis") == "rounds"):
+        lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
+                     else "the year reduction fell back to the full year for some inner rounds")
+    _label_uc(out, inp, config)
+    lines.extend(out.pop("uc_lines"))
+    out["basis_note"] = _join_basis([BASIS_NOTE, *lines])
+    out["xr"], out["xr_source"] = inp.xr, inp.xr_source           # AS-17b: the X/R the Pst check used
+    out["sheet"], out["sheet_paths"] = None, []
+    # GK A U4: a relaxed verdict is never handed off; only a converged run committed as the project does has a sheet.
+    if out["status"] == "converged" and out.get("committed_basis") != UC_RELAXED and last.get("network") is not None:
+        from services import control_settings
+
+        try:
+            out["sheet"] = control_settings.sheet_from_solved(last["network"], inp.envelope, inp.ramp_mw_per_min)
+        except control_settings.ControlSettingsError as exc:
+            out["warnings"].append(f"control-settings sheet not built: {exc}")
+        if out["sheet"] is not None and inp.dyr_path:
+            out["sheet_paths"] = [str(p) for p in control_settings.write_sheet(out["sheet"], inp.dyr_path)]
+    out["bess_requirement"] = bess_requirement(base, out, inp)
+    return out
+
+
+def bess_requirement(n, out: dict, inp: SizingInputs) -> dict | None:
+    """DC chain 19: the four-stage BESS requirement table on the verdict row's solved sizes; None when no round
+    solved. An add-on: it enters no cut, fingerprint or basis. A refused input is `{"refused": reason}`."""
+    sizes = (out.get("final") or {}).get("sizes")
+    if not sizes:
+        return None
+    try:
+        _, floors = _smoothing_floors(inp)
+        drivers = bfs.Drivers(smoothing_power_mw=floors["power_floor_mw"],
+                              smoothing_energy_mwh=floors["energy_floor_mwh"], backup=inp.backup_sizing,
+                              availability_target=inp.availability_target,
+                              string_reliability=inp.string_reliability,
+                              availability_basis=inp.availability_basis)
+        table = bfs.size(bfs.units_from_network(n, sizes), drivers)
+        table["notes"] = list(table["notes"]) + list(inp.bess_input_notes)
+        return table
+    except bfs.BessFourStageError as exc:
+        return {"refused": str(exc)}

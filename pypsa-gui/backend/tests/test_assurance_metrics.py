@@ -77,7 +77,7 @@ def test_independent_lp_results_and_cost_basis(solved, checked):
     receipt = approval(frames)["receipt"]
     assert approval(frames)["verdict"] == "passed"
     assert "Generator energy: 17 MWh" in public_text(frames)
-    assert "Marginal dispatch expenditure: 170 EUR" in public_text(frames)
+    assert "Marginal dispatch expenditure: €\u00a0170" in public_text(frames)
     assert "Peak generator output: 7 MW" in public_text(frames)
     assert "not total system cost" in public_text(frames)
     assert len(receipt["result_slots"]) == 3
@@ -98,7 +98,7 @@ def test_distinct_energy_and_objective_weights(solved, checked):
         {"dispatch_energy": 17, "marginal_expenditure": 120, "peak_dispatch": 7},
     )
     assert approval(frames)["verdict"] == "passed"
-    assert "120 EUR" in public_text(frames)
+    assert "€\u00a0120" in public_text(frames)
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), 75])
@@ -126,7 +126,7 @@ def test_metric_specific_masks_keep_other_valid_metrics(solved, checked):
     frames = run(checked, {"dispatch_energy": 17, "peak_dispatch": 7})
     assert "Generator energy: 17 MWh" in public_text(frames)
     assert "Marginal dispatch expenditure: unavailable" in public_text(frames)
-    assert "Valid subset only: 100 EUR" in public_text(frames)
+    assert "Valid subset only: €\u00a0100" in public_text(frames)
 
 
 @pytest.mark.parametrize(
@@ -255,7 +255,7 @@ def test_invalid_energy_weights_do_not_invalidate_other_formulas(solved, checked
     )
     frames = run(checked, {"marginal_expenditure": 170, "peak_dispatch": 7})
     assert "Generator energy: unavailable" in public_text(frames)
-    assert "Marginal dispatch expenditure: 170 EUR" in public_text(frames)
+    assert "Marginal dispatch expenditure: €\u00a0170" in public_text(frames)
 
 
 def test_numeric_overflow_and_nonnumeric_raw_values_are_unavailable():

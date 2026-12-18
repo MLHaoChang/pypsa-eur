@@ -1,0 +1,20 @@
+{
+  "entries": [
+  {
+   "id": "equipment_schedule",
+   "title": "Electrical equipment schedule workbook",
+   "disposition": "manual",
+   "reason": "The schedule's rows and assumptions are read in chat with campus_equipment_schedule; the .xlsx workbook is a download from Results Hand-off.",
+   "page": "Results Hand-off",
+   "panel": null,
+   "keywords": [
+    "schedule",
+    "switchgear",
+    "cable"
+   ],
+   "routes": [
+    ["GET", "/api/campus-electrical/{name}/equipment-schedule.xlsx"]
+   ]
+  }
+ ]
+}

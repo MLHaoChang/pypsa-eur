@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Importing a project bundle now checks the caller and whether the project name is free before loading the network, so a taken name is refused with the 409 instead of a late 422 about a bad priced row.

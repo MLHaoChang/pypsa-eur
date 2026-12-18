@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The Energy Hub study now reads the project's edit counter in the same lock hold that copies the network, so an edit made as the study starts can no longer leave its result reading "edited since" wrongly.

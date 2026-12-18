@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The data-centre critical-load fraction has one name, "Critical load share", in the set-up fields, the run monitor and the data-gap list; the PUE input reads "PUE at design" everywhere.

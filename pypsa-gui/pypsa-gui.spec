@@ -86,6 +86,17 @@ datas = [
     # below puts `services/llm_config.py` at _MEIPASS-root/`services/`, so its
     # `parent.parent` is _MEIPASS root itself).
     (str(BACKEND / "presets.json"), "."),
+    # Features chat cannot do: `services/not_via_chat.py` reads its JSON base and
+    # fragment folder beside itself at import (RETRO-FRAG-1), so both keep the
+    # `services/` layout under _MEIPASS. Without them the app does not start.
+    (str(BACKEND / "services" / "not_via_chat.json"), "services"),
+    (str(BACKEND / "services" / "not_via_chat.d"), "services/not_via_chat.d"),
+    # One name per result figure (guided-results 04): `services/figure_words.py`
+    # reads `figure_words.json` beside itself at import; without it the app does not start.
+    (str(BACKEND / "services" / "figure_words.json"), "services"),
+    # The Parameter guide (expert-catalogue 01a): `services/asset_schema/catalogue.py`
+    # reads `guide/<id>.md` beside itself; without it every guide body is empty.
+    (str(BACKEND / "services" / "asset_schema" / "guide"), "services/asset_schema/guide"),
     # Class-C synthetic profile packs (P15): `services/adequacy/stress.py`
     # resolves `parents[2] / "data" / "eh_class_c"`, i.e. _MEIPASS root.
     (str(BACKEND / "data" / "eh_class_c"), "data/eh_class_c"),
@@ -101,6 +112,9 @@ datas = [
     (str(BACKEND / "harness" / "prompts"), "harness/prompts"),
     (str(BACKEND / "harness" / "workflows"), "harness/workflows"),
     (str(BACKEND / "harness" / "skills"), "harness/skills"),
+    # The frozen assurance contracts `GET /api/chat/reliability/contracts`
+    # serves; `harness/assurance_contracts.py` reads it beside itself.
+    (str(BACKEND / "harness" / "assurance_contracts.v1.json"), "harness"),
     # The generic defaults pack (IC U1 a): `services/library/defaults_pack/
     # loader.py` resolves `Path(__file__).parent / "versions"`; the loader is a
     # module (collected by import), its data files are not.
@@ -237,6 +251,8 @@ hiddenimports = [
     "gridspine.drivers.readback",
     "gridspine.drivers.capacity",
     "gridspine.drivers.connection",
+    # run freshness (project-io 07): `run_inputs`, imported by the gridspine guard
+    "gridspine.drivers.freshness",
     "gridspine.drivers.campus_study",
     # the island checks' worker pool, imported by the campus service's guard
     # (it runs serially in a frozen app; `parallel.workers`)
@@ -244,8 +260,32 @@ hiddenimports = [
     # `drivers.year_study` (check_external, increment 7) reached the guard on
     # master and missed this list; the guard test caught it at the merge.
     "gridspine.drivers.year_study",
+    # The model importers (IMPORTS-1). `ingest.import_result` finds each one
+    # with find_spec and imports it only when it runs, so analysis never sees
+    # them; `test_declared_importer_modules_are_frozen_into_the_app` keeps this
+    # list equal to `import_result.DECLARED`. Until an importer lands, its
+    # entry only logs "hidden import not found" and the app lists it as absent.
+    "gridspine.ingest.import_result",
+    "gridspine.ingest.excel_import", "gridspine.ingest.psse_import",
+    "gridspine.ingest.dgs_import", "gridspine.ingest.plexos_import",
     "gridspine.schema.contracts", "gridspine.templates.unit_params",
 ]
+
+
+# The chat tool fragments (RETRO-FRAG-1): `harness/tool_fragments.py` finds
+# them with `pkgutil.iter_modules` at import, which analysis cannot follow, so
+# every module is listed from the source tree here, and both packages are also
+# written out as real directories (`module_collection_mode` below) so the walk
+# sees plain files as well as the archive. A frozen app that finds no fragment
+# refuses to start rather than run with tools missing.
+def _fragment_modules(package):
+    folder = BACKEND.joinpath(*package.split("."))
+    return [package] + [f"{package}.{p.stem}" for p in sorted(folder.glob("[!_]*.py"))]
+
+
+FRAGMENT_PACKAGES = ("harness.catalogue_tools", "services.chat_dispatchers")
+for _pkg in FRAGMENT_PACKAGES:
+    hiddenimports += _fragment_modules(_pkg)
 
 # Present in the CONDA env and pulled in by xarray's entry-point scan; absent
 # from the pip venv this is built from. Listed here so the next reader knows
@@ -309,6 +349,9 @@ a = Analysis(                              # noqa: F821 - injected
         "pandapower": "pyz+py",
         # `docx/parts/*.py` open `parts/../templates/…` (see `datas`).
         "docx": "pyz+py",
+        # The chat tool fragments, walked by pkgutil (see FRAGMENT_PACKAGES).
+        "harness.catalogue_tools": "pyz+py",
+        "services.chat_dispatchers": "pyz+py",
     },
 )
 

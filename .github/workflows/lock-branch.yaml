@@ -1,0 +1,55 @@
+name: Lock branch
+# Regenerate pixi.lock on a claude/* branch after its pixi.toml changed.
+# Incremental `pixi lock` (not the full resolve of update-lockfile.yaml).
+# Dispatch from master:
+#   gh api -X POST repos/MLHaoChang/pypsa-eur/actions/workflows/lock-branch.yaml/dispatches \
+#     -f ref=master -f inputs[branch]=claude/<topic>
+# A push made with GITHUB_TOKEN does not start CI: merge master into the branch (or push any
+# real commit) afterwards to re-trigger it.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "claude/* branch whose pixi.lock to regenerate"
+        required: true
+        type: string
+
+jobs:
+  lock-branch:
+    name: Lock ${{ inputs.branch }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash -l {0}
+    steps:
+    - name: Check the branch name
+      env:
+        BRANCH: ${{ inputs.branch }}
+      run: |
+        [[ $BRANCH =~ ^claude/[A-Za-z0-9._/-]+$ && $BRANCH != *..* ]] || { echo "branch must be claude/*: $BRANCH"; exit 1; }
+
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.branch }}
+
+    - name: Setup Pixi
+      uses: prefix-dev/setup-pixi@v0.10.0
+      with:
+        pixi-version: v0.68.1
+        run-install: false
+
+    - name: Lock (incremental)
+      run: pixi lock
+
+    - name: Commit and push pixi.lock
+      env:
+        BRANCH: ${{ inputs.branch }}
+      run: |
+        if git diff --quiet -- pixi.lock; then echo "pixi.lock already current"; exit 0; fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add pixi.lock
+        git commit -m "Update pixi.lock for pixi.toml changes"
+        git push origin "HEAD:refs/heads/$BRANCH"

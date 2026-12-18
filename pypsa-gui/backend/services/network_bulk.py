@@ -15,10 +15,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 
 from services import change_log_service
+from services.asset_schema import ranges as asset_ranges
 from services.carrier_catalog import ensure_carrier
 from services.pypsa_service import PyPSAService
 from services.study_state import refuse_edit_during_live_study
@@ -48,6 +50,15 @@ _COMPONENT_ATTRS: dict[str, str] = {
 # that catches whatever gets past this route.
 _FINITE_DEFAULT_BOUNDS = ("p_max_pu", "p_min_pu", "s_max_pu",
                           "e_max_pu", "e_min_pu")
+
+
+def _refuse_bad_mttr(col: str, coerced: float, value: Any) -> None:
+    """`mttr_hours` is a repair time in hours: finite and >= 0, as `schemas.MttrHours` says."""
+    if col == "mttr_hours" and not (math.isfinite(coerced) and coerced >= 0.0):
+        raise HTTPException(
+            422,
+            f"Repair time (MTTR) must be a whole or decimal number of hours, 0 or more: got {value}. "
+            "Send null to unset it.")
 
 
 def _finite_input_meta(component_class: str, col: str):
@@ -112,7 +123,8 @@ def _bool_input_default(component_class: str, col: str) -> bool:
 
 
 def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
-                       component_class: str) -> Any:
+                       component_class: str,
+                       targets: list[str] | None = None) -> Any:
     """
     Coerce one bulk value to `col`'s existing dtype.
 
@@ -134,6 +146,11 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
     `component_class` is new to the signature and load-bearing: master's
     rules consult per-class metadata (`_finite_input_meta`,
     `_bool_input_default`) the old three-argument form could not see.
+
+    `targets` (01a-3a, R4) are the rows the value is written to. When given,
+    the range check is the bulk loop's: refused unless every target already
+    stores the value. Without it (a create) every out-of-range value is
+    refused.
     """
     coerced: dict[str, Any] = {}
     for _ in (0,):
@@ -229,6 +246,7 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
             # unavailability — finite and in [0, 1) — and the engines
             # convolve whatever number is here, so the bulk path refuses
             # exactly what the create/update schemas refuse.
+            _refuse_bad_mttr(col, coerced[col], value)
             if col == "outage_rate_value" and not (
                     math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                 raise HTTPException(
@@ -247,11 +265,27 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
                     "PyPSA does not default a non-finite value here, it drops "
                     "the term or the constraint that reads it. Send null to "
                     "restore the default.")
+            # Expert catalogue 01a-3: the catalogue's hard range (C8–C11).
+            if targets is None:
+                asset_ranges.check(component_class, {col: coerced[col]})
+            else:
+                asset_ranges.check_column(
+                    component_class, col, coerced[col],
+                    [df.at[t, col] for t in targets
+                     if t in df.index and col in df.columns])
             continue
         # Strings / objects pass through. We still cast to str if the user
         # sent a number into a string column so dtype stays clean.
         if pd.api.types.is_string_dtype(col_dtype) or pd.api.types.is_object_dtype(col_dtype):
             coerced[col] = "" if value is None else str(value)
+            # Expert catalogue 10: a branch's `type` must be one PyPSA knows.
+            if targets is None:
+                asset_ranges.check(component_class, {col: coerced[col]})
+            else:
+                asset_ranges.check_column(
+                    component_class, col, coerced[col],
+                    [df.at[t, col] for t in targets
+                     if t in df.index and col in df.columns])
             continue
         coerced[col] = value
     return coerced.get(col, value)
@@ -274,6 +308,8 @@ def apply_bulk_update(body: dict) -> dict:
     exactly one implementation rather than one per shape.
     """
     refuse_edit_during_live_study()  # P27a A1: not routed via _update_component
+    notices: list[str] = []  # homer-parity 02a: what a newly set fuel curve replaces, per generator
+    resets: dict[str, dict[str, float]] = {}  # homer-parity 02a: the stand-by reset of each target whose curve is cleared
     component_class = body.get("component_class", "")
     names = body.get("names", [])
     updates = body.get("updates", {})
@@ -398,7 +434,13 @@ def apply_bulk_update(body: dict) -> dict:
             if c in _eh_cols:
                 ensure_eh_column(n, component_class, c)
         df = getattr(n, attr)
-        unknown_cols = [c for c in sorted(touched_cols) if c not in df.columns]
+        # TCU 09: a composite class's own part columns may be the FIRST write of their column, as on PUT
+        # (`derive.apply_parts` creates them). Created as float after every check, so a refusal adds none.
+        from services.asset_schema.schema import part_columns
+
+        new_part_cols = [c for c in sorted(touched_cols)
+                         if c not in df.columns and c in part_columns(component_class)]
+        unknown_cols = [c for c in sorted(touched_cols) if c not in df.columns and c not in new_part_cols]
         if unknown_cols:
             raise HTTPException(400,
                 f"{component_class} has no column(s): {', '.join(unknown_cols)}.")
@@ -421,7 +463,7 @@ def apply_bulk_update(body: dict) -> dict:
                     except ValueError as exc:
                         raise HTTPException(422, str(exc)) from exc
                     continue
-                col_dtype = df[col].dtype
+                col_dtype = df[col].dtype if col in df.columns else np.dtype(float)
                 if pd.api.types.is_bool_dtype(col_dtype):
                     if isinstance(value, str):
                         if value.strip().lower() in ("true", "1", "yes"):
@@ -513,6 +555,7 @@ def apply_bulk_update(body: dict) -> dict:
                     # unavailability — finite and in [0, 1) — and the engines
                     # convolve whatever number is here, so the bulk path refuses
                     # exactly what the create/update schemas refuse.
+                    _refuse_bad_mttr(col, coerced[col], value)
                     if col == "outage_rate_value" and not (
                             math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                         raise HTTPException(
@@ -531,19 +574,81 @@ def apply_bulk_update(body: dict) -> dict:
                             "PyPSA does not default a non-finite value here, it drops "
                             "the term or the constraint that reads it. Send null to "
                             "restore the default.")
+                    # Expert catalogue 01a-3: the catalogue's hard range, unless
+                    # every target already stores this value (C8, R4).
+                    asset_ranges.check_column(
+                        component_class, col, coerced[col],
+                        [df.at[t, col] for t in _targets if col in df.columns])
                     continue
                 # Strings / objects pass through. We still cast to str if the user
                 # sent a number into a string column so dtype stays clean.
                 if pd.api.types.is_string_dtype(col_dtype) or pd.api.types.is_object_dtype(col_dtype):
                     coerced[col] = "" if value is None else str(value)
+                    # Expert catalogue 10: a branch's `type` must be one PyPSA knows.
+                    asset_ranges.check_column(
+                        component_class, col, coerced[col],
+                        [df.at[t, col] for t in _targets if col in df.columns])
                     continue
                 coerced[col] = value
 
             pending.append((_targets, coerced))
 
+        # Catalogue 06: a slack's minimum short-circuit power never above its maximum, on each target's own merged
+        # row, before the first write. (A row named twice is refused above, so no row has two batches.)
+        from services.network_crud import _refuse_reversed_grid_strength
+
+        from services.transformer_rules import _sanitise_transformer_type
+
+        for _targets, coerced in pending:
+            if component_class == "Transformer" and coerced.get("type"):
+                # As on the single edit: a GUI preset label is no PyPSA type, so it is dropped, not stored.
+                coerced["type"] = _sanitise_transformer_type(n, coerced)["type"]
+            for t in _targets:
+                _refuse_reversed_grid_strength(component_class, {**df.loc[t].to_dict(), **coerced}, coerced)
+                # Expert catalogue 10: a pair such as the voltage band is judged on each target's merged row.
+                asset_ranges.check(component_class, coerced, df.loc[t].to_dict())
+
         # OPEN-ITEMS item 8: every carrier the batch would CREATE, checked
         # before the first write, so a bad one cannot leave a half-applied batch.
         from services.component_names import require_valid_name
+
+        # homer-parity 02a: the generator fuel curve's guard, as on the single edit, before the first write;
+        # a cleared curve resets its stand-by cost, a new one says what it replaces.
+        if component_class == "Generator":
+            from services import fuel_curve
+            from services.network_crud import check_fuel_curve
+
+            for _targets, coerced in pending:
+                for t in _targets:
+                    before = df.loc[t].to_dict()
+                    after = {**before, **coerced}
+                    if notice := check_fuel_curve(component_class, after, n=n, name=t, before=before,
+                                                  submitted=coerced):
+                        notices.append(f"{t}: {notice}")
+                    if reset := fuel_curve.cleared(after, before=before):
+                        # Per target (GK B D1): a no-curve generator in the same batch keeps its costs.
+                        notices.append(f"{t}: {fuel_curve.clear_notice(after, before=before)}")
+                        resets[t] = reset
+
+        # TCU 08: a composite asset's investment parts, refused as the single edit refuses them (#738), per
+        # target and before the first write, so a 422 leaves every row as it was.
+        from services.asset_schema.schema import COMPOSITE
+
+        if component_class in COMPOSITE:
+            from services.asset_schema.derive import split_parts
+            from services.network_crud import _check_investment_parts, check_parts_own_costs
+
+            for (_targets, coerced), (_, submitted) in zip(pending, batches):
+                for t in _targets:
+                    before = df.loc[t].to_dict()
+                    row, parts = split_parts(component_class, {**before, **coerced})
+                    _check_investment_parts(component_class, parts, row=row, name=t)
+                    # TCU 09: a cost the parts own is refused, not written and re-derived away. The raw value
+                    # decides, so a blank (coerced to the column default) is not an edit.
+                    try:
+                        check_parts_own_costs(component_class, parts, before=before, submitted=submitted)
+                    except HTTPException as exc:
+                        raise HTTPException(exc.status_code, f"{t}: {exc.detail}") from exc
 
         for _targets, coerced in pending:
             carrier = coerced.get("carrier")
@@ -551,16 +656,51 @@ def apply_bulk_update(body: dict) -> dict:
                     and carrier not in n.carriers.index):
                 require_valid_name(carrier, component_class="Carrier")
 
+        for col in new_part_cols:
+            df[col] = float("nan")
+
         for _targets, coerced in pending:
             # If the batch sets `carrier`, ensure the carrier row exists with
             # catalog metadata first — same auto-add behaviour as PUT.
             if component_class != "Carrier" and isinstance(coerced.get("carrier"), str):
                 ensure_carrier(n, coerced["carrier"])
+            from services.asset_schema import provenance as asset_provenance
+            from services.network_crud import _same_value, _typed_schema_fields
+
+            typed = _typed_schema_fields(component_class, coerced)
+            before = {(t, c): df.at[t, c] for t in _targets for c in typed}
             for col, value in coerced.items():
                 # pandas keeps an int64 column int64 when the written value is
                 # integral and upcasts only on NaN, so `build_year` cleared to
                 # its default 0 stays int64 with no help (measured, Phase 12g).
                 df.loc[_targets, col] = value
+            # Same as the single edit (S1a): a typed field whose value changed is the person's own now, so an
+            # approval stamp (an applied reference, a value accepted from memory) ends with the old value.
+            for t in _targets:
+                changed = [c for c in typed if not _same_value(before[(t, c)], df.at[t, c])]
+                if changed:
+                    asset_provenance.mark_customised(n, component_class, t, changed)
+                if reset := resets.get(t):
+                    reset = {c: v for c, v in reset.items() if not _same_value(df.at[t, c], v)}
+                    for col, value in reset.items():
+                        df.at[t, col] = value
+                    if reset:
+                        asset_provenance.mark_customised(n, component_class, t, list(reset))
+            if component_class == "Generator":
+                fuel_curve.apply(n, _targets, stamp=True)
+            if component_class in COMPOSITE:
+                # TCU 08: re-derive capital_cost, fom_cost and lifetime from the row's parts as the single edit
+                # does, per target (#1466 D1), so the hashed columns, and the input fingerprint, follow a part,
+                # scale or rate edit. A no-op on a row with no priced part.
+                from services.network_crud import rederive_scaled_parts
+
+                for t in _targets:
+                    rederive_scaled_parts(n, component_class, t)
+
+    from services.dispatch_status import note_edit_kept
+
+    with PyPSAService.get_lock():
+        note_edit_kept(PyPSAService.get_network())  # the in-place write kept the dispatch (pg13)
 
     # One audit entry per bulk op (not per component). The row form cannot
     # print every value, so it prints the shape instead.
@@ -573,6 +713,9 @@ def apply_bulk_update(body: dict) -> dict:
     change_log_service.log(
         "update", component_class, f"({len(name_strs)} items)", description,
     )
-    return {"updated": len(name_strs), "fields": fields}
+    result = {"updated": len(name_strs), "fields": fields}
+    if notices:
+        result["notices"] = notices
+    return result
 
 

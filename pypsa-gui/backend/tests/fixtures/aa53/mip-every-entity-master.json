@@ -1,0 +1,623 @@
+{
+ "answer_id": "f7940dba-e132-47d0-9488-b393c7dd23ee",
+ "owner_id": "4edab5f5-fec8-4263-884f-a9ea87515b8f",
+ "project_id": "7e0c2cc1-77d1-4459-a969-7c2cad98dacc",
+ "records": {
+  "78e72ac5-714a-49db-9d30-cc874890c4fe": {
+   "adapter_version": "generator-dispatch/1",
+   "definition_hash": "sha256:e1b3b8a724e06191105f23625db18731d96a964407beea021206fb86df3d43f1",
+   "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+   "expires_at": 1796562640.5076213,
+   "facts": [
+    {
+     "entity_id": "G1",
+     "formula_id": "generator-energy/1",
+     "metric": "dispatch_energy",
+     "path": "/0/dispatch_energy",
+     "unit": "MWh",
+     "value": 28.0
+    },
+    {
+     "entity_id": "G1",
+     "formula_id": "generator-marginal-expenditure/1",
+     "metric": "marginal_expenditure",
+     "path": "/0/marginal_expenditure",
+     "unit": "EUR",
+     "value": 160.0
+    },
+    {
+     "entity_id": "G1",
+     "formula_id": "generator-peak/1",
+     "metric": "peak_dispatch",
+     "path": "/0/peak_dispatch",
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "G2",
+     "formula_id": "generator-energy/1",
+     "metric": "dispatch_energy",
+     "path": "/1/dispatch_energy",
+     "unit": "MWh",
+     "value": 7.0
+    },
+    {
+     "entity_id": "G2",
+     "formula_id": "generator-marginal-expenditure/1",
+     "metric": "marginal_expenditure",
+     "path": "/1/marginal_expenditure",
+     "unit": "EUR",
+     "value": 300.0
+    },
+    {
+     "entity_id": "G2",
+     "formula_id": "generator-peak/1",
+     "metric": "peak_dispatch",
+     "path": "/1/peak_dispatch",
+     "unit": "MW",
+     "value": 2.0
+    },
+    {
+     "entity_id": "X001",
+     "formula_id": "generator-energy/1",
+     "metric": "dispatch_energy",
+     "path": "/2/dispatch_energy",
+     "unit": "MWh",
+     "value": 0.0
+    },
+    {
+     "entity_id": "X001",
+     "formula_id": "generator-marginal-expenditure/1",
+     "metric": "marginal_expenditure",
+     "path": "/2/marginal_expenditure",
+     "unit": "EUR",
+     "value": 0.0
+    },
+    {
+     "entity_id": "X001",
+     "formula_id": "generator-peak/1",
+     "metric": "peak_dispatch",
+     "path": "/2/peak_dispatch",
+     "unit": "MW",
+     "value": -0.0
+    }
+   ],
+   "org_id": "092f30e9-200f-442e-b041-6ab3af109ab4",
+   "owner_id": "4edab5f5-fec8-4263-884f-a9ea87515b8f",
+   "project_id": "7e0c2cc1-77d1-4459-a969-7c2cad98dacc",
+   "raw": {
+    "component_class": "Generator",
+    "entities": [
+     "G1",
+     "G2",
+     "X001"
+    ],
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00",
+     "2026-01-01T02:00:00"
+    ],
+    "members": {
+     "G1": {
+      "generators": {
+       "G1": {
+        "bus": "B1",
+        "capacity": 20.0,
+        "capital_cost": 0.0,
+        "condition": "optimal",
+        "index": [
+         "2026-01-01T00:00:00",
+         "2026-01-01T01:00:00",
+         "2026-01-01T02:00:00"
+        ],
+        "input_fingerprint": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2",
+        "inputs": {
+         "energy_weight": [
+          2.0,
+          1.0,
+          3.0
+         ],
+         "marginal_cost": [
+          10.0,
+          10.0,
+          10.0
+         ],
+         "objective_weight": [
+          1.0,
+          1.0,
+          1.0
+         ],
+         "p": [
+          4.0,
+          8.0,
+          4.0
+         ],
+         "p_max": [
+          1.0,
+          1.0,
+          1.0
+         ],
+         "p_min": [
+          0.0,
+          0.0,
+          0.0
+         ]
+        },
+        "linear_cost": true,
+        "profile": "generator-dispatch/1",
+        "solved_fingerprint": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2",
+        "status": "completed",
+        "valid_solve": true
+       }
+      },
+      "passive_costs": [],
+      "unsupported_cost_components": []
+     },
+     "G2": {
+      "generators": {
+       "G2": {
+        "bus": "B2",
+        "capacity": 20.0,
+        "capital_cost": 0.0,
+        "condition": "optimal",
+        "index": [
+         "2026-01-01T00:00:00",
+         "2026-01-01T01:00:00",
+         "2026-01-01T02:00:00"
+        ],
+        "input_fingerprint": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2",
+        "inputs": {
+         "energy_weight": [
+          2.0,
+          1.0,
+          3.0
+         ],
+         "marginal_cost": [
+          100.0,
+          100.0,
+          100.0
+         ],
+         "objective_weight": [
+          1.0,
+          1.0,
+          1.0
+         ],
+         "p": [
+          -0.0,
+          1.0,
+          2.0
+         ],
+         "p_max": [
+          1.0,
+          1.0,
+          1.0
+         ],
+         "p_min": [
+          0.0,
+          0.0,
+          0.0
+         ]
+        },
+        "linear_cost": true,
+        "profile": "generator-dispatch/1",
+        "solved_fingerprint": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2",
+        "status": "completed",
+        "valid_solve": true
+       }
+      },
+      "passive_costs": [],
+      "unsupported_cost_components": []
+     },
+     "X001": {
+      "generators": {
+       "X001": {
+        "bus": "B1",
+        "capacity": 1.0,
+        "capital_cost": 0.0,
+        "condition": "optimal",
+        "index": [
+         "2026-01-01T00:00:00",
+         "2026-01-01T01:00:00",
+         "2026-01-01T02:00:00"
+        ],
+        "input_fingerprint": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2",
+        "inputs": {
+         "energy_weight": [
+          2.0,
+          1.0,
+          3.0
+         ],
+         "marginal_cost": [
+          52.0,
+          52.0,
+          52.0
+         ],
+         "objective_weight": [
+          1.0,
+          1.0,
+          1.0
+         ],
+         "p": [
+          -0.0,
+          -0.0,
+          -0.0
+         ],
+         "p_max": [
+          1.0,
+          1.0,
+          1.0
+         ],
+         "p_min": [
+          0.0,
+          0.0,
+          0.0
+         ]
+        },
+        "linear_cost": true,
+        "profile": "generator-dispatch/1",
+        "solved_fingerprint": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2",
+        "status": "completed",
+        "valid_solve": true
+       }
+      },
+      "passive_costs": [],
+      "unsupported_cost_components": []
+     }
+    },
+    "solve": {
+     "disclosure": "Integer (MIP) solve to a relative optimality gap of 0.02; costs may exceed the optimum by up to that share.",
+     "gap": 0.02,
+     "kind": "mip",
+     "objective": 460.0,
+     "optimal": false
+    },
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "component_class": "Generator",
+    "entity_id": "*",
+    "profile": "generator-dispatch/1",
+    "project_id": "7e0c2cc1-77d1-4459-a969-7c2cad98dacc",
+    "retain": false,
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "*",
+    "kind": "current_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "dispatch_energy",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "marginal_expenditure",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "peak_dispatch",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "dispatch_energy",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "marginal_expenditure",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "peak_dispatch",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "dispatch_energy",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "marginal_expenditure",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "peak_dispatch",
+     "requested_snapshots": 3,
+     "valid_snapshots": 3
+    }
+   ],
+   "solve_stamp": {
+    "exact": "3ee46665799fb87dad2bce6ae6ba5e1d519e9b26b117d32b6bf87416b303ea5c",
+    "input": "a8b0f68b6fdc892e663d17e7a6594232e992a63ff1d45a28a66ea12629bf08e2"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "39d5da4b0426abe3e57ecab40117b0e7f08c4e63f2f12948b1850aea57975d5d",
+   "validity": {
+    "as_of": 1796476240.5076168,
+    "coverage": "requested_population",
+    "warnings": [
+     "Energy uses generator snapshot weights; expenditure uses objective snapshot weights. Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. Currency follows the model's EUR convention; no price year is inferred."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T02:00:00",
+    "snapshots": 3,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "dispatch_energy": "generators",
+     "marginal_expenditure": "objective",
+     "peak_dispatch": "none"
+    }
+   }
+  },
+  "f7940dba-e132-47d0-9488-b393c7dd23ee": {
+   "answer_id": "f7940dba-e132-47d0-9488-b393c7dd23ee",
+   "blocks": [
+    {
+     "entity_id": "G1",
+     "formula_id": "generator-energy/1",
+     "id": "0-dispatch_energy",
+     "kind": "computed",
+     "metric": "dispatch_energy",
+     "path": "/0/dispatch_energy",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/0/dispatch_energy"
+     },
+     "unit": "MWh",
+     "value": 28.0
+    },
+    {
+     "entity_id": "G1",
+     "formula_id": "generator-marginal-expenditure/1",
+     "id": "0-marginal_expenditure",
+     "kind": "computed",
+     "metric": "marginal_expenditure",
+     "path": "/0/marginal_expenditure",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/0/marginal_expenditure"
+     },
+     "unit": "EUR",
+     "value": 160.0
+    },
+    {
+     "entity_id": "G1",
+     "formula_id": "generator-peak/1",
+     "id": "0-peak_dispatch",
+     "kind": "computed",
+     "metric": "peak_dispatch",
+     "path": "/0/peak_dispatch",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/0/peak_dispatch"
+     },
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "G2",
+     "formula_id": "generator-energy/1",
+     "id": "1-dispatch_energy",
+     "kind": "computed",
+     "metric": "dispatch_energy",
+     "path": "/1/dispatch_energy",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/1/dispatch_energy"
+     },
+     "unit": "MWh",
+     "value": 7.0
+    },
+    {
+     "entity_id": "G2",
+     "formula_id": "generator-marginal-expenditure/1",
+     "id": "1-marginal_expenditure",
+     "kind": "computed",
+     "metric": "marginal_expenditure",
+     "path": "/1/marginal_expenditure",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/1/marginal_expenditure"
+     },
+     "unit": "EUR",
+     "value": 300.0
+    },
+    {
+     "entity_id": "G2",
+     "formula_id": "generator-peak/1",
+     "id": "1-peak_dispatch",
+     "kind": "computed",
+     "metric": "peak_dispatch",
+     "path": "/1/peak_dispatch",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/1/peak_dispatch"
+     },
+     "unit": "MW",
+     "value": 2.0
+    },
+    {
+     "entity_id": "X001",
+     "formula_id": "generator-energy/1",
+     "id": "2-dispatch_energy",
+     "kind": "computed",
+     "metric": "dispatch_energy",
+     "path": "/2/dispatch_energy",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/2/dispatch_energy"
+     },
+     "unit": "MWh",
+     "value": 0.0
+    },
+    {
+     "entity_id": "X001",
+     "formula_id": "generator-marginal-expenditure/1",
+     "id": "2-marginal_expenditure",
+     "kind": "computed",
+     "metric": "marginal_expenditure",
+     "path": "/2/marginal_expenditure",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/2/marginal_expenditure"
+     },
+     "unit": "EUR",
+     "value": 0.0
+    },
+    {
+     "entity_id": "X001",
+     "formula_id": "generator-peak/1",
+     "id": "2-peak_dispatch",
+     "kind": "computed",
+     "metric": "peak_dispatch",
+     "path": "/2/peak_dispatch",
+     "source": {
+      "evidence_id": "78e72ac5-714a-49db-9d30-cc874890c4fe",
+      "path": "/2/peak_dispatch"
+     },
+     "unit": "MW",
+     "value": -0.0
+    }
+   ],
+   "definition_hash": "sha256:e1b3b8a724e06191105f23625db18731d96a964407beea021206fb86df3d43f1",
+   "expires_at": 1796562640.8613877,
+   "interpretations": [],
+   "owner_id": "4edab5f5-fec8-4263-884f-a9ea87515b8f",
+   "project_id": "7e0c2cc1-77d1-4459-a969-7c2cad98dacc",
+   "receipt": {
+    "checked_block_ids": [
+     "0-dispatch_energy",
+     "0-marginal_expenditure",
+     "0-peak_dispatch",
+     "1-dispatch_energy",
+     "1-marginal_expenditure",
+     "1-peak_dispatch",
+     "2-dispatch_energy",
+     "2-marginal_expenditure",
+     "2-peak_dispatch"
+    ],
+    "content_sha256": "2e2f607218d95c470c3f6d63086851c778838beff3c47529bf4b610d1f2fd212",
+    "evidence_ids": [
+     "78e72ac5-714a-49db-9d30-cc874890c4fe"
+    ],
+    "limitations": [],
+    "policy_version": "4",
+    "request_complete": true,
+    "request_scope": {
+     "component_class": "Generator",
+     "entity_id": "*",
+     "profile": "generator-dispatch/1",
+     "project_id": "7e0c2cc1-77d1-4459-a969-7c2cad98dacc",
+     "retain": false,
+     "version": 1
+    },
+    "reviewed_claim_ids": [],
+    "reviewer_status": "not_required",
+    "sections": [
+     {
+      "heading": null,
+      "result_slots": [
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "G1",
+        "metric": "dispatch_energy",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "G1",
+        "metric": "marginal_expenditure",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "G1",
+        "metric": "peak_dispatch",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "G2",
+        "metric": "dispatch_energy",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "G2",
+        "metric": "marginal_expenditure",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "G2",
+        "metric": "peak_dispatch",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "X001",
+        "metric": "dispatch_energy",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "X001",
+        "metric": "marginal_expenditure",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       },
+       {
+        "component_class": "Generator",
+        "disposition": "answered",
+        "entity_id": "X001",
+        "metric": "peak_dispatch",
+        "requested_snapshots": 3,
+        "valid_snapshots": 3
+       }
+      ]
+     }
+    ]
+   },
+   "record_kind": "answer",
+   "text": "All 3 generators. Requested snapshots (1 Jan 2026, 00:00\u201302:00).\nG1, Generator energy: 28 MWh.\nG1, Marginal dispatch expenditure: \u20ac\u00a0160.\nG1, Peak generator output: 8 MW.\nG2, Generator energy: 7 MWh.\nG2, Marginal dispatch expenditure: \u20ac\u00a0300.\nG2, Peak generator output: 2 MW.\nX001, Generator energy: 0 MWh.\nX001, Marginal dispatch expenditure: \u20ac\u00a00.\nX001, Peak generator output: 0 MW.\nEnergy uses generator snapshot weights; expenditure uses objective snapshot weights. Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. Currency follows the model's EUR convention; no price year is inferred.\nInteger (MIP) solve to a relative optimality gap of 0.02; costs may exceed the optimum by up to that share.",
+   "turn_id": "8c6b565b-09c0-4f22-9922-9aa09afc0c3a",
+   "verdict": "passed",
+   "version": 1
+  }
+ }
+}

@@ -14,10 +14,17 @@ import type { CapacityRow, CapacityTable, ConnectionRow, Ledger, RankedSnapshot,
 import GridspinePanel from './GridspinePanel'
 import toast from 'react-hot-toast'
 
-const store = vi.hoisted(() => ({ currentProject: 'Study A' as string | null }))
+const store = vi.hoisted(() => ({
+  currentProject: 'Study A' as string | null,
+  request: null as { panel: string; section: string } | null,
+}))
 
 vi.mock('../store/uiStore', () => ({
-  useUIStore: (sel: (s: { currentProject: string | null }) => unknown) => sel({ currentProject: store.currentProject }),
+  useUIStore: (sel: (s: Record<string, unknown>) => unknown) => sel({
+    currentProject: store.currentProject,
+    panelSectionRequest: store.request,
+    clearPanelSectionRequest: () => { store.request = null },
+  }),
 }))
 
 const queue = vi.hoisted(() => ({ activeJob: undefined as { id: string } | undefined }))
@@ -121,6 +128,7 @@ function renderPanel() {
 
 beforeEach(() => {
   store.currentProject = 'Study A'
+  store.request = null
   queue.activeJob = undefined
   vi.clearAllMocks()
   api.config.mockResolvedValue(config)
@@ -191,6 +199,66 @@ describe('GridspinePanel', () => {
     await screen.findByTestId('stage-dispatch')
     expect(api.snapshots).not.toHaveBeenCalled()
     expect(screen.queryByText(/ranked snapshots/i)).toBeNull()
+  })
+
+  it('says it is loading, and why Run study is off, until the status arrives (pio/08)', async () => {
+    let resolve!: (v: StageStatus) => void
+    api.status.mockReturnValue(new Promise<StageStatus>(r => { resolve = r }))
+    renderPanel()
+    expect((await screen.findByTestId('study-loading')).textContent).toMatch(/loading the study/i)
+    expect(screen.getByTestId('run-blocked').textContent).toMatch(/loading the study/i)
+    expect((screen.getByRole('button', { name: /run study/i }) as HTMLButtonElement).disabled).toBe(true)
+    resolve(completed)
+    await waitFor(() => expect(screen.queryByTestId('study-loading')).toBeNull())
+    expect(screen.queryByTestId('run-blocked')).toBeNull()
+  })
+
+  it('says a running study is why Run study is off', async () => {
+    api.status.mockResolvedValue({
+      ...completed, status: 'running', selected_hours: [], bundles: {},
+      stages: { ...completed.stages, dispatch: done('running'), ranking: done('pending', 0),
+                loadflow: done('pending', 0), screening: done('pending', 0), handoff: done('pending', 0) },
+    })
+    renderPanel()
+    await waitFor(() => expect(screen.getByTestId('run-blocked').textContent).toMatch(/the study is running/i))
+  })
+
+  it('shows dispatch progress by window, with a bar and the elapsed time (pio/08)', async () => {
+    api.status.mockResolvedValue({
+      ...completed, status: 'running', selected_hours: [], bundles: {},
+      stages: { ...completed.stages,
+                dispatch: { state: 'running', done: 1, total: 3, elapsed_s: 192.4 },
+                ranking: done('pending', 0), loadflow: done('pending', 0),
+                screening: done('pending', 0), handoff: done('pending', 0) },
+    })
+    renderPanel()
+    await waitFor(() => expect(screen.getByTestId('stage-dispatch').textContent).toContain('window 2 of 3, 1 solved'))
+    expect(screen.queryByTestId('stage-dispatch-elapsed')).toBeNull()   // no job: no clock
+    const bar = screen.getByRole('progressbar', { name: /unit commitment progress/i })
+    expect(bar.getAttribute('aria-valuenow')).toBe('1')
+    expect(bar.getAttribute('aria-valuemax')).toBe('3')
+  })
+
+  it('shows the elapsed time only while the queue holds a job for the study', async () => {
+    queue.activeJob = { id: 'j1' }
+    api.status.mockResolvedValue({
+      ...completed, status: 'running', selected_hours: [], bundles: {},
+      stages: { ...completed.stages,
+                dispatch: { state: 'running', done: 1, total: 3, elapsed_s: 192.4 },
+                ranking: done('pending', 0), loadflow: done('pending', 0),
+                screening: done('pending', 0), handoff: done('pending', 0) },
+    })
+    try {
+      renderPanel()
+      expect((await screen.findByTestId('stage-dispatch-elapsed')).textContent).toBe('3:12')
+    } finally { queue.activeJob = undefined }
+  })
+
+  it('shows no window count or clock on a finished dispatch', async () => {
+    renderPanel()
+    const row = await screen.findByTestId('stage-dispatch')
+    expect(row.textContent).not.toMatch(/window/)
+    expect(screen.queryByTestId('stage-dispatch-elapsed')).toBeNull()
   })
 
   it('renders an aborted run’s error artifact inline', async () => {
@@ -685,5 +753,40 @@ describe('connection-point assessment', () => {
     await userEvent.type(within(section).getByLabelText('Load (MW)'), '50')
     await userEvent.click(within(section).getByRole('button', { name: 'Assess' }))
     expect(await within(section).findByText(/unknown bus 'BUS_99'/)).toBeTruthy()
+  })
+})
+
+// LC-14 item 5: chat's panel_section scrolls the panel to a named section once its data is on screen.
+describe('GridspinePanel panel_section', () => {
+  const scrolled: string[] = []
+  beforeEach(() => {
+    scrolled.length = 0
+    Element.prototype.scrollIntoView = function scroll(this: Element) {
+      scrolled.push(this.getAttribute('data-panel-section') ?? '')
+    }
+  })
+
+  it.each(['readback', 'ranked_snapshots', 'assumptions_ledger', 'configuration', 'dispatch_source'])(
+    'scrolls to %s once the study has loaded, and clears the request', async section => {
+      store.request = { panel: 'gridspine', section }
+      renderPanel()
+      await waitFor(() => expect(scrolled).toEqual([section]))
+      expect(store.request).toBeNull()
+    })
+
+  it('clears a request for a section that is not on screen, without scrolling', async () => {
+    api.status.mockResolvedValue({ ...completed, status: 'pending' })  // no snapshots, capacity or connection yet
+    store.request = { panel: 'gridspine', section: 'ranked_snapshots' }
+    renderPanel()
+    await waitFor(() => expect(store.request).toBeNull())
+    expect(scrolled).toEqual([])
+  })
+
+  it('leaves a request for another panel alone', async () => {
+    store.request = { panel: 'campusStudy', section: 'island' }
+    renderPanel()
+    await screen.findByTestId('stage-ingest')
+    expect(store.request).not.toBeNull()
+    expect(scrolled).toEqual([])
   })
 })

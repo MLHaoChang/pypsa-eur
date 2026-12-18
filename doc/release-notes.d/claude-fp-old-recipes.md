@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A change to what the solve input fingerprint hashes no longer marks existing results "Out of date". The fingerprint now has an ordered, versioned recipe list, and every place that compares a recorded solve fingerprint with the current inputs accepts a match under any older recipe that hashes no more than the newer ones (FP-OLD-1).

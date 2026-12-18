@@ -62,6 +62,7 @@ def _load_eh_templates():
 
 
 _T = _load_eh_templates()
+_cpu_stable = _T._cpu_stable
 SNAPSHOTS = _T.SNAPSHOTS
 HOURS = _T.HOURS
 WEIGHT = _T.WEIGHT
@@ -174,15 +175,17 @@ def _shape(profile: str) -> np.ndarray:
     elif profile == "hospital":
         # Around the clock: a 70 % base, a weekday daytime peak (theatres,
         # outpatients), weekends a tenth lower.
-        raw = 0.7 + 0.3 * np.exp(-((_HOD - 11.0) ** 2) / (2 * 4.0 ** 2))
+        # Array np.exp/np.sin/np.cos last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+        # float.hex, so round right after the call (#1881, _cpu_stable).
+        raw = 0.7 + 0.3 * _cpu_stable(np.exp(-((_HOD - 11.0) ** 2) / (2 * 4.0 ** 2)))
         raw = np.where(weekday, raw, 0.9 * raw)
     elif profile == "campus":
         # Teaching day with an evening shoulder; weekends at 60 %.
-        raw = (0.45 + 0.55 * np.exp(-((_HOD - 14.0) ** 2) / (2 * 4.0 ** 2))
-               + 0.1 * np.exp(-((_HOD - 20.0) ** 2) / (2 * 1.5 ** 2)))
+        raw = (0.45 + 0.55 * _cpu_stable(np.exp(-((_HOD - 14.0) ** 2) / (2 * 4.0 ** 2)))
+               + 0.1 * _cpu_stable(np.exp(-((_HOD - 20.0) ** 2) / (2 * 1.5 ** 2))))
         raw = np.where(weekday, raw, 0.6 * raw)
     elif profile == "flat":
-        raw = 0.8 + 0.2 * np.exp(-((_HOD - 14.0) ** 2) / (2 * 5.0 ** 2))
+        raw = 0.8 + 0.2 * _cpu_stable(np.exp(-((_HOD - 14.0) ** 2) / (2 * 5.0 ** 2)))
     else:
         raise SiteParamsError(f"load_profile: unknown {profile!r}; allowed {list(LOAD_PROFILES)}")
     return raw / raw.max()
@@ -385,22 +388,122 @@ def period_years(years: list[int], horizon_end: int) -> dict[int, int]:
     return {y: e - y for y, e in zip(years, ends)}
 
 
+#: What one period's snapshots stand for: one representative week repeated
+#: 8760/168 times (every staged template today), one chronological year of
+#: hours (grid-to-process 09), or one chronological window of hours weighted to
+#: the year (template-e2e 09 (b), owner decision TE0912-HORIZON-1).
+TIME_BASES = ("week", "year", "window")
+
+
+def year_snapshots(snapshots: pd.Index) -> pd.DatetimeIndex:
+    """The ``year`` base's timesteps: exactly 8,760 consecutive hourly
+    timestamps. A leap year (8,784 h) or any span holding 29 February is
+    refused, never tiled or trimmed, and so is any other step: min up and down times and a delivery interval are in
+    hours, so one snapshot must be one hour."""
+    idx = pd.DatetimeIndex(snapshots)
+    if len(idx) == 8784:
+        raise ValueError(f"time_base='year': the year {idx[0].year} has 8,784 hourly snapshots "
+                         "(a leap year); supply a 365-day year of 8,760 hours")
+    if len(idx) != 8760:
+        raise ValueError(f"time_base='year' needs 8,760 hourly snapshots, the network has {len(idx)}")
+    if ((idx.month == 2) & (idx.day == 29)).any():
+        raise ValueError("time_base='year': the snapshots include 29 February; supply a span of 8,760 hours "
+                         "without a leap day")
+    if not (idx[1:] - idx[:-1] == pd.Timedelta(hours=1)).all():
+        raise ValueError("time_base='year' needs consecutive hourly snapshots (1 h apart); "
+                         f"the network's step is {pd.infer_freq(idx) or 'irregular'}")
+    return idx
+
+
+def window_snapshots(snapshots: pd.Index) -> pd.DatetimeIndex:
+    """The ``window`` base's timesteps: consecutive hourly timestamps, fewer than a year. One snapshot is one
+    hour, as on the ``year`` base (min up and down times and a delivery interval are in hours)."""
+    idx = pd.DatetimeIndex(snapshots)
+    if not 1 < len(idx) < 8760:
+        raise ValueError(f"time_base='window' needs 2 to 8,759 hourly snapshots, the network has {len(idx)}")
+    if not (idx[1:] - idx[:-1] == pd.Timedelta(hours=1)).all():
+        raise ValueError("time_base='window' needs consecutive hourly snapshots (1 h apart); "
+                         f"the network's step is {pd.infer_freq(idx) or 'irregular'}")
+    return idx
+
+
+#: The pack row that prices `pv_new` (see `_price` in `candidates`).
+PV_TECHNOLOGY = "solar-rooftop"
+
+
+def _pv_ledger_row() -> dict:
+    """The ledger row for the PV candidate, read from its pack row: a behind-the-meter
+    site builds on its roofs, so it is dearer per kW than the hubs' solar-utility."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+    from services.library.defaults_pack.pricing import _row
+
+    key = f"{PV_TECHNOLOGY}.investment.overnight"
+    row = _row(load_defaults_pack(PACK_VERSION), key)
+    return {"item": "PV candidate",
+            "value": f"rooftop PV, {row.original_value:.2f} {row.original_unit} overnight "
+                     f"({row.money_year} {row.currency})",
+            "source": "pack",
+            "note": f"defaults pack {PACK_VERSION} row {key} ({row.label}), from {row.source_url}; "
+                    "a behind-the-meter site builds on its roofs, so it is dearer per kW than "
+                    "the ground-mounted solar-utility row the hub templates use"}
+
+
+_FRAME_CLASS = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link",
+                "stores": "Store"}
+
+
+#: The source a sunk unit's overnight cost is stamped with: the template's own
+#: assumption (the ledger's existing-unit row), not a pack row.
+SUNK_COST_SOURCE = "template assumption: existing unit, in service and sunk (overnight cost 0)"
+
+
+def _stamp_sunk_cost(n, frame: str, rows) -> None:
+    """A sunk existing asset's overnight cost is 0 by the template's assumption, not
+    the pack price `_price` stamped on it: re-stamp it as that assumption (a code
+    default, never a user's value), so the chip, the money graph, Parameter Memory
+    and the chat read where the 0 comes from. The other pack stamps stay."""
+    from services.asset_schema import provenance
+
+    for name in rows:
+        provenance.record(n, _FRAME_CLASS[frame], name, "overnight_cost", status="default",
+                          source=SUNK_COST_SOURCE)
+
+
 def stage_network(n: pypsa.Network, years: list[int], *, load_scale: dict[int, dict[str, float]],
                   energization: dict[str, list[float]], weights: dict[int, int],
-                  existing: tuple[str, ...], candidates) -> pypsa.Network:
+                  existing: tuple[str, ...], candidates,
+                  time_base: str = "week") -> pypsa.Network:
     """A single-period network ``n`` (one representative week) as a plan over
     ``years``: the week repeated per period with each load scaled by
     ``load_scale[year][load]``, the import Links capped per period by
     ``energization[link]`` (MW, one per year), ``existing`` typed at an
     overnight cost of 0, and ``candidates(n, year)`` adding that period's
-    candidate rows (``build_year`` = year)."""
+    candidate rows (``build_year`` = year).
+
+    ``time_base="year"`` (grid-to-process 09, design §4.2, D4): ``n`` holds one
+    chronological year of 8,760 hourly snapshots instead, repeated per period
+    with every weighting 1 (one snapshot is one hour), so an inventory carries
+    product across weeks (``year_snapshots`` says what it accepts).
+
+    ``time_base="window"`` (template-e2e 09 (b)): ``n`` holds one chronological window of consecutive hours
+    (``window_snapshots``), repeated per period with the objective and generator weightings 8,760 / its
+    hours (weighted to the year) and the store weighting 1 (one snapshot is one hour). It writes
+    ``n.meta["time_base"] = "window"``: the solve's process-unit commitment reads that marker
+    (``services/solver/process_uc.is_window_base``), never the weightings. ``n.meta["window"]`` holds the
+    window it built, ``{"start_hour": <hour of its year>, "hours": <length>}``, read from the snapshots, for
+    a report that cites the window it judged (GK A (41) A2)."""
+    if time_base not in TIME_BASES:
+        raise ValueError(f"time_base: {time_base!r} is not one of {TIME_BASES}")
+    timesteps = (SNAPSHOTS.copy() if time_base == "week" else year_snapshots(n.snapshots) if time_base == "year"
+                 else window_snapshots(n.snapshots))
     flat = {(frame, attr): getattr(n, frame)[attr].copy()
             for frame, attr in (("generators_t", "p_max_pu"), ("generators_t", "marginal_cost"),
                                 ("loads_t", "p_set"))}
-    snaps = pd.MultiIndex.from_product([years, SNAPSHOTS], names=["period", "timestep"])
+    snaps = pd.MultiIndex.from_product([years, timesteps], names=["period", "timestep"])
     n.set_snapshots(snaps)
     n.investment_periods = years
-    n.snapshot_weightings.loc[:, ["objective", "generators"]] = WEIGHT
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = (
+        WEIGHT if time_base == "week" else 1.0 if time_base == "year" else 8760.0 / len(timesteps))
     n.snapshot_weightings.loc[:, "stores"] = 1.0                    # hours per snapshot (S0)
     n.investment_period_weightings["years"] = [float(weights[y]) for y in years]
     n.investment_period_weightings["objective"] = [float(weights[y]) for y in years]
@@ -414,14 +517,21 @@ def stage_network(n: pypsa.Network, years: list[int], *, load_scale: dict[int, d
         for load, scale in load_scale[y].items():
             p_set.loc[y, load] = (p_set.loc[y, load] * scale).to_numpy()
     n.links_t["eh_energization_mw"] = pd.DataFrame(
-        {link: np.repeat(mw, len(SNAPSHOTS)) for link, mw in energization.items()}, index=snaps)
+        {link: np.repeat(mw, len(timesteps)) for link, mw in energization.items()}, index=snaps)
     for frame in ("generators", "storage_units", "links"):
         df = getattr(n, frame)
         rows = [a for a in existing if a in df.index]
         df.loc[rows, ["overnight_cost", "discount_rate"]] = [0.0, DISCOUNT_RATE]
+        _stamp_sunk_cost(n, frame, rows)
     for y in years:
         candidates(n, y)
     cyclic_per_period(n)
+    if time_base == "window":
+        first = timesteps[0]
+        n.meta["time_base"] = "window"
+        n.meta["window"] = {"start_hour": int((first - first.normalize().replace(month=1, day=1))
+                                              // pd.Timedelta(hours=1)),
+                            "hours": len(timesteps)}
     return n
 
 
@@ -445,6 +555,12 @@ def cyclic_per_period(n: pypsa.Network) -> None:
 BRIDGE_S = 600.0
 
 
+#: DC COH 29 (EH29-FEEDER-1): two N-1 feeders to the critical bus, each with the
+#: 0.005 unavailability and 72 h repair, so the pair is out together for about
+#: 0.005**2 * 8760 = 0.22 h/yr.
+CRITICAL_FEEDERS = ("critical_feeder", "critical_feeder_2")
+
+
 def existing_assets(p: dict) -> tuple[str, ...]:
     ex = p["existing"]
     out = [f"genset_{i}" for i in range(1, ex["gensets"]["count"] + 1)]
@@ -454,7 +570,7 @@ def existing_assets(p: dict) -> tuple[str, ...]:
         out.append("site_battery")
     if ex["ups"]["mw"] > 0:
         out.append("ups_battery")
-    out.append("critical_feeder")
+    out.extend(CRITICAL_FEEDERS)
     return tuple(out)
 
 
@@ -487,15 +603,16 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.add("Bus", "critical", v_nom=v_site, carrier="AC", x=0.0, y=0.0)
 
     # Wholesale supply beyond the PoC (not firm capacity of the site).
-    price = 70.0 + 40.0 * np.exp(-((_HOD - 19) ** 2) / 8.0)
+    price = 70.0 + 40.0 * _cpu_stable(np.exp(-((_HOD - 19) ** 2) / 8.0))  # CPU-stable, see _cpu_stable
     n.add("Generator", "grid_supply", bus="grid", carrier="grid",
           p_nom=10.0 * p["connection_mw"], marginal_cost=0.0)
-    n.generators_t.marginal_cost = pd.DataFrame({"grid_supply": price}, index=SNAPSHOTS)
+    n.generators_t.marginal_cost = pd.DataFrame({"grid_supply": price}, index=n.snapshots)
     # The PoC and the critical feeder are loss-free (the ledger says so).
     n.add("Link", "grid_import", bus0="grid", bus1="site_mv", p_nom=p["connection_mw"],
           efficiency=1.0, carrier="AC")
-    n.add("Link", "critical_feeder", bus0="site_mv", bus1="critical",
-          p_nom=round(2.0 * p["critical_share"] * last_peak, 3), efficiency=1.0, carrier="AC")
+    for feeder in CRITICAL_FEEDERS:
+        n.add("Link", feeder, bus0="site_mv", bus1="critical",
+              p_nom=round(2.0 * p["critical_share"] * last_peak, 3), efficiency=1.0, carrier="AC")
 
     # The load at its LAST-stage size; each period scales it to its own peak.
     shape = _shape(p["load_profile"])
@@ -504,7 +621,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.add("Load", "general_load", bus="site_mv", carrier="AC")
     n.loads_t.p_set = pd.DataFrame({"critical_load": share * last_peak * shape,
                                     "general_load": (1.0 - share) * last_peak * shape},
-                                   index=SNAPSHOTS)
+                                   index=n.snapshots)
 
     for i in range(1, ex["gensets"]["count"] + 1):
         g = f"genset_{i}"
@@ -525,7 +642,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
         n.add("StorageUnit", "ups_battery", bus="critical", carrier="battery",
               p_nom=ex["ups"]["mw"], max_hours=ex["ups"]["minutes"] / 60.0,
               efficiency_store=0.95, efficiency_dispatch=0.95, cyclic_state_of_charge=True)
-    n.generators_t.p_max_pu = pd.DataFrame(pmax, index=SNAPSHOTS)
+    n.generators_t.p_max_pu = pd.DataFrame(pmax, index=n.snapshots)
 
     _T._tag_columns(n)
     ibr = ex["pv_mw"] + ex["battery"]["mw"] + sum(
@@ -538,7 +655,8 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     _T._outage(n, "links", "grid_import", 0.002, 12.0)
-    _T._outage(n, "links", "critical_feeder", 0.005, 72.0)
+    for feeder in CRITICAL_FEEDERS:
+        _T._outage(n, "links", feeder, 0.005, 72.0)
 
     def candidates(net, y):
         if cand["genset"]["enabled"]:
@@ -560,7 +678,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
             net.add("Generator", v, bus="site_mv", carrier="solar", p_nom=0.0,
                     p_nom_extendable=True, p_nom_max=cand["pv"]["max_mw"], marginal_cost=0.0,
                     build_year=y)
-            _T._price(net, "generators", v, "solar-rooftop")
+            _T._price(net, "generators", v, PV_TECHNOLOGY)
             net.generators_t.p_max_pu[v] = np.tile(sun, len(years))
 
     scale = {s["year"]: {"critical_load": s["peak_mw"] / last_peak,
@@ -590,7 +708,7 @@ def finance_inputs(p: dict) -> dict:
     years = [s["year"] for s in p["stages"]]
     first = years[0]
     existing = existing_assets(p)
-    owned_gen = [a for a in existing if a != "critical_feeder"]
+    owned_gen = [a for a in existing if a not in CRITICAL_FEEDERS]
     cand = candidate_names(p)
     return {
         "currency": "EUR", "currency_year": 2025, "price_basis": "nominal",
@@ -609,6 +727,9 @@ def finance_inputs(p: dict) -> dict:
         "replacement_rule": "part_lifetimes",
         "terminal_value": {"method": "remaining_life_annuity"},
         "wacc_nominal": DISCOUNT_RATE, "cost_of_equity": DISCOUNT_RATE, "inflation": 0.02,
+        # The templates' tax default (eh_templates.TAX_DEFAULT): German
+        # corporate tax at the average Hebesatz.
+        **_T.TAX_DEFAULT,
     }
 
 
@@ -621,10 +742,21 @@ def commercial_and_finance(p: dict, n: pypsa.Network | None = None) -> dict:
 
     base = CommercialConfig.model_validate(
         {"poc_link": "grid_import", "import_tariff": SITE_TARIFF, "timezone": "UTC"})
-    vf = VFT.build("single_owner", n if n is not None else build_eh_site(p), base).config
+    net = n if n is not None else build_eh_site(p)
+    vf = VFT.build("single_owner", net, base).config
     commercial = base.model_copy(update={"value_flows": vf.model_dump(mode="json")})
-    return {"commercial": commercial.model_dump(mode="json"),
-            "finance": FinanceInputs.model_validate(finance_inputs(p)).model_dump(mode="json")}
+    fin = finance_inputs(p)
+    # As the templates ship them: bought at the first COD (else the first
+    # stage's day one), and each owned asset's AfA class; without one a
+    # battery leaves the tax section not established.
+    fin["acquisition_date"] = min(fin["cod_by_asset"].values(),
+                                  default=f"{p['stages'][0]['year']}-01-01")
+    fin["depreciation_class_by_asset"] = {
+        o.asset_id: _T._afa_class(net, o.component, o.asset_id) for o in vf.asset_owners}
+    fin = FinanceInputs.model_validate(fin).model_dump(mode="json")
+    # Every shipped value is marked assumed with its source (GK B2 F1).
+    return {"commercial": commercial.model_dump(mode="json"), "finance": fin,
+            "finance_assumed": _T.finance_assumed(fin)}
 
 
 def solver_config(p: dict, n: pypsa.Network | None = None) -> dict:
@@ -810,11 +942,19 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
              "note": profile_note + "; replace with the site's metered load"},
             {"item": "critical share", "value": f"{p['critical_share']:g} of the load",
              "source": "assumed",
-             "note": "on its own bus behind a loss-free feeder, served first (DtC per load)"},
+             "note": "on its own bus behind two loss-free N-1 feeders, served first (DtC per load)"},
+            {"item": "feeder common-cause failure",
+             "value": "none: the two feeders fail independently (beta = 0)",
+             "source": "assumed",
+             "note": "Both feeders hang from the site's MV bus with no common-cause group, so "
+                     "the pair is out together for 0.005 \u00d7 0.005 \u00d7 8760 = 0.22 h/yr. A "
+                     "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
+                     "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
+                     "switchboard, set their share in Common-cause groups in Results."},
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
              "source": "assumed", "note": "the solve discounts each period's costs at it"},
             {"item": "PoC and feeder losses", "value": "efficiency 1.0 on grid_import and "
-                                                       "critical_feeder",
+                                                       "critical_feeder and critical_feeder_2 (N-1)",
              "source": "assumed",
              "note": "losses are not modelled, so the investment case's counterfactual bill "
                      "(the served load at the meter) is established"},
@@ -846,12 +986,13 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                          "checks it does not cost less); the extra is the difference from "
                          "the same site with ride-through off"}]
                if p["ride_through"] else []),
+            *([_pv_ledger_row()] if p["candidates"]["pv"]["enabled"] else []),
             {"item": "fault level at the PoC", "value": f"{p['fault_level_mva']:g} MVA",
              "source": "assumed", "note": "20 × the connection unless set"},
             {"item": "power factor and load damping",
-             "value": "PF 0.98, load damping D = 0 (gridspine defaults)",
+             "value": "PF 0.98, load damping D = 0 (the studies' built-in values)",
              "source": "assumed",
-             "note": "the electrical and frequency studies use the data center's defaults; "
+             "note": "the electrical and frequency studies use their built-in values; "
                      "PF 0.98 is optimistic for a motor-heavy site, D = 0 is conservative "
                      "(per-site values are a later slice)"},
         ],

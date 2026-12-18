@@ -38,6 +38,16 @@ def _name(record):
     return name
 
 
+# `_name`'s output in full: "exp-", the experiment id's 32 hex digits, the case
+# id's first 24 characters (`experiments._CASE_ID`), and "-<n>" for a two-case plan.
+CASE_PROJECT_NAME = re.compile(r"exp-[0-9a-f]{32}-[A-Za-z][A-Za-z0-9_-]{0,23}(?:-[12])?")
+
+
+def is_case_project_name(name) -> bool:
+    """Whether a project name is an experiment case's child (`_name`)."""
+    return isinstance(name, str) and CASE_PROJECT_NAME.fullmatch(name) is not None
+
+
 def _submission(record):
     changes = []
     for change in record["cases"][0]["changes"]:
@@ -178,7 +188,8 @@ def _observe(record, ledger):
                 return data
             saved = wt._load_context(child)
             expected = record["preflight"]["case_checks"][0]
-            exact = wt._network_input_fingerprint(saved, exact=True)
+            # Matched under every vouching recipe (FP-OLD-1).
+            exact = wt.matching_input_fingerprint(saved, expected["exact_input_fingerprint"], exact=True)
             from services.dispatch_status import dispatch_status
             if (exact != expected["exact_input_fingerprint"]
                     # The same check a queued plan step settles on (continuation._queue_run).
@@ -197,8 +208,10 @@ def _observe(record, ledger):
                 return data
             objective = manifest.get("metrics", {}).get("objective", {}).get("value")
             unit = manifest.get("metrics", {}).get("objective", {}).get("unit")
+            # The manifest holds the queue's total (LP objective + constant), not the bare objective.
+            from harness.continuation import saved_queue_total
             if (isinstance(objective, bool) or not isinstance(objective, (int, float))
-                    or not math.isfinite(objective) or saved.network.objective != objective
+                    or not math.isfinite(objective) or saved_queue_total(saved) != objective
                     or job.get("objective") != objective or not isinstance(unit, str) or not 1 <= len(unit) <= 24):
                 data.update(status="unavailable", last_error="experiment_result_mismatch")
                 return data
@@ -274,7 +287,8 @@ def advance_experiment(experiment_id: str) -> dict:
                 with chat_tools._acting() as (db, user):
                     baseline = project_registry.resolve_project(db, user, record["project_id"])
                     saved = wt._load_context(baseline)
-                if dirty_state.is_dirty(ctx) or wt._network_input_fingerprint(saved, exact=True) != record["preflight"]["exact_input_fingerprint"]:
+                recorded = record["preflight"]["exact_input_fingerprint"]  # matched under every recipe (FP-OLD-1)
+                if dirty_state.is_dirty(ctx) or wt.matching_input_fingerprint(saved, recorded, exact=True) != recorded:
                     ex._refuse("experiment_baseline_not_saved", "Save the exact baseline inputs before arming a case.")
                 ledger = _new(record)
                 record['operations'] = [{'kind': 'single-network-case-ledger', 'version': 1,
@@ -405,7 +419,9 @@ def _invoke(session, eid, tool, args, handler, *, case_id=None):
                     if project_registry.find_project(db, user, _name(record)) is not None:
                         ex._refuse("experiment_case_name_conflict", "The reserved scenario name already exists; inspect it before replanning.")
                 if (dirty_state.is_dirty(ex.PyPSAService.get_active_context())
-                        or wt._network_input_fingerprint(saved, exact=True) != record["preflight"]["exact_input_fingerprint"]):
+                        or wt.matching_input_fingerprint(  # under every recipe (FP-OLD-1)
+                            saved, record["preflight"]["exact_input_fingerprint"], exact=True)
+                        != record["preflight"]["exact_input_fingerprint"]):
                     ex._refuse("experiment_baseline_not_saved", "The saved baseline changed before dispatch.")
             attempt = {"id": uuid.uuid4().hex, "tool": tool, "status": "reserved", "started_at": _clock()}
             ledger["attempts"].append(attempt)

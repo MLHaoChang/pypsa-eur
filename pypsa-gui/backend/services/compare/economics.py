@@ -12,6 +12,8 @@ scope.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from models.schemas import (
     AssetLCOHEntry,
     CarrierEconomics,
@@ -31,8 +33,57 @@ from services.process_products import product_value, shortfalls
 from services.results.load_frames import corrected_marginal_prices
 
 
+if TYPE_CHECKING:
+    import pandas as pd
+
+
+def hourly_marginal_cost(n, component: str | None, name: str, sns) -> pd.Series | None:
+    """The time-varying price `<component>_t.marginal_cost[name]` over `sns`, or None.
+
+    Reports walk 01 (GK B E1) and 12: a time-varying price (the hub templates' hourly grid
+    supply, an electrolyser's hourly VOM) is what the LP charges, hour by hour; the static
+    column is 0 there. None for a row with no such series, which keeps the static path
+    unchanged. Shared by this module and `services.results.lcoh`, so the two LCOH figures
+    read the same price.
+    """
+    tv = getattr(getattr(n, f"{component}_t", None), "marginal_cost", None) if component else None
+    if tv is None or name not in tv.columns:
+        return None
+    return tv[name].reindex(sns).fillna(0.0).astype(float)
+
+
+def vom_t(flow: pd.Series, hourly_mc: pd.Series | None, static_mc: float, weights: pd.Series) -> pd.Series:
+    """The variable O&M an asset pays each hour, in EUR: flow x price x objective weight.
+
+    The price is the hourly series (`hourly_marginal_cost`) when the asset has one, the static
+    `marginal_cost` otherwise, and it is booked as the LP charges it, negative prices included
+    (GK B on #2527: the static path used to book only a price > 0). A non-finite price in an
+    hour books nothing for that hour, and every other hour books as priced (GK B on #2527: one
+    infinite hour used to zero the asset's whole VOM). Shared by this module's dispatch walk and
+    per-asset LCOH and by `services.results.lcoh`, so every VOM figure applies the same rule.
+    """
+    import numpy as _np
+
+    price = hourly_mc if hourly_mc is not None else flow * 0.0 + static_mc
+    price = price.where(_np.isfinite(price), 0.0)
+    return flow * price * weights
+
+
+def link_output_t(p0: pd.Series, efficiency: float, energy_weights: pd.Series) -> pd.Series:
+    """A conversion Link's hourly output at bus1, in weighted MWh: forward flow x efficiency x energy weight.
+
+    Reports issue 18: the LCOH denominator. Only p0 > 0 produces (a reverse-flow hour is the
+    link running backwards, not output), and output is energy, so it takes the generators
+    weight (`snapshot_weights(n, "generators")`, `_build_snapshot_weights(n, "generators")` here),
+    not the objective one. Shared by this
+    module's per-asset LCOH and `services.results.lcoh`, so the two EUR/MWh figures agree.
+    """
+    return p0.clip(lower=0) * efficiency * energy_weights
+
+
 def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_state: bool = True,
-                               lost_load_cap: dict | None = None, *, cfg=None, result_df=None) -> EconomicsComparison:
+                               lost_load_cap: dict | None = None, *, cfg=None, result_df=None,
+                               price_limit: str | None = None) -> EconomicsComparison:
     """
     Per-carrier economic summary for the Economics comparison tab.
 
@@ -126,6 +177,17 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         return isinstance(block, dict) and parent_name in block
 
     by_carrier: dict[str, dict] = {}
+
+    # AS-11: a split storage (tagged Store + charger/discharger Links) is booked as the equal StorageUnit, in its
+    # Store's carrier: the three rows' capex under that carrier, and one AC-side storage dispatch (below). Picked
+    # by the inventory's own Link names, never by carrier, so other Links stay in the generic walk.
+    from services.solver.storage_inventory import results_splits, split_signed_ac_p
+    _splits = results_splits(n)
+    _split_carrier: dict[tuple[str, str], str] = {}
+    for e in _splits:
+        c = (e.carrier or "unknown").lower()
+        _split_carrier.update({("Store", e.name): c, ("Link", e.charger): c, ("Link", e.discharger): c})
+    _split_links = {e.charger for e in _splits} | {e.discharger for e in _splits}
 
     def _bucket(carrier: str) -> dict:
         if carrier not in by_carrier:
@@ -231,7 +293,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             if parent_name not in df.index:
                 continue
             row = df.loc[parent_name]
-            carrier = str(row.get("carrier", "unknown") or "unknown").lower()
+            carrier = _split_carrier.get((cls_name, parent_name), str(row.get("carrier", "unknown") or "unknown").lower())
             cc = _safe_capital_cost(row, pcc, _CLS_TO_ATTR[cls_name])
             if cc <= 0:
                 continue
@@ -272,7 +334,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             if _vintage_handled(cls_name, asset_name):
                 continue
             row = df.loc[asset_name]
-            carrier = str(row.get("carrier", "unknown") or "unknown").lower()
+            carrier = _split_carrier.get((cls_name, asset_name), str(row.get("carrier", "unknown") or "unknown").lower())
             cc = _safe_capital_cost(row, pcc, _CLS_TO_ATTR[cls_name])
             if cc <= 0:
                 continue
@@ -286,7 +348,10 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             total, pp = _capex_commitment(cc, opt, row.get("build_year"), lt, _row_active(row, cls_name))
             _accum(_bucket(carrier)["capex_eur"], total, pp)
 
-    def _walk_dispatch_side(df, t_p_df) -> None:
+    def _mc_series(component, name):
+        return hourly_marginal_cost(n, component, name, sns)
+
+    def _walk_dispatch_side(df, t_p_df, storage: bool = False, component: str | None = None) -> None:
         """
         Per-asset DISPATCH + OPEX + REVENUE. CAPEX is handled separately
         above so the active-period attribution can be vintage-aware.
@@ -304,6 +369,8 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                 continue
             if df is n.generators and asset_name in shortfall_gens:
                 continue            # booked from the accessor below (lost production, never an expense)
+            if df is n.links and asset_name in _split_links:
+                continue            # booked with its split storage (`_walk_split_storage`)
             b = _bucket(carrier)
             # Storage: split the signed series into discharge (positive) and
             # charge (negative magnitude). The dispatch + revenue series use
@@ -317,7 +384,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             # €/MWh (user-flagged: Battery 1 showed 19.6 €/MWh here vs 16.4
             # in asset_economics; the 3.2 difference was exactly the missing
             # charge_cost term).
-            is_storage_carrier = df is n.storage_units
+            is_storage_carrier = df is n.storage_units or storage
             if is_storage_carrier:
                 discharge_series = series.clip(lower=0)
                 charge_series = (-series).clip(lower=0)
@@ -332,17 +399,18 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             mwh_pp = _per_period_groupby(weighted, sns, is_multi)
             _accum(b["dispatch_mwh"], mwh_total, mwh_pp)
 
+            mc_t = _mc_series(component, asset_name)
             try:
                 mc = float(row["marginal_cost"]) if "marginal_cost" in df.columns else 0.0
             except (TypeError, ValueError):
                 mc = 0.0
-            if _math.isfinite(mc) and mc > 0:
-                opex_t = discharge_series * mc * weights
+            # p (p0, p_dispatch) x the hour's price x weight, every hour as the objective has it.
+            # Both the headline opex AND the gen_cost split bucket get the VOM contribution. For
+            # storage_units this is the discharge VOM only; the charge cost has its own bucket below.
+            opex_t = vom_t(discharge_series, mc_t, mc, weights)
+            if float(opex_t.abs().sum()) > 0:
                 opex_total = float(opex_t.sum())
                 opex_pp = _per_period_groupby(opex_t, sns, is_multi)
-                # Both the headline opex AND the gen_cost split bucket get
-                # the VOM contribution. For storage_units this is the
-                # discharge VOM only; the charge cost has its own bucket below.
                 _accum(b["opex_eur"], opex_total, opex_pp)
                 _accum(b["gen_cost_eur"], opex_total, opex_pp)
 
@@ -396,6 +464,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                         cc_pp = _per_period_groupby(cc_t, sns, is_multi)
                         _accum(b["opex_eur"], cc_total, cc_pp)
                         _accum(b["storage_charge_cost_eur"], cc_total, cc_pp)
+                        b["charge_priced"] = True
                 except Exception:
                     pass
 
@@ -443,15 +512,86 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     # Sector-coupling Links contribute CAPEX + OPEX + dispatch to their
     # carrier bucket (heat-pump-waste, H2, P2X, etc.) so the economics tab
     # surfaces them in the per-carrier rollup.
+    def _walk_split_storage() -> None:
+        """Each split storage as the equal StorageUnit row: signed AC-side p = discharge (-p1 of the discharger)
+        minus charge (p0 of the charger), so dispatch, revenue and the charge cost follow the StorageUnit's
+        convention. Its VOM is what the LP prices: each Link's marginal_cost x p0 and the Store's marginal_cost x
+        its signed p (a migrated unit's marginal_cost sits on the discharger, x efficiency, so it equals the
+        StorageUnit's per MWh delivered)."""
+        flows = split_signed_ac_p(n, _splits)
+        if not flows:
+            return
+        static = pd.DataFrame({"carrier": [e.carrier for e in flows], "bus": [e.bus for e in flows]},
+                              index=[e.name for e in flows])
+        _walk_dispatch_side(static, pd.DataFrame({e.name: p for e, p in flows.items()}, index=sns), storage=True)
+        p0 = getattr(n.links_t, "p0", None)
+        store_p = getattr(n.stores_t, "p", None) if hasattr(n, "stores_t") else None
+        for e in flows:
+            terms = [(n.links, p0, e.charger, "links"), (n.links, p0, e.discharger, "links"),
+                     (n.stores, store_p, e.name, "stores")]
+            group_vom = pd.Series(0.0, index=sns)
+            for df, flow, name, component in terms:
+                if flow is None or name not in flow.columns:
+                    continue
+                try:
+                    mc = float(df.at[name, "marginal_cost"]) if "marginal_cost" in df.columns else 0.0
+                except (TypeError, ValueError):
+                    mc = 0.0
+                # The shared rule (`vom_t`): a non-finite hour books only itself (GK B on #2527).
+                group_vom = group_vom + vom_t(flow[name].reindex(sns).fillna(0.0).astype(float),
+                                              _mc_series(component, name), mc, weights)
+            total = float(group_vom.sum())
+            if total == 0:
+                continue
+            b = _bucket((e.carrier or "unknown").lower())
+            pp = _per_period_groupby(group_vom, sns, is_multi)
+            _accum(b["opex_eur"], total, pp)
+            _accum(b["gen_cost_eur"], total, pp)
+
+    def _walk_holding_cost() -> None:
+        """`marginal_cost_storage` as the LP prices it: state of charge x cost per MWh held for an hour x the cost
+        weight, static or time-varying. A StorageUnit's state_of_charge, or a split storage's Store `e` (both
+        store-side MWh), booked in the asset's carrier with its VOM. Other Stores are not booked, as their
+        marginal_cost is not."""
+        rows = []
+        su_soc = getattr(n.storage_units_t, "state_of_charge", None) if hasattr(n, "storage_units_t") else None
+        if "marginal_cost_storage" in n.storage_units.columns and su_soc is not None and not su_soc.empty:
+            mcs = n.get_switchable_as_dense("StorageUnit", "marginal_cost_storage")
+            rows += [(su_soc, mcs, name, n.storage_units.at[name, "carrier"]) for name in n.storage_units.index]
+        st_e = getattr(n.stores_t, "e", None) if hasattr(n, "stores_t") else None
+        if _splits and "marginal_cost_storage" in n.stores.columns and st_e is not None and not st_e.empty:
+            mcs = n.get_switchable_as_dense("Store", "marginal_cost_storage")
+            rows += [(st_e, mcs, e.name, e.carrier) for e in _splits]
+        for level, mcs, name, carrier in rows:
+            if name not in level.columns or name not in mcs.columns:
+                continue
+            cost_t = mcs[name].reindex(sns).astype(float)
+            cost_t = cost_t.where(cost_t.map(_math.isfinite), 0.0)     # a non-finite cost is skipped, like VOM
+            if not (cost_t != 0).any():
+                continue
+            held_t = level[name].reindex(sns).fillna(0.0).astype(float) * cost_t * weights
+            total = float(held_t.sum())
+            if not _math.isfinite(total) or total == 0:
+                continue
+            b = _bucket(str(carrier or "unknown").lower())
+            pp = _per_period_groupby(held_t, sns, is_multi)
+            _accum(b["opex_eur"], total, pp)
+            _accum(b["gen_cost_eur"], total, pp)
+
     # A shortfall is product NOT delivered: lost revenue at its lost-production value, never an expense as well,
     # never dispatch and never revenue (ticket 04), from the one accessor (a role Generator, else the solve's capture,
     # ticket 08). It is booked under the product bus's carrier, as lost load is. A buy-in stays an ordinary expense.
     lost_src = shortfalls(n, lost_load_cap,
                           gen_p=getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None)
     shortfall_gens = {x.name for x in lost_src if x.source == "generator"}
-    _walk_dispatch_side(n.generators,    getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None)
-    _walk_dispatch_side(n.storage_units, getattr(n.storage_units_t, "p", None) if hasattr(n, "storage_units_t") else None)
-    _walk_dispatch_side(n.links,         getattr(n.links_t, "p0", None) if hasattr(n, "links_t") else None)
+    _walk_dispatch_side(n.generators,    getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None,
+                        component="generators")
+    _walk_dispatch_side(n.storage_units, getattr(n.storage_units_t, "p", None) if hasattr(n, "storage_units_t") else None,
+                        component="storage_units")
+    _walk_dispatch_side(n.links,         getattr(n.links_t, "p0", None) if hasattr(n, "links_t") else None,
+                        component="links")
+    _walk_split_storage()
+    _walk_holding_cost()
     for short in lost_src:
         carrier = n.buses.at[short.bus, "carrier"] if short.bus in n.buses.index else None
         _book_lost_production(_bucket(str(carrier or "unknown").lower()), short)
@@ -581,18 +721,22 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             lcoe_pp[p] = _lcoe(capex_pp, cash_opex_pp, mwh)
 
         lost_prod = agg.get("lost_production_eur")
+        # assistant-assurance 17: on an integer (MIP) solve the bus duals are not prices, so every figure
+        # priced at them is withheld (None), never shown as 0: revenue, the storage charge cost, and the
+        # opex and LCOE of a carrier whose opex holds a charge cost priced at them.
+        priced_opex = bool(price_limit) and bool(agg.get("charge_priced"))
         out[c] = CarrierEconomics(
             lost_production_meur=CarrierPeriodValue(**_to_meur(lost_prod)) if isinstance(lost_prod, dict) else None,
             lost_production_flag=agg.get("lost_production_flag"),
-            revenue_meur=CarrierPeriodValue(**rev_m),
-            opex_meur=CarrierPeriodValue(**opex_m),
+            revenue_meur=None if price_limit else CarrierPeriodValue(**rev_m),
+            opex_meur=None if priced_opex else CarrierPeriodValue(**opex_m),
             gen_cost_meur=CarrierPeriodValue(**gen_cost_m),
-            storage_charge_cost_meur=CarrierPeriodValue(**storage_charge_m),
+            storage_charge_cost_meur=None if price_limit else CarrierPeriodValue(**storage_charge_m),
             curtailment_cost_meur=CarrierPeriodValue(**curtailment_m),
             lost_load_cost_meur=CarrierPeriodValue(**lost_load_m),
             capex_meur=CarrierPeriodValue(**capex_m),
             dispatch_gwh=CarrierPeriodValue(**disp_g),
-            lcoe_eur_per_mwh=CarrierPeriodValue(total=lcoe_total, by_period=lcoe_pp),
+            lcoe_eur_per_mwh=None if priced_opex else CarrierPeriodValue(total=lcoe_total, by_period=lcoe_pp),
         )
 
     # Per-Link levelised cost. Closes BLOCKER from Compare View audit
@@ -600,12 +744,13 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     # across scenarios because only fleet rollup was exposed. For each
     # extendable Link with non-trivial dispatch, compute LCOH-style metric
     # = (CAPEX horizon-total + OPEX + input-electricity cost at bus0) /
-    # (|p0| × efficiency, in MWh of bus1's carrier). The denominator is bus1's
+    # (p0>0 × efficiency × generators weight, `link_output_t`). The denominator is bus1's
     # output only. Ports above bus1 (ticket 04): an input port is priced into
     # the input cost at its bus's price, and every output port is valued at
     # its product value in `output_value_meur`, which never enters the LCOH.
     per_asset_lcoh: list[AssetLCOHEntry] = []
-    if n.links is not None and not n.links.empty:
+    # Its input electricity is priced at bus0's dual: withheld on a MIP (assistant-assurance 17).
+    if not price_limit and n.links is not None and not n.links.empty:
         links_p0 = getattr(n.links_t, "p0", None) if hasattr(n, "links_t") else None
         if links_p0 is not None and not links_p0.empty:
             for link_name in n.links.index:
@@ -626,9 +771,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     eff = float(row.get("efficiency", 1.0) or 1.0)
                 except (TypeError, ValueError):
                     eff = 1.0
-                if not _math.isfinite(eff):
-                    eff = 1.0
-                output_t = p0_series.abs() * abs(eff) * weights
+                if not _math.isfinite(eff) or eff <= 0:
+                    eff = 1.0               # as services.results.lcoh does, so the two counts agree
+                output_t = link_output_t(p0_series, eff, energy_weights)
                 output_mwh_total = float(output_t.sum())
                 if output_mwh_total <= 1e-6:
                     continue
@@ -638,11 +783,12 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     mc = float(row.get("marginal_cost", 0) or 0)
                 except (TypeError, ValueError):
                     mc = 0.0
-                if not _math.isfinite(mc) or mc <= 0:
-                    opex_eur_total = 0.0
-                    opex_eur_pp: dict[str, float] = {}
-                else:
-                    opex_t = p0_series.abs() * mc * weights
+                # Reports 12: an hourly VOM prices each hour as the LP does (`hourly_marginal_cost`).
+                mc_t = _mc_series("links", link_name)
+                opex_eur_total = 0.0
+                opex_eur_pp: dict[str, float] = {}
+                opex_t = vom_t(p0_series.abs(), mc_t, mc, weights)
+                if float(opex_t.abs().sum()) > 0:
                     opex_eur_total = float(opex_t.sum())
                     opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
 
@@ -780,4 +926,5 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         # Cheapest LCOH first — surface the most competitive Link on top.
         per_asset_lcoh.sort(key=lambda e: e.lcoh_eur_per_mwh.total)
 
-    return EconomicsComparison(available=True, by_carrier=out, per_asset_lcoh=per_asset_lcoh)
+    return EconomicsComparison(available=True, unavailable_reason=price_limit or None,
+                               by_carrier=out, per_asset_lcoh=per_asset_lcoh)

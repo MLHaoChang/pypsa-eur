@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Results › Commercial & finance now shows Bill (the energy bill by tariff component, per year, in the project currency) and Contracts & revenue (volume, settled price and amount per contract, and the CFE score), beside the investment case.

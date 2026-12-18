@@ -14,6 +14,11 @@ Read from the stored run, the body of `GET /results/investment_case`
 - `not_established`: a `done` case carrying such flags (the reasons), or a
   refused one (its refusal code).
 
+`ic.baseline_keeps` (study harness issue 20) lists the owned existing assets
+the case's baseline keeps (`BaselinePlan.kept`), `not_run` as above, and
+`not_established` when an asset the template declares as existing
+(`existing_assets`: the microgrids' `MG_EXISTING`) is not among them.
+
 `counterfactual_text` quotes the case's own sentences for its flags (the IC
 export's caveats and the baseline wording); the harness report never
 restates a price.
@@ -57,17 +62,237 @@ def classify(body: dict | None, results_current: bool = True) -> dict:
     return {"state": ESTABLISHED, "basis": basis, "reasons": []}
 
 
-def read(ctx, on) -> dict:
-    """The fact for the run's project ``ctx``: ``on(fn)`` calls ``fn`` with
-    that context bound (`services.run_gates._on`)."""
+def _case(ctx, on) -> tuple[dict | None, bool]:
+    """The stored case's status body (None: no run and no report) and whether
+    the solve's results still describe the network."""
     from fastapi import Response
 
     from routers.results import get_investment_case
     from services import workflow_tools
 
     body = on(get_investment_case)
-    return classify(None if isinstance(body, Response) else body,
-                    workflow_tools.solve_freshness(ctx)["results_current"])
+    return (None if isinstance(body, Response) else body,
+            workflow_tools.solve_freshness(ctx)["results_current"])
+
+
+def read(ctx, on) -> dict:
+    """The fact for the run's project ``ctx``: ``on(fn)`` calls ``fn`` with
+    that context bound (`services.run_gates._on`)."""
+    return classify(*_case(ctx, on))
+
+
+_REASON_WORDS = {
+    "no_case": "no investment case has been run",
+    "case_failed": "the investment case failed",
+    "no_report": "the investment case has no report",
+    "report_changed": "the investment case changed while it was read",
+    "case_stale": "the investment case is out of date",
+    "results_not_current": "the solve's results no longer describe the network",
+    "refused": "the investment case was refused",
+    "npv_not_established": "the case could not establish the project NPV",
+    "irr_not_established": "the case could not establish the project IRR",
+    # Study harness 12c (B12, G5): `ic.baseline_keeps`'s own reasons.
+    "no_baseline_plan": "the case's baseline has no plan to read",
+}
+_DROPS = "baseline_drops:"
+
+
+def _plain(key: str) -> str:
+    return key.replace("_", " ").replace(":", " ").strip()
+
+
+def reason_words(fact: dict) -> str:
+    """The fact's reasons as one plain sentence for the gate (UX: no internal
+    keys in user-facing copy): known keys by their words, a `case_<status>`
+    as not finished, a changed input or a counterfactual blocker with its
+    subject in words, anything else (a refusal code) spelled out."""
+    out = []
+    for r in fact.get("reasons") or []:
+        r = str(r)
+        if r in _REASON_WORDS:
+            out.append(_REASON_WORDS[r])
+        elif r.startswith(_DROPS):
+            out.append(f"the case's baseline drops the owned asset \u201c{r[len(_DROPS):]}\u201d")
+        elif r.startswith("changed:"):
+            out.append(f"{_plain(r[len('changed:'):])} changed since the case")
+        elif r.startswith(_BLOCKER):
+            out.append(f"the counterfactual is not established ({_plain(r[len(_BLOCKER):])})")
+        elif r.startswith("case_"):
+            out.append(f"the investment case has not finished ({_plain(r[len('case_'):])})")
+        else:
+            out.append(f"the investment case was refused ({_plain(r)})")
+    text = " \u00b7 ".join(out) or "the investment case is not evaluated"
+    return text[0].upper() + text[1:]
+
+
+# ── `ic.returns` (study harness 10b, GK A ST-3) ─────────────────────────────
+
+
+def _current_report(ctx, on) -> tuple[dict, dict | None]:
+    """``(fact, report)``: the stored case's full report, only when `classify`
+    finds the case current for this network with an established
+    counterfactual and the report read is the one it judged (its assumptions
+    hash, GK B F3); else the typed fact and None."""
+    from functools import partial
+
+    from fastapi import Response
+
+    from routers.results import get_investment_case_report
+
+    body, current = _case(ctx, on)
+    fact = classify(body, current)
+    if fact["state"] != ESTABLISHED:
+        return fact, None
+    report = on(partial(get_investment_case_report, detail="full"))
+    if isinstance(report, Response) or not isinstance(report, dict):
+        return {"state": NOT_RUN, "basis": fact["basis"], "reasons": ["no_report"]}, None
+    judged = (body.get("report") or {}).get("assumptions_hash")
+    if not judged or report.get("assumptions_hash") != judged:
+        return {"state": NOT_RUN, "basis": fact["basis"], "reasons": ["report_changed"]}, None
+    return fact, report
+
+
+def read_returns(ctx, on) -> dict:
+    """The stored case's project post-tax NPV at the WACC and IRR, read only
+    when `classify` finds the case current for this network with an
+    established counterfactual: ``{"state", "reasons", "returns"}``, where
+    ``returns`` is ``{"npv_at_wacc", "irr", "currency"}`` or None. A figure
+    the case could not establish (an IRR with no sign change) is
+    `not_established` with its reason, never a zero. Never compared with a
+    hurdle: the gate reports it."""
+    fact, report = _current_report(ctx, on)
+    if report is None:
+        return {**fact, "returns": None}
+    from services.chat_tools import _NE, _ic_headlines, _section
+    heads = _ic_headlines(report)
+    npv, irr = heads["project_post_tax_npv_at_wacc"], heads["project_post_tax_irr"]
+    missing = [name for name, v in (("npv", npv), ("irr", irr)) if v == _NE or v is None]
+    if missing:
+        return {"state": NOT_ESTABLISHED, "basis": fact["basis"],
+                "reasons": [f"{m}_not_established" for m in missing], "returns": None}
+    currency = (_section(report, "project").get("payload") or {}).get("currency")
+    return {**fact, "returns": {"npv_at_wacc": npv, "irr": irr, "currency": currency}}
+
+
+# ── `ic.project_pre_tax_irr`, `ic.min_dscr` (study harness 14, GK B (52) I4, I5) ──
+
+_REASON_WORDS.update({
+    "irr_not_established": "the case could not establish the project pre-tax IRR",
+    "no_debt_service": "the case has no debt service, so there is no DSCR",
+    "dscr_not_finite": "a year with debt service has no finite DSCR",
+    "dscr_unreadable": "the case's debt section cannot be read",
+})
+
+
+def _finite(value) -> bool:
+    import math
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def read_pre_tax_irr(ctx, on) -> dict:
+    """The stored case's project pre-tax IRR, read only from a current case
+    with an established counterfactual (`_current_report`): ``{"state",
+    "reasons", "irr"}``. An IRR the case could not establish (no sign change)
+    is `not_established`, never a zero."""
+    from services.chat_tools import _ic_headlines
+    fact, report = _current_report(ctx, on)
+    if report is None:
+        return {**fact, "irr": None}
+    irr = _ic_headlines(report)["project_pre_tax_irr"]
+    if not _finite(irr):
+        return {"state": NOT_ESTABLISHED, "basis": fact["basis"], "reasons": ["irr_not_established"], "irr": None}
+    return {**fact, "irr": float(irr)}
+
+
+def read_min_dscr(ctx, on) -> dict:
+    """The stored case's minimum DSCR over the years that have debt service
+    only (a year with none has no DSCR): ``{"state", "reasons", "min_dscr",
+    "years"}``. No debt, no year with service, or a year with service whose
+    DSCR is not finite is `not_established`, never a zero or a pass."""
+    from services.chat_tools import _section
+    fact, report = _current_report(ctx, on)
+    if report is None:
+        return {**fact, "min_dscr": None, "years": 0}
+
+    def refuse(reason):
+        return {"state": NOT_ESTABLISHED, "basis": fact["basis"], "reasons": [reason], "min_dscr": None,
+                "years": 0}
+    debt = _section(report, "debt").get("payload")
+    if not isinstance(debt, dict):
+        return refuse("dscr_unreadable")
+    service, dscr = debt.get("service"), debt.get("dscr")
+    if debt.get("amount") is None or not isinstance(service, list) or not service:
+        return refuse("no_debt_service")
+    if not isinstance(dscr, list) or len(dscr) != len(service):
+        return refuse("dscr_unreadable")
+    values = []
+    for paid, ratio in zip(service, dscr):
+        if not _finite(paid):
+            return refuse("dscr_unreadable")
+        if paid <= 0:
+            continue
+        if not _finite(ratio):
+            return refuse("dscr_not_finite")
+        values.append(float(ratio))
+    if not values:
+        return refuse("no_debt_service")
+    return {**fact, "min_dscr": min(values), "years": len(values)}
+
+
+# ── `ic.baseline_keeps` (study harness issue 20) ─────────────────────────────
+
+def existing_assets(template_id: str | None) -> tuple[str, ...] | None:
+    """The owned existing assets a template declares its baseline keeps (the
+    island as it stands today, owner decision M2e (a)); None when it declares
+    none, and then the fact lists what is kept with no guard."""
+    if template_id == "eh_microgrid":
+        from project_templates.eh_templates import MG_EXISTING
+        return MG_EXISTING
+    if template_id == "eh_microgrid_staged":
+        from project_templates.eh_staged_hubs import MG_EXISTING
+        return MG_EXISTING
+    return None
+
+
+def baseline_keeps(n, cfg, existing: tuple[str, ...] | None, owner: str | None = None) -> dict:
+    """``{"state", "kept", "reasons"}``: the owned existing rows the case's
+    baseline keeps, and `not_established` with ``baseline_drops:<name>`` for
+    each asset of ``existing`` missing from them (a priced or renamed unit).
+    The names are compared as an exact set, never by a name pattern (GK A)."""
+    from services.results.finance_case import baseline_plan
+
+    plan = baseline_plan(n, cfg, owner)
+    if plan is None:
+        return {"state": NOT_ESTABLISHED, "kept": [], "reasons": ["no_baseline_plan"]}
+    kept = [name for _comp, name in plan.kept]
+    kept_set = set(kept)
+    missing = [a for a in existing or () if a not in kept_set]
+    if missing:
+        return {"state": NOT_ESTABLISHED, "kept": kept,
+                "reasons": [f"baseline_drops:{a}" for a in missing]}
+    return {"state": ESTABLISHED, "kept": kept, "reasons": []}
+
+
+def read_baseline_keeps(ctx, on, template_id: str | None) -> dict:
+    """The fact for ``ctx``: `not_run` unless the stored case is current (as
+    `read`), so the list never describes a network the case did not read;
+    else the plan of the case's own baseline."""
+    body, current = _case(ctx, on)
+    fact = classify(body, current)
+    if fact["state"] == NOT_RUN:
+        return {"state": NOT_RUN, "kept": [], "reasons": fact["reasons"]}
+
+    def plan():
+        from routers.results import _state
+        from services.pypsa_service import PyPSAService
+
+        # The case route's own call (`routers.results._ic_build_case`):
+        # `baseline_plan(n, cfg, owner)` under the network lock, with the
+        # owner the run was started for.
+        with PyPSAService.get_lock():
+            return baseline_keeps(PyPSAService.get_network(), _state["solver_config"],
+                                  existing_assets(template_id), body.get("owner"))
+    return on(plan)
 
 
 def counterfactual_text(flags: Iterable[str]) -> list[str]:

@@ -74,15 +74,18 @@ unsolved network, a description that does not build, and bad settings are
 """
 import contextlib
 import contextvars
+import io
 import hashlib
 import json
 import logging
 import math
 import os
+import re
 import shutil
 import tempfile
 import threading
 import time
+import zipfile
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,7 +94,10 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import project_registry
+from services import grid_code_setting, project_registry
+from services.provenance_graph import Pin, pin_broken, pin_stale
+# DC 14 S3: the layout pin's records (beside the campus file, in the run).
+from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
 from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
 # Guarded like services/gridspine_service.py, for the same reason: the frozen
@@ -100,10 +106,19 @@ from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 # instead of 500ing three frames down.
 try:
     from gridspine.drivers import campus_study as cs
+    from gridspine.drivers import process_chain
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
+    from gridspine.ingest import background_harmonics as bh
+    from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
+    from gridspine.handoff.contingencies import CON_MARK
+    from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
     from gridspine.static import parallel
+    from gridspine.static import restart_sequence as rs
+    from gridspine.static import subsync_scan as ss
+    from gridspine.static import ride_through as rt
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -111,7 +126,8 @@ try:
 except ImportError as exc:                      # pragma: no cover - build-shape branch
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
-    cs = SizingCriteria = parallel = hs = None
+    cs = SizingCriteria = parallel = hs = process_chain = rs = rt = ss = bh = hm = None
+    CON_MARK = read_contingency_list = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -135,6 +151,17 @@ PROFILE_USED_FILE = "campus_profile_used.json"
 #: or, when the scan could not run, why.
 HARMONIC_SCAN_META = "campus_harmonic_scan.json"
 HARMONIC_SCAN_ERROR = "harmonic_scan_error.json"
+VOLTAGE_STABILITY_META = "campus_voltage_stability.json"
+VOLTAGE_STABILITY_ERROR = "voltage_stability_error.json"
+#: The voltage-control step (plan GC-02) could not run: why.
+VOLTAGE_CONTROL_ERROR = "voltage_control_error.json"
+#: The dip and restart screens (grid-to-process issue 12b): each process unit's restart, ride-through and motor
+#: inputs as the run read them, so a field changed since marks that unit out of date; or, when the screens could
+#: not run, why.
+DIPS_RESTART_META = "campus_dips_restart.json"
+DIPS_RESTART_ERROR = "dips_restart_error.json"
+#: The unit fields whose change since the run makes that unit's rows out of date (UX on 12b-3).
+DIPS_RESTART_FIELDS = ("ride_through_curve", "restart_time_h", "motor_kw", "start_method", "i_start_pu")
 SOLVER_CONFIG_FILE = "solver_config.json"
 MAX_CAMPUS_BYTES = 1_000_000
 MAX_LIBRARY_BYTES = 1_000_000
@@ -168,8 +195,11 @@ def require_capacity_expansion(project) -> None:
     if kind != CAPACITY_EXPANSION:
         raise HTTPException(
             status_code=409,
-            detail=f"Project '{project.name}' is a {kind} project; the campus electrical study is for "
-                   "capacity-expansion (hub) projects",
+            detail={
+                "error_kind": "campus_wrong_project_kind",
+                "message": f"Project '{project.name}' is a {kind} project; the campus electrical study is for "
+                           "capacity-expansion (hub) projects",
+            },
         )
 
 
@@ -195,9 +225,19 @@ def profiles(project) -> dict:
 
 
 #: What says where a profile's limits were read, not what they are: a change to these alone is not a changed
-#: grid code. Confirming an extracted limit changes its ``source`` and so does count (conservative).
-_INERT_PROFILE_KEYS = frozenset({"title", "name", "notes", "document"})
+#: grid code. Confirming an extracted limit changes its ``source`` and so does count (conservative). ``process``
+#: (GRID-04) names the submission chain in force, not a limit.
+_INERT_PROFILE_KEYS = frozenset({"title", "name", "notes", "document", "process"})
 _INERT_LIMIT_KEYS = frozenset({"page", "quote"})
+
+
+def grid_code_profile(project, profile_id: str) -> dict:
+    """Grid-code profile ``profile_id`` as the engine loads it (shipped or the project's own); 422 when it
+    does not load."""
+    try:
+        return cs.load_grid_code(profile_id, extra_dirs=(grid_codes_dir(project),))
+    except ContractError as exc:
+        raise _unprocessable(exc)
 
 
 def _fingerprint(profile: dict) -> str:
@@ -284,6 +324,326 @@ def _harmonic_scan(run: Path, profile: str, profile_dirs) -> None:
     (run / HARMONIC_SCAN_META).write_text(json.dumps(meta))
 
 
+def _voltage_stability(run: Path, profile: str, profile_dirs) -> None:
+    """The P–V/Q–V margin at the PCC of the sized run in ``run`` (study harness
+    18, ``campus_study.voltage_stability_campus``), its meta in
+    ``VOLTAGE_STABILITY_META``. A screen beside the sizing, as the harmonic
+    scan: its failure (no S_k''min entered among them) never fails the run,
+    the reason goes to ``VOLTAGE_STABILITY_ERROR`` and no margin file stays.
+    The limits are the grid-readiness rows' (``grid_readiness``), not the run's."""
+    files = (cs.VOLTAGE_STABILITY_CSV, VOLTAGE_STABILITY_META, VOLTAGE_STABILITY_ERROR)
+
+    def clear():
+        for name in files:
+            (run / name).unlink(missing_ok=True)
+
+    clear()
+    try:
+        summary = cs.voltage_stability_campus(run, profile, profile_dirs)
+    except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the P–V/Q–V screen failed in %s", run)
+        clear()
+        (run / VOLTAGE_STABILITY_ERROR).write_text(json.dumps({"error": str(exc) or type(exc).__name__}))
+        return
+    (run / VOLTAGE_STABILITY_META).write_text(json.dumps(summary))
+
+
+def _voltage_control(run: Path, profile: str, profile_dirs) -> None:
+    """The plant's voltage-control strategy on the sized run in ``run`` (plan
+    GC-02, ``campus_study.voltage_control_campus``): the PoC P-Q chart, the
+    Q(V) droop in the load flow and their scorecard rows. Run inside the
+    voltage-stability stage, so ``RUN_STAGES`` is unchanged. As that screen,
+    its failure never fails the run: the reason goes to
+    ``VOLTAGE_CONTROL_ERROR`` and none of its files stays."""
+    files = (cs.POC_PQ_CSV, cs.VOLTAGE_CONTROL_LF_CSV, cs.VOLTAGE_CONTROL_CSV, VOLTAGE_CONTROL_ERROR)
+
+    def clear():
+        for name in files:
+            (run / name).unlink(missing_ok=True)
+
+    clear()
+    try:
+        cs.voltage_control_campus(run, profile, profile_dirs)
+    except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the voltage-control step failed in %s", run)
+        clear()
+        (run / VOLTAGE_CONTROL_ERROR).write_text(json.dumps({"error": str(exc) or type(exc).__name__}))
+
+
+def _voltage_control_results(run: Path) -> dict | None:
+    """The voltage-control step for ``get_state``: ``{error}`` when it could not
+    run, else its scorecard rows, the PoC P-Q chart and the droop's load-flow
+    outcomes; None for a run from before the step."""
+    error = run / VOLTAGE_CONTROL_ERROR
+    if error.is_file():
+        return json.loads(error.read_text())
+    if not (run / cs.VOLTAGE_CONTROL_CSV).is_file():
+        return None
+    return {"scorecard": _read_csv(run / cs.VOLTAGE_CONTROL_CSV) or [],
+            "poc_pq": _read_csv(run / cs.POC_PQ_CSV) or [],
+            "droop": _read_csv(run / cs.VOLTAGE_CONTROL_LF_CSV) or []}
+
+
+def _dips_restart_inputs(n) -> dict:
+    """``{unit: {field: value as stored, or None}}`` over ``DIPS_RESTART_FIELDS``, for every process unit of
+    ``n`` (``process_chain.restart_units``)."""
+    units = process_chain.restart_units(n)
+    return {str(r["unit"]): {f: _plain(r[f]) for f in DIPS_RESTART_FIELDS} for _, r in units.iterrows()}
+
+
+def _plain(v):
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
+        return None
+    try:
+        if pd.isna(v):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return v.item() if hasattr(v, "item") else v
+
+
+def _dips_restart(run: Path, profile: str, profile_dirs, nc: Path) -> None:
+    """The dip-to-trips and restart screens of the prepared run in ``run`` (grid-to-process issue 12b,
+    ``campus_study.restart_campus``), with the units' inputs as read in ``DIPS_RESTART_META``. A screen beside
+    the sizing, as the harmonic scan: its failure never fails the run, the reason goes to
+    ``DIPS_RESTART_ERROR`` and no screen file stays."""
+    import pypsa
+
+    files = (cs.DIP_TRIPS_CSV, cs.RESTART_CSV, DIPS_RESTART_META, DIPS_RESTART_ERROR)
+
+    def clear():
+        for name in files:
+            (run / name).unlink(missing_ok=True)
+
+    clear()
+    try:
+        # The inputs first: restart_campus then refuses a network changed since the run was prepared, so an
+        # edit landing between the two fails the screens instead of recording new inputs beside old rows.
+        with _netcdf_lock():
+            n = pypsa.Network(str(nc))
+        inputs = _dips_restart_inputs(n)
+        cs.restart_campus(run, profile, profile_dirs)
+    except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the dip and restart screens failed in %s", run)
+        clear()
+        (run / DIPS_RESTART_ERROR).write_text(json.dumps({"error": str(exc) or type(exc).__name__}))
+        return
+    meta = {"inputs": inputs, "dip_label": rt.LABEL, "restart_label": rs.LABEL,
+            "basis": [*rt.LEDGER, *rs.LEDGER, *cs.RESTART_LEDGER]}
+    (run / DIPS_RESTART_META).write_text(json.dumps(meta))
+
+
+def _dips_restart_results(run: Path) -> dict | None:
+    """The screens for ``get_state``: ``{error}`` when they could not run, else the meta with the rows of
+    ``campus_dip_trips.csv`` (``dip_trips``) and ``campus_restart.csv`` (``restart``); None for a run from
+    before they were a stage. ``out_of_date`` is filled by ``get_state``."""
+    error = run / DIPS_RESTART_ERROR
+    if error.is_file():
+        return json.loads(error.read_text())
+    meta = run / DIPS_RESTART_META
+    if not meta.is_file():
+        return None
+    return {**json.loads(meta.read_text()), "dip_trips": _read_csv(run / cs.DIP_TRIPS_CSV) or [],
+            "restart": _read_csv(run / cs.RESTART_CSV) or [], "out_of_date": []}
+
+
+#: The SSTI and sub-synchronous screens (grid-compliance GC-08): the threshold and clearance they judged on and their
+#: verdicts; or, when the screens could not run, why.
+SSTI_SCREENS_META = "campus_ssti_screens.json"
+SSTI_SCREENS_ERROR = "ssti_screens_error.json"
+
+
+def _ssti_screens(run: Path, profile: str, profile_dirs) -> None:
+    """The SSTI UIF screen and the sub-synchronous scan of the prepared run in ``run`` (GC-08,
+    ``campus_study.ssti_screens_campus``), the meta in ``SSTI_SCREENS_META``. Screening beside the
+    sizing, so a failure never fails the run: the reason goes to ``SSTI_SCREENS_ERROR`` and no screen
+    file stays."""
+    files = (cs.SSTI_UIF_CSV, cs.SUBSYNC_SCAN_CSV, cs.SUBSYNC_RESONANCE_CSV, SSTI_SCREENS_META, SSTI_SCREENS_ERROR)
+
+    def clear():
+        for name in files:
+            (run / name).unlink(missing_ok=True)
+
+    clear()
+    try:
+        out = cs.ssti_screens_campus(run, profile, profile_dirs)
+    except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the SSTI screens failed in %s", run)
+        clear()
+        (run / SSTI_SCREENS_ERROR).write_text(json.dumps({"error": str(exc) or type(exc).__name__}))
+        return
+
+    def cited(c):
+        return {"source": c[0]["source"] if c else None, "clause": c[0]["clause"] if c else None}
+
+    worst, island_worst = out.uif.worst_uif, out.uif.island_worst_uif
+    # GC-08e: the island cases' own verdict and worst UIF beside the grid cases', for the scorecard and pack
+    meta = {"uif": {"verdict": out.uif.verdict, "worst_uif": None if math.isnan(worst) else worst,
+                    "island_verdict": out.uif.island_verdict,
+                    "island_worst_uif": None if math.isnan(island_worst) else island_worst,
+                    "threshold": out.threshold,
+                    **cited(out.uif_threshold), "notes": list(out.uif.notes)},
+            "subsync": {"verdict": out.subsync_verdict,
+                        "clearance_hz": out.clearance_hz,
+                        **cited(out.subsync_clearance), "notes": list(out.subsync.notes)},
+            "label": ss.LABEL}
+    (run / SSTI_SCREENS_META).write_text(json.dumps(meta))
+
+
+def _ssti_screens_results(run: Path) -> dict | None:
+    """The screens for ``get_state``: when they could not run, ``{error}`` with each screen's verdict
+    ``error``; else the meta with the UIF rows (``uif.rows``) and the sub-synchronous resonance rows
+    (``subsync.resonance``); None for a run from before they were a stage."""
+    error = run / SSTI_SCREENS_ERROR
+    if error.is_file():
+        return {**json.loads(error.read_text()), "uif": {"verdict": "error"}, "subsync": {"verdict": "error"}}
+    meta = run / SSTI_SCREENS_META
+    if not meta.is_file():
+        return None
+    meta = json.loads(meta.read_text())
+    meta["uif"]["rows"] = _read_csv(run / cs.SSTI_UIF_CSV) or []
+    meta["subsync"]["resonance"] = _read_csv(run / cs.SUBSYNC_RESONANCE_CSV) or []
+    return meta
+
+
+# --- GC-03: the planning-criteria and grid-strength screens (TRGC 15) ---
+
+PLANNING_META = "campus_planning.json"
+PLANNING_ERROR = "planning_error.json"
+STRENGTH_META = "campus_strength.json"
+STRENGTH_ERROR = "strength_error.json"
+#: The strength meta of a campus whose tie to the grid is normally open: no grid infeed to judge against.
+STRENGTH_NOT_EVALUATED = "not evaluated"
+STRENGTH_OPEN_TIE = "The tie to the grid is normally open, so there is no grid infeed to judge strength against"
+
+
+def _gc03_screen(run: Path, files, name: str, call, error_file: str, meta_file: str) -> None:
+    """Run one GC-03 screen beside the sizing: clear ``files``, write the summary ``call()`` returns to
+    ``meta_file``, or on any failure the reason to ``error_file`` with none of ``files`` left. A failure
+    never fails the run."""
+    def clear():
+        for f in files:
+            (run / f).unlink(missing_ok=True)
+
+    clear()
+    try:
+        text = json.dumps(call())
+    except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the %s screen failed in %s", name, run)
+        clear()
+        (run / error_file).write_text(json.dumps({"error": str(exc) or type(exc).__name__}))
+        return
+    (run / meta_file).write_text(text)
+
+
+def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | None = None) -> None:
+    """The planning-criteria screen of the sized run (``campus_study.planning_campus``) over the run's copy
+    of the TSO's list when ``contingency_list`` (``_take_contingency_list``) names one, else the campus N-1:
+    ``campus_planning.csv`` and its summary in ``PLANNING_META``, or the reason in ``PLANNING_ERROR``. A
+    stored list that cannot be read is refused with its reason, never replaced by the campus N-1. The
+    summary of a screened list carries the sha256s of the bytes screened."""
+    if contingency_list and "unreadable" in contingency_list:
+        for f in (cs.PLANNING_CSV, PLANNING_META):
+            (run / f).unlink(missing_ok=True)
+        (run / PLANNING_ERROR).write_text(json.dumps(
+            {"error": contingency_list["unreadable"], "error_kind": "campus_contingency_list_unreadable"}))
+        return
+
+    def call():
+        if not contingency_list:
+            return cs.planning_campus(run, profile, profile_dirs)
+        cs._unchanged_project(run)   # a changed project is refused as such before the list is read
+        net = cs.load_run_campus(run).net
+        try:   # read here, so an importer refusal reaches the row as a fixed sentence (GC-36)
+            imported = read_contingency_list(contingency_list["path"], net)
+        except ContractError as exc:
+            raise ContractError(_run_read_refusal(exc)) from exc
+        out = cs.planning_campus(run, profile, profile_dirs, contingencies=imported,
+                                 source=contingency_list["source"])
+        return {**out, "list_sha256": contingency_list["sha256"],
+                "list_conmap_sha256": contingency_list["conmap_sha256"]}
+
+    _gc03_screen(run, (cs.PLANNING_CSV, PLANNING_META, PLANNING_ERROR), "planning-criteria",
+                 call, PLANNING_ERROR, PLANNING_META)
+
+
+def _tie_open(run: Path) -> bool:
+    spec = cs._run_campus_spec(run)
+    pcc = ((spec or {}).get("campus") or {}).get("pcc") or {}
+    return pcc.get("tie_normally_open") is True
+
+
+def _strength(run: Path, profile: str, profile_dirs) -> None:
+    """SCR, ESCR and WSCR per PoC and stage, intact and worst outage (``campus_study.strength_campus``):
+    the CSVs and the summary in ``STRENGTH_META``, or the reason in ``STRENGTH_ERROR``. A normally open
+    tie has no grid infeed: the meta reads "not evaluated" with the reason, and no CSV is written."""
+    def call():
+        if _tie_open(run):
+            return {"verdict": STRENGTH_NOT_EVALUATED, "note": STRENGTH_OPEN_TIE,
+                    "basis": "Static screen: the RMS or EMT study gives the final answer."}
+        return cs.strength_campus(run, profile, profile_dirs)
+
+    _gc03_screen(run, (cs.STRENGTH_CSV, cs.STRENGTH_GROUPS_CSV, STRENGTH_META, STRENGTH_ERROR), "strength",
+                 call, STRENGTH_ERROR, STRENGTH_META)
+
+
+def _gc03_results(run: Path, meta_file: str, error_file: str, tables: dict) -> dict | None:
+    """A GC-03 screen for ``get_state``: ``{error, verdict: "error"}`` when it could not run, else its meta
+    with each of ``tables`` (key -> CSV) read; None for a run from before it was a stage."""
+    error = run / error_file
+    if error.is_file():
+        return {**json.loads(error.read_text()), "verdict": "error"}
+    meta = run / meta_file
+    if not meta.is_file():
+        return None
+    return {**json.loads(meta.read_text()), **{k: _read_csv(run / f) or [] for k, f in tables.items()}}
+
+
+_DIPS_INPUTS_CACHE: dict = {}
+
+
+def _dips_out_of_date(project, d: Path, as_run: dict) -> list[str]:
+    """The process units whose restart, ride-through or motor field differs now from the run's (or that are
+    gone, or new): read from the saved network only when it changed since the run, memoised on its digest."""
+    nc = project_registry.project_dir(project) / NETWORK_FILE
+    if not nc.is_file():
+        return []
+    key = (str(nc), _file_digest(nc))
+    now = _DIPS_INPUTS_CACHE.get(key)
+    if now is None:
+        import pypsa
+
+        try:
+            with _netcdf_lock():
+                n = pypsa.Network(str(nc))
+            now = _dips_restart_inputs(n)
+        except Exception:  # noqa: BLE001 - an unreadable network leaves the whole-run stale banner to say it
+            logger.exception("campus state: could not read the process units of %s", nc)
+            return []
+        _DIPS_INPUTS_CACHE.clear()
+        _DIPS_INPUTS_CACHE[key] = now
+    # One pin per unit: a unit gone or new differs from None, so it breaks too.
+    pins = [Pin(u, as_run.get(u), lambda u=u: now.get(u)) for u in set(as_run) | set(now)]
+    return sorted(pin_broken(f"campus_dips:{d}", pins))
+
+
+def _voltage_stability_results(run: Path) -> dict | None:
+    """The screen for ``get_state``: ``{error}`` when it could not run, else its
+    meta with one row per period; None for a run from before it was a stage."""
+    error = run / VOLTAGE_STABILITY_ERROR
+    if error.is_file():
+        return json.loads(error.read_text())
+    meta = run / VOLTAGE_STABILITY_META
+    if not meta.is_file():
+        return None
+    return {**json.loads(meta.read_text()), "rows": _read_csv(run / cs.VOLTAGE_STABILITY_CSV) or []}
+
+
 def _scan_note(note: str) -> str:
     """A scan note as the panel shows it: in words, from a capital. gridspine's
     notes name their input fields (``pcc.sk_normal_mva``); the app names none."""
@@ -315,7 +675,90 @@ def _network(project) -> Path:
     nc = project_registry.project_dir(project) / NETWORK_FILE
     if not nc.is_file():
         raise HTTPException(status_code=422, detail=f"Project '{project.name}' has no saved network yet — save it first")
-    return nc
+    return solved_network(project) or nc
+
+
+def _active_study_record(project) -> dict | None:
+    """The finished Guided study's run record when the results selector serves its run for this
+    project (DC coherence 04, owner decision DC-STUDY-RUN-1): the project is the request's active
+    one and `routers.results._results_run` answers the study's run. None otherwise."""
+    from routers.results import _results_run
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    storage = getattr(ctx, "storage_dir", None)
+    if not storage or Path(storage).resolve() != project_registry.project_dir(project).resolve():
+        return None
+    run = _results_run()
+    if run is None or run.source != "study":
+        return None
+    return (getattr(ctx, "solver_state", None) or {}).get("eh_study")
+
+
+def _study_solve_refused(why: str) -> HTTPException:
+    """The 422 when the study's solve the grid checks read cannot be read (the UI shows it as a state)."""
+    return HTTPException(status_code=422, detail=f"the grid checks read the study's solve, but {why}; "
+                                                 "run the study again, or run the solve")
+
+
+def solved_network(project) -> Path | None:
+    """The saved study solve the campus reads in place of ``network.nc`` while the results serve
+    the Guided study's run (the study writes it at its end, `study_solve.write_file`); None when
+    they serve the project's own solve, or none. Fails closed: while the study's run is served,
+    a missing, unreadable or another run's file is a 422 with its reason, never a silent read of
+    the unsolved ``network.nc``."""
+    from services import study_solve
+
+    record = _active_study_record(project)
+    if record is None:
+        return None
+    path, why = study_solve.read_file(project_registry.project_dir(project), record)
+    if path is None:
+        raise _study_solve_refused(why)
+    return path
+
+
+#: The run id a queued campus job reads the study's solve of (set by `enqueue_run`).
+_STUDY_SOLVE_KEY = "_study_solve_run"
+
+
+def study_solve_file() -> str:
+    from services import study_solve
+
+    return study_solve.FILE
+
+
+def _job_network(project, study_run: str | None) -> Path:
+    """The network a campus run reads: the study's solve the request chose (its stamp must still
+    name that run, else the run fails with the reason), else the saved ``network.nc``. A job has
+    no request, so it never asks the results selector itself, and no run record to ask
+    `study_state.edited_since` with: a job queued before an edit still runs on the study's solve it
+    was queued for. Its result then reads out of date (`_stale`: the network the campus reads
+    after the edit is no longer the one the run digested), never current."""
+    from services import study_solve
+
+    nc = project_registry.project_dir(project) / NETWORK_FILE
+    if not nc.is_file():
+        raise HTTPException(status_code=422, detail=f"Project '{project.name}' has no saved network yet — save it first")
+    if study_run is None:
+        return nc
+    started = study_run.removeprefix("study:")
+    try:
+        record = {"started_at": float(started)}
+    except ValueError:
+        record = None
+    path, why = study_solve.read_file(project_registry.project_dir(project), record)
+    if path is None:
+        raise _study_solve_refused(why)
+    return path
+
+
+def network_source(project) -> str:
+    """The run the campus reads, as the investment case names it: the study run's id, else "live"."""
+    from services import study_solve
+
+    record = _active_study_record(project)
+    return study_solve.source_of(record) if record is not None else "live"
 
 
 def _netcdf_lock():
@@ -412,6 +855,21 @@ def _results(run: Path):
                        if investment is not None and (run / COST_BASIS_FILE).is_file() else None),
         # DC-SURFACE-1: the harmonic impedance scan from the PCC (``_harmonic_scan_results``).
         "harmonic_scan": _harmonic_scan_results(run),
+        # Grid-compliance 29: the harmonic emission screen, with the background at the PCC
+        # (``_harmonic_emission_results``).
+        "harmonic_emission": _harmonic_emission_results(run),
+        # Study harness 18: the P–V/Q–V margin at the PCC (``_voltage_stability_results``).
+        "voltage_stability": _voltage_stability_results(run),
+        # Plan GC-02: the voltage-control strategy (``_voltage_control_results``).
+        "voltage_control": _voltage_control_results(run),
+        # Grid-to-process 12b: dips to trips to lost tonnes, and the restart sequence (``_dips_restart_results``).
+        "dips_restart": _dips_restart_results(run),
+        # GC-08: the SSTI UIF screen and the sub-synchronous scan (``_ssti_screens_results``).
+        "ssti_screens": _ssti_screens_results(run),
+        # GC-03: the planning-criteria screen (TRGC 15) and SCR/ESCR/WSCR per PoC and stage.
+        "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
+        "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
+                                  {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
     }
 
 
@@ -467,6 +925,11 @@ def _file_digest(path) -> str:
         while len(_DIGEST_CACHE) > _DIGEST_CACHE_MAX:
             _DIGEST_CACHE.popitem(last=False)
     return digest
+
+
+def effective_library(d: Path) -> Path:
+    """The library a run now would use (public: the equipment schedule prices from it)."""
+    return _effective_library(d)
 
 
 def _effective_library(d: Path) -> Path:
@@ -560,21 +1023,51 @@ def _library_stale(project, d: Path) -> bool:
     now, or that basis, is another one. A run that did not invest kept
     neither, and does not depend on the library. A side file that cannot be
     read now means a rerun would not reproduce the run, so: stale."""
+    return pin_stale(f"campus_library:{d}", _library_pins(project, d))
+
+
+def _library_pins(project, d: Path) -> list[Pin]:
+    """The pins of a run's library: the bytes it used and the basis it was costed on, each against what a run would
+    take now. None when the run did not invest. A side file that cannot be read gives a pin that breaks."""
     used = d / "run" / USED_LIBRARY_FILE
     if not used.is_file():
-        return False
+        return []
+    memo: list = []
+
+    def now():
+        if not memo:
+            memo.append(_engine_library(project, d))
+        return memo[0]
+
     try:
-        text, _overridden, basis = _engine_library(project, d)
+        pins = [Pin("library", used.read_bytes(), lambda: now()[0].encode())]
         kept = d / "run" / COST_BASIS_FILE
-        return (text.encode() != used.read_bytes()
-                or (kept.is_file() and json.loads(kept.read_text()) != basis))
-    except Exception:                                          # noqa: BLE001 - see the docstring
-        return True
+        if kept.is_file():
+            pins.append(Pin("cost_basis", json.loads(kept.read_text()), lambda: now()[2]))
+        return pins
+    except Exception as exc:                                   # noqa: BLE001 - see `_library_stale`
+        reason = str(exc)
+
+        def unreadable():
+            raise OSError(reason)
+
+        return [Pin("library", None, unreadable)]
 
 
 def _grid_code_changed(project, d: Path) -> bool:
     used = _profile_used(d / "run")
-    return used is not None and profile_fingerprint(project, used["profile"]) != used["sha256"]
+    if used is None:
+        return False
+
+    def set_code():
+        # GRID-04: the project's grid code set to another profile than the run was held to; none set is
+        # the run's own. Unreadable (SettingUnreadable) reads changed: not the run's code, as far as anyone can tell.
+        stored = grid_code_setting.stored(project)
+        return used.get("profile") if stored is None else stored
+
+    return pin_stale(f"campus_grid_code:{d}", [
+        Pin("grid_code_setting", used.get("profile"), set_code),
+        Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
 def _stale(project, d: Path) -> bool:
@@ -583,11 +1076,44 @@ def _stale(project, d: Path) -> bool:
     nc = project_registry.project_dir(project) / NETWORK_FILE
     if not manifest.is_file() or not campus.is_file() or not nc.is_file():
         return False
+    try:
+        nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
+    except HTTPException:
+        return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
-    return (hashlib.sha256(text.encode()).hexdigest() != m.get("campus_sha256")
-            or _file_digest(nc) != m.get("network_sha256")
-            or _library_stale(project, d))
+    return pin_stale(f"campus_study:{d}", [
+        Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
+        Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),
+        *_library_pins(project, d),
+        *_background_pins(project, d),
+        *_contingency_pins(project, d),
+        _layout_pin(project, d),
+    ])
+
+
+def _layout_record(path: Path) -> str:
+    """The layout digest a record names: "none" when there is no record (no
+    layout), "unreadable" when it does not parse."""
+    try:
+        rec = json.loads(path.read_text())
+    except FileNotFoundError:
+        return "none"
+    except (OSError, ValueError):
+        return "unreadable"
+    sha = rec.get("sha256") if isinstance(rec, dict) else None
+    return sha if isinstance(sha, str) else "unreadable"
+
+
+def _layout_pin(project, d: Path) -> Pin:
+    """The layout the run's campus file was drafted from against the marker's
+    now (DC 14 S3). Fresh with no layout on either side; a layout campus
+    drafted before the record existed reads stale until it is drafted again.
+    A marker layout that cannot be drafted raises in ``read``: stale."""
+    from services import dc_layout
+
+    return Pin("dc_layout", _layout_record(d / "run" / LAYOUT_USED_FILE),
+               lambda: dc_layout.digest(project_layout(project)) or "none")
 
 
 # ── the hub's own system cost ────────────────────────────────────────────────
@@ -647,6 +1173,7 @@ def hub_cost(project) -> tuple:
     try:
         if not nc.is_file():
             return None, "the project has no saved network"
+        nc = solved_network(project) or nc      # the run the campus reads (DC coherence 04)
         cfg_path = nc.parent / SOLVER_CONFIG_FILE
         stamp = [(p.stat().st_mtime_ns, p.stat().st_size) if p.is_file() else None for p in (nc, cfg_path)]
         key = (str(nc), *stamp)
@@ -657,6 +1184,11 @@ def hub_cost(project) -> tuple:
             n = pypsa.Network(str(nc))
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
+        # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own
+        # detail (the study's solve unreadable), else the error's message.
+        logger.warning("campus hub cost not computed for %s", project.name, exc_info=True)
+        if isinstance(exc, HTTPException) and isinstance(exc.detail, str):
+            return None, exc.detail
         return None, str(exc) or type(exc).__name__
     if len(_HUB_COST_CACHE) >= _HUB_COST_CACHE_MAX:
         _HUB_COST_CACHE.clear()
@@ -674,6 +1206,10 @@ def get_state(project) -> dict:
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     method, source = _owner_source(project)
     owner_assets = _owner_assets(method, source)
+    stale = bool(results) and _stale(project, d)
+    dips = (results or {}).get("dips_restart")
+    if stale and dips and "inputs" in dips:
+        dips["out_of_date"] = _dips_out_of_date(project, d, dips["inputs"])
     return {
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": len(_owner_unresolved(source)),
@@ -683,7 +1219,7 @@ def get_state(project) -> dict:
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
-        "stale": bool(results) and _stale(project, d),
+        "stale": stale,
         # SCORECARD-STALE-1: the run's grid-code profile was published again with other content since.
         "grid_code_changed": bool(results) and _grid_code_changed(project, d),
         "hub_cost": cost,
@@ -1044,9 +1580,30 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
             "study_method": method if assets else None, "unresolved": _owner_unresolved(run_dir)}
 
 
+def project_layout(project) -> dict | None:
+    """The DC 14 deployment-unit layout of the project's ``dc_load`` marker
+    (``dc_layout.draft_layout``), or None to draft lumped. Raises
+    ``dc_layout.DcLayoutError`` for a layout it cannot draft."""
+    from services import dc_layout
+    from services.dc_load_profile import META_KEY
+    from services.template_marker import read_marker
+
+    meta = read_marker(project_registry.project_dir(project))
+    return dc_layout.draft_layout(meta.get(META_KEY) if isinstance(meta, dict) else None)
+
+
 def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     """`(campus yaml, skipped)` for `draft`: every check it makes, nothing written.
-    The edit card calls this too, so its new values are the ones the write stores."""
+    The edit card calls this too, so its new values are the ones the write stores.
+    A project whose ``dc_load`` marker carries a DC 14 layout is drafted as
+    deployment units (``dc_layout.draft_layout``); without one, as before."""
+    text, skipped, _ = _planned_draft(project, overwrite)
+    return text, skipped
+
+
+def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
+    """``planned_draft`` plus the layout it drafted from (None: lumped)."""
+    from services import dc_layout
     from services.solver.island import IslandRefusal, campus_f_hz
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -1065,10 +1622,11 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
                     f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
                 except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
                     pass                      # no stated frequency: draft as a first draft
-            result = cs.draft_from_project(nc, island=island, f_hz=f_hz)
-        except ContractError as exc:
+            layout = project_layout(project)
+            result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
+        except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
-    return yaml.safe_dump(result.spec, sort_keys=False), result.skipped
+    return yaml.safe_dump(result.spec, sort_keys=False), result.skipped, layout
 
 
 def draft(project, overwrite: bool = False) -> dict:
@@ -1076,11 +1634,19 @@ def draft(project, overwrite: bool = False) -> dict:
     island data of the project's island sidecar when it has one (campus
     island plan I9b; owner, 2026-10-14). A redraft keeps the frequency of the
     campus file it replaces, so a 60 Hz campus gets 60 Hz line capacitance."""
-    text, skipped = planned_draft(project, overwrite)
+    from services import dc_layout
+
+    text, skipped, layout = _planned_draft(project, overwrite)
     d = campus_dir(project)
     _write_campus(project, text)
     (d / NOTES_FILE).write_text(json.dumps(skipped))
-    return {"campus_yaml": text, "skipped": skipped}
+    # The layout pin's record: only here, never at preview (GK A (54) Q1).
+    sha = dc_layout.digest(layout)
+    if sha is None:
+        (d / LAYOUT_DRAFTED_FILE).unlink(missing_ok=True)
+    else:
+        (d / LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": sha}))
+    return {"campus_yaml": text, "skipped": skipped, "source": network_source(project)}
 
 
 def save_campus(project, text: str) -> dict:
@@ -1195,8 +1761,23 @@ def reset_library(project) -> dict:
     return get_library(project)
 
 
-def _settings(raw: dict, known: dict) -> dict:
+def _settings(raw: dict, known: dict, project=None) -> dict:
     s = {**DEFAULTS, **{k: v for k, v in (raw or {}).items() if v is not None or k == "pf"}}
+    # GRID-04: a grid code stored as the project's setting is the one the run is held to. A request naming
+    # another is refused, not overridden; with none stored the request's profile (else the default) stands.
+    try:
+        stored = None if project is None else grid_code_setting.stored(project)
+    except grid_code_setting.SettingUnreadable as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": "grid_code_setting_unreadable",
+                                                     "message": str(exc)})
+    if stored is not None:
+        asked = (raw or {}).get("profile")
+        if asked is not None and asked != stored:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "grid_code_is_project_setting",
+                "message": f"The project's grid code is {known.get(stored, stored)}, and the study is held to it. "
+                           f"Change the grid code in Connection to run against {known.get(asked, asked)}."})
+        s["profile"] = stored
     unknown = sorted(set(s) - set(DEFAULTS))
     if unknown:
         raise HTTPException(status_code=422, detail=f"unknown setting(s) {unknown}")
@@ -1259,8 +1840,17 @@ def get_island(project) -> dict:
     when none has run since the sidecar was saved), the control presets a
     project can select, the grid services its converters offer
     (``offered_services``; None without a valid sidecar) and its typed
-    warnings (``island_warnings``)."""
+    warnings (``island_warnings``).
+
+    The section-5 Controls block reads ``controls`` and ``control_fields``
+    (gridspine's own objects, the ones the validator uses: GK B3 K7) and
+    ``unit_controls``: each converter and UPS unit's checked block, its
+    preset expanded, from the same bytes as ``config`` and ``revision``
+    (None when the sidecar does not validate)."""
     from services.adequacy.island_config import (
+        CONTROL_FIELDS,
+        CONTROLS,
+        PF_CHOICE,
         PRESETS,
         island_warnings,
         offered_services,
@@ -1269,8 +1859,10 @@ def get_island(project) -> dict:
 
     require_capacity_expansion(project)
     sidecar, study = _island_paths(project)
-    config = json.loads(sidecar.read_text()) if sidecar.is_file() else None
-    services, warnings = None, []
+    # One read: the revision is the hash of the very bytes parsed (GK B3 (6)).
+    raw = sidecar.read_bytes() if sidecar.is_file() else None
+    config = json.loads(raw) if raw is not None else None
+    services, warnings, unit_controls = None, [], None
     if config is not None:
         try:
             valid = validate(config)
@@ -1278,14 +1870,37 @@ def get_island(project) -> dict:
             valid = None                          # the editor shows the 422 on save
         if valid is not None:
             services, warnings = offered_services(valid), island_warnings(valid)
+            unit_controls = _unit_controls(config, valid)
     return {"config": config,
+            # The sidecar's content hash: a PATCH passes it back as ``base`` and
+            # is refused (409) when the file changed since (GK B3 K1).
+            "revision": _revision(raw),
             "study": json.loads(study.read_text()) if study.is_file() else None,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
             "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
             "presets": {name: {"kinds": list(p["kinds"]), "converter": p["converter"], "ups": p["ups"]}
                         for name, p in PRESETS.items()},
-            "services": services, "warnings": warnings}
+            "services": services, "warnings": warnings,
+            "controls": CONTROLS, "control_fields": CONTROL_FIELDS, "pf_choice": PF_CHOICE,
+            "unit_controls": unit_controls}
+
+
+def _unit_controls(raw: dict, valid: dict) -> dict:
+    """``{unit: checked block}`` of each converter and UPS unit (gridspine's
+    ``validate_unit_island`` output: kind, control, values, sources, the
+    preset that applied), plus ``preset_scope``: ``"unit"`` when the unit
+    names its own preset, ``"project"`` when the project's applied."""
+    from services.adequacy.island_config import CONVERTER_KINDS
+
+    out = {}
+    for name, block in valid["units"].items():
+        if block["kind"] not in (*CONVERTER_KINDS, "ups"):
+            continue
+        own = isinstance(raw["units"].get(name), dict) and "preset" in raw["units"][name]
+        scope = None if block.get("preset") is None else "unit" if own else "project"
+        out[name] = {**block, "preset_scope": scope}
+    return out
 
 
 def _fixed_ratings(project) -> dict:
@@ -1312,11 +1927,19 @@ def select_island_preset(project, preset: str | None) -> dict:
     if not sidecar.is_file():
         raise HTTPException(status_code=422, detail="the project has no island_config.json; "
                                                     "save the island requirements first")
-    try:
-        raw, skipped = select_preset(json.loads(sidecar.read_text()), preset, _fixed_ratings(project))
-    except ContractError as exc:
-        raise _unprocessable(exc)
-    return {**save_island(project, raw), "skipped": skipped}
+    ratings = _fixed_ratings(project)            # the network, read before the sidecar lock
+    # Read, select and write under the sidecar's lock, like PUT and PATCH, so a
+    # concurrent edit is not overwritten by a preset made from an older file.
+    with _lock(sidecar):
+        if not sidecar.is_file():
+            raise HTTPException(status_code=422, detail="the project has no island_config.json; "
+                                                        "save the island requirements first")
+        try:
+            raw, skipped = select_preset(json.loads(sidecar.read_text()), preset, ratings)
+        except ContractError as exc:
+            raise _unprocessable(exc)
+        _write_island(project, raw)
+    return {**get_island(project), "skipped": skipped}
 
 
 def checked_island_text(project, config: dict) -> str:
@@ -1336,17 +1959,213 @@ def checked_island_text(project, config: dict) -> str:
     return text
 
 
-def save_island(project, config: dict) -> dict:
+def save_island(project, config: dict, base: str | None = None) -> dict:
     """Validate the island sidecar with gridspine's schema and write it; a
     bad one is a 422 naming the field and leaves the previous file. The
     last study was made with the old sidecar, so it goes. Returns
-    ``get_island``."""
+    ``get_island``. Writes under the sidecar's lock, like ``patch_island``,
+    and a ``base`` that is not the current ``revision`` is the same 409, so a
+    whole-config save cannot drop a change made since it was read."""
+    sidecar, _ = _island_paths(project)
+    with _lock(sidecar):
+        _check_base(sidecar, base)
+        _write_island(project, config)
+    return get_island(project)
+
+
+def _write_island(project, config: dict) -> None:
+    """The one island writer (PUT, PATCH, preset): every check
+    ``checked_island_text`` makes, the atomic write, and the stale study gone.
+    The caller holds ``_lock(sidecar)``."""
     from services.atomic_io import atomic_write_text
 
     text = checked_island_text(project, config)
     sidecar, study = _island_paths(project)
     atomic_write_text(sidecar, text)
     study.unlink(missing_ok=True)
+
+
+def _revision(raw: bytes | None) -> str | None:
+    """The content hash (sha256 hex) of sidecar bytes, None for no sidecar."""
+    return hashlib.sha256(raw).hexdigest() if raw is not None else None
+
+
+def island_revision(sidecar: Path) -> str | None:
+    """The sidecar's content hash (sha256 hex), None when it has none."""
+    return _revision(sidecar.read_bytes() if sidecar.is_file() else None)
+
+
+def _check_base(sidecar: Path, base: str | None) -> None:
+    """A ``base`` that is not the current revision is a 409
+    ``island_config_changed``; None skips the check (GK B3 K1). The caller
+    holds ``_lock(sidecar)``."""
+    if base is not None and base != island_revision(sidecar):
+        raise HTTPException(status_code=409, detail={
+            "error_kind": "island_config_changed",
+            "message": "The island settings changed since you opened them. Reload and try again.",
+        })
+
+
+#: The keys a PATCH may change: the per-unit settings (section 5's Controls
+#: block) and the island requirements (section 8's card).
+ISLAND_PATCH_KEYS = ("units", "requirements")
+#: The source a user's own edit of a tagged number takes ({value, source}); the
+#: client never sends a source (GK B3 K2). gridspine's sources are measured,
+#: datasheet and assumed: an entered value is no longer assumed.
+EDITED_SOURCE = "datasheet"
+
+
+def _bad_patch(where: str, why: str) -> HTTPException:
+    return HTTPException(status_code=422, detail=f"{where}: {why}")
+
+
+def _merge_value(where: str, old, new):
+    """One field: a tagged number keeps its tag (the source turns
+    ``EDITED_SOURCE`` when the value changes); an untagged mapping merges key by
+    key with the same rules; a list or a name is replaced whole. None is
+    refused: a PATCH never deletes."""
+    if new is None:
+        raise _bad_patch(where, "a value is required (a PATCH cannot remove a setting)")
+    if isinstance(old, dict) and set(old) == {"value", "source"}:
+        if isinstance(new, dict):
+            raise _bad_patch(where, "send the number only; its source is set by the server")
+        return old if new == old["value"] else {"value": new, "source": EDITED_SOURCE}
+    if isinstance(new, dict):
+        # An untagged mapping (``frequency_limits``, a limit set) merges key by
+        # key with these same rules, so a tagged number at any depth keeps or
+        # takes the server's source and a client source is refused (GK B3 (6) ask 5).
+        if "source" in new:
+            raise _bad_patch(where, "send the number only; its source is set by the server")
+        merged = dict(old) if isinstance(old, dict) else {}
+        for k, v in new.items():
+            merged[k] = _merge_value(f"{where}.{k}", merged.get(k), v)
+        return merged
+    if old is None:
+        # A field the sidecar does not have yet: every number (a list or curve
+        # is one value) is tagged in gridspine's schema, so a new number takes
+        # the server's source, and a client-sent source is refused (GK B3 K2).
+        if _is_number(new):
+            return {"value": new, "source": EDITED_SOURCE}
+    return new
+
+
+def _is_number(v) -> bool:
+    """A number, or a list (curve) of numbers or of lists of numbers; bools
+    (flags) and names are not."""
+    if isinstance(v, list):
+        return bool(v) and all(_is_number(x) for x in v)
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _effective_control(unit: dict, project_preset: str | None) -> tuple[str | None, str | None]:
+    """``(control, preset)`` a raw unit runs: the preset's control when one
+    applies (the unit's own ``preset`` wins over the project's, and
+    ``"preset": null`` opts out), else the unit's own ``control``. A preset
+    never names a mode the unit does not run (gridspine refuses that)."""
+    from services.adequacy.island_config import PRESETS, preset_block
+
+    name = unit["preset"] if "preset" in unit else project_preset
+    block = preset_block(name, unit.get("kind")) if name in PRESETS else None
+    if block is None or "control" not in block:
+        return unit.get("control"), None
+    return block["control"], name
+
+
+def _switch_control(where: str, unit: dict, change: dict, project_preset: str | None) -> dict:
+    """A unit patch that names ``control`` (section 5's Controls block; GK B3
+    K8, K15-K17). Returns the change to merge.
+
+    The same mode as the unit runs now changes nothing here; an omitted
+    ``control`` stays omitted, so a unit under a preset is left as it was.
+    A new mode: (a) the preset's fields become the unit's own, still tagged
+    ``assumed``, and ``"preset": null`` takes this unit (only) out of the
+    preset; (b) the fields the new mode does not take are dropped; (c) the
+    new mode's missing fields come from a preset that runs that mode on this
+    kind (``preset_block``), tagged ``assumed``. A field still missing (the
+    rating-scaled FFR fields; a mode no preset runs on this kind) is the save
+    path's 422 naming it, unless the patch gives it."""
+    from services.adequacy.island_config import (
+        CONTROL_FIELDS,
+        CONTROLS,
+        CONVERTER_KINDS,
+        CONVERTER_OPTIONAL,
+        PF_CHOICE,
+        PRESETS,
+        preset_block,
+    )
+
+    new, kind = change["control"], unit.get("kind")
+    if kind not in CONVERTER_KINDS:
+        raise _bad_patch(f"{where}.control", f"a {kind} unit has no control mode")
+    if new not in CONTROLS:
+        raise _bad_patch(f"{where}.control", f"unknown control mode '{new}'; allowed {list(CONTROLS)}")
+    current, applied = _effective_control(unit, project_preset)
+    if new == current:
+        return change if "control" in unit else {k: v for k, v in change.items() if k != "control"}
+    if applied is not None:                                                   # (a)
+        block = preset_block(applied, kind)
+        own = {k: v for k, v in unit.items() if k != "preset"}
+        unit.clear()
+        unit.update({**block, **own, "preset": None})
+    keep = {"kind", "preset", "control", "pf_rated", *CONTROL_FIELDS[new], *CONVERTER_OPTIONAL,
+            *(PF_CHOICE if new == "gfl_pf" else ())}
+    for f in [f for f in unit if f not in keep]:                              # (b)
+        del unit[f]
+    for name in PRESETS:                                                      # (c)
+        block = preset_block(name, kind)
+        if block is not None and block.get("control") == new:
+            unit.update({f: v for f, v in block.items() if f not in unit and f not in change})
+            break
+    return change
+
+
+def merge_island_patch(config: dict, patch: dict) -> None:
+    """Apply a partial island change to ``config`` in place, with
+    ``patch_island``'s merge rules and refusals (the edit card previews the
+    tool's patch with it, without writing)."""
+    for key, change in patch.items():
+        if key not in ISLAND_PATCH_KEYS:
+            raise _bad_patch(key, "cannot be changed here")
+        if not isinstance(change, dict):
+            raise _bad_patch(key, "send the fields to change, by name")
+        current = config.setdefault(key, {})
+        for name, value in change.items():
+            where = f"{key}.{name}"
+            if key == "units":
+                if name not in current:
+                    raise _bad_patch(where, "no such unit in the island settings")
+                if not isinstance(value, dict):
+                    raise _bad_patch(where, "send the unit's fields to change, by name")
+                unit = current[name]
+                if "control" in value:
+                    value = _switch_control(where, unit, value, config.get("preset"))
+                for f, v in value.items():
+                    unit[f] = _merge_value(f"{where}.{f}", unit.get(f), v)
+            else:
+                current[name] = _merge_value(where, current.get(name), value)
+
+
+def patch_island(project, patch: dict, base: str | None = None) -> dict:
+    """Merge a partial change into the stored island sidecar and save it
+    through ``_write_island`` (same checks, 422 naming the field, atomic write,
+    stale study gone). Read, merge, check and write run under the sidecar's
+    lock, which PUT takes too, so two edits to different keys both survive. A
+    ``base`` that is not the current ``revision`` is a 409
+    ``island_config_changed`` and leaves the file as it was.
+
+    Merge rules: only ``units`` and ``requirements``; ``units[name]`` merges
+    one level deep and an unknown unit is refused, not created;
+    ``requirements`` merges one level deep; lists are replaced whole; None is
+    refused."""
+    require_capacity_expansion(project)
+    sidecar, _ = _island_paths(project)
+    with _lock(sidecar):
+        if not sidecar.is_file():
+            raise _bad_patch("island config", "the project has none yet; choose a preset first")
+        _check_base(sidecar, base)
+        config = json.loads(sidecar.read_text())
+        merge_island_patch(config, patch)
+        _write_island(project, config)
     return get_island(project)
 
 
@@ -1411,8 +2230,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
         for path in paths:
             path.unlink(missing_ok=True)
         return
-    ids = {u["pypsa_name"]: uid for uid, u in (spec.get("campus") or {}).get("units", {}).items()
-           if u.get("pypsa_name")}
+    ids = cs.units_by_pypsa_name((spec.get("campus") or {}).get("units", {}))
     try:
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
         tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
@@ -1464,6 +2282,73 @@ def _run_cuts(run_dir: Path, should_stop=None) -> None:
         cs.cuts_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
 
 
+PSSE_STATUS_FILE = "psse_status.json"
+PSSE_NO_HOURS = "no island critical hours in this run"
+
+
+def _psse_bundles(run_dir: Path, project) -> None:
+    """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
+    island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
+    never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
+    outcome: ``{"bundles": [names]}``, ``{"skipped": why}`` or ``{"error": why}``.
+    A contract or file error here is recorded and the study goes on; any other
+    error fails the study as before.
+
+    A campus that declares its plant (``pcc.plant``, GC-04e) passes it to every
+    pack, with the model set in ``project``'s store that this run's campus is a
+    frozen variant of, when a fresh freeze names it: the packs then hold REPCA1,
+    the psspy scripts and the model-set citation. Its status adds ``"plant"``
+    (its unit) and ``"model_set"`` (the id cited, or None with
+    ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
+    that declares none is passed as before, and its status is too."""
+    path = run_dir / PSSE_STATUS_FILE
+    status = {}
+    try:
+        hours = cs.island_hours(run_dir)
+        if not hours:
+            status = {"skipped": PSSE_NO_HOURS}
+        else:
+            plant = cs.load_run_campus(run_dir).plant
+            if plant is None:
+                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
+            else:
+                ms, variant, note = _psse_citation(run_dir, project)
+                status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
+                if note is not None:
+                    status["model_set_note"] = note
+                bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant)
+                status = {"bundles": [b.path.name for b in bundles], **status}
+    except (ContractError, OSError) as exc:
+        logger.warning("campus PSS/E bundles not written: %s", exc)
+        status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
+    path.write_text(json.dumps(status))
+
+
+#: What a declared plant's status adds (GC-04e), as ``psse_bundles`` lists it.
+PSSE_CITATION_KEYS = ("plant", "model_set", "model_set_note")
+PSSE_TRACKER_UNREADABLE = ("the Grid compliance tracker cannot be read, so no frozen model set "
+                           "could be checked for this run's campus")
+PSSE_NOT_CITED = ("no fresh freeze of this run's campus: freeze the campus input "
+                  "(Grid compliance) and run the study again to cite its model set")
+
+
+def _psse_citation(run_dir: Path, project) -> tuple:
+    """``(model_set, variant, note)`` a declared plant's packs cite (GC-04e): the
+    stored model set of this run's campus that a fresh tracker freeze names, or
+    ``(None, None, why)``. An unreadable tracker cites nothing and says so; it
+    never fails the study."""
+    from services.grid_compliance import model_sets, tracker
+    from services.grid_compliance.store import GridComplianceError
+
+    try:
+        citable = tracker.citable_model_sets(project)
+    except GridComplianceError as exc:
+        logger.warning("campus PSS/E bundles not cited: the tracker cannot be read: %s", exc)
+        return None, None, PSSE_TRACKER_UNREADABLE
+    found = model_sets.matching(tracker.model_sets_dir(project), cs._run_campus_spec(run_dir), citable)
+    return (*found, None) if found is not None else (None, None, PSSE_NOT_CITED)
+
+
 @contextlib.contextmanager
 def _aborted_on_stop(stage):
     """gridspine's ``parallel.Stopped`` (an abort inside a stage, its
@@ -1476,7 +2361,8 @@ def _aborted_on_stop(stage):
 
 #: The run's stages, in order, as its progress names them (the queue log's
 #: ``campus <stage> <done>/<total>`` lines and ``get_state``'s ``run_job``).
-RUN_STAGES = ("prepare", "rank", "island_checks", "cuts", "size", "harmonic_scan", "invest")
+RUN_STAGES = ("prepare", "rank", "island_checks", "cuts", "size", "harmonic_scan", "voltage_stability",
+              "dips_restart", "ssti_screens", "planning", "strength", "invest")
 
 
 class CampusRunAborted(Exception):
@@ -1547,9 +2433,13 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     campus = d / CAMPUS_FILE
     if not campus.is_file():
         raise HTTPException(status_code=422, detail="there is no campus file yet; draft one from the project or save your own")
-    s = _settings(settings, profiles(project))
-    nc = _network(project)
+    settings = dict(settings)
+    study_run = settings.pop(_STUDY_SOLVE_KEY, None)
+    s = _settings(settings, profiles(project), project)
+    nc = _job_network(project, study_run)
     spec = yaml.safe_load(campus.read_text())
+    # Read with the campus file: the layout this campus was drafted from.
+    drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
@@ -1572,6 +2462,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 with _netcdf_lock():
                     cs.prepare_campus(work, spec, nc)
                     _write_island_tables(project, work, spec, nc)
+                if drafted != "none":
+                    (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
@@ -1579,12 +2471,32 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)
+                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e, inside the cuts stage
+                _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05), inside the cuts stage
                 stage("size")
                 cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
+                # DC review 09: switchgear and cable ratings chosen from this sizing
+                # ... from a copy of the library kept with the run, so the schedule prices on that one basis
+                from services.equipment_schedule import RATINGS_LIBRARY_FILE
+                kept = work / RATINGS_LIBRARY_FILE
+                kept.write_bytes(_effective_library(d).read_bytes())
+                cs.rate_campus(work, kept, criteria=criteria)
                 (work / PROFILE_USED_FILE).write_text(json.dumps(
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
                 _harmonic_scan(work, s["profile"], profile_dirs)
+                _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
+                stage("voltage_stability")
+                _voltage_stability(work, s["profile"], profile_dirs)
+                _voltage_control(work, s["profile"], profile_dirs)      # plan GC-02, inside this stage
+                stage("dips_restart")
+                _dips_restart(work, s["profile"], profile_dirs, nc)
+                stage("ssti_screens")
+                _ssti_screens(work, s["profile"], profile_dirs)
+                stage("planning")
+                _planning(work, s["profile"], profile_dirs, _take_contingency_list(project, work))
+                stage("strength")
+                _strength(work, s["profile"], profile_dirs)
             except ContractError as exc:
                 raise _unprocessable(exc)
             _publish_run(work, published)
@@ -1648,8 +2560,12 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     d = campus_dir(project)
     if not (d / CAMPUS_FILE).is_file():
         raise HTTPException(status_code=422, detail="there is no campus file yet; draft one from the project or save your own")
-    _network(project)
-    s = _settings(settings, profiles(project))
+    nc = _network(project)
+    s = _settings(settings, profiles(project), project)
+    # The job runs with no request: the network the selector chose here travels with it, checked
+    # again when the job starts (DC coherence 04).
+    if nc.name == study_solve_file():
+        s = {**s, _STUDY_SOLVE_KEY: network_source(project)}
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),
@@ -1803,16 +2719,17 @@ def _milp_stale(project, d: Path) -> bool:
         return True
     try:
         basis = json.loads((d / MILP_SUBDIR / MILP_BASIS_FILE).read_text())
-        saved = json.loads((d / SETTINGS_FILE).read_text())
-        if saved != basis["settings"]:
-            return True
-        for name, digest in basis["inputs"].items():
+
+        def digest(name):
             path = d / "run" / name
-            if (_file_digest(path) if path.is_file() else None) != digest:
-                return True
+            return _file_digest(path) if path.is_file() else None
+
+        pins = [Pin("settings", basis["settings"], lambda: json.loads((d / SETTINGS_FILE).read_text())),
+                *(Pin(f"run/{name}", recorded, lambda name=name: digest(name))
+                  for name, recorded in basis["inputs"].items())]
     except Exception:                                          # noqa: BLE001 - see the docstring
         return True
-    return False
+    return pin_stale(f"campus_milp:{d}", pins)
 
 
 def _milp_state(project, d: Path) -> dict:
@@ -1908,7 +2825,10 @@ def _run_milp_job(record: dict, milp_dir: Path, kw: dict) -> None:
     try:
         out = _milp_engine(milp_dir, milp_dir / USED_LIBRARY_FILE, progress=progress, should_stop=stop.is_set, **kw)
         summary = {k: (v.item() if hasattr(v, "item") else v) for k, v in out["summary"].items()}
-        (milp_dir / MILP_SUMMARY_FILE).write_text(json.dumps({"summary": summary, "fallback": out["fallback"]}))
+        from services.atomic_io import atomic_write_text
+
+        # whole or absent: _milp_results reads it while the job may be writing it
+        atomic_write_text(milp_dir / MILP_SUMMARY_FILE, json.dumps({"summary": summary, "fallback": out["fallback"]}))
         cancelled = summary["stop"] == "cancelled"
         with _MILP_LOCK:
             record.update(state="cancelled" if cancelled else "done", finished_at=time.time(), stop=summary["stop"],
@@ -1936,7 +2856,7 @@ def start_milp_job(project, settings: dict) -> dict:
     NetCDF, no PyPSA lock."""
     require_capacity_expansion(project)
     d = campus_dir(project)
-    s = _settings(settings, profiles(project))
+    s = _settings(settings, profiles(project), project)
     if not s["invest"]:
         raise HTTPException(status_code=422, detail="the joint optimisation chooses what to buy: run it with invest on")
     key = str(d)
@@ -1974,3 +2894,930 @@ def start_milp_job(project, settings: dict) -> dict:
             _MILP_SLOT["active"] = None
         raise
     return _public(record)
+
+
+# ── the PSS/E hand-off bundles of the latest run (grid-compliance 23) ────────
+
+def _psse_root(project) -> Path:
+    return campus_dir(project) / "run" / cs.PSSE_DIR
+
+
+def _bundle_files(bundle: Path, root: Path) -> list:
+    """The regular files of one bundle, as ``(path, relative name)``. A symlink,
+    or anything that resolves outside ``root``, is left out."""
+    out = []
+    for f in sorted(bundle.rglob("*")):
+        if f.is_symlink() or not f.is_file():
+            continue
+        if not f.resolve().is_relative_to(root.resolve()):
+            continue
+        out.append((f, f.relative_to(bundle).as_posix()))
+    return out
+
+
+def _psse_bundle_dirs(root: Path) -> list:
+    """The bundle folders under ``root``: real directories only, never a symlink."""
+    if not root.is_dir() or root.is_symlink():
+        return []
+    def order(p: Path) -> tuple:
+        # ``p2030_h9`` before ``p2030_h10``: period and hour as numbers, not text.
+        m = re.search(r"p(\d+)_h(\d+)$", p.name)
+        return (0, 0, 0, p.name) if m is None else (1, int(m[1]), int(m[2]), p.name)
+
+    return sorted((p for p in root.iterdir() if p.is_dir() and not p.is_symlink()), key=order)
+
+
+def psse_bundles(project) -> dict:
+    """``{status, stale, run_at, bundles}``: the latest campus run's PSS/E
+    bundles (name, period, hour, files with sizes), whether the run is older
+    than the last edit, and ``skipped``/``error`` when the run wrote none;
+    ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
+    model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
+    `control_settings_sheet`."""
+    listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
+    root = _psse_root(project)
+    for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
+        b["assignment"] = _model_assignment(root / b["name"], root)
+    try:                                                            # the sheet beside the packs (DC 10a)
+        listing["control_settings"] = control_settings_sheet(project)
+    except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
+        logger.warning("control-settings sheet not listed", exc_info=True)
+        listing["control_settings"] = {**_NO_SHEET, "error": f"The control-settings sheet cannot be listed: {exc}"}
+    return listing
+
+
+def _model_assignment(bundle: Path, root: Path) -> list | None:
+    """The rows of one bundle's ``model_assignment.csv`` (gridspine
+    ``ASSIGNMENT_COLUMNS``), every value as text, the status passed through as
+    written so a new status lists without a change here. ``None`` when the
+    bundle has no such file (a run from before DC 48), or it is a symlink,
+    resolves outside ``root`` or does not parse."""
+    f = bundle / ASSIGNMENT
+    if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(root.resolve()):
+        return None
+    try:
+        df = pd.read_csv(f, dtype=str, keep_default_na=False)
+    except (OSError, ValueError):
+        logger.warning("campus %s unreadable", f, exc_info=True)
+        return None
+    if not set(ASSIGNMENT_COLUMNS) <= set(df.columns):
+        logger.warning("campus %s lacks the columns %s", f, ASSIGNMENT_COLUMNS)
+        return None
+    return df[ASSIGNMENT_COLUMNS].to_dict("records")
+
+
+def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = ()) -> dict:
+    """The listing of one kind of hand-off bundle of the latest run, under ``run/<subdir>``.
+    With ``unreadable``, a status file that does not parse lists that as the
+    ``error`` (and no bundle) instead of raising."""
+    require_capacity_expansion(project)
+    d = campus_dir(project)
+    run_dir = d / "run"
+    manifest = run_dir / cs.CAMPUS_MANIFEST
+    if not manifest.is_file():
+        return {"has_run": False, "stale": False, "run_at": None, "bundles": [], "skipped": None, "error": None,
+                **dict.fromkeys(extra)}
+    status_file = run_dir / status_name
+    try:
+        status = json.loads(status_file.read_text()) if status_file.is_file() else {}
+        if not isinstance(status, dict):
+            raise ValueError("not an object")
+    except (OSError, ValueError):
+        if unreadable is None:
+            raise
+        logger.warning("campus %s unreadable", status_name, exc_info=True)
+        status = {"error": unreadable}
+    root = run_dir / subdir
+    bundles = []
+    for b in _psse_bundle_dirs(root):
+        files = _bundle_files(b, root)
+        m = re.search(r"p(\d+)_h(\d+)$", b.name)
+        bundles.append({"name": b.name, "period": int(m[1]) if m else None, "hour": int(m[2]) if m else None,
+                        "files": [{"name": n, "size": f.stat().st_size} for f, n in files],
+                        "size": sum(f.stat().st_size for f, _ in files)})
+    run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
+    return {"has_run": True, "stale": _stale(project, d), "run_at": run_at, "bundles": bundles,
+            "skipped": status.get("skipped"), "error": status.get("error"), **{k: status.get(k) for k in extra}}
+
+
+def psse_bundle_zip(project, name: str) -> tuple:
+    """``(zip bytes, stale)`` of one bundle of the latest run. The folder is
+    picked from the listing of ``psse/`` by its name, never built from ``name``:
+    a path, ``..`` or a symlink out of ``psse/`` matches nothing and is 404."""
+    return _bundle_zip(psse_bundles(project), _psse_root(project), name, "PSS/E")
+
+
+def _bundle_zip(listing: dict, root: Path, name: str, what: str) -> tuple:
+    listed = {b["name"] for b in listing["bundles"]}       # no run (no manifest) lists nothing, so serves nothing
+    bundle = next((b for b in _psse_bundle_dirs(root) if b.name == name and name in listed), None)
+    if bundle is None:
+        raise HTTPException(status_code=404, detail=f"no such {what} bundle in the latest campus run")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f, rel in _bundle_files(bundle, root):
+            zf.write(f, arcname=f"{bundle.name}/{rel}")
+    return buf.getvalue(), listing["stale"]
+
+
+# ── the PowerFactory (DGS) hand-off of the latest run (grid-compliance 09, item 6; GC-05 output) ──
+
+POWERFACTORY_STATUS_FILE = "powerfactory_status.json"
+
+
+def _powerfactory_bundles(run_dir: Path) -> None:
+    """The PowerFactory hand-off of a ranked run (GC-05): one DGS bundle per
+    island critical hour, under ``powerfactory/``, written by
+    ``cs.powerfactory_campus`` and never changing what the other stages read.
+    ``POWERFACTORY_STATUS_FILE`` records ``{"bundles": [names]}``,
+    ``{"skipped": why}`` or ``{"error": why}``. A contract or file error here is
+    recorded and the study goes on; any other error fails the study."""
+    path = run_dir / POWERFACTORY_STATUS_FILE
+    try:
+        hours = cs.island_hours(run_dir)
+        if not hours:
+            status = {"skipped": PSSE_NO_HOURS}
+        else:
+            status = {"bundles": [p.name for p in cs.powerfactory_campus(run_dir, hours)]}
+    except (ContractError, OSError) as exc:
+        logger.warning("campus PowerFactory bundles not written: %s", exc)
+        _remove_tree(run_dir / cs.POWERFACTORY_DIR)   # a failed step leaves no half-written bundle
+        status = {"error": str(exc)}
+    path.write_text(json.dumps(status))
+
+
+def _powerfactory_root(project) -> Path:
+    return campus_dir(project) / "run" / cs.POWERFACTORY_DIR
+
+
+def powerfactory_bundles(project) -> dict:
+    """As ``psse_bundles``, for the PowerFactory (DGS) bundles; each bundle
+    also says how many values the DGS could not carry (``not_written``) and how
+    many wait for verification (``pending_verification``), from its manifest
+    (None when the manifest cannot be read)."""
+    listing = _bundles(project, cs.POWERFACTORY_DIR, POWERFACTORY_STATUS_FILE,
+                       unreadable="the record of the PowerFactory step cannot be read")
+    status_file = campus_dir(project) / "run" / POWERFACTORY_STATUS_FILE
+    listing["has_powerfactory"] = listing["has_run"] and status_file.is_file()
+    if not listing["has_powerfactory"] or listing["error"]:
+        listing["bundles"] = []          # a run from before this step, or a failed step, lists no bundle
+        return listing
+    root = _powerfactory_root(project)
+    for b in listing["bundles"]:
+        b["not_written"] = b["pending_verification"] = None
+        b["not_written_items"], b["pending_items"] = [], []
+        try:
+            m = json.loads((root / b["name"] / "manifest.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(m, dict):
+            continue
+        if isinstance(m.get("not_written"), list):
+            b["not_written"] = len(m["not_written"])
+            b["not_written_items"] = [_not_written_item(r) for r in m["not_written"]]
+        if isinstance(m.get("pending_verification"), list):
+            b["pending_verification"] = len(m["pending_verification"])
+            b["pending_items"] = [str(r) for r in m["pending_verification"]]
+    return listing
+
+
+def _not_written_item(record) -> dict:
+    """One value the DGS could not carry, as the listing names it: the element,
+    the attribute and why (``NOT_WRITTEN_COLUMNS`` of the manifest)."""
+    r = record if isinstance(record, dict) else {}
+    element = r.get("pp_name") or r.get("dgs_name") or r.get("element") or ""
+    return {"element": str(element), "attribute": str(r.get("attribute") or ""),
+            "reason": str(r.get("reason") or "")}
+
+
+def powerfactory_bundle_zip(project, name: str) -> tuple:
+    """``(zip bytes, stale)`` of one PowerFactory bundle, picked from the listing as ``psse_bundle_zip`` does."""
+    return _bundle_zip(powerfactory_bundles(project), _powerfactory_root(project), name, "PowerFactory")
+
+
+# ── the control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a) ──
+
+#: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
+SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
+#: The listing of no pick (`control_settings_sheet`).
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "intent": None, "outcome": None, "sheet_ok": None,
+             "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
+             "files": []}
+_SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
+
+
+def _run_pins(project) -> tuple:
+    """``(network_sha256, grid code)`` the latest campus run was made on, each None when there is no run or
+    its file does not say. Read only: no campus directory is made for it."""
+    run = project_registry.project_dir(project) / SUBDIR / "run"
+    try:
+        m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
+    except (OSError, ValueError):
+        m = None
+    network = m.get("network_sha256") if isinstance(m, dict) else None
+    used = _profile_used(run)
+    return (network if isinstance(network, str) else None), (used["profile"] if used else None)
+
+
+def control_settings_sheet(project) -> dict:
+    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, intent, outcome,
+    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is `chosen_sheet.state` against the
+    latest campus run: ``stale`` when the run's network or grid code differs from the comparison's, ``unknown``
+    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``error`` says why
+    a pick cannot be read; a pick is then not offered for download."""
+    from services.compare import chosen_sheet
+
+    require_capacity_expansion(project)
+    pdir = project_registry.project_dir(project)
+    out = {**_NO_SHEET, "status_counts": dict.fromkeys(SHEET_STATUSES, 0)}
+    try:
+        chosen = chosen_sheet.read_chosen(pdir)
+    except chosen_sheet.ChosenUnreadable as exc:
+        out["error"] = str(exc)
+        return out
+    if chosen is None:
+        return out
+    network, grid_code = _run_pins(project)
+    d = chosen_sheet.sheet_dir(pdir)
+    try:
+        rows = json.loads((d / chosen_sheet.SHEET_JSON).read_text(encoding="utf-8")).get("rows") or []
+        for r in rows:
+            st = r.get("status")
+            out["status_counts"][st] = out["status_counts"].get(st, 0) + 1
+        files = [{"name": n, "size": (d / n).stat().st_size} for n in (chosen_sheet.SHEET_CSV, chosen_sheet.SHEET_JSON)]
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        out["error"] = f"The picked control-settings sheet cannot be read: {exc}"
+        out["status_counts"] = dict.fromkeys(SHEET_STATUSES, 0)
+        return out
+    out.update(chosen=True, intent=chosen.get("intent"), outcome=chosen.get("outcome"),
+               sheet_ok=chosen.get("sheet_ok"), sheet_flag_count=chosen.get("sheet_flag_count"),
+               chosen_at=chosen.get("chosen_at"), job_id=chosen.get("job_id"), files=files,
+               state=chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code))
+    return out
+
+
+def control_settings_file(project, name: str) -> tuple:
+    """``(bytes, media type, state)`` of one file of the picked sheet. ``name`` must be one of the two sheet
+    files, so no path is built from client input. 404 when there is no pick; 409 when the pick cannot be read
+    or the file no longer matches the sha256 the pick recorded (never served as the pick)."""
+    from services.compare import chosen_sheet
+
+    require_capacity_expansion(project)
+    if name not in _SHEET_MEDIA:
+        raise HTTPException(status_code=404, detail="no such control-settings file")
+    pdir = project_registry.project_dir(project)
+    try:
+        chosen = chosen_sheet.read_chosen(pdir)
+        if chosen is None:
+            raise HTTPException(status_code=404, detail="No control-settings sheet is picked: pick a converged row "
+                                                        "in the intent comparison.")
+        data = (chosen_sheet.sheet_dir(pdir) / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != chosen["files"][name]:
+            raise chosen_sheet.ChosenUnreadable(f"{name} no longer matches the picked row: pick the row again.")
+    except chosen_sheet.ChosenUnreadable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
+    network, grid_code = _run_pins(project)
+    return data, _SHEET_MEDIA[name], chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+
+
+# ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──
+
+#: The emission screen beside ``campus_harmonics.csv``: what the run took for the background, and the screen's
+#: label; or, when the screen could not run, why.
+HARMONIC_EMISSION_META = "campus_harmonic_emission.json"
+HARMONIC_EMISSION_ERROR = "harmonic_emission_error.json"
+#: The field measurement the next run takes into its emission screen: the CSV as uploaded, under a fixed name
+#: (the client's file name is metadata only), and its provenance.
+BACKGROUND_DIR = "background"
+BACKGROUND_DATA = "measurement.csv"
+BACKGROUND_META = "meta.json"
+#: In the run: the record hash of the measurement it took ("none" when none), and what became of it.
+BACKGROUND_USED_FILE = "background_used.json"
+MAX_BACKGROUND_BYTES = 1024 * 1024
+MAX_BACKGROUND_TEXT = 200
+#: The fields of the stored record the stale check pins (GK A2 D6): a change to any of them marks the run stale.
+BACKGROUND_PINNED = ("sha256", "source", "measured_on", "filename", "poc")
+
+
+def _background_dir(project) -> Path:
+    return campus_dir(project) / BACKGROUND_DIR
+
+
+def _record_sha256(meta: dict | None) -> str:
+    """The hash of the whole stored record (bytes sha256, source, measured_on, filename, PCC); "none"."""
+    if meta is None:
+        return "none"
+    body = json.dumps({k: meta.get(k) for k in BACKGROUND_PINNED}, sort_keys=True)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _background_stored(d: Path) -> tuple:
+    """``(record, bytes)`` of the stored measurement, the bytes those the record's sha256 was checked on (one
+    read); ``(None, None)`` when there is none (no record; a CSV without one is a write that never completed
+    and reads as none). A record whose CSV is missing or no longer matches its sha256 raises ``ValueError``:
+    reading it as none stored would be wrong."""
+    meta_file = d / BACKGROUND_META
+    if not meta_file.is_file():
+        return None, None
+    meta = json.loads(meta_file.read_text())
+    data = (d / BACKGROUND_DATA).read_bytes()
+    if not isinstance(meta, dict) or meta.get("sha256") != hashlib.sha256(data).hexdigest():
+        raise ValueError("the stored measurement does not match its record")
+    return meta, data
+
+
+def _pcc_bus(campus_file: Path) -> str:
+    return str(yaml.safe_load(campus_file.read_text())["campus"]["pcc"]["bus"])
+
+
+def _campus_poc(project) -> str:
+    try:
+        return _pcc_bus(campus_dir(project) / CAMPUS_FILE)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_background_no_campus",
+            "message": "There is no campus yet: draft the campus first, then upload the measurement at its PCC."
+        }) from exc
+    except (yaml.YAMLError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_background_no_campus",
+            "message": "The campus names no PCC bus: set the PCC bus first, then upload the measurement."
+        }) from exc
+
+
+def _background_view(meta: dict | None, run: Path) -> dict:
+    if meta is None:
+        return {"has_background": False}
+    used = _background_used(run)
+    return {"has_background": True,
+            **{k: meta.get(k) for k in ("source", "measured_on", "filename", "orders", "poc", "uploaded_at")},
+            "in_latest_run": used is not None and used.get("record_sha256") == _record_sha256(meta)
+            and used.get("status") == "used" and (run / HARMONIC_EMISSION_META).is_file()}
+
+
+def get_background(project) -> dict:
+    """``{has_background, source, measured_on, filename, orders, poc, uploaded_at, in_latest_run}`` of the
+    stored measurement; ``in_latest_run`` is true only when the latest run took this very record."""
+    require_capacity_expansion(project)
+    d = _background_dir(project)
+    with _lock(d):
+        try:
+            meta, _ = _background_stored(d)
+        except (OSError, ValueError) as exc:
+            logger.warning("background harmonics: the stored measurement in %s cannot be read: %s", d, exc)
+            raise HTTPException(status_code=409, detail={
+                "error_kind": "campus_background_unreadable",
+                "message": "The stored measurement cannot be read: remove it and upload it again.",
+            }) from exc
+        return _background_view(meta, campus_dir(project) / "run")
+
+
+def put_background(project, data: bytes, source: str, measured_on: str, filename: str | None) -> dict:
+    """Check the measurement now (``parse_background`` at the campus PCC: bad input is a 422 and nothing is
+    stored), then keep it for the next run. The PCC read, the check and both writes run inside the store's
+    lock; each file goes to a per-call temp file, then a rename, the CSV first. A failed record write puts
+    the earlier CSV back, so the store is the complete earlier pair or the complete new one."""
+    from services.campus_grid_code_service import _write_atomic
+
+    require_capacity_expansion(project)
+    if len(data) > MAX_BACKGROUND_BYTES:
+        raise HTTPException(status_code=413, detail={
+            "error_kind": "campus_background_too_large",
+            "message": f"File: larger than {MAX_BACKGROUND_BYTES // (1024 * 1024)} MB",
+            "field": "file",
+        })
+    source = (source or "").strip()
+    if not source:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_background_invalid",
+            "message": "Source: say who measured it",
+            "field": "source",
+        })
+    filename = Path(filename).name if filename else None
+    for field, label, text in (("source", "Source", source), ("filename", "File", filename or "")):
+        if len(text) > MAX_BACKGROUND_TEXT:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "campus_background_invalid",
+                "message": f"{label}: longer than {MAX_BACKGROUND_TEXT} characters",
+                "field": field,
+            })
+    try:
+        measured_on = datetime.strptime((measured_on or "").strip(), "%Y-%m-%d").date().isoformat()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "campus_background_invalid",
+            "message": "Measured on: enter the measurement date.",
+            "field": "measured_on",
+        }) from exc
+    d = _background_dir(project)
+    with _lock(d):
+        poc = _campus_poc(project)
+        try:
+            rec = bh.parse_background(data, poc=poc, source=source, measured_on=measured_on, filename=filename)
+        except ContractError as exc:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "campus_background_invalid",
+                "message": f"File: {exc}",
+                "field": "file",
+            }) from exc
+        meta = {"source": rec["source"], "measured_on": rec["measured_on"], "filename": filename, "poc": poc,
+                "orders": len(rec["orders_pct"]), "sha256": rec["sha256"],
+                "uploaded_at": datetime.now(timezone.utc).isoformat()}
+        earlier = (d / BACKGROUND_DATA).read_bytes() if (d / BACKGROUND_DATA).is_file() else None
+        _write_atomic(d / BACKGROUND_DATA, data)
+        try:
+            _write_atomic(d / BACKGROUND_META, json.dumps(meta, sort_keys=True))
+        except BaseException:
+            if earlier is None:
+                (d / BACKGROUND_DATA).unlink(missing_ok=True)
+            else:
+                _write_atomic(d / BACKGROUND_DATA, earlier)
+            raise
+        return _background_view(meta, campus_dir(project) / "run")
+
+
+def delete_background(project) -> dict:
+    """Remove the stored measurement, under the store's lock; the next run has none."""
+    require_capacity_expansion(project)
+    d = _background_dir(project)
+    with _lock(d):
+        (d / BACKGROUND_META).unlink(missing_ok=True)   # the record first: a CSV alone reads as none stored
+        (d / BACKGROUND_DATA).unlink(missing_ok=True)
+    return {"has_background": False}
+
+
+def _take_background(project, work: Path) -> dict:
+    """Into the run being built: the stored measurement through GC-05's ``import_background_campus``, and
+    ``BACKGROUND_USED_FILE`` (always written). Returns ``{status: none | used | unusable, record_sha256,
+    citation | reason}``. A record measured at another bus than the run's PCC, or whose bytes no longer
+    parse, is never imported: the run says it is unusable and why (GK A2 D5)."""
+    d = _background_dir(project)
+    reason = None
+    with _lock(d):
+        try:
+            meta, data = _background_stored(d)
+        except (OSError, ValueError) as exc:
+            logger.warning("campus run: the stored background measurement in %s cannot be read: %s", d, exc)
+            meta, data = None, None
+            reason = "the stored measurement cannot be read; remove it and upload it again"
+    if reason is not None:
+        out = {"status": "unusable", "record_sha256": "unreadable", "reason": reason}
+    elif meta is None:
+        out = {"status": "none", "record_sha256": "none"}
+    else:
+        out = {"record_sha256": _record_sha256(meta)}
+        pcc = _pcc_bus(work / cs.CAMPUS_YAML)
+        if str(meta.get("poc")) != pcc:
+            out.update(status="unusable", reason=f"it was measured at {meta.get('poc')}, but the campus PCC is "
+                                                 f"now {pcc}; upload it again for {pcc}")
+        else:
+            try:
+                rec = cs.import_background_campus(work, data, meta.get("source"), meta.get("measured_on"),
+                                                  meta.get("filename"))
+            except ContractError as exc:
+                out.update(status="unusable", reason=f"the stored measurement no longer reads ({exc}); "
+                                                     "upload it again")
+            else:
+                out.update(status="used", citation=bh.citation(rec))
+    from services.atomic_io import atomic_write_text
+
+    atomic_write_text(work / BACKGROUND_USED_FILE, json.dumps(out))
+    return out
+
+
+def _background_used(run: Path) -> dict | None:
+    """What the run took (``_take_background``); None for a run from before it was kept."""
+    try:
+        used = json.loads((run / BACKGROUND_USED_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    return used if isinstance(used, dict) else None
+
+
+def _background_pins(project, d: Path) -> list[Pin]:
+    """The record the run took against the one stored now; none for a run from before it was kept. An
+    unreadable store breaks the pin: stale."""
+    used = _background_used(d / "run")
+    if used is None:
+        return []
+    def now():
+        d = _background_dir(project)
+        with _lock(d):  # never between a PUT's two renames
+            return _record_sha256(_background_stored(d)[0])
+
+    return [Pin("background", used.get("record_sha256"), now)]
+
+
+def _unknown_background_rows(out: pd.DataFrame, reason: str) -> pd.DataFrame:
+    """``out`` plus one "with background" row per PoC row, verdict unknown, for a stored measurement the run
+    could not take: the run never silently screens without it (GK A2 D5). Built on the PoC row as
+    ``campus_study._with_background`` builds its own, so it has the same columns; no distortion value is
+    stated (None, never 0); the limit stays, as it does not depend on the background."""
+    blank = ("u_h_pct", "thd_pct", "thd_margin_pct", "worst_order", "worst_u_h_pct", "worst_limit_pct",
+             "failing_orders")
+    rows = []
+    for row in out[out["level"] == "poc"].to_dict("records"):
+        rows.append(dict(row, **dict.fromkeys(blank), label=f"{bh.WITH_BACKGROUND}; {hm.LABEL}",
+                         verdict="unknown", note=f"Background not used: {reason}; {row['note']}"))
+    return pd.concat([out, pd.DataFrame(rows, columns=out.columns, dtype=object)], ignore_index=True)
+
+
+def _harmonic_emission(project, run: Path, profile: str, profile_dirs) -> None:
+    """The harmonic emission screen of the prepared run (``campus_study.harmonics_campus``), with the stored
+    background taken first (``_take_background``); its meta in ``HARMONIC_EMISSION_META``. A screen beside
+    the sizing: a failure never fails the run, the reason goes to ``HARMONIC_EMISSION_ERROR`` and no
+    ``campus_harmonics.csv`` stays."""
+    from services.atomic_io import atomic_write_text
+
+    files = (cs.HARMONICS_CSV, HARMONIC_EMISSION_META, HARMONIC_EMISSION_ERROR)
+
+    def clear():
+        for name in files:
+            (run / name).unlink(missing_ok=True)
+
+    clear()
+    try:
+        background = _take_background(project, run)
+        out = cs.harmonics_campus(run, profile, profile_dirs)
+        if background["status"] == "unusable":
+            out = _unknown_background_rows(out, background["reason"])
+            atomic_write_text(run / cs.HARMONICS_CSV, out.to_csv(index=False))
+        meta = {"background": {k: v for k, v in background.items() if k != "record_sha256"}, "label": hm.LABEL}
+        atomic_write_text(run / HARMONIC_EMISSION_META, json.dumps(meta))
+    except Exception as exc:  # noqa: BLE001 - a screen failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the harmonic emission screen failed in %s", run)
+        clear()
+        try:
+            atomic_write_text(run / HARMONIC_EMISSION_ERROR, json.dumps({"error": str(exc) or type(exc).__name__}))
+        except OSError:  # nothing to show then; the results read "not run" for this screen
+            logger.exception("campus run: the harmonic emission error could not be written in %s", run)
+
+
+def _harmonic_emission_results(run: Path) -> dict | None:
+    """The emission screen for ``get_state``: ``{error}`` when it could not run (no rows), else its meta with
+    the rows of ``campus_harmonics.csv``; None for a run from before the screen was a stage."""
+    error = run / HARMONIC_EMISSION_ERROR
+    if error.is_file():
+        return json.loads(error.read_text())
+    meta = run / HARMONIC_EMISSION_META
+    if not meta.is_file():
+        return None
+    return {**json.loads(meta.read_text()), "rows": _read_csv(run / cs.HARMONICS_CSV) or []}
+
+
+
+# ── the TSO's contingency list (grid-compliance GC-26) ──────────────────────────
+#: The stored list lives under fixed names, so no uploaded name reaches a path: ``tso.con`` or ``tso.csv``,
+#: a marked ``.con``'s label map as ``tso.conmap.csv`` (``gridspine.handoff.contingencies.conmap_path``) and
+#: the record ``meta.json``, written last, which names the format and each file's sha256. The three are one
+#: unit: a reader that finds a file missing or not matching its sha reads the store as unreadable, never as
+#: no list. A run copies the files in under ``CONTINGENCY_RUN_STEM`` and screens only that copy.
+CONTINGENCY_DIR = "contingency_list"
+CONTINGENCY_META = "meta.json"
+#: Present from before the first file rename of an upload until after its record rename (grid-compliance
+#: GC-36): a record beside it may not name the files beside it (a write that died between the renames), so
+#: every reader, the lock-free polled one too, reads the store as unreadable until an upload or a remove.
+CONTINGENCY_WRITING = ".writing"
+CONTINGENCY_STEM = "tso"
+CONTINGENCY_RUN_STEM = "tso_contingencies"
+CONTINGENCY_USED_FILE = "contingency_list_used.json"
+CONTINGENCY_FORMATS = ("con", "csv")
+MAX_CONTINGENCY_BYTES = 1024 * 1024
+MAX_CONTINGENCY_NAME = 200
+#: Each ``contingency_list.REASONS`` key in words, for the upload report and the planning row.
+CONTINGENCY_REASONS = {
+    "unknown_bus": "no such bus in the campus",
+    "ambiguous_bus": "the bus name matches more than one bus",
+    "unknown_branch": "no such branch in the campus",
+    "unknown_circuit": "no branch with that circuit between those buses",
+    "unknown_machine": "no such machine in the campus",
+    "unsupported": "a command the screen does not support",
+    "not_representable": "an outage the screen cannot represent",
+    "partial": "left out with the rest of its contingency",
+}
+#: Why a stored list cannot be read: the GET's 409 and the planning screen's refusal (fail closed: the
+#: campus N-1 is never screened in its place).
+CONTINGENCY_UNREADABLE = ("The stored TSO contingency list cannot be read: remove it and upload it again, "
+                          "then run the campus study again.")
+CONTINGENCY_MAP_MISSING = ("The stored .con's label map is missing: remove the list and upload the .con with "
+                           "its .conmap.csv file again, then run the campus study again.")
+#: The planning row's note when the list stored now is not the one the run screened (or one was added or
+#: removed since): the run's result no longer answers for the list.
+CONTINGENCY_CHANGED = ("Out of date: the TSO contingency list changed after the campus run. Run the campus study "
+                       "again to see the result.")
+
+
+class ContingencyListUnreadable(ValueError):
+    """A stored list that exists but cannot be read; its message is one of the fixed sentences above."""
+
+
+def _contingency_dir(project) -> Path:
+    return campus_dir(project) / CONTINGENCY_DIR
+
+
+def _contingency_refusal(status: int, detail: dict) -> HTTPException:
+    """``detail`` is ``{error_kind, message, field}``, written as a literal at each call so the tool-error
+    manifest finds the kind."""
+    return HTTPException(status_code=status, detail=detail)
+
+
+#: The stored (list, label map) file names per format, literal so the project bundle (``project_contents``)
+#: can name them.
+CONTINGENCY_STORED = {"con": ("tso.con", "tso.conmap.csv"), "csv": ("tso.csv", "tso.conmap.csv")}
+
+
+def _contingency_files(fmt: str, stem: str = CONTINGENCY_STEM) -> tuple[str, str]:
+    """(list, label map) file names of a stored or run copy."""
+    if stem == CONTINGENCY_STEM:
+        return CONTINGENCY_STORED[fmt]
+    return f"{stem}.{fmt}", f"{stem}.conmap.csv"
+
+
+def _sha(blob: bytes | None) -> str | None:
+    return None if blob is None else hashlib.sha256(blob).hexdigest()
+
+
+def _contingency_stored(d: Path):
+    """``(record, list bytes, label map bytes or None)`` of the stored list, the bytes those the record's
+    sha256s were checked on (one read); ``(None, None, None)`` with no record (files without one are a write
+    that never completed). Raises ``ContingencyListUnreadable`` for a record that does not parse or a file
+    that is missing or does not match its sha256. Call under the store's lock."""
+    meta_file = d / CONTINGENCY_META
+    if not meta_file.is_file():
+        return None, None, None
+    if (d / CONTINGENCY_WRITING).exists():
+        raise ContingencyListUnreadable(CONTINGENCY_UNREADABLE)
+    try:
+        meta = json.loads(meta_file.read_text())
+        if not isinstance(meta, dict) or meta.get("format") not in CONTINGENCY_FORMATS:
+            raise ValueError("no list format")
+        list_name, map_name = _contingency_files(meta["format"])
+        data = (d / list_name).read_bytes()
+    except (OSError, ValueError) as exc:
+        raise ContingencyListUnreadable(CONTINGENCY_UNREADABLE) from exc
+    conmap = None
+    if meta.get("conmap_sha256") is not None:
+        try:
+            conmap = (d / map_name).read_bytes()
+        except OSError as exc:
+            raise ContingencyListUnreadable(CONTINGENCY_MAP_MISSING) from exc
+    if _sha(data) != meta.get("sha256") or _sha(conmap) != meta.get("conmap_sha256"):
+        raise ContingencyListUnreadable(CONTINGENCY_UNREADABLE)
+    return meta, data, conmap
+
+
+def _contingency_fingerprint(meta: dict | None) -> str:
+    """What a run pins of the stored list: both files' sha256 and the upload's time, or "none". The time
+    tells a re-upload of the same bytes after damage (which writes a new record) from the record the
+    refused run read; the same bytes onto an intact list keep the record and so the fingerprint."""
+    return "none" if meta is None else f"{meta.get('sha256')}:{meta.get('conmap_sha256')}:{meta.get('uploaded_at')}"
+
+
+def _unmatched_rows(unmatched) -> list[dict]:
+    """``ImportedContingencies.unmatched`` as JSON rows, each with its reason in words."""
+    out = []
+    for r in unmatched.to_dict("records"):
+        cid = r["contingency_id"] if isinstance(r["contingency_id"], str) else ""
+        out.append({"contingency_id": cid, "line": int(r["line"]), "element": str(r["element"]),
+                    "reason": str(r["reason"]), "reason_text": CONTINGENCY_REASONS.get(str(r["reason"]), "")})
+    return out
+
+
+def _read_failure(exc: ContractError) -> tuple[str, str | None]:
+    """What an importer refusal is about, without its text (which quotes the list): ``("conmap", None)``,
+    ``("line", <line number>)`` or ``("end", None)``."""
+    if "label map" in str(exc):
+        return "conmap", None
+    m = re.match(r"line (\d+):", str(exc))
+    return ("line", m.group(1)) if m else ("end", None)
+
+
+def _read_refusal(exc: ContractError) -> HTTPException:
+    """A list that does not read, as a fixed sentence: the line it names, never the importer's own text
+    (which quotes the list)."""
+    what, line = _read_failure(exc)
+    if what == "conmap":
+        return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.", "field": "conmap"})
+    message = (f"File: line {line} cannot be read as a PSS/E contingency command or CSV row. Correct it "
+               "and upload the list again." if what == "line" else
+               "File: the list does not read to its end. Correct it and upload the list again.")
+    return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": message,
+                                      "field": "file"})
+
+
+def _run_read_refusal(exc: ContractError) -> str:
+    """The planning row's fixed sentence for the run's copy of the list that does not read: the upload's
+    sentences (``_read_refusal``) with the run as the last step, never the importer's own text."""
+    what, line = _read_failure(exc)
+    if what == "conmap":
+        return ("The label map of the stored TSO list does not match its .con. Upload the .con with the .conmap.csv "
+                "written with it, then run the campus study again.")
+    if what == "line":
+        return (f"The stored TSO list: line {line} cannot be read as a PSS/E contingency command or CSV row. "
+                "Correct it, upload the list again, then run the campus study again.")
+    return ("The stored TSO list does not read to its end. Correct it, upload the list again, then run the "
+            "campus study again.")
+
+
+def _display_name(filename: str | None) -> str:
+    """The uploaded name as shown: its last path part, without control characters. Never a path."""
+    name = Path(filename).name if filename else ""
+    return "".join(ch for ch in name if ch.isprintable())
+
+
+def get_contingency_list(project) -> dict:
+    """The stored TSO contingency list's record (file name, format, upload time, its upload report), or
+    ``{has_list: False}``; a stored list that cannot be read is a 409 that says so (never "no list")."""
+    require_capacity_expansion(project)
+    d = _contingency_dir(project)
+    with _lock(d):
+        try:
+            meta, _, _ = _contingency_stored(d)
+        except ContingencyListUnreadable as exc:
+            raise _contingency_refusal(409, {"error_kind": "campus_contingency_list_unreadable", "message": str(exc), "field": "file"}) from exc
+    out = {"has_list": False} if meta is None else {"has_list": True, **meta}
+    campus = campus_dir(project)
+    if (campus / "run" / cs.CAMPUS_MANIFEST).is_file() and contingency_list_changed(campus):
+        out["out_of_date_note"] = CONTINGENCY_CHANGED   # the planning row's sentence, so both places say one thing
+    return out
+
+
+def put_contingency_list(project, data: bytes, filename: str | None, conmap: bytes | None = None) -> dict:
+    """Check the list now against the saved campus (``ingest.contingency_list.read_contingency_list`` onto
+    its net) and keep it for the next run. A list that does not read is a 422 and nothing is stored; a list
+    that reads is stored with its unmatched and unsupported elements reported by line, since the planning
+    screen leaves each of them out and then cannot pass. The run matches the list again against the campus
+    as it is then. The same bytes as the stored list change nothing on disk (the answer carries the stored
+    record with this upload's report). Writes go file by file through temp files and a rename inside the
+    store's lock, the record last; a failed write puts the earlier files back."""
+    from services.campus_grid_code_service import _write_atomic
+
+    require_engine()
+    require_capacity_expansion(project)
+    for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
+        if blob is not None and len(blob) > MAX_CONTINGENCY_BYTES:
+            raise _contingency_refusal(413, {"error_kind": "campus_contingency_list_too_large", "message": f"{label}: larger than {MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB. Upload a list under "
+                                                  f"{MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB, or split it.", "field": field})
+    name = _display_name(filename)
+    if len(name) > MAX_CONTINGENCY_NAME:
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"File: name longer than {MAX_CONTINGENCY_NAME} characters. Rename the file and upload it again.", "field": "file"})
+    fmt = Path(name).suffix.lower().lstrip(".")
+    if fmt not in CONTINGENCY_FORMATS:
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "File: upload the list as a PSS/E .con file or a .csv file.", "field": "file"})
+    if conmap is not None and fmt != "con":
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: only a .con list takes a label map; upload the .con with it, "
+                                   "or leave the label map out.", "field": "conmap"})
+    texts = {}
+    for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
+        try:
+            texts[field] = blob.decode("utf-8-sig") if blob is not None else None
+        except UnicodeDecodeError as exc:
+            raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"{label}: not UTF-8 text; save it as UTF-8 and upload it again.", "field": field}) from exc
+    marked = fmt == "con" and texts["file"].lstrip().startswith(CON_MARK)
+    if marked and conmap is None:
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: this .con was written with a label map; upload its "
+                                   ".conmap.csv file with it.", "field": "conmap"})
+    if conmap is not None and not marked:
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: this .con names its contingencies itself and takes no label "
+                                   "map; leave the label map out.", "field": "conmap"})
+    campus_file = campus_dir(project) / CAMPUS_FILE
+    if not campus_file.is_file():
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches.", "field": "file"})
+    try:
+        net = cs.build_campus(yaml.safe_load(campus_file.read_text())).net
+    except (ContractError, yaml.YAMLError) as exc:
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "The saved campus does not load: open the campus, correct it and save it, "
+                                   "then upload the list again.", "field": "file"}) from exc
+    try:
+        imported = read_contingency_list(texts["file"], net, fmt=fmt, conmap=texts["conmap"])
+    except ContractError as exc:
+        raise _read_refusal(exc) from exc
+    report = {"matched": int(imported.contingencies["contingency_id"].nunique()),
+              "excluded": imported.excluded, "unmatched": _unmatched_rows(imported.unmatched)}
+    meta = {"filename": name, "format": fmt, "sha256": _sha(data), "conmap_sha256": _sha(conmap),
+            "uploaded_at": datetime.now(timezone.utc).isoformat(), "report": report}
+    d = _contingency_dir(project)
+    list_name, map_name = _contingency_files(fmt)
+    new = {list_name: data, **({map_name: conmap} if conmap is not None else {})}
+    with _lock(d):
+        try:
+            stored, _, _ = _contingency_stored(d)
+        except ContingencyListUnreadable:
+            stored = None
+        if stored is not None and stored.get("format") == fmt \
+                and (stored.get("sha256"), stored.get("conmap_sha256")) == (meta["sha256"], meta["conmap_sha256"]):
+            return {"has_list": True, **stored, "report": report}
+        d.mkdir(parents=True, exist_ok=True)
+        earlier = {p.name: p.read_bytes() for p in d.iterdir() if p.is_file() and not p.name.startswith(".")}
+        crashed = (d / CONTINGENCY_WRITING).exists()   # left by a killed write: the earlier files may not match
+        (d / CONTINGENCY_WRITING).touch()
+        try:
+            for fname, blob in new.items():
+                _write_atomic(d / fname, blob)
+            _write_atomic(d / CONTINGENCY_META, json.dumps(meta, sort_keys=True))
+        except BaseException:
+            for fname in new:
+                if fname in earlier:
+                    _write_atomic(d / fname, earlier[fname])
+                else:
+                    (d / fname).unlink(missing_ok=True)
+            if not crashed:
+                (d / CONTINGENCY_WRITING).unlink()   # the earlier unit is whole again
+            raise
+        (d / CONTINGENCY_WRITING).unlink()
+        for fname in earlier:      # the earlier list's other files: the record now names only the new ones
+            if fname not in new and fname != CONTINGENCY_META:
+                (d / fname).unlink(missing_ok=True)
+    return {"has_list": True, **meta}
+
+
+def delete_contingency_list(project) -> dict:
+    """Remove the stored list, under the store's lock (a run copying it finishes first); the next run
+    screens the campus N-1."""
+    require_capacity_expansion(project)
+    d = _contingency_dir(project)
+    with _lock(d):
+        (d / CONTINGENCY_META).unlink(missing_ok=True)   # the record first: files alone read as none stored
+        for fmt in CONTINGENCY_FORMATS:
+            for fname in _contingency_files(fmt):
+                (d / fname).unlink(missing_ok=True)
+        (d / CONTINGENCY_WRITING).unlink(missing_ok=True)
+    return {"has_list": False}
+
+
+def _take_contingency_list(project, work: Path):
+    """Into the run being built, under the store's lock: the stored list's checked bytes as the run's own
+    copy (``CONTINGENCY_RUN_STEM``) and ``CONTINGENCY_USED_FILE`` (always written; its ``fingerprint`` is
+    what the stale check and the planning row compare with the store). Returns what ``_planning`` takes:
+    ``None`` with no list stored, ``{path, source, sha256}`` for the copy, or ``{unreadable: <reason>}``."""
+    from services.atomic_io import atomic_write_text
+
+    d = _contingency_dir(project)
+    with _lock(d):
+        try:
+            meta, data, conmap = _contingency_stored(d)
+        except ContingencyListUnreadable as exc:
+            # the fingerprint the record names (or "unreadable"): the row keeps this refusal until it changes
+            atomic_write_text(work / CONTINGENCY_USED_FILE,
+                              json.dumps({"status": "unreadable", "fingerprint": _contingency_now(d.parent)}))
+            return {"unreadable": str(exc)}
+    if meta is None:
+        atomic_write_text(work / CONTINGENCY_USED_FILE, json.dumps({"status": "none", "fingerprint": "none"}))
+        return None
+    run_list, run_map = _contingency_files(meta["format"], CONTINGENCY_RUN_STEM)
+    (work / run_list).write_bytes(data)
+    if conmap is not None:
+        (work / run_map).write_bytes(conmap)
+    atomic_write_text(work / CONTINGENCY_USED_FILE, json.dumps(
+        {"status": "used", "fingerprint": _contingency_fingerprint(meta), "filename": meta.get("filename"),
+         "sha256": meta.get("sha256"), "conmap_sha256": meta.get("conmap_sha256"),
+         "uploaded_at": meta.get("uploaded_at")}))
+    return {"path": work / run_list, "sha256": meta.get("sha256"), "conmap_sha256": meta.get("conmap_sha256"),
+            "source": f"{_shown(meta.get('filename') or run_list)}, uploaded {str(meta.get('uploaded_at') or '')[:10]}"}
+
+
+def _shown(name: str) -> str:
+    """A file name as the planning row shows it: cut after 60 characters."""
+    return name if len(name) <= 60 else f"{name[:59]}…"
+
+
+def _contingency_took(campus: Path) -> str:
+    """The fingerprint of the list the latest run under ``campus`` screened; "none" for a run from before
+    GC-26, "unreadable" for a record that does not parse."""
+    try:
+        used = json.loads((campus / "run" / CONTINGENCY_USED_FILE).read_text())
+    except FileNotFoundError:
+        return "none"
+    except (OSError, ValueError):
+        return "unreadable"
+    return used.get("fingerprint", "unreadable") if isinstance(used, dict) else "unreadable"
+
+
+def _contingency_now(campus: Path) -> str:
+    """The fingerprint the stored record names, read lock-free and without hashing (a polled read: the
+    record is written last and by rename, so it names a whole unit unless ``CONTINGENCY_WRITING`` is
+    beside it, checked after the record is read; the run checks the bytes)."""
+    try:
+        meta = json.loads((campus / CONTINGENCY_DIR / CONTINGENCY_META).read_text())
+    except FileNotFoundError:
+        return "none"
+    except (OSError, ValueError):
+        return "unreadable"
+    if (campus / CONTINGENCY_DIR / CONTINGENCY_WRITING).exists():
+        return "unreadable"
+    if not isinstance(meta, dict) or meta.get("format") not in CONTINGENCY_FORMATS:
+        return "unreadable"
+    return _contingency_fingerprint(meta)
+
+
+def contingency_list_changed(campus: Path) -> bool:
+    """Whether the TSO list stored now under the campus directory ``campus`` differs from the one its latest
+    run screened (added, replaced, removed, or a record that became unreadable). Lock-free."""
+    return _contingency_took(campus) != _contingency_now(campus)
+
+
+def _contingency_pins(project, d: Path) -> list[Pin]:
+    """The TSO list the run took against the one stored now (fingerprints, lock-free)."""
+    return [Pin("contingency_list", _contingency_took(d), lambda: _contingency_now(d))]

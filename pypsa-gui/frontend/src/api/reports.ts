@@ -84,6 +84,8 @@ export interface Table {
   caption?: string | null
   /** JSON pointer into the evidence the rows came from. */
   source_path?: string | null
+  /** Column indexes holding figures; the exported documents right-align them. */
+  right_columns?: number[]
 }
 
 export interface Figure {
@@ -173,6 +175,25 @@ export interface GenerateReportOptions {
   instruction?: string
   /** A `report_template` upload the new report is bound to (WP11). */
   template_file_id?: string
+  /** Business-case 19: a report variant over the newest compared study (`n` only with `top_npv`). */
+  variant?: ReportVariant
+  n?: number
+}
+
+export type ReportVariant = 'top_npv' | 'greatest_irr'
+
+/** `GET /{name}/report-variants` — what Generate report may offer as a variant. */
+export interface ReportVariantsInfo {
+  study_id: string | null
+  rankable_npv: number
+  rankable_irr: number
+  stale: boolean
+  stale_reasons: string[]
+}
+
+export async function getReportVariants(projectName: string): Promise<ReportVariantsInfo> {
+  const resp = await fetch(`/api/projects/${encodeURIComponent(projectName)}/report-variants`)
+  return _json<ReportVariantsInfo>(resp)
 }
 
 export interface RegenerateSectionOptions {
@@ -180,7 +201,10 @@ export interface RegenerateSectionOptions {
   language?: string
 }
 
-export interface GenerateReportResponse { status: 'running'; report_id: string }
+/** `mode: 'plain'` (TE2E-16-PLAIN-1): no usable LLM profile, so the backend stored the
+ * evidence-only report built from the stored results and `status` is already `done`;
+ * no job runs. A written report answers `running` and carries no `mode`. */
+export interface GenerateReportResponse { status: 'running' | 'done'; report_id: string; mode?: 'plain' }
 export interface AbortGenerateResponse { status: ReportJobStatus; aborting: boolean }
 export interface RegenerateSectionResponse { status: 'running'; report_id: string; version: number }
 
@@ -355,6 +379,7 @@ export type ReportErrorKind =
   | 'project_locked'
   | 'tool_error'
   | 'unknown'
+  | 'chart_limit_reached'
   // the job routes (`routers/report_jobs.py`)
   | 'report_job_in_flight'
   | 'report_job_not_found'
@@ -420,7 +445,7 @@ export function reportJobErrorMessage(e: unknown, fallback = 'Request failed'): 
         return 'Nothing to report on yet: run a study first (the Energy Hub reference design or an adequacy study).'
       case 'missing_api_key':
       case 'sdk_not_installed':
-        return `No usable LLM profile: configure an LLM profile in Settings. (${e.detail.message})`
+        return 'Writing needs an LLM profile with a key, and none is set up yet.'
       case 'project_locked':
         return e.detail.message || 'The Project is being edited by another user.'
       default:
@@ -639,6 +664,10 @@ export async function generateReport(
   if (opts.sections && opts.sections.length > 0) body.sections = opts.sections
   if (opts.instruction != null && opts.instruction.trim()) body.instruction = opts.instruction.trim()
   if (opts.template_file_id) body.template_file_id = opts.template_file_id
+  if (opts.variant) {
+    body.variant = opts.variant
+    if (opts.variant === 'top_npv' && opts.n != null) body.n = opts.n
+  }
   return _json<GenerateReportResponse>(await _postJson(`${base(projectName)}/generate`, body))
 }
 
@@ -802,4 +831,198 @@ export async function getReportCapabilities(projectName: string): Promise<Report
 /** `GET /{name}/reports/evidence_hash` — the live evidence's hash for the staleness badge. */
 export async function getEvidenceHash(projectName: string): Promise<EvidenceHashStatus> {
   return _json<EvidenceHashStatus>(await fetch(`${base(projectName)}/evidence_hash`))
+}
+
+// ── saved Results charts (ui-modern 02, slice 7) ────────────────────────────
+// Backend `routers/report_charts.py`, `/api/projects/{name}/report-charts`.
+// A chart the user added from Results: the spec the browser built (what the
+// chart showed) plus a PNG of it. Errors share `_parseError`'s `{detail:
+// {error_kind, message}}` shape (409 `chart_limit_reached` carries `total` /
+// `limit`).
+
+/** A cell of a chart's table: text (<= 200 chars), a finite number, or empty. */
+export type ChartCell = string | number | null
+
+/** What the browser sends: the backend's `ChartSpec`, field for field. */
+export interface ChartSpec {
+  view: string
+  title: string
+  figure: string
+  unit: string | null
+  source_line: string
+  period: string | null
+  out_of_date_when_added: boolean
+  columns: string[]
+  rows: ChartCell[][]
+  rows_total: number
+}
+
+/** One row of the list: the spec minus its table, plus what the server knows. */
+export interface ChartSnapshot {
+  id: string
+  view: string
+  title: string
+  figure: string
+  unit: string | null
+  source_line: string
+  period: string | null
+  out_of_date_when_added: boolean
+  created_at: string
+  /** The saved chart was made from a solve other than the current one. */
+  earlier_solve: boolean
+  rows_total: number
+}
+
+export interface ChartSnapshotList { charts: ChartSnapshot[]; limit: number }
+
+function chartsBase(projectName: string): string {
+  return `/api/projects/${encodeURIComponent(projectName)}/report-charts`
+}
+
+/** `GET /{name}/report-charts` */
+export async function listReportCharts(projectName: string): Promise<ChartSnapshotList> {
+  return _json<ChartSnapshotList>(await fetch(chartsBase(projectName)))
+}
+
+/** `POST /{name}/report-charts` — multipart `spec` (JSON text) + `png`. */
+export async function addReportChart(
+  projectName: string,
+  spec: ChartSpec,
+  png: Blob,
+): Promise<ChartSnapshot> {
+  const form = new FormData()
+  form.append('spec', JSON.stringify(spec))
+  form.append('png', png, 'chart.png')
+  return _json<ChartSnapshot>(await fetch(chartsBase(projectName), {
+    method: 'POST',
+    headers: { ...rawFetchHeaders('POST') },
+    body: form,
+  }))
+}
+
+/** `DELETE /{name}/report-charts/{id}` */
+export async function removeReportChart(projectName: string, chartId: string): Promise<void> {
+  const resp = await fetch(`${chartsBase(projectName)}/${encodeURIComponent(chartId)}`, {
+    method: 'DELETE',
+    headers: { ...rawFetchHeaders('DELETE') },
+  })
+  if (!resp.ok) throw await _parseError(resp)
+}
+
+/** `GET /{name}/report-charts/{id}.png` */
+export function reportChartPngUrl(projectName: string, chartId: string): string {
+  return `${chartsBase(projectName)}/${encodeURIComponent(chartId)}.png`
+}
+
+/** The words the limit gives, in the UI's own voice (no code, no key). */
+export const REPORT_CHART_LIMIT_TEXT = (limit: number) =>
+  `The report holds ${limit} charts: remove one on the Reports page`
+
+/** The toast copy for a refused add / remove of a saved chart. */
+export function reportChartErrorMessage(e: unknown, limit = 12): string {
+  if (isReportError(e, 'chart_limit_reached')) return REPORT_CHART_LIMIT_TEXT(limit)
+  return reportErrorMessage(e, 'Could not update the report')
+}
+
+// ── 07c comments and 07d run drafts (SH-07d PR B) ───────────────────────────
+
+/** A 07c comment's anchor: a section, and in it one block or table. */
+export interface CommentAnchor {
+  section_id: string
+  block_index?: number | null
+  table_id?: string | null
+}
+
+/** One 07c comment as `GET …/comments` returns it. */
+export interface ReportComment {
+  comment_id: string
+  text: string
+  anchor: CommentAnchor
+  status: 'open' | 'addressed' | 'withdrawn'
+  reason?: string | null
+  reasons?: string[]
+  created_at: string
+  /** The signed-in author's email; null for a comment made without sign-in. */
+  created_by?: string | null
+  /** Set once addressed: the version the revision saved. */
+  revision?: { version: number; digest: string } | null
+}
+
+export interface ReportComments {
+  report_id: string
+  latest_version: number
+  digest: string
+  comments: ReportComment[]
+}
+
+/** 07c's closed edit set, as a run's draft carries it. */
+export type RevisionEdit =
+  | { kind: 'paragraph_text'; md: string }
+  | { kind: 'bullet_text'; items: string[] }
+  | { kind: 'table_text'; caption?: string | null; columns: string[] }
+  | { kind: 'table_cells'; rows: string[][] }
+
+/** One draft row of a run (`run_revise.view`). */
+export interface RevisionDraft {
+  id: string
+  comment_id: string
+  report_id: string
+  status: string
+  at?: string
+  ended_at?: string
+  edit?: RevisionEdit
+  base_digest?: string
+  reasons?: string[]
+  error?: string
+  revision?: { version: number; digest: string }
+}
+
+const drafts = (projectName: string, reportId: string) =>
+  `${base(projectName)}/${encodeURIComponent(reportId)}`
+
+/** `GET …/{id}/comments`: the report's comments, oldest first. */
+export async function listReportComments(projectName: string, reportId: string): Promise<ReportComments> {
+  return _json<ReportComments>(await fetch(`${drafts(projectName, reportId)}/comments`))
+}
+
+/** `POST …/comments`: comment on one part of the latest version. `baseDigest`
+ *  is the digest `listReportComments` returned; a newer version refuses it
+ *  `revision_stale_base` (07g). */
+export async function addReportComment(
+  projectName: string, reportId: string, text: string, anchor: CommentAnchor, baseDigest: string,
+): Promise<ReportComment> {
+  return _json(await _postJson(`${drafts(projectName, reportId)}/comments`,
+    { text, anchor, base_digest: baseDigest }))
+}
+
+/** `POST …/comments/{comment_id}/withdraw`: withdraw an open comment. */
+export async function withdrawReportComment(
+  projectName: string, reportId: string, commentId: string,
+): Promise<ReportComment> {
+  return _json(await _postJson(
+    `${drafts(projectName, reportId)}/comments/${encodeURIComponent(commentId)}/withdraw`, {}))
+}
+
+/** `POST …/comments/{comment_id}/drafts`: ask the named run to draft a fix. */
+export async function requestRevisionDraft(
+  projectName: string, reportId: string, commentId: string, taskId: string,
+): Promise<{ draft: RevisionDraft }> {
+  return _json(await _postJson(
+    `${drafts(projectName, reportId)}/comments/${encodeURIComponent(commentId)}/drafts`, { task_id: taskId }))
+}
+
+/** `POST …/drafts/{draft_id}/confirm`: apply the draft through 07c's address. */
+export async function confirmRevisionDraft(
+  projectName: string, reportId: string, draftId: string, taskId: string,
+): Promise<unknown> {
+  return _json(await _postJson(
+    `${drafts(projectName, reportId)}/drafts/${encodeURIComponent(draftId)}/confirm`, { task_id: taskId }))
+}
+
+/** `POST …/drafts/{draft_id}/discard`. */
+export async function discardRevisionDraft(
+  projectName: string, reportId: string, draftId: string, taskId: string,
+): Promise<{ draft: RevisionDraft }> {
+  return _json(await _postJson(
+    `${drafts(projectName, reportId)}/drafts/${encodeURIComponent(draftId)}/discard`, { task_id: taskId }))
 }

@@ -9,7 +9,8 @@ annual `capital_cost` is derived from them (`derive`).
 
 The StorageUnit battery has a power part (inverter, per MW) and an energy part (storage block, per MWh, scaled by
 `max_hours` to a per-MW figure). A Line has one part, priced per MVA and km and scaled by `length` (S1c-2): its
-cost per MVA follows every change of length, and it takes the line's own `lifetime`. HVDC links and Store + Link batteries follow in a later step
+cost per MVA follows every change of length, and it takes the line's own `lifetime`. A fuel-cell Generator has a
+stack part and a balance-of-plant part, both per MW (DC study chain 03). HVDC links and Store + Link batteries follow in a later step
 (plan §10 S4).
 """
 from __future__ import annotations
@@ -47,6 +48,13 @@ COMPOSITE: dict[str, tuple[PartSpec, ...]] = {
     "StorageUnit": (
         PartSpec("power", "per_MW", "inv_power", None, "EUR/kW", "EUR/MW"),
         PartSpec("energy", "per_MWh", "inv_energy", "max_hours", "EUR/kWh", "EUR/MWh"),
+    ),
+    # DC study chain 03: a fuel cell's stack, re-bought on its own life (the finance case's `part_lifetimes`), and
+    # its balance of plant. Only a row that prices `inv_stack_overnight` has parts (`derive.has_parts`); every
+    # other generator stays single-part.
+    "Generator": (
+        PartSpec("stack", "per_MW", "inv_stack", None, "EUR/kW", "EUR/MW"),
+        PartSpec("bop", "per_MW", "inv_bop", None, "EUR/kW", "EUR/MW"),
     ),
     # Catalogues publish line costs per MVA and km (PyPSA-Eur: "HVAC overhead", EUR/MW/km), so the display unit
     # is the stored one.

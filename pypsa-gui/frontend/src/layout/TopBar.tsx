@@ -57,7 +57,7 @@ export default function TopBar() {
             <div className="flex items-center gap-3">
               <span>Previous simulation still running.</span>
               <button
-                className="px-2 py-0.5 rounded bg-accent text-white text-xs hover:opacity-90"
+                className="px-2 py-0.5 rounded bg-accent text-on-accent text-xs hover:opacity-90"
                 onClick={async () => {
                   toast.dismiss(t.id)
                   try {
@@ -77,12 +77,12 @@ export default function TopBar() {
   }
 
   const btnClass = {
-    idle: 'bg-success hover:bg-success/80 text-bg',
-    completed: 'bg-success hover:bg-success/80 text-bg',
-    aborted: 'bg-success hover:bg-success/80 text-bg',
-    running: 'bg-warn hover:bg-warn/80 text-bg animate-pulse',
-    failed: 'bg-danger hover:bg-danger/80 text-bg',
-  }[status] ?? 'bg-success hover:bg-success/80 text-bg'
+    idle: 'bg-success hover:bg-success/90 text-bg',
+    completed: 'bg-success hover:bg-success/90 text-bg',
+    aborted: 'bg-success hover:bg-success/90 text-bg',
+    running: 'bg-warn hover:bg-warn/90 text-bg animate-pulse',
+    failed: 'bg-danger hover:bg-danger/90 text-bg',
+  }[status] ?? 'bg-success hover:bg-success/90 text-bg'
 
   const btnIcon = status === 'running' ? <Loader size={14} className="animate-spin" /> : <Play size={14} />
   const btnLabel = status === 'running' ? 'Running…' : status === 'failed' ? 'Failed' : 'Run'

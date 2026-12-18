@@ -46,7 +46,7 @@ describe('IssuesPanel — Site layout group (S2)', () => {
 
   it('lists the findings under "Site layout" and deep-links each to its component without touching the preflight result', async () => {
     usePlacementFindings.getState().publish({ id: 'a', name: 'Campus' }, [
-      { key: 'Generator:GEN', other: 'Load:HALL', kind: 'keepOut', severity: 'warn', distanceM: 10, message: 'GEN is 10 m from HALL; it should keep 30 m away' },
+      { key: 'Generator:GEN', other: 'Load:HALL', kind: 'keepOut', severity: 'warn', distanceM: 10, message: 'GEN is 10 m from HALL. It should keep 30 m away.' },
       { key: 'Transformer:TR1', kind: 'notBetweenBuses', severity: 'info', distanceM: 140, message: 'TR1 is 140 m from the line between the HV and MV yards; it should sit between its two buses' },
     ])
     renderPanel()
@@ -54,7 +54,7 @@ describe('IssuesPanel — Site layout group (S2)', () => {
     expect(screen.getByText('Site layout')).toBeTruthy()
     expect(screen.getByText(/Campus · from the 3D site view/)).toBeTruthy()
     const group = screen.getByTestId('site-layout-group')
-    expect(group.textContent).toContain('GEN is 10 m from HALL; it should keep 30 m away')
+    expect(group.textContent).toContain('GEN is 10 m from HALL. It should keep 30 m away.')
     expect(group.textContent).toContain('Inside a keep-out distance')
     expect(group.textContent).toContain('Not between its two buses')
     const views = screen.getAllByRole('button', { name: /View/ })
@@ -65,6 +65,20 @@ describe('IssuesPanel — Site layout group (S2)', () => {
     // jumpTo closes the slide panel so the properties editor is visible.
     // J9: Issues stays open beside the editor, so the user can return to it.
     expect(useUIStore.getState().activeSlidePanel).toBe('issues')
+  })
+
+  it('lists the native building findings beside the layout ones', async () => {
+    usePlacementFindings.getState().publish({ id: 'a', name: 'Campus' }, [], [
+      { key: 'Generator:roof_pv', other: 'building:7', kind: 'offRoof', severity: 'warn', message: 'roof_pv: off the roof of OSM building 7' },
+      { key: 'Load:hall', other: 'building:3', kind: 'overlapsBuilding', severity: 'warn', message: 'hall: inside OSM building 3' },
+    ])
+    renderPanel()
+    const group = await screen.findByTestId('site-layout-group')
+    expect(group.textContent).toContain('roof_pv: off the roof of OSM building 7')
+    expect(group.textContent).toContain('Off its roof')
+    expect(group.textContent).toContain('Overlaps a building')
+    await userEvent.click(screen.getAllByRole('button', { name: /View/ })[0])
+    expect(useUIStore.getState().selectedComponent).toEqual({ type: 'Generator', name: 'roof_pv' })
   })
 
   it('follows the store: the group disappears when the site view clears it', async () => {

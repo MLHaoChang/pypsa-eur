@@ -8,7 +8,8 @@ export type ResultsTab =
   | 'summary' | 'overview' | 'capex' | 'dispatch' | 'loadflow' | 'prices' | 'emissions'
   | 'economics' | 'curtailment' | 'lostload' | 'adequacy' | 'storage'
   | 'asset' | 'fmea' | 'investment' | 'flows' | 'loadshape' | 'grid_code' | 'electrical_design'
-  | 'island' | 'grid_forming'
+  | 'island' | 'grid_forming' | 'grid_risk' | 'products' | 'bill' | 'contracts_revenue'
+  | 'reports' | 'exports' | 'equipment_schedule' | 'specialist_packet'
 
 export type ResultsGroup = 'summary' | 'investment' | 'grid_plan' | 'reliability' | 'operation'
 
@@ -21,13 +22,13 @@ export const RESULT_GROUPS: ReadonlyArray<{
 }> = [
   { id: 'summary', label: 'Summary', question: 'The solve at a glance', tabs: ['summary', 'overview'] },
   { id: 'investment', label: 'Investment', question: 'What to build, and what it costs and earns',
-    tabs: ['capex', 'economics', 'prices', 'investment'] },
+    tabs: ['capex', 'economics', 'prices', 'bill', 'contracts_revenue', 'investment'] },
   { id: 'grid_plan', label: 'Grid plan', question: 'Whether the network and the connection carry it',
     tabs: ['loadflow', 'grid_code', 'electrical_design'] },
   { id: 'reliability', label: 'Reliability', question: 'Whether the critical load stays on',
-    tabs: ['adequacy', 'lostload', 'fmea'] },
+    tabs: ['adequacy', 'lostload', 'fmea', 'grid_risk'] },
   { id: 'operation', label: 'Operation', question: 'How it runs hour by hour',
-    tabs: ['dispatch', 'flows', 'loadshape', 'storage', 'curtailment', 'emissions'] },
+    tabs: ['dispatch', 'flows', 'loadshape', 'storage', 'curtailment', 'emissions', 'products'] },
 ]
 
 export function groupOf(tab: ResultsTab): ResultsGroup | null {
@@ -68,7 +69,7 @@ export const CARD_GROUPS: readonly CardGroup[] = [
       { id: 'build', label: 'Build', views: ['capex', 'overview'] },
       { id: 'operation', label: 'Operation', views: ['dispatch', 'flows', 'loadshape', 'storage', 'emissions', 'lostload'] },
       { id: 'curtailment', label: 'Curtailment', views: ['curtailment'] },
-      { id: 'costs_prices', label: 'Costs & prices', views: ['prices', 'economics'] },
+      { id: 'costs_prices', label: 'Costs & prices', views: ['prices', 'economics', 'products'] },
     ] },
   { id: 'grid', label: 'AC power flow & grid', question: 'Whether the network and the connection carry it',
     tabs: [
@@ -87,10 +88,27 @@ export const CARD_GROUPS: readonly CardGroup[] = [
     tabs: [
       { id: 'adequacy', label: 'Adequacy', views: ['adequacy'] },
       { id: 'stress_fmea', label: 'Stress & FMEA', views: ['fmea'] },
+      // G2P-13: shown only on a network with process units (`processOnly` in Results' TABS).
+      { id: 'grid_risk', label: 'Grid risk to production', views: ['grid_risk'] },
     ] },
   { id: 'commercial', label: 'Commercial & finance', question: 'What it costs and earns',
-    tabs: [{ id: 'investment_case', label: 'Investment case', views: ['investment'] }] },
-  { id: 'handoff', label: 'Hand-off', question: 'What leaves the tool', tabs: [] },
+    // Guided-results 08: the bill and the contract settlement the section-7 inputs produce. Parties waits
+    // on the party board.
+    tabs: [
+      { id: 'bill', label: 'Bill', views: ['bill'] },
+      { id: 'contracts_revenue', label: 'Contracts & revenue', views: ['contracts_revenue'] },
+      { id: 'investment_case', label: 'Investment case', views: ['investment'] },
+    ] },
+  // R6: what leaves the tool. Card tab ids match `flow_scope.py` (handoff: reports, exports,
+  // specialist_packet); the equipment schedule is no scope sub-option and shows with Hand-off.
+  // None is a solve output, so the header shows no Run freshness.
+  { id: 'handoff', label: 'Hand-off', question: 'What leaves the tool', fromStudy: true,
+    tabs: [
+      { id: 'reports', label: 'Reports', views: ['reports'] },
+      { id: 'exports', label: 'Exports', views: ['exports'] },
+      { id: 'equipment_schedule', label: 'Equipment schedule', views: ['equipment_schedule'] },
+      { id: 'specialist_packet', label: 'Specialist packet', views: ['specialist_packet'] },
+    ] },
 ]
 
 /** The group and card tab a Results tab sits under; null for Asset Detail. */

@@ -33,7 +33,7 @@ export function ConfirmDialog({
             Cancel
           </button>
           <button
-            className={`px-3 py-1.5 text-xs rounded text-white disabled:opacity-50 ${danger ? 'bg-red-600 hover:bg-red-500' : 'bg-accent hover:opacity-90'}`}
+            className={`px-3 py-1.5 text-xs rounded text-on-accent disabled:opacity-50 ${danger ? 'bg-red-600 hover:bg-red-500' : 'bg-accent hover:opacity-90'}`}
             onClick={onConfirm} disabled={pending}
           >
             {pending ? 'Working…' : confirmLabel}

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The repair time (MTTR) is bound in the asset schema, finite and 0 or more, so the asset form, bulk edit, chat update and workbook import refuse a negative or infinite value and write nothing. A blank value stays unset.

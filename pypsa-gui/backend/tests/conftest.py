@@ -15,6 +15,7 @@ fixture resets both before AND after every test so state can't bleed between tes
 """
 from __future__ import annotations
 
+import inspect
 import os
 import pathlib
 import shutil
@@ -41,6 +42,8 @@ if str(_BACKEND) not in sys.path:
 # dotenv loads with `override=False`, so an already-present value wins.
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ.setdefault("SECRET_KEY", "test-secret-not-a-real-key")
+# Tests read sent mail from `email_service.OUTBOX`; production keeps none.
+os.environ["EMAIL_OUTBOX"] = "true"
 # `testserver` is TestClient's synthetic host. The CSRF Origin check only
 # rejects a PRESENT-and-not-allowlisted origin, and TestClient sends none, but
 # the tests that assert the reject path need a known-good origin to contrast
@@ -54,6 +57,7 @@ os.environ["CORS_ALLOWED_ORIGINS"] = (
 # `import main`, because `get_settings()` is `lru_cache`d and main reads it at
 # import time.
 import tempfile as _tempfile
+import types
 
 _TEST_PROJECTS_ROOT = _tempfile.mkdtemp(prefix="pypsa-gui-test-projects-")
 os.environ["PROJECTS_ROOT"] = _TEST_PROJECTS_ROOT
@@ -95,6 +99,130 @@ from services import project_registry, undo_service
 from services.pypsa_service import PyPSAService
 from services.solve_queue import solve_queue
 from services.solver_service import SolverConfig
+
+
+_RESULTS_DIR = _BACKEND / "test-results"  # uploaded as the shard artifact in CI
+
+
+def _dump_stall_diagnostics(unfinished: int) -> pathlib.Path:
+    """Write every thread's stack plus `ps` output; return the file written."""
+    import subprocess
+    import threading
+    import traceback
+
+    _RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    # Under pytest-xdist several workers can stall at once; one file per worker
+    # keeps a later dump from overwriting (or interleaving with) an earlier one.
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    out = _RESULTS_DIR / (f"solve-queue-stall-{worker}.txt" if worker else "solve-queue-stall.txt")
+    names = {t.ident: t.name for t in threading.enumerate()}
+    with out.open("w") as f:
+        f.write(f"unfinished_tasks={unfinished}\n")
+        for ident, frame in sys._current_frames().items():
+            f.write(f"\n--- thread {names.get(ident)} ({ident})\n")
+            f.write("".join(traceback.format_stack(frame)))
+        try:
+            ps = subprocess.run(
+                ["ps", "-ef", "--forest"], capture_output=True, text=True, timeout=10
+            ).stdout
+        except Exception as exc:  # noqa: BLE001 — diagnostics must not mask the stall
+            ps = f"ps failed: {exc!r}"
+        f.write("\n--- ps\n" + ps)
+    return out
+
+
+def _kill_child_processes() -> None:
+    """SIGKILL every direct child of this process (Linux `ps`; a no-op elsewhere).
+
+    A job stuck in `subprocess.Popen` leaves a forked child that never reaches
+    `exec`. It inherited the pipe CI tees pytest's output through, so after
+    pytest exits `tee` waits on that pipe until the step is cancelled.
+    """
+    import signal
+    import subprocess
+
+    try:
+        ps = subprocess.Popen(
+            ["ps", "-o", "pid=", "--ppid", str(os.getpid())],
+            stdout=subprocess.PIPE, text=True,
+        )
+        out, _ = ps.communicate(timeout=10)
+    except Exception:  # noqa: BLE001 — best effort, the watchdog still follows
+        return
+    for tok in out.split():
+        try:
+            pid = int(tok)
+        except ValueError:
+            continue
+        # `ps` lists itself as our child; it is already reaped, so its pid may
+        # have been reused by an unrelated process.
+        if pid == ps.pid:
+            continue
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+_EXIT_GRACE_S = 60.0
+
+
+def _arm_exit_watchdog() -> None:
+    """Hard-exit the process if it is still alive `_EXIT_GRACE_S` after `pytest.exit`.
+
+    `pytest.exit` ends the session, but the interpreter then joins every
+    non-daemon thread, and the very thread that stalled the drain (a job stuck
+    in `subprocess.Popen`) can block that join forever. The watchdog is a daemon
+    timer: a clean exit (junit.xml written) never reaches it.
+    """
+    import threading
+
+    timer = threading.Timer(_EXIT_GRACE_S, os._exit, args=(3,))
+    timer.daemon = True
+    timer.start()
+
+
+def _drop_method_shadows(obj) -> None:
+    """Remove instance attributes that shadow a method of `obj`'s class.
+
+    pytest < 9.2 undoes `monkeypatch.setattr(instance, "method", stub)` by
+    writing the old *bound* method back into the instance `__dict__`. The
+    singleton then keeps that copy for the rest of the worker, so a later
+    test's `monkeypatch.setattr(SolveQueue, "method", ...)` never reaches the
+    dispatcher (CI shard 1/8 on #1832: test_viewer_role_gate patched
+    `solve_queue._run_solve_job`, and two blender_job tests later ran the real
+    solve runner). Dropping the copy restores the class lookup.
+    """
+    cls = type(obj)
+    for name in list(vars(obj)):
+        if isinstance(
+            inspect.getattr_static(cls, name, None),
+            (types.FunctionType, staticmethod, classmethod),
+        ):
+            delattr(obj, name)
+
+
+def _reset_solve_queue_or_exit() -> None:
+    """Reset the solve queue; if jobs outlive its bounded join, dump and abort the shard.
+
+    A stalled drain otherwise costs ~60 s per remaining test and runs the shard
+    to the CI timeout with no clue which call blocks.
+    """
+    _drop_method_shadows(solve_queue)
+    solve_queue.reset_for_tests()
+    q = getattr(solve_queue, "_q", None)
+    # Mirror reset_for_tests: a stand-in `_q` without `all_tasks_done` is never
+    # waited on, so it is never "stalled" (and a Mock's attributes aren't ints).
+    unfinished = getattr(q, "unfinished_tasks", 0) if hasattr(q, "all_tasks_done") else 0
+    if isinstance(unfinished, int) and unfinished > 0:
+        out = _dump_stall_diagnostics(unfinished)
+        _kill_child_processes()
+        _arm_exit_watchdog()
+        pytest.exit(
+            f"solve_queue.reset_for_tests could not drain ({unfinished} job(s) "
+            f"still unwinding after its join); thread stacks and ps in {out}",
+            returncode=3,
+        )
 
 
 def _reset_backend_state() -> None:
@@ -141,7 +269,7 @@ def _reset_backend_state() -> None:
     # Drain the multi-project solve queue so jobs (and the dispatcher's view of
     # "current") can't bleed across tests. The daemon dispatcher thread stays
     # parked on the now-empty queue — it's reused by the next test that enqueues.
-    solve_queue.reset_for_tests()
+    _reset_solve_queue_or_exit()
     # The authenticated suite reuses its seeded user and app-data root. Owned
     # checked-answer/evidence files otherwise accumulate across unrelated tests
     # until the real 512-record quota refuses publication. Reset only this
@@ -165,6 +293,25 @@ def reset_backend():
     _reset_backend_state()
     yield
     _reset_backend_state()
+
+
+@pytest.fixture
+def isolated_chat_events(tmp_path, monkeypatch):
+    """Point the app-data dir at a tmp dir, for tests that damage chat-event logs.
+
+    `harness.eventlog._root()` is `app_data_dir() / "chat-events"`, and the
+    app-data dir is shared by the whole pytest session. A test that writes a
+    deliberately broken log there leaves it for every test that reads all the
+    logs. On teardown this also checks the shared dir holds no damaged log.
+    """
+    import app_paths
+    shared = app_paths.app_data_dir() / "chat-events"
+    monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
+    yield tmp_path / "chat-events"
+    monkeypatch.undo()
+    damaged = [p for p in shared.rglob("*") if p.is_file()
+               and "{not-json" in p.read_text(encoding="utf-8", errors="replace")]
+    assert not damaged, f"damaged chat-event logs in the shared app-data dir: {damaged}"
 
 
 @pytest.fixture(autouse=True)
@@ -458,8 +605,13 @@ def _reset_tenant_tables(_auth_db):
     with engine.begin() as conn:
         # `library_items` (Edge Investment Case WP1.1a): per-org Library rows
         # must not leak a version number from one test into the next.
+        # `assurance_record_seq`: a record's replay mark must not outlive the
+        # test whose record store it belongs to.
+        # `memory_*` (assistant memory 02a): items are per user/org rows, and a
+        # revision counter must not carry from one test into the next.
         for table in ("project_locks", "project_memberships", "projects", "solve_jobs",
-                      "library_items"):
+                      "library_items", "assurance_record_seq", "memory_item_versions",
+                      "memory_items", "memory_revisions"):
             conn.execute(text(f"DELETE FROM {table}"))
 
 @pytest.fixture(autouse=True)
@@ -824,3 +976,99 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):  # noqa: ARG0
     if msg:
         terminalreporter.write_sep("=", "source changed mid-run", yellow=True)
         terminalreporter.write_line(msg)
+
+
+@pytest.fixture(autouse=True)
+def _returned_assurance_shapes():
+    """
+    Hold every returned assurance shape to its frozen v1 contract (issue 02).
+
+    Each public evidence record, built answer receipt and checked tool result
+    the suite produces must match `harness.assurance_shapes`, which
+    `assurance_contracts.v1.json` freezes. A field added in code then fails
+    here until the contract is reviewed and the snapshot rewritten. Mismatches
+    are collected and fail the test at teardown, since the checked turn turns a
+    ValueError into a withheld answer and would hide the cause.
+    """
+    import sys
+
+    from pydantic import ValidationError
+
+    from harness import assurance, assurance_shapes as shapes
+    from services import assurance_records as records
+
+    public, save = records.public, records.save
+    projection = assurance.Turn.result_projection
+    mismatches = []
+
+    def check(what, validate, value):
+        try:
+            validate(value)
+        except (ValidationError, ValueError, KeyError, TypeError) as exc:
+            mismatches.append(f"{what}: {exc}")
+
+    def checked_public(record):
+        shown = public(record)
+        if isinstance(record, dict) and record.get("record_kind") == "evidence":
+            model = shapes.evidence_model(shown)
+            if model is None:
+                mismatches.append(f"evidence {shown.get('adapter_version')!r} has no shape")
+            else:
+                check(f"evidence {shown.get('adapter_version')}", model.model_validate, shown)
+        return shown
+
+    def checked_save(record, record_id):
+        # Only the receipt the checked turn builds; tests also save deliberately
+        # corrupt records to prove the readers refuse them.
+        built = sys._getframe(1).f_globals.get("__name__") == "harness.assurance"
+        if built and isinstance(record, dict) and record.get("record_kind") == "answer":
+            receipt = record["receipt"]
+            check(
+                "answer receipt",
+                lambda r: shapes.RECEIPTS[r["policy_version"]].model_validate(r),
+                receipt,
+            )
+        return save(record, record_id)
+
+    def checked_projection(self, tool_name, result, tool_use_id):
+        shown = projection(self, tool_name, result, tool_use_id)
+        if tool_name in shapes.TOOL_RESULTS:
+            check(
+                f"{tool_name} result",
+                lambda r: shapes.validate_tool_result(tool_name, r),
+                shown,
+            )
+        return shown
+
+    # Its own MonkeyPatch: requesting the shared `monkeypatch` fixture here would
+    # change when a test's patches are undone relative to `_reset_backend_state`.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(records, "public", checked_public)
+        patch.setattr(records, "save", checked_save)
+        patch.setattr(assurance.Turn, "result_projection", checked_projection)
+        yield
+    assert not mismatches, "Returned assurance shape outside its frozen v1 contract:\n" + "\n".join(
+        mismatches[:5]
+    )
+
+
+@pytest.fixture(autouse=True)
+def _site_located(request):
+    """A missing site location blocks Run (TEMPLATE-GAPS-1 Q1 a). The networks
+    tests build sit at 0,0, so they start with the site coordinates confirmed;
+    a test about the missing location is marked `unlocated`.
+
+    Patches by hand, not through `monkeypatch`: asking for `monkeypatch` here
+    would create it before the solve-queue reset fixture, so its teardown would
+    run after the reset and break `test_conftest_stall_hook`."""
+    if request.node.get_closest_marker("unlocated") is not None:
+        yield
+        return
+    from services import site_location
+
+    original = site_location.anchor_confirmed
+    site_location.anchor_confirmed = lambda _d: True
+    try:
+        yield
+    finally:
+        site_location.anchor_confirmed = original

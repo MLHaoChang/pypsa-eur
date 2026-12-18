@@ -22,7 +22,7 @@ export default function ShortcutsHelp({ open, onClose }: { open: boolean; onClos
     <Dialog open={open} onClose={onClose} aria-label="Keyboard shortcuts" z={10000}>
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
         <div>
-          <p className="text-[9px] font-bold text-accent uppercase tracking-widest">HELP</p>
+          <p className="text-[9px] font-bold text-eyebrow uppercase tracking-widest">HELP</p>
           <p className="text-sm font-semibold text-text">Keyboard shortcuts</p>
         </div>
         <button onClick={onClose} className="p-1 text-muted hover:text-text transition-colors" aria-label="Close">

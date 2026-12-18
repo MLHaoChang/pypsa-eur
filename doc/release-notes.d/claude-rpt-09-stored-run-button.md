@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): When the results workbook is refused because the inputs changed since the solve, the Exports tab says so in place and offers "Export the stored run (out of date)"; the route's 409 marks that refusal with `stored_export` (reports 09).

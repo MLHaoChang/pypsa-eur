@@ -20,19 +20,19 @@ import type { MaturityClass, LedgerStatus, VerdictClass, Engine, ValueStreamsBas
 export interface VocabEntry { label: string; unit?: string; technical: string; note?: string }
 
 export const VOCAB: Record<string, VocabEntry> = {
-  battery_power: { label: 'Battery power', unit: 'MW', technical: 'p_nom (StorageUnit)' },
-  battery_hours: { label: 'Hours of storage', unit: 'h', technical: 'max_hours (StorageUnit)', note: 'Battery energy (MWh) is power × hours of storage.' },
-  battery_energy: { label: 'Battery energy', unit: 'MWh', technical: 'p_nom × max_hours (StorageUnit)' },
+  battery_power: { label: 'Battery power', unit: 'MW', technical: 'Storage power capacity' },
+  battery_hours: { label: 'Hours of storage', unit: 'h', technical: 'Storage duration', note: 'Battery energy (MWh) is power × hours of storage.' },
+  battery_energy: { label: 'Battery energy', unit: 'MWh', technical: 'Storage power × duration' },
   availability_profile: { label: 'Availability profile', unit: 'share of capacity', technical: 'p_max_pu' },
   upfront_cost: { label: 'Upfront cost', unit: 'EUR/kW or EUR/kWh', technical: 'overnight_cost', note: 'The guided flow never asks for an annuity.' },
   yearly_fixed_cost: { label: 'Yearly fixed cost', unit: 'EUR/kW/yr', technical: 'fom_cost' },
   running_cost: { label: 'Running cost', unit: 'EUR/MWh', technical: 'marginal_cost' },
   lifetime: { label: 'Lifetime', unit: 'years', technical: 'lifetime' },
   discount_rate: { label: 'Discount rate (real)', unit: '%', technical: 'discount_rate', note: 'Real terms: inflation is taken out.' },
-  round_trip_efficiency: { label: 'Round-trip efficiency', unit: '%', technical: 'efficiency_store × efficiency_dispatch' },
-  connection_limit: { label: 'Grid connection limit', unit: 'MW', technical: 'p_nom on the import Link (eh_role = grid_import)' },
+  round_trip_efficiency: { label: 'Round-trip efficiency', unit: '%', technical: 'Charging × discharging efficiency' },
+  connection_limit: { label: 'Grid connection limit', unit: 'MW', technical: 'Capacity of the grid import link' },
   run: { label: 'Run the optimisation', technical: 'Run LOPF' },
-  annual_mwh: { label: 'Yearly consumption', unit: 'MWh/yr', technical: 'Σ loads_t.p_set' },
+  annual_mwh: { label: 'Yearly consumption', unit: 'MWh/yr', technical: 'Sum of the demand series' },
   zone: { label: 'Country or grid zone', technical: 'Bus.country' },
   year: { label: 'Year modelled', technical: 'snapshots (8760 hours of one non-leap year)' },
   latitude: { label: 'Latitude (for the PV profile)', unit: '°', technical: 'synthetic PV profile' },
@@ -192,7 +192,7 @@ export const BASIS_SENTENCE = 'Real terms, before tax, without subsidy'
 /** Headline KPIs: plain words first, the technical term as a subtitle (gate S8 BC-S8-3). */
 export const KPI_LABELS: Record<string, { label: string; technical: string }> = {
   battery_npv: { label: 'Value of the battery today', technical: 'Battery NPV (net present value)' },
-  battery_p_nom_mw: { label: 'Battery power', technical: 'p_nom (StorageUnit)' },
+  battery_p_nom_mw: { label: 'Battery power', technical: 'Storage power capacity' },
   battery_payback_simple: { label: 'Years to pay back the battery', technical: 'simple payback' },
 }
 
@@ -412,6 +412,31 @@ export const ERROR_COPY: Record<string, ErrorCopy> = {
     title: 'The investment case for this option could not be calculated from these assumptions.',
     action: 'The message below names what is missing or inconsistent. Correct that assumption; if none applies, report it as a defect.',
   },
+  // Homer-parity 03a (supply-architecture comparison) and 03d (grid-extension
+  // break-even), shown by the "Grid extension vs island" card.
+  baseline_not_saved: { title: 'The project has unsaved edits.', action: 'Save the project first.' },
+  no_architectures: {
+    title: 'The network has no PV, wind, genset or grid supply that reaches its load.',
+    action: 'Add a supply to the site first.',
+  },
+  unknown_architecture: { title: 'That supply architecture is not in this network.', action: 'Compare all architectures instead.' },
+  too_many_architectures: { title: 'The network has too many supply architectures to compare at once.', action: 'Remove a supply type, then compare again.' },
+  supply_architectures_never_run: { title: 'The supply architectures have not been compared yet.', action: 'Compare them first.' },
+  supply_architectures_running: { title: 'The comparison is still running.', action: 'Wait for it to finish.' },
+  supply_architectures_stale: {
+    title: 'The comparison is out of date: the network changed since it ran.',
+    action: 'Compare the supply architectures again.',
+  },
+  supply_architectures_not_evaluated: { title: 'The last comparison could not be read.', action: 'Compare the supply architectures again.' },
+  architecture_not_solved: { title: 'That architecture has no solved cost.', action: 'Choose a solved architecture from the table.' },
+  architecture_unknown: { title: 'That architecture is not in the comparison.', action: 'Choose one from the table.' },
+  assumptions_not_set: {
+    title: 'The comparison has no discount rate, horizon or currency year.',
+    action: 'Compare the supply architectures again: that sets them.',
+  },
+  discount_rate_invalid: { title: 'The discount rate in the basis cannot be used.', action: 'Compare the supply architectures again: that resets it.' },
+  basis_mismatch: { title: 'The basis does not match the comparison’s basis.', action: 'Reload the page and try again.' },
+  npc_not_finite: { title: 'The island’s net present cost is not a finite number.', action: 'Check the values and the basis, then try again.' },
 }
 
 export const ERROR_FALLBACK: ErrorCopy = { title: 'The request was refused.', action: 'The message below says why.' }
@@ -568,6 +593,9 @@ export const HELP: Record<string, string> = {
   "currency_year_unknown": "No case states a currency year, so the money figure is not shown.",
   "fidelity_unknown": "The run that produced the figure is not recorded, so it is not shown.",
   "not_computed": "The figure was not computed.",
+  "asset_economics_unavailable": "The run did not record the option's per-asset economics, so the figures priced at the model's prices are not established.",
+  "asset_economics_row_missing": "The run did not record the battery's per-asset economics, so its levelised cost at the model's prices is not established.",
+  "mip_duals_not_marginal": "Not available. An integer (MIP) solve has no marginal prices.",
   "ledger_changed_since_findings": "The assumptions ledger changed after the findings were computed; re-run the study.",
   "fork_changed_since_findings": "An option's network changed, or is gone, since the findings were computed; re-run the study.",
   "report_has_no_findings_hashes": "The report does not record what it was computed from.",
@@ -754,10 +782,10 @@ export const STUDY_FORK_LABELS = {
     ? `Made and used by the decision study “${study}”. Its results are that study’s; leave it to the study.`
     : 'Made by a decision study that no longer exists.'),
   deleteWarning: (fork: string, study: string | null) => (study
-    ? `'${fork}' belongs to the decision study “${study}”: it holds one of that study’s options. `
+    ? `“${fork}” belongs to the decision study “${study}”: it holds one of that study’s options. `
       + 'Deleting it removes the option’s results, and the study’s pages will say the option is not solved '
       + 'until you run the study again. Delete it anyway? This removes its files from disk.'
-    : `'${fork}' was made by a decision study that no longer exists. Delete it? This removes its files from disk.`),
+    : `“${fork}” was made by a decision study that no longer exists. Delete it? This removes its files from disk.`),
 } as const
 
 /** The range the robustness check moved a driver over (plan F1-F, F5; gate S9). */

@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react'
 import { useChatStore, type ChatMessage } from '../store/chatStore'
 import { useUIStore } from '../store/uiStore'
+import { projectsApi } from '../api/projects'
 import { getOwnedCheckedAnswer, type OwnedCheckedAnswer } from '../api/checkedAnswers'
 import { CheckedEvidenceCard } from './CheckedEvidenceCard'
 import { CheckedChart } from './CheckedChart'
 import ChatMarkdown from './ChatMarkdown'
+import { hasWarning, WARNED_LABEL } from '../utils/answerAssurance'
+import { approvedChatHref } from '../utils/chatLinks'
 
-const UPLOAD_BLOB = /^\/api\/projects\/[^/?#]+\/uploads\/[0-9a-f]{16}\/blob$/
+/** The one word for an answer the gate did not check; the chat panel's turn mark uses it too. */
+export const ANSWER_NOT_CHECKED = 'Answer not checked'
+
 
 export function downloadHref(result: unknown): { href: string; filename: string | null } | null {
   if (!result || typeof result !== 'object' || Array.isArray(result) || !('download_url' in result)
     || '_assurance' in result) return null
   const record = result as { download_url?: unknown; filename?: unknown }
   const href = record.download_url
-  if (typeof href !== 'string' || href.length > 512 || !UPLOAD_BLOB.test(href)) return null
-  return { href, filename: typeof record.filename === 'string' && record.filename.length <= 180 ? record.filename : null }
+  const approved = approvedChatHref(href, ['upload'])
+  if (!approved) return null
+  return { href: approved, filename: typeof record.filename === 'string' && record.filename.length <= 180 ? record.filename : null }
 }
 
 function afterLastUser(messages: readonly ChatMessage[]): readonly ChatMessage[] {
@@ -26,6 +32,7 @@ function afterLastUser(messages: readonly ChatMessage[]): readonly ChatMessage[]
 function checkedLabel(answer: OwnedCheckedAnswer): string {
   const receipt = answer.receipt
   if (receipt.result_slots?.some(s => s.disposition === 'needs_clarification')) return 'Clarification needed'
+  if (hasWarning(receipt)) return WARNED_LABEL
   if (receipt.request_complete === true) return 'Requested results checked'
   if (receipt.checked_block_ids.length === 0) return 'Requested results unavailable'
   return 'Checked evidence and limitations'
@@ -43,6 +50,8 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
   const [unavailable, setUnavailable] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [revision, setRevision] = useState(0)
+  // The card shows the project's name, never its id (#1332); unknown name, no project line.
+  const [projectLabel, setProjectLabel] = useState<{ id: string; name: string } | null>(null)
   useEffect(() => {
     setVerified(null)
     setUnavailable(false)
@@ -62,12 +71,24 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
     return () => window.removeEventListener('focus', refresh)
   }, [checked])
   const answer = !failed && verified?.message === message ? verified.answer : null
+  const answerProjectId = answer?.project_id
+  useEffect(() => {
+    if (!answerProjectId) return
+    let live = true
+    projectsApi.list().then(list => {
+      const hit = list.find(p => p.id === answerProjectId || p.name === answerProjectId)
+      if (live && hit) setProjectLabel({ id: answerProjectId, name: hit.name })
+    }).catch(() => {})
+    return () => { live = false }
+  }, [answerProjectId])
+  const projectName = projectLabel && projectLabel.id === answerProjectId ? projectLabel.name : null
+  const answerHref = answer ? approvedChatHref(`/api/chat/answers/${encodeURIComponent(answer.answer_id)}`, ['answer']) : null
   const missing = checked && (failed || unavailable || !message?.answer_id || !message.receipt)
   const ordinaryText = message?.content ?? ''
   const tooLarge = new TextEncoder().encode(ordinaryText).byteLength > 64 * 1024
   const body = checked ? answer?.text : tooLarge ? null : ordinaryText
   const label = checked ? answer ? checkedLabel(answer) : missing ? 'Checked answer unavailable' : 'Checking saved answer'
-    : failed || message?.interrupted ? 'Response incomplete — not checked' : 'Answer not checked'
+    : failed || message?.interrupted ? 'Response incomplete: not checked' : ANSWER_NOT_CHECKED
   const openTranscript = () => useUIStore.getState().setAssistantDockOpen(true)
   if (!open) {
     return <section data-testid="companion-outcome" data-docked="true" data-no-panel-close aria-label="Assistant answer"
@@ -82,24 +103,26 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
         {answer?.receipt.chart && <CheckedChart chart={answer.receipt.chart} compact />}
       </div>
       {/* The same words as the transcript (LC-C7): read by screen readers, shown when opened. */}
-      {body && <div className="sr-only" data-testid="companion-answer-text"><ChatMarkdown>{body}</ChatMarkdown></div>}
+      {body && <div className="sr-only" data-testid="companion-answer-text"><ChatMarkdown lineBreaks={checked}>{body}</ChatMarkdown></div>}
     </section>
   }
   // Opened on a full-screen tab it may sit over page content: capped, scrolls inside (UX, #446).
   return <section data-testid="companion-outcome" data-no-panel-close
     data-answer-id={answer?.answer_id} data-answer-sha256={answer?.receipt.content_sha256}
     aria-label="Assistant answer"
-    className={`w-80 max-w-[calc(100vw-3rem)] rounded-xl border border-border bg-bg-2 p-3 shadow-lg text-xs text-text ${
+    className={`w-80 max-w-[calc(100vw-4rem)] shrink-0 rounded-xl border border-border bg-bg-2 p-3 shadow-lg text-xs text-text ${
       docked ? 'max-h-[60vh] overflow-y-auto' : ''}`}>
     <p className="font-medium" role="status">{label}</p>
+    {answer?.definition_changed && <p className="mt-1 break-words text-[10px] text-muted"
+      data-testid="companion-definition-changed">The definition changed since this was checked.</p>}
     {answer ? <p className="mt-1 break-words text-[10px] text-muted">
-      Project: {answer.project_id} · {answer.receipt.request_scope?.retain ? 'Retained evidence' : 'Recorded answer'}
+      {projectName ? `Project: ${projectName} · ` : ''}{answer.receipt.request_scope?.retain ? 'Retained evidence' : 'Recorded answer'}
     </p> : !checked && <p className="mt-1 break-words text-[10px] text-muted">
       {message?.origin_project !== undefined ? `Conversation: ${message.origin_project ?? 'Unsaved network'}` : 'Conversation source not recorded'}
     </p>}
     {body && <div className={`mt-2 overflow-auto break-words ${expanded ? 'max-h-[40vh]' : 'max-h-32'}`}
       tabIndex={0} aria-label="Canonical answer text" data-testid="companion-answer-text">
-      <ChatMarkdown>{body}</ChatMarkdown>
+      <ChatMarkdown lineBreaks={checked}>{body}</ChatMarkdown>
     </div>}
     {tooLarge && !checked && <p className="mt-2">The full answer is available in the transcript.</p>}
     {checked && !answer && <p className="mt-2 text-muted">
@@ -119,7 +142,7 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
       {checked && <button type="button" className="underline" onClick={() => {
         setVerified(null); setRevision(r => r + 1)
       }}>Refresh evidence</button>}
-      {answer && <a className="underline" href={`/api/chat/answers/${encodeURIComponent(answer.answer_id)}`}
+      {answerHref && <a className="underline" href={answerHref}
         target="_blank" rel="noopener noreferrer">View answer record</a>}
       {!checked && download && <a data-testid="companion-download" className="underline"
         href={download.href} download={download.filename ?? undefined}>Download</a>}

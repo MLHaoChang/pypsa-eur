@@ -1,0 +1,1 @@
+* Fix(gridspine): The sub-synchronous screen names a genset's torsional mode outside the 5 Hz to f0 − 5 Hz scan band as not judged by the scan, on every series-resonance row and in the screen's notes, and no series row reads clear while such a mode is given (GC-08d).

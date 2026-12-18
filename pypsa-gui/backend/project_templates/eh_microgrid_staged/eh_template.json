@@ -60,7 +60,7 @@
     },
     {
       "item": "island rows",
-      "note": "measured 2026-10-16 on this plan: battery 6 (existing) + 6.08 / 6.08 / 3.27 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +43.2 M EUR (+43.9 M EUR when the rows held the islanding step alone); the GFM settings recommender then finds settings at the Guided defaults",
+      "note": "measured 2026-10-16 on this plan: battery 6 (existing) + 6.08 / 6.08 / 3.27 MW built in 2027 / 2030 / 2035, demo pre-tax NPV +43.2 M EUR (+43.9 M EUR when the rows held the islanding step alone); re-checked 2026-11-13 with the retuned grid-forming settings (study-harness 40): the same sizes, and no island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge check still fails at 24 hours, where an empty battery is asked for its share of the islanding step",
       "source": "assumed",
       "value": "on, seamless: the islanding step and the island's own events (the largest load step, any one unit's trip, the PV lost)"
     },
@@ -76,7 +76,7 @@
       "field": "connection_ramp",
       "item": "connection_ramp",
       "label": "Connection ramp limit",
-      "note": "assumed: 10% of the 20 MW connection per minute; RfG/DCC set no ramp limit for a demand facility, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
+      "note": "assumed: 10% of the 20 MW connection per minute; RfG/DCC set no ramp limit for a load connection, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
       "panel": null,
       "section": "connection",
       "source": "assumed",
@@ -121,6 +121,12 @@
       "source": "assumed",
       "unit": "h/yr",
       "value": 3.0
+    },
+    {
+      "item": "tax",
+      "note": "a stand-in: the template is priced in EUR on German data; pick your country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV (2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average 407 %, rounded to 400 %",
+      "source": "assumed",
+      "value": "German corporate tax (pack eu_de), Hebesatz 400 %"
     }
   ],
   "name": "Island Microgrid (staged growth)",
@@ -154,7 +160,7 @@
     "Each period is the same representative week, with the period's load.",
     "Candidates are one row per period (build_year = the period).",
     "The island rows hold the steady island: grid-forming battery and diesel droop. They also keep the headroom the frequency check asks for: the largest load step, any one unit's trip and the PV lost.",
-    "The transition RoCoF limit is 2 Hz/s over 500 ms, a demo value relaxed from the data center's 1 Hz/s: the GFM settings recommender can then tune the batteries to meet it.",
+    "The transition RoCoF limit is 2 Hz/s over 500 ms, a demo value relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings that meet it (2 % droop, tau_f 0.3 s, retuned from 4 % and 0.1 s).",
     "After a solve the investment case compares the plan with the island as it stands today (the existing diesels, PV, wind and battery, no grid), re-solved without the candidates."
   ]
 }

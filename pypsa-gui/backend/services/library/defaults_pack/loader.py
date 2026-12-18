@@ -65,7 +65,7 @@ __all__ = [
     "UnknownPackValue", "UnknownPackVersion", "UnknownTechnology",
     "MissingRegionalRow", "RegionInfo", "UnknownPackRegion", "available_regions",
     "available_versions", "canonical_payload", "derive", "load_defaults_pack", "parse_pack_dir",
-    "parse_pack_stamp",
+    "parse_pack_stamp", "stamped_tariff_currency",
     "version_dir",
     "CAPACITY_BASES", "LEGACY_VERSIONS", "CapacityBasisCode", "GridConnection",
     "LegacyPackVersion", "typed_successor",
@@ -201,6 +201,13 @@ UNIT_CONVERSIONS: Mapping[tuple[str, str], float] = {
     ("kEUR/MWh", "EUR/MWh"): 1000.0,
     ("%", "per unit"): 0.01,
     ("degC", "degC"): 1.0,
+    # The CCGT's operating rows (DC study chain 02): variable O&M, start-up times and cost, ramp.
+    ("EUR/MWh", "EUR/MWh"): 1.0,
+    ("h", "h"): 1.0,
+    ("EUR/MW/start", "EUR/MW/start"): 1.0,
+    ("%/min", "per unit/min"): 0.01,
+    # The simple-cycle gas turbine's start-up times (DC study chain 42): the DEA sheet states minutes.
+    ("min", "h"): 1.0 / 60.0,
     # Regional sources (GS-2) state money in their own currency; a conversion never changes it.
     # Only the units the transcribed sources use are listed (per kW, to the pack's per MW).
     ("USD/kW", "USD/MW"): 1000.0,
@@ -316,7 +323,8 @@ class CostPart(BaseModel):
 
     model_config = _FROZEN
     technology: str
-    part: Literal["power", "energy", "investment"]
+    #: DC study chain 03: a fuel cell is a `stack` (re-bought on its own life) and a `bop` (balance of plant).
+    part: Literal["power", "energy", "stack", "bop", "investment"]
     basis: Basis
     source_technology: str
     overnight: PackValue
@@ -800,6 +808,26 @@ def parse_pack_stamp(stamp: str) -> tuple[str, str, str]:
     return m["id"], m["version"], m["hash"]
 
 
+def stamped_tariff_currency(tariff: Tariff) -> str | None:
+    """The currency a pack copy's `pack_hash` stamp names (gridspine-library-eu 03): the
+    stamped pack's meta currency for `tariff.id`. A `generic` copy states none, and
+    stamping one would move every stored hash, so the currency gate reads it here and
+    nothing is written. None when no vendored pack of that id, version and hash ships
+    the tariff. Only a lookup miss is None; a pack that fails to load raises (GK A GLE3-1)."""
+    try:
+        _, version, _ = parse_pack_stamp(tariff.pack_hash)
+    except DefaultsPackError:
+        return None
+    date_part, _, region = version.partition("+")
+    try:
+        pack = load_defaults_pack(date_part, region=region or None)
+        if pack.stamp != tariff.pack_hash:
+            return None
+        return pack.tariff_meta(tariff.id).currency
+    except DefaultsPackLookupError:
+        return None
+
+
 # ── parsing ─────────────────────────────────────────────────────────────────
 
 _VALUE_COLUMNS = (
@@ -1029,7 +1057,7 @@ def _cost_parts(values: Sequence[PackValue], technology: str, *,
         out.append(CostPart(technology=technology, part=part, basis=overnight.basis,
                             source_technology=overnight.source_technology or technology,
                             **fields))
-    order = {"power": 0, "energy": 1, "investment": 2}
+    order = {"power": 0, "energy": 1, "stack": 2, "bop": 3, "investment": 4}
     return sorted(out, key=lambda p: order[p.part])
 
 
@@ -1085,10 +1113,16 @@ def _parse_tariffs(path: Path) -> dict[str, PackTariff]:
         if payload.get("pack_hash") is not None:
             raise DefaultsPackError(f"{where}: pack_hash is stamped by the loader; leave it null")
         try:
-            tariff = validate_payload("tariff", payload)
             meta = PackTariffMeta.model_validate(entry.get("meta") or {})
+            tariff = validate_payload("tariff", payload)
         except (ValueError, ValidationError) as exc:
             raise DefaultsPackError(f"{where}: {exc}") from None
+        # A tariff's currency (stated, or its jurisdiction's) is its meta's. A `generic`
+        # tariff keeps none: stamping the meta's onto its copies would move every stored
+        # copy's hash (GK B C3, gridspine-library-eu 01; the gap is issue 03).
+        if tariff.currency is not None and tariff.currency != meta.currency:
+            raise DefaultsPackError(f"{where}: the tariff is in {tariff.currency}, its meta in "
+                                    f"{meta.currency}")
         items = {i.id: i for i in tariff.items}
         if set(meta.items) != set(items):
             raise DefaultsPackError(f"{where}: meta.items {sorted(meta.items)} != tariff items "

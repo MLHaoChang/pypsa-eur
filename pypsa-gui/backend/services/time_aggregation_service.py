@@ -59,6 +59,13 @@ class AggregationResult:
     snapshots: pd.MultiIndex
     weights: pd.Series
     typical_periods: int
+    # `monthly_linked` only (DC-CHAIN-D5): positions in `snapshots` where each
+    # representative day starts, in calendar order, and how many actual days
+    # each stands for. Empty for the clustered (tsam) mode.
+    mode: str = "clustered"
+    day_starts: tuple[int, ...] = ()
+    day_weights: tuple[float, ...] = ()
+    linkage: bool = False
 
 
 # Cache keyed by (network-identity, period, fingerprint). The network-identity
@@ -90,6 +97,9 @@ def _cfg_fingerprint(cfg) -> tuple:
         int(getattr(cfg, "lf_period_length_h", 168)),
         str(getattr(cfg, "lf_cluster_method", "hierarchical")),
         bool(getattr(cfg, "lf_include_extreme", True)),
+        str(getattr(cfg, "lf_time_base", "clustered")),
+        bool(getattr(cfg, "lf_linkage", True)),
+        str(getattr(cfg, "lf_day_selection", "medoid")),
     )
 
 
@@ -135,7 +145,14 @@ def _original_weights(n, period_snapshots) -> pd.Series:
 def _step_hours(period_snapshots) -> float:
     """Modal snapshot step of the period, in hours (1.0 when unknowable)."""
     try:
-        ts = pd.DatetimeIndex(period_snapshots.get_level_values(1))
+        return _step_hours_ts(pd.DatetimeIndex(period_snapshots.get_level_values(1)))
+    except Exception:
+        return 1.0
+
+
+def _step_hours_ts(ts: pd.DatetimeIndex) -> float:
+    """Modal step of a timestamp axis, in hours (1.0 when unknowable)."""
+    try:
         if len(ts) < 2:
             return 1.0
         deltas = pd.Series(ts[1:] - ts[:-1]).dt.total_seconds() / 3600.0
@@ -143,6 +160,142 @@ def _step_hours(period_snapshots) -> float:
         return float(mode.iloc[0]) if not mode.empty else 1.0
     except Exception:
         return 1.0
+
+
+def _features(n, period_snapshots) -> pd.DataFrame:
+    """The clustering features of the period: total load and mean renewable
+    availability, as columns present only when the network has them."""
+    features = pd.DataFrame(index=period_snapshots)
+    try:
+        if hasattr(n, "loads_t") and not n.loads_t.p_set.empty:
+            load_slice = n.loads_t.p_set.loc[period_snapshots]
+            if not load_slice.empty:
+                features["load_total"] = load_slice.sum(axis=1)
+    except Exception:
+        pass
+    try:
+        if hasattr(n, "generators_t"):
+            pmax_pu = getattr(n.generators_t, "p_max_pu", None)
+            if pmax_pu is not None and not pmax_pu.empty:
+                pmax_slice = pmax_pu.loc[
+                    pmax_pu.index.intersection(period_snapshots)
+                ]
+                if not pmax_slice.empty:
+                    features["renew_avg"] = pmax_slice.mean(axis=1).reindex(
+                        period_snapshots, fill_value=0.0,
+                    )
+    except Exception:
+        pass
+    return features
+
+
+DAY_SELECTIONS = ("medoid", "peak_load")
+
+
+def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
+    """One representative day per calendar month (DC-CHAIN-D5), in calendar
+    order, weighted by the month it stands for.
+
+    The day is the month's medoid (default): the whole day whose profile of
+    the clustering features (z-scored over the period) has the least summed
+    Euclidean distance to the month's other days. ``peak_load`` takes the
+    month's day with the highest load step instead (the medoid when the
+    network has no load). Only whole days are
+    candidates; a month without one is refused. Each step's weight
+    is its own weight times (the month's total weight / the day's weight), so
+    the weights sum to the period's original hours exactly.
+
+    Raises ValueError when the period has no timestamps, a step does not
+    divide a day, the selection is unknown, or a month has no whole day.
+    """
+    selection = str(getattr(cfg, "lf_day_selection", "medoid"))
+    if selection not in DAY_SELECTIONS:
+        raise ValueError(f"lf_day_selection must be medoid or peak_load, got {selection}")
+    try:
+        ts = pd.DatetimeIndex(period_snapshots.get_level_values(1))
+    except Exception as exc:  # noqa: BLE001 — any non-timestamp axis
+        raise ValueError("monthly_linked needs timestamped snapshots") from exc
+    feats = _features(n, period_snapshots)
+    feats.index = pd.RangeIndex(len(feats))
+    z = zscore_features(feats)
+    orig_w = _original_weights(n, period_snapshots).to_numpy(dtype=float)
+
+    positions: list[int] = []
+    weights: list[float] = []
+    starts: list[int] = []
+    day_weights: list[float] = []
+    for _, month_weight, days in whole_days_by_month(ts, orig_w):
+        chosen = days[_pick_day(z, days, selection)]
+        day_weight = float(orig_w[chosen].sum())
+        count = month_weight / day_weight if day_weight > 0 else 0.0
+        starts.append(len(positions))
+        day_weights.append(count)
+        positions.extend(int(p) for p in chosen)
+        weights.extend(float(orig_w[p]) * count for p in chosen)
+    snaps = period_snapshots[positions]
+    logger.info("monthly_linked: %d representative day(s) = %d snapshots (was %d).",
+                len(starts), len(snaps), len(period_snapshots))
+    return AggregationResult(
+        snapshots=snaps,
+        weights=pd.Series(weights, index=snaps),
+        typical_periods=len(starts),
+        mode="monthly_linked",
+        day_starts=tuple(starts),
+        day_weights=tuple(day_weights),
+        linkage=bool(getattr(cfg, "lf_linkage", True)),
+    )
+
+
+def zscore_features(feats: pd.DataFrame) -> pd.DataFrame:
+    """The clustering features z-scored over the period (a flat column is 0)."""
+    std = feats.std(ddof=0).replace(0.0, 1.0)
+    return ((feats - feats.mean()) / std).fillna(0.0)
+
+
+def whole_days_by_month(ts: pd.DatetimeIndex, orig_w) -> list[tuple]:
+    """The day grid of `monthly_linked` (DC-CHAIN-D5), shared with the stress
+    bundle (issue 11): per calendar month in order, (month, its total weight,
+    its whole days as arrays of positions in `ts`). A whole day is one
+    unbroken run of a day's steps.
+
+    Raises ValueError when a step does not divide a day or a month has no
+    whole day."""
+    step_h = _step_hours_ts(ts)
+    steps_per_day = 24.0 / step_h
+    if step_h <= 0 or abs(steps_per_day - round(steps_per_day)) > 1e-9:
+        raise ValueError(f"monthly_linked needs a step that divides a day, got {step_h} h")
+    steps_per_day = int(round(steps_per_day))
+    day = ts.normalize()
+    month = ts.to_period("M")
+    pos = pd.Series(range(len(ts)))
+    out = []
+    for m in pd.unique(month):
+        in_month = pos[month == m]
+        days = [g.to_numpy() for _, g in in_month.groupby(day[in_month.to_numpy()])
+                if len(g) == steps_per_day and _consecutive(ts, g.to_numpy(), step_h)]
+        if not days:
+            # Skipping it would drop its hours and jump the SOC chain across the gap.
+            raise ValueError(f"monthly_linked: {m} has no whole day of {steps_per_day} steps to represent it")
+        out.append((m, float(orig_w[in_month.to_numpy()].sum()), days))
+    return out
+
+
+def _consecutive(ts, rows, step_h: float) -> bool:
+    """True when the rows are one unbroken run of `step_h` steps."""
+    d = (ts[rows[1:]] - ts[rows[:-1]]).total_seconds() / 3600.0
+    return bool((abs(d - step_h) < 1e-9).all())
+
+
+def _pick_day(z: pd.DataFrame, days: list, selection: str) -> int:
+    """Index into `days` of the representative day (see `_monthly_linked`)."""
+    import numpy as np
+
+    if selection == "peak_load" and "load_total" in z.columns:
+        return int(np.argmax([z["load_total"].to_numpy()[d].max() for d in days]))
+    # No features (or one day): every distance is 0 and the first day is taken.
+    x = np.stack([z.to_numpy()[d].ravel() for d in days])
+    dist = np.sqrt(((x[:, None, :] - x[None, :, :]) ** 2).sum(axis=2))
+    return int(np.argmin(dist.sum(axis=1)))
 
 
 def aggregate_period_snapshots(
@@ -181,6 +334,9 @@ def aggregate_period_snapshots(
             typical_periods=0,
         )
         return _store(cache_key, result)
+
+    if str(getattr(cfg, "lf_time_base", "clustered")) == "monthly_linked":
+        return _store(cache_key, _monthly_linked(n, period_snapshots, cfg))
 
     k = int(getattr(cfg, "lf_k_periods", 8))
     hours_per_period = int(getattr(cfg, "lf_period_length_h", 168))
@@ -225,27 +381,7 @@ def aggregate_period_snapshots(
     # profile. We include both so a "drought week" with low renewables
     # lands in its own cluster (especially when include_extreme=True picks
     # the renewable-min period).
-    features = pd.DataFrame(index=period_snapshots)
-    try:
-        if hasattr(n, "loads_t") and not n.loads_t.p_set.empty:
-            load_slice = n.loads_t.p_set.loc[period_snapshots]
-            if not load_slice.empty:
-                features["load_total"] = load_slice.sum(axis=1)
-    except Exception:
-        pass
-    try:
-        if hasattr(n, "generators_t"):
-            pmax_pu = getattr(n.generators_t, "p_max_pu", None)
-            if pmax_pu is not None and not pmax_pu.empty:
-                pmax_slice = pmax_pu.loc[
-                    pmax_pu.index.intersection(period_snapshots)
-                ]
-                if not pmax_slice.empty:
-                    features["renew_avg"] = pmax_slice.mean(axis=1).reindex(
-                        period_snapshots, fill_value=0.0,
-                    )
-    except Exception:
-        pass
+    features = _features(n, period_snapshots)
 
     if features.shape[1] == 0:
         logger.warning(

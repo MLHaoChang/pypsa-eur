@@ -69,6 +69,14 @@ A profile may carry these optional keys:
     seen from the connection point and an order that counts (6k +- 1 and
     the units' spectra) (datacenter grid readiness issue 12, the harmonic
     impedance scan), a positive number.
+``ssti_uif_threshold``
+    The unit interaction factor above which a synchronous machine near a
+    converter plant needs an EMT SSTI study (grid-compliance GC-08, TRGC 19),
+    a positive number.
+``subsync_torsional_clearance_hz``
+    The least distance, in Hz, between the complement f0 - f_er of a series
+    resonance seen from the connection point and a machine's torsional mode
+    (grid-compliance GC-08, TRGC 20), a positive number.
 ``pst_limit``, ``plt_limit``
     The short-term and long-term flicker severity limits at the connection
     point (grid-to-process issue 17), positive numbers. The flicker screen
@@ -86,8 +94,10 @@ A profile may carry these optional keys:
 ``voltage_deadband_pct``
     The voltage-control deadband, % of nominal voltage either side, inside
     which a unit in voltage control does not change its reactive output; a
-    positive number. Reported (``reported_requirements``), never checked:
-    the static study has no voltage-control loop.
+    positive number. Reported (``reported_requirements``), never checked
+    here. When the profile also states ``q_v_slope_pct``, the
+    voltage-control step uses it as the deadband of the plant's Q(V) droop
+    at the PoC (``static/voltage_control.py``, plan GC-02).
 ``unbalance_limit_pct``
     The negative-sequence voltage unbalance limit at the connection point,
     % of the positive sequence (datacenter grid readiness issue 12), a
@@ -101,6 +111,34 @@ A profile may carry these optional keys:
     readiness issue 18), a positive number below 90. The planning-criteria screen
     judges its angle check on it when no ``AngleLimit`` is passed; without
     either, the angle verdict reads unknown.
+``pv_margin_min_pct``
+    The least P–V real-power margin at the connection point, % of the planned
+    import (study harness issue 18), a positive number. The grid-readiness
+    P–V row judges the screened margin on it; without it the row shows a
+    planning-practice placeholder.
+``qv_margin_min_mvar``
+    The least Q–V reactive margin at the connection point, Mvar (study harness
+    issue 18), a number >= 0. The grid-readiness Q–V row judges on it as the
+    P–V row does.
+``scr_min``, ``escr_min``, ``wscr_min``
+    The least short-circuit ratio, effective SCR and weighted SCR the code
+    states at a point of connection (plan GC-03), each a positive number.
+    Each grid-readiness strength row judges its own ratio on its own key
+    only; without it the row reads unknown. No shipped profile carries one.
+``load_ramp_mw_per_min``, ``load_variation_limit``, ``lcl_ride_through_band``, ``stage1_ds_over_ssc_pct``, ``ride_through_transfer_counts``
+    The limits on a large load's variation (asset-sizing loop AS-08).
+    ``load_ramp_mw_per_min`` is the ramp limit, a positive number.
+    ``load_variation_limit`` is the change in active power allowed within a
+    window: ``value`` MW per ``window_s`` seconds, both positive.
+    ``lcl_ride_through_band`` is the voltage band a large controllable load
+    must ride through: ``v_min`` < 1 < ``v_max`` (per unit) for ``duration_s``
+    seconds. ``stage1_ds_over_ssc_pct`` is the IEC TR 61000-3-7 Stage 1 limit on
+    the load step over the short-circuit power, (dS/S_sc)max in %, for
+    fewer than ``r_max_per_min`` changes per minute (both positive). ``ride_through_transfer_counts``
+    is true when the profile accepts transfer to BESS or a genset as
+    ride-through; false or absent, intent D (no UPS) is warned
+    (``ride_through_transfer_warning``). ``load_variation_limits`` returns all
+    five, a missing one as a marked ``assumed`` default (``LOAD_VARIATION_DEFAULTS``).
 ``dynamic_requirements``
     What a steady-state study cannot show (ride-through, RoCoF, frequency
     response, pending rules): ``{id, requirement, value, clause, source,
@@ -108,6 +146,27 @@ A profile may carry these optional keys:
     and optionally a ``kind`` (``DYNAMIC_KINDS``) and a ``unit``.
     ``reported_requirements`` lists them with status ``reported``, as
     "needs an RMS study"; they are never passed and never counted in a verdict.
+Dynamic envelopes (GC-07; ``readback/judge.py`` judges read-back results
+against them; each a limit with ``clause`` and ``source`` like every other)
+    ``lvrt_curve`` / ``hvrt_curve``: ``points`` ``[[t_s, v_pu], ...]``, the
+    time from fault inception and the voltage the plant must ride through
+    (on or above the LVRT curve, on or below the HVRT curve). Times start at 0
+    and never decrease; linear between distinct times, a repeated time is a
+    vertical step (the later point holds from that time on), the last value
+    holds after the last point.
+    ``reactive_current_injection``: ``k_gain`` (additional reactive current
+    per voltage deviation beyond the deadband, pu/pu), ``deadband_pu``,
+    ``target_pct`` of that current to reach within ``rise_time_s``.
+    ``active_power_recovery``: back to ``recovery_pct`` of the pre-fault
+    active power within ``time_s`` of fault clearing, optionally at an average
+    rate of at least ``ramp_min_pu_per_s``.
+    ``setpoint_step_response``: ``rise_level_pct`` of the change reached
+    within ``rise_time_s``, inside ``settling_band_pct`` of the change within
+    ``settling_time_s``, overshoot at most ``overshoot_max_pct`` of the change.
+    ``frequency_droop``: ``droop_pct`` on ``nominal_hz`` beyond
+    ``deadband_hz``, measured droop within ``tolerance_pct`` percentage points.
+    Every number is finite; percentages in (0, 100] (``overshoot_max_pct``
+    from 0); times from 0. An absent key leaves the check ``unknown``.
 ``notes``
     Text the report carries with the profile (scope, what is unverified).
 
@@ -151,21 +210,49 @@ _SINGLE_LIMITS = ("q_range_demand", "rvc_limit_pct", "campus_voltage", "q_range_
                   "q_capability_pq", "pf_min_lagging", "pf_min_leading", "thd_limit_pct", "harmonic_limits_pct",
                   "harmonic_resonance_clearance_h", "pst_limit", "plt_limit",
                   "unbalance_limit_pct",
+                  "ssti_uif_threshold", "subsync_torsional_clearance_hz",
                   "current_tdd_standard",
                   "q_capability_unit",
                   "voltage_deadband_pct",
-                  "angle_limit_deg")
+                  "angle_limit_deg",
+                  "pv_margin_min_pct", "qv_margin_min_mvar",
+                  "load_ramp_mw_per_min", "load_variation_limit", "lcl_ride_through_band", "stage1_ds_over_ssc_pct",
+                  "ride_through_transfer_counts",)
+#: The grid-strength minima (plan GC-03, ``static/strength.py``): the least SCR, ESCR and WSCR the code
+#: states at a PoC. Optional, and no shipped profile carries one unless the public code states it by
+#: clause; absent, the strength row reads "unknown", never pass.
+STRENGTH_KEYS = ("scr_min", "escr_min", "wscr_min")
+_SINGLE_LIMITS += STRENGTH_KEYS
 #: Every key a profile may carry; any other is loaded with a warning.
 PROFILE_KEYS = frozenset({"title", "voltage_bands", "q_range_demand", "rvc_limit_pct", "campus_voltage",
                           "q_range_ibr", "rvc_limit_infrequent_pct", "q_capability_pq", "pf_min_lagging",
                           "pf_min_leading", "thd_limit_pct", "harmonic_limits_pct", "harmonic_resonance_clearance_h",
+                          "ssti_uif_threshold", "subsync_torsional_clearance_hz",
                           "dynamic_requirements", "notes",
                           "document", "name", "pst_limit", "plt_limit",
                           "unbalance_limit_pct",
                           "current_tdd_standard",
                           "q_capability_unit",
                           "voltage_deadband_pct",
-                          "angle_limit_deg"})
+                          "angle_limit_deg",
+                          "pv_margin_min_pct", "qv_margin_min_mvar",
+                          "load_ramp_mw_per_min", "load_variation_limit", "lcl_ride_through_band", "stage1_ds_over_ssc_pct",
+                  "ride_through_transfer_counts",})
+PROFILE_KEYS = PROFILE_KEYS | frozenset(STRENGTH_KEYS)
+#: The submission process a profile puts in force (owner decision GRID-04): ``trgc`` is the SAGC Technical
+#: Requirements for Grid Connection chain, the 25 deliverables the app's grid-compliance tracker follows. A
+#: profile without the key puts no submission chain in force. It says which process applies, not a limit.
+PROCESSES = ("trgc",)
+PROFILE_KEYS = PROFILE_KEYS | {"process"}
+#: The voltage-control keys (plan GC-02, ``static/voltage_control.py``): ``q_v_slope_pct`` (the Q(V)
+#: droop's slope, % voltage for the full Q_max), ``voltage_control_modes`` (the modes the code asks the
+#: plant to offer) and ``q_band_v_range_pu`` (``min``/``max``: the PoC voltages over which the code states
+#: ``q_capability_pq``; the P-Q chart judges only those). Absent, the step reads "unknown", never pass.
+VOLTAGE_CONTROL_KEYS = ("q_v_slope_pct", "voltage_control_modes", "q_band_v_range_pu")
+#: The control modes ``voltage_control_modes`` may name (``voltage_control.MODES``).
+VOLTAGE_CONTROL_MODES = ("q_fixed", "pf", "v_control", "q_of_v")
+_SINGLE_LIMITS += VOLTAGE_CONTROL_KEYS
+PROFILE_KEYS = PROFILE_KEYS | set(VOLTAGE_CONTROL_KEYS)
 #: ``angle_limit_deg`` stays below this: past 90 degrees a branch is beyond its steady-state transfer limit
 #: (P = V1 V2 / X sin delta peaks at 90).
 ANGLE_LIMIT_MAX_DEG = 90.0
@@ -181,6 +268,27 @@ DYNAMIC_KINDS = ("vrt", "post_fault_recovery", "dynamic_voltage_support", "rocof
                  "fast_frequency_response", "pod")
 _log = logging.getLogger(__name__)
 _BAND_PATH = re.compile(r"voltage_bands\[(0|[1-9][0-9]*)\]")
+#: The dynamic envelopes (GC-07): the field each must carry, with its range.
+#: A range is (low, high, low_inclusive); high is inclusive, None is unbounded.
+_PCT = (0.0, 100.0, False)
+_FROM_ZERO = (0.0, None, True)
+_POSITIVE = (0.0, None, False)
+DYNAMIC_ENVELOPES = {
+    "lvrt_curve": {},
+    "hvrt_curve": {},
+    "reactive_current_injection": {"k_gain": _POSITIVE, "deadband_pu": _FROM_ZERO, "target_pct": _PCT,
+                                   "rise_time_s": _FROM_ZERO},
+    "active_power_recovery": {"recovery_pct": _PCT, "time_s": _FROM_ZERO},
+    "setpoint_step_response": {"rise_level_pct": _PCT, "rise_time_s": _FROM_ZERO, "settling_time_s": _FROM_ZERO,
+                               "settling_band_pct": _PCT, "overshoot_max_pct": (0.0, 100.0, True)},
+    "frequency_droop": {"droop_pct": _PCT, "deadband_hz": _FROM_ZERO, "nominal_hz": _POSITIVE,
+                        "tolerance_pct": _PCT},
+}
+#: Optional fields of a dynamic envelope.
+_DYNAMIC_ENVELOPE_OPTIONAL = {"active_power_recovery": {"ramp_min_pu_per_s": _POSITIVE}}
+DYNAMIC_ENVELOPE_KEYS = tuple(DYNAMIC_ENVELOPES)
+_SINGLE_LIMITS += DYNAMIC_ENVELOPE_KEYS
+PROFILE_KEYS = PROFILE_KEYS | frozenset(DYNAMIC_ENVELOPE_KEYS)
 
 
 def _is_number(v) -> bool:
@@ -267,16 +375,25 @@ def _check_profile(name, p):
     missing = [k for k in _REQUIRED if k not in p]
     if missing:
         raise ContractError(f"{where} is missing {missing}")
+    if "process" in p and (not isinstance(p["process"], str) or p["process"] not in PROCESSES):
+        raise ContractError(f"{where}: process must be one of {list(PROCESSES)}, got {p['process']!r}")
     for key in ("q_range_demand", "rvc_limit_pct", "q_range_ibr", "rvc_limit_infrequent_pct", "thd_limit_pct",
                 "harmonic_resonance_clearance_h", "pst_limit", "plt_limit",
                 "unbalance_limit_pct",
+                "ssti_uif_threshold", "subsync_torsional_clearance_hz",
                 "voltage_deadband_pct",
-                "angle_limit_deg"):
+                "angle_limit_deg",
+                "pv_margin_min_pct", *STRENGTH_KEYS):
         if key not in p:
             continue                                   # q_range_demand and rvc_limit_pct are required
         _check_limit(key, p[key], where)
         if not _is_number(p[key].get("value")) or p[key]["value"] <= 0:
             raise ContractError(f"{where}: {key} value must be a positive number, got {p[key].get('value')!r}")
+    if "qv_margin_min_mvar" in p:
+        _check_limit("qv_margin_min_mvar", p["qv_margin_min_mvar"], where)
+        if not _is_number(p["qv_margin_min_mvar"].get("value")) or p["qv_margin_min_mvar"]["value"] < 0:
+            raise ContractError(f"{where}: qv_margin_min_mvar value must be a number >= 0, "
+                                f"got {p['qv_margin_min_mvar'].get('value')!r}")
     if "angle_limit_deg" in p and p["angle_limit_deg"]["value"] >= ANGLE_LIMIT_MAX_DEG:
         raise ContractError(f"{where}: angle_limit_deg value must be an angle below {ANGLE_LIMIT_MAX_DEG:g} degrees, "
                             f"got {p['angle_limit_deg']['value']!r}")
@@ -296,6 +413,7 @@ def _check_profile(name, p):
             _check_q_capability(p[key], where, key)
     if "harmonic_limits_pct" in p:
         _check_harmonic_orders(p["harmonic_limits_pct"], where)
+    _check_voltage_control(p, where)
     if "current_tdd_standard" in p:
         _check_limit("current_tdd_standard", p["current_tdd_standard"], where)
         if p["current_tdd_standard"].get("value") not in CURRENT_TDD_STANDARDS:
@@ -321,8 +439,10 @@ def _check_profile(name, p):
             )
     if "campus_voltage" in p:
         _check_campus_voltage(p["campus_voltage"], where)
+    _check_load_variation(p, where)
     if "dynamic_requirements" in p:
         _check_dynamic(p["dynamic_requirements"], where)
+    _check_dynamic_envelopes(p, where)
     if "notes" in p and not isinstance(p["notes"], str):
         raise ContractError(f"{where}: notes must be text, got {type(p['notes']).__name__}")
     unknown = sorted(set(p) - PROFILE_KEYS)
@@ -382,6 +502,32 @@ def _check_harmonic_orders(lim, where):
             raise ContractError(f"{where}: harmonic_limits_pct.orders[{h}] must be a positive number, got {v!r}")
 
 
+def _check_voltage_control(p, where):
+    """The voltage-control keys (``VOLTAGE_CONTROL_KEYS``)."""
+    if "q_v_slope_pct" in p:
+        _check_limit("q_v_slope_pct", p["q_v_slope_pct"], where)
+        v = p["q_v_slope_pct"].get("value")
+        if not (_is_number(v) and v > 0):
+            raise ContractError(f"{where}: q_v_slope_pct value must be a finite number > 0, got {v!r}")
+    if "voltage_control_modes" in p:
+        _check_limit("voltage_control_modes", p["voltage_control_modes"], where)
+        modes = p["voltage_control_modes"].get("value")
+        if not isinstance(modes, list) or not modes:
+            raise ContractError(f"{where}: voltage_control_modes value must be a non-empty list, got {modes!r}")
+        unknown = [m for m in modes if m not in VOLTAGE_CONTROL_MODES]
+        if unknown:
+            raise ContractError(f"{where}: voltage_control_modes names unknown mode(s) {unknown}; "
+                                f"allowed {list(VOLTAGE_CONTROL_MODES)}")
+        if len(set(modes)) != len(modes):
+            raise ContractError(f"{where}: voltage_control_modes repeats a mode: {modes}")
+    if "q_band_v_range_pu" in p:
+        r = p["q_band_v_range_pu"]
+        _check_limit("q_band_v_range_pu", r, where)
+        lo, hi = r.get("min"), r.get("max")
+        if not (_is_number(lo) and _is_number(hi) and 0 < lo < hi):
+            raise ContractError(f"{where}: q_band_v_range_pu needs finite 0 < min < max, got min={lo!r} max={hi!r}")
+
+
 def q_band_at(lim: dict, p_pu: float):
     """``(q_min_pu, q_max_pu)`` of a ``q_capability_pq`` limit at ``p_pu``,
     interpolated linearly between its points; None outside their p range."""
@@ -420,6 +566,52 @@ def _check_dynamic(rows, where):
         seen.add(r["id"])
 
 
+def _in_range(v, rng) -> bool:
+    low, high, low_inclusive = rng
+    return (v >= low if low_inclusive else v > low) and (high is None or v <= high)
+
+
+def _range_text(rng) -> str:
+    low, high, low_inclusive = rng
+    return f"{'[' if low_inclusive else '('}{low:g}, {'inf)' if high is None else f'{high:g}]'}"
+
+
+def _check_curve(key, lim, where):
+    points = lim.get("points")
+    if not isinstance(points, list) or not points:
+        raise ContractError(f"{where}: {key}.points must be a non-empty list of [t_s, v_pu]")
+    for i, pt in enumerate(points):
+        if (not isinstance(pt, (list, tuple)) or len(pt) != 2 or not all(_is_number(x) for x in pt)
+                or pt[0] < 0 or pt[1] < 0):
+            raise ContractError(f"{where}: {key}.points[{i}] must be [t_s, v_pu], both finite numbers from 0, "
+                                f"got {pt!r}")
+        if i == 0 and pt[0] != 0:
+            raise ContractError(f"{where}: {key}.points must start at t = 0 s (fault inception), got {pt[0]!r}")
+        if i and pt[0] < points[i - 1][0]:
+            raise ContractError(f"{where}: {key}.points[{i}] is at {pt[0]!r} s, before the point ahead of it "
+                                f"({points[i - 1][0]!r} s); times never decrease")
+
+
+def _check_dynamic_envelopes(p, where):
+    for key, fields in DYNAMIC_ENVELOPES.items():
+        if key not in p:
+            continue
+        lim = p[key]
+        _check_limit(key, lim, where)
+        if key.endswith("_curve"):
+            _check_curve(key, lim, where)
+        optional = _DYNAMIC_ENVELOPE_OPTIONAL.get(key, {})
+        for field, rng in {**fields, **optional}.items():
+            if field not in lim:
+                if field in optional:
+                    continue
+                raise ContractError(f"{where}: {key} has no {field}; it states {sorted(fields)}")
+            v = lim[field]
+            if not _is_number(v) or not _in_range(v, rng):
+                raise ContractError(f"{where}: {key}.{field} must be a finite number in {_range_text(rng)}, "
+                                    f"got {v!r}")
+
+
 def reported_requirements(profile: dict) -> list:
     """What the profile requires that a steady-state study cannot show, one
     row each with status ``reported`` (never ``pass``): its
@@ -444,8 +636,78 @@ def reported_requirements(profile: dict) -> list:
                     "value": value, "clause": db["clause"], "source": db["source"], "applies_to": "unit",
                     "status": "reported",
                     "detail": f"voltage-control deadband {value}: reported, not enforced "
-                              "(the static study has no voltage-control loop)"})
+                              "(with q_v_slope_pct, the voltage-control step applies it at the PoC)"})
     return out
+
+
+#: What a profile without a load-variation key gets: generic engineering, tagged ``assumed``, so a report can
+#: say the number is a placeholder (SAGC-1: no sourced client or network figure).
+LOAD_VARIATION_DEFAULTS = {
+    "load_ramp_mw_per_min": {"value": 30.0},
+    "load_variation_limit": {"value": 10.0, "window_s": 5.0},
+    "lcl_ride_through_band": {"v_min": 0.8, "v_max": 1.1, "duration_s": 1.0},
+    "stage1_ds_over_ssc_pct": {"value": 0.4, "r_max_per_min": 10.0},
+    "ride_through_transfer_counts": {"value": False},
+}
+_DEFAULT_CLAUSE = "default: generic engineering placeholder, no grid code supplied"
+
+
+def _positive(lim, field, name, where):
+    v = lim.get(field)
+    if not _is_number(v) or v <= 0:
+        raise ContractError(f"{where}: {name}.{field} must be a positive number, got {v!r}")
+
+
+def _check_load_variation(p, where):
+    for key in ("load_ramp_mw_per_min", "stage1_ds_over_ssc_pct"):
+        if key in p:
+            _check_limit(key, p[key], where)
+            _positive(p[key], "value", key, where)
+    if "stage1_ds_over_ssc_pct" in p:
+        _positive(p["stage1_ds_over_ssc_pct"], "r_max_per_min", "stage1_ds_over_ssc_pct", where)
+    if "load_variation_limit" in p:
+        lim = p["load_variation_limit"]
+        _check_limit("load_variation_limit", lim, where)
+        _positive(lim, "value", "load_variation_limit", where)
+        _positive(lim, "window_s", "load_variation_limit", where)
+    if "lcl_ride_through_band" in p:
+        lim = p["lcl_ride_through_band"]
+        _check_limit("lcl_ride_through_band", lim, where)
+        for f in ("v_min", "v_max"):
+            _positive(lim, f, "lcl_ride_through_band", where)
+        if not lim["v_min"] < 1 < lim["v_max"]:
+            raise ContractError(f"{where}: lcl_ride_through_band needs v_min < 1 < v_max, "
+                                f"got v_min={lim['v_min']} v_max={lim['v_max']}")
+        _positive(lim, "duration_s", "lcl_ride_through_band", where)
+    if "ride_through_transfer_counts" in p:
+        lim = p["ride_through_transfer_counts"]
+        _check_limit("ride_through_transfer_counts", lim, where)
+        if not isinstance(lim.get("value"), bool):
+            raise ContractError(f"{where}: ride_through_transfer_counts value must be true or false, "
+                                f"got {lim.get('value')!r}")
+
+
+def load_variation_limits(profile: dict) -> dict:
+    """The five load-variation limits of a profile; a missing one is the
+    ``LOAD_VARIATION_DEFAULTS`` entry, tagged ``assumed`` and ``defaulted``."""
+    out = {}
+    for key, default in LOAD_VARIATION_DEFAULTS.items():
+        if key in profile:
+            out[key] = {**profile[key], "defaulted": False}
+        else:
+            out[key] = {**default, "clause": _DEFAULT_CLAUSE, "source": "assumed", "defaulted": True}
+    return out
+
+
+def ride_through_transfer_warning(profile: dict):
+    """The intent D (no UPS) warning, or ``None`` when the profile accepts
+    transfer to BESS as ride-through (owner decision AS-NOUPS-1)."""
+    lim = load_variation_limits(profile)["ride_through_transfer_counts"]
+    if lim["value"]:
+        return None
+    basis = "the profile does not set it (default: no)" if lim["defaulted"] else lim["clause"]
+    return ("This grid code may not count transfer to BESS or a genset as ride-through, so a design without a "
+            f"UPS may not comply: {basis}.")
 
 
 def validate_profile(name: str, profile: dict) -> dict:

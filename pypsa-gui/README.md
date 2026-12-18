@@ -392,8 +392,11 @@ entirely. Append to `pypsa-gui/backend/.env` (**append** — that file also hold
 ```bash
 PYPSA_GUI_AUTH_ENABLED=true
 DATABASE_URL=sqlite+pysqlite:///./auth_dev.db
-SECRET_KEY=local-dev-only-change-for-any-shared-deployment
+PYPSAGUI_DEV=1
 ```
+
+`PYPSAGUI_DEV=1` gives the server a per-install secret key (see
+[Secret key](#secret-key)); a shared deployment sets `SECRET_KEY` instead.
 
 Then seed the admin and **fully restart the backend** — `.env` is read once at
 import, so `uvicorn --reload` does not pick it up:
@@ -499,6 +502,23 @@ Recommended v1 deployment:
 Durable, per-project data (saved scenarios, results, tenancy) is unaffected by
 this limitation — the caveat applies only to the single live in-memory network.
 
+### Secret key
+
+The backend signs sessions, progress-stream ids and assurance MACs with
+`SECRET_KEY`, and **refuses to start** when it is unset, blank or a placeholder
+from this repository (`dev-only-change-me`, `change-me`). Set it in the
+environment or in `pypsa-gui/backend/.env` to a long random value:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Local runs don't need one: `pixi run gui-backend`, `start.sh` and `start.bat`
+set `PYPSAGUI_DEV=1`, and the desktop app sets `PYPSAGUI_LOCAL_MODE=1`. With
+either flag and no key set, the backend keeps a per-install key in the app-data
+directory (`secret-key`, mode 0600) and uses it on every boot. Set the flag
+yourself when you start `uvicorn` by hand. Never set it on a shared deployment.
+
 ### Run it
 
 **Windows (one click):** from `pypsa-gui/` run `start.bat` — it opens the
@@ -506,9 +526,9 @@ backend (`uvicorn` on `:8000`) and the front end (`vite` on `:5173`).
 
 **Manually / cross-platform:**
 ```bash
-# Terminal 1 — backend
+# Terminal 1 — backend (PYPSAGUI_DEV=1: see "Secret key" above)
 cd pypsa-gui/backend
-python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+PYPSAGUI_DEV=1 python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 
 # Terminal 2 — front end
 cd pypsa-gui/frontend

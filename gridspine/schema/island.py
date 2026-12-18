@@ -43,6 +43,12 @@ CONVERTER_KINDS = ("bess", "pv", "wind", "fuel_cell")
 UNIT_KINDS = (*CONVERTER_KINDS, "genset", "ups", "load")
 GOVERNORS = ("droop", "isochronous")
 EXCITATIONS = ("avr_pmg", "avr_shunt", "none")
+#: DC 48, optional: the genset's prime mover picks its governor record
+#: (reciprocating: DEGOV1; a gas turbine or combined cycle: GGOV1), ``exciter``
+#: its exciter record, and ``pss`` adds a stabiliser (IEEEST). Absent, a genset
+#: is a reciprocating engine with SEXS and no stabiliser, as before.
+PRIME_MOVERS = ("reciprocating", "gas_turbine", "combined_cycle")
+EXCITERS = ("SEXS", "ESST4B")
 EARTHINGS = ("solid", "resistance", "isolated")
 SCENARIOS = ("ups_bridged", "seamless", "planned")
 GFL_MIN_CASES = ("keep", "drop")
@@ -66,6 +72,10 @@ _GENSET_REQUIRED = ("q_droop_pct", "H_s", "T_g_s", "ramp_pu_per_s", "start_s", "
 _GENSET_OPTIONAL = ("droop_pct", "p_min_pu", "r_n_ohm", "ik_sustained_pu", "x2_pu", "x0_pu", "unit_mw")
 _GENSET_ENUMS = {"governor": GOVERNORS, "excitation": EXCITATIONS, "neutral_earthing": EARTHINGS}
 _GENSET_FLAGS = ("spinning", "unit_transformer", "unit_transformer_oltc")
+#: Kept only when given, so a block that does not state them validates to
+#: exactly what it did before (DC 48); readers apply the defaults.
+_GENSET_OPTIONAL_ENUMS = {"prime_mover": PRIME_MOVERS, "exciter": EXCITERS}
+_GENSET_OPTIONAL_FLAGS = ("pss",)
 #: Fields only the hub sidecar carries: a campus unit is already built, so it
 #: has its own x''d at unit level. ``unit_mw`` is carried into the campus
 #: (owner, 2026-10-14): a campus genset may be several units, and I6's E4
@@ -223,12 +233,16 @@ FIELD_USERS = {
     "i_max_sensitivity_pu": ("I5", "I6"),
     # control presets (data-centre grid readiness, ticket 04)
     "preset": ("CP04",),            # control presets: offered_services and the campus draft
+    # genset dynamic models (DC 48): the campus bundle's governor, exciter and stabiliser records
+    "prime_mover": ("I8",),
+    "exciter": ("I8",),
+    "pss": ("I8",),
 }
 
 ALL_FIELDS = frozenset(
     {"control", "neutral_earthing", "governor", "excitation", "spinning", "unit_transformer", "unit_transformer_oltc",
      "it_load", "transfers_on_islanding", "critical", "scenarios", "frequency_limits",
-     "ride_through_storage", "linearised_uc", "gfl_min_case", "preset"}
+     "ride_through_storage", "linearised_uc", "gfl_min_case", "preset", "prime_mover", "exciter", "pss"}
     | set(_SCALAR) | set(_LISTS)
 )
 
@@ -487,6 +501,7 @@ def validate_unit_island(where, kind, spec, sidecar=False, preset=None) -> dict:
         if not isinstance(spec, dict) or "control" not in spec:
             raise ContractError(f"{where}: missing 'control'; allowed {list(CONTROLS)}")
         control = _enum(where, "control", spec["control"], CONTROLS)
+        where = f"{where} (control {control})"            # refusals name the unit's model
         needs = _CONTROL_FIELDS[control]
         pf_fields = _PF_CHOICE if control == "gfl_pf" else ()
         _allowed(where, spec, ("control", "pf_rated", *needs, *pf_fields, *_CONVERTER_OPTIONAL))
@@ -501,12 +516,23 @@ def validate_unit_island(where, kind, spec, sidecar=False, preset=None) -> dict:
                 f"i_max_pu ({out['values']['i_max_pu']:g})")
 
     elif kind == "genset":
-        _allowed(where, spec, (*_GENSET_REQUIRED, *_GENSET_OPTIONAL, *_GENSET_ENUMS, *_GENSET_FLAGS, *extra))
+        if isinstance(spec, dict) and spec.get("governor") in GOVERNORS:
+            where = f"{where} (governor {spec['governor']})"   # refusals name the unit's model
+        _allowed(where, spec, (*_GENSET_REQUIRED, *_GENSET_OPTIONAL, *_GENSET_ENUMS, *_GENSET_OPTIONAL_ENUMS,
+                               *_GENSET_FLAGS, *_GENSET_OPTIONAL_FLAGS, *extra))
         _require(where, spec, (*_GENSET_REQUIRED, *_GENSET_ENUMS))
         for f, allowed in _GENSET_ENUMS.items():
             out[f] = _enum(where, f, spec[f], allowed)
+        for f, allowed in _GENSET_OPTIONAL_ENUMS.items():
+            if f in spec:
+                out[f] = _enum(where, f, spec[f], allowed)
+        for f in _GENSET_OPTIONAL_FLAGS:
+            if f in spec:
+                out[f] = _flag(where, f, spec)
         for f in _GENSET_FLAGS:
             out[f] = _flag(where, f, spec)
+        if out["excitation"] == "none" and ("exciter" in spec or out.get("pss")):
+            raise ContractError(f"{where}: a genset without excitation control has no exciter or stabiliser")
         if out["governor"] == "droop" and "droop_pct" not in spec:
             raise ContractError(f"{where}: a droop governor needs droop_pct")
         if (out["neutral_earthing"] == "resistance") != ("r_n_ohm" in spec):

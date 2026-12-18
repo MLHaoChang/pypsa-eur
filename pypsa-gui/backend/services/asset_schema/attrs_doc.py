@@ -39,8 +39,14 @@ def _entry(f: FieldSpec) -> str:
 
 
 def _parts_note(component: str) -> str:
+    """The parts the card can set: not the pack-only ones (`fields.pack_only_part_columns`)."""
+    from services.asset_schema.fields import pack_only_part_columns
+
     notes = []
+    pack_only = set(pack_only_part_columns(component))
     for p in composite_parts(component):
+        if p.column("overnight") in pack_only:
+            continue
         scale = f", × {p.scale_by}" if p.scale_by else ""
         life = "" if p.own_lifetime else f"; uses the {component}'s lifetime, which must then be finite"
         notes.append(f"{p.prefix}_* is the {p.name} part ({p.stored_unit}{scale}{life})")
@@ -92,24 +98,29 @@ ATTRS_DOC = (
     "Attributes by class (other PyPSA attributes work too; unlisted classes take PyPSA's own). Stored "
     "units: money per MW, MWh or MVA (not kW); shares and efficiencies as fractions (0.4, not 40). * = "
     "required. Price assets by overnight cost and lifetime (or parts); omit derived columns.\n"
-    "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,sub_network,x (°E),y "
-    "(°N),v_nom (kV).\n"
+    "Bus: carrier,control=PQ|PV|Slack,country,unit,mwh_per_t (MWh/t),product_value,lost_production_value "
+    "(EUR/unit),temperature_c (°C),pressure_bar (barg),sub_network,x (°E),y (°N),v_nom (kV),v_mag_pu_set "
+    "(per unit),v_mag_pu_min (per unit),v_mag_pu_max (per unit).\n"
     "Carrier: nice_name,color,unit,co2_emissions (t/MWh).\n"
-    "Generator: carrier,bus*,p_nom (MW),p_nom_extendable (bool),p_nom_min (MW),p_nom_max "
-    "(MW),overnight_cost (EUR/MW),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
-    "(EUR/MW/yr),marginal_cost (EUR/MWh),curtailment_cost (EUR/MWh),start_up_cost (EUR),shut_down_cost "
-    "(EUR),efficiency (fraction),p_min_pu (fraction),p_max_pu (fraction),committable (bool),ramp_limit_up"
-    " (fraction),ramp_limit_down (fraction),min_up_time (h),min_down_time (h),e_sum_min (MWh),e_sum_max "
-    "(MWh),control=PQ|PV|Slack,outage_rate_value (fraction),outage_rate_basis=FOR|EFORd,mttr_hours "
-    "(h),p_max_pu_includes_outages (bool); derived: capital_cost.\n"
+    "Generator: carrier,bus*,process_role=buy_in|shortfall,p_nom (MW),dc_ac_ratio,p_nom_extendable "
+    "(bool),p_nom_min (MW),p_nom_max (MW),overnight_cost (EUR/MW),lifetime (years),lifetime_run_hours "
+    "(h),build_year (year),discount_rate (fraction),fom_cost (EUR/MW/yr),marginal_cost "
+    "(EUR/MWh),fuel_price (EUR/MWh),om_cost_per_run_hour (EUR/h),curtailment_cost (EUR/MWh),start_up_cost"
+    " (EUR),shut_down_cost (EUR),efficiency (fraction),fuel_curve_slope (MWh/MWh),fuel_curve_no_load "
+    "(MWh/h/MW),p_min_pu (fraction),p_max_pu (fraction),committable (bool),ramp_limit_up "
+    "(fraction),ramp_limit_down (fraction),min_up_time (h),min_down_time (h),e_sum_min (MWh),e_sum_max "
+    "(MWh),control=PQ|PV|Slack,sk_max_mva (MVA),sk_min_mva (MVA),rx_max,rx_min,rated_mva "
+    "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum,outage_rate_value"
+    " (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h),p_max_pu_includes_outages (bool); derived: "
+    "capital_cost,stand_by_cost.\n"
     "GlobalConstraint: "
     "type=primary_energy|tech_capacity_expansion_limit|operational_limit|transmission_volume_expansion_limit|transmission_expansion_cost_limit,sense=<=|==|>=,constant*,carrier_attribute,carrier,investment_period.\n"
     "Line: carrier,bus0*,bus1*,s_nom (MVA),s_nom_extendable (bool),s_nom_min (MVA),s_nom_max (MVA),length"
     " (km),inv_per_km_overnight (EUR/MVA/km),lifetime (years),build_year (year),discount_rate "
-    "(fraction),inv_per_km_fom_share (fraction),outage_rate_value "
-    "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: capital_cost,fom_cost. Investment "
-    "parts: inv_per_km_* is the per_km part (EUR/MVA/km, × length; uses the Line's lifetime, which must "
-    "then be finite).\n"
+    "(fraction),inv_per_km_fom_share (fraction),r (Ohm),x (Ohm),b (Siemens),g (Siemens),type,s_max_pu "
+    "(per unit),num_parallel,outage_rate_value (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); "
+    "derived: capital_cost,fom_cost. Investment parts: inv_per_km_* is the per_km part (EUR/MVA/km, × "
+    "length; uses the Line's lifetime, which must then be finite).\n"
     "Link: carrier,bus0*,bus1*,bus2,bus3,bus4,eh_process "
     "(bool),criticality_tier=safety|process_critical|process_flexible|deferrable,p_nom "
     "(MW),p_nom_extendable (bool),p_nom_min (MW),p_nom_max (MW),overnight_cost (EUR/MW),lifetime "
@@ -118,9 +129,13 @@ ATTRS_DOC = (
     "(fraction),p_max_pu (fraction),committable (bool),ramp_limit_up (fraction),ramp_limit_down "
     "(fraction),min_up_time (h),min_down_time (h),rated_mva "
     "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum,spectrum_post_filter"
-    " (bool),flicker_step_mva (MVA),flicker_changes_per_min (1/min),single_phase_share (fraction),outage_rate_value (fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: "
+    " (bool),flicker_step_mva (MVA),flicker_changes_per_min (1/min),single_phase_share "
+    "(fraction),motor_kw (kW),start_method=dol|soft|vfd,i_start_pu (pu),ride_through_curve,restart_time_h"
+    " (h),max_supply_temp_c (°C),max_pressure_bar (barg),outage_rate_value "
+    "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: "
     "capital_cost,start_up_cost,throughput_unit,specific_energy_kwh_per_t.\n"
-    "Load: carrier,bus*,p_set (MW),q_set (MVAr),sign.\n"
+    "Load: carrier,bus*,p_set (MW),q_set (MVAr),sign,rated_mva "
+    "(MVA),harmonic_source=linear|6-pulse|12-pulse|18-pulse|active-front-end|phase-angle|burst|thyristor-stack,harmonic_spectrum.\n"
     "ShuntImpedance: bus*,g (S),b (S).\n"
     "StorageUnit: carrier,bus*,p_nom (MW),max_hours (h),p_nom_extendable (bool),p_nom_min (MW),p_nom_max "
     "(MW),inv_power_overnight (EUR/MW),inv_power_lifetime (years),inv_energy_overnight "
@@ -138,8 +153,8 @@ ATTRS_DOC = (
     "(fraction),outage_rate_basis=FOR|EFORd,mttr_hours (h); derived: capital_cost.\n"
     "Transformer: bus0*,bus1*,s_nom (MVA),s_nom_extendable (bool),s_nom_min (MVA),s_nom_max "
     "(MVA),overnight_cost (EUR/MVA),lifetime (years),build_year (year),discount_rate (fraction),fom_cost "
-    "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°); derived: "
-    "capital_cost."
+    "(EUR/MVA/yr),v_nom_0 (kV),v_nom_1 (kV),r (pu),x (pu),tap_ratio,phase_shift (°),b (per unit),g (per "
+    "unit),type,tap_position,tap_side,s_max_pu (per unit),num_parallel; derived: capital_cost."
 )
 # END GENERATED
 

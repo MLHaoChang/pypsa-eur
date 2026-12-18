@@ -23,7 +23,8 @@ fail-closed as ``profiles_incomplete``, never solved as parametric.
 
 Registry: a per-project JSON sidecar (``adequacy_stress_scenarios.json``)
 on the worksheet-service pattern — atomic, schema-versioned, capped,
-reject-don't-truncate.
+reject-don't-truncate. Its optional ``bundle`` block holds the stress-bundle
+settings (``stress_bundle.py``, DC chain issue 11); a scenario save keeps it.
 
 Scope rules reuse the adequacy classifiers: the load multiplier hits
 ELECTRICAL loads only; the availability multiplier hits generators whose
@@ -350,23 +351,65 @@ def registry_is_empty(project_dir: pathlib.Path) -> bool:
             and not raw.get("scenarios"))
 
 
+def _read_bundle_block(project_dir: pathlib.Path):
+    """The raw ``bundle`` block of the sidecar (None when absent), or the
+    reason the sidecar cannot be read."""
+    path = project_dir / SIDECAR_NAME
+    if not path.exists():
+        return None, None
+    _, error = load_scenarios_checked(project_dir)
+    if error:
+        return None, error
+    return json.loads(path.read_text()).get("bundle"), None
+
+
+def load_bundle_config(project_dir: pathlib.Path) -> dict:
+    """The stress-bundle settings (DC chain issue 11) with defaults filled.
+    Raises StressValidationError when the sidecar or its block is invalid."""
+    from services.adequacy.stress_bundle import validate_bundle_config
+
+    raw, error = _read_bundle_block(project_dir)
+    if error:
+        raise StressValidationError(error)
+    return validate_bundle_config(raw)
+
+
 def save_scenarios(project_dir: pathlib.Path, scenarios: list[dict]) -> list[dict]:
     _validate(scenarios)
+    payload: dict = {"__schema__": SCHEMA, "scenarios": scenarios}
+    # Keep the bundle settings: a scenario edit must not drop them.
+    bundle, _ = _read_bundle_block(project_dir)
+    if bundle is not None:
+        payload["bundle"] = bundle
     atomic_write_text(
         project_dir / SIDECAR_NAME,
-        json.dumps({"__schema__": SCHEMA, "scenarios": scenarios},
-                   indent=2, sort_keys=True))
+        json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return scenarios
 
 
 # ── the re-solve ──────────────────────────────────────────────────────────
+
+def profile_borne_generators(n, elec: set) -> list[str]:
+    """The generators the availability multiplier scales: profile-borne
+    (must-take, no resolvable occurrence data, the COPT's rule) and on an
+    electrical bus (``elec``). The stress bundle's renewable series uses the
+    same set."""
+    from services.adequacy.occurrence import resolve_outage_params
+
+    gens = n.generators
+    if gens is None or gens.empty:
+        return []
+    params = resolve_outage_params(n, "generators")
+    return [g for g in gens.index
+            if params.loc[g, "source"] == "missing"
+            and str(gens.at[g, "bus"]) in elec]
+
 
 def _parametric_mutate(scenario: dict):
     lm, rm = _multipliers(scenario)
 
     def mutate(n):
         from services.adequacy.metrics import electrical_columns
-        from services.adequacy.occurrence import resolve_outage_params
 
         undo_ops = []
         elec = set(electrical_columns(n, list(n.buses.index)))
@@ -406,10 +449,7 @@ def _parametric_mutate(scenario: dict):
         # membership rule the COPT applies: no resolvable occurrence data.
         gens = n.generators
         if rm != 1.0 and gens is not None and not gens.empty:
-            params = resolve_outage_params(n, "generators")
-            targets = [g for g in gens.index
-                       if params.loc[g, "source"] == "missing"
-                       and str(gens.at[g, "bus"]) in elec]
+            targets = profile_borne_generators(n, elec)
             if targets:
                 if "p_max_pu" in gens.columns:
                     orig_static = gens.loc[targets, "p_max_pu"].copy()
@@ -614,21 +654,35 @@ def _profiles_mutate(scenario: dict):
 
 def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
                       log_queue=None, final_state_update=None,
-                      stop_event=None) -> tuple[list[dict], dict]:
+                      stop_event=None,
+                      restore_base: bool = True) -> tuple[list[dict], dict]:
     """
     Class-C rows via the shared driver. occurrence = the scenario's
     empirical ``frequency_per_year``; severity = ΔEUE × VoLL per event;
-    criticality = the product (f×S by construction).
+    criticality = the product (f×S by construction), already €/yr.
+
+    LC-30: classes A and B annualise their horizon's ΔEUE; class C does
+    NOT. A scenario mutates the whole modelled horizon and has no duration of
+    its own, so the event is ASSUMED to last the horizon and its ΔEUE is one
+    event's damage (``criticality_basis="per_event"``). When
+    frequency × horizon hours exceeds a year, the events would overlap the
+    year: the row says so in a ``note`` and keeps the number.
 
     Provenance is loud:
     * parametric → ``occurrence_basis="scenario:parametric"``
     * profiles (complete) → ``occurrence_basis="scenario:profiles"``
     * profiles incomplete → status ``profiles_incomplete`` (not solved)
+
+    ``restore_base=False`` is `run_contingency_sweep`'s: ONLY for a caller
+    that passes a private copy (the FMEA sweep runner, template-e2e 59).
     """
     from services.adequacy.sweep import run_contingency_sweep
 
     _validate(scenarios)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
+    from services.adequacy.metrics import HOURS_PER_YEAR, horizon_years
+    nyears = horizon_years(network)
+    horizon_hours = nyears * HOURS_PER_YEAR
     # Horizon for fail-closed length checks. Missing on stub networks used by
     # unit tests that monkeypatch the sweep — those skip the length gate.
     try:
@@ -708,7 +762,8 @@ def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
 
     swept = run_contingency_sweep(
         network, lock, cfg, contingencies, stop_event=stop_event,
-        log_queue=log_queue, final_state_update=final_state_update)
+        log_queue=log_queue, final_state_update=final_state_update,
+        restore_base=restore_base)
     for c in contingencies:
         # Phase 12e: aborted sweep carries only what it reached.
         res = swept["contingencies"].get(c["id"])
@@ -736,6 +791,8 @@ def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
                 "occurrence_basis": c["occurrence_basis"],
                 "severity_eur": severity,
                 "criticality_eur_per_year": freq * severity,
+                "criticality_basis": "per_event",
+                "horizon_years": nyears,
                 "in_metric_scope": True,
                 "engine": "lp_proxy",
                 "fidelity": "deterministic_scenario",
@@ -747,6 +804,12 @@ def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
             },
             "meta": meta,
         })
+        if freq * horizon_hours > HOURS_PER_YEAR:
+            rows[-1]["note"] = (
+                f"each event is assumed to last the modelled horizon "
+                f"({horizon_hours:g} h); at {freq:g} /yr the events add up to "
+                f"{freq * horizon_hours:g} h, more than a year, so they overlap "
+                "within the year")
     rows.sort(key=lambda r: (r["delta_eue_mwh"] or 0.0), reverse=True)
     return rows, {"base_restored": swept.get("base_restored"),
                   "base_restore_status": swept.get("base_restore_status"),

@@ -11,6 +11,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi, SolverInFlightError, StaleEditError, StudyBusyError } from '../../../api/finance'
 import { commercialApi } from '../../../api/commercial'
+import { studyBasisKey } from '../../../api/studyChain'
 import type {
   DebtTranche, EscalationClass, FinanceInputs, Incentive, IslandOutage, SolvePpa, TerminalValueRule,
 } from '../../../api/types'
@@ -18,9 +19,13 @@ import { useUIStore } from '../../../store/uiStore'
 import { NumInput } from './NumInput'
 import { nk } from '../../../utils/queryKeys'
 import {
-  errorsFor, financeErrors, NOT_STATED, numOrNull, numText, parseNumberList, parseRateOrList,
-  rateOrListText, triText, triValue, withKey, type FinanceDraft,
+  errorsFor, financeErrors, NOT_STATED, numOrNull, numText, parseNumberList,
+  pctListText, parsePctList, triText, triValue, withKey, type FinanceDraft,
 } from './financeModel'
+import { ACTION } from './actionStyle'
+import { figureName } from '../../../utils/figureWords'
+import { depreciationName } from './depreciationWords'
+import { RATE_WORDS } from '../../economics/rateWords'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 const ESCALATION: EscalationClass[] = ['opex', 'fuel', 'tariff', 'ppa', 'export', 'capex']
@@ -66,6 +71,21 @@ function NumField({ label, hint, value, onChange, errors, int }: {
     <Row label={label} hint={hint} errors={errors}>
       {a => <NumInput step={int ? 1 : 'any'} placeholder={NOT_STATED} {...a}
                       className={`${input} w-28`} value={value} onChange={onChange} />}
+    </Row>
+  )
+}
+
+/** Stored as a share (0.07), shown and typed in % (7): the stored value is unchanged. */
+const toPct = (v: unknown): unknown => (typeof v === 'number' ? Number((v * 100).toPrecision(12)) : v)
+const fromPct = (v: number | null): number | null => (v === null ? null : Number((v / 100).toPrecision(12)))
+
+function PctField({ label, hint, value, onChange, errors }: {
+  label: string; hint?: string; value: unknown; onChange: (v: number | null) => void; errors: string[]
+}) {
+  return (
+    <Row label={`${label} (%)`} hint={hint} errors={errors}>
+      {a => <NumInput step="any" placeholder={NOT_STATED} {...a}
+                      className={`${input} w-28`} value={toPct(value)} onChange={v => onChange(fromPct(v))} />}
     </Row>
   )
 }
@@ -143,6 +163,9 @@ function BlurInput({ label, a11y, shown, commit, report, width = 'w-40' }: {
            onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)}
            onBlur={() => {
              setFocused(false)
+             // An unedited blur of a shown value writes nothing: a rounded display must never replace the stored
+             // share. A blank stays as before (a blank new row is dropped), so no null reaches the server.
+             if (text === shown && shown !== '') { setBad(false); report(key, null); return }
              const ok = commit(text)
              setBad(!ok); report(key, ok ? null : label)
            }} />
@@ -151,17 +174,18 @@ function BlurInput({ label, a11y, shown, commit, report, width = 'w-40' }: {
 
 /** A per-asset map (COD dates, degradation, depreciation classes). No entry =
  *  not stated; clearing a value removes the entry (never a 0). */
-function AssetMap({ title, noun, path, map, kind, onChange, errors, report, assets }: {
-  title: string; noun: string; path: string; map: Record<string, unknown> | undefined
+function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report, assets }: {
+  title: string; unit?: string; noun: string; path: string; map: Record<string, unknown> | undefined
   kind: 'date' | 'rateOrList' | 'text'
   onChange: (next: Record<string, unknown>) => void
   errors: Errs; report: Report; assets: string
 }) {
+  const heading = unit ? `${title} (${unit})` : title
   const [name, setName] = useState('')
   const entries = Object.entries(map ?? {})
   const put = (asset: string, v: unknown) => onChange(withKey(map ?? {}, asset, v))
   const valueControl = (asset: string, v: unknown, a: Record<string, unknown>) => {
-    const label = `${title}, ${asset}`
+    const label = `${heading}, ${asset}`
     if (kind === 'date') {
       return <input type="date" {...a} aria-label={label} className={input}
                     value={typeof v === 'string' ? v : ''}
@@ -171,21 +195,28 @@ function AssetMap({ title, noun, path, map, kind, onChange, errors, report, asse
       return <BlurInput label={label} a11y={a} shown={typeof v === 'string' ? v : ''} report={report}
                         commit={t => { put(asset, t.trim() || undefined); return true }} />
     }
-    return <BlurInput label={label} a11y={a} shown={rateOrListText(v)} report={report}
-                      commit={t => { const p = parseRateOrList(t); if (p === null) return false
+    return <BlurInput label={label} a11y={a} shown={pctListText(v)} report={report}
+                      commit={t => { const p = parsePctList(t); if (p === null) return false
                                      put(asset, p); return true }} />
   }
   const taken = name.trim() !== '' && name.trim() in (map ?? {})
   return (
     <fieldset className="border border-border rounded p-2 space-y-1">
-      <legend className="font-semibold">{title}</legend>
+      <legend className="font-semibold">{heading}</legend>
       {entries.length === 0 && <p className="text-muted">None stated.</p>}
       {entries.map(([asset, v]) => (
         <div key={asset} className="flex items-start gap-2">
-          <Row label={`${title}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
-            {a => valueControl(asset, v, a)}
-          </Row>
-          <button type="button" className="underline" aria-label={`Remove ${title}, ${asset}`}
+          <div className="space-y-0.5">
+            <Row label={`${heading}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
+              {a => valueControl(asset, v, a)}
+            </Row>
+            {kind === 'text' && typeof v === 'string' && v.trim() !== '' && (
+              <div className="text-muted" data-testid={`class-words-${asset}`}>
+                {depreciationName(v) ?? 'Unrecognised class'} · Source: <code>{v.trim()}</code>
+              </div>
+            )}
+          </div>
+          <button type="button" className={ACTION} aria-label={`Remove ${title}, ${asset}`}
                   onClick={() => put(asset, undefined)}>Remove</button>
         </div>
       ))}
@@ -193,7 +224,7 @@ function AssetMap({ title, noun, path, map, kind, onChange, errors, report, asse
       <div className="flex items-center gap-2">
         <input aria-label={`${title}: new asset`} className={`${input} w-40`} list={assets}
                placeholder="asset name" value={name} onChange={e => setName(e.target.value)} />
-        <button type="button" className="underline" disabled={!name.trim() || taken}
+        <button type="button" className={ACTION} disabled={!name.trim() || taken}
                 onClick={() => {
                   // A new entry is not stated until a value is typed; a date
                   // starts blank (the server refuses a blank one at its field).
@@ -263,18 +294,18 @@ function TrancheEditor({ t, i, set, remove, errors, report }: {
         <>
           <NumField label={`${name} DSCR target`} hint="(> 1)" value={t.dscr_target} errors={e('dscr_target')}
                     onChange={v => f('dscr_target', v)} />
-          <NumField label={`${name} maximum gearing`} hint="(share, optional cap)" value={t.max_gearing}
+          <PctField label={`${name} maximum gearing`} hint="(optional cap)" value={t.max_gearing}
                     errors={e('max_gearing')} onChange={v => f('max_gearing', v)} />
         </>
       ) : (
         <>
           <SelectField label={`${name} sizing`} value={sizing} errors={[]} empty="(choose)"
-                       options={[['amount', 'an amount'], ['gearing', 'a gearing share']]}
+                       options={[['amount', 'an amount'], ['gearing', 'a gearing in %']]}
                        onChange={setSizing} />
           {sizing === 'amount'
             ? <NumField label={`${name} amount`} value={t.amount} errors={e('amount')}
                         onChange={v => f('amount', v)} />
-            : <NumField label={`${name} gearing`} hint="(share of the base)" value={t.gearing}
+            : <PctField label={`${name} gearing`} hint="(of the base)" value={t.gearing}
                         errors={e('gearing')} onChange={v => f('gearing', v)} />}
         </>
       )}
@@ -284,23 +315,23 @@ function TrancheEditor({ t, i, set, remove, errors, report }: {
                      options={[['capex', 'installed capex incl. contingency'], ['total_uses', 'total uses']]}
                      onChange={v => f('gearing_base', v ?? undefined)} />
       ) : null}
-      <Row label={`${name} rate`} hint="(one rate, or one per year: 0.05, 0.055)" errors={e('rate')}>
-        {a => <BlurInput label={`${name} rate`} a11y={a} shown={rateOrListText(t.rate)} report={report}
-                         commit={text => { const r = parseRateOrList(text); if (r === null) return false
+      <Row label={`${name} rate (%)`} hint="(one rate, or one per year: 5, 5.5)" errors={e('rate')}>
+        {a => <BlurInput label={`${name} rate (%)`} a11y={a} shown={pctListText(t.rate)} report={report}
+                         commit={text => { const r = parsePctList(text); if (r === null) return false
                                            f('rate', r === undefined ? null : r); return true }} />}
       </Row>
       <NumField label={`${name} tenor (years)`} int value={t.tenor_years} errors={e('tenor_years')}
                 onChange={v => f('tenor_years', v)} />
-      <NumField label={`${name} upfront fee`} hint="(share)" value={t.upfront_fee} errors={e('upfront_fee')}
+      <PctField label={`${name} upfront fee`} value={t.upfront_fee} errors={e('upfront_fee')}
                 onChange={v => f('upfront_fee', v)} />
-      <NumField label={`${name} commitment fee`} hint="(share)" value={t.commitment_fee}
+      <PctField label={`${name} commitment fee`} value={t.commitment_fee}
                 errors={e('commitment_fee')} onChange={v => f('commitment_fee', v)} />
       <NumField label={`${name} DSRA (months)`} int value={t.dsra_months} errors={e('dsra_months')}
                 onChange={v => f('dsra_months', v)} />
       <NumField label={`${name} grace (years)`} int value={t.grace_years} errors={e('grace_years')}
                 onChange={v => f('grace_years', v)} />
       <FieldErrors id={`${p}-errors`} list={errorsFor(errors, p, TRANCHE_FIELDS.map(x => `${p}.${x}`))} />
-      <button type="button" className="underline" aria-label={`Remove ${name}`} onClick={remove}>Remove</button>
+      <button type="button" className={ACTION} aria-label={`Remove ${name}`} onClick={remove}>Remove</button>
     </fieldset>
   )
 }
@@ -308,8 +339,8 @@ function TrancheEditor({ t, i, set, remove, errors, report }: {
 const INCENTIVE_FIELDS = ['kind', 'rate', 'amount', 'grant_tax_treatment', 'feoc_flag',
   'eligibility.begin_construction_by', 'eligibility.placed_in_service_by', 'eligibility.asset_classes']
 
-function IncentiveEditor({ inc, i, set, remove, errors, report }: {
-  inc: Incentive; i: number; set: (x: Incentive) => void; remove: () => void; errors: Errs; report: Report
+function IncentiveEditor({ inc, i, set, remove, errors, report, currency }: {
+  currency: string; inc: Incentive; i: number; set: (x: Incentive) => void; remove: () => void; errors: Errs; report: Report
 }) {
   const p = `incentives.${i}`
   const name = `Incentive ${i + 1}`
@@ -323,8 +354,14 @@ function IncentiveEditor({ inc, i, set, remove, errors, report }: {
       <SelectField label={`${name} kind`} value={inc.kind} errors={e('kind')} empty="(choose)"
                    options={INCENTIVE_KINDS.map(k => [k, k.replace(/_/g, ' ')])}
                    onChange={v => f('kind', v ?? undefined)} />
-      <NumField label={`${name} rate`} hint="(share of the basis; per MWh for a PTC)" value={inc.rate}
-                errors={e('rate')} onChange={v => f('rate', v)} />
+      {inc.kind === 'ptc'
+        ? <NumField label={`${name} rate (${currency} per MWh)`} value={inc.rate}
+                    errors={e('rate')} onChange={v => f('rate', v)} />
+        : inc.kind === 'itc' || inc.kind === 'grant'
+          ? <PctField label={`${name} rate`} hint="(of the eligible basis)" value={inc.rate}
+                      errors={e('rate')} onChange={v => f('rate', v)} />
+          : <NumField label={`${name} rate`} value={inc.rate} errors={e('rate')}
+                      onChange={v => f('rate', v)} />}
       <NumField label={`${name} amount`} hint="(ITC cap or grant sum)" value={inc.amount}
                 errors={e('amount')} onChange={v => f('amount', v)} />
       {grant && (
@@ -346,7 +383,7 @@ function IncentiveEditor({ inc, i, set, remove, errors, report }: {
       <TriField label={`${name} FEOC material assistance`} value={inc.feoc_flag} errors={e('feoc_flag')}
                 onChange={v => f('feoc_flag', v)} />
       <FieldErrors id={`${p}-errors`} list={errorsFor(errors, p, INCENTIVE_FIELDS.map(x => `${p}.${x}`))} />
-      <button type="button" className="underline" aria-label={`Remove ${name}`} onClick={remove}>Remove</button>
+      <button type="button" className={ACTION} aria-label={`Remove ${name}`} onClick={remove}>Remove</button>
     </fieldset>
   )
 }
@@ -366,6 +403,14 @@ function Form({ d, set, errors, report, assets }: {
   const debt = (d.debt ?? []) as DebtTranche[]
   const incentives = (d.incentives ?? []) as Incentive[]
   const tv = (d.terminal_value ?? {}) as TerminalValueRule
+  // "Terminal value ›" in the business case asks for this field: scroll to it once it is on screen.
+  const tvRequest = useUIStore(s => s.terminalValueScrollRequest)
+  const clearTvRequest = useUIStore(s => s.clearTerminalValueScrollRequest)
+  useEffect(() => {
+    if (!tvRequest) return
+    document.querySelector('[data-testid="finance-terminal-value"]')?.scrollIntoView?.({ block: 'center' })
+    clearTvRequest()
+  }, [tvRequest, clearTvRequest])
   const sp = d.solve_ppa as SolvePpa | null | undefined
   const io = (d.island_outage ?? null) as IslandOutage | null
   // Both blank: not stated (no default); otherwise the pair, the server judges it.
@@ -412,7 +457,7 @@ function Form({ d, set, errors, report, assets }: {
                            commit={t => { const l = parseNumberList(t); if (l === null) return false
                                           set('capex_phasing', l.length ? l : undefined); return true }} />}
         </Row>
-        <NumField label="Contingency" hint="(share of capex)" value={d.contingency_share}
+        <PctField label="Contingency" hint="(of capex)" value={d.contingency_share}
                   errors={e('contingency_share')} onChange={v => set('contingency_share', v)} />
         <SelectField label="Replacements" value={d.replacement_rule} errors={e('replacement_rule')}
                      empty="(default: the stated replacement entries)"
@@ -421,16 +466,16 @@ function Form({ d, set, errors, report, assets }: {
                      onChange={v => set('replacement_rule', v ?? undefined)} />
       </fieldset>
       <fieldset className="border border-border rounded p-2 space-y-1">
-        <legend className="font-semibold">Escalation (nominal, a year)</legend>
+        <legend className="font-semibold">Escalation (nominal, % a year)</legend>
         <p className="text-muted">A class with cashflows and no rate is not established; type 0 for none.</p>
         {ESCALATION.map(c => (
-          <NumField key={c} label={`Escalation ${c}`} value={esc[c]} errors={e(`escalation.${c}`)}
+          <PctField key={c} label={`Escalation ${c}`} value={esc[c]} errors={e(`escalation.${c}`)}
                     onChange={v => set('escalation', withKey(esc, c, v === null ? undefined : v))} />
         ))}
         <FieldErrors id="escalation-errors"
                      list={errorsFor(errors, 'escalation', ESCALATION.map(c => `escalation.${c}`))} />
       </fieldset>
-      <AssetMap title="Degradation" noun="a degradation rate" path="degradation_by_asset" map={d.degradation_by_asset}
+      <AssetMap title="Degradation" noun="a degradation rate" path="degradation_by_asset" unit="%" map={d.degradation_by_asset}
                 kind="rateOrList" errors={errors} report={report} assets={assets}
                 onChange={m => set('degradation_by_asset', m)} />
       <fieldset className="border border-border rounded p-2 space-y-2">
@@ -442,7 +487,7 @@ function Form({ d, set, errors, report, assets }: {
                          remove={() => set('debt', debt.filter((_, j) => j !== i))} />
         ))}
         <FieldErrors id="debt-errors" list={errorsFor(errors, 'debt', debt.map((_, i) => `debt.${i}`))} />
-        <button type="button" className="underline" onClick={() => set('debt', [...debt, {
+        <button type="button" className={ACTION} onClick={() => set('debt', [...debt, {
           kind: 'term_loan', amount: null, rate: null as unknown as number, tenor_years: null as unknown as number,
           upfront_fee: null, commitment_fee: null, dsra_months: null, grace_years: null,
         }])}>Add a debt tranche</button>
@@ -454,7 +499,7 @@ function Form({ d, set, errors, report, assets }: {
                    list={`${assets}-packs`} errors={e('tax_pack_id')} onChange={v => set('tax_pack_id', v)} />
         <NumField label="Hebesatz (%)" hint="(DE trade tax multiplier)" value={d.hebesatz_pct}
                   errors={e('hebesatz_pct')} onChange={v => set('hebesatz_pct', v)} />
-        <NumField label="State / provincial rate" hint="(share)" value={d.state_rate} errors={e('state_rate')}
+        <PctField label="State / provincial rate" value={d.state_rate} errors={e('state_rate')}
                   onChange={v => set('state_rate', v)} />
         <SelectField label="Tax losses" value={d.tax_losses} errors={e('tax_losses')}
                      options={[['offset_other_income', 'offset against other income'],
@@ -465,7 +510,7 @@ function Form({ d, set, errors, report, assets }: {
                      onChange={v => set('financing_fee_tax', v)} />
         <TriField label="Prevailing wage and apprenticeship met" value={d.pwa_met} errors={e('pwa_met')}
                   onChange={v => set('pwa_met', v)} />
-        <TriField label="Small business (§163(j) exempt)" value={d.small_business_163j}
+        <TriField label="Small business (section 163(j) exempt)" value={d.small_business_163j}
                   errors={e('small_business_163j')} onChange={v => set('small_business_163j', v)} />
       </fieldset>
       <AssetMap title="Depreciation class" noun="a depreciation class" path="depreciation_class_by_asset"
@@ -475,27 +520,28 @@ function Form({ d, set, errors, report, assets }: {
         <legend className="font-semibold">Incentives</legend>
         {incentives.length === 0 && <p className="text-muted">None stated.</p>}
         {incentives.map((x, i) => (
-          <IncentiveEditor key={i} inc={x} i={i} errors={errors} report={report}
+          <IncentiveEditor key={i} inc={x} i={i} currency={typeof d.currency === 'string' && d.currency.trim() ? d.currency.trim() : 'EUR'} errors={errors} report={report}
                            set={y => set('incentives', incentives.map((z, j) => (j === i ? y : z)))}
                            remove={() => set('incentives', incentives.filter((_, j) => j !== i))} />
         ))}
         <FieldErrors id="incentives-errors"
                      list={errorsFor(errors, 'incentives', incentives.map((_, i) => `incentives.${i}`))} />
-        <button type="button" className="underline"
+        <button type="button" className={ACTION}
                 onClick={() => set('incentives', [...incentives, { kind: 'itc' }])}>Add an incentive</button>
       </fieldset>
       <fieldset className="border border-border rounded p-2 space-y-1">
-        <legend className="font-semibold">Rates (nominal, as shares: 0.07 = 7 %)</legend>
-        <NumField label="WACC" value={d.wacc_nominal} errors={e('wacc_nominal')}
+        <legend className="font-semibold">Rates (nominal, in %)</legend>
+        <PctField label={RATE_WORDS.wacc} value={d.wacc_nominal} errors={e('wacc_nominal')}
+                  hint="Discounts the investment case’s cashflows. The optimisation uses its own discount rate, beside it in Finance."
                   onChange={v => set('wacc_nominal', v)} />
-        <NumField label="Cost of equity" value={d.cost_of_equity} errors={e('cost_of_equity')}
+        <PctField label="Cost of equity" value={d.cost_of_equity} errors={e('cost_of_equity')}
                   onChange={v => set('cost_of_equity', v)} />
-        <NumField label="Inflation" value={d.inflation} errors={e('inflation')}
+        <PctField label={RATE_WORDS.inflationCase} value={d.inflation} errors={e('inflation')}
                   onChange={v => set('inflation', v)} />
-        <NumField label="Reserves interest rate" value={d.reserves_rate} errors={e('reserves_rate')}
+        <PctField label="Reserves interest rate" value={d.reserves_rate} errors={e('reserves_rate')}
                   onChange={v => set('reserves_rate', v)} />
       </fieldset>
-      <fieldset className="border border-border rounded p-2 space-y-1">
+      <fieldset className="border border-border rounded p-2 space-y-1" data-testid="finance-terminal-value">
         <legend className="font-semibold">Terminal value</legend>
         <SelectField label="Terminal value method" value={tv.method} errors={e('terminal_value.method')}
                      empty="(default: none)"
@@ -525,7 +571,7 @@ function Form({ d, set, errors, report, assets }: {
             <TextField label="PPA contract" hint="(blank: the case's single owner-sold PPA)"
                        value={sp.contract_id} errors={e('solve_ppa.contract_id')}
                        onChange={v => set('solve_ppa', withKey(sp, 'contract_id', v))} />
-            <NumField label="Target equity IRR (post-tax)" hint="(share)" value={sp.target_irr}
+            <PctField label={figureName('target_equity_irr')} value={sp.target_irr}
                       errors={e('solve_ppa.target_irr')}
                       onChange={v => set('solve_ppa', withKey(sp, 'target_irr', v))} />
             <NumField label="Target year" hint="(operating year)" int value={sp.target_year}
@@ -618,6 +664,8 @@ export default function FinanceInputsEditor() {
         : 'Finance inputs saved. Run the investment case for results on them.' })
       await qc.invalidateQueries({ queryKey: stateKey })
       await qc.invalidateQueries({ queryKey: nk(project, 'results', 'investment_case') })
+      // The study basis's cost basis reads the money year (DC40B-BASIS-1).
+      await qc.invalidateQueries({ queryKey: studyBasisKey(project) })
     } catch (e) {
       if (e instanceof StaleEditError) { setStale(true); return }
       if (e instanceof SolverInFlightError) {
@@ -647,7 +695,7 @@ export default function FinanceInputsEditor() {
       {stale && (
         <div role="alert" className="text-warn" data-testid="fi-stale">
           The finance inputs changed elsewhere since you opened them; your edits were not saved.{' '}
-          <button type="button" className="underline" onClick={() => { void reload() }}>
+          <button type="button" className={ACTION} onClick={() => { void reload() }}>
             Reload the finance inputs</button>
         </div>
       )}
@@ -662,7 +710,7 @@ export default function FinanceInputsEditor() {
       {draft === null ? (
         <div className="space-y-1" data-testid="fi-none">
           <p className="text-muted">No finance inputs are stated for this project.</p>
-          <button type="button" className="underline" onClick={() => setDraft({})}>
+          <button type="button" className={ACTION} onClick={() => setDraft({})}>
             State the finance inputs</button>
         </div>
       ) : (
@@ -675,10 +723,10 @@ export default function FinanceInputsEditor() {
             <button type="button" className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"
                     disabled={blocked || saving} onClick={() => { void save(draft) }}>
               Save the finance inputs</button>
-            <button type="button" className="underline" onClick={() => { void reload() }}>
+            <button type="button" className={ACTION} onClick={() => { void reload() }}>
               Discard changes</button>
             {state.data?.finance != null && (
-              <button type="button" className="underline" disabled={saving}
+              <button type="button" className={ACTION} disabled={saving}
                       onClick={() => { void save(null) }}>Remove the finance inputs</button>
             )}
           </div>

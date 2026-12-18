@@ -7,10 +7,12 @@ CONTROL_TOOLS = frozenset({
     "start_experiment", "prepare_experiment", "list_experiments", "get_experiment",
     "advance_experiment", "refresh_experiment", "cancel_experiment", "reconcile_experiment",
     "compare_experiments", "export_experiment_comparison",
+    "compare_sensitivities", "export_sensitivity_comparison",
     "list_tasks", "find_capabilities", "start_task", "get_task", "resume_task", "cancel_task", "resolve_task_step",
     "get_file_delivery", "inspect_import", "preview_project_changes", "apply_project_changes", "create_chart", "build_delivery",
     "ask_user", "use_skill", "start_workflow", "advance_workflow", "end_workflow",
     "set_goal", "pause_goal", "complete_goal",
+    "propose_memory", "recall_memory",
     "read_result",
     "get_component_schema",
     "resolve_project_target",
@@ -18,6 +20,10 @@ CONTROL_TOOLS = frozenset({
     "list_result_views",
     "use_toolset", "project_readiness", "wait_for_job", "get_study_evidence",
 })
+# Tools offered only in a harness run's own turns (`session.stage_tools`),
+# never in chat: issue 09's ledger write works only inside a research turn.
+STAGE_ONLY_TOOLS = frozenset({"record_source", "propose_cases"})
+
 DOMAINS = ("all", "project", "network", "simulation", "results", "gridspine")
 _PROJECT = frozenset({
     "list_projects", "list_scenarios", "create_scenario", "create_project_from_template",

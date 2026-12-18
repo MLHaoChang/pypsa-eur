@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant now checks eight campus tools (save, draft, library set and reset, island config, island study, grid limit set and reset) by reading the saved file back after the call, so a "done" that left the wrong file contents no longer reads as completed.

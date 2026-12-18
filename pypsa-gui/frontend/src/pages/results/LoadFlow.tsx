@@ -7,19 +7,26 @@ import {
 } from 'recharts'
 import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { resultsApi } from '../../api/simulation'
+import { resultsApi, isPricesWithheld, type AcPfConvergenceRow } from '../../api/simulation'
 import { networkApi } from '../../api/network'
+import { displayedResultsApi } from '../../api/displayedResults'
 import type { Bus } from '../../api/types'
 import { type TSPayload, fmtPower, shortStamp, downloadCSV, KPI, ChartActions, Seg,
-  CHART_GRID, CHART_AXIS, CHART_LEGEND, CHART_TOOLTIP, yAxisLabel,
-  useSeasonalViewMode, SeasonalLineCardGrid, WindowCapBanner,
-  WEEKLY_MIN_DAYS, MONTHLY_MIN_DAYS } from './shared'
+  CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_LEGEND, CHART_TOOLTIP, yAxisLabel,
+  useSeasonalViewMode, SeasonalLineCardGrid, seasonalReportTable, thinNoteText, WindowCapBanner,
+  WEEKLY_MIN_DAYS, MONTHLY_MIN_DAYS, CHART_HEIGHT, SERIES_TOKENS, SERIES_COLOURS, seriesDash, carrierColour, ChartFrame } from './shared'
+import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
 import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import { useUIStore } from '../../store/uiStore'
+import { readOnlyMessage } from '../../utils/mutationGuard'
 import ResultState, { StatePill } from '../../components/ResultState'
 import { nk } from '../../utils/queryKeys'
+import { acPfConvergenceText } from '../../utils/acPfConvergence'
 import { openPanel } from './openPanel'
+import { withheldCell } from './sectionWords'
+import { resultsEvidenceApi } from '../../api/resultsEvidence'
+import { useHubTemplate } from '../hubDesign/useHubData'
 
 // Branch loading is the native, source-attested server projection used by
 // get_loadflow_summary. Bus/reactive/voltage/loss diagnostics retain their
@@ -34,22 +41,46 @@ import { openPanel } from './openPanel'
 const SHOW_RETIRED_SECTIONS = false as boolean
 
 /** The one Run entry, here: the header's Run through the gate (pre-save, enqueue, log).
- *  It runs the whole solve again; AC power flow follows only when it is switched on. */
-function RunAgain({ acPfAvailable }: { acPfAvailable: boolean }) {
+ *  It runs the whole solve again; AC power flow follows only when it is switched on.
+ *  A network with no lines or transformers has no load flow to switch on: the
+ *  "Not applicable" statement below is then the only reason given, and an Energy
+ *  Hub points to Grid study. */
+function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean, from: number, to: number, enabled: boolean }) {
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
+  const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
+  const project = useUIStore(s => s.currentProject)
+  const source = useUIStore(s => s.resultSource)
+  const isHub = !!useHubTemplate().template
+  // Same key as BranchLoading's read, so this shares its request.
+  const { data: evidence } = useQuery({
+    queryKey: nk(project, 'results', 'loadflow-view', source, from, to),
+    queryFn: () => resultsEvidenceApi.loadflow(source, from, to),
+    enabled: enabled && !!project,
+  })
+  const noBranches = evidence?.status === 'unavailable' && evidence.unavailable_kind === 'no_ac_branches'
+  const title = noBranches
+    ? 'Runs the whole solve again'
+    : 'Runs the whole solve again: the optimisation, then AC power flow when it is switched on'
   return (
     <div data-testid="loadflow-run-again" className="flex flex-1 flex-wrap items-center gap-2 px-3 text-[11px]">
       <button type="button" data-testid="loadflow-run-again-btn" onClick={requestRunSolve}
-        title="Runs the whole solve again: the optimisation, then AC power flow when it is switched on"
-        className="rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3">
+        disabled={viewer}
+        title={viewer ? readOnlyMessage('viewer') ?? title : title}
+        className="rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:opacity-50 disabled:cursor-not-allowed">
         Run again
       </button>
-      <span className="text-muted">Runs the whole solve again{acPfAvailable ? '' : '; AC power flow follows when switched on'}.</span>
-      {!acPfAvailable && (
+      <span className="text-muted">Runs the whole solve again{acPfAvailable || noBranches ? '' : '; AC power flow follows when switched on'}.</span>
+      {noBranches && isHub && (
+        <button type="button" data-testid="loadflow-open-grid-study" className="text-link underline underline-offset-2"
+          onClick={() => openPanel('scenarios', 'campusStudy')}>
+          Grid checks are in Grid study ›
+        </button>
+      )}
+      {!acPfAvailable && !noBranches && (
         <>
           <StatePill state="not_modelled" />
           <span className="text-muted">AC power flow was not part of this run.</span>
-          <button type="button" data-testid="loadflow-switch-on-acpf" className="text-accent hover:underline"
+          <button type="button" data-testid="loadflow-switch-on-acpf" className="text-link underline underline-offset-2"
             onClick={() => openPanel('scenarios', 'simparams')}>
             Switch it on under What the Run computes › Load flow ›
           </button>
@@ -71,7 +102,15 @@ export default function LoadFlow() {
   // per-snapshot queries below can be windowed before any payload exists.
   const { win, winValid, fetchRange } = useResultsWindow(currentProject)
   const { data: acPfStatus } = useQuery({ queryKey: nk(currentProject, 'results', 'ac_pf', 'status'), queryFn: resultsApi.getAcPfStatus })
+  const acPfText = acPfConvergenceText(acPfStatus)
   const acPfAvailable = !!acPfStatus?.available
+  // Same key as RunAgain's and BranchLoading's read, so this shares their request.
+  const { data: branchEvidence } = useQuery({
+    queryKey: nk(currentProject, 'results', 'loadflow-view', resultSource, win.from, win.to),
+    queryFn: () => resultsEvidenceApi.loadflow(resultSource, win.from, win.to),
+    enabled: winValid && !!currentProject,
+  })
+  const networkHasNoBranches = branchEvidence?.status === 'unavailable' && branchEvidence.unavailable_kind === 'no_ac_branches'
 
   const { data: linesTS } = useQuery({
     queryKey: nk(currentProject, 'results', 'lines', resultSource, win.from, win.to),
@@ -90,15 +129,25 @@ export default function LoadFlow() {
   // zeros. Pin to 'lopf' regardless of the active view toggle so the price
   // chart and table stay meaningful even when the user is inspecting AC PF
   // results elsewhere on the page.
-  const { data: priceTS } = useQuery({
+  const { data: priceRaw } = useQuery({
     queryKey: nk(currentProject, 'results', 'prices', 'lopf', win.from, win.to),
     queryFn: () => resultsApi.getPrices('lopf', fetchRange),
     enabled: winValid,
   })
+  // assistant-assurance 17: a MIP's withheld prices are no prices here; this tab
+  // shows none (they live in the Prices tab, which says why).
+  const priceTS = isPricesWithheld(priceRaw) ? null : priceRaw
   // CO₂ emissions per-carrier + per-generator, plus shadow price of any
   // primary-energy CO₂ cap. Backend reads dispatched energy × carrier
   // intensity / efficiency. Same source as LOPF dispatch (LP stage).
-  const { data: emissions } = useQuery({ queryKey: nk(currentProject, 'results', 'emissions'), queryFn: resultsApi.getEmissions })
+  // The Emissions tab's bound view, under its query key: one fetch, one toast and
+  // one binding for both tabs (A5.2 S3b). A failed read leaves `emissions`
+  // undefined, so the CO₂ section stays hidden rather than reading as no cap.
+  const { data: displayedEmissions } = useQuery({
+    queryKey: nk(currentProject, 'results', 'displayed', 'emissions'),
+    queryFn: displayedResultsApi.emissions,
+  })
+  const emissions = displayedEmissions?.data
   // Per-carrier KPIs (CF / curtailment / market value / revenue). Wraps
   // PyPSA's n.statistics helpers.
   const { data: carrierKpis } = useQuery({ queryKey: nk(currentProject, 'results', 'carrier_kpis'), queryFn: resultsApi.getCarrierKpis })
@@ -348,12 +397,13 @@ export default function LoadFlow() {
   // identify the marginal generator + classify the spike. 2000 is a useful
   // default — well above normal merit-order prices, below typical VOLL.
   const [driverThreshold, setDriverThreshold] = useState<number>(2000)
-  const { data: priceDrivers } = useQuery({
+  const { data: driversRaw } = useQuery({
     queryKey: nk(currentProject, 'results', 'price_drivers', driverThreshold),
     queryFn: () => resultsApi.getPriceDrivers(driverThreshold, 200),
     // Only worth firing when prices exist. Re-runs when threshold changes.
     enabled: !!priceTS,
   })
+  const priceDrivers = isPricesWithheld(driversRaw) ? null : driversRaw
 
   // When there are many buses, the legend turns into clutter and the colour
   // palette wraps. Cap the per-bus chart at the top-N by mean |price| —
@@ -412,7 +462,7 @@ export default function LoadFlow() {
 
 
   return (
-    <div className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
+    <div data-testid="results-view-loadflow" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
 
       {/* ── Truncated-window banner (FIX 1 secondary, results-tabs-window
           final review) — a narrow-but-wide window can still hit the
@@ -427,8 +477,8 @@ export default function LoadFlow() {
       {/* ── KPI strip ─────────────────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Network</h3>
-          <RunAgain acPfAvailable={acPfAvailable} />
+          <h3 className="text-h3 font-semibold text-text">Network</h3>
+          <RunAgain acPfAvailable={acPfAvailable} from={win.from} to={win.to} enabled={winValid} />
           {/* Result-source toggle. Hidden when Stage 2 hasn't run yet — the
               backend would just return the same LOPF data either way, so
               giving the user a no-op pill would be misleading. Same store
@@ -447,7 +497,7 @@ export default function LoadFlow() {
                 className={`px-2.5 py-1 transition-colors ${
                   resultSource === 'ac_pf' ? 'bg-accent text-white' : 'bg-bg text-muted hover:text-text'
                 }`}
-                title={`AC Power Flow results (${acPfStatus?.converged_count ?? 0}/${acPfStatus?.total_snapshots ?? 0} converged)`}
+                title={`AC Power Flow results (${acPfText.short})`}
               >AC PF</button>
             </div>
           )}
@@ -490,7 +540,7 @@ export default function LoadFlow() {
       {SHOW_RETIRED_SECTIONS && emissions && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">CO₂ emissions</h3>
+            <h3 className="text-h3 font-semibold text-text">CO₂ emissions</h3>
             {emissions.cap.active && emissions.cap.cap_tCO2 != null && (
               <span className="text-[10px] text-muted">
                 Active cap: <span className="font-mono text-text">{emissions.cap.cap_tCO2.toLocaleString(undefined, { maximumFractionDigits: 1 })} tCO₂</span>
@@ -505,9 +555,9 @@ export default function LoadFlow() {
             {emissions.cap.active && (
               <>
                 <KPI label="Shadow price (marginal abatement)"
-                     value={emissions.cap.shadow_price_eur_per_tCO2 != null
-                       ? `${emissions.cap.shadow_price_eur_per_tCO2.toFixed(2)} €/tCO₂`
-                       : '—'} />
+                     {...(emissions.cap.shadow_price_eur_per_tCO2 != null
+                       ? { value: `${emissions.cap.shadow_price_eur_per_tCO2.toFixed(2)} €/tCO₂` }
+                       : NOT_RECORDED_KPI)} />
                 <KPI label="Cap slack"
                      value={emissions.cap.slack_tCO2 != null
                        ? `${emissions.cap.slack_tCO2.toLocaleString(undefined, { maximumFractionDigits: 1 })} tCO₂`
@@ -515,9 +565,10 @@ export default function LoadFlow() {
               </>
             )}
           </div>
+          <NotRecordedNote show={emissions.cap.active && emissions.cap.shadow_price_eur_per_tCO2 == null} />
           {emissions.total_tCO2 === 0 ? (
             <p className="text-[11px] text-muted mt-2">
-              All dispatched carriers have <code>co2_emissions = 0</code>. Set per-carrier
+              All dispatched carriers have a CO₂ emissions factor of 0. Set per-carrier
               emission intensities (tCO₂/MWh of primary energy) in the Carriers tab to
               activate this report.
             </p>
@@ -588,7 +639,7 @@ export default function LoadFlow() {
       {carrierKpis && carrierKpis.rows.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Carrier KPIs ({carrierKpis.rows.length})</h3>
+            <h3 className="text-h3 font-semibold text-text">Carrier KPIs ({carrierKpis.rows.length})</h3>
             <button
               onClick={() => {
                 if (!carrierKpis) return
@@ -601,8 +652,9 @@ export default function LoadFlow() {
                     r.capacity_factor_pct.toFixed(2),
                     r.curtailment_mwh.toFixed(2),
                     r.curtailment_pct.toFixed(2),
-                    r.market_value_eur_per_mwh.toFixed(3),
-                    r.revenue_eur.toFixed(2),
+                    // A withheld figure (integer solve) is an empty cell, never 0.
+                    r.market_value_eur_per_mwh?.toFixed(3) ?? null,
+                    r.revenue_eur?.toFixed(2) ?? null,
                   ]),
                 )
                 toast.success(`Exported ${carrierKpis.rows.length} rows`)
@@ -635,8 +687,16 @@ export default function LoadFlow() {
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.capacity_factor_pct.toFixed(1)}</td>
                     <td className="px-2 py-1 font-mono text-[11px] text-right">{r.curtailment_mwh.toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
                     <td className={`px-2 py-1 font-mono text-[11px] text-right ${r.curtailment_pct > 50 ? 'text-warn' : ''}`}>{r.curtailment_pct.toFixed(1)}</td>
-                    <td className="px-2 py-1 font-mono text-[11px] text-right">{r.market_value_eur_per_mwh.toFixed(2)}</td>
-                    <td className={`px-2 py-1 font-mono text-[11px] text-right ${r.revenue_eur < 0 ? 'text-danger' : ''}`}>{r.revenue_eur.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+                    <td className="px-2 py-1 font-mono text-[11px] text-right">
+                      {r.market_value_eur_per_mwh == null
+                        ? <span className="text-muted">{withheldCell(carrierKpis.price_limit)}</span>
+                        : r.market_value_eur_per_mwh.toFixed(2)}
+                    </td>
+                    <td className={`px-2 py-1 font-mono text-[11px] text-right ${r.revenue_eur != null && r.revenue_eur < 0 ? 'text-danger' : ''}`}>
+                      {r.revenue_eur == null
+                        ? <span className="text-muted">{withheldCell(carrierKpis.price_limit)}</span>
+                        : r.revenue_eur.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -659,7 +719,7 @@ export default function LoadFlow() {
       {lineDuals && lineDuals.rows.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Line congestion (LP duals)</h3>
+            <h3 className="text-h3 font-semibold text-text">Line congestion (LP duals)</h3>
             {lineDuals.total_congestion_rent_eur > 0 && (
               <span className="text-[10px] text-muted">
                 Total congestion rent:{' '}
@@ -677,7 +737,7 @@ export default function LoadFlow() {
               <thead className="sticky top-0 bg-bg-2 z-10">
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Line</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">s_nom (MW)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Rating (MW)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Snapshots where the line was at +/- capacity (|mu| > 1e-6).">Binding</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Peak shadow price across all snapshots. The most an extra MW of capacity would be worth at any single hour.">Max mu (€/MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Average shadow price across binding snapshots only.">Mean mu when binding</th>
@@ -717,7 +777,7 @@ export default function LoadFlow() {
             </table>
           </div>
           <p className="text-[10px] text-muted mt-1.5">
-            Shadow prices are the LP duals of the s_nom capacity constraint — €/MWh marginal
+            Shadow prices are the LP duals of the rating constraint — €/MWh marginal
             benefit of one additional MW of line capacity. A line that binds at €1000/MWh in
             46 hours is roughly worth €46k/MW-year more capacity than one that never binds.
           </p>
@@ -732,7 +792,7 @@ export default function LoadFlow() {
       {ucResults && ucResults.n_committable > 0 && ucResults.generators.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Unit Commitment ({ucResults.n_committable})</h3>
+            <h3 className="text-h3 font-semibold text-text">Must start and stop (unit commitment) · {ucResults.n_committable}</h3>
             <button
               onClick={() => {
                 if (!ucResults) return
@@ -760,12 +820,12 @@ export default function LoadFlow() {
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Generator</th>
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">p_nom (MW)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Capacity (MW)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Starts</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Shuts</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Hours on</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Energy dispatched / (p_nom × hours_on). The operational CF when the unit was committed.">CF when on</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="start_up_cost × n_starts + shut_down_cost × n_shuts">UC cost (€)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Energy dispatched / (capacity × hours on). The operational CF when the unit was committed.">CF when on</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="start-up cost × starts + shut-down cost × shut-downs">UC cost (€)</th>
                 </tr>
               </thead>
               <tbody>
@@ -822,7 +882,7 @@ export default function LoadFlow() {
                           </td>
                           {sampledIndices.map(ti => {
                             const v = grid.data[ti]?.[gi] ?? 0
-                            const bg = v > 0.5 ? '#16a34a' : '#e5e7eb'
+                            const bg = v > 0.5 ? 'var(--color-success)' : 'var(--color-border)'
                             return (
                               <td key={ti} title={`${grid.index[ti]}: ${v > 0.5 ? 'on' : 'off'}`}
                                   style={{ background: bg, width: 3, height: 12, padding: 0 }} />
@@ -835,8 +895,8 @@ export default function LoadFlow() {
                 </div>
                 <p className="text-[10px] text-muted mt-1">
                   Green = on, grey = off. Many short on-off cycles suggest tight min-up/min-down
-                  time constraints or marginal economics — review <code>start_up_cost</code> and
-                  <code>min_up_time</code> on those generators.
+                  time constraints or marginal economics — review the start-up cost and
+                  minimum up time on those generators.
                 </p>
               </div>
             )
@@ -848,9 +908,13 @@ export default function LoadFlow() {
       {/* Always rendered when a solved network is available; shows zeros +
           hint when transmission_losses was off on the last run. The
           per-branch table only appears when there's data to show. */}
+      {/* No branches, nothing to lose energy on: the Not applicable statement
+          above already says so, and "turn on in Solver settings" would be a
+          dead end. */}
+      {!networkHasNoBranches && (
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Transmission losses</h3>
+          <h3 className="text-h3 font-semibold text-text">Transmission losses</h3>
         </div>
         {lossesNotModelled ? (
           <ResultState state="not_modelled" reason="Transmission losses were not modelled in this run."
@@ -892,6 +956,7 @@ export default function LoadFlow() {
           </div>
         )}
       </section>
+      )}
 
       {/* ── LP-modelled vs Real (AC PF) losses comparison ────── */}
       {/* Only when Stage 2 is available — without it there's no comparison
@@ -900,7 +965,7 @@ export default function LoadFlow() {
           PyPSA's Newton-Raphson computed. */}
       {acPfAvailable && lossesLopf && lossesAcPf && (
         <section>
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2">Loss comparison — LP model vs AC PF</h3>
+          <h3 className="text-h3 font-semibold text-text mb-2">Loss comparison — LP model vs AC PF</h3>
           <div className="grid grid-cols-2 gap-2">
             <div className="border border-border rounded p-2">
               <p className="text-[10px] text-muted uppercase tracking-wider mb-1">LOPF (LP approximation)</p>
@@ -936,14 +1001,17 @@ export default function LoadFlow() {
           endpoint. Hidden when Stage 2 hasn't run since the last solve. */}
       {acPfStatus?.available && (
         <section>
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2">AC Power Flow status</h3>
-          <div className="grid grid-cols-3 gap-2">
-            <KPI label="Snapshots converged"
-              value={`${acPfStatus.converged_count} / ${acPfStatus.total_snapshots}`} />
+          <h3 className="text-h3 font-semibold text-text mb-2">AC Power Flow status</h3>
+          <div className="grid grid-cols-4 gap-2">
+            <KPI label="Snapshots converged" value={acPfText.kpi} />
             <KPI label="Slack bus" value={acPfStatus.slack_bus_used ?? '—'} />
             <KPI label="VOLL slacks stripped"
               value={`${(acPfStatus.stripped_voll_slacks ?? []).length}`} />
+            <SeededByKPI seededBy={acPfStatus.seeded_by ?? []} />
           </div>
+          {acPfText.note && (
+            <p className="text-[11px] text-muted mt-2">{acPfText.note}</p>
+          )}
           {/* List of non-converged snapshots — clickable to jump the canvas's
               snapshot picker there so the user can inspect the LP fallback. */}
           {(() => {
@@ -951,14 +1019,16 @@ export default function LoadFlow() {
             // legacy `converged_per_snapshot` dict can't disambiguate same-iso
             // entries from different periods — indexOf would always pick
             // period 0's row. The list carries `period` so we can match both.
-            type ConvRow = { snapshot: string; period?: number | string | null; ok: boolean }
-            const list = (acPfStatus.converged_list ?? []) as ConvRow[]
-            const failedList: ConvRow[] = list.length > 0
-              ? list.filter(r => !r.ok)
+            // Only a reported failure (`ok === false`) is listed; unknown
+            // (`ok: null`, AA-12) is neither failed nor converged.
+            const list = acPfStatus.converged_list ?? []
+            const failedList: AcPfConvergenceRow[] = list.length > 0
+              ? list.filter(r => r.ok === false)
               : Object.entries(acPfStatus.converged_per_snapshot ?? {})
-                  .filter(([, ok]) => !ok)
+                  .filter(([, ok]) => ok === false)
                   .map(([iso]) => ({ snapshot: iso, ok: false }))
             if (failedList.length === 0) {
+              if ((acPfStatus.unknown_count ?? 0) > 0) return null
               return <p className="text-[11px] text-muted mt-2">All snapshots converged.</p>
             }
             // Build a lookup keyed by `period|iso` (or just iso for flat) so
@@ -1012,7 +1082,7 @@ export default function LoadFlow() {
       {acPfAvailable && busVoltageStats && busVoltageStats.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Bus voltage · AC PF ({busVoltageStats.length})</h3>
+            <h3 className="text-h3 font-semibold text-text">Bus voltage · AC PF ({busVoltageStats.length})</h3>
             <button
               onClick={() => {
                 if (!busVoltageStats) return
@@ -1031,7 +1101,7 @@ export default function LoadFlow() {
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Bus</th>
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">v_nom (kV)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Nominal voltage (kV)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Min (p.u.)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Max (p.u.)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Mean (p.u.)</th>
@@ -1055,8 +1125,10 @@ export default function LoadFlow() {
             </table>
           </div>
           {voltageChart && voltageChart.cols.length > 0 && (
-            <div>
-              <div className="flex items-center justify-end mb-1">
+            <ChartFrame className="mt-3" testId="bus-voltage-chart" title="Bus voltage over time"
+              hint={voltageChart.busTotal > voltageChart.cols.length
+                ? `top ${voltageChart.cols.length} of ${voltageChart.busTotal} buses by deviation from 1.0 p.u.` : undefined}
+              right={
                 <ChartActions
                   chartRef={voltageChartRef}
                   onExportCSV={() => {
@@ -1066,43 +1138,61 @@ export default function LoadFlow() {
                         [r.snapshot, ...voltageChart.cols.map(c => r[c] ?? '')]))
                     toast.success('Exported')
                   }}
-                  filename="results_bus_voltage" />
-              </div>
+                  filename="results_bus_voltage"
+                  report={(() => {
+                    const busNote = voltageChart.busTotal > voltageChart.cols.length
+                      ? `top ${voltageChart.cols.length} of ${voltageChart.busTotal} buses by deviation from 1.0 p.u.` : undefined
+                    if (lfMode !== 'timeframe') {
+                      const t = seasonalReportTable(voltageChart.rows, voltageChart.cols, lfMode)
+                      return {
+                        view: 'load-flow', figure: `bus_voltage_${lfMode}`, unit: 'p.u.',
+                        columns: t.columns, rows: t.rows, panels: true,
+                        note: [busNote, `averaged ${lfMode === 'weekly' ? 'week' : 'month'} per season`].filter(Boolean).join(' · '),
+                      }
+                    }
+                    return {
+                      view: 'load-flow', figure: 'bus_voltage_hourly', unit: 'p.u.',
+                      columns: ['snapshot', ...voltageChart.cols],
+                      rows: thinRows(voltageChart.rows).map(r => [r.snapshot, ...voltageChart.cols.map(c => r[c] ?? null)]),
+                      rowsTotal: voltageChart.rows.length,
+                      note: [busNote, thinNoteText(voltageChart.rows)].filter(Boolean).join(' · ') || undefined,
+                    }
+                  })()} />
+              }>
               <div ref={voltageChartRef}>
                 {lfMode !== 'timeframe' ? (
                   <SeasonalLineCardGrid
                     mode={lfMode}
                     rows={voltageChart.rows}
                     cols={voltageChart.cols}
-                    colors={['#dc2626', '#0ea5e9', '#16a34a', '#d97706', '#7c3aed', '#db2777', '#0891b2', '#65a30d']}
+                    colors={SERIES_COLOURS}
+                    dashed
                     unit="p.u."
                     valueFormatter={(v: number) => `${v.toFixed(4)} p.u.`}
                     height={170}
                   />
                 ) : (
-                  <ResponsiveContainer width="100%" height={200}>
-                    <LineChart data={voltageChart.rows} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
+                  <>
+                  <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
+                    <LineChart data={thinRows(voltageChart.rows)} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
                       <CartesianGrid {...CHART_GRID} />
-                      <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
+                      <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(voltageChart.rows).length)} />
                       <YAxis {...CHART_AXIS} domain={['auto', 'auto']}
                         label={yAxisLabel('p.u.')} />
                       <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(4)} p.u.`} />
                       <Legend {...CHART_LEGEND} />
                       {voltageChart.cols.map((c, i) => (
                         <Line key={c} type="monotone" dataKey={c} name={c}
-                              stroke={['#dc2626', '#0ea5e9', '#16a34a', '#d97706', '#7c3aed', '#db2777', '#0891b2', '#65a30d'][i % 8]}
+                              stroke={SERIES_COLOURS[i % SERIES_TOKENS]} strokeDasharray={seriesDash(i + Math.floor(i / SERIES_TOKENS))}
                               strokeWidth={1.4} dot={false} />
                       ))}
                     </LineChart>
                   </ResponsiveContainer>
+                  <ThinNote rows={voltageChart.rows} />
+                  </>
                 )}
               </div>
-            </div>
-          )}
-          {voltageChart && voltageChart.busTotal > voltageChart.cols.length && (
-            <p className="text-[10px] text-muted mt-1">
-              Showing top {voltageChart.cols.length} of {voltageChart.busTotal} buses by deviation from 1.0 p.u.
-            </p>
+            </ChartFrame>
           )}
         </section>
       )}
@@ -1111,7 +1201,7 @@ export default function LoadFlow() {
       {acPfAvailable && lineReactiveStats && lineReactiveStats.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Lines · reactive power · AC PF ({lineReactiveStats.length})</h3>
+            <h3 className="text-h3 font-semibold text-text">Lines · reactive power · AC PF ({lineReactiveStats.length})</h3>
             <button
               onClick={() => {
                 if (!lineReactiveStats) return
@@ -1151,7 +1241,7 @@ export default function LoadFlow() {
       {acPfAvailable && trafoReactiveStats && trafoReactiveStats.length > 0 && (
             <section>
               <div className="flex items-center justify-between mb-2">
-                <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Transformers · reactive power · AC PF ({trafoReactiveStats.length})</h3>
+                <h3 className="text-h3 font-semibold text-text">Transformers · reactive power · AC PF ({trafoReactiveStats.length})</h3>
                 <button
                   onClick={() => {
                     if (!trafoReactiveStats) return
@@ -1200,7 +1290,7 @@ export default function LoadFlow() {
       {SHOW_RETIRED_SECTIONS && priceChart && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">
+            <h3 className="text-h3 font-semibold text-text">
               Hourly marginal price
               {priceView === 'per_bus' && priceChart.busTotal > priceChart.cols.length && (
                 <span className="ml-2 text-[10px] font-normal text-muted">
@@ -1210,7 +1300,7 @@ export default function LoadFlow() {
             </h3>
             <div className="flex items-center gap-2">
               <div className="inline-flex rounded border border-border overflow-hidden text-[10px]"
-                title="LP dual = raw shadow price of the power-balance constraint (PyPSA n.buses_t.marginal_price). Merit order = LP dual + curtailment_cost subsidy added back at hours where a renewable was the marginal dispatch unit. Use Merit order to see the physical merit-order price without the curtailment-cost dispatch incentive.">
+                title="LP dual = raw shadow price of the power-balance constraint (PyPSA n.buses_t.marginal_price). Merit order = LP dual + curtailment cost subsidy added back at hours where a renewable was the marginal dispatch unit. Use Merit order to see the physical merit-order price without the curtailment-cost dispatch incentive.">
                 <button onClick={() => setPriceSource('lp')}
                   className={`px-2 py-0.5 transition-colors ${priceSource === 'lp' ? 'bg-accent text-white' : 'bg-bg text-muted hover:text-accent'}`}>
                   LP dual
@@ -1239,19 +1329,19 @@ export default function LoadFlow() {
           {priceSource === 'lp' && priceChart.negativeHours > 0 && (
             <div className="mb-2 text-[10px] text-muted italic">
               {priceChart.negativeHours} snapshot{priceChart.negativeHours === 1 ? '' : 's'} contain at least one
-              negative-price bus. This is the LP shadow price; setting <code>curtailment_cost</code> on renewables
+              negative-price bus. This is the LP shadow price; setting a curtailment cost on renewables
               subsidises their dispatch by that amount, which the LP dual reflects as a negative price when the
               renewable is marginal. Switch to <span className="font-medium">Merit order</span> to see prices
               without that subsidy.
             </div>
           )}
-          <ResponsiveContainer width="100%" height={200}>
+          <ResponsiveContainer width="100%" height={CHART_HEIGHT.md}>
             <LineChart
-              data={priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows}
+              data={thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows)}
               margin={{ top: 18, right: 4, left: 0, bottom: 0 }}
             >
               <CartesianGrid {...CHART_GRID} />
-              <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} />
+              <XAxis dataKey="snapshot" tickFormatter={shortStamp} {...CHART_AXIS} {...timeAxis(thinRows(priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows).length)} />
               <YAxis {...CHART_AXIS} label={yAxisLabel('€/MWh')} />
               <RTooltip {...CHART_TOOLTIP} labelFormatter={shortStamp} formatter={(v: number) => `${v.toFixed(2)} €/MWh`} />
               {priceView === 'per_bus' && priceChart.cols.length <= 8 && (
@@ -1259,20 +1349,17 @@ export default function LoadFlow() {
               )}
               {priceView === 'avg' ? (
                 <Line type="monotone" dataKey="avg" name="Average"
-                      stroke="#0ea5e9" strokeWidth={1.8} dot={false} />
+                      stroke={carrierColour('electricity')} strokeWidth={1.8} dot={false} />
               ) : (
                 priceChart.cols.map((c, i) => (
                   <Line key={c} type="monotone" dataKey={c} name={c}
-                        stroke={[
-                          '#dc2626', '#0ea5e9', '#16a34a', '#d97706', '#7c3aed',
-                          '#db2777', '#0891b2', '#65a30d', '#c2410c', '#6d28d9',
-                          '#e11d48', '#1d4ed8',
-                        ][i % 12]}
+                        stroke={SERIES_COLOURS[i % SERIES_TOKENS]} strokeDasharray={seriesDash(i + Math.floor(i / SERIES_TOKENS))}
                         strokeWidth={1.2} dot={false} />
                 ))
               )}
             </LineChart>
           </ResponsiveContainer>
+          <ThinNote rows={priceView === 'avg' ? priceChart.avgRows : priceChart.perBusRows} />
         </section>
       )}
 
@@ -1281,7 +1368,7 @@ export default function LoadFlow() {
       {SHOW_RETIRED_SECTIONS && priceTS && (
         <section>
           <div className="flex items-center gap-2 mb-2">
-            <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Price drivers</h3>
+            <h3 className="text-h3 font-semibold text-text">Price drivers</h3>
             <label className="text-[10px] text-muted ml-2">|price| ≥</label>
             <input type="number" step="100" min={0}
               value={driverThreshold}
@@ -1317,7 +1404,7 @@ export default function LoadFlow() {
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Price (€/MWh)</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Marginal gen</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Gen MC</th>
+                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Generator running cost</th>
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Dispatch</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Diagnosis</th>
                   </tr>
@@ -1354,5 +1441,15 @@ export default function LoadFlow() {
         </section>
       )}
     </div>
+  )
+}
+
+/** Seed tile: a count (names in the tooltip) so the value never outgrows its quarter-width tile. */
+function SeededByKPI({ seededBy }: { seededBy: string[] }) {
+  const n = seededBy.length
+  if (n === 0) return <KPI label="Seeded by" value="Flat start" hint="No active phase-shifting transformer: the flow started flat." />
+  return (
+    <KPI label="Seeded by" value="Linear estimate" sub={`${n} phase-shifting ${n === 1 ? 'transformer' : 'transformers'}`}
+      hint={`A linear power flow gave the starting point, because these transformers shift phase: ${seededBy.join(', ')}`} />
   )
 }

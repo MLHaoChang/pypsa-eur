@@ -25,6 +25,7 @@ Three properties carry the risk, and each has its own section below:
 """
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -824,3 +825,78 @@ def test_rename_is_allowed_in_web_mode_when_no_job_holds_the_project(
     monkeypatch.setattr(_sq.solve_queue, "list_jobs", lambda: [])
     project_registry.rename_project(db_session, project, "New Name")
     assert project.name == "New Name"
+
+
+# ── the path barrier: every allocation stays under projects_root ─────────────
+
+
+@pytest.mark.parametrize("hostile", ["..", "../Elsewhere", "../Projects-sibling", "/etc", "link", ".", "link/.."])
+def test_an_allocation_outside_the_projects_root_is_refused(
+    db_session, projects_root, monkeypatch, hostile
+):
+    """`safe_dir_name` already defuses these; the barrier holds if it ever did not, and the root itself is refused too."""
+    from services import storage_paths
+
+    outside = projects_root.parent / "Elsewhere"
+    outside.mkdir()
+    (projects_root / "link").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setattr(storage_paths, "unique_dir_name", lambda name, taken: name)
+    with pytest.raises(HTTPException) as exc:
+        storage_paths.allocate_storage_path(
+            db_session, _ORG, uuid.uuid4(), hostile, org_segment=False
+        )
+    assert exc.value.status_code == 400
+    assert exc.value.detail == {
+        "error_kind": "invalid_project_folder",
+        "message": f"'{hostile}' does not make a project folder name.",
+    }
+    assert sorted(p.name for p in projects_root.parent.iterdir()) == ["Elsewhere", "Projects"]
+
+
+def test_an_ordinary_name_still_allocates_under_the_root(db_session, projects_root):
+    from services import storage_paths
+
+    rel = storage_paths.allocate_storage_path(
+        db_session, _ORG, uuid.uuid4(), "../Belgium Grid", org_segment=False
+    )
+    assert rel == Path("_Belgium Grid")
+
+
+def test_a_drive_root_projects_root_still_allocates_and_an_escape_is_refused(
+    db_session, monkeypatch
+):
+    """Project-io 15: `realpath('/')` already ends in the separator, so a
+    `root + os.sep` prefix check refused every name under a drive root."""
+    from services import storage_paths
+
+    monkeypatch.setenv("PROJECTS_ROOT", os.sep)
+    get_settings.cache_clear()
+    try:
+        monkeypatch.setattr(storage_paths, "taken_names", lambda *a, **k: set())
+        rel = storage_paths.allocate_storage_path(
+            db_session, _ORG, uuid.uuid4(), "zz-drive-root-project-xyz", org_segment=False
+        )
+        assert rel == Path("zz-drive-root-project-xyz")
+        # An escape is still refused: a path that resolves to the root itself.
+        monkeypatch.setattr(storage_paths, "unique_dir_name", lambda name, taken: ".")
+        with pytest.raises(HTTPException) as exc:
+            storage_paths.allocate_storage_path(
+                db_session, _ORG, uuid.uuid4(), "x", org_segment=False
+            )
+        assert exc.value.status_code == 400
+    finally:
+        get_settings.cache_clear()
+
+
+def test_strictly_inside_handles_a_drive_root_and_refuses_escapes(tmp_path):
+    from services.storage_paths import _strictly_inside
+
+    root = os.path.realpath(os.sep)
+    assert _strictly_inside(os.path.join(root, "a"), root)
+    assert not _strictly_inside(root, root)
+    base = str(tmp_path / "Projects")
+    assert _strictly_inside(os.path.join(base, "a"), base)
+    assert not _strictly_inside(base, base)
+    assert not _strictly_inside(base + "-evil", base)
+    assert not _strictly_inside(str(tmp_path), base)
+    assert not _strictly_inside("relative", base)

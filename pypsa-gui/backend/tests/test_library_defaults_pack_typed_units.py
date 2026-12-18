@@ -16,6 +16,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pandas as pd
 import pypsa
 import pytest
 
@@ -24,7 +25,8 @@ from services.library.defaults_pack.loader import (
     CAPACITY_BASES, LEGACY_VERSIONS, DefaultsPackError, LegacyPackVersion, load_defaults_pack)
 
 TYPED = "2026-10-22"
-LATEST = "2026-10-26"      # money-year 01: the seed tariffs converted to 2025 money
+LATEST = "2026-12-13"      # DC coherence 19b: the IT hardware price (2026-12-07: chain 03's fuel cells)
+LATEST_REGIONAL = "2026-10-26"      # money-year 01: the seed tariffs converted to 2025 money
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 
 
@@ -220,7 +222,7 @@ def test_a_legacy_regional_version_is_refused_and_names_its_successor():
 
     with pytest.raises(LegacyPackVersion) as err:
         price_from_pack(_net(), "generators", "g", "onwind", version="2026-10-21", region="uk")
-    assert err.value.successor == LATEST    # the newest typed version shipped for the region
+    assert err.value.successor == LATEST_REGIONAL    # the newest typed version shipped for the region
 
 
 def test_the_legacy_set_is_pinned():
@@ -483,13 +485,31 @@ def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolyse
     from services.adequacy.redundancy import apply_redundancy_scenario
 
     before = json.loads((FIXTURES / "template_prices_before_typed_units.json").read_text())
-    now = {tid: _dump_priced(T.BUILDERS[tid]())
-           for tid in sorted(k for k in T.BUILDERS if k.startswith("eh_"))}
+    # The templates the fixture recorded; a template added since (eh_concentrator_staged) has no price before.
+    recorded = sorted(k for k in before if not k.startswith("redundancy:"))
+    assert set(recorded) <= set(T.BUILDERS)
+    now = {tid: _dump_priced(T.BUILDERS[tid]()) for tid in recorded}
     for sid in ("n1_generation", "n1_conversion", "parallel_storage@2"):
         n = T.BUILDERS["eh_datacenter"]()
         apply_redundancy_scenario(n, sid)
         now[f"redundancy:{sid}"] = _dump_priced(n)
     assert now.keys() == before.keys()
+    # The data centre's existing campus is typed sunk since WALK-IMPROVE-1 b
+    # (GK B2 condition 2 a): overnight cost 0 and nothing else, so it is
+    # priced now and was not before; capital_cost stays 0.
+    for key in [k for k in now if k == "eh_datacenter" or k.startswith("redundancy:")]:
+        sunk = {a: now[key].pop(a) for a in list(now[key]) if a.split(":", 1)[1] in T.DC_EXISTING
+                and a not in before[key]}
+        assert {a.split(":", 1)[1] for a in sunk} == set(T.DC_EXISTING), key
+        for a, row in sunk.items():
+            assert (row["overnight_cost"], row["capital_cost"], row["discount_rate"]) == (0.0, 0.0, 0.07), (key, a)
+    # DC chain 04 adds the smoothing battery after the fixture was recorded: a new
+    # asset, priced from the same battery pack row as bess_new (its 1 h differs).
+    same = ("lifetime", "fom_cost", "discount_rate", "overnight_cost")
+    for key in [k for k in now if k.startswith("eh_datacenter") or k.startswith("redundancy:")]:
+        new = now[key].pop("StorageUnit:bess_smoothing_new")
+        bess = next(v for a, v in now[key].items() if a.startswith("StorageUnit:bess_new"))
+        assert {c: new[c] for c in same} == {c: bess[c] for c in same}, key
     changed = []
     for template, assets in before.items():
         assert now[template].keys() == assets.keys(), template
@@ -573,3 +593,90 @@ def test_an_electric_input_bus_never_matches_an_output_basis():
     with pytest.raises(CapacityBasisMismatch):
         price_from_pack(n, "links", "mix", "fuel-cell", version=TYPED)
     assert n.links.equals(before), "a refusal writes nothing"
+
+
+# ── TC-02: a DC-rated PV row prices onto p_nom (the AC rating) by the DC/AC ratio ─
+
+def _solar_rows_dc(rows):
+    h = rows[0]
+    for r in rows[1:]:
+        if r[h.index("technology")] == "solar-utility":
+            r[h.index("capacity_basis")] = "output_electric_dc"
+
+
+def test_an_ac_pv_row_on_a_generator_is_unscaled_whatever_its_dc_ac_ratio():
+    from services.library.defaults_pack.pricing import price_from_pack
+
+    n = _net()
+    n.generators["dc_ac_ratio"] = float("nan")
+    n.generators.at["g", "dc_ac_ratio"] = 1.3
+    out = price_from_pack(n, "generators", "g", "solar-utility", version=TYPED)
+    assert out["scale"] == 1.0 and out["capacity_basis"] == "output_electric_ac"
+
+
+def test_a_dc_pv_row_is_scaled_by_the_generators_dc_ac_ratio(tmp_path, monkeypatch):
+    from services.asset_schema import provenance
+    from services.library.defaults_pack.pricing import price_from_pack
+
+    _copy_with(tmp_path, monkeypatch, _solar_rows_dc)
+    n = _net()
+    n.generators["dc_ac_ratio"] = float("nan")
+    n.generators.at["g", "dc_ac_ratio"] = 1.25
+    out = price_from_pack(n, "generators", "g", "solar-utility", version=TYPED)
+    assert out["scale"] == pytest.approx(1.25) and out["capacity_basis"] == "output_electric_dc"
+    assert n.generators.at["g", "overnight_cost"] == pytest.approx(
+        1.25 * _v("solar-utility.investment.overnight"))
+    row = next(r for r in load_defaults_pack(TYPED).cost_values
+               if r.key == "solar-utility.investment.overnight")
+    rec = provenance.get(n, "Generator", "g")["overnight_cost"]
+    assert rec["range"] == pytest.approx([row.range.low * 1.25, row.range.high * 1.25])
+    assert rec["dc_ac_ratio"] == pytest.approx(1.25), "the ratio it was priced with is recorded"
+
+
+@pytest.mark.parametrize("ratio,why", [
+    ("absent", "(not declared)"), (float("nan"), "(not declared)"), (float("inf"), "finite"),
+    (0.0, "above 0"), (-1.0, "above 0"), (3.5, "at most 3"), (125.0, "125 % is 1.25"),
+    ("abc", "expected a number")])
+def test_a_dc_pv_row_without_a_valid_dc_ac_ratio_refuses_and_writes_nothing(tmp_path, monkeypatch, ratio, why):
+    from services.library.defaults_pack.pricing import CapacityBasisMismatch, price_from_pack
+
+    _copy_with(tmp_path, monkeypatch, _solar_rows_dc)
+    n = _net()
+    if ratio != "absent":   # stored unchecked, as an import could
+        n.generators["dc_ac_ratio"] = pd.Series([ratio], index=n.generators.index, dtype=object)
+    before = n.generators.copy()
+    with pytest.raises(CapacityBasisMismatch, match="DC/AC ratio") as exc:
+        price_from_pack(n, "generators", "g", "solar-utility", version=TYPED)
+    assert why in str(exc.value)
+    assert n.generators.equals(before), "a refusal writes nothing, never prices at 1"
+
+
+@pytest.mark.parametrize("component,name", [("storage_units", "s"), ("links", "fc"), ("stores", "tank")])
+def test_a_dc_pv_row_on_a_class_without_a_dc_rating_refuses(tmp_path, monkeypatch, component, name):
+    from services.library.defaults_pack.pricing import SCALING_RULES, CapacityBasisMismatch, price_from_pack
+
+    _copy_with(tmp_path, monkeypatch, _solar_rows_dc)
+    assert SCALING_RULES[(component, "output_electric_dc")] == "refuse"
+    with pytest.raises(CapacityBasisMismatch):
+        price_from_pack(_net(), component, name, "solar-utility", version=TYPED)
+
+
+def test_the_scaling_table_has_an_explicit_dc_row_for_every_component():
+    from services.library.defaults_pack.pricing import SCALING_RULES, _rule_basis
+
+    assert _rule_basis("output_electric_ac") == "output_electric"
+    assert _rule_basis("output_electric_dc") == "output_electric_dc"
+    assert {c for c, b in SCALING_RULES if b == "output_electric_dc"} == {
+        "generators", "storage_units", "stores", "links"}
+
+
+def test_a_run_added_redundancy_candidate_never_reaches_a_dc_row():
+    """`redundancy` prices its candidates (gas genset, fuel cell, battery) at
+    `REDUNDANCY_PACK_VERSION`; none is DC-rated, so a candidate without the
+    column can never hit the DC refusal (TC-02 condition 4)."""
+    from services.adequacy.redundancy import REDUNDANCY_PACK_VERSION
+
+    pack = load_defaults_pack(REDUNDANCY_PACK_VERSION)
+    for tech in ("gas-genset", "fuel-cell", "battery"):
+        bases = {r.capacity_basis for r in pack.cost_values if r.key.startswith(f"{tech}.")}
+        assert "output_electric_dc" not in bases, tech

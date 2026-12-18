@@ -60,3 +60,47 @@ def test_the_menu_needs_no_llm_key(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     r = client.get("/api/chat/workflows", params={"context": "expert"})
     assert r.status_code == 200 and r.json()["workflows"]
+
+
+# ── DC study chain 35: the study chain is offered on data-centre projects only ──
+
+def _mark(project_storage_dir, name, template_id):
+    (project_storage_dir(name) / "eh_template.json").write_text(f'{{"id": "{template_id}"}}')
+
+
+@pytest.mark.parametrize("template_id", ["eh_datacenter", "eh_datacenter_staged"])
+@pytest.mark.parametrize("context", ["expert", "guided"])
+def test_a_member_of_a_dc_project_is_offered_the_study_chain(
+        client, api_project, project_storage_dir, template_id, context):
+    name = api_project("dc_menu")
+    _mark(project_storage_dir, name, template_id)
+    ids = _ids(client.get("/api/chat/workflows", params={"context": context, "project": name}).json())
+    assert "dc-study-chain" in ids
+    assert ids.index("dc-study-chain") == ids.index("hub-design") + 1
+
+
+@pytest.mark.parametrize("marker", ['{"id": "eh_site"}', None, "not json"])
+def test_a_non_dc_project_is_not_offered_the_study_chain(client, api_project, project_storage_dir, marker):
+    name = api_project("plain_menu")
+    if marker is not None:
+        (project_storage_dir(name) / "eh_template.json").write_text(marker)
+    ids = _ids(client.get("/api/chat/workflows", params={"context": "expert", "project": name}).json())
+    assert "dc-study-chain" not in ids and "hub-design" in ids
+
+
+def test_no_project_means_no_study_chain(client):
+    for context in ("unbound", "expert", "guided"):
+        assert "dc-study-chain" not in _ids(
+            client.get("/api/chat/workflows", params={"context": context}).json())
+
+
+def test_unknown_and_foreign_projects_answer_alike(client, other_org_client, api_project, project_storage_dir):
+    """No existence oracle: a project the caller cannot open and one that does
+    not exist give the same menu, the study chain hidden."""
+    name = api_project("dc_private")
+    _mark(project_storage_dir, name, "eh_datacenter")
+    foreign = other_org_client.get("/api/chat/workflows", params={"context": "expert", "project": name})
+    unknown = other_org_client.get("/api/chat/workflows", params={"context": "expert", "project": "no_such"})
+    assert foreign.status_code == unknown.status_code == 200
+    assert foreign.json() == unknown.json()
+    assert "dc-study-chain" not in _ids(foreign.json())

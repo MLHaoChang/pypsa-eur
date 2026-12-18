@@ -10,12 +10,17 @@ and the HTTP view is the stable `export_investment_case` projection.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
+from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
+
+logger = logging.getLogger(__name__)
 
 IC_REPORT_STORE_KEY = "investment_case_report"
 
@@ -126,13 +131,19 @@ def store_commercial_terms(store: dict, terms: dict | None) -> None:
 # did not establish them (plan C12, ADR-0001) — never 0.
 
 P4_SECTIONS: tuple[str, ...] = ("project", "debt", "tax", "participants", "gates")
+# Plain words: the chips show these notes (business-case 20, RAW-NAMES-1: no
+# phase codes). They feed no hash or digest, so rewording them leaves every
+# stored report current (GK B (80) C9; `test_ic_sensitivity_notes.py`).
 _SKIPPED_NOTES: dict[str, str] = {
-    "design": "P5+: the design solve is not part of the single-owner finance run (IC P4)",
-    "commercial": "P5+: the commercial summary joins the report in P7 (IC P4 values the "
-                  "stored ledger only)",
-    "dispatch_modes": "P5+: perfect-foresight vs realistic dispatch is not valued in P4",
-    "tax_equity": "P7: tax-equity structures are not modelled in P4",
-    "uncertainty": "P6: uncertainty is not modelled in P4",
+    "design": "Not part of the investment case: it values the solve as run and "
+              "does not optimise the design again",
+    "commercial": "Not shown in the investment case yet: it values the stored "
+                  "value-flow ledger only",
+    "dispatch_modes": "Not valued: the case uses the optimiser's perfect-foresight "
+                      "dispatch only",
+    "tax_equity": "Not modelled: tax-equity structures",
+    "uncertainty": "Sensitivities only: one driver at a time (see Sensitivities). "
+                   "Price paths, weather years and probabilities are not modelled",
 }
 # The dispatch the P4 finance case is valued on: the LP solve (perfect foresight).
 _MODE = "pf"
@@ -289,6 +300,17 @@ def _lcoe_inputs_block(result, case) -> dict[str, Any] | None:
             "inflation": _num(case.inputs.inflation)}
 
 
+def _lifecycle_cost_block(result) -> dict[str, Any]:
+    """The lifecycle-cost block (DC chain 44), or why it is not established."""
+    try:
+        return from_finance_result(result).to_dict()
+    except LifecycleCostRefused as e:
+        return {"not_established": str(e)}
+    except Exception as e:  # noqa: BLE001 — the block must never fail the report
+        logger.warning("lifecycle-cost block not established: %s", e, exc_info=True)
+        return {"not_established": f"error: {type(e).__name__}: {e}"}
+
+
 def _project_payload(result, case) -> dict[str, Any]:
     from services.finance.revenue_streams import revenue_by_stream
 
@@ -328,6 +350,10 @@ def _project_payload(result, case) -> dict[str, Any]:
         # figure uses (checked-results S8b); readers use `.get` (reports stored
         # before this lack the key: their LCOE cannot be rebuilt until re-run).
         "lcoe_inputs": _lcoe_inputs_block(result, case),
+        # The one lifecycle-cost definition (DC chain 44): the cost side before
+        # tax, debt and incentives, split by term, technology and year, at the
+        # case's WACC on the cash's basis, or `not_established` with the reason.
+        "lifecycle_cost": _lifecycle_cost_block(result),
         "solved_ppa_price": _num(m.get("solved_ppa_price")),
         "solve_ppa_status": m.get("solve_ppa_status"),
         # A price that zeroes the NPV but not at the case's own IRR (several
@@ -347,7 +373,7 @@ def _project_payload(result, case) -> dict[str, Any]:
         "lines_not_established": _lines_not_established(result),
         # The owner's operating cash by stream per year, a financial PPA as its two legs
         # (IPP ticket 05, G6); None when the operating cash is not established.
-        "revenue_streams": revenue_by_stream(result.op),
+        "revenue_streams": revenue_by_stream(result.op, escalation=case.inputs.escalation),
         # The discount rates the returns above use (the chat's cash attribution
         # discounts at the report's own cost of equity).
         "cost_of_equity": _num(fin.cost_of_equity),
@@ -482,21 +508,38 @@ def basis_statement(fin, base_year: int | None = None) -> str:
     (held flat to the base year, escalated from it at the case's rates), so when
     the currency year is not the base year the statement says that: "nominal
     basis, costs in real 2027 EUR (2020 price data)". Nothing is converted."""
-    if fin.currency_year is None:
-        money = f"{fin.currency} (currency year not stated)"
-    elif base_year is not None and int(base_year) != int(fin.currency_year):
-        return (f"{fin.price_basis} basis, {costs_money_words(fin, base_year)}")
-    else:
-        money = f"{fin.currency_year} {fin.currency}"
-    return f"{fin.price_basis} basis, {money}"
+    return f"{fin.price_basis} basis, {money_words(fin.currency, fin.currency_year, base_year)}"
+
+
+def money_year(currency_year: int | None, base_year: int | None = None) -> int | None:
+    """The year whose money the case's real figures are in: the base year when the
+    price data states another year (the money-year convention, `costs_money_words`),
+    the currency year otherwise, and None when no currency year is stated — never a
+    guessed year."""
+    if currency_year is None:
+        return None
+    return int(base_year) if base_year is not None else int(currency_year)
+
+
+def money_words(currency: str, currency_year: int | None, base_year: int | None = None) -> str:
+    """The money half of `basis_statement`: "2020 EUR", "costs in real 2027 EUR
+    (2020 price data)" or "EUR (currency year not stated)"."""
+    if currency_year is None:
+        return f"{currency} (currency year not stated)"
+    if base_year is not None and int(base_year) != int(currency_year):
+        return _costs_words(currency, currency_year, base_year)
+    return f"{currency_year} {currency}"
 
 
 def costs_money_words(fin, base_year: int) -> str:
     """"costs in real 2027 EUR (2020 price data)": how the typed upfront and
     operating costs are read — as real money of the base year, whatever year their
     price data states (the money-year convention; no price index is applied)."""
-    return (f"costs in real {int(base_year)} {fin.currency} "
-            f"({fin.currency_year} price data)")
+    return _costs_words(fin.currency, fin.currency_year, base_year)
+
+
+def _costs_words(currency: str, currency_year, base_year: int) -> str:
+    return f"costs in real {int(base_year)} {currency} ({currency_year} price data)"
 
 
 def _lcos_block(result) -> dict[str, Any]:
@@ -538,7 +581,21 @@ BASIS_TEXT = {
                             "without the island requirements)",
     "analytic": "compared with the same site's bill, commodity and connection lines without "
                 "the owner's assets (analytic basis: existing assets not re-dispatched)",
+    # A plant with no load: no bill to compare with (owner decision TRIAGE-1201,
+    # template-e2e 64). The words are pinned with the panel's in
+    # frontend/src/pages/results/investment/comparedWith.json.
+    "no_plant": "compared with no plant",
+    "existing_only": "compared with the existing equipment only",
 }
+
+
+
+def _basis_key(flags, site_today: bool) -> str:
+    """The BASIS_TEXT key of a counterfactual with a load: site today (without
+    island capability when its island rows were relaxed), or analytic."""
+    if not site_today:
+        return "analytic"
+    return "site_today_no_island" if "baseline_island_rows_relaxed" in flags else "site_today"
 
 
 def _counterfactual_block(result, case) -> dict[str, Any]:
@@ -551,7 +608,9 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
                          "the owner is the site party): incremental = total"}
     lines = [ln for t in case.counterfactual for ln in t.lines]
     site_today = "counterfactual_basis:site_today" in result.flags
-    from services.finance.baseline_text import flag_text
+    from services.finance.baseline_text import NO_LOAD_BASIS, flag_text
+
+    no_load = next((b for f, b in NO_LOAD_BASIS.items() if f in result.flags), None)
 
     return {
         "present": True,
@@ -559,8 +618,9 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
         # decision 2026-10-15): the site as it stands today (a baseline
         # re-solve), or the analytic one (no re-dispatch).
         "counterfactual_basis": "site_today" if site_today else "analytic",
-        "basis": BASIS_TEXT[("site_today_no_island" if "baseline_island_rows_relaxed"
-                             in result.flags else "site_today") if site_today else "analytic"],
+        # A plant with no load (template-e2e 64): `no_plant` or `existing_only`; None otherwise.
+        "no_load_basis": no_load,
+        "basis": BASIS_TEXT[no_load or _basis_key(result.flags, site_today)],
         "notes": [t for t in (flag_text(f) for f in result.flags) if t],
         # The template starts: one per period, plus one at each listed CO2
         # price year inside a period's span (H2e sub-templates); `n_lines`
@@ -581,12 +641,70 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
         "avoided_co2_cost": None
         if any(f.startswith("co2_price_not_applied:") for f in result.flags)
         else _avoided_co2(result),
+        # Grid-to-process 11: the incremental operating cash per year split
+        # into the energy bill, the lost production and the rest (they sum to
+        # it), and the lost product behind the lost-production line.
+        "incremental_split": _incremental_split(result),
+        "lost_product": _lost_product(case),
         # Whether the case prices CO2 at all, so a None above reads "not
         # established", never "none" (gatekeeper review of #305).
         "co2_priced": any(ln.key.startswith("co2:")
                           for t in (*case.templates, *case.counterfactual) for ln in t.lines)
         or any(f.startswith("co2_price_not_applied:") for f in result.flags),
     }
+
+
+#: The streams the incremental split counts as the energy bill: the tariff
+#: class (`cashflow.STREAM_CLASS`), the commodity and the network charges.
+ENERGY_BILL_STREAMS = tuple(sorted(k for k, v in STREAM_CLASS.items() if v == "tariff"))
+#: Each split part's streams; any other stream is `other`.
+_SPLIT_PART = {**dict.fromkeys(ENERGY_BILL_STREAMS, "energy_bill"), "lost_production": "lost_production"}
+
+
+def _incremental_split(result) -> dict[str, list[float]] | None:
+    """Grid-to-process 11: the incremental operating cash per year (actual −
+    counterfactual, undiscounted, `op_incremental.net`'s sign and basis) split
+    by stream: `energy_bill` (ENERGY_BILL_STREAMS), `lost_production` (the
+    shortfall's ledgered value: the line is split out of the opex delta,
+    never added beside it) and `other` (the rest), which sum to `net`
+    exactly. None when either side's operating cash is not established."""
+    cf_op = getattr(result, "op_counterfactual", None)
+    net = (getattr(result, "op_incremental", None) or {}).get("net")
+    if cf_op is None or net is None:
+        return None
+    parts = {"energy_bill": np.zeros(len(net)), "lost_production": np.zeros(len(net))}
+    for op, sign in ((result.op, 1.0), (cf_op, -1.0)):
+        for key, arr in (op.lines or {}).items():
+            meta = op.line_meta.get(key)
+            if arr is None or meta is None:
+                continue
+            part = _SPLIT_PART.get(meta.stream)
+            if part is not None:
+                parts[part] += sign * np.asarray(arr, dtype=float)
+    net = np.asarray(net, dtype=float)
+    other = net - parts["energy_bill"] - parts["lost_production"]
+    return {"net": [float(x) for x in net],
+            "energy_bill": [float(x) for x in parts["energy_bill"]],
+            "lost_production": [float(x) for x in parts["lost_production"]],
+            "other": [float(x) for x in other],
+            "energy_bill_streams": list(ENERGY_BILL_STREAMS)}
+
+
+def _lost_product(case) -> list[dict[str, Any]] | None:
+    """Grid-to-process 11: each shortfall slack's lost product per period and
+    per year of it, project and site-today baseline, and the delta (project −
+    baseline: < 0 = the investment loses less). None without a record."""
+    rows = getattr(case, "product_shortfall", ()) or ()
+    if not rows:
+        return None
+    out = []
+    for r in rows:
+        project, base = r.project_per_year, r.counterfactual_per_year
+        out.append({"period": r.period, "generator": r.generator, "bus": r.bus, "unit": r.unit,
+                    "years": _num(r.years),
+                    "project_per_year": _num(project), "counterfactual_per_year": _num(base),
+                    "delta_per_year": None if project is None or base is None else _num(project - base)})
+    return out
 
 
 def _avoided_co2(result) -> list[float] | None:
@@ -691,16 +809,15 @@ def _lines_not_established(result) -> list[dict[str, Any]]:
     return out
 
 
-def _participants_payload(result, case) -> dict[str, Any]:
+def _cash_by_counterparty(op, n: int) -> dict[str, list[float] | None]:
+    """The owner's operating cash per counterparty and year; None for a
+    counterparty with an unknown line (never the sum of the rest)."""
     by_cp: dict[str, list[float] | None] = {}
-    n = result.tl.n
-    for key, arr in (result.op.lines or {}).items():
-        ln = result.op.line_meta.get(key)
+    for key, arr in (op.lines or {}).items():
+        ln = op.line_meta.get(key)
         if ln is None:
             continue
         if arr is None:
-            # A counterparty with an unknown line has an unknown total — never
-            # the sum of the rest (C12; P4 gate assessor B2).
             by_cp[ln.counterparty] = None
             continue
         if ln.counterparty in by_cp and by_cp[ln.counterparty] is None:
@@ -708,15 +825,104 @@ def _participants_payload(result, case) -> dict[str, Any]:
         acc = by_cp.setdefault(ln.counterparty, [0.0] * n)
         for i in range(n):
             acc[i] += float(arr[i])
+    return by_cp
+
+
+#: What a party's NPV is (K4), in words: the report states it beside the number.
+PARTY_NPV_BASIS = ("pre-tax operating cash with the owner, at the owner case's WACC "
+                   "(assumed; the party's own rate is not modelled)")
+
+
+def _party_npv(result, case) -> list[dict[str, Any]]:
+    """K4: each non-owner participant's NPV from the owner case — the owner's
+    cash with it, negated (against the counterfactual's when there is one, as
+    the owner's own NPV), discounted by `metrics.npv` at `wacc_nominal`. None
+    with a reason when the party has cash outside this case
+    (`case.party_scope`), an unknown year, or no rate."""
+    from services.finance.metrics import npv
+
+    scope = getattr(case, "party_scope", ()) or ()
+    if not scope:
+        return []
+    n = result.tl.n
+    actual = _cash_by_counterparty(result.op, n)
+    cf_op = getattr(result, "op_counterfactual", None)
+    cf = _cash_by_counterparty(cf_op, n) if cf_op is not None else {}
+    rate = case.inputs.wacc_nominal
+    cf_net = (getattr(result, "op_incremental", None) or {}).get("counterfactual")
+    owner_blocked = cf_net is None or any(
+        str(f).startswith("counterfactual_not_established") for f in case.flags)
+    out = []
+    for party, reason in scope:
+        def _of(by: dict) -> list[float] | None:
+            hits = [v for k, v in by.items() if str(k).strip().casefold() == party.strip().casefold()]
+            if any(v is None for v in hits):
+                return None
+            return [sum(v[i] for v in hits) for i in range(n)]
+
+        a, c = _of(actual), _of(cf)
+        value = None
+        if reason is None and (a is None or c is None):
+            reason = "party_amount_unknown"
+        if reason is None and cf_op is not None and owner_blocked:
+            # The owner's own incremental view is not established: the
+            # parties' shares of it would not add up to the site's.
+            reason = "counterfactual_not_established"
+        if reason is None and rate is None:
+            reason = "wacc_nominal_missing"
+        if reason is None:
+            value = npv(rate, [-(a[i] - c[i]) for i in range(n)])
+            if value is None:
+                reason = "party_npv_not_established"
+        out.append({"participant": party, "npv": value,
+                    "incremental": cf_op is not None, "reason": reason,
+                    "basis": PARTY_NPV_BASIS})
+    return out
+
+
+def _participants_payload(result, case) -> dict[str, Any]:
+    by_cp = _cash_by_counterparty(result.op, result.tl.n)
     return {
-        "structure": "single_owner",
+        "structure": "multi_party" if getattr(case, "party_scope", ()) else "single_owner",
         "owner": case.owner,
         "counterparties": sorted(by_cp),
         "operating_cash_by_counterparty": {k: None if v is None else _series(v)
                                            for k, v in sorted(by_cp.items())},
         "counterparties_not_established": sorted(k for k, v in by_cp.items() if v is None),
         "declared_participants": [p.model_dump(mode="json") for p in case.inputs.participants],
+        "party_npv": _party_npv(result, case),
     }
+
+
+#: The tax section's reasons in words, each naming the input it lacks and where it is set
+#: (DC coherence 04): the codes stay in `result.reasons`, the note is what the user reads.
+_TAX_WORDS = {
+    "tax_pack_missing": "no tax pack is set: choose one in Finance inputs › Tax pack",
+    "input_missing:tax_losses": "tax losses are not set: choose how they are used in Finance inputs › Tax losses",
+    "input_missing:financing_fee_tax": (
+        "the financing fees' tax treatment is not set: choose it in Finance inputs › Financing fee tax"),
+    "capex_not_established": "the capital cost is not established, so nothing depreciates",
+    "operating_not_established": "the operating cash flow is not established, so there is no taxable income",
+    "debt_not_established": "the debt is not established, so its interest cannot be deducted",
+    "incentives_not_established": "the incentives are not established",
+    "tax_layers_missing": "the tax pack gives no tax layer for this case",
+}
+
+
+def tax_note(reasons) -> str:
+    """The tax section's note: each reason as a sentence part naming the missing input, never a code."""
+    words = []
+    for code in reasons or ():
+        if code in _TAX_WORDS:
+            words.append(_TAX_WORDS[code])
+        elif code.startswith("tax_input_missing:"):
+            name = code.split(":", 1)[1].replace("_", " ")
+            words.append(f"the tax pack needs {name}: set it in Finance inputs")
+        elif code.startswith("tax_basis_invalid:"):
+            words.append(f"the depreciation basis is not valid ({code.split(':', 1)[1].replace('_', ' ')})")
+        else:
+            words.append(code.replace("_", " "))
+    return "; ".join(words) or "not established"
 
 
 def _state(status: str, payload=None, note: str | None = None):
@@ -736,7 +942,7 @@ def _pipeline(*, finance: str, note: str | None = None):
             rec.status = "run" if finance == "run" else finance
         else:
             rec.status = "skipped"
-            rec.note = "not part of the P4 single-owner finance run"
+            rec.note = "not part of the single-owner investment case run"
     pl.aborted = finance == "aborted"
     return pl
 
@@ -748,12 +954,14 @@ def _skipped_sections() -> dict:
 def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
                               assumptions_hash: str | None = None,
                               packs: dict[str, str] | None = None,
-                              provenance: dict[str, Any] | None = None) -> InvestmentCaseReport:
+                              provenance: dict[str, Any] | None = None,
+                              network_fingerprint: str | None = None) -> InvestmentCaseReport:
     """The P4 report from a `FinanceResult` (`services.finance.engine.run_case`)
     and its `FinanceCase`. `assumptions_hash` is the staleness key the runner
     computed from the inputs (finance, value flows, commercial, dispatch
     digest, packs); `provenance` (the input digests, the `FinanceCase` hash)
-    is recorded in the project payload."""
+    is recorded in the project payload. `network_fingerprint` is the input
+    fingerprint of the network the case was built on (study harness 53)."""
     from models.finance import GatesBlock, IC_REPORT_SECTIONS
 
     packs = dict(packs or {})
@@ -776,8 +984,7 @@ def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
     tax_ok = result.sections.get("tax") == "ok"
     sections["tax"] = _state("ok" if tax_ok else "not_established",
                              _tax_payload(result, case, packs),
-                             None if tax_ok else "; ".join(result.reasons.get("tax", []))
-                             or "not established")
+                             None if tax_ok else tax_note(result.reasons.get("tax", [])))
 
     op_ok = (getattr(result.op, "status", {}) or {}).get("operating") == "ok"
     sections["participants"] = _state(
@@ -799,6 +1006,7 @@ def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
         case_id=case_id,
         assumptions_hash=assumptions_hash or _fallback_hash(case),
         packs=packs,
+        network_fingerprint=network_fingerprint,
         project_irr_pre_tax=_num(m.get("project_pre_tax_irr")),
         project_irr_post_tax=_num(m.get("project_post_tax_irr")),
         npv_at_wacc=_num(m.get("project_post_tax_npv")),
@@ -817,7 +1025,8 @@ def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
 
 def refused_finance_report(code: str, detail: str = "", *, case_id: str = "investment_case",
                            assumptions_hash: str, packs: dict[str, str] | None = None,
-                           owner: str | None = None) -> InvestmentCaseReport:
+                           owner: str | None = None,
+                           network_fingerprint: str | None = None) -> InvestmentCaseReport:
     """The report of a case the engine refused (`FinanceRefused`): every P4
     section `not_established` with the code, every headline None — so the
     stored report never keeps showing a previous run's numbers as current."""
@@ -829,5 +1038,5 @@ def refused_finance_report(code: str, detail: str = "", *, case_id: str = "inves
                                 if name == "project" else None, note)
     return InvestmentCaseReport(
         case_id=case_id, assumptions_hash=assumptions_hash, packs=dict(packs or {}),
-        sections=sections, completeness={k: v.status for k, v in sections.items()},
+        network_fingerprint=network_fingerprint, sections=sections, completeness={k: v.status for k, v in sections.items()},
         pipeline=_pipeline(finance="run", note=note))

@@ -38,6 +38,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
+from fastapi import HTTPException
+
 # The user-facing default, and the ceiling on an explicit override. 30 solves
 # is a frontier plus a reliability loop, or a full class-B sweep — a real
 # campaign in one sitting. Past ~4x that it is not a campaign but an overnight
@@ -53,13 +55,25 @@ MAX_ENTRIES = 200
 # an unknown study and refused, and the point is that MC is known and free.
 CHARGEABLE = (
     "frontier", "fmea_sweep", "coupling_loop", "margin_loop", "mc", "eh_study",
+    "front",
     "decision_study",
     "investment_case",
+    "business_case",
 )
 
 
 class CampaignError(RuntimeError):
     """A campaign-lifecycle refusal (already running, none running)."""
+
+
+def unsupported_scope(message: str) -> HTTPException:
+    """
+    A 422 the chat dispatcher reads as `error_kind: 'unsupported_scope'` (it
+    takes `detail["error_kind"]`, as for `CampaignBudgetError`): the study
+    refuses the project's settings or inputs before any solve, so the agent
+    reports the limit instead of retrying or parsing the message.
+    """
+    return HTTPException(422, {"error_kind": "unsupported_scope", "message": message})
 
 
 class CampaignBudgetError(RuntimeError):
@@ -120,7 +134,32 @@ def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
-def _snapshot(campaign: _Campaign, *, active: bool = True) -> dict:
+def _any_edited(flags: list) -> bool | None:
+    """Three-valued "any": True when one study is stale, None when none is
+    but one is unknown (or there are none), else False."""
+    if True in flags:
+        return True
+    return None if not flags or None in flags else False
+
+
+def _snapshot(campaign: _Campaign, ctx, *, active: bool = True) -> dict:
+    # LC-37: each entry says whether the network was edited since its study
+    # started (`study_state.edited_since` against the revision the entry
+    # captured, read on the campaign's own context; None for an entry without
+    # one, and for the latest entry of a study whose record is still running,
+    # as the study readers say). The campaign's own flag reads the LATEST
+    # entry of each study, so a re-run supersedes a stale one; None with no
+    # entries.
+    from services import dirty_state
+    from services.project_context import record_is_running
+    from services.study_state import edited_since
+    revision = dirty_state.revision(ctx)
+    entries = [{**e, "edited_since_study": edited_since(e, revision=revision, ctx=ctx)}
+               for e in campaign.entries]
+    latest = {e["study"]: e for e in entries}
+    for study, e in latest.items():
+        if record_is_running(ctx.solver_state.get(study)):
+            e["edited_since_study"] = None
     return {
         "active": active,
         "objective": campaign.objective,
@@ -128,7 +167,9 @@ def _snapshot(campaign: _Campaign, *, active: bool = True) -> dict:
         "spent_solves": campaign.spent_solves,
         "remaining_solves": campaign.budget_solves - campaign.spent_solves,
         "started_at": _iso(campaign.started_at),
-        "entries": list(campaign.entries),
+        "entries": entries,
+        "edited_since_study": _any_edited(
+            [e["edited_since_study"] for e in latest.values()]),
     }
 
 
@@ -173,7 +214,7 @@ def start(objective: str, budget_solves: int | None = None) -> dict:
         campaign = _Campaign(objective=objective, budget_solves=budget,
                              started_at=time.time())
         _put(ctx, campaign)
-        return _snapshot(campaign)
+        return _snapshot(campaign, ctx)
 
 
 def status() -> dict:
@@ -183,7 +224,7 @@ def status() -> dict:
         active = _get(ctx)
         if active is None:
             return {"active": False, "entries": []}
-        return _snapshot(active)
+        return _snapshot(active, ctx)
 
 
 def end(note: str | None = None) -> dict:
@@ -193,7 +234,7 @@ def end(note: str | None = None) -> dict:
         active = _get(ctx)
         if active is None:
             raise CampaignError("no campaign is running")
-        final = _snapshot(active, active=False)
+        final = _snapshot(active, ctx, active=False)
         _put(ctx, None)
     if note:
         final["note"] = str(note)[:MAX_OBJECTIVE_LEN]
@@ -227,8 +268,12 @@ def check(study: str, solves: int) -> None:
                 f"smaller max_solves) to fit")
 
 
-def record(study: str, solves: int) -> dict | None:
-    """Charge a STARTED study. Returns the new status, or None if idle."""
+def record(study: str, solves: int, *,
+           network_revision: int | None = None) -> dict | None:
+    """Charge a STARTED study. Returns the new status, or None if idle.
+
+    ``network_revision`` is the edit counter read before the study started
+    (LC-37); the snapshot compares it with the current one."""
     ctx = _context()
     with ctx.solver_state_lock:
         active = _get(ctx)
@@ -242,8 +287,9 @@ def record(study: str, solves: int) -> dict | None:
             "study": study,
             "solves_charged": int(solves),
             "at": _iso(time.time()),
+            "network_revision": network_revision,
         })
-        return _snapshot(active)
+        return _snapshot(active, ctx)
 
 
 def estimate_solves(n, study: str, **kwargs) -> int:
@@ -259,7 +305,9 @@ def estimate_solves(n, study: str, **kwargs) -> int:
         # sampled off one snapshot.
         return 0
 
-    if study == "investment_case":
+    if study in ("investment_case", "business_case"):
+        # Business case 08b (GK B (54) D5): the business case values the IC's own
+        # solve, so it is free too.
         # IC P4: the finance engine values the stored solve; it runs no LP.
         # Known and free, like `mc` — logged in the campaign, charged nothing.
         return 0
@@ -276,6 +324,14 @@ def estimate_solves(n, study: str, **kwargs) -> int:
         from services.adequacy.frontier import DEFAULT_TARGETS_PERMYRIAD
         targets = kwargs.get("targets_permyriad") or DEFAULT_TARGETS_PERMYRIAD
         return len(list(targets)) + 1
+
+    if study == "front":
+        # DC 01a: the engine's own count (every grid point, plus the uncapped
+        # reference when no column is uncapped). It runs on a private copy, so
+        # there is no closing restore to add.
+        from services.adequacy.front import solves_needed
+        caps = list(kwargs.get("co2_caps_t") or [None])
+        return solves_needed(list(kwargs.get("levels") or []), caps)
 
     if study == "fmea_sweep":
         from services.adequacy.sweep import class_b_contingencies

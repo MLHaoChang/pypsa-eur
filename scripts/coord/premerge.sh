@@ -12,8 +12,10 @@
 # non-zero on a conflict, a code-file overlap with master, a failing semantic
 # test, frontend tool-list test or catalogue inventory check on the trial merge,
 # or any check run on the head that is not success or skipped (or that it could
-# not read), a GK/UX "NOT OK" PR comment newer than that reviewer's last OK, or a
-# live coordination-file change with no matching template change. Docs-only
+# not read), a workflow run on the head that has not completed (or no Test run
+# yet), a GK/UX "NOT OK" PR comment newer than that reviewer's last OK, a GK or
+# UX OK missing or stale where the PR's files need it (see "Required reviews"),
+# or a live coordination-file change with no matching template change. Docs-only
 # overlap and files identical on both sides are reported, not fatal. A code
 # overlap is waived when the trial merge is clean, the semantic tests pass and
 # the tests that exercise each overlapping file pass (see "code overlap tests").
@@ -21,6 +23,10 @@
 # Environment:
 #   PREMERGE_REMOTE  remote to fetch from (default: origin)
 #   PREMERGE_BASE    base branch (default: master)
+#   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
+#                    (default: Test; empty skips that check)
+#   PREMERGE_WAIVE   "GK: <reason>" and/or "UX: <reason>" (";"-separated) to
+#                    waive a required review; the waiver is printed
 #   PREMERGE_REPO    GitHub repo whose check runs are read
 #                    (default: MLHaoChang/pypsa-eur)
 #   PREMERGE_TEMPLATE_SYNC  "skip" to pass a live coordination-file change
@@ -43,13 +49,35 @@ gh_repo=${PREMERGE_REPO:-MLHaoChang/pypsa-eur}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+# Run from a worktree (e.g. wt-pm), $root has no node_modules; the main
+# checkout, which owns the shared .git, does.
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+main_root=${common_dir%/*}
 
-# Overlap in these paths is harmless when the merge itself is clean.
-docs_only_re='^(docs/superpowers/OPEN-ITEMS\.md|docs/superpowers/plans/.*|doc/release-notes\.d/.*|doc/release_notes\.md|(.*/)?(CONTEXT|GLOSSARY)\.md|GLOSSARY-MAP\.md|pypsa-gui/backend/harness/README\.md)$'
+# Link the main checkout's frontend node_modules into the trial merge.
+link_node_modules() {
+  local dst=$wt/pypsa-gui/frontend/node_modules
+  local src=$main_root/pypsa-gui/frontend/node_modules
+  [[ -e $dst ]] && return 0
+  if [[ ! -d $src ]]; then
+    echo "  no $src: install the frontend dependencies in the main checkout first"
+    return 1
+  fi
+  ln -s "$src" "$dst"
+}
+
+# docs_only_re, catalogue_re and inventory_overlap_re come from waivers.conf,
+# which frontier.py and brief.py read too (one list of what overlap is soft).
+docs_only_re='' catalogue_re='' inventory_overlap_re=''
+while IFS= read -r _l; do
+  [[ $_l =~ ^(docs_only_re|catalogue_re|inventory_overlap_re)=(.*)$ ]] \
+    && printf -v "${BASH_REMATCH[1]}" %s "${BASH_REMATCH[2]}"
+done <"$script_dir/waivers.conf"
 # A PR touching these must pass the semantic tests on the trial merge: backend
 # routes (project routes and routers/mcp among them), chat tools, the project
-# ACL services and the harness MCP server.
-semantic_re='^pypsa-gui/backend/routers/|(^|/)harness/catalogue|(^|/)harness/toolsets|(^|/)harness/mcp_server|(^|/)services/chat_tools|(^|/)chat_tools|(^|/)services/project_(acl|registry)\.py$'
+# ACL services, the harness MCP server, and every module the frozen assurance
+# contracts (harness/assurance_contracts.v1.json) are built from.
+semantic_re='^pypsa-gui/backend/routers/|(^|/)harness/(calculations|[^/]*_calculations|assurance_scope|assurance|assurance_contracts|effects)\.py$|(^|/)harness/assurance_contracts\.v1\.json$|(^|/)harness/catalogue|(^|/)harness/toolsets|(^|/)harness/mcp_server|(^|/)services/chat_tools|(^|/)chat_tools|(^|/)services/chat_dispatchers/|(^|/)harness/tool_fragments\.py$|(^|/)services/project_(acl|registry)\.py$'
 # The one list of semantic tests; .claude/skills/steward/SKILL.md points here.
 semantic_tests=(
   tests/test_write_surface_lock_policy.py
@@ -58,13 +86,8 @@ semantic_tests=(
   tests/test_project_acl.py
   tests/test_project_route_acl_policy.py
   tests/test_harness_mcp_server.py
+  tests/test_assurance_contracts.py
 )
-# A PR touching these must also pass the assistant inventory check, which builds
-# the inventory in memory (nothing generated is committed; RETRO-COST-1).
-catalogue_re='(^|/)harness/catalogue'
-# Overlap only in this file does not block when the trial merge is clean and
-# the semantic tests and the assistant inventory check pass on it.
-inventory_overlap_re='^pypsa-gui/backend/harness/catalogue\.py$'
 # New error kinds arrive as fragments in tool-error-kinds.d/, which never
 # overlap; a PR touching the manifest or a fragment also runs these.
 kinds_re='^pypsa-gui/tool-error-kinds(\.json$|\.d/)'
@@ -74,7 +97,7 @@ decl_re='^pypsa-gui/backend/smoke/assistant_route_parity_declarations(\.json$|\.
 decl_tests=(tests/test_assistant_route_parity.py tests/test_route_chat_disposition.py tests/test_json_fragments.py)
 # Frontend tests that read the tool list or the kind manifest (#766 turned
 # master red through ChatPanel.sendRequest); run when either changes.
-tool_list_re='(^|/)harness/(catalogue|toolsets)|(^|/)services/chat_tools|(^|/)chat_tools'
+tool_list_re='(^|/)harness/(catalogue|toolsets|tool_fragments)|(^|/)services/chat_tools|(^|/)chat_tools|(^|/)services/chat_dispatchers/'
 tool_list_vitests=(
   src/components/ChatPanel.test.tsx
   src/components/ChatPanel.sendRequest.test.tsx
@@ -87,9 +110,15 @@ template_live_re='^(\.claude/skills/(steward|coordinator|retro)/|scripts/coord/|
 
 base_ref="refs/remotes/$remote/$base_branch"
 pr_ref="refs/premerge/pr-$pr"
+# The git proxy can serve a stale refs/pull/N/head; pass PREMERGE_HEAD_REF=refs/heads/<branch>.
 git fetch -q "$remote" \
   "+refs/heads/$base_branch:$base_ref" \
-  "+refs/pull/$pr/head:$pr_ref"
+  "+${PREMERGE_HEAD_REF:-refs/pull/$pr/head}:$pr_ref"
+
+# The additive-contract test compares with BASE, which a shallow clone lacks: fetch it,
+# and make the test fail rather than skip if it is still missing.
+export PREMERGE=1
+git fetch -q --no-tags --depth=1 "$remote" e4195e828ed50c4c1bd1b814f2eddbf6a2e4377c 2>/dev/null || true
 
 head=$(git rev-parse "$pr_ref")
 master=$(git rev-parse "$base_ref")
@@ -211,8 +240,7 @@ else
   if ((need_vt)); then
     echo
     echo "== frontend tool-list tests"
-    [[ -e $wt/pypsa-gui/frontend/node_modules ]] \
-      || ln -s "$root/pypsa-gui/frontend/node_modules" "$wt/pypsa-gui/frontend/node_modules" 2>/dev/null || true
+    link_node_modules || true
     read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
     if (cd "$wt/pypsa-gui/frontend" && "${vt_cmd[@]}" "${tool_list_vitests[@]}"); then
       echo "frontend tool-list tests: pass"
@@ -259,8 +287,7 @@ if ((${#code_files[@]})); then
     fi
     if [[ -n $unique_vt ]]; then
       mapfile -t vtfiles <<<"$unique_vt"
-      [[ -e $wt/pypsa-gui/frontend/node_modules ]] \
-        || ln -s "$root/pypsa-gui/frontend/node_modules" "$wt/pypsa-gui/frontend/node_modules" 2>/dev/null || true
+      link_node_modules || true
       read -r -a vt_cmd <<<"${PREMERGE_VITEST:-npx vitest run}"
       (cd "$wt/pypsa-gui/frontend" && "${vt_cmd[@]}" "${vtfiles[@]}") || ok=0
     fi
@@ -309,27 +336,72 @@ else
 fi
 
 echo
+echo "== builder session"
+# Reviewers send NOT OK details straight to the builder named on the PR body's
+# "Session: <id>" line. Missing it is reported, not blocking.
+if sid=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .body \
+  | grep -oE 'Session: session_[A-Za-z0-9]+' | tail -1) && [[ -n $sid ]]; then
+  echo "$sid"
+else
+  echo "no 'Session: <id>' line in the PR body: ask the PR's session to add it"
+fi
+
+echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments. A missing or stale OK is reported, not blocking:
-# premerge cannot know whether this PR needs that review. A NOT OK newer than
-# the reviewer's last OK blocks. An OK carries to the head when every commit
-# after it is a clean merge of $base_branch, or when its tree merged with the
-# current $base_branch equals the head tree.
-verdict_carries() { # verdict_carries <full-sha>: succeeds when an OK at <sha> still holds for the head
-  local x=$1 c p1 p2 extra mt ok=1
+# (and UX) as PR comments. A NOT OK newer than the reviewer's last OK blocks.
+# An OK carries to the head when every commit after it is a clean merge of
+# $base_branch, or when its tree merged with the current $base_branch equals
+# the head tree, or when every other commit after it changes no file in that
+# reviewer's required set (below); a hand-resolved merge still needs a re-OK.
+#
+# Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
+# when the PR's own files need that reviewer. GK is needed for non-test code
+# under gridspine/, pypsa-gui/backend/ or scripts/ (other than scripts/coord/);
+# UX for non-test files under pypsa-gui/frontend/src/. Anything else (docs,
+# .scratch, tests only) needs neither. PREMERGE_WAIVE="GK: <reason>" (or UX,
+# or "GK: ...; UX: ...") waives one, and the waiver is printed.
+gk_gated() { # file names on stdin -> those that need the GK
+  grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' \
+    | grep -vE '^scripts/coord/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$' || true
+}
+ux_gated() { # file names on stdin -> those that need the UX reviewer
+  grep -E '^pypsa-gui/frontend/src/' | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' || true
+}
+needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
+needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
+waive=${PREMERGE_WAIVE:-}
+declare -A ok_held=([GK]=0 [UX]=0)
+carry_why=
+verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
+  local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
   git merge-base --is-ancestor "$x" "$head" || return 1
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents.
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
+  # Pass 1: every commit after the OK is a clean master merge. Pass 2: the
+  # same, except a non-merge commit may stay if it changes no file this
+  # reviewer's required set covers (the rules that print "UX required (e.g. ...)").
+  for pass in clean ungated; do
+    ok=1
+    while read -r c p1 p2 extra; do
+      if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
+        [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
+        if [[ $who == GK ]]; then gated=$(git diff-tree --no-commit-id --name-only -r "$c" | gk_gated | sed -n 1p)
+        else gated=$(git diff-tree --no-commit-id --name-only -r "$c" | ux_gated | sed -n 1p); fi
+        [[ -z $gated ]] || { ok=0; break; }
+      # A clean master merge: two parents, the second already in master, and a
+      # tree equal to merge-tree of the two parents.
+      elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
+        || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
+        || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
+        ok=0; break
+      fi
+    done < <(git rev-list --first-parent --reverse --parents "$x..$head")
+    if ((ok)); then
+      if [[ $pass == clean ]]; then carry_why="clean $base_branch merge"; else carry_why="no $who-gated file changed"; fi
+      return 0
     fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+  done
+  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]] \
+    && carry_why="clean $base_branch merge"
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -338,7 +410,7 @@ if verdicts=$(command -v gh >/dev/null &&
   for who in GK UX; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
-      echo "$who: no verdict posted (not blocking: premerge cannot tell whether this PR needs it)"
+      echo "$who: no verdict posted (blocks only when required below)"
       continue
     fi
     last_ok=$(awk -F'\t' '$2 == "OK" { n = NR } END { print n + 0 }' <<<"$mine")
@@ -356,17 +428,41 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
-    elif verdict_carries "$full"; then
-      echo "$who OK @$full: carries (clean $base_branch merge)"
+      ((last_no > last_ok)) || ok_held[$who]=1
+    elif verdict_carries "$full" "$who"; then
+      echo "$who OK @$full: carries ($carry_why)"
+      ((last_no > last_ok)) || ok_held[$who]=1
     else
       files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
+    fi
+  done
+  for who in GK UX; do
+    if [[ $who == GK ]]; then need=$needs_gk; else need=$needs_ux; fi
+    [[ -n $need ]] || continue
+    if ((ok_held[$who])); then
+      echo "$who required (e.g. $need): held"
+    elif [[ $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
+      echo "$who required (e.g. $need): WAIVED: ${BASH_REMATCH[2]}"
+    else
+      echo "$who required (e.g. $need): no current or carried $who OK: blocks"
+      fail=1
+      reasons+=("$who OK missing")
     fi
   done
 else
   echo "verdicts: not read"
   fail=1
   reasons+=("verdicts: not read")
+fi
+
+# A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
+# Missing is reported, not blocking.
+if [[ -n ${needs_gk:-} ]]; then
+  if ! command -v gh >/dev/null ||
+    ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
+    echo "mutants: none reported"
+  fi
 fi
 
 echo
@@ -400,6 +496,11 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
+  elif [[ -z $bad && -n $(python3 "$script_dir/ci_required.py" <<<"$runs") ]]; then
+    # Quick checks green, but the main Test workflow has not created its check runs.
+    echo "  not created yet: $(python3 "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    fail=1
+    reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then
     awk -F'\t' '{ printf "  %-11s %-15s %s\n", $1, $2, $3 }' <<<"$bad"
     fail=1
@@ -416,6 +517,36 @@ else
   echo "checks: not read"
   fail=1
   reasons+=("checks: not read")
+fi
+
+echo
+echo "== workflows"
+# The check runs above only exist once a workflow's jobs start, so a queued
+# main Test workflow left "all success" on the quick checks (coord-tooling
+# issue 01). Every workflow run on the head must be completed, and a run of
+# $PREMERGE_MAIN_WORKFLOW (when set) must exist.
+main_wf=${PREMERGE_MAIN_WORKFLOW-Test}
+if wruns=$(command -v gh >/dev/null &&
+  gh api "repos/$gh_repo/actions/runs?head_sha=$head&per_page=100" \
+    --jq '.workflow_runs[] | [.name, .status, (.conclusion // "-")] | @tsv'); then
+  if [[ -n $main_wf ]] && ! awk -F'\t' -v w="$main_wf" '$1 == w' <<<"$wruns" | grep -q .; then
+    echo "  $main_wf workflow: not started on this head"
+    fail=1
+    reasons+=("$main_wf workflow not started")
+  fi
+  pending=$(awk -F'\t' 'NF && $2 != "completed" { print $1 " (" $2 ")" }' <<<"$wruns" | sort -u)
+  if [[ -n $pending ]]; then
+    sed 's/^/  /' <<<"$pending"
+    fail=1
+    reasons+=("workflows: $(grep -c . <<<"$pending") not completed")
+  fi
+  if [[ -z $pending ]] && { [[ -z $main_wf ]] || awk -F'\t' -v w="$main_wf" '$1 == w' <<<"$wruns" | grep -q .; }; then
+    echo "all completed"
+  fi
+else
+  echo "workflows: not read"
+  fail=1
+  reasons+=("workflows: not read")
 fi
 
 echo

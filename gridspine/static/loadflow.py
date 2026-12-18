@@ -1,11 +1,13 @@
 """Stage 2 (minimal): snapshot AC load flow. Dispatch arrives as the
 validated table; results leave as plain frames keyed by canonical names."""
+import math
 from dataclasses import dataclass, field
 
 import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static import series_caps as SC
 
 #: Column contract of ``LFResult.branch_flow``. The first three are the join
 #: key the PowerFactory read-back compares on; see ``_branch_flow`` for why
@@ -266,6 +268,13 @@ def branch_keys(net) -> pd.DataFrame:
     the lines'. Bus names (not numbers) are carried because that is what the
     .raw NAME field and every other gridspine frame use; the numbers only
     ever appear inside the counter key.
+
+    A series capacitor (GC-01b, a marked ``net.impedance`` row) is a
+    non-transformer branch: its rows (``element_type`` ``series_cap``,
+    ``element_index`` its impedance index) follow the transformers, in
+    impedance order, and draw their CKT from the LINE counter after every
+    line, which is how the RAW writer must number them too (GC-01f). Dead
+    ones are listed, as dead lines are.
     """
     nums = _bus_numbers(net)
     name_of = net.bus["name"]
@@ -300,6 +309,16 @@ def branch_keys(net) -> pd.DataFrame:
             "element_type": "trafo",
             "element_index": i,
         })
+    for i in SC.series_caps(net, live_only=False).index:
+        f_name = name_of.at[net.impedance.at[i, "from_bus"]]
+        t_name = name_of.at[net.impedance.at[i, "to_bus"]]
+        rows.append({
+            "from_bus": f_name,
+            "to_bus": t_name,
+            "ckt": next_line_ckt(nums[f_name], nums[t_name]),
+            "element_type": "series_cap",
+            "element_index": i,
+        })
     out = pd.DataFrame(
         rows, columns=["from_bus", "to_bus", "ckt", "element_type", "element_index"]
     )
@@ -314,6 +333,23 @@ def branch_keys(net) -> pd.DataFrame:
             f"{sorted(set(map(tuple, out.loc[dupes, ['from_bus', 'to_bus', 'ckt']].values)))}"
         )
     return out
+
+
+def _with_series_caps(net, loading: pd.DataFrame) -> pd.DataFrame:
+    """
+    ``loading`` with one ``S_xx`` row per series capacitor (GC-01f, impedance
+    index) after the transformers. A capacitor's loading is NaN: the net
+    holds no current rating for one. Only then is a ``flag`` column added,
+    naming it not evaluated, so a net without one keeps its frame as it was.
+    """
+    caps = SC.series_caps(net, live_only=False)
+    if caps.empty:
+        return loading
+    cap_loading = pd.DataFrame(
+        {"loading_percent": math.nan, "flag": SC.NOT_EVALUATED},
+        index=pd.Index([f"S_{i:02d}" for i in caps.index], name="branch"),
+    )
+    return pd.concat([loading.assign(flag=None), cap_loading])
 
 
 def _branch_flow(net) -> pd.DataFrame:
@@ -333,21 +369,25 @@ def _branch_flow(net) -> pd.DataFrame:
     # shortening the frame and breaking the key contract.
     res_line = net.res_line.reindex(net.line.index)
     res_trafo = net.res_trafo.reindex(net.trafo.index)
+    res_imp = net.res_impedance.reindex(net.impedance.index)
 
     keys = branch_keys(net)
     rows = []
     for key in keys.itertuples(index=False):
         if key.element_type == "line":
             res, p, q = res_line, "p_from_mw", "q_from_mvar"
-        else:
+        elif key.element_type == "trafo":
             res, p, q = res_trafo, "p_hv_mw", "q_hv_mvar"
+        else:  # series_cap: a bank's rating is not in the net, so its loading is NaN
+            res, p, q = res_imp, "p_from_mw", "q_from_mvar"
+        idx = key.element_index
         rows.append({
             "from_bus": key.from_bus,
             "to_bus": key.to_bus,
             "ckt": key.ckt,
-            "p_from_mw": float(res.at[key.element_index, p]),
-            "q_from_mvar": float(res.at[key.element_index, q]),
-            "loading_percent": float(res.at[key.element_index, "loading_percent"]),
+            "p_from_mw": float(res.at[idx, p]),
+            "q_from_mvar": float(res.at[idx, q]),
+            "loading_percent": float(res.at[idx, "loading_percent"]) if "loading_percent" in res else math.nan,
         })
     return pd.DataFrame(rows, columns=list(BRANCH_FLOW_COLUMNS))
 
@@ -381,7 +421,7 @@ def run_lf(net) -> LFResult:
     return LFResult(
         converged=bool(net.converged),
         bus=bus,
-        branch_loading=pd.concat([line_loading, trafo_loading]),
+        branch_loading=_with_series_caps(net, pd.concat([line_loading, trafo_loading])),
         slack_p_mw=float(net.res_ext_grid["p_mw"].sum()),
         branch_flow=_branch_flow(net),
     )

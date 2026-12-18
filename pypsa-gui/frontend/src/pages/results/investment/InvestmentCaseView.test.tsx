@@ -100,7 +100,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 describe('InvestmentCaseView', () => {
   it('runs, shows the progress, and aborts', async () => {
     const { container } = renderView()
-    expect((await screen.findByTestId('ic-not-run')).textContent).toMatch(/No investment case/)
+    expect((await screen.findByTestId('ic-not-run')).textContent).toMatch(/^Not run yet\. /)
     const running: InvestmentCaseStudy = { status: 'running', stage: 'run_engine',
       stages: ['build_case', 'load_pack', 'run_engine', 'assemble', 'store'],
       stages_done: ['build_case', 'load_pack'] }
@@ -140,27 +140,27 @@ describe('InvestmentCaseView', () => {
                                               error_code: 'no_owner' })
     renderView()
     expect((await screen.findByTestId('ic-error')).textContent)
-      .toBe('The case was refused: no owner assets (no_owner)')
+      .toBe('The investment case could not finish: no owner assets.')
   })
 
   it('a stale report with no named part names every input, the IC G3 ones too', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
-      report: { present: true, stale: true, changed: [], reason: 'hash_differs' } })
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: [], reason: 'hash_differs' } })
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/a pack, the owner assets' investment columns or the campus study changed/)
+      .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
-      report: { present: true, stale: true, changed: ['extra_assets', 'owner_assets'] } })
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['extra_assets', 'owner_assets'] } })
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/Stale: the campus study, the owner assets' investment columns changed/)
+      .toMatch(/Out of date: the grid checks' equipment, the owner assets' investment columns changed/)
   })
 
   it('a comparison baseline that could not run is said beside the headlines (#283 review)', async () => {
@@ -195,7 +195,7 @@ describe('InvestmentCaseView', () => {
     expect(screen.getByTestId('ic-cf-notes').textContent).toMatch(/pv has no typed cost/)
   })
 
-  it('states the island capability break-even beside the NPV (owner decision 2026-10-15)', async () => {
+  it('states the island-capability break-even beside the NPV (owner decision 2026-10-15)', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true } })
     const rep = structuredClone(REPORT)
     const project = rep.sections!.project!.payload as Record<string, unknown>
@@ -237,34 +237,36 @@ describe('InvestmentCaseView', () => {
 
   it('renders a report with not-established headlines and the stale marker', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
-      report: { present: true, stale: true, changed: ['finance', 'value_flows'] } })
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['finance', 'value_flows'] } })
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     const { container } = renderView()
     await screen.findByTestId('ic-report')
-    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Stale: finance, value flows changed/)
+    expect(screen.getByTestId('ic-stale').textContent).toMatch(/Out of date: finance, value flows changed/)
 
     const h = (id: string) => screen.getByTestId(`ic-headline-${id}`).textContent ?? ''
     expect(h('project_irr_pre_tax')).toBe('8.50 %')
     expect(h('project_irr_post_tax')).toBe('not established')
-    expect(h('npv_at_wacc')).toMatch(/1,234,567\.80/)
+    // te-e2e 52: money in the one money notation (UX-RULES-1107).
+    expect(h('npv_at_wacc')).toBe('€\u00a01.2\u00a0m')
     expect(h('equity_irr_post_tax')).toBe('12.00 %')
     expect(h('equity_irr_pre_tax')).toBe('14.00 %')
     expect(h('equity_npv_post_tax')).toBe('not established')
-    expect(h('lifecycle_npv')).toMatch(/-5,000,000\.00|−5,000,000\.00/)
+    expect(h('lifecycle_npv')).toBe('-€\u00a05\u00a0m') // the minus before the symbol
     expect(h('payback_years')).toBe('7.3 years')
     expect(h('min_dscr')).toBe('1.30×')
     expect(h('avg_dscr')).toBe('1.45×')
     expect(h('llcr')).toBe('not established')
     expect(h('plcr')).toBe('not established')
-    expect(h('lcoe')).toBe('55.50 per MWh')
-    expect(h('ppa_price')).toBe('not established')
+    expect(h('lcoe')).toBe('€\u00a055.5/MWh')
+    // No PPA price solve was asked for (solve_ppa_status null): nothing to establish, said so (finance-2 walk).
+    expect(h('ppa_price')).toMatch(/^n\/a: no PPA price was asked for/)
     // No storage in the case: no LCOS row; no basis stated: said so.
     expect(screen.queryByTestId('ic-headline-lcos')).toBeNull()
     expect(screen.getByTestId('ic-basis').textContent).toBe('Price basis: not stated')
     // Never a zero or a blank where the report establishes nothing.
     for (const el of screen.getByTestId('ic-headlines').querySelectorAll('dd')) {
       expect(el.textContent?.trim()).not.toBe('')
-      if (el.getAttribute('data-established') === 'false') expect(el.textContent).toMatch(/^not established/)
+      if (el.getAttribute('data-established') === 'false') expect(el.textContent).toMatch(/^(not established|n\/a: )/)
     }
 
     const gate = screen.getByTestId('ic-wacc-gate')
@@ -288,7 +290,7 @@ describe('InvestmentCaseView', () => {
     // lines without tax would read as established; WP4.7 review round 2, R2-1).
     expect(y2031.lastElementChild?.textContent).toBe('not established')
     expect(within(cf).getByTestId('ic-cashflows-incomplete').textContent).toMatch(/tax_pack_missing/)
-    expect(within(cf).getByTestId('ic-cashflow-2030').textContent).toMatch(/–/)
+    expect(within(cf).getByTestId('ic-cashflow-2030').textContent).toMatch(/—/)
 
     // The debt schedule: a row per year with the DSCR; unknown years are
     // "not established", not 0.
@@ -402,12 +404,21 @@ describe('InvestmentCaseView', () => {
 
   it('an unconfirmable currency says why, not "changed" (review B4)', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
-      report: { present: true, stale: true, changed: [], reason: 'solve_in_flight' } })
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: [], reason: 'solve_in_flight' } })
     api.getReport.mockResolvedValue(structuredClone(REPORT))
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent).toMatch(/a solve is running/)
     expect(screen.getByTestId('ic-stale').textContent).not.toMatch(/changed/)
+  })
+
+  it('an all-equity report says its debt ratios do not apply (finance walk 05)', async () => {
+    api.getReport.mockResolvedValue({ ...REPORT, min_dscr: null, avg_dscr: null, llcr: null, plcr: null,
+      sections: { ...REPORT.sections, debt: { status: 'ok', payload: { tranches: [], min_dscr: null, avg_dscr: null, llcr: null, plcr: null } } } })
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-headline-min_dscr').textContent).toBe('n/a: there is no debt')
+    expect(screen.getByTestId('ic-headline-plcr').textContent).toBe('n/a: there is no debt')
   })
 
   it('an export-only report (no sections) still says what is not established', async () => {
@@ -525,14 +536,14 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(screen.queryByTestId('ic-campus-life')).toBeNull()
   })
 
-  it('a stale report naming the campus study says so in the report\'s one stale line', async () => {
+  it("a stale report naming the grid checks' equipment says so in the report's one stale line", async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
-      report: { present: true, stale: true, changed: ['extra_assets'] } })
+      report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['extra_assets'] } })
     api.getReport.mockResolvedValue(campusReport({
       extra_assets: [campusAsset('campus:TR_132_33_40#1')],
       campus_study: { study_method: 'least_cost', unresolved: [] } }))
     renderView()
-    expect((await screen.findByTestId('ic-stale')).textContent).toMatch(/Stale: the campus study changed/)
+    expect((await screen.findByTestId('ic-stale')).textContent).toMatch(/Out of date: the grid checks' equipment changed/)
     // No freshness line of the block's own.
     expect(within(screen.getByTestId('ic-campus')).queryByText(/stale|changed|since/i)).toBeNull()
   })

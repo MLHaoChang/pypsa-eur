@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field as PField
+from pydantic import BaseModel, ConfigDict, Field as PField, model_serializer
 
 
 class _Model(BaseModel):
@@ -111,6 +111,19 @@ class Section(_Model):
     # (investment | grid_plan | reliability | operation); None for the summary
     # and the pipeline appendix. A stored report from before has none.
     category: str | None = None
+    # AA-05 Y1 (additive): a section declared as a summary lists the section
+    # ids whose evidence facts its prose may quote in a strict job (one level,
+    # `report_job.admitted_facts`). None: the section admits its own slice only.
+    summarises: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def _undeclared_as_before(self, handler):
+        # Stored-format ruling: an undeclared section serializes byte-equal
+        # to before Y (no `summarises` key in the version file or a dump).
+        data = handler(self)
+        if self.summarises is None:
+            data.pop("summarises", None)
+        return data
 
 
 # ── tables and figures (rendered by code, referenced by blocks) ─────────────
@@ -123,6 +136,9 @@ class Table(_Model):
     # JSON pointer into the evidence the rows came from, for the audit and
     # the viewer's citation.
     source_path: str | None = None
+    # Columns of figures a .docx right-aligns (a "— (reason)" cell stays left); left out of
+    # the stored JSON when empty, so an older table is written byte-equal.
+    right_columns: list[int] = PField(default_factory=list, exclude_if=lambda v: not v)
 
 
 class Figure(_Model):
@@ -139,6 +155,16 @@ ReportMode = Literal["evidence_only", "generated"]
 # Increment 2: how a bound user template renders (`docx_reader.TemplateMode`,
 # repeated here so the model does not import the reader).
 TemplateMode = Literal["tagged", "untagged"]
+
+
+class RevisedFrom(_Model):
+    """Study harness 07c (GK B R7): the version a comment revision was made
+    from, by its stored file's digest (`store.version_sha256`), and the
+    comment it addressed."""
+
+    version: int
+    digest: str
+    comment_id: str
 
 
 class ReportDocument(_Model):
@@ -160,6 +186,13 @@ class ReportDocument(_Model):
     sections: list[Section] = PField(default_factory=list)
     tables: dict[str, Table] = PField(default_factory=dict)
     figures: dict[str, Figure] = PField(default_factory=dict)
+    # 07c: set only on a comment revision, and left out of the stored JSON
+    # when None, so a version that is not a revision is written byte-equal to
+    # before (GK B R7). `store.save_version` sets it on every write.
+    revised_from: RevisedFrom | None = PField(default=None, exclude_if=lambda v: v is None)
+    # business-case 19: the report variant (variant, n, study_id) a new report was
+    # generated with; kept on a regenerate, left out of the stored JSON when None.
+    variant: dict | None = PField(default=None, exclude_if=lambda v: v is None)
 
 
 class ReportMeta(_Model):
@@ -189,3 +222,11 @@ class ReportMeta(_Model):
     # Increment 3 (WP12/WP13, additive): the upload id (`kind="report_roundtrip"`)
     # of the last edited copy merged into this report, None until one was.
     roundtrip_file_id: str | None = None
+    # Study harness 07f-b (GK B E1): `{version, fields}` while a report job
+    # has saved version n but not yet written `fields` (its `generation` and
+    # settings) for it. The save clears those fields in the same write and
+    # the job's last write removes the mark, so a mark that stays says that
+    # version n has none of them, never version n-1's. Any JSON value loads:
+    # the store reads a malformed one as every field unrecorded (GK B F2),
+    # never as an unreadable meta that hides the report.
+    settings_unrecorded: dict | list | str | int | float | bool | None = None

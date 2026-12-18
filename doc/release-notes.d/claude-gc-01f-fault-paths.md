@@ -1,0 +1,1 @@
+* Feat(gridspine): The island fault solvers (`island_sc`) and the sequence networks (`island_sc_seq`: unbalanced faults, earthing) now model a campus series capacitor instead of refusing it: a bypassed one is a short (IEC 60909-0), its buses one node; one with `protection: none` is r - jXc in the positive, negative and zero sequence.

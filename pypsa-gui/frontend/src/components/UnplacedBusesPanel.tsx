@@ -1,4 +1,5 @@
 import { MapPin } from 'lucide-react'
+import CanvasEmptyState from './CanvasEmptyState'
 
 // The map's answer to "why is this blank?". Presentational on purpose: it
 // imports no Leaflet and no store, so it can be mounted in jsdom and the copy
@@ -47,52 +48,21 @@ export default function UnplacedBusesPanel({
   }
 
   // Nothing is placed: the map is showing its default view and no network at
-  // all. State the cause plainly — the coordinates, not the basemap.
-  // z-[900] ensures we sit above Leaflet's control/tooltip panes (z-800).
+  // all. State the cause plainly — the coordinates, not the basemap — in the
+  // canvases' one empty state (one sentence, one action; CV3). It sits above
+  // Leaflet's control/tooltip panes (z-800).
   return (
-    <div
-      role="status"
-      className="absolute z-[900] left-1/2 -translate-x-1/2 max-w-md w-[min(28rem,calc(100%-2rem))]
-                 bg-bg border border-border rounded-lg shadow-lg p-4 text-center"
-      style={{ top: 96 }}
+    <CanvasEmptyState
+      title="No bus has a location yet"
+      action={onStartPlacingAll
+        ? { label: 'Place all buses around this point', onClick: onStartPlacingAll }
+        : { label: 'Place buses on the map', onClick: onStartPlacing }}
     >
-      <div className="flex items-center justify-center gap-2 text-sm font-semibold text-text">
-        <MapPin size={14} className="text-accent" />
-        No bus has a location yet
-      </div>
-      <p className="mt-2 text-xs text-muted leading-relaxed">
-        Satellite and Hybrid plot buses by longitude (x) and latitude (y).
-        All {totalCount} buses have no usable location yet — most commonly
-        PyPSA&rsquo;s default 0, 0, but also missing or out-of-range values.
-      </p>
-      {onStartPlacingAll && (
-        <p className="mt-2 text-xs font-medium text-text">
-          Place your campus: pick the grid connection on the map
-        </p>
-      )}
-      <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
-        {onStartPlacingAll && (
-          <button
-            type="button"
-            onClick={onStartPlacingAll}
-            title="One click: the first bus lands there, the others 200 m apart around it. Drag them afterwards."
-            className="px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:opacity-90 transition-opacity"
-          >
-            Place all buses around this point
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onStartPlacing}
-          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-opacity ${
-            onStartPlacingAll ? 'border border-border text-text hover:bg-border/30' : 'bg-accent text-white hover:opacity-90'}`}
-        >
-          {onStartPlacingAll ? 'Place buses one by one' : 'Place buses on the map'}
-        </button>
-      </div>
-      <p className="mt-2 text-[10px] text-muted">
-        or open a bus and paste a <span className="font-mono">lat, lng</span> pair into its properties
-      </p>
-    </div>
+      All {totalCount} buses have no usable location yet (most often PyPSA&rsquo;s default 0, 0), so
+      Satellite and Hybrid cannot plot them;
+      {onStartPlacingAll
+        ? ' place your campus: pick the grid connection on the map, then drag the buses.'
+        : ' place them on the map, or open a bus and paste a lat, lng pair into its properties.'}
+    </CanvasEmptyState>
   )
 }

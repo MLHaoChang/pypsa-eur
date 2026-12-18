@@ -1,15 +1,21 @@
 @import "tailwindcss";
 
+/* Fonts: the Inter and JetBrains Mono face rules and their metric-matched fallbacks live in
+   public/brand.css, shared with the sign-in page (licences and provenance in public/fonts/README.md). */
+
 /* ══════════════════════════════════════════════════════════════════════════
    Design tokens — "PyPSA Studio" design system.
    Red accent shared with the sign-in landing page, engineering-clean
    (Linear / Vercel / Figma lineage), mono numerics.
 
-   Dark is the shipped default and carries the product identity: a near-black
-   surface ramp warmed toward red, with a #ff5252 accent, mirroring index.html.
-   Light is the @theme default block (so it stays the Tailwind fallback) and
-   keeps its near-white identity, with the accent pulled down to a deeper
-   crimson that stays legible as text on white.
+   Light is the default (THEME-LIGHT-1) and the @theme block, so it is also
+   the Tailwind fallback: white surfaces, a neutral grey ink ramp, one red
+   accent, and pale-red / light-grey tinted bands. Dark is the user's toggle:
+   a near-black surface ramp warmed toward red, with a #ff5252 accent.
+   The theme opens on the stored choice, else the OS preference, else light
+   (uiStore.storedTheme and the boot scripts in spa.html / index.html).
+   Every text token clears WCAG AA on every surface in both themes:
+   src/theme.contrast.test.ts.
 
    `public/brand.css` is the source of truth for the identity colours — it is
    what the static (non-Tailwind) sign-in document consumes. Tailwind's @theme
@@ -22,45 +28,55 @@
    ══════════════════════════════════════════════════════════════════════════ */
 @theme {
   /* Surfaces */
-  --color-bg: #fdfdfe;
-  --color-bg-2: #f9fafb;
-  --color-panel: #f5f6f8;
-  --color-panel-2: #eef0f3;
-  --color-canvas: #f8f9fb;
-  --color-canvas-dot: #dde0e5;
+  --color-bg: #ffffff;
+  --color-bg-2: #fafafa;
+  --color-panel: #f7f7f7;
+  --color-panel-2: #f4f4f4;
+  --color-canvas: #fbfbfb;
+  --color-canvas-dot: #d9d9d9;
+  /* Tinted backgrounds (THEME-LIGHT-1): `band` washes header strips and hero
+     areas, `tint` fills soft cards inside panels. Text on them meets AA
+     (theme.contrast.test.ts). The matching gradient is --band-gradient. */
+  --color-band: #ffefef;
+  --color-tint: #f4f4f4;
 
   /* Borders / hairlines — fine to strong */
-  --color-border: #e6e8ec;
-  --color-border-2: #d4d8de;
-  --color-border-3: #b9bec7;
-  --color-grid: #e6e8ec;
+  --color-border: #e6e6e6;
+  --color-border-2: #d9d9d9;
+  --color-border-3: #808080; /* strong hairline and hover border: ≥ 3.3 : 1 on every surface (WCAG 1.4.11) */
+  --color-grid: #ececec;
 
   /* Ink scale (text) */
-  --color-ink-900: #0a0e14;
-  --color-ink-800: #1a202b;
-  --color-ink-700: #303843;
-  --color-ink-600: #475061;
-  --color-ink-500: #6a7384;
-  --color-ink-400: #97a0ae;
-  --color-ink-300: #c2c8d2;
-  --color-ink-200: #dde1e7;
+  --color-ink-900: #222222;
+  --color-ink-800: #333333;
+  --color-ink-700: #404040;
+  --color-ink-600: #4d4d4d;
+  --color-ink-500: #5c5c5c;
+  --color-ink-400: #8c8c8c;
+  --color-ink-300: #b3b3b3;
+  --color-ink-200: #d9d9d9;
   /* Aliases — keep existing `text-text` / `text-muted` working, now on the
      design ink scale. */
-  --color-text: #0a0e14;
-  --color-muted: #6a7384;
-  --color-axis: #5f6876; /* ≥ 4.9 : 1 on every light surface (UX S4, A1); was #97a0ae, 2.6 : 1 */
-  --color-legend: #475061;
+  --color-text: #222222;
+  --color-muted: #5c5c5c; /* ≥ 5.7 : 1 on every light surface and band (theme.contrast.test.ts) */
+  --color-axis: #5c5c5c; /* ≥ 5.7 : 1 on every light surface (UX S4, A1) */
+  --color-legend: #4d4d4d;
 
-  /* Crimson accent — same family as the dark theme's red, darkened so
-     `text-accent` on a white surface still clears WCAG AA (≈6.5:1). Bright red
-     (#ff5252) is reserved for the dark theme, where it has the contrast. */
-  --color-accent: #b3261e;
-  --color-accent-700: #8c1d18;
-  --color-accent-100: #f7cdcb;
-  --color-accent-50: #fdf0ef;
+  /* Red accent, used sparingly: title rules, key numbers, the active item,
+     primary actions. Dark enough that `text-accent` clears AA on every light
+     surface and band (≥ 4.8 : 1). Bright red (#ff5252) is the dark theme's. */
+  --color-accent: #d0021b;
+  --color-accent-700: #a8000f;
+  --color-accent-100: #fbd5d8;
+  --color-accent-50: #ffefef;
   /* Foreground for anything FILLED with the accent. White works on the light
-     theme's deep crimson; the dark theme's bright red needs ink instead. */
+     theme's red (5.7 : 1); the dark theme's bright red needs ink instead. */
   --color-on-accent: #ffffff;
+  --color-focus: #d0021b;
+  /* Foreground for anything FILLED with a status colour (bg-danger, bg-warn,
+     bg-success, bg-info). White on the light theme's deep status colours;
+     the dark theme's bright ones need ink, like on-accent. */
+  --color-on-status: #ffffff;
 
   /* State colours. `danger` stays the saturated destructive red even though
      the brand accent is now also red — red IS the destructive signal, and
@@ -68,12 +84,12 @@
      They separate in practice: accent fills carry near-black text (see
      --color-on-accent), destructive fills carry white, and every destructive
      action is labelled and confirmed. */
-  --color-success: #16a34a;
-  --color-warn: #d97706;
-  --color-danger: #dc2626;
+  --color-success: #166534;
+  --color-warn: #a14c00;
+  --color-danger: #b91c1c; /* ≥ 5.5 : 1 on every light surface and band */
   --color-purple: #7c3aed;
   /* Result states (components/ResultState.tsx): not run / running. */
-  --color-info: #2563eb;
+  --color-info: #1d4ed8;
 
   /* Voltage bands (>300 / 200–300 / 100–200 / <100 kV) */
   --color-v-red: #ef4444;
@@ -86,6 +102,53 @@
   --color-carrier-dc: #d97706;
   --color-carrier-heat: #ea580c;
   --color-carrier-gas: #0369a1;
+  /* Chart carrier tokens (components/charts/chartTheme.tsx, ui-modern 02).
+     Every chart colours a carrier through carrierColour(), which returns one
+     of these; the dark theme lifts the ones that sink into it. Each reaches
+     3:1 on the chart surface and every pair differs by ΔE ≥ 10 in both
+     themes (chartThemeTokens.test.ts); dc and load are one carrier. */
+  --color-carrier-ccgt: #0284c7;
+  --color-carrier-coal: #57534e;
+  --color-carrier-lignite: #8a6f5a;
+  --color-carrier-oil: #1f2937;
+  --color-carrier-nuclear: #b91c1c;
+  --color-carrier-biomass: #65a30d;
+  --color-carrier-geothermal: #0d9488;
+  --color-carrier-hydro: #1e40af;
+  --color-carrier-ror: #0e7490;
+  --color-carrier-wind: #16a34a;
+  --color-carrier-offwind: #166534;
+  --color-carrier-solar: #b45309;
+  --color-carrier-rooftop: #a16207;
+  --color-carrier-load: #d97706;
+  --color-carrier-storage: #5b21b6;
+  --color-carrier-electricity: #2563eb;
+  --color-carrier-grid: #475569;
+  --color-carrier-link-in: #4d7c0f;
+  --color-carrier-link-out: #dc2626;
+  /* Carriers with no token of their own, in order. */
+  --color-series-1: #6a7384;
+  --color-series-2: #9a3412;
+  --color-series-3: #db2777;
+  --color-series-4: #854d0e;
+  --color-series-5: #c026d3;
+  --color-series-6: #4f46e5;
+  --color-series-7: #e11d48;
+  --color-series-8: #047857;
+  /* Results charts, slice (c): greys for the series, red for the one that
+     matters (`--color-chart-key`, the accent). Four steps that stay ≥ 3 : 1 on
+     the surface and ΔE ≥ 10 apart; tables, tooltips and exports read them too. */
+  --color-chart-1: #262626;
+  --color-chart-2: #4d4d4d;
+  --color-chart-3: #737373;
+  --color-chart-4: #8f8f8f;
+  --color-chart-key: var(--color-accent);
+  /* Map and canvas surfaces that cannot be a Tailwind class (Leaflet, minimap). */
+  --color-map-bg: #f4f4f4;
+  /* The CO2 colour scale (the multi-objective front, DC 01): low emissions to
+     high; hue and lightness both change. */
+  --color-co2-low: #0f766e;
+  --color-co2-high: #c2410c;
 
   /* Asset-category coding */
   --color-cat-thermal: #dc2626;
@@ -95,13 +158,33 @@
 
   /* Left sidebar — a light near-white surface (was a dark navy rail).
      nav-hover is the row-hover tint; nav-active tracks the accent. */
-  --color-nav: #f9fafb;
-  --color-nav-hover: #f5f6f8;
-  --color-nav-active: #b3261e;
+  --color-nav: #fafafa;
+  --color-nav-hover: #f4f4f4;
+  --color-nav-active: #d0021b;
+
+  /* Type scale (UI-COHESION-1 F2). Names that do not shadow Tailwind's text-xs / text-sm,
+     so the existing text-[Npx] and text-xs uses stay put. Headings: h1 is the Home and
+     dialog display size, h2 the panel and Guided section title, h3 an inner block title. */
+  --text-micro: 9px;
+  --text-small: 10px;
+  --text-body: 11px;
+  --text-lead: 12px;
+  --text-h3: 13px;
+  --text-h2: 15px;
+  --text-h1: 16px;
+
+  /* Radii: controls (inputs, buttons, chips) 4 px; cards and panels 8 px. */
+  --radius-control: 4px;
+  --radius-card: 8px;
+
+  /* Link and eyebrow ink (THEME-LIGHT-1 K3): ink, not red. Red keeps four
+     jobs fewer: primary action, active step/tab, focus and the title rule. */
+  --color-link: var(--color-text);
+  --color-eyebrow: var(--color-text);
 
   /* Typography */
-  --font-family-sans: 'Inter', system-ui, sans-serif;
-  --font-family-mono: 'JetBrains Mono', monospace;
+  --font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'JetBrains Mono Fallback', ui-monospace, monospace;
 
   /* Density vars — tuned for "comfortable" (default). Compact overrides below.
      Comfortable values mirror the Tailwind utility classes rows used before
@@ -115,32 +198,206 @@
 /* Raw (non-utility) design tokens — shadows, focus ring, ambient gradient.
    Emitted on :root so component styles can reference them via var(). */
 :root {
+  /* Modal backdrop: dark in both themes. */
+  --scrim: rgba(0, 0, 0, 0.45);
   --shadow-xs: 0 1px 0 rgba(10, 14, 20, 0.04);
   --shadow-sm: 0 1px 2px rgba(10, 14, 20, 0.04), 0 1px 1px rgba(10, 14, 20, 0.02);
   --shadow: 0 2px 4px rgba(10, 14, 20, 0.04), 0 1px 2px rgba(10, 14, 20, 0.03);
   --shadow-md: 0 6px 16px rgba(10, 14, 20, 0.07), 0 2px 5px rgba(10, 14, 20, 0.04);
   --shadow-lg: 0 18px 40px rgba(10, 14, 20, 0.12), 0 4px 12px rgba(10, 14, 20, 0.06);
-  --ring-accent: 0 0 0 3px rgba(179, 38, 30, 0.18);
-  /* Canvas signature — soft ambient crimson radial gradients. */
+  /* Focus and selection ring: solid, so it reaches 3 : 1 on every surface and
+     band (WCAG 1.4.11, theme.contrast.test.ts). */
+  --ring-accent: 0 0 0 2px var(--color-focus);
+  /* The one expert panel header background (PanelHeaderRow): the band. */
+  --panel-header-bg: var(--band-gradient);
+  /* Canvas signature — soft ambient red radial gradients. */
   --ambient:
-    radial-gradient(ellipse 800px 600px at 18% -10%, rgba(179, 38, 30, 0.05), transparent 60%),
-    radial-gradient(ellipse 600px 500px at 90% 110%, rgba(220, 38, 38, 0.035), transparent 55%);
+    radial-gradient(ellipse 800px 600px at 18% -10%, rgba(208, 2, 27, 0.04), transparent 60%),
+    radial-gradient(ellipse 600px 500px at 90% 110%, rgba(208, 2, 27, 0.03), transparent 55%);
+  /* Header strips and hero areas: white into the pale-red band, with a soft
+     red glow at the top right. Decoration only; text on it is tested against
+     its darkest stop composited over --color-band. */
+  --band-gradient:
+    radial-gradient(ellipse 700px 160px at 85% 0%, rgba(208, 2, 27, 0.05), transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, var(--color-band) 100%);
 }
 
 /* ── Dark theme overrides ──────────────────────────────────────────────────
-   Activated by `<html data-theme="dark">` (the shipped default). Matches the
-   sign-in landing page in index.html: a near-black surface ramp warmed a few
+   Activated by `<html data-theme="dark">`, the user's toggle (light is the
+   default, THEME-LIGHT-1). Matches the sign-in page's dark theme
+   (public/brand.css): a near-black surface ramp warmed a few
    degrees toward red, near-white text with a desaturated warm grey for
    secondary copy, and a red accent. Hairlines are the solid-hex equivalents of
    rgba(255,255,255,0.10) → 0.18 composited over the surface ramp, so the
    existing border utilities keep working without an alpha channel.
 
    The second selector pins the SAME ramp onto any subtree marked
-   `data-pypsa-surface="brand-dark"`. The projects home is the product's front
-   door and is always dark (it shares the sign-in page's backdrop), so
-   token-driven children mounted inside it — NewProjectWizard and friends —
-   must read the dark ramp even when the user's workbench preference is light.
-   Custom properties cascade, so redeclaring them on a subtree is enough. */
+   `data-pypsa-surface="brand-dark"`: the projects home when the workspace
+   theme is dark, and the admin console likewise. Token-driven children mounted inside it —
+   NewProjectWizard and friends — read the dark ramp. Custom properties
+   cascade, so redeclaring them on a subtree is enough. */
+/* The projects home in the light theme: the `--brand-*` names the home page
+   uses map onto the light tokens, so it follows the workspace theme. */
+[data-pypsa-surface="brand-light"] {
+  --brand-bg: var(--color-bg);
+  --brand-surface: var(--color-bg-2);
+  --brand-surface-2: var(--color-panel);
+  --brand-panel: var(--color-bg-2);
+  --brand-ink: var(--color-text);
+  --brand-ink-dim: var(--color-muted);
+  --brand-line: var(--color-border-2);
+  --brand-line-strong: var(--color-accent);
+  --brand-accent: var(--color-accent);
+  --brand-accent-soft: var(--color-accent);
+  --brand-accent-deep: var(--color-accent-700);
+  --brand-accent-deeper: var(--color-accent-700);
+  --brand-on-accent: var(--color-on-accent);
+  --brand-danger: var(--color-danger);
+  --brand-warn: var(--color-warn);
+  --brand-accent-gradient: linear-gradient(135deg, var(--color-accent), var(--color-accent-700));
+  --brand-accent-glow: 0 10px 24px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+/* Asset-type colours (expert-catalogue spec §5.1, ui-cohesion CV1): the
+   catalogue's `colour` names one of these per asset type, the only colour an
+   asset type has in the SLD, the map, 3D, the palette and charts. A type with
+   one carrier is that carrier's token (gensets burn gas, so they are the gas
+   blue); the rest have a light/dark pair. Category defaults colour a type the
+   catalogue names but no token covers. Declared on every surface root so the
+   var() aliases resolve against that surface's own carrier tokens. */
+:root,
+[data-pypsa-surface] {
+  --color-asset-pv-roof: var(--color-carrier-rooftop);
+  --color-asset-pv: var(--color-carrier-solar);
+  --color-asset-wind: var(--color-carrier-wind);
+  --color-asset-gas-turbine: var(--color-carrier-ccgt);
+  --color-asset-thermal: var(--color-carrier-gas);
+  --color-asset-pumped-hydro: var(--color-carrier-hydro);
+  --color-asset-h2store: var(--color-carrier-h2);
+  --color-asset-thermal-store: var(--color-carrier-heat);
+  --color-asset-bess: var(--color-carrier-storage);
+  --color-asset-load: var(--color-carrier-load);
+  --color-asset-transformer: var(--color-carrier-electricity);
+  --color-asset-feeder: var(--color-carrier-grid);
+  --color-asset-category-supply: var(--color-carrier-solar);
+  --color-asset-category-storage: var(--color-carrier-storage);
+  --color-asset-category-conversion: var(--color-asset-electrolyser);
+  --color-asset-category-demand: var(--color-carrier-load);
+  --color-asset-category-network: var(--color-carrier-grid);
+  --color-asset-category-site: var(--color-asset-switchyard);
+  /* Canvas states (spec §5.1), the same in SLD, map and 3D. The selection ring
+     is the ink ring of ui-cohesion CV2; hatch and halo mix the theme's own text
+     and accent, so each theme gets its own pair. */
+  --color-state-hatch: color-mix(in srgb, var(--color-text) 30%, transparent);
+  --color-state-halo: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  --color-state-unbuilt: var(--color-muted);
+  /* The needs-input triangle: red only when the missing value blocks a run
+     (UX GO 7), else the warn amber; both are the theme's own pair. */
+  --color-state-needs: var(--color-warn);
+  --color-state-blocks: var(--color-danger);
+  /* The Assumed dot: the panel's Assumed chip tone (text-warn), a round mark beside the triangle. */
+  --color-state-assumed: var(--color-warn);
+}
+
+/* Result bands (CanvasResultsContext): line loading, state of charge, and the
+   stroke of a branch with no result; the same in SLD, map and 3D. */
+:root,
+[data-pypsa-surface="brand-light"] {
+  --color-band-high: #dc2626;
+  --color-band-mid: #d97706;
+  --color-band-low: #16a34a;
+  --color-band-none: #94a3b8;
+}
+
+/* Map chrome over the basemap tiles (expert-catalogue 04b): one value in both
+   themes, since the tiles keep theirs. */
+:root,
+[data-pypsa-surface] {
+  --color-map-marker-fill: #ffffff;
+  --color-map-osm: #64748b;
+  --color-map-osm-way: #94a3b8;
+  --color-map-draft: #b3261e;
+  --color-map-link: #a16207;
+  --color-map-transformer: #16a34a;
+  --color-map-connect: #2f81f7;
+}
+
+/* 3D site scene materials and map chrome (expert-catalogue 04b). The 3D scene
+   keeps one look in both themes, so these have one value.
+   BEGIN scene tokens */
+:root,
+[data-pypsa-surface] {
+  --color-scene-steel: #e5e7eb;
+  --color-scene-post: #9ca3af;
+  --color-scene-blade: #f3f4f6;
+  --color-scene-stack: #9ca3af;
+  --color-scene-water: #38bdf8;
+  --color-scene-embankment: #a8a29e;
+  --color-scene-powerhouse: #64748b;
+  --color-scene-receiver: #cbd5e1;
+  --color-scene-pcs: #a78bfa;
+  --color-scene-bop: #67e8f9;
+  --color-scene-cooler: #cbd5e1;
+  --color-scene-heat-exchanger: #fdba74;
+  --color-scene-roof: #fbbf24;
+  --color-scene-radiator: #93c5fd;
+  --color-scene-slab: #94a3b8;
+  --color-scene-pipe: #fbbf24;
+  --color-scene-manifold-pad: #d6d3d1;
+  --color-scene-pad: #cbd5e1;
+  --color-scene-road: #4b5563;
+  --color-scene-rail: #7c6f64;
+  --color-scene-fence: #9ca3af;
+  --color-scene-power-line: #6b7280;
+  --color-scene-context-water: #7fb3d5;
+  --color-scene-substation: #c7bfe6;
+  --color-scene-building: #c9c3b8;
+  --color-scene-gauge-track: #1f2937;
+  --color-scene-outside: #dc2626;
+  --color-scene-warn: #f59e0b;
+  --color-scene-hover: #fde68a;
+  --color-scene-picked: #d946ef;
+  --color-scene-ground: #6b7280;
+  --color-scene-boundary: #b3261e;
+  --color-scene-sky: #cfd8e3;
+  --color-scene-sky-ground: #8a9bb0;
+  --color-scene-native-building: #cfd3da;
+  --color-scene-building-selected: #b3261e;
+  --color-scene-imagery-fill: #9ca3af;
+}
+/* END scene tokens */
+
+:root,
+[data-pypsa-surface="brand-light"] {
+  --color-asset-flywheel: #a855f7;
+  --color-asset-caes: #64748b;
+  --color-asset-store: #6d28d9;
+  --color-asset-electrolyser: #0891b2;
+  --color-asset-fuel-cell: #0d9488;
+  --color-asset-heat-pump: #f97316;
+  --color-asset-chp: #c2410c;
+  --color-asset-offtake: #f59e0b;
+  --color-asset-manifold: #0f766e;
+  --color-asset-switchyard: #64748b;
+  --color-asset-dc-cooling: #0e9fb8;
+  --color-asset-dc-substation: #6d5bd0;
+  --color-asset-dc-switchgear: #8a6d3b;
+  --color-asset-dc-ups: #3f8f5f;
+  /* Schematic bus and line colour by voltage (SLD, map). */
+  --color-voltage-ehv: #dc2626; /* > 300 kV */
+  --color-voltage-hv: #16a34a; /* 200–300 kV */
+  --color-voltage-mv: #2563eb; /* 100–200 kV */
+  --color-voltage-lv: #374151; /* < 100 kV */
+  /* Snapshot flow on canvas nodes: injection, drawing or charging, consumption; overlap warning. */
+  --color-flow-out: #16a34a;
+  --color-flow-in: #d97706;
+  --color-flow-load: #dc2626;
+  --color-state-overlap: #ef4444;
+  /* Link edges whose carrier has no chart token: AC (the brand red) and EV charging. */
+  --color-link-ac: #e60012;
+  --color-link-bev: #16a34a;
+}
+
 :root[data-theme="dark"],
 [data-pypsa-surface="brand-dark"] {
   /* Surface ramp. --color-bg sits at Material's dark-theme baseline luminance
@@ -150,14 +407,17 @@
   --color-bg: #151112;
   --color-info: #7aa7ff; /* 7.1 : 1 on panel; #2563eb is only 3.3 : 1 here */
   --color-bg-2: #1b1617;
+  --panel-header-bg: var(--band-gradient);
   --color-panel: #211b1c;
   --color-panel-2: #282122;
   --color-canvas: #100d0e;
   --color-canvas-dot: #3a3133;
+  --color-band: #1b1617;
+  --color-tint: #1e1718;
 
   --color-border: #2e2729;
   --color-border-2: #3d3437;
-  --color-border-3: #514649;
+  --color-border-3: #806f72; /* ≥ 3.3 : 1 on every dark surface; was #514649, 1.9 : 1 */
   --color-grid: #2e2729;
 
   --color-ink-900: #f4eaea;
@@ -176,30 +436,97 @@
   /* accent-100 / accent-50 back accent-coloured text (chips, rings, active
      tool buttons), so in dark they have to be dark red tints, not pastels. */
   --color-accent: #ff5252;
-  --color-accent-700: #e03131;
+  --color-accent-700: #e63b3b; /* on-accent ink on it ≥ 4.7 : 1; #e03131 was 4.3 : 1 */
+  --color-danger: #ff8b8b; /* ≥ 7 : 1 on every dark surface; #dc2626 was 3.3 : 1 */
+  --color-success: #22c55e; /* ≥ 6.9 : 1 on every dark surface; the light #166534 is 2.6 : 1 here */
+  --color-warn: #f59e0b; /* ≥ 7.3 : 1 on every dark surface */
   --color-accent-100: #3a1214;
   --color-accent-50: #260c0e;
   --color-on-accent: #14090a;
+  --color-focus: #ff5252;
+  --color-on-status: #14090a;
 
   --color-nav: #131011;
   --color-nav-hover: #211b1c;
 
   /* Deeper, softer shadows — on a near-black surface the light-theme shadows
      are invisible, so lean on spread plus a hairline top inset for lift. */
+  /* Modal backdrop: dark in both themes. */
+  --scrim: rgba(0, 0, 0, 0.45);
   --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.4);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 1px 1px rgba(0, 0, 0, 0.3);
   --shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 30px 80px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --ring-accent: 0 0 0 3px rgba(255, 82, 82, 0.22);
 
   --ambient:
     radial-gradient(ellipse 800px 600px at 18% -10%, rgba(255, 82, 82, 0.10), transparent 60%),
     radial-gradient(ellipse 600px 500px at 90% 110%, rgba(255, 138, 138, 0.055), transparent 55%);
+  /* Redeclared so the brand-dark subtree resolves var() against its own focus. */
+  --ring-accent: 0 0 0 2px var(--color-focus);
+  --band-gradient:
+    radial-gradient(ellipse 700px 160px at 85% 0%, rgba(255, 82, 82, 0.10), transparent 70%),
+    linear-gradient(180deg, var(--color-bg-2) 0%, var(--color-band) 100%);
 
   /* Tell the browser to render native form controls (date pickers, scrollbar
      thumbs, autofill rendering) in dark variants. */
   color-scheme: dark;
+
+  /* Chart carriers that are too dark to read on the dark surfaces. */
+  --color-carrier-h2: #c084fc;
+  --color-carrier-gas: #0ea5e9;
+  --color-carrier-ccgt: #38bdf8;
+  --color-carrier-coal: #a8a29e;
+  --color-carrier-lignite: #d6c3b0;
+  --color-carrier-oil: #cbd5e1;
+  --color-carrier-nuclear: #f87171;
+  --color-carrier-hydro: #3b82f6;
+  --color-carrier-ror: #22d3ee;
+  --color-carrier-electricity: #60a5fa;
+  --color-carrier-offwind: #22c55e;
+  --color-carrier-storage: #a78bfa;
+  --color-carrier-grid: #94a3b8;
+  --color-series-1: #e7e5e4;
+  --color-series-2: #fdba74;
+  --color-series-4: #eab308;
+  --color-series-6: #818cf8;
+  --color-series-8: #64748b;
+  --color-chart-1: #ece4e5;
+  --color-chart-2: #c4b8ba;
+  --color-chart-3: #9e8f91;
+  --color-chart-4: #7d6e70;
+  --color-map-bg: #1a1517;
+  --color-co2-low: #2dd4bf;
+  --color-co2-high: #fb923c;
+  /* Asset-type colours with no carrier token (expert-catalogue 04): the dark partner. */
+  --color-asset-flywheel: #d8b4fe;
+  --color-asset-caes: #7f8ea3;
+  --color-asset-store: #c4b5fd;
+  --color-asset-electrolyser: #67e8f9;
+  --color-asset-fuel-cell: #2dd4bf;
+  --color-asset-heat-pump: #fdba74;
+  --color-asset-chp: #f97316;
+  --color-asset-offtake: #fbbf24;
+  --color-asset-manifold: #14b8a6;
+  --color-asset-switchyard: #7f8ea3;
+  --color-asset-dc-cooling: #35c2d9;
+  --color-asset-dc-substation: #9a8cf0;
+  --color-asset-dc-switchgear: #c4a15f;
+  --color-asset-dc-ups: #6bc48f;
+  --color-voltage-ehv: #ff8b8b;
+  --color-voltage-hv: #4ade80;
+  --color-voltage-mv: #60a5fa;
+  --color-voltage-lv: #b9a7a9;
+  --color-flow-out: #4ade80;
+  --color-flow-in: #f59e0b;
+  --color-flow-load: #ff8b8b;
+  --color-state-overlap: #fca5a5;
+  --color-link-ac: #ff5252;
+  --color-link-bev: #4ade80;
+  --color-band-high: #ff8b8b;
+  --color-band-mid: #f59e0b;
+  --color-band-low: #22c55e;
+  --color-band-none: #7d6e70;
 }
 
 /* ── Compact density overrides ─────────────────────────────────────────────
@@ -228,7 +555,7 @@
 body {
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: var(--font-family-sans);
+  font-family: var(--font-sans);
   margin: 0;
   overflow: hidden;
   /* Design system: subtle negative tracking on body text. */
@@ -285,6 +612,19 @@ html {
   color: var(--color-text);
 }
 
+/* K1: React Flow's attribution badge, on the tokens in both themes. */
+.react-flow__attribution {
+  background: var(--color-panel);
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 9px;
+}
+.react-flow__attribution a { color: var(--color-muted); text-decoration: underline; }
+
+/* Behind the basemap tiles: a theme pair, not Leaflet's grey. */
+.leaflet-container { background: var(--color-map-bg); }
+
 /* Leaflet bus labels — match the chip-style appearance of React Flow nodes
    so the two canvases feel like the same network. */
 .leaflet-tooltip.map-bus-label {
@@ -293,7 +633,7 @@ html {
   border: 1px solid var(--color-border);
   border-radius: 4px;
   padding: 1px 6px;
-  font-family: var(--font-family-mono);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
   box-shadow: var(--shadow-sm);
@@ -317,7 +657,7 @@ html {
   border: 1px solid var(--color-border);
   border-radius: 3px;
   padding: 0 4px;
-  font-family: var(--font-family-mono);
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
   line-height: 1.4;
@@ -337,7 +677,7 @@ html {
   border: 1px solid var(--color-warn);
   border-radius: 3px;
   padding: 1px 5px;
-  font-family: var(--font-family-mono);
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
   line-height: 1.4;
@@ -395,9 +735,10 @@ html {
 
 /* Stay inside the relative workbench body, below header/tabs. Scroll long
    answers/decisions locally without covering application header controls. */
+/* UM08: the launcher sits in the dock's rail (in flow), so it needs no
+   clearance below Results content. */
 .companion-launcher {
   max-height: 100%;
-  overflow-y: auto;
 }
 
 .companion-character-wrap {
@@ -407,6 +748,20 @@ html {
 /* L2 (LC-04): compact idle. The extras stay in the accessibility tree (an
    sr-only clip, not display:none) and show on hover, focus or live chat. */
 .companion-launcher:not([data-hovered='true']):not([data-live='open']):not(:focus-within) .companion-extras {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+  margin: -1px;
+}
+
+/* LC-07b: while Live is open the composer owns the space (its caption carries
+   the voice reason); the note stays in the accessibility tree. */
+.companion-launcher[data-live='open'] .companion-voice-note {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -479,4 +834,14 @@ html {
 @keyframes companion-echo-fade {
   0%, 70% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* A fix link's target field: flashed once after the form scrolls to it. */
+@keyframes field-flash {
+  0%, 60% { box-shadow: var(--ring-accent); border-color: var(--color-accent); }
+  100% { box-shadow: none; }
+}
+.field-flash { animation: field-flash 2.4s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .field-flash { animation: none; box-shadow: var(--ring-accent); }
 }

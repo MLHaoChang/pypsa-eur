@@ -117,7 +117,10 @@ def test_a_filled_site_is_complete_and_ready(client, site):
     rows = {s["section"]: s for s in body["sections"]}
     assert rows["readiness"]["state"] is None and rows["readiness"]["summary"] == "0 to do, 0 to check"
     assert rows["results"]["state"] is None and rows["results"]["freshness"] == "not_run"
-    assert rows["connection"]["summary"] == "grid_import, 50 MW"
+    assert rows["connection"]["summary"] == "Grid import, 50 MW"
+    # The limit as the study takes it, with the links it is read from (template-e2e 02).
+    assert rows["connection"]["connection_limit"] == {
+        "mw": 50.0, "rating_mw": 50.0, "refusal": None, "links": ["grid_import"]}
     assert rows["project"]["required"] and not rows["commercial"]["required"]
 
 
@@ -167,9 +170,7 @@ def test_project_section(client, site, edit):
         n.snapshot_weightings.loc[:, "objective"] = 8760 / 24
         n.buses[["x", "y"]] = 0.0
     body = _flow(client, name)
-    assert _states(body)["project"] == "warning"               # no site location
-    assert _codes(body, "project") == ["site_location_missing"]
-    assert body["run_ready"] is True                           # W3: warnings never block
+    assert _states(body)["project"] == "complete"              # located by the anchor
 
 
 def _unplaced_wind_site() -> pypsa.Network:
@@ -256,6 +257,7 @@ def test_profile_location_ignores_non_renewables(client, site):
     assert "profile_location_missing" not in _codes(body, "profiles")
 
 
+@pytest.mark.unlocated
 def test_profile_location_defers_to_site_location_missing(client, site, edit):
     name = site(_unplaced_wind_site())
     with edit() as n:
@@ -318,6 +320,22 @@ def test_assets_section(client, site, edit):
         n.remove("Generator", "gas")
     body = _flow(client, name)
     assert _states(body)["assets"] == "incomplete"             # empty: the import is not an asset
+    assert "presence_assets" in _codes(body, "assets")
+
+
+def test_a_grid_generator_at_an_untied_point_of_connection_is_no_asset(client, site, edit):
+    """Template-e2e 61 (GK A 54 (9)): a generator at a point of connection no
+    Link reaches is the grid itself, as the report reads it. When it is the
+    only generator the site has no asset, and the section says so."""
+    name = site()
+    with edit() as n:
+        n.remove("Generator", "gas")
+        n.add("Bus", "poc", x=5.0, y=52.0, carrier="AC")
+        n.buses["eh_poc"] = pd.Series(False, index=n.buses.index, dtype=object)
+        n.buses.loc["poc", "eh_poc"] = True
+        n.add("Generator", "pcc_grid", bus="poc", carrier="grid", p_nom=80.0)
+    body = _flow(client, name)
+    assert _states(body)["assets"] == "incomplete"
     assert "presence_assets" in _codes(body, "assets")
 
 
@@ -404,6 +422,82 @@ def test_an_error_cannot_be_acknowledged(client, site, edit):
     assert r.json()["detail"]["error_kind"] == "flow_item_unknown"
 
 
+def test_ack_many_stores_all_in_one_write_or_none(client, site, project_storage_dir, edit):
+    name = site()
+    with edit() as n:
+        n.snapshot_weightings.loc[:, ["objective", "generators", "stores"]] = 3.0
+    bad = client.post(f"/api/projects/{name}/flow/ack-many", json={"items": [
+        {"code": "snapshot_weights_nyears_off", "entity": None},
+        {"code": "no_such_code", "entity": None}]})
+    assert bad.status_code == 404
+    assert not (project_storage_dir(name) / "flow_acks.json").exists()    # all or none
+    r = client.post(f"/api/projects/{name}/flow/ack-many", json={"items": [
+        {"code": "snapshot_weights_nyears_off", "entity": None}]})
+    assert r.status_code == 200, r.text
+    assert [a["code"] for a in r.json()["acks"]] == ["snapshot_weights_nyears_off"]
+    assert _states(_flow(client, name))["project"] == "complete"
+
+
+def _acks_file(project_storage_dir, name):
+    return project_storage_dir(name) / "flow_acks.json"
+
+
+def test_ack_many_refuses_an_error_pair_and_writes_nothing(client, site, project_storage_dir, edit):
+    name = site()
+    with edit() as n:
+        n.loads.loc["it", "p_set"] = float("nan")
+        n.snapshot_weightings.loc[:, ["objective", "generators", "stores"]] = 3.0
+    r = client.post(f"/api/projects/{name}/flow/ack-many", json={"items": [
+        {"code": "snapshot_weights_nyears_off", "entity": None},
+        {"code": "load_p_set_invalid", "entity": "it"}]})
+    assert r.status_code == 422
+    assert r.json()["detail"]["error_kind"] == "flow_ack_not_warning"
+    assert not _acks_file(project_storage_dir, name).exists()
+
+
+def test_ack_many_is_refused_while_the_preflight_is_deferred(tmp_path, monkeypatch):
+    # The route's solver guard answers 409 first while a solve runs, so the
+    # service's own deferred check is pinned directly.
+    from services import flow_service
+
+    monkeypatch.setattr(flow_service, "_collect", lambda *a, **k: (
+        {"deferred": True, "deferred_reason": "busy"},
+        [{"code": "c", "severity": "warning", "target": {"entity": None, "section": "project"}}]))
+    with pytest.raises(flow_service.FlowAckError) as exc:
+        flow_service.acknowledge_items(tmp_path, [("c", None)], cache_key="k")
+    assert exc.value.status == 409 and exc.value.error_kind == "flow_deferred"
+    assert not (tmp_path / flow_service.ACKS_FILE).exists()
+
+
+def test_ack_many_on_a_project_that_is_not_open_answers_409(client, site, project_storage_dir):
+    first = site(name="first")
+    site(name="second")
+    r = client.post(f"/api/projects/{first}/flow/ack-many",
+                    json={"items": [{"code": "snapshot_weights_nyears_off"}]})
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "flow_project_not_open"
+    assert not _acks_file(project_storage_dir, first).exists()
+
+
+def test_ack_many_stores_a_pair_listed_twice_once(client, site, project_storage_dir, edit):
+    name = site()
+    with edit() as n:
+        n.snapshot_weightings.loc[:, ["objective", "generators", "stores"]] = 3.0
+    item = {"code": "snapshot_weights_nyears_off", "entity": None}
+    r = client.post(f"/api/projects/{name}/flow/ack-many", json={"items": [item, item]})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["acks"]) == 1
+    stored = json.loads(_acks_file(project_storage_dir, name).read_text())["acks"]
+    assert [a["code"] for a in stored] == ["snapshot_weights_nyears_off"]
+
+
+def test_ack_many_with_no_items_is_refused_and_writes_nothing(client, site, project_storage_dir):
+    name = site()
+    r = client.post(f"/api/projects/{name}/flow/ack-many", json={"items": []})
+    assert r.status_code == 422
+    assert not _acks_file(project_storage_dir, name).exists()
+
+
 # ── deferred ────────────────────────────────────────────────────────────────
 
 def test_a_deferred_preflight_is_unknown_everywhere(client, site, monkeypatch):
@@ -427,7 +521,7 @@ def test_a_deferred_preflight_is_unknown_everywhere(client, site, monkeypatch):
 # the reliability study, `POST /results/eh_study` with the Goal card's body (the
 # study's worker is faked, so an accepted start returns at once).
 
-def _server_verdict(client, monkeypatch, name) -> bool:
+def _server_verdict(client, monkeypatch, name, *, study: bool = True) -> bool:
     import time
 
     from services import flow_service as S
@@ -437,10 +531,21 @@ def _server_verdict(client, monkeypatch, name) -> bool:
         return False
     ok = bool(pre["ok"])
     meta = client.get(f"/api/projects/{name}/eh_template")
-    if meta.status_code == 200:
+    # Run starts the study only when it requests it (a generation-only plant's
+    # Run does not).
+    if study and meta.status_code == 200:
         monkeypatch.setattr("services.adequacy.eh_study.run_eh_study",
                             lambda *a, **k: {})
-        r = client.post("/api/results/eh_study", json=S._request_for(meta.json()))
+        # What the Goal card sends: the template's request with the connection limit
+        # the flow's connection row reads from the network (template-e2e 02).
+        flow = client.get(f"/api/projects/{name}/flow").json()
+        limit = next(s for s in flow["sections"] if s["section"] == "connection")["connection_limit"]
+        try:
+            body = S.with_network_import(S._template_request(meta.json()), cap=S.ImportCapacity(
+                (), limit["mw"], limit["refusal"], rating_mw=limit["rating_mw"]))
+        except S.ImportCapacityError:
+            return False                         # the card sends nothing: no study can start
+        r = client.post("/api/results/eh_study", json=body)
         assert r.status_code in (200, 202, 422), r.text
         ok = ok and r.status_code != 422
         for _ in range(100):                     # let the fake worker finish
@@ -453,7 +558,8 @@ def _server_verdict(client, monkeypatch, name) -> bool:
 
 def _assert_equivalent(client, monkeypatch, name) -> dict:
     body = _flow(client, name)
-    assert body["run_ready"] == _server_verdict(client, monkeypatch, name), body["run_blocker"]
+    assert body["run_ready"] == _server_verdict(
+        client, monkeypatch, name, study=body["run_request"]["study"]), body["run_blocker"]
     assert (body["run_blocker"] is None) == body["run_ready"]
     return body
 
@@ -532,18 +638,40 @@ def test_r4_snapshots_empty(client, site, monkeypatch):
 
 
 def test_r4_study_with_voll_zero(client, tmp_projects_dir, monkeypatch):
-    """The study starts with VOLL 0 (only its frontier and stress stages need
-    it), so Run is ready and the gap is a scenarios note."""
+    """The study start refuses VOLL 0 (template-e2e 06: never run as 0.0), so
+    the study blocks Run in section 8, on the VOLL field, said once."""
     name = _create(client, "eh_h2_hub", "voll0")
     cfg = client.get("/api/simulation/solver_config").json()
     assert client.put("/api/simulation/solver_config", json={**cfg, "voll": 0.0}).status_code == 200
     body = _assert_equivalent(client, monkeypatch, name)
-    assert body["run_ready"] is True
+    assert body["run_ready"] is False
     assert body["verdicts"]["optimisation"]["ready"] is True
-    assert body["verdicts"]["study"]["ready"] is True       # the study starts without VOLL
-    assert "presence_voll" in _codes(body, "scenarios")
-    # The template's buses are unplaced: the location is a note too.
-    assert {x["section"] for x in body["notes"]} == {"project", "scenarios"}
+    assert body["verdicts"]["study"]["ready"] is False
+    assert body["run_blocker"]["section"] == "scenarios"
+    assert body["run_blocker"]["target"]["field"] == "voll"
+    assert "presence_voll" not in _codes(body, "scenarios")
+    # Section 8 is the blocker, not a note.
+    assert body["notes"] == []
+
+
+def test_a_two_way_grid_import_is_refused_by_the_commercial_binding_first(
+        client, tmp_projects_dir, monkeypatch):
+    """GK B2 sweep item 9: the data centre ships a commercial block, so a two-way
+    grid import is refused at section 7 before any study refusal, in plain words
+    that say what to change."""
+    name = _create(client, "eh_datacenter", "two_way")
+    link = client.get("/api/network/links").json()
+    grid = next(r for r in link if r["name"] == "grid_import")
+    assert client.put("/api/network/links/grid_import",
+                      json={**grid, "p_min_pu": -1.0}).status_code == 200
+    body = _flow(client, name)
+    assert body["run_ready"] is False
+    blocker = body["run_blocker"]
+    assert blocker["section"] == "commercial" and blocker["code"] == "commercial.binding_invalid"
+    msg = blocker["detail"]  # the plain words; `message` is the issue's title
+    assert "grid connection link grid_import allows reverse flow" in msg
+    assert "Make it one-way (set its minimum power, p_min_pu, to 0)" in msg
+    assert "commercial.poc_link" not in msg
 
 
 def test_r4_a_study_start_refusal_blocks_run(client, tmp_projects_dir, monkeypatch,
@@ -555,6 +683,11 @@ def test_r4_a_study_start_refusal_blocks_run(client, tmp_projects_dir, monkeypat
     meta = json.loads(path.read_text())
     meta["pack_overrides"] = {**meta["pack_overrides"], "import_energy_mwh_per_year": 1000.0}
     path.write_text(json.dumps(meta))
+    # The template's PoC binding refuses a two-way import (WALK-IMPROVE-1 b ships a
+    # commercial block); without it the study's own refusal is the blocker.
+    _cfg = client.get("/api/simulation/solver_config").json()
+    assert client.put("/api/simulation/solver_config",
+                      json={**_cfg, "commercial": None}).status_code == 200
     link = client.get("/api/network/links").json()
     grid = next(r for r in link if r["name"] == "grid_import")
     assert client.put("/api/network/links/grid_import",
@@ -592,13 +725,19 @@ def test_r4_in_flight(client, site, monkeypatch):
 # import_efficiency, fault_level and lole_goal), and the site location is a
 # warning by the brief's rule (the validator does not require it).
 TEMPLATE_STATES = {
-    # R location → warning (site_location_missing). R connection limits and
+    # R location → blocking error unless set (site_location_missing); the
+    # tests below create them located. R connection limits and
     # ramp, R LOLE goal: DC 02's assumed ledger rows → connection and
-    # scenarios warning ("to check").
-    "eh_datacenter": {"project": "warning", "carriers": "complete",
-                      "connection": "warning", "loads": "complete",
-                      "assets": "complete", "profiles": "complete",
-                      "commercial": "complete", "scenarios": "warning"},
+    # scenarios warning ("to check"). Its shipped finance inputs and tax rule
+    # (WALK-IMPROVE-1 b) are assumed ledger rows → commercial warning; the
+    # existing campus typed sunk (overnight cost 0) is one → assets warning.
+    # DC chain 04's assumed "load-side BESS" row (no hourly discharge credited)
+    # files with the load (study chain stage "Load and load-side BESS") → loads
+    # warning.
+    "eh_datacenter": {"project": "complete", "carriers": "complete",
+                      "connection": "warning", "loads": "warning",
+                      "assets": "warning", "profiles": "complete",
+                      "commercial": "warning", "scenarios": "warning"},
     # Islanded: connection `not_needed`. Assumed island data → assets warning.
     # DC 02's assumed LOLE goal → scenarios warning.
     "eh_microgrid": {"project": "warning", "carriers": "complete",
@@ -606,18 +745,20 @@ TEMPLATE_STATES = {
                      "assets": "warning", "profiles": "complete",
                      "commercial": "warning", "scenarios": "warning"},
     # Ammonia (#418): electricity, H2 and NH3 pre-filled. Its assumed rows
-    # (energization; tanks, electrolyser, UC; finance and the NH3 value) read warning.
-    "eh_ammonia_staged": {"project": "warning", "carriers": "complete",
+    # (energization; tanks, electrolyser, UC; finance and the NH3 value) read warning,
+    # and so do the study's assumed site type and draws (template-e2e 08).
+    "eh_ammonia_staged": {"project": "complete", "carriers": "complete",
                           "connection": "warning", "loads": "complete",
                           "assets": "warning", "profiles": "complete",
-                          "commercial": "warning", "scenarios": "complete"},
+                          "commercial": "warning", "scenarios": "warning"},
     # DC 02's assumed connection limits → connection warning; no LOLE goal
-    # (the strong-grid pack sets an ENS cap only) → scenarios complete. Study
+    # (the strong-grid pack sets an ENS cap only), but the study's assumed
+    # site type and draws (template-e2e 08) → scenarios warning. Study
     # harness 19's assumed investment case and finance inputs → commercial warning.
     "eh_h2_hub": {"project": "warning", "carriers": "complete",
                   "connection": "warning", "loads": "complete",
                   "assets": "warning", "profiles": "complete",
-                  "commercial": "warning", "scenarios": "complete"},
+                  "commercial": "warning", "scenarios": "warning"},
     # Generation-only (IPP ticket 03): no Load, so loads `not_needed` and no study.
     # Assumed limits (connection) and finance, tax and charges (commercial) read warning.
     "eh_ipp_hybrid": {"project": "warning", "carriers": "complete",
@@ -645,9 +786,10 @@ def test_generic_site_states_at_create(client, tmp_projects_dir):
     # and the energization schedule (connection), the critical share (loads),
     # the existing site (assets), the money year (commercial).
     assert {s: states[s] for s in INPUTS} == {
-        "project": "warning", "carriers": "complete", "connection": "warning",
+        "project": "complete", "carriers": "complete", "connection": "warning",
         "loads": "warning", "assets": "warning", "profiles": "complete",
-        "commercial": "warning", "scenarios": "complete"}
+        # The study's assumed site type and draws (template-e2e 08).
+        "commercial": "warning", "scenarios": "warning"}
     assert "assumed_default" in _codes(body, "connection")
     assert body["run_ready"] is True
 
@@ -724,19 +866,68 @@ def test_the_assistant_tool_returns_the_endpoints_payload(client, site, bound_ct
     assert safety_tier_for("get_project_flow") == "read"
     with bound_ctx(client):
         out = chat_tools.DISPATCHERS["get_project_flow"](name=name)
-    assert out == _flow(client, name)
+    # The assistant's copy is the endpoint's payload minus the Guided lists.
+    expected = _flow(client, name)
+    assert any("holds" in row for row in expected["sections"])
+    for row in expected["sections"]:
+        row.pop("holds", None)
+        row.pop("holds_total", None)
+    assert out == expected
 
 
-def test_a_missing_location_is_a_note_beside_an_enabled_run(client, site, edit):
-    """Design §3.3: "Run is enabled with a note when only display-only gaps
-    remain ('Project & site: no location')"."""
+@pytest.mark.unlocated
+def test_a_missing_location_blocks_run_until_it_is_set(client, site, edit):
+    """TEMPLATE-GAPS-1 Q1 (a): no bus placed and no confirmed site anchor →
+    section 1 incomplete, Run blocked on the location; confirming the site
+    coordinates (the anchor) clears it, as does placing a bus."""
     name = site()
     with edit() as n:
         n.buses[["x", "y"]] = 0.0
     body = _flow(client, name)
-    assert body["run_ready"] is True
-    assert [x["section"] for x in body["notes"]] == ["project"]
-    assert body["notes"][0]["message"].startswith("Project & site: ")
+    assert _states(body)["project"] == "incomplete"
+    assert _codes(body, "project") == ["site_location_missing"]
+    assert body["run_ready"] is False
+    assert body["run_blocker"]["section"] == "project"
+    assert body["run_blocker"]["code"] == "site_location_missing"
+    # Parity (L3): the server's start paths answer the same, typed and field-pointed.
+    def refused():
+        r = client.post("/api/simulation/run")
+        assert r.status_code == 422, r.text
+        d = r.json()["detail"]
+        assert d["code"] == d["error_kind"] == "site_location_missing" and d["field"] == "x"
+        for path, body in (("/api/simulation/run_ac_pf", None), ("/api/results/eh_study", {})):
+            r = client.post(path, json=body) if body is not None else client.post(path)
+            assert r.status_code == 422, (path, r.text)
+            d = r.json()["detail"]
+            assert isinstance(d, dict) and d["code"] == d["error_kind"] == "site_location_missing", (path, d)
+    refused()
+    put = lambda confirmed: client.put(f"/api/projects/{name}/site-anchor", json={
+        "anchor": {"lat": 52.52, "lng": 13.4, "source": "manual", "confirmed": confirmed},
+        "expected_revision": client.get(f"/api/projects/{name}/site-anchor").json()["revision"]})
+    assert put(False).status_code == 200                       # a draft locates nothing
+    assert _flow(client, name)["run_ready"] is False
+    refused()
+    assert put(True).status_code == 200
+    body = _flow(client, name)
+    assert _states(body)["project"] == "complete"
+    assert body["run_ready"] is True and body["notes"] == []
+    assert "site_location_missing" not in _codes(body, "project")
+    assert client.post("/api/simulation/run").status_code == 200   # the server agrees
+    # Located: the study start no longer refuses with the location code.
+    r = client.post("/api/results/eh_study", json={})
+    detail = r.json().get("detail") if r.status_code == 422 else None
+    assert not (isinstance(detail, dict) and detail.get("code") == "site_location_missing")
+
+
+@pytest.mark.unlocated
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_h2_hub", "eh_microgrid", "eh_ipp_hybrid",
+                                 "eh_ammonia_staged"])
+def test_each_template_section_one_without_and_with_a_location(client, tmp_projects_dir, tid):
+    name = _create(client, tid, "loc")
+    body = _flow(client, name)
+    assert _states(body)["project"] == "incomplete"
+    assert body["run_ready"] is False
+    assert body["run_blocker"]["code"] == "site_location_missing"
 
 
 def test_a_held_network_lock_defers_the_flow_instead_of_waiting(client, tmp_projects_dir,
@@ -820,7 +1011,12 @@ def test_a_generation_only_site_with_a_load_is_held_to_the_study(client, tmp_pro
     assert r.status_code == 200, r.text
     body = _flow(client, name)
     assert body["run_request"]["study"] is True
-    assert "presence_voll" in _codes(body, "scenarios")      # the template ships VoLL 0
+    # The template ships VoLL 0: the study start refuses it, and readiness
+    # shows that block before the run, on the VOLL field (template-e2e 06).
+    refused = [i for s in body["sections"] for i in s["items"] if i["code"] == "eh_study_refused"]
+    assert len(refused) == 1 and refused[0]["blocking"] and refused[0]["target"]["field"] == "voll"
+    assert "presence_voll" not in _codes(body, "scenarios")
+    assert body["run_ready"] is False
 
 
 
@@ -1001,7 +1197,8 @@ def test_load_flow_freshness_follows_its_inputs(client, site, set_cfg, edit, bou
         n.add("Load", "l2", bus="a", p_set=1.0)
     assert _kinds(_flow(client, name)) == {"optimisation": "stale", "study": None,
                                            "loadflow": "stale"}
-    # An HTTP edit clears the dispatch: neither has results any more.
+    # An HTTP edit on a dispatch whose shape is already stale clears it: neither has results any more.
+    # (On a fresh-shaped dispatch a value edit keeps the run and reads stale: test_pg13_edit_keeps_run.)
     _put(client, "loads", "l", p_set=11.0)
     assert _kinds(_flow(client, name)) == {"optimisation": "not_run", "study": None,
                                            "loadflow": "not_run"}
@@ -1034,3 +1231,57 @@ def test_load_flow_freshness_survives_a_save_and_reload(client, site, set_cfg, b
     assert _kinds(_flow(client, name))["loadflow"] == "fresh"
     _bump(client, bound_ctx)
     assert _kinds(_flow(client, name))["loadflow"] == "stale"
+
+
+def test_a_weak_grid_site_without_a_readable_limit_blocks_the_study(client, tmp_projects_dir):
+    """template-e2e 02 (GK B C2-C4): where the network fixes no connection limit,
+    the connection row says why and the study is blocked; the rail shows no MW."""
+    name = _create(client, "eh_datacenter", "nolimit")
+    assert _flow(client, name)["run_ready"] is True
+    _put(client, "links", "grid_import", p_nom_extendable=True)
+    body = _flow(client, name)
+    row = next(s for s in body["sections"] if s["section"] == "connection")
+    assert row["connection_limit"]["mw"] is None
+    assert "sized by the optimisation" in row["connection_limit"]["refusal"]
+    [item] = [i for i in row["items"] if i["code"] == "eh_connection_limit"]
+    assert item["blocking"] and item["severity"] == "error"
+    assert item["message"] == row["connection_limit"]["refusal"]
+    assert body["run_ready"] is False
+    assert all("connection_limit" not in s for s in body["sections"] if s["section"] != "connection")
+
+
+def test_a_weak_grid_site_on_an_open_tie_blocks_the_study_as_off_the_grid(client, tmp_projects_dir):
+    """template-e2e 51: a tie whose p_max_pu is 0 reads 0 MW with te 18's note,
+    and a weak-grid study is blocked in those words, never "set one"."""
+    from services import flow_service as F
+
+    name = _create(client, "eh_datacenter", "opentie")
+    row = next(s for s in _flow(client, name)["sections"] if s["section"] == "connection")
+    assert "note" not in row["connection_limit"] and "study_refusal" not in row["connection_limit"]
+    assert not [i for i in row["items"] if i["code"] == "eh_connection_limit"]
+    _put(client, "links", "grid_import", p_max_pu=0.0)
+    body = _flow(client, name)
+    row = next(s for s in body["sections"] if s["section"] == "connection")
+    assert row["connection_limit"]["mw"] == 0.0 and row["connection_limit"]["refusal"] is None
+    assert row["connection_limit"]["note"] == F.CAP_OFF_GRID
+    assert row["connection_limit"]["study_refusal"] == F.CAP_OFF_GRID_STUDY
+    [item] = [i for i in row["items"] if i["code"] == "eh_connection_limit"]
+    assert item["blocking"] and item["severity"] == "error"
+    assert item["message"] == F.CAP_OFF_GRID_STUDY
+    assert body["run_ready"] is False
+
+
+def test_island_assumption_rows_open_the_island_panel_not_expert_capacity_bounds():
+    from services.flow_service import _assumed_items
+
+    items = ["existing island", "island sidecar", "island unit data",
+             "transition RoCoF limit", "island rows", "island break-even",
+             "ride-through settings"]
+    template = {"ledger": [{"item": i, "value": "x", "source": "assumed"} for i in items]}
+    out = _assumed_items(template, {})
+    assert len(out) == len(items)
+    for it in out:
+        assert it["target"]["section"] == "assets", it["target"]
+        assert it["target"]["panel"] == "campusStudy", it["target"]
+    other = _assumed_items({"ledger": [{"item": "battery", "value": 1, "source": "assumed"}]}, {})
+    assert other[0]["target"]["panel"] is None

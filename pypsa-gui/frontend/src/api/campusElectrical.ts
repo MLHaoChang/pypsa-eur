@@ -167,6 +167,107 @@ export interface InvestedComplianceRow extends ComplianceRow {
   worst_period_with_measures?: number | null
   worst_hour_with_measures?: number | null
   worst_case_with_measures?: string | null
+  /** The limit the "with the assets" verdict used (the bought switchgear's kA);
+   *  absent in a run from before it was kept. */
+  limit_with_measures?: number | null
+  limit_min_with_measures?: number | null
+  limit_max_with_measures?: number | null
+}
+
+/** One row of a case's `model_assignment.csv` (DC 48). `status` is gridspine's word as written:
+ *  modelled, placeholder, pending or missing today; a newer one arrives unchanged. */
+export interface ModelAssignmentRow {
+  unit_id: string
+  kind: string
+  records: string
+  status: string
+  note: string
+}
+
+export interface PsseBundle {
+  name: string
+  period: number | null
+  hour: number | null
+  files: { name: string; size: number }[]
+  size: number
+  /** PSS/E cases only: the per-unit model assignment; null when the case has none (an older run). */
+  assignment?: ModelAssignmentRow[] | null
+}
+
+/** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */
+export interface PsseBundles {
+  has_run: boolean
+  stale: boolean
+  run_at: string | null
+  bundles: PsseBundle[]
+  skipped: string | null
+  error: string | null
+  /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
+  control_settings: ControlSettingsSheet
+}
+
+/** A row status of the control-settings sheet (`control_settings.FORMAT`). */
+export type SheetRowStatus = 'set' | 'ok' | 'flagged' | 'not checked' | 'needs EMT'
+export const SHEET_ROW_STATUSES: SheetRowStatus[] = ['set', 'ok', 'flagged', 'not checked', 'needs EMT']
+export type SheetFile = 'control_settings.csv' | 'control_settings.json'
+
+/** `GET /control-settings`: the picked sheet. `state` is against the latest campus run; `unknown` when either
+ *  side does not say (never to be shown as fresh). `error`: a pick that cannot be read (pick the row again). */
+export interface ControlSettingsSheet {
+  chosen: boolean
+  error: string | null
+  state: 'fresh' | 'stale' | 'unknown'
+  intent: string | null
+  outcome: string | null
+  sheet_ok: boolean | null
+  sheet_flag_count: number | null
+  chosen_at: number | null
+  /** The comparison run the pick came from (`IntentJob.job_id`). */
+  job_id: string | null
+  status_counts: Partial<Record<SheetRowStatus, number>>
+  files: { name: SheetFile; size: number }[]
+}
+
+/** One case of the pack read-back judgment; `status` is pass, fail or unknown (not judged). */
+export interface EmtJudgmentCase {
+  case_id: number | string
+  kind: string
+  status: string
+  detail?: string | null
+}
+
+/** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */
+export interface EmtJudgment {
+  has_judgment: boolean
+  bundle?: string | null
+  judged_at?: string | null
+  stale?: boolean
+  run_stale?: boolean
+  cases?: EmtJudgmentCase[]
+  status_counts?: Record<string, number>
+  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings. */
+  header?: { plant_ratings?: string | null } | null
+}
+
+/** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */
+export interface PowerFactoryNotWritten {
+  element: string
+  attribute: string
+  reason: string
+}
+
+/** A PowerFactory case. The counts are null when its manifest cannot be read. */
+export interface PowerFactoryBundle extends PsseBundle {
+  not_written: number | null
+  pending_verification: number | null
+  not_written_items: PowerFactoryNotWritten[]
+  pending_items: string[]
+}
+
+/** `GET /powerfactory`: as `PsseBundles`; `has_powerfactory` is false for a run made before the export. */
+export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'control_settings'> {
+  has_powerfactory: boolean
+  bundles: PowerFactoryBundle[]
 }
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
@@ -280,6 +381,9 @@ export interface CampusResults {
   reported_requirements?: ReportedRequirement[]
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
   harmonic_scan?: HarmonicScan | null
+  harmonic_emission?: HarmonicEmission | null
+  /** Grid-to-process 12b: dips to trips to lost tonnes, and the restart sequence; null for a run from before. */
+  dips_restart?: DipsRestart | null
   /** Each IBR unit against the per-unit Q curve (DC 15); null when the grid code has no curve. */
   ibr_q_curve?: IbrQCurveRow[] | null
   /** A run from before the table was kept, held to a grid code with the curve: rerun to add it. */
@@ -372,8 +476,10 @@ export interface MilpResults {
   stop: MilpStop
 }
 
-/** One parallel resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
+/** One resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
 export interface HarmonicResonance {
+  /** `parallel`: a |Z| peak; `series`: a |Z| minimum (a series capacitor in the PCC's network), its value in `z_peak_ohm`. */
+  kind: 'parallel' | 'series'
   case: string
   cap_state: string
   h_r: number
@@ -403,6 +509,122 @@ export type HarmonicScan =
   | { error: string }
   | { error?: undefined; limit_h: number; limit_source: LimitSource | null; clause: string | null; notes: string[]
       basis: string[]; label: string; resonance: HarmonicResonance[]; envelope: HarmonicEnvelopePoint[] }
+
+/** One row of `campus_harmonics.csv` (gridspine `campus_study.harmonics_campus`): `poc` rows (the campus PCC,
+ *  and a "with background" one when a measurement was used) and `unit` rows per harmonic source. */
+export interface HarmonicEmissionRow {
+  level: 'poc' | 'unit'
+  poc?: string | null
+  unit?: string | null
+  label?: string | null
+  u_h_pct?: Record<string, number> | string | null
+  thd_pct?: number | null
+  thd_limit_pct?: number | null
+  worst_order?: number | null
+  worst_u_h_pct?: number | null
+  worst_limit_pct?: number | null
+  failing_orders?: string | number | null
+  verdict?: 'pass' | 'fail' | 'unknown' | null
+  note?: string | null
+  assumed?: boolean | null
+}
+
+/** What the run took for the background harmonics at the PCC. */
+export type HarmonicBackground =
+  | { status: 'none' }
+  | { status: 'used'; citation: string }
+  | { status: 'unusable'; reason: string }
+
+/** The emission screen, or `{error}` when it could not run. */
+export type HarmonicEmission =
+  | { error: string }
+  | { error?: undefined; background: HarmonicBackground; label: string; rows: HarmonicEmissionRow[] }
+
+/** One element of the TSO list the upload could not screen: its line in the file and why, in words. */
+export interface ContingencyUnmatched { contingency_id: string; line: number; element: string; reason: string; reason_text: string }
+
+/** The upload report of a TSO contingency list (GC-26): cases matched to the campus, and what was left out. */
+export interface ContingencyReport { matched: number; excluded: unknown; unmatched: ContingencyUnmatched[] }
+
+/** GET/PUT `.../contingency-list`: the stored list's record, or `{has_list: false}`. */
+export type ContingencyList =
+  | ({ has_list: false } & ContingencyOutOfDate)
+  | ({ has_list: true; filename: string; format: 'con' | 'csv'; uploaded_at: string; report: ContingencyReport } & ContingencyOutOfDate)
+
+/** Set by GET only, with the planning row's own sentence, when the latest run screened another list than the stored one. */
+export interface ContingencyOutOfDate { out_of_date_note?: string }
+
+/** GET `.../background-harmonics`: the stored field measurement at the PCC. */
+export type BackgroundHarmonics =
+  | { has_background: false }
+  | { has_background: true; source: string; measured_on: string; filename: string | null; orders: number
+      poc: string; uploaded_at: string; in_latest_run: boolean }
+
+/** The restart, ride-through and motor fields of a process unit, as the run read them. */
+export type DipsRestartField = 'ride_through_curve' | 'restart_time_h' | 'motor_kw' | 'start_method' | 'i_start_pu'
+export type DipsRestartInputs = Record<DipsRestartField, string | number | null>
+
+/** One row of `campus_dip_trips.csv` (gridspine `campus_study.restart_campus`): `class` rows per unit and dip
+ *  class, `unit` rows with the expected lost tonnes a year, one `total` row. */
+export interface DipTripRow {
+  level: 'class' | 'unit' | 'total'
+  unit?: string | null
+  depth_pct?: number | null
+  duration_s?: number | null
+  count_per_year?: number | null
+  trips_per_year?: number | null
+  restart_time_h?: number | null
+  rate_tph?: number | null
+  mass_pull?: number | null
+  lost_t_per_trip?: number | null
+  lost_t_per_year?: number | null
+  /** class rows: trips | rides | unknown; unit rows: known | unknown. */
+  verdict?: string | null
+  dip_stats_source?: string | null
+  rate_basis?: string | null
+  mass_pull_basis?: string | null
+  incomplete?: boolean | null
+  unknown_count?: number | null
+  known_count?: number | null
+  note?: string | null
+}
+
+/** One row of `campus_restart.csv`: per `transition` (trip, island), `unit` rows, timeline `event` rows and one
+ *  `total` row. */
+export interface RestartRow {
+  level: 'unit' | 'event' | 'total'
+  transition: 'trip' | 'island'
+  unit?: string | null
+  tier?: string | null
+  block?: number | null
+  pickup_s?: number | null
+  full_rate_s?: number | null
+  t_s?: number | null
+  event?: string | null
+  du_pct?: number | null
+  start_verdict?: string | null
+  lost_wait_t?: number | null
+  lost_restart_t?: number | null
+  lost_t?: number | null
+  /** unit/event rows: ok | fail | unknown. */
+  verdict?: string | null
+  fail_count?: number | null
+  unknown_count?: number | null
+  lower_bound?: boolean | null
+  limit_pct?: number | null
+  limit_clause?: string | null
+  sk_mva_source?: string | null
+  assumed?: boolean | null
+  note?: string | null
+}
+
+/** The dip and restart screens, or `{error}` when they could not run (the run itself still stands). */
+export type DipsRestart =
+  | { error: string }
+  | { error?: undefined; inputs: Record<string, DipsRestartInputs>; dip_label: string; restart_label: string
+      basis: string[]; dip_trips: DipTripRow[]; restart: RestartRow[]
+      /** Units whose restart, ride-through or motor field changed since the run. */
+      out_of_date: string[] }
 
 export interface CampusMilp {
   status: MilpJobRecord | null
@@ -444,7 +666,7 @@ export interface CampusState {
 }
 
 /** The run's stages, as the backend names them (`RUN_STAGES`), then `done`. */
-export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'invest'
+export type CampusRunStage = 'prepare' | 'rank' | 'island_checks' | 'cuts' | 'size' | 'harmonic_scan' | 'voltage_stability' | 'dips_restart' | 'ssti_screens' | 'planning' | 'strength' | 'invest'
   | 'gfm_settings' | 'done'
 
 /** The campus run's solve-queue job, with the stage it reached. */
@@ -523,6 +745,10 @@ export interface GridCodeProfile {
   /** Voltage-control deadband, % of nominal voltage either side. Reported, never checked. */
   voltage_deadband_pct?: GridLimit
   angle_limit_deg?: GridLimit
+  /** Least P–V real-power margin at the PCC, % of the planned import (screening). */
+  pv_margin_min_pct?: GridLimit
+  /** Least Q–V reactive margin at the PCC, Mvar (screening). */
+  qv_margin_min_mvar?: GridLimit
   document?: { sha256: string; filename: string; title: string }
 }
 
@@ -546,6 +772,20 @@ export interface GridCodeDocument {
   /** The pages the upload selected (`1-40,120-180`); absent when the whole file is read. */
   page_ranges?: string
 }
+
+/** `GET /grid-code-setting`. An unreadable setting reads `source: 'set'`, `missing: true`, `id: null` and
+ *  names the problem in `unreadable`. */
+export interface GridCodeSetting {
+  id: string | null
+  title: string | null
+  source: 'set' | 'last_run' | 'default'
+  missing: boolean
+  unreadable: string | null
+  process: string | null
+  trgc: boolean
+}
+
+export const GRID_CODE_SETTING_KEY = (project: string) => ['campus-grid-code-setting', project] as const
 
 export interface GridCodeList {
   shipped: Record<string, string>
@@ -618,6 +858,14 @@ export interface IslandState {
   study: Record<string, unknown> | null
   /** When the study was written (UTC, ISO 8601); null without one. Absent from a server that predates it. */
   study_at?: string | null
+  /** The sidecar's revision, sent back as `base` on a PATCH; null without one. */
+  revision?: string | null
+}
+
+/** A partial island edit: plain values (the server sets each number's source). */
+export interface IslandPatch {
+  requirements?: Record<string, unknown>
+  units?: Record<string, Record<string, unknown>>
 }
 
 // ── the frequency cuts (campus island plan, I7; owner Q6: manual) ───────────
@@ -721,6 +969,60 @@ export interface GfmSettingsState {
   recommended_at?: string | null
 }
 
+/** One converter's proposed grid-connected control (gridspine `control_strategy.COLUMNS`).
+ *  `unit` is the campus unit id. Nulls are the engine's non-finite values. */
+export interface ControlStrategyRow {
+  unit: string
+  bus: string
+  escr_worst: number | null
+  band: 'very_weak' | 'weak' | 'moderate' | 'strong'
+  near_edge: boolean
+  /** gfm_vsm, gfm_droop, gfl_fw, gfl_qu or load. */
+  mode: string
+  q_mode: string | null
+  q_droop_pct: number | null
+  gfm_droop_pct_range: [number, number] | null
+  h_s_range: [number, number] | null
+  i_max_pu: number | null
+  rules: string[]
+  sources: string[]
+  note: string
+  /** The project element the unit is (null when the network has no single class for it); the unit name links only when both are set. */
+  pypsa_name?: string | null
+  component?: string | null
+}
+
+/** The PoC summary: its effective strength before any grid-forming unit and with the proposal
+ *  (null: no grid-following source left to divide by). */
+export interface ControlStrategyPoc {
+  bus: string
+  escr_eff_before: number | null
+  escr_eff_after: number | null
+  gfm_units: string[]
+  note: string
+}
+
+/** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
+export interface ControlStrategyState {
+  state: 'not_run' | 'stale' | 'unknown' | 'incomplete' | 'ready'
+  reason: string
+  label: string
+  rows: ControlStrategyRow[]
+  poc: ControlStrategyPoc | null
+  /** The effective strength per grid-following bus with the proposal (worst single grid-forming unit out). */
+  escr_eff: Record<string, number | null>
+  reachable: boolean | null
+  ledger: string[]
+  /** The buses with no worst-case fault level (state `incomplete`). */
+  missing: string[]
+  k_gfm_assumed: string[]
+  basis?: unknown
+}
+
+export interface ControlStrategyChange {
+  unit: string; pypsa_name: string; field: string; from: unknown; to: unknown; source?: string
+}
+
 export interface IslandCuts {
   limit: string
   max_trials: number
@@ -773,8 +1075,13 @@ export interface GridReadinessRow {
   unit: string | null
   source: string
   project_value: number | string | Record<string, unknown> | null
+  /** frequency_support under a set architecture (DC 03): each service's units, rendered folded, then `value_rest`. */
+  sources?: GridReadinessServiceSource[]
+  value_rest?: string | null
   verdict: GridReadinessVerdict
   assumed: boolean
+  /** The rapid-voltage-change and flicker rows only (AS-18): the point-of-connection X/R is the assumed default. */
+  xr_assumed?: boolean
   note: string | null
   section: string
   target: GridReadinessTarget
@@ -789,7 +1096,13 @@ export interface GridReadinessRow {
   harmonics?: GridReadinessHarmonics
   /** The flicker row only (grid-to-process issue 17): the screen's figures at the PoC. */
   flicker?: GridReadinessFlicker
+  /** The P–V/Q–V rows only (study harness 18): the value is a lower bound (the sweep did not reach the
+   *  nose or the Q–V minimum), shown as "≥ x". */
+  project_value_is_lower_bound?: boolean
 }
+
+/** A row the scorecard leaves out for this project, with why (study harness 18: P–V/Q–V off-grid). */
+export interface GridReadinessExcluded { id: string; requirement: string; reason: string }
 
 export interface GridReadinessFlicker {
   sk_mva: number
@@ -854,10 +1167,153 @@ export interface GridReadiness {
   template_id: string | null
   envelope: boolean
   rows: GridReadinessRow[]
+  /** Rows that do not apply to this project, outside the summary counts. */
+  excluded?: GridReadinessExcluded[]
+  /** Walkthrough 04: "live" reads the loaded network (unsaved edits included); "out_of_date" read the
+   *  saved file because a run held the network; "saved" when the project is not loaded. Absent from an older server. */
+  network?: 'live' | 'saved' | 'out_of_date'
   summary: Record<GridReadinessVerdict, number> & { assumed: number; red_flags: number
     /** Rows that fail or warn before mitigation and pass after the battery/UPS (DC 03). */
     pass_after_mitigation?: number }
   basis: string
+  /** The one grid-readiness count (coherence 07), built once by the backend: the scorecard's own rows
+   *  before the run, the campus run's PCC grid checks after it, and the sentences every reader shows. */
+  count: GridReadinessCount
+}
+
+export interface GridReadinessCount {
+  before_run: { red_flags: number; unknown: number; assumed: number; pass: number
+    pass_after_mitigation: number; total: number }
+  /** Figures are null until a run is read: not judged is never 0. */
+  after_run: { state: 'not_run' | 'ready' | 'stale' | 'unreadable'; pass: number | null; judged: number | null
+    without_limit: number | null; not_checked: number | null }
+  text: { guided: string; expert: string; headline: string }
+}
+
+/** The data-centre backup setting (DC 03): `eh_template.json` `dc_load.spec.backup`. */
+export type DcBackupMode = 'genset' | 'bess' | 'hybrid'
+export interface DcBackupSetting { mode: DcBackupMode; autonomy_h?: number; [k: string]: unknown }
+
+/** One leg's outage proof: the islanded re-dispatch over the window. */
+export interface DcBackupProof {
+  verdict: 'pass' | 'fail' | 'not_shown'
+  reason?: string | null
+  strings_in_service: number
+  window_unserved_mwh: number | null
+  on_grid_unserved_mwh: number | null
+  /** The genset MW this proof dispatched (the fleet its cost leg prices). */
+  genset_fleet_mw?: number
+}
+
+export interface DcBackupWindow { first: string; hours: number; snapshots: number; energy_mwh: number }
+
+/** POST /campus-electrical/{name}/dc-backup/assess: sizing, window, both proofs, cost delta. */
+export interface DcBackupAssessment {
+  mode: DcBackupMode
+  verdict: DcBackupProof['verdict']
+  /** The chosen mode's proof window (hybrid: the shortfall window). */
+  window: DcBackupWindow
+  /** Both windows: the critical load's, and in hybrid the (critical − firm gensets)⁺ one. */
+  windows?: { critical: DcBackupWindow; shortfall?: DcBackupWindow }
+  sizing: {
+    strings_n: number; strings: number; string_mw: number; redundancy: string
+    /** Nameplate MWh (up-sized for fade); usable is per string after the depth-of-discharge window. */
+    e_mwh: number; e_usable_mwh_per_string: number
+    shortfall_mw: number; critical_peak_mw: number; firm_genset_mw: number
+  }
+  proofs: Partial<Record<DcBackupMode, DcBackupProof>>
+  cost: {
+    years: number; discount_rate: number; currency?: string | null; money_year?: number | null
+    delta: number | null; npv_genset: number | null; npv_chosen: number | null
+    lines: { leg: string; line: string; unit: string; npv: number }[]
+    inputs: { key: string; value: unknown; unit?: string; assumed?: boolean }[]
+  }
+  notes: string[]
+  /** The mode the saved network was built in. A Batteries or Hybrid build is
+   *  assessed in genset form; the notes say what that means (DC walkthrough 01). */
+  built: { mode: DcBackupMode; notes: string[] }
+  /** The saved network the assessment read, and what its re-dispatch does not reproduce. */
+  basis?: { network_saved_at: string; network_sha256: string; not_reproduced: string[] }
+}
+
+/** The assessment re-dispatches the campus twice over the outage window. */
+export const DC_BACKUP_ASSESS_TIMEOUT_MS = 300_000
+
+/** The data-centre power architecture (DC 05): editable after creation (te 04). */
+export type DcArchitecture = 'ac' | 'mv_ups' | 'dc_800v' | 'sst'
+export interface DcArchitectureStage {
+  stage: string; label: string; efficiency: number; range: [number, number] | null; source: string
+}
+/** A credited grid service and the units it comes from (DC 03), under a set architecture. */
+export interface GridReadinessServiceSource { service: string; label: string; units: string[] }
+export interface DcArchitectureServiceVerdict {
+  verdict: GridReadinessVerdict; project_value: string | null
+  assumed_from_architecture: string[]; conditional?: string[]
+  sources?: GridReadinessServiceSource[]; value_rest?: string | null
+}
+export interface DcArchitectureNpv { capex: number; fom: number; energy: number; total: number }
+export interface DcArchitectureVariant {
+  architecture: DcArchitecture; label: string; own: boolean
+  eta_to_rack: number; eta_rack: number; stages: DcArchitectureStage[]
+  effective_pue: number | null; facility_mwh: number; it_mwh: number; loss_mwh: number
+  peak_mw: number | null
+  peak: { verdict: GridReadinessVerdict; min_headroom_mw?: number | null; note?: string | null }
+  capex: { overnight_per_mw: number; range_per_mw: [number, number]; total: number
+           lifetime: number; fom_share: number }
+  npv: { value: DcArchitectureNpv; low: DcArchitectureNpv; high: DcArchitectureNpv }
+  npv_delta: { central: number; low: number; high: number
+               verdict: 'cheaper' | 'dearer' | 'not_distinguishable' }
+  services: { counted: string[]; conditional: string[] }
+  services_why: string
+  verdicts: { frequency_support: DcArchitectureServiceVerdict; voltage_control: DcArchitectureServiceVerdict }
+}
+/** POST /campus-electrical/{name}/dc-architecture/compare: the four architectures, no solve. */
+export interface DcArchitectureCompare {
+  own: DcArchitecture; own_set: boolean; pack_version: string
+  boundary: string; second_order: string; weighting: string; rms_caveat: string
+  /** Which year the energy figures are: the modelled year, or a multi-period network's final period. */
+  energy_basis: string
+  dc_bus_storage: boolean
+  price: { source: string; assumed: boolean; currency: string; weighted_mean_per_mwh: number | null
+           /** Set for a tariff price ("flat" for a request price). */
+           weighting?: string; weighted_mean_basis: string
+           time_mean_per_mwh: number | null; real: string; not_valued: string; currency_note?: string | null }
+  currency: string; money_year: number; years: number; discount_rate: number
+  discount_rate_source: string; it_mw: number; capex_note: string
+  /** Which inputs the cost ends range; lifetime and fixed O&M stay central. */
+  range_note: string
+  /** Set when the cooling plant is on (DC 13); null otherwise. */
+  cooling_plant_note?: string | null
+  variants: DcArchitectureVariant[]
+  summary: { cheapest: DcArchitecture | null; cheapest_text: string
+             most_services: DcArchitecture[]; most_services_text: string }
+}
+
+/** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
+export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
+  | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated'
+export interface EquipmentScheduleRow {
+  kind: string; kind_label: string; asset: string; location: string | null
+  rating: number | null; unit: string | null; quantity: number | null
+  /** The criterion that set the rating, in plain words with units. */
+  governing: string | null
+  source: 'computed' | 'declared' | 'assumed' | 'not sized'
+  declared_rating: number | null; declared_unit: string | null
+  /** One flag, or several joined by "; ", most severe first (see `flagsOf`). */
+  flag: string | null; library_id: string | null
+  /** Library price of the chosen rating times the quantity; null when unpriced. */
+  capex_eur: number | null
+  /** Switchgear only: the rated peak (ip) of the chosen rating, kA. */
+  rated_peak_ka?: number | null
+}
+export interface EquipmentScheduleAssumption {
+  applies_to: string; name: string; label: string; value: unknown; unit: string; source: string
+}
+export interface EquipmentSchedule {
+  rows: EquipmentScheduleRow[]; assumptions: EquipmentScheduleAssumption[]
+  /** What is missing, and what to run to get it. */
+  missing: string[]
+  stale: boolean
 }
 
 export const CAMPUS_RUN_TIMEOUT_MS = 900_000
@@ -865,6 +1321,159 @@ export const CAMPUS_RUN_TIMEOUT_MS = 900_000
 export const CAMPUS_DRAFT_TIMEOUT_MS = 180_000
 const base = (project: string) => `/campus-electrical/${encodeURIComponent(project)}`
 const codes = (project: string) => `${base(project)}/grid-codes`
+
+export interface DcLoadPatch {
+  /** Each phase's IT load, in the stored order (te 20); the COD dates stay. */
+  phases?: { it_mw: number }[]
+  pue_at_design?: number
+  critical_share?: number
+  /** DC COH 05a: the workload kind, its mix (the chosen kind's shares) and the three ambient fields. */
+  utilisation?: string
+  workload_mix?: Record<string, number> | null
+  ambient_annual_mean_c?: number
+  ambient_seasonal_amplitude_k?: number
+  ambient_diurnal_amplitude_k?: number
+  backup?: { mode: DcBackupMode }
+  architecture?: DcArchitecture
+  /** Re-derive the ambient fields not entered from this latitude's climate zone
+   *  and rebuild the facility load (04b); an undo step. */
+  site_latitude?: number
+  /** The cooling plant (DC 13): an object replaces the stored block whole (a field left out takes
+   *  its default, marked assumed); null turns the plant off and drops every phase's override. */
+  cooling?: CoolingPlantSpec | null
+  /** DC 14: the deployment-unit layout, spec fields only, replaced whole; null removes it.
+   *  The campus electrical net reads it; the network and the undo stack stay as they are. */
+  layout?: Record<string, unknown> | null
+  /** DC COH 12b: the gas and fuel-cell candidates; false or null leaves the unit out. Each change moves its
+   *  generators, assumed ledger rows and finance settings together (one undo step). */
+  ccgt_candidate?: boolean | null
+  scgt_candidate?: boolean | null
+  fuel_cell_candidate?: DcFuelCellKind | null
+  overwrite_series?: boolean
+}
+export type DcFuelCellKind = 'sofc' | 'pem'
+export type DcCandidateUnit = 'ccgt' | 'scgt' | 'fuel_cell'
+/** One candidate of GET .../dc-load (DC COH 12b): on (true, or the fuel cell's kind) or false, and where its
+ *  assumed cost comes from, in words ("·" between the parts). */
+export interface DcCandidate {
+  value: boolean | DcFuelCellKind
+  /** Off as the template left it, never stated. */
+  assumed: boolean
+  cost_source: { text: string; illustrative: boolean }
+}
+/** The project's defaults pack and whether a candidate can be added under it (`reason` says why not). */
+export interface DcCandidatePack { project: string | null; current: string; usable: boolean; reason: string | null }
+
+/** One input of GET .../dc-load (DC COH 05a): its value, unit and where it comes from. */
+export interface DcLoadInput {
+  key: string
+  label: string
+  value: unknown
+  unit: string | null
+  source: 'template default' | 'user' | 'cooling plant (derived)'
+  /** Critical share only: the value as a percentage. */
+  display_value?: number
+  /** An ambient field not entered: it follows the site location. */
+  derived_from?: string
+  /** PUE with the plant on: the stated value the plant replaces. */
+  stated_value_unused?: number
+  value_note?: string
+}
+export interface DcLoadInputs { template: string; inputs: DcLoadInput[]; candidates?: Record<DcCandidateUnit, DcCandidate>; candidate_pack?: DcCandidatePack }
+
+/** The data-centre cooling plant's inputs (DC 13, `models.flex_archetypes.CoolingPlantSpec`).
+ *  Only the fields stated are stored; the rest take their assumed defaults. */
+export interface CoolingPlantSpec {
+  type?: 'dry' | 'evaporative'
+  /** MW thermal; null = sized to the peak IT heat. */
+  chiller_mw_th?: number | null
+  cop_design?: number
+  cop_design_temp_c?: number
+  cop_slope_per_k?: number
+  cop_min?: number
+  free_cooling_below_c?: number
+  free_cooling_fan_mw_e_per_mw_th?: number
+  storage_mwh_th?: number
+  storage_loss_per_h?: number
+  water_l_per_mwh_th?: number
+  wet_bulb_depression_k?: number
+  water_price_eur_per_m3?: number
+}
+
+/** One period of the plant's outputs. `water_cost_eur` is not shown until 13b prices it. */
+export interface CoolingPlantPeriod {
+  pue: number | null
+  water_m3: number
+  water_cost_eur: number
+  wue_l_per_kwh: number | null
+  chiller_mw_th: number
+  assumed: string[]
+  type: 'dry' | 'evaporative' | null
+  water_modelled: boolean
+}
+
+/** One row of the smoothing run's requirement table (BESS MW, MWh, C-rate, SOC band, cycles, ramp). */
+export interface SmoothingRequirement {
+  id: string; quantity: string; value: number | null; unit: string; source: string; note: string
+}
+
+/** GET .../dc-load/smoothing (study-chain 09). Only `current` carries figures; `stale` names its reason
+ *  (`inputs_changed` | `ramp_unknown`) and the ramp the run was made for. */
+export type DcLoadSmoothing =
+  | { state: 'none'; message: string }
+  | { state: 'stale'; reason: 'inputs_changed' | 'ramp_unknown'; message: string; ramp_as_run: number | null }
+  | {
+    state: 'current'; digest: string; ramp_as_run: number; cutoff_hz: number; soc_band: [number, number]
+    soc_source: string; settings: Record<string, number | string | null>
+    requirements: SmoothingRequirement[]; reconciliation: Record<string, unknown>[]
+    load_settings: Record<string, number | string | null> | null
+    schedule_note: string; notes: string[]; source: string
+    windows: { index: number; snapshot: string; event: string; resolution_s: number; focus_s: number[] | null }[]
+  }
+
+/** GET .../dc-load/smoothing/windows/{i}: one window, thinned to at most 2000 points. */
+export interface SmoothingWindow {
+  index: number; snapshot: string; event: string; resolution_s: number; points_total: number; points: number
+  bess_sign: string; units: Record<string, string>
+  series: Record<'time_s' | 'load_mw' | 'poc_mw' | 'bess_mw' | 'energy_mwh' | 'soc_pu', number[]>
+}
+
+/** One field's bounds, as the backend model's JSON schema states them. */
+export interface SettingBounds {
+  minimum?: number; exclusiveMinimum?: number; maximum?: number; exclusiveMaximum?: number
+  enum?: string[]; nullable: boolean
+}
+
+/** GET/PUT .../dc-load/hires-settings (study-chain 06b): the sub-second load (`load`) and smoothing settings
+ *  the project stores, null while unset. `revision` is what a save names as `base`; `assumed` while the stored
+ *  block is the seed-1 defaults a Generate wrote. `workload` is the spec's, read only here. */
+export interface DcHiresSettings {
+  revision: string
+  load: Record<string, number> | null
+  smoothing: Record<string, number | string | null> | null
+  assumed: boolean
+  /** True while the stored block no longer validates: `load`/`smoothing` are then null and `stored` holds the
+   *  block as stored, for the editor to repair (never the defaults). */
+  stored_invalid: boolean
+  stored: { load: Record<string, number | string | null> | null; smoothing: Record<string, number | string | null> | null } | null
+  defaults: { load: Record<string, number>; smoothing: Record<string, number | string | null> }
+  bounds: { load: Record<string, SettingBounds>; smoothing: Record<string, SettingBounds> }
+  workload: { utilisation: string; workload_mix: Record<string, number> | null } | null
+}
+
+/** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
+ *  estimate (never screen text); `run_state` is null before a solve. */
+export type DcCoolingPlantView = { plant: null } | {
+  plant: {
+    pue_hourly: (number | null)[]
+    snapshots: string[]
+    periods: Record<string, CoolingPlantPeriod>
+    notes: string[]
+  }
+  basis: string
+  run_state: 'fresh' | 'out_of_date' | null
+  cooling_plant_note: string
+}
 
 export const campusApi = {
   state: (project: string) =>
@@ -886,8 +1495,11 @@ export const campusApi = {
    *  solve-queue job of kind `campus` that runs for minutes. Answers the job
    *  (202); its stage is read from the state's `run_job`. 409 while the
    *  project has a queued or running job. */
-  run: (project: string, settings: CampusSettings) =>
-    client.post<CampusRunJob>(`${base(project)}/run`, settings, quiet).then(r => r.data),
+  run: (project: string, settings: CampusSettings) => {
+    // GRID-04: the grid code is a project setting (`gridCodeSetting`); the run takes it, so the body names none.
+    const { profile: _profile, ...body } = settings
+    return client.post<CampusRunJob>(`${base(project)}/run`, body, quiet).then(r => r.data)
+  },
 
   /** Start the joint optimisation (MILP, minutes) in the background. The
    *  least-cost run is made first unless a fresh one with these settings exists.
@@ -921,13 +1533,129 @@ export const campusApi = {
   resetGridLimit: (project: string, item: GridLimitItem) =>
     client.delete(`${base(project)}/grid-readiness/limits/${item}`, quiet).then(r => r.data),
 
+  /** Store the backup setting (DC 03). 422 `{error_kind: dc_backup_invalid, message, field}`;
+   *  409 `{error_kind: dc_backup_busy, message}` when another marker write or an undo holds the
+   *  lock (retryable, nothing stored);
+   *  the network and the investment case are untouched. */
+  setDcBackup: (project: string, backup: DcBackupSetting) =>
+    client.put<DcBackupSetting>(`${base(project)}/dc-backup`, backup, quiet).then(r => r.data),
+
+  /** Change a data-centre project's PUE at design, critical share, backup mode or
+   *  power architecture after creation (te 04). 422 `{error_kind: dc_load_invalid, message, field}`;
+   *  409 `{error_kind}` `project_not_open` | `dc_series_edited` (resend with `overwrite_series`) |
+   *  `dc_load_busy` (retry). A PUE or critical-share change rewrites the IT and cooling series
+   *  on the open project as one undo step. */
+  setDcLoad: (project: string, body: DcLoadPatch) =>
+    client.put<{ spec: Record<string, unknown>; series_changed: boolean }>(
+      `${base(project)}/dc-load`, body, quiet).then(r => r.data),
+
+  /** The DC load inputs with their source and unit (DC COH 05a). Read only; 422 `dc_load_invalid`. */
+  getDcLoad: (project: string) =>
+    client.get<DcLoadInputs>(`${base(project)}/dc-load`, quiet).then(r => r.data),
+
+  /** The cooling plant's outputs on the open project (DC 13). Read only; 409 `project_not_open`. */
+  getDcCoolingPlant: (project: string) =>
+    client.get<DcCoolingPlantView>(`${base(project)}/dc-cooling-plant`, quiet).then(r => r.data),
+
+  /** The stored smoothing run (study-chain 09). Read only; 409 `project_not_open`. */
+  getDcLoadSmoothing: (project: string) =>
+    client.get<DcLoadSmoothing>(`${base(project)}/dc-load/smoothing`, quiet).then(r => r.data),
+
+  /** One window of a current run; 409 `smoothing_run_stale` | `smoothing_run_none` | `smoothing_run_changed`,
+   *  404 `smoothing_window_not_found`. */
+  getDcLoadSmoothingWindow: (project: string, index: number) =>
+    client.get<SmoothingWindow>(`${base(project)}/dc-load/smoothing/windows/${index}`, quiet).then(r => r.data),
+
+  /** The hourly BESS schedule of a current run as a CSV blob. */
+  dcLoadSmoothingCsv: (project: string) =>
+    client.get<Blob>(`${base(project)}/dc-load/smoothing/export.csv`, { responseType: 'blob', ...quiet })
+      .then(r => r.data),
+
+  /** The sub-second load and smoothing settings (study-chain 06b). Read only. */
+  getDcHiresSettings: (project: string) =>
+    client.get<DcHiresSettings>(`${base(project)}/dc-load/hires-settings`, quiet).then(r => r.data),
+
+  /** Store the settings; the stored run then reads out of date. 422 `dc_hires_settings_invalid` names the
+   *  field; 409 `dc_hires_settings_changed` when `base` is not the stored revision. */
+  saveDcHiresSettings: (
+    project: string,
+    body: { base: string; load: Record<string, number>; smoothing: Record<string, number | string | null> },
+  ) =>
+    client.put<DcHiresSettings>(`${base(project)}/dc-load/hires-settings`, body, quiet).then(r => r.data),
+
+  /** Generate the load profile (the 06 windows, then the smoothing run) from the stored settings; answers the
+   *  run's digest and the smoothing state (`view` null when it cannot be read just now: read it again). */
+  runDcHires: (project: string) =>
+    client.post<{ digest: string; view: DcLoadSmoothing | null }>(`${base(project)}/dc-load/hires-run`, undefined, quiet).then(r => r.data),
+
+  /** Size, prove and price the stored backup mode. Read only. */
+  assessDcBackup: (project: string) =>
+    client.post<DcBackupAssessment>(`${base(project)}/dc-backup/assess`, {},
+      { ...quiet, timeout: DC_BACKUP_ASSESS_TIMEOUT_MS }).then(r => r.data),
+
+  /** The power-architecture screen (DC 05): reads the saved network, writes nothing. */
+  compareDcArchitecture: (project: string, energyPricePerMwh?: number | null) =>
+    client.post<DcArchitectureCompare>(`${base(project)}/dc-architecture/compare`,
+      energyPricePerMwh == null ? {} : { energy_price_per_mwh: energyPricePerMwh },
+      { ...quiet, timeout: DC_BACKUP_ASSESS_TIMEOUT_MS }).then(r => r.data),
+
+  /** The latest run's PSS/E handoff bundles (grid-compliance 23). */
+  psse: (project: string) =>
+    client.get<PsseBundles>(`${base(project)}/psse`, quiet).then(r => r.data),
+
+  /** The latest run's stored pack judgment (grid-compliance 22). */
+  judgment: (project: string) =>
+    client.get<EmtJudgment>(`${base(project)}/judgment`, quiet).then(r => r.data),
+
+  /** Replaces the bundle's EMT results with `files` (the whole set) and judges the pack. 413 too big or too many; 409 a study is running; 422 unreadable. */
+  uploadEmtResults: (project: string, bundle: string, files: File[]) => {
+    const fd = new FormData()
+    files.forEach(f => fd.append('files', f))
+    return client.post<EmtJudgment>(`${base(project)}/psse/${encodeURIComponent(bundle)}/emt/results`, fd, quiet).then(r => r.data)
+  },
+
+  /** Judges the bundle's pack again on the results it holds. */
+  judgeEmtPack: (project: string, bundle: string) =>
+    client.post<EmtJudgment>(`${base(project)}/psse/${encodeURIComponent(bundle)}/emt/judge`, undefined, quiet).then(r => r.data),
+
+  /** One bundle as a zip blob. */
+  psseZip: (project: string, bundle: string) =>
+    client.get<Blob>(`${base(project)}/psse/${encodeURIComponent(bundle)}/download`, { responseType: 'blob', ...quiet })
+      .then(r => ({ blob: r.data, stale: r.headers['x-run-stale'] === 'true' })),
+
+  /** The picked control-settings sheet (DC 10a). */
+  controlSettings: (project: string) =>
+    client.get<ControlSettingsSheet>(`${base(project)}/control-settings`, quiet).then(r => r.data),
+
+  /** One file of the picked control-settings sheet as a blob; 409 when the pick no longer reads. */
+  controlSettingsFile: (project: string, file: SheetFile) =>
+    client.get<Blob>(`${base(project)}/control-settings/${file}`, { responseType: 'blob', ...quiet })
+      .then(r => ({ blob: r.data, state: String(r.headers['x-sheet-state'] ?? 'unknown') })),
+
+  /** The latest campus run's PowerFactory (DGS) cases. */
+  powerfactory: (project: string) =>
+    client.get<PowerFactoryBundles>(`${base(project)}/powerfactory`, quiet).then(r => r.data),
+
+  /** One PowerFactory case as a zip blob. */
+  powerfactoryZip: (project: string, bundle: string) =>
+    client.get<Blob>(`${base(project)}/powerfactory/${encodeURIComponent(bundle)}/download`, { responseType: 'blob', ...quiet })
+      .then(r => ({ blob: r.data, stale: r.headers['x-run-stale'] === 'true' })),
+
   /** The island sidecar as written and the last island study (null each when absent). */
   island: (project: string) =>
     client.get<IslandState>(`${base(project)}/island`, quiet).then(r => r.data),
 
-  /** Save the island sidecar; 422 names the field, 413 over 256 kB. Drops the old study. */
-  saveIsland: (project: string, config: IslandConfig) =>
-    client.put<IslandState>(`${base(project)}/island`, { config }, quiet).then(r => r.data),
+  /** Save the island sidecar; 422 names the field, 413 over 256 kB. Drops the old study.
+   *  409 `{error_kind: island_config_changed}` when `base` is not the stored revision. */
+  saveIsland: (project: string, config: IslandConfig, revision?: string | null) =>
+    client.put<IslandState>(`${base(project)}/island`,
+      revision == null ? { config } : { config, base: revision }, quiet).then(r => r.data),
+
+  /** Change some island fields. 422 detail opens with the field path; 409
+   *  `{error_kind: island_config_changed}` when `base` is not the stored revision. */
+  patchIsland: (project: string, patch: IslandPatch, revision?: string | null) =>
+    client.patch<IslandState>(`${base(project)}/island`,
+      revision == null ? { patch } : { patch, base: revision }, quiet).then(r => r.data),
 
   /** Solve the islanding variants (minutes on a large project). */
   runIslandStudy: (project: string, scenarios?: IslandScenario[]) =>
@@ -977,6 +1705,20 @@ export const campusApi = {
     client.post<{ changes: GfmChange[]; hub_resolve_needed: boolean; receipt: EditReceipt }>(
       `${base(project)}/island/gfm-settings/apply`, { digest }, quiet).then(r => r.data),
 
+  /** The proposed grid-connected control per converter, from the last campus run's grid strength. */
+  controlStrategy: (project: string) =>
+    client.get<ControlStrategyState>(`${base(project)}/island/control-strategy`, quiet).then(r => r.data),
+
+  /** The edit card for applying the proposal: old → new per unit and field, the ledger as notes. */
+  controlStrategyCard: (project: string) =>
+    client.get<EditCard>(`${base(project)}/island/control-strategy/card`, quiet).then(r => r.data),
+
+  /** Write the proposed controls into the island data and the campus file, with the digest of the
+   *  card the user approved; the response carries the receipt read back from both files. */
+  applyControlStrategy: (project: string, digest: string) =>
+    client.post<{ changes: ControlStrategyChange[]; hub_resolve_needed: boolean; ledger: string[]; receipt: EditReceipt }>(
+      `${base(project)}/island/control-strategy/apply`, { digest }, quiet).then(r => r.data),
+
   /** The island report: tables with their model, caveat and assumed rows. */
   islandReport: (project: string) =>
     client.get<IslandReport>(`${base(project)}/island/report`, quiet).then(r => r.data),
@@ -992,6 +1734,44 @@ export const campusApi = {
   /** Delete the project's copy; the shipped default is used again. */
   resetLibrary: (project: string) =>
     client.post<AssetLibrary>(`${base(project)}/library/reset`, undefined, quiet).then(r => r.data),
+
+  /** The stored measurement of the background harmonics at the PCC. */
+  backgroundHarmonics: (project: string) =>
+    client.get<BackgroundHarmonics>(`${base(project)}/background-harmonics`, quiet).then(r => r.data),
+
+  /** Multipart `file`, `source`, `measured_on` (YYYY-MM-DD). 413 too large; 422 names the `field`. */
+  putBackgroundHarmonics: (project: string, file: File, source: string, measuredOn: string) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('source', source)
+    fd.append('measured_on', measuredOn)
+    return client.put<BackgroundHarmonics>(`${base(project)}/background-harmonics`, fd, quiet).then(r => r.data)
+  },
+
+  deleteBackgroundHarmonics: (project: string) =>
+    client.delete<BackgroundHarmonics>(`${base(project)}/background-harmonics`, quiet).then(r => r.data),
+
+  /** The stored TSO contingency list and its upload report. 409 `campus_contingency_list_unreadable` when damaged. */
+  contingencyList: (project: string) =>
+    client.get<ContingencyList>(`${base(project)}/contingency-list`, quiet).then(r => r.data),
+
+  /** Multipart `file` (.con or .csv) and, for a marked .con, `conmap`. 413 too large; 422 names the `field`. */
+  putContingencyList: (project: string, file: File, conmap?: File | null) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (conmap) fd.append('conmap', conmap)
+    return client.put<ContingencyList>(`${base(project)}/contingency-list`, fd, quiet).then(r => r.data)
+  },
+
+  deleteContingencyList: (project: string) =>
+    client.delete<ContingencyList>(`${base(project)}/contingency-list`, quiet).then(r => r.data),
+
+  /** The grid code the project is held to (GRID-04): set, else the last study run's, else the default. */
+  gridCodeSetting: (project: string) =>
+    client.get<GridCodeSetting>(`${base(project)}/grid-code-setting`, quiet).then(r => r.data),
+  /** Set it; answers it resolved, as the GET does. 422 `unknown_grid_code_profile`. */
+  setGridCodeSetting: (project: string, profile: string) =>
+    client.put<GridCodeSetting>(`${base(project)}/grid-code-setting`, { profile }, quiet).then(r => r.data),
 
   // grid codes: one thunk per route
   gridCodes: (project: string) =>
@@ -1048,6 +1828,13 @@ export const campusApi = {
   deletePublishedGridCode: (project: string, profileId: string) =>
     client.delete<{ deleted: string }>(`${codes(project)}/published/${encodeURIComponent(profileId)}`, quiet)
       .then(r => r.data),
+
+  /** The equipment schedule of the last DC Grid study. */
+  equipmentSchedule: (project: string) =>
+    client.get<EquipmentSchedule>(`${base(project)}/equipment-schedule`, quiet).then(r => r.data),
+  /** The same schedule as a workbook (Schedule and Assumptions sheets). */
+  equipmentScheduleXlsx: (project: string) =>
+    client.get(`${base(project)}/equipment-schedule.xlsx`, { ...quiet, responseType: 'blob' }).then(r => r.data as Blob),
 }
 
 /** The backend's refusal as one line: its `detail`, or the request's message. */
@@ -1067,4 +1854,13 @@ export function isNoAnswer(err: unknown): boolean {
 
 export function isOtherKind(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 409
+}
+
+/** The island sidecar changed since it was read: a 409 whose
+ *  `detail.error_kind` is `island_config_changed` (PATCH or PUT with a stale
+ *  `base`). Any other 409 (a locked project, say) is not this. */
+export function isIslandConfigChanged(err: unknown): boolean {
+  const r = (err as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+  const detail = r?.data?.detail as { error_kind?: unknown } | null | undefined
+  return r?.status === 409 && detail?.error_kind === 'island_config_changed'
 }

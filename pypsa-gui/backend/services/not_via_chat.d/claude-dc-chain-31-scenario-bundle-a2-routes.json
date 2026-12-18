@@ -1,0 +1,20 @@
+{
+ "entries": [{
+  "id": "scenario_bundle",
+  "title": "Scenario bundle: three futures of a data-centre study",
+  "disposition": "manual",
+  "reason": "Made, run, stopped and compared from the Three futures node of the Scenarios tree, or the Three futures line on the Improve card in Guided; not from chat yet (issue 31b).",
+  "page": "Scenarios",
+  "panel": "scenarios",
+  "keywords": ["futures", "fork", "forks"],
+  "routes": [
+   ["GET", "/api/projects/{name}/scenario-bundle"],
+   ["POST", "/api/projects/{name}/scenario-bundle"],
+   ["DELETE", "/api/projects/{name}/scenario-bundle"],
+   ["POST", "/api/projects/{name}/scenario-bundle/run"],
+   ["POST", "/api/projects/{name}/scenario-bundle/abort"],
+   ["PATCH", "/api/projects/{name}/scenario-bundle/forks/{slot}"]
+  ]
+ }],
+ "goals": {"Compare the best, average and worst futures of my data centre": "scenario_bundle"}
+}

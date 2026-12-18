@@ -1,0 +1,467 @@
+"""The campus drafted from a project's DC 14 layout (S2).
+
+The service reads the ``dc_load`` marker's layout (``dc_layout.draft_layout``)
+and drafts the deployment units; without a layout, the campus file is
+byte-identical to master (pinned as literals taken on master). The two readers
+that map one project element to one campus unit refuse a split one.
+"""
+
+import hashlib
+import json
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+from fastapi import HTTPException
+
+import project_templates.eh_templates as T
+from db.models import User
+from gridspine.producers.campus import draft_campus
+from gridspine.schema.contracts import ContractError
+from services import campus_electrical_service as ce
+from services import chat_tools, project_registry
+from services import dc_layout as L
+from services.template_marker import MARKER_FILE
+
+#: sha256 of the no-layout campus.yaml of each DC template, taken on master
+#: (70aa17cc) before DC 14 S2.
+MASTER_SHA = {
+    "eh_datacenter": "df105acbbee6a59f2e94b5747663bbab22fb37305d5c614c6004886bd7831549",
+    "eh_datacenter_staged": "c8dfae9fe3acd2f906c51139a25081827c3c7a10023c3aae9ea381d4b0fab010",
+}
+
+
+def _sha(spec):
+    return hashlib.sha256(yaml.safe_dump(spec, sort_keys=False).encode()).hexdigest()
+
+
+@pytest.mark.parametrize("tid", sorted(MASTER_SHA))
+def test_a_no_layout_campus_is_byte_identical_to_master(tid):
+    n = T.BUILDERS[tid]()
+    assert _sha(draft_campus(n).spec) == MASTER_SHA[tid]
+    block = T.dc_load_meta(tid, T.dc_load_spec(tid, {}))
+    assert L.draft_layout(block) is None
+    null = T.dc_load_meta(tid, T.dc_load_spec(tid, {"layout": None}))
+    assert L.draft_layout(null) is None
+    assert _sha(draft_campus(n, layout=L.draft_layout(null)).spec) == MASTER_SHA[tid]
+
+
+def test_draft_layout_carries_the_resolved_counts_and_the_split_fractions():
+    spec = T.dc_load_spec("eh_datacenter", {"layout": {}})
+    block = T.dc_load_meta("eh_datacenter", spec)
+    lay = L.draft_layout(block)
+    r = block["layout"]
+    assert sorted(lay["units"]) == sorted([*r["units"], "core"])
+    du01 = lay["units"]["du01"]
+    assert {c: du01[c]["count"] for c in du01} == {
+        c: r["du"][c]["count"] for c in r["du"]
+    }
+    assert {c: lay["units"]["core"][c]["count"] for c in lay["units"]["core"]} == {
+        c: r["core"][c]["count"] for c in r["core"]
+    }
+    n_du = r["du_count"]
+    sh = spec.layout.shares
+    # the fractions are the spec's shares, written out (not split re-summed)
+    assert du01["compute"]["loads"] == {"it_load": pytest.approx(1 / n_du)}
+    assert du01["chillers"]["loads"]["cooling"] == pytest.approx(
+        sh.chiller_share * (1 - sh.core_share) / n_du
+    )
+    assert lay["units"]["core"]["support"]["loads"] == {
+        "cooling": pytest.approx((1 - sh.mech_share) * sh.core_share),
+        "offices": 1.0,
+    }
+    assert lay["feeder_km"] == spec.layout.feeder.length_km
+    assert du01["compute"]["mva"] == spec.layout.classes["compute"].mva
+
+
+def test_a_marker_layout_without_its_counts_is_refused_by_name():
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    del block["layout"]
+    with pytest.raises(L.DcLayoutError, match="no resolved counts"):
+        L.draft_layout(block)
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    del block["layout"]["du"]["compute"]
+    with pytest.raises(L.DcLayoutError, match="cannot be read"):
+        L.draft_layout(block)
+
+
+@pytest.mark.parametrize("bad", [1.7, True, 0, 100, "2"])
+def test_a_stored_count_that_is_not_a_whole_number_is_refused_not_truncated(bad):
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    block["layout"]["du"]["compute"]["count"] = bad
+    with pytest.raises(
+        L.DcLayoutError, match="du.compute.count must be a whole number"
+    ):
+        L.draft_layout(block)
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    block["layout"]["du_count"] = bad
+    with pytest.raises(L.DcLayoutError, match="du_count must be a whole number"):
+        L.draft_layout(block)
+
+
+def test_s1_s_share_bound_drafts_through_the_seam():
+    """Chiller + mech at S1's 1 + 1e-9 bound is accepted at create and drafts;
+    the seam's own 1e-9 check on each source's sum still holds there."""
+    shares = {"chiller_share": 0.75, "mech_share": 0.25 + 1e-9}
+    spec = T.dc_load_spec("eh_datacenter", {"layout": {"shares": shares}})
+    block = T.dc_load_meta("eh_datacenter", spec)
+    lay = L.draft_layout(block)
+    du01 = lay["units"]["du01"]
+    assert du01["support"]["loads"]["cooling"] == 0.0
+    n = T.BUILDERS["eh_datacenter"](load_spec=spec)
+    units = draft_campus(n, layout=lay).spec["campus"]["units"]
+    assert not [
+        u
+        for u in units.values()
+        if u["bus"].endswith("_SUP1") and u["bus"].startswith("DU")
+    ]
+
+
+@pytest.mark.parametrize("block", [None, [], {}, {"spec": None}, {"spec": {}}])
+def test_a_block_without_a_layout_spec_drafts_lumped(block):
+    assert L.draft_layout(block) is None
+
+
+def test_a_stored_count_at_the_upper_bound_is_accepted():
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    block["layout"]["du"]["support"]["count"] = 99
+    block["layout"]["du_count"] = 99
+    lay = L.draft_layout(block)
+    assert lay["units"]["du99"]["support"]["count"] == 99
+
+
+# ── the project path: service, chat tool and the split-unit readers ──────────
+
+
+def _solved_template():
+    n = T.BUILDERS["eh_datacenter"](
+        load_spec=T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    n.storage_units_t.p = pd.DataFrame(
+        {"ups_battery": np.full(len(n.snapshots), 0.1)}, index=n.snapshots
+    )
+    return n
+
+
+@pytest.fixture
+def du_project(_auth_db, seeded_identity):
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        user = db.get(User, seeded_identity["user_id"])
+        row = project_registry.create_root(db, user, "DU Hub")
+        d = project_registry.ensure_project_dir(row)
+        _solved_template().export_to_netcdf(str(d / "network.nc"))
+        spec = T.dc_load_spec("eh_datacenter", {"layout": {}})
+        (d / MARKER_FILE).write_text(
+            json.dumps({"dc_load": T.dc_load_meta("eh_datacenter", spec)})
+        )
+        yield row
+
+
+def _expected_counts(block):
+    r = block["layout"]
+    per_du = sum(c["count"] for c in r["du"].values())
+    core = sum(c["count"] for c in r["core"].values())
+    return r["du_count"], per_du, core
+
+
+def test_the_chat_draft_tool_drafts_the_marker_s_units(du_project):
+    out = chat_tools.DISPATCHERS["campus_draft_campus"](project_id="DU Hub")
+    c = yaml.safe_load(out["campus_yaml"])["campus"]
+    block = json.loads(
+        (project_registry.project_dir(du_project) / MARKER_FILE).read_text()
+    )["dc_load"]
+    n_du, per_du, core = _expected_counts(block)
+    lumped = draft_campus(_solved_template()).spec["campus"]
+    assert (
+        len(c["transformers"]) == len(lumped["transformers"]) - 1 + n_du * per_du + core
+    )
+    assert len(c["buses"]) == len(lumped["buses"]) - 1 + n_du * (1 + per_du) + 1 + core
+    assert len(c["cables"]) == len(lumped.get("cables", {})) + n_du + 1
+
+
+def _with_island(project, n=None):
+    """The project with the template's island sidecar and a varying UPS
+    dispatch and state of charge, drafted as deployment units; its spec."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    d = project_registry.project_dir(project)
+    n = n if n is not None else _solved_template()
+    hours = np.arange(len(n.snapshots))
+    n.storage_units_t.p = pd.DataFrame(
+        {"ups_battery": 0.5 * np.sin(hours / 5.0)}, index=n.snapshots
+    )
+    n.storage_units_t.state_of_charge = pd.DataFrame(
+        {"ups_battery": 5.0 + 2.0 * np.cos(hours / 7.0)}, index=n.snapshots
+    )
+    n.export_to_netcdf(str(d / "network.nc"))
+    (d / SIDECAR_NAME).write_text(json.dumps(T.ISLAND_CONFIG["eh_datacenter"]))
+    return yaml.safe_load(ce.draft(project, overwrite=True)["campus_yaml"])
+
+
+def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
+    du_project, tmp_path
+):
+    """DC 14b: the per-unit island table of a campus drafted as deployment
+    units sums back, at every hour, to the element's row read from the
+    solved network, each split unit carrying its pypsa_share of it."""
+    from gridspine.schema.island import validate_island_config
+    from services.adequacy.island_config import ISLAND_UNIT_HOURLY_CSV
+    from services.solver.island import island_hourly
+
+    spec = _with_island(du_project)
+    nc = project_registry.project_dir(du_project) / "network.nc"
+    ce._write_island_tables(du_project, tmp_path, spec, nc)
+    table = pd.read_csv(tmp_path / ISLAND_UNIT_HOURLY_CSV)
+    island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
+    island["f_hz"] = 50.0
+    net = ce.cs.load_solved_network(nc)
+    lumped, _ = island_hourly(net, island)
+    ups = {
+        uid: u["pypsa_share"]
+        for uid, u in spec["campus"]["units"].items()
+        if u.get("pypsa_name") == "ups_battery"
+    }
+    assert len(ups) > 1 and math.isclose(sum(ups.values()), 1.0)
+    assert "ups_battery" not in set(table["unit_id"])
+    want = (
+        lumped[lumped["unit_id"] == "ups_battery"]
+        .set_index(["period", "hour"])
+        .sort_index()
+    )
+    rows = table[table["unit_id"].isin(ups)]
+    for col in ("soc_start_mwh", "p_ups_it_mw"):
+        got = rows.groupby(["period", "hour"])[col].sum().sort_index()
+        assert len(got) == len(want) == len(net.snapshots)
+        assert got.to_numpy() == pytest.approx(want[col].to_numpy(), rel=1e-6, abs=1e-9)
+        for uid, share in ups.items():
+            mine = (
+                rows[rows["unit_id"] == uid].set_index(["period", "hour"]).sort_index()
+            )
+            assert mine[col].to_numpy() == pytest.approx(
+                want[col].to_numpy() * share, rel=1e-6, abs=1e-9
+            )
+    assert np.ptp(want["soc_start_mwh"].to_numpy()) > 0
+
+
+def _units_of(project, name):
+    return {
+        uid: u
+        for uid, u in yaml.safe_load(
+            (ce.campus_dir(project) / ce.CAMPUS_FILE).read_text()
+        )["campus"]["units"].items()
+        if u.get("pypsa_name") == name
+    }
+
+
+def test_refreshing_the_ratings_refreshes_each_split_unit_by_its_share(du_project):
+    """DC 14b: after a re-solve sizes the UPS up by half, each split unit's
+    rating grows by its own share of it, matched by campus id, never set to
+    the lumped rating; the other units keep theirs."""
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    before = _units_of(du_project, "ups_battery")
+    others = {
+        k: v
+        for k, v in yaml.safe_load(
+            (ce.campus_dir(du_project) / ce.CAMPUS_FILE).read_text()
+        )["campus"]["units"].items()
+        if v.get("pypsa_name") != "ups_battery"
+    }
+    n = _solved_template()
+    p0 = float(n.storage_units.at["ups_battery", "p_nom"])
+    n.storage_units.at["ups_battery", "p_nom"] = 1.5 * p0  # the re-solve
+    n.export_to_netcdf(str(project_registry.project_dir(du_project) / "network.nc"))
+    changed = campus_island_cuts.refresh_ratings(du_project)
+    after = _units_of(du_project, "ups_battery")
+    assert set(after) == set(before) and len(after) > 1
+    for uid, u in after.items():
+        share = u["pypsa_share"]
+        assert u["p_mw"]["value"] == pytest.approx(1.5 * p0 * share)
+        assert u["p_mw"]["value"] == pytest.approx(1.5 * before[uid]["p_mw"]["value"])
+        assert u["e_mwh"]["value"] == pytest.approx(1.5 * before[uid]["e_mwh"]["value"])
+    assert {c["unit"] for c in changed} == set(after)
+    assert not [c for c in changed if c.get("added") is not None]
+    assert {
+        k: v
+        for k, v in yaml.safe_load(
+            (ce.campus_dir(du_project) / ce.CAMPUS_FILE).read_text()
+        )["campus"]["units"].items()
+        if v.get("pypsa_name") != "ups_battery"
+    } == others
+
+
+def test_refreshing_the_ratings_refuses_a_split_the_layout_no_longer_draws(
+    du_project,
+):
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    ups = sorted(_units_of(du_project, "ups_battery"))
+    gone = ups[-1]
+    del spec["campus"]["units"][gone]
+    for uid in ups[:-1]:  # whole shares, one unit fewer than the layout draws
+        spec["campus"]["units"][uid]["pypsa_share"] = 1.0 / (len(ups) - 1)
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422
+    assert "draft the campus again" in exc.value.detail and gone in exc.value.detail
+    assert yaml.safe_load(path.read_text()) == spec
+
+
+def test_refreshing_the_ratings_refuses_a_split_at_other_shares(du_project):
+    """Same unit ids, other shares (still summing to 1): refused, nothing written."""
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    a, b = sorted(_units_of(du_project, "ups_battery"))[:2]
+    units = spec["campus"]["units"]
+    units[a]["pypsa_share"] += 0.05
+    units[b]["pypsa_share"] -= 0.05
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422 and "draft the campus again" in exc.value.detail
+    assert path.read_text() == text
+
+
+def _split(shares):
+    return {
+        f"U{k}": {
+            "kind": "bess",
+            "pypsa_name": "bess",
+            **({} if s is None else {"pypsa_share": s}),
+        }
+        for k, s in enumerate(shares)
+    }
+
+
+def test_the_split_map_gives_each_unit_its_share():
+    got = ce.cs.units_by_pypsa_name(
+        {
+            **_split([0.3, 0.7]),
+            "G": {"kind": "genset", "pypsa_name": "g"},
+            "X": {"kind": "load"},
+        }
+    )
+    assert got == {"bess": [("U0", 0.3), ("U1", 0.7)], "g": [("G", 1.0)]}
+
+
+@pytest.mark.parametrize(
+    "shares,words",
+    [
+        ([0.5, None], "not each carries"),
+        ([None, None], "not each carries"),
+        ([0.3, 0.6], "sum to"),
+        ([0.5, 0.5, 0.2], "sum to"),
+        ([0.4], "sum to"),
+    ],
+)
+def test_a_split_without_whole_shares_is_refused_not_read_at_one(shares, words):
+    """GK A (49) B14-1: a missing share is never read as 1.0, which would
+    count the element once per unit."""
+    with pytest.raises(ContractError, match=words) as exc:
+        ce.cs.units_by_pypsa_name(_split(shares))
+    assert "'bess'" in str(exc.value) and "U0" in str(exc.value)
+
+
+def test_the_island_readers_no_longer_take_one_unit_per_element():
+    """GK A (49) B14-6: the island tables and the ratings refresh read the
+    split map; the one-unit map's refusal cannot come back unnoticed."""
+    import inspect
+
+    from services import campus_island_cuts, campus_island_tuning
+
+    for fn in (
+        ce._write_island_tables,
+        campus_island_cuts.refresh_ratings,
+        campus_island_tuning._plan_apply,
+    ):
+        src = inspect.getsource(fn)
+        assert "unit_id_by_pypsa_name" not in src and "units_by_pypsa_name" in src, (
+            fn.__name__
+        )
+
+
+def test_refreshing_the_ratings_refuses_a_split_under_other_unit_ids(du_project):
+    """Same count, same shares, one unit renamed: refused, nothing written."""
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    old = sorted(_units_of(du_project, "ups_battery"))[0]
+    spec["campus"]["units"]["RENAMED_S1"] = spec["campus"]["units"].pop(old)
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422 and "RENAMED_S1" in exc.value.detail
+    assert path.read_text() == text
+
+
+def test_refreshing_the_ratings_refuses_a_split_whose_shares_do_not_sum(du_project):
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    del spec["campus"]["units"][sorted(_units_of(du_project, "ups_battery"))[-1]]
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422
+    assert "refreshing the ratings" in exc.value.detail and "sum to" in exc.value.detail
+    assert path.read_text() == text
+
+
+def test_refreshing_the_ratings_refuses_a_layout_it_cannot_draft(du_project):
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    d = project_registry.project_dir(du_project)
+    marker = json.loads((d / MARKER_FILE).read_text())
+    marker["dc_load"]["layout"]["du_count"] = 1.5
+    (d / MARKER_FILE).write_text(json.dumps(marker))
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422
+    assert (
+        "refreshing the ratings" in exc.value.detail
+        and "whole number" in exc.value.detail
+    )
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize(
+    "bad", [float("nan"), float("inf"), 0.0, -0.5, 1.5, True, "0.5"]
+)
+def test_a_share_that_is_not_a_number_in_0_1_is_refused(bad):
+    """GK A (49) note: a NaN share fails every comparison, so the sum check
+    alone would let it through; each share is checked on its own first."""
+    units = _split([0.5, 0.5])
+    units["U1"]["pypsa_share"] = bad
+    with pytest.raises(ContractError, match="U1.pypsa_share must be a number"):
+        ce.cs.units_by_pypsa_name(units)

@@ -15,13 +15,22 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# LC-03 LC-T09 (lc03h): result tab -> (kept section, the get_results/loadflow read for it).
+LC03H_FAMILIES = {
+    "summary": ("results_summary", "get_results", {"result_kind": "statistics"}),
+    "dispatch": ("results_dispatch", "get_results", {"result_kind": "generators"}),
+    "loadflow": ("loadflow", "get_loadflow_summary", {}),
+    "prices": ("results_prices", "get_results", {"result_kind": "prices"}),
+    "emissions": ("results_emissions", "get_results", {"result_kind": "emissions"}),
+}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--storage", type=Path, required=True)
     parser.add_argument("--decisions", action="store_true")
     parser.add_argument("--no-model", action="store_true", help="configure no model profile (the no-key path)")
-    parser.add_argument("--journey", choices=["oj01", "oj05", "oj21", "oj22", "lc16c"],
+    parser.add_argument("--journey", choices=["oj01", "oj05", "oj21", "oj22", "lc16c", "lc03h", "lc06d24", "sc07s5a", "sc07s5b", "sc07s7"],
                         help="script a finite owner journey on the loopback wire (LC-03 OJ-01)")
     args = parser.parse_args()
     storage = args.storage.resolve()
@@ -34,6 +43,17 @@ def main():
         raise RuntimeError("Use an isolated checkout without backend/.env; fixture credentials must stay isolated")
     if not (dist / "spa.html").is_file():
         raise RuntimeError("Build the current frontend with npm run build first")
+
+    # SC-07 S5a (sc07s5a): the shot script posts each turn's plan (marker -> action,
+    # base_revision, inputs), since keep ids and revisions come from the real scene.
+    sc07_plans = {}
+    sc07 = args.journey == "sc07s5a"  # `args` is rebound inside _journey (LC03H)
+    # SC-07 S5b (sc07s5b): the shot script posts each turn's calls (marker -> {calls:
+    # [{name, arguments}], say}); the wire plays them in order, then says `say`.
+    sc07b = args.journey == "sc07s5b"
+    # SC-07 S7 (sc07s7): the whole journey on one wire. A plan with `calls` plays as
+    # sc07s5b does; any other plan (or the status check) plays as sc07s5a does.
+    sc07s7 = args.journey == "sc07s7"
 
     class LocalModelBoundary(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -64,6 +84,15 @@ def main():
                         results.append(json.JSONDecoder().raw_decode(text[text.index("{"):])[0])
                     except ValueError:
                         results.append({"unparsed": text[:200]})
+            if sc07s7:
+                marker = next((m for m in sc07_plans if m in said), None)
+                if marker is not None and "calls" in sc07_plans[marker]:
+                    return self._sc07s5b(said, results)
+                return self._sc07s5a(said, results)
+            if sc07:
+                return self._sc07s5a(said, results)
+            if sc07b:
+                return self._sc07s5b(said, results)
             if "Run the simulation" in said:
                 # OJ-01 solves twice on purpose: the second is a re-run of current
                 # results, which LC-19 asks about first; the user's yes is the flag.
@@ -126,6 +155,14 @@ def main():
                                                     if len(results) > 1 else None})]
                 if len(results) > 1 and not results[1].get("preview_id"):
                     steps = steps[:2]  # a refused preview ends the turn; nothing to apply
+            elif "LC06D24 select" in said:
+                steps = [("ui_select_component", {"component_class": "Line", "name": "L2"})]
+            elif "LC06D24 unknown" in said:
+                steps = [("ui_select_component", {"component_class": "Line", "name": "Nope"})]
+            elif "LC06D24 detail" in said:
+                steps = [("ui_open_asset_detail", {"component_class": "Line", "name": "L2"})]
+            elif "LC06D24 panel" in said:
+                steps = [("ui_open_panel", {"panel_id": "results", "results_tab": "capex"})]
             elif "Undo that change" in said:
                 steps = [("undo_last", {})]
             elif "NH3 tank" in said:
@@ -136,6 +173,29 @@ def main():
                          ("get_loadflow_summary", {"run_id": ((results[0].get("items") or [{}])[0].get("run_id")
                                                               if results else None)}),
                          ("ui_open_panel", {"panel_id": "results", "results_tab": "loadflow"})]
+            elif "capacity results of the first run" in said:
+                # LC-03 LC-T09: a past run is opened from its kept section, never the current results.
+                items = (results[0].get("items") or [{}]) if results else [{}]
+                first = items[-1].get("run_id")
+                steps = [("list_project_runs", {"limit": 10, "status": "completed"}),
+                         ("discuss_project_run", {"run_id": first, "results_tab": "capex",
+                                                  "section": "results_capacity"}),
+                         ("get_results", {"result_kind": "economics_by_carrier", "run_id": first})]
+                if results and "items" not in results[0]:
+                    steps = steps[:1]  # the runs are refused (LC-T08): say why, read nothing else
+            elif "results of the first run" in said and any(f"Show me the {t} results" in said for t in LC03H_FAMILIES):
+                # LC-03 LC-T09 for the other families: the first run, from the family's kept section.
+                tab = next(t for t in LC03H_FAMILIES if f"Show me the {t} results" in said)
+                section, tool, args = LC03H_FAMILIES[tab]
+                items = (results[0].get("items") or [{}]) if results else [{}]
+                first = items[-1].get("run_id")
+                steps = [("list_project_runs", {"limit": 10, "status": "completed"}),
+                         ("discuss_project_run", {"run_id": first, "results_tab": tab, "section": section}),
+                         (tool, {**args, "run_id": first})]
+            elif "capacity results of the latest run" in said:
+                # LC-T10: a newer turn about the current results supersedes the past-run view.
+                steps = [("get_results", {"result_kind": "economics_by_carrier"}),
+                         ("ui_open_panel", {"panel_id": "results", "results_tab": "capex"})]
             elif "something else" in said:
                 listing = results[0] if results else {}
                 picked = next((v for v in listing.get("views", []) if v.get("data") == "available"), None)
@@ -163,6 +223,8 @@ def main():
                 # A refusal comes back as "kind\n<untrusted_data>\nmessage\n</untrusted_data>": say the message.
                 raw = results[0].get("message") or results[0].get("unparsed") or json.dumps(results[0])
                 text = f"OJ22_EMPTY {raw.split('<untrusted_data>')[-1].split('</untrusted_data>')[0].strip()[:600]}"
+            elif "LC06D24" in said:
+                text = f"LC06D24_ANSWER {json.dumps(results[-1])[:300]}"
             elif steps[-1][0] == "preview_project_changes":
                 text = f"OJ23_ANSWER {json.dumps(results[0])[:600]}"
             elif steps[-1][0] in ("update_component", "undo_last", "apply_project_changes", "update_solver_config",
@@ -172,6 +234,22 @@ def main():
                         f"{'read back' if receipt.get('outcome') == 'verified' else 'not confirmed'}; "
                         f"results stale: {receipt.get('results_stale')}; "
                         f"undo: {(receipt.get('undo') or {}).get('available')}.")
+            elif steps == [("list_project_runs", {"limit": 10, "status": "completed"})]:
+                raw = texts[0] if texts else ""
+                text = f"LC03H_REFUSED {raw.split('<untrusted_data>')[-1].split('</untrusted_data>')[0].strip()[:400]}"
+            elif steps[0][0] == "list_project_runs" and len(steps) == 3 and steps[1][1].get("results_tab") in LC03H_FAMILIES:
+                read = results[2]
+                text = (f"LC03H_FAMILY {steps[1][1]['results_tab']} Run {steps[1][1]['run_id']} "
+                        f"({read.get('scope')}) from {(results[1].get('discussed') or {}).get('section')}.")
+            elif steps[0][0] == "list_project_runs" and steps[-1][0] == "get_results":
+                read = results[2]
+                gas = ((read.get("data") or {}).get("by_carrier") or {}).get("gas") or {}
+                text = (f"LC03H_PAST Run {steps[1][1]['run_id']} ({read.get('scope')}): "
+                        f"gas LCOE {(gas.get('lcoe_eur_per_mwh') or {}).get('total')} EUR/MWh.")
+            elif steps[0] == ("get_results", {"result_kind": "economics_by_carrier"}):
+                gas = (results[0].get("by_carrier") or {}).get("gas") or {}
+                text = (f"LC03H_LATEST Current results: "
+                        f"gas LCOE {(gas.get('lcoe_eur_per_mwh') or {}).get('total')} EUR/MWh.")
             elif len(steps) == 1:
                 text = f"The solve was started (job {results[0].get('job_id')})."
             else:
@@ -186,7 +264,70 @@ def main():
             self._stream({"content": text}, "stop")
             return True
 
+        def _sc07s5a(self, said, results):
+            """SC-07 S5a: prepare the posted plan, apply it with the prepare's own
+            apply_with args, then a short text. The status check reads the site."""
+            if "Check the 3D site change" in said:
+                if not results:
+                    time.sleep(4)  # hold the turn so the shot sees "Checking…"
+                    self._stream({"tool_calls": [{"index": 0, "id": "sc07-read", "type": "function",
+                                  "function": {"name": "site_scene_read",
+                                               "arguments": json.dumps({"site_id": "campus"})}}]}, "tool_calls")
+                    return True
+                self._stream({"content": f"The 3D site is at revision {results[0].get('revision')}."}, "stop")
+                return True
+            marker = next((m for m in sc07_plans if m in said), None)
+            if marker is None:
+                return False
+            plan = {k: v for k, v in sc07_plans[marker].items() if k != "say"}
+            if not results:
+                name, arguments = "site_scene_prepare", {"site_id": "campus", **plan}
+            elif len(results) == 1 and (results[0].get("apply_with") or {}).get("args"):
+                name, arguments = "site_scene_apply", results[0]["apply_with"]["args"]
+            else:
+                text = ("The 3D site preview could not be prepared." if len(results) == 1
+                        else sc07_plans[marker].get("say") or "That is the 3D site change.")
+                self._stream({"content": text}, "stop")
+                return True
+            self._stream({"tool_calls": [{"index": 0, "id": f"sc07-{len(results)}", "type": "function",
+                          "function": {"name": name, "arguments": json.dumps(arguments)}}]}, "tool_calls")
+            return True
+
+        def _sc07s5b(self, said, results):
+            """SC-07 S5b: play the posted turn's tool calls in order, then its text."""
+            marker = next((m for m in sc07_plans if m in said), None)
+            if marker is None:
+                return False
+            calls = sc07_plans[marker].get("calls") or []
+            if len(results) < len(calls):
+                call = calls[len(results)]
+                self._stream({"tool_calls": [{"index": 0, "id": f"sc07b-{len(results)}", "type": "function",
+                              "function": {"name": call["name"], "arguments": json.dumps(call["arguments"])}}]},
+                             "tool_calls")
+                return True
+            self._stream({"content": sc07_plans[marker].get("say") or "Done."}, "stop")
+            return True
+
         def do_POST(self):
+            if (sc07b and self.path == "/fixture/sc07s5b-plan") or (sc07s7 and self.path == "/fixture/sc07s7-plan"):
+                sc07_plans.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(204)
+                self.end_headers()
+                return
+            if args.journey == "sc07s5a" and self.path == "/fixture/sc07s5a-plan":
+                sc07_plans.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(204)
+                self.end_headers()
+                return
+            if args.journey == "lc03h" and self.path in ("/fixture/revoke-access", "/fixture/restore-access"):
+                # LC-T08 in the browser: the signed-in user loses (then regains) their
+                # organisation membership, a real ACL change made in the database.
+                subprocess.run([sys.executable, "-c", MEMBERSHIP, self.path.rsplit("/", 1)[1],
+                                str(storage / "membership.json"), str(credentials)],
+                               cwd=backend_dir, env=env, check=True, capture_output=True)
+                self.send_response(204)
+                self.end_headers()
+                return
             if args.journey and self.path == "/v1/chat/completions":
                 if self._journey(json.loads(self.rfile.read(int(self.headers["Content-Length"])))):
                     return
@@ -286,6 +427,37 @@ user = bootstrap_super_admin(**json.loads(Path(sys.argv[1]).read_text()))
 with SessionLocal() as db:
     ensure_personal_org(db, db.get(User, user.id))
 """
+    MEMBERSHIP = """
+import json, sys, uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from sqlalchemy import select
+from db.session import SessionLocal
+from db.models import OrgMembership, Project, User
+action, kept, credentials = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+with SessionLocal() as db:
+    user = db.scalar(select(User).where(User.email == json.loads(credentials.read_text())["email"]))
+    row = db.scalar(select(OrgMembership).where(OrgMembership.user_id == user.id))
+    if action == "revoke-access":
+        # oj-grid belongs to a colleague; the user is demoted from org admin to member,
+        # with no membership of that project: they can no longer open it.
+        owner = User(id=uuid.uuid4(), email="colleague@example.test", password_hash=None,
+                     status="active", is_super_admin=False, created_at=datetime.now(tz=timezone.utc))
+        db.add(owner)
+        db.flush()
+        db.add(OrgMembership(id=uuid.uuid4(), user_id=owner.id, org_id=row.org_id, role="admin"))
+        project = db.scalar(select(Project).where(Project.name == "oj-grid", Project.org_id == row.org_id))
+        kept.write_text(json.dumps({"role": row.role, "created_by": str(project.created_by)}))
+        project.created_by = owner.id
+        row.role = "member"
+    else:
+        # Restored as it was: their role, and oj-grid theirs again, so they can reopen it.
+        was = json.loads(kept.read_text())
+        row.role = was["role"]
+        project = db.scalar(select(Project).where(Project.name == "oj-grid", Project.org_id == row.org_id))
+        project.created_by = uuid.UUID(was["created_by"])
+    db.commit()
+"""
     backend = None
     def stop(*_):
         raise KeyboardInterrupt
@@ -315,7 +487,9 @@ with SessionLocal() as db:
             else:
                 raise RuntimeError("Backend readiness timeout")
             ready = {"base": f"http://127.0.0.1:{port}", "credentials_file": str(credentials)}
-            if args.journey in ("oj01", "oj05", "oj21", "oj22", "lc16c"):
+            if args.journey in ("lc03h", "sc07s5a", "sc07s5b", "sc07s7"):
+                ready["control"] = f"http://127.0.0.1:{model.server_port}/fixture"
+            if args.journey in ("oj01", "oj05", "oj21", "oj22", "lc16c", "lc03h", "lc06d24"):
                 # The same oj-grid the Tier A tests use (tests/oj_grid.py), as NetCDF.
                 network = storage / "oj-grid.nc"
                 # OJ-22 adds two more solar units, one inactive, so "all solar" is a set of three.
@@ -328,6 +502,18 @@ with SessionLocal() as db:
                         if args.journey == "lc16c" else "")
                 subprocess.run([sys.executable, "-c", "import sys; from tests.oj_grid import build_oj_grid; "
                                 f"n = build_oj_grid(); {more}n.export_to_netcdf(sys.argv[1])", str(network)],
+                               cwd=backend_dir, env=env, check=True, capture_output=True)
+                ready["network_file"] = str(network)
+            if args.journey in ("sc07s5a", "sc07s5b", "sc07s7"):
+                # The SC-07 test network (tests/test_site_scene_associations.py) without its heat
+                # load, so a heat request on a building is a gap the card marks unavailable.
+                network = storage / "sc07-assoc.nc"
+                subprocess.run([sys.executable, "-c", "import sys; from tests.test_site_scene_associations "
+                                "import _network; n = _network(); n.remove('Load', 'heat_demand'); "
+                                # SC-07 S7 solves it: an electrolyser feeds the hydrogen offtake's bus.
+                                + ("n.add('Link', 'electrolyser', bus0='B1', bus1='h2', p_nom=10.0, efficiency=0.7); "
+                                   if args.journey == "sc07s7" else "")
+                                + "n.export_to_netcdf(sys.argv[1])", str(network)],
                                cwd=backend_dir, env=env, check=True, capture_output=True)
                 ready["network_file"] = str(network)
             print(json.dumps(ready), flush=True)

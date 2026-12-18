@@ -5,7 +5,9 @@ description: The coordinator session's own procedure (the other side of steward)
 
 The **coordinator** relays the owner's decisions to the work sessions, does every merge and keeps the owner's dashboard current. PR sessions follow `.claude/skills/steward/SKILL.md`. This skill is the coordinator's side of the same rules. Owner decisions that change a rule land here or in steward; the sweep routine's prompt only points at this file.
 
-At start, `touch ~/.claude-coordinator`: the context-guard hook warns the coordinator at 300k (owner decision COORD-CTX-1); every other session has warned at 300k too since USE-2.
+At start, `git branch --show-current > ~/.claude-coordinator`: the marker holds your session branch, and the context-guard hook warns the coordinator at 300k when it exists (owner decision COORD-CTX-1); every other session has warned at 300k too since USE-2.
+
+Your own PRs (coordinator id, decisions, retro fixes) go on that session branch, one PR at a time; once one merges, restart the branch from origin/master. The git hook reads the branch from the marker and blocks a push that would create any other remote branch; pushing an existing PR branch stays open.
 
 Work from a checkout of current master. Before a sweep, run `git switch master && git pull --ff-only`. A stale checkout loads stale `AGENTS.md`, steward and `scripts/coord/`.
 
@@ -20,9 +22,8 @@ Work from a checkout of current master. Before a sweep, run `git switch master &
 3. **Merge pass.** Run [Merging](#merging) on every PR the state file lists as pending.
    Done when each one is merged or has a named blocker in the log.
    - **Stale declarations** (RETRO-COST-1). PRs that serve a declared route leave its route-parity declaration or `KNOWN_GAPS` row in place; the checks list them as stale and pass. When `python -m smoke.prune_stale_declarations` (from `pypsa-gui/backend`) prints anything, run it with `--apply` and land the result as a small coordinator PR. It also lowers `_KNOWN_GAPS_CEILING` to the rows left.
-4. **Capacity.** Count the builders actually building, not landing, held or waiting on a merge chain. The **builder target** is 10 unless the owner sets another. While the count is below it, run `python3 scripts/coord/frontier.py --open-prs <prs> --sessions <sessions>` (inputs below) and open each package that shares no likely files with running work, per [Taking on tasks](#taking-on-tasks). A listed package you hold back gets its blocker in the log.
-   - `<prs>`: one `<pr> <changed path>` line per open PR, from `git diff --name-only origin/master...pr/$n | sed "s/^/$n /"`.
-   - `<sessions>`: the `sessions.py` output, or one issue path per line.
+4. **Capacity.** Count the builders actually building, not landing, held or waiting on a merge chain. The **builder cap** is 6 unless the owner sets another, kept full continuously: refill on every hand-off and merge, not only in a sweep (owner decision BUILDERS-6-1, which replaced BUILDERS-10-1's target of 10). While the count is below it, run `python3 scripts/coord/frontier.py --open-prs <prs> --sessions <sessions>` (inputs below) and open each package that shares no likely files with running work, per [Taking on tasks](#taking-on-tasks). A listed package you hold back gets its blocker in the log.
+   - `<prs>` and `<sessions>`: run `scripts/coord/inputs.sh <scratchpad>/board/board.json`, which writes `prs.txt` (each board PR's changed files, from its fetched head) and `sessions-issues.txt` (each session row's `doing`) next to the board. Never rebuild them by hand: a stale `prs.txt` reports a merged PR as an overlap.
    Done when builders ≥ target, the frontier is empty, or every remaining package names its blocker.
 5. **Owner.** Do [Dashboard](#dashboard) if anything changed, then message the owner only with what landed or what needs a decision, times in CEST. State "builders N/target, frontier M". Ask every question as `AskUserQuestion` options, per `AGENTS.md`, and write the same question and options in the turn's final reply text, so a worker restart cannot lose it.
 
@@ -32,7 +33,7 @@ Log each event in the state file as `- HH:MMZ ...` ([Time](#time)); `board.py` l
 
 Every wake re-reads the whole context, so fewer wakes cost less.
 - Merges follow the sessions' `premerge ok <sha>` reports. Never `subscribe_pr_activity`: a subscription costs about 3 wakes and 3k tokens of boilerplate per PR.
-- The sweep routine fires every 6 hours, as a safety net. A second routine, cron `9 */2 * * *` UTC, refreshes the dashboards every 2 hours (owner decision DASH-2H-1); a dashboard with no change since its last refresh is skipped and logged. Token usage refreshes once per Berlin day (TOKENS-DAILY-1).
+- The sweep routine fires every 6 hours, as a safety net. A second routine, cron `9 */2 * * *` UTC, refreshes the dashboards every 2 hours (owner decision DASH-2H-1) and runs the [blocked-session watchdog](#blocked-session-watchdog); a dashboard with no change since its last refresh is skipped and logged. Token usage refreshes once per Berlin day (TOKENS-DAILY-1).
 - Call `list_triggers` with `enabled: true`; the full list is large.
 - With no live session, `update_trigger` the routine to `enabled: false`. The next `create_session` re-enables it.
 - A routine created with `create_new_session_on_fire` starts without the repo and without the session tools, so the sweep stays in this session.
@@ -42,27 +43,29 @@ Every wake re-reads the whole context, so fewer wakes cost less.
 A long context is this session's largest cost. Rotate to a fresh coordinator when `get_session` (no id) shows `context_usage.used_tokens` above 300k (owner decision COORD-CTX-1), or once a day, whichever comes first. The scratchpad is per session, so the new coordinator gets the state as content, not as files.
 
 1. **Brief.** Write a coordinator brief at the top of the state file (`## Coordinator brief`, with [Time](#time)'s stamp). It holds live state only; the standing rules are in this skill, which the new coordinator reads:
+   - the master SHA, from `git rev-parse origin/master` as you write;
+   - the board's open-PR and session rows, pasted from `python3 scripts/coord/board.py --list` rather than summarised;
    - pending PRs, each with its head SHA and the gatekeeper's OK for that SHA;
    - live sessions, each with its id and package;
    - owner decisions not yet in `docs/agents/owner-decisions.md`, in the owner's words;
    - open owner questions;
    - each dashboard's link and its datasets' last `ArtifactData` `if_version`, and the routine's trigger id.
-2. **Create.** `create_session` the new coordinator on this session's model, with a prompt that carries the brief's full text and says: "You are the coordinator for MLHaoChang/pypsa-eur. Read `.claude/skills/coordinator/SKILL.md`. First, save the brief below as the top of `coordinator-state.md` in your scratchpad, rebuild `board/board.json` from the dashboard's published file, put your own id (`get_session`) in `docs/agents/coordinator.md` through a tiny PR, and `send_message` me when the brief is saved."
-   The new coordinator runs `touch ~/.claude-coordinator` (see the top of this skill).
+2. **Create.** `create_session` the new coordinator on this session's model, with a prompt that carries the brief's full text and says: "You are the coordinator for MLHaoChang/pypsa-eur. Read `.claude/skills/coordinator/SKILL.md`. First, save the brief below as the top of `coordinator-state.md` in your scratchpad, rebuild `board/board.json` from the dashboard's published file, put your own id (`get_session`) in `docs/agents/coordinator.md` through a PR of its own that changes that one file only (never bundled with status or issue edits), opened and merged in the same sweep: docs-only PRs skip the backend shards, so it lands in minutes while every other session still messages the dead id, and `send_message` me when the brief is saved."
+   The new coordinator writes its session branch to `~/.claude-coordinator` (see the top of this skill).
    The new coordinator also runs Artifact `open` on each dashboard in [Dashboard](#dashboard). The app lists only the artifacts a session has published or opened, so without it the owner's panel shows no dashboard after a rotation.
-3. **Hand over the routines.** `update_trigger` each routine (the sweep and the dashboard refresh) with `persistent_session_id` set to the new id. If `update_trigger` has no such field, `delete_trigger` and `create_trigger` again with the same cron and prompt.
-4. **Tell the sessions.** `send_message` each live session the new id. When any session rotates, reviewer or builder, tell every peer that works with it the new id at once.
-5. **Archive** this session once the new coordinator confirms the brief is saved. Relay anything that reaches this session before then.
+3. **Hand over the routines.** The new coordinator recreates and rebinds both routines (the sweep and the dashboard refresh) itself, with no owner step (owner decision ROUTINE-AUTO-1): `get_trigger` each old one, `create_trigger` a copy with the same name, cron and prompt (`initiation: human_request`), then `update_trigger` the old one to `enabled: false`. If a `create_trigger` is refused, tell the owner which routine still points at the old session.
+4. **Tell the sessions.** `send_message` the new id to every live session, builders and reviewers included, not only those that send you work. A reviewer's rotation is the same one-file `docs/agents/coordinator.md` PR, merged in the same sweep, before its new id is sent. When a reviewer or builder rotates, send its new id to the sessions that send it work. Status sweeps go in a separate docs PR.
+5. **Archive** this session once the new coordinator confirms the brief is saved and the id PR is merged, not before. Until then it stays live and relays anything that reaches it to the new coordinator.
 
 When this coordinator's children would hit the session-chain depth limit, the owner starts the successor at depth 0 (owner decision ROTATE-DEPTH).
 
-Done when the routine fires into the new session, every live session has the new id, and `docs/agents/coordinator.md` on master holds it.
+Done when the routine fires into the new session, every live session has the new id, `docs/agents/coordinator.md` on master holds it and the old coordinator is archived.
 
 ## Deciding or asking
 
 Decide yourself when the answer follows from a rule or an earlier owner decision, then tell the owner what you decided and why. Ask the owner when the answer changes scope, cost, what users see, or a rule. Escalate a disagreement between a session and the gatekeeper only when the gatekeeper holds its position.
 
-Every `AskUserQuestion` is also written in the turn's final reply text, in the same options form: a worker restart drops a pending question, and the text survives it.
+Every `AskUserQuestion` is also written in the turn's final reply text, in the same options form: a worker restart drops a pending question, and the text survives it. When the dialog is dropped (an arriving notification or a worker restart closes it), ask in the reply text only (the question, the options, the recommended one first) and take the owner's typed answer.
 
 Append every owner decision to `docs/agents/owner-decisions.md`, in the PR that lands the next coordination change or as its own tiny docs PR. Briefs cite the row.
 
@@ -85,7 +88,7 @@ The owner hands over tasks: in a message, or as specs under `.scratch/`.
    - the files it will likely touch;
    - the packages it depends on.
 2. **Confirm.** Where a split changes scope or order, ask the owner as one `AskUserQuestion` with the recommended plan first. Otherwise go ahead and tell the owner the plan.
-3. **Open.** Open a session for each package that is ready. A package is ready when no dependency is unmerged and it shares no likely files with a running package. Queue the rest in the state file. See [Opening a session](#opening-a-session).
+3. **Open.** Open a session for each package that is ready. A package is ready when no dependency is unmerged and it shares no likely files with a running package. Pass those files to `brief.py --files`: it prints `OVERLAP` and exits 3 when an open PR changes one of them, and `soft` (exit 0) for docs and catalogue overlap that `premerge.sh` waives (`scripts/coord/waivers.conf`, the one list all three scripts read). Queue the rest in the state file. See [Opening a session](#opening-a-session).
 4. **Track.** Add each session to the dashboard's sessions board and to the log.
 5. **Refill.** When a package hands off, archive its session. Then open every queued package that is now ready.
 
@@ -102,7 +105,7 @@ Title and tag every session per owner decision NAMING: pass `title` as "<Team> �
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
 | Frontend-only fixes, template data, CI and infra scripts, docs, walkthrough audits, landing stale PRs | `claude-sonnet-5-5` |
 | Gridspine, investment/finance, adequacy and IC engine code; security; design-first features; gatekeeper review | `claude-opus-5-5` |
-| Only when the owner asks for it | `claude-fable-5-1` |
+| Only when the owner asks for it in so many words; never on the coordinator's own initiative (owner decision FABLE-NONE-1) | `claude-fable-5-1` |
 
 After `create_session`, re-enable the sweep routine if [Wakes](#wakes) disabled it.
 
@@ -110,7 +113,7 @@ Leave `outcome_branch` unset, so the session can open each PR on its own `claude
 
 Always pass `source_url` `https://github.com/MLHaoChang/pypsa-eur`, `model`, `title` and `tags` (lowercase `team:<lead|review|build|assurance>`) on `create_session`. Before opening a package, check `git log origin/master` for it: it may have landed.
 
-Build the brief with `python3 scripts/coord/brief.py` (`--help`; template `docs/agents/session-brief.md`) and send the file it writes as the first message. From flags it takes the task (the owner's own words for the goal, and what "done" looks like), decisions, file pointers, the master SHA, the reviewer and the stream; it builds "Stay out of" from the open PRs' files and the live sessions (the inputs of Sweep's Capacity step); and it appends Context budget (hand off at 300k, USE-2), Process, and for stream DC the CONFIDENTIALITY text (SAGC-1). Paste a rotating session's hand-off note into the task verbatim. When the brief is long, write it to the scratchpad and have a Sonnet subagent call `create_session` with it verbatim.
+Build the brief with `python3 scripts/coord/brief.py` (`--help`; template `docs/agents/session-brief.md`) and send the file it writes as the first message. From flags it takes the task (the owner's own words for the goal, and what "done" looks like), decisions, file pointers, the master SHA, the reviewer and the stream; it builds "Stay out of" from the open PRs' files and the live sessions (the inputs of Sweep's Capacity step); and it appends Context budget (hand off at 300k, USE-2), Process, and for stream DC the CONFIDENTIALITY text (SAGC-1). Paste a rotating session's hand-off note into the task verbatim: `python3 scripts/coord/handoff.py '<start-marker>' '<end-marker>' <out-file>` copies the note from this session's transcript into a file (markers are its first and last words), so its text never passes through your output. Briefs keep "Hand off at 300k" (USE-2) for builders and reviewers alike; never lower it per brief. Then run `python3 scripts/coord/spawn.py <brief-file>`: it prints the exact `create_session` arguments (model, title, tags, `source_url`), and you call `create_session` yourself with the brief file's text as `prompt`. Never route a brief through a subagent: that costs 50-60k tokens per spawn against ~1.5k inline.
 
 Never tell a session to disregard an auto-mode or classifier flag; it sends the coordinator a `PERMISSION` message. A builder with uncommitted helper scripts pushes them before you archive it.
 
@@ -123,8 +126,8 @@ Merge one PR at a time. The coordinator merges a PR whose premerge ends in `ok t
 1. Start from a session's `premerge ok <sha>` report. The session drives its PR's CI, so run `scripts/coord/premerge.sh <pr>` once, here; it covers conflicts, overlap, the semantic tests on a trial merge, template sync and every check run on the head. Done when it ends in `RESULT: ok to merge <sha>`.
    - On "TEMPLATE NOT UPDATED", ask the session to port the change to `templates/agent-coordination/`.
    - When the change is specific to this project, rerun with `PREMERGE_TEMPLATE_SYNC=skip` instead and log why.
-   - Run premerge from a detached origin/master worktree. Once: `git worktree add --detach <scratch>/wt-pm origin/master`, then `ln -sfn /home/user/pypsa-eur/pypsa-gui/frontend/node_modules <scratch>/wt-pm/pypsa-gui/frontend/node_modules`. Before each run: `git fetch -q origin && git checkout -q --detach origin/master`, then `PREMERGE_PYTHON=/root/.venv-pypsa-gui/bin/python scripts/coord/premerge.sh <pr> > <scratch>/pmN.txt 2>&1` and `grep -E '^head:|^RESULT|OK @|NOT OK' <scratch>/pmN.txt`. Never leave a trial merge half-done there (`git merge --abort`): a dirty wt-pm broke ciwait once.
-2. For gridspine and IC engine changes, the gatekeeper's OK must be on the PR; for a PR that changes UI, the UX reviewer's too (owner decision VERDICT-PR). Reviewers post `GK OK @<sha>` / `UX OK @<sha>` as PR comments and the coordinator relays nothing. Premerge's "reviewer verdicts" section prints each as `current`, `carries (clean master merge)` or `stale`. Missing and stale OKs don't block premerge, so you decide: a gated PR needs a current or carried OK from each reviewer it needs. A `NOT OK` newer than the last OK blocks. Two gatekeepers review by area (owner decision GK-SPLIT-1): GK A for gridspine, DC, grid-to-process and IC/adequacy engine code, GK B for the harness, app, finance and outsourced work. A PR spanning both gets one lead GK, named by the coordinator. Any push after a GK or UX OK needs a re-OK, unless it is a clean base merge whose tree equals `git merge-tree --write-tree <old-head> origin/master`. A hand-resolved conflict always needs a re-OK.
+   - Run premerge from a detached origin/master worktree. Once: `git worktree add --detach <scratch>/wt-pm origin/master`, then `ln -sfn /home/user/pypsa-eur/pypsa-gui/frontend/node_modules <scratch>/wt-pm/pypsa-gui/frontend/node_modules`. Before each run: `git fetch -q origin && git checkout -q --detach origin/master`, then `PREMERGE_PYTHON=/root/.venv-pypsa-gui/bin/python scripts/coord/premerge.sh <pr> > <scratch>/pmN.txt 2>&1` (prefix `PREMERGE_HEAD_REF=refs/heads/<branch>` when the git proxy serves a stale `refs/pull/N/head`) and `grep -E '^head:|^RESULT|OK @|NOT OK' <scratch>/pmN.txt`. Never leave a trial merge half-done there (`git merge --abort`): a dirty wt-pm broke ciwait once.
+2. For gridspine and IC engine changes, the gatekeeper's OK must be on the PR; for a PR that changes UI, the UX reviewer's too (owner decision VERDICT-PR). Reviewers post `GK OK @<sha>` / `UX OK @<sha>` as PR comments and the coordinator relays nothing. Premerge's "reviewer verdicts" section prints each as `current`, `carries (clean master merge)` or `stale`. Missing and stale OKs don't block premerge, so you decide: a gated PR needs a current or carried OK from each reviewer it needs. A `NOT OK` newer than the last OK blocks. Reviewers message the builder directly and send you no informational OKs (owner decision SUPERAGENT-1): you hear `premerge ok <sha>`, `ci-only` and hand-off notes, owner questions, a disagreement a reviewer holds, reviewer hand-offs at 300k and PERMISSION requests. Two gatekeepers review by area (owner decision GK-SPLIT-1): GK A for gridspine, DC, grid-to-process and IC/adequacy engine code, GK B for the harness, app, finance and outsourced work. A PR spanning both gets one lead GK, named by the coordinator. Any push after a GK or UX OK needs a re-OK, unless it is a clean base merge whose tree equals `git merge-tree --write-tree <old-head> origin/master`, or a non-merge commit that changes no file in that reviewer's required set (premerge prints `carries (no <who>-gated file changed)`). A hand-resolved conflict always needs a re-OK.
 3. Call `merge_pull_request` with `merge_method` merge, `expectedHeadSha` set to the full 40-character `head:` line and `commit_title` "Merge pull request #N from MLHaoChang/<head.ref>". Read `head.ref` from `pull_request_read get`, or `git ls-remote origin | grep <sha>`; never a placeholder (#767 merged as ".../PLACEHOLDER"). GitHub's mergeable state is the one check premerge leaves out; a refused merge reports it. Done when GitHub reports the PR merged. Retry once on a GitHub 500.
 4. Tell each dependent session the state file lists for this PR, then go on to the next PR. Each premerge run measures against the new master.
 
@@ -157,7 +160,7 @@ Each refresh is three calls, made at most once per owner report:
 2. Upload that path with Artifact `publish`, `asset: true`, `url` set to the dashboard.
 3. One `ArtifactData` update to `datasets/board`. It sets `source.url` from the upload reply and `updated: {at, by}`, with `if_version` taken from the last write's result.
 
-**Feature progress.** One row per subcomponent: each `.scratch/<feature>/issues/*.md` on master, plus the polish backlog, with a `stage` (Done, In review, In progress, Ready, Blocked by NN, Needs triage, Needs owner, Won't do) and a `note`. The owner wants it high level: core feature, area, percentage built and the names of what is missing. A `.scratch` row's `stage` comes from `python3 scripts/coord/frontier.py --stages --open-prs <prs> --sessions <sessions>` (inputs: Sweep's Capacity step), never by hand; only `note` and the polish rows are edited by hand. To refresh, download the current file (Artifact `read`, `path` set to the asset id in `datasets/tasks`'s `source.url`), set the stages from that output and the notes with a short Python edit, upload it and update `datasets/tasks`.
+**Feature progress.** One row per subcomponent: each `.scratch/<feature>/issues/*.md` on master, plus the polish backlog, with a `stage` (Done, In review, In progress, Ready, Blocked by NN, Needs triage, Needs owner, Won't do) and a `note`. The owner wants it high level: core feature, area, percentage built and the names of what is missing. A `.scratch` row's `stage` comes from `python3 scripts/coord/frontier.py --stages --open-prs <prs> --sessions <sessions>` (inputs: Sweep's Capacity step), never by hand; only `note` and the polish rows are edited by hand. To refresh, download the current file (Artifact `read`, `path` set to the asset id in `datasets/tasks`'s `source.url`), run `python3 scripts/coord/tasks.py <tasks.json> --stages <frontier output> [--merged PR=<issue path>] [--note <issue path>=TEXT]` (an open PR already beats a listed session, so stages come out right; `--merged` marks an issue whose PR merged but whose file lacks `Status: done`), upload it and update `datasets/tasks`.
 
 **Token usage.** Tokens and API-equivalent cost per Berlin day, over every Claude Code session on the account (Cowork sessions are not listed).
 
@@ -168,21 +171,35 @@ Each refresh is three calls, made at most once per owner report:
 4. `python3 -I scripts/coord/usage.py <scratchpad>/usage` writes `daily.json`, `sessions.json` and the new `snapshots.json`.
 5. Upload the three files, then one `ArtifactData batch`: `datasets/daily`, `datasets/sessions`, and `state/usage` with the new `snapshots` url.
 
+### Blocked-session watchdog
+
+Part of every 2-hourly dashboard refresh (SUPERAGENT-1). A session waiting on an `AskUserQuestion` in its own window can stall for hours unseen.
+
+1. A Haiku subagent saves `list_sessions` (`mine: true`, `limit: 25`) and returns the lines of `python3 scripts/coord/sessions.py <file> --blocked-over 30`: sessions `requires_action` or `blocked` for over 30 minutes.
+2. For each one, save its `list_events`, read it with `python3 scripts/coord/events.py <file> --chars 200`, and bring its pending question to the owner as `AskUserQuestion` options. Then send the answer to that session and log it.
+3. No lines: log nothing.
+
+Routine prompt to apply with `update_trigger` (append to the dashboard routine's prompt): "After the dashboard refresh, run the blocked-session watchdog in `.claude/skills/coordinator/SKILL.md` (Dashboard, Blocked-session watchdog): have a Haiku subagent save `list_sessions` and run `scripts/coord/sessions.py <file> --blocked-over 30`; for each line, fetch the session's pending question with `list_events` and `events.py` and bring it to the owner as options. No lines: log nothing."
+
 ## Tool hygiene
 
 - Read check runs through `premerge.sh`, which prints only the runs that block, never through one-off check-run reads per PR.
 - Start a long command with the tool's own background option. A `&` inside a background command detaches it, and its completion notice never arrives.
-- Session admin runs in a Haiku subagent (Agent tool, `model: haiku`) that returns one line, so the JSON dumps (~2.5k tokens each) stay out of this context:
-  - retire a session: rename it "Done · …", then `archive_session` (direct calls are fine too);
+- Session admin always runs in a Haiku subagent (`archive_session`, `set_session_title`, `list_triggers`, `list_sessions`, `get_session` of another session: each returns 2–8k tokens of JSON) (Agent tool, `model: haiku`) that returns one line, so the dumps stay out of this context:
+  - retire a session: one `archive_session` call, no `get_session` or retitle (the board row holds the title);
   - `list_sessions`: save it and return the `sessions.py` summary;
   - `get_session` of another session.
-- A PR with no session (the coordinator's own, or one whose driver rotated or is Codex, when only CI and premerge are left): start `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` and `timeout` 7200000, one PR per call. It prints READY, FAIL, MACOS or TIMEOUT on the first hit: rerun it after a push. Backend shards take ~60 min; when the wait would pass ~60 min, run premerge directly instead. Sessions drive the CI of their own PRs. Push small mechanical fixes yourself; your own branch's hook blocks force pushes.
+- A PR with no session (the coordinator's own, or one whose driver rotated or is Codex, when only CI and premerge are left): start `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` and `timeout` 7200000, one PR per call. It prints READY, FAIL, MACOS or TIMEOUT on the first hit: rerun it after a push.
+- A worker restart drops a pending `AskUserQuestion` and kills background polls: repeat every question in reply text, and re-start `ciwait` after a restart.
+  With several such PRs, run one `scripts/coord/ciwait.sh --board <scratchpad>/board/board.json` with the Monitor tool instead: it watches every `prs` row, prints one READY/FAIL/MACOS line per head and keeps watching the rest, so a container restart costs one restart, not one per PR. Backend shards take ~60 min; when the wait would pass ~60 min, run premerge directly instead. Sessions drive the CI of their own PRs. Push small mechanical fixes yourself; your own branch's hook blocks force pushes.
 - A `ci-only <pr> <sha>` hand-off from a session: archive the session, run `ciwait.sh` on the PR, push small mechanical fixes yourself, and open a fresh session from its hand-off note for anything bigger.
 - Remote branch deletion is blocked by the classifier: it is the owner's job.
 - A verdict sent to an archived session id is lost: relay it to the successor.
 - `list_sessions` with `limit: 100` overflows a subagent: use `limit: 25` and have it copy the saved tool-results JSON to the file. `list_pull_requests` overflows too: parse its saved file with python.
 - `list_events` output is large too. Save it and read it with `python3 scripts/coord/events.py <file> --chars 200`: each assistant event's time, text and last tool call. Read a session's events only that way, from a saved file.
 - Read a PR's file list with `git diff --stat origin/master...<head>`; `pull_request_read get_files` returns hundreds of thousands of characters on a large PR (684k on #491).
+- A role's current session id: `python3 scripts/coord/whois.py [role]` (`coordinator`, `gka`, `gkb`, `ux`, and any later `gka2`-style line of that file) reads it from `docs/agents/coordinator.md` on `origin/master`, so a message never goes to a rotated id.
+- A screenshot: run `scripts/coord/shots.sh <image>...` and Read the `.small` file it prints (longest side 800 px), never the full-size image.
 
 ## Retro
 

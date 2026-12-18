@@ -16,6 +16,7 @@ behind this seam.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import stat
@@ -37,6 +38,12 @@ _TERMINAL = ("completed", "failed", "aborted", "interrupted")
 def _dt(epoch: float | None) -> datetime | None:
     """`SolveJob` timestamps are `time.time()` floats; the column is tz-aware."""
     return None if epoch is None else datetime.fromtimestamp(epoch, tz=timezone.utc)
+
+
+def _capture_json(job: Any) -> str | None:
+    """HH-10 (study harness 05): the job's captured-input record, as JSON."""
+    capture = getattr(job, "capture", None)
+    return json.dumps(capture, sort_keys=True) if capture is not None else None
 
 
 def record_enqueued(
@@ -93,6 +100,7 @@ def record_enqueued(
                 status=job.status,
                 enqueued_by_user_id=enqueued_by_user_id,
                 solver_config=solver_config_json,
+                capture=_capture_json(job),
                 enqueued_at=_dt(job.enqueued_at) or datetime.now(tz=timezone.utc),
             ))
             db.commit()
@@ -102,6 +110,18 @@ def record_enqueued(
 
 
 def record_status(job: Any) -> bool:
+    """Mirror `job`'s status into its row (`_record_status`); a terminal status
+    is then announced to the queue's job listeners (live-voice 11e), landed or
+    not: the live job is terminal either way, and readers re-read its view."""
+    landed = _record_status(job)
+    if getattr(job, "status", None) in _TERMINAL:
+        from services.solve_queue import notify_job
+
+        notify_job("terminal", job)
+    return landed
+
+
+def _record_status(job: Any) -> bool:
     """
     Mirror a job's current status + result onto its row. Best-effort.
 
@@ -149,6 +169,7 @@ def record_status(job: Any) -> bool:
             row.solve_time = job.solve_time
             row.condition = job.condition
             row.error = job.error
+            row.capture = _capture_json(job)
             row.started_at = _dt(job.started_at)
             row.finished_at = _dt(job.finished_at)
             db.commit()
@@ -191,6 +212,7 @@ def load_job(job_id: uuid.UUID) -> dict | None:
                 "storage_dir": r.storage_dir,
                 "status": r.status,
                 "solver_config": r.solver_config,
+                "capture": json.loads(r.capture) if r.capture else None,
                 "objective": r.objective,
                 "solve_time": r.solve_time,
                 "condition": r.condition,
@@ -210,6 +232,7 @@ def load_by_status(
     *,
     limit: int | None = None,
     project_key_prefix: str | None = None,
+    strict: bool = False,
 ) -> list[dict]:
     """
     Rows in any of `statuses`, as plain dicts.
@@ -275,6 +298,7 @@ def load_by_status(
                     "kind": r.kind,
                     "status": r.status,
                     "solver_config": r.solver_config,
+                    "capture": json.loads(r.capture) if r.capture else None,
                     "objective": r.objective,
                     "solve_time": r.solve_time,
                     "condition": r.condition,
@@ -297,6 +321,61 @@ def load_by_status(
             ]
     except Exception:  # noqa: BLE001 — an unreadable table means "nothing to restore"
         logger.exception("solve_job_store: could not load jobs by status %s", statuses)
+        if strict:
+            # Issue 04 S5 (N4): a caller deciding whether a job is still
+            # active must not read an unreadable table as "none".
+            raise
+        return []
+
+
+#: How many recent completed rows `load_completed_runs` reads per project+kind.
+COMPLETED_RUNS_LIMIT = 50
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """A column value as UTC. SQLite reads `DateTime(timezone=True)` back naive;
+    every writer here stamps UTC (`_dt`), so naive means UTC at this seam."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+def load_completed_runs(project_key: str, kind: str) -> list[dict]:
+    """
+    The latest `completed` rows of one project and kind, newest first, for the
+    run estimate (`services.run_estimate`). Never raises: an unreadable table
+    means "no history", which the estimate reports as unknown.
+    """
+    try:
+        from sqlalchemy import select
+
+        from db.models import SolveJobRow
+        from db.session import SessionLocal
+
+        with SessionLocal() as db:
+            stmt = (
+                select(SolveJobRow)
+                .where(
+                    SolveJobRow.project_key == project_key,
+                    SolveJobRow.kind == kind,
+                    SolveJobRow.status == "completed",
+                    SolveJobRow.finished_at.is_not(None),
+                )
+                .order_by(SolveJobRow.finished_at.desc())
+                .limit(COMPLETED_RUNS_LIMIT)
+            )
+            return [
+                {
+                    "id": r.id,
+                    "status": r.status,
+                    "solver_config": r.solver_config,
+                    "started_at": _as_utc(r.started_at),
+                    "finished_at": _as_utc(r.finished_at),
+                }
+                for r in db.execute(stmt).scalars()
+            ]
+    except Exception:  # noqa: BLE001 — an unreadable table means "no history"
+        logger.exception("solve_job_store: could not load completed runs for %s", kind)
         return []
 
 
@@ -456,6 +535,14 @@ def reconcile_on_boot() -> tuple[int, int]:
     except Exception:  # noqa: BLE001 — R26: this must never fail the boot
         logger.exception("solve-queue boot reconciliation failed; continuing without it")
         return interrupted, resumed
+    try:
+        # HH-10 (study harness 05, C6g): captures no live job names.
+        from services import solve_capture
+        live = {str((row.get("capture") or {}).get("id")) for row in load_by_status(("queued", "running"))
+                if row.get("capture")}
+        solve_capture.sweep(live, min_age_s=solve_capture.SWEEP_MIN_AGE_S)
+    except Exception:  # noqa: BLE001 — never fail the boot over a cleanup
+        logger.exception("solve-queue boot reconciliation: capture sweep failed")
     logger.info(
         "solve-queue boot reconciliation: %d job(s) marked interrupted, %d resumed, "
         "%d failed (project directory gone), %d failed (unknown job kind)",

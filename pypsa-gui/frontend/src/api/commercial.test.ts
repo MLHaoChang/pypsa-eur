@@ -15,7 +15,7 @@ vi.mock('./client', () => ({
 }))
 
 const { libraryApi, commercialApi, StaleEditError, SolverInFlightError, NoCommercialConfigError,
-        SaveRefusedError } = await import('./commercial')
+        SaveRefusedError, COMMERCIAL_CHANGED_MESSAGE } = await import('./commercial')
 
 beforeEach(() => { get.mockReset(); post.mockReset(); put.mockReset() })
 
@@ -232,4 +232,31 @@ describe('commercialApi.saveSiteConnection (IC U1 follow-up b)', () => {
     put.mockRejectedValue(axiosError(409, { code: 'solver_in_flight', message: 'busy' }))
     await expect(commercialApi.saveSiteConnection(ROOT)).rejects.toBeInstanceOf(SolverInFlightError)
   })
+})
+
+describe('commercial saves carry the revision they were read at (SC-UX 06d)', () => {
+  it('sends If-Match from the GET and maps a 409 commercial_changed to a stale edit', async () => {
+    get.mockResolvedValue({ status: 200, data: { commercial_revision: 'abc123',
+      commercial: { poc_link: 'import', contracts: [] } } })
+    put.mockRejectedValue({ response: { status: 409, data: { detail: {
+      code: 'commercial_changed', message: 'changed' } } } })
+    await expect(commercialApi.saveCommercial({ contracts: [] }))
+      .rejects.toBeInstanceOf(StaleEditError)
+    expect(put.mock.calls[0][2]).toMatchObject({ headers: { 'If-Match': 'abc123' } })
+  })
+
+  it('sends it on the site connection save too', async () => {
+    get.mockResolvedValue({ status: 200, data: { commercial_revision: 'r9', commercial: null } })
+    put.mockResolvedValue({ status: 200, data: {} })
+    await commercialApi.saveSiteConnection({ poc_link: 'a', export_link: null, timezone: null })
+    expect(put.mock.calls[0][2]).toMatchObject({ headers: { 'If-Match': 'r9' } })
+  })
+})
+
+it('words a stale commercial save as short sentences, cause first (SC-UX 06d)', async () => {
+  get.mockResolvedValue({ status: 200, data: { commercial_revision: 'x', commercial: { poc_link: 'import' } } })
+  put.mockRejectedValue({ response: { status: 409, data: { detail: { code: 'commercial_changed' } } } })
+  await expect(commercialApi.saveCommercial({ contracts: [] })).rejects.toThrow(
+    'The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.')
+  expect(COMMERCIAL_CHANGED_MESSAGE).toBe('The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.')
 })

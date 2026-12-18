@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import pathlib
+import re
 import sys
 
 import numpy as np
@@ -285,7 +286,12 @@ def test_outage_data_ignores_slack_and_renewables_and_rated_units():
     assert "voll_slack" not in od
     assert "pv_plant" not in od and "wind_turbines" not in od
     assert not any(d.startswith("diesel_") for d in od)          # rated
-    # the proposed import link has no outage data on the microgrid
+    # the microgrid's tie is normally open (p_max_pu 0): it carries nothing, so it is
+    # no unit missing outage data (walkthrough 12) ...
+    assert "subsea_tie" not in od
+    # ... but closed, the proposed import link has no outage data
+    n.links.loc["subsea_tie", "p_max_pu"] = 1.0
+    od = {s["name"] for s in suggest_eh_setup(n)["suggestions"] if s["kind"] == "outage_data"}
     assert "subsea_tie" in od
 
 
@@ -358,3 +364,152 @@ def test_empty_candidate_rows_are_not_supply():
               p_nom_extendable=True, marginal_cost=0.0)
     assert dict(_supply(n)) == before
     assert before.get("mainland", 0.0) > 0
+
+
+# ── process-link draw and tonne loads (grid-to-process 19) ─────────────────
+
+
+def _process_site() -> pypsa.Network:
+    """A site bus feeding a 30 MW process unit (bus0 draw) into a tonne bus
+    whose 500 t/h offtake is not MW, plus 2 MW of services on the site."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(3))
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Bus", "site", carrier="AC")
+    n.add("Bus", "aux", carrier="AC")
+    n.add("Bus", "product", carrier="ore", unit="t")
+    n.add("Generator", "supply", bus="grid", p_nom=200.0)
+    n.add("Link", "feeder", bus0="grid", bus1="site", p_nom=100.0)
+    n.add("Link", "aux_feed", bus0="grid", bus1="aux", p_nom=100.0)
+    n.add("Link", "mill", bus0="site", bus1="product", p_nom=30.0, efficiency=20.0)
+    n.links["eh_process"] = False
+    n.links.at["mill", "eh_process"] = True
+    n.links_t.p_max_pu = pd.DataFrame({"mill": [0.5, 0.8, 0.6]}, index=n.snapshots)
+    n.add("Load", "aux_load", bus="aux", p_set=5.0)
+    n.add("Load", "offtake", bus="product", p_set=500.0)
+    return n
+
+
+def test_process_draw_counts_as_load_on_its_bus0():
+    out = suggest_eh_setup(_process_site())
+    crit = [s for s in out["suggestions"] if s["kind"] == "critical_bus"]
+    # site: the mill's 30 MW × 0.8 peak = 24 MW beats aux's 5 MW; the 500 t/h
+    # offtake on 'product' is no MW at all.
+    assert [(s["name"], s["confidence"]) for s in crit] == [("site", "medium")]
+    assert "(24.0 MW, including 24.0 MW of rated process draw)" in crit[0]["reason"]
+    # the site's total peak carries the draw too: 24 + 5 MW
+    imp = [s for s in out["suggestions"] if s["kind"] == "import_link"]
+    assert imp and all("peak demand of 29 MW, including 24.0 MW of rated process draw"
+                       in s["reason"] for s in imp)
+
+
+@pytest.mark.parametrize("carrier", ["H2", "urban central heat"])
+def test_a_process_link_on_a_non_electric_bus0_adds_no_mw(carrier):
+    n = _process_site()
+    n.buses.at["site", "carrier"] = carrier
+    out = suggest_eh_setup(n)
+    crit = [s for s in out["suggestions"] if s["kind"] == "critical_bus"]
+    assert [s["name"] for s in crit] == ["aux"]
+    assert "rated process draw" not in " ".join(s["reason"] for s in out["suggestions"])
+
+
+def test_an_eh_process_of_the_string_false_adds_no_mw():
+    n = _process_site()
+    n.links["eh_process"] = n.links["eh_process"].astype(object)
+    n.links.at["mill", "eh_process"] = "False"
+    out = suggest_eh_setup(n)
+    crit = [s for s in out["suggestions"] if s["kind"] == "critical_bus"]
+    assert [s["name"] for s in crit] == ["aux"]
+
+
+def test_an_unsized_extendable_process_unit_is_named_not_counted():
+    n = _process_site()
+    n.links.at["mill", "p_nom"] = 0.0
+    n.links.at["mill", "p_nom_extendable"] = True
+    out = suggest_eh_setup(n)
+    assert any("'mill' is unsized" in note for note in out["notes"])
+    crit = [s for s in out["suggestions"] if s["kind"] == "critical_bus"]
+    assert [s["name"] for s in crit] == ["aux"]
+
+
+def test_no_suggested_mw_figure_includes_a_tonne_load():
+    n = _process_site()
+    n.links.drop(columns="eh_process", inplace=True)
+    n.links.loc[["feeder", "aux_feed"], "p_nom"] = 1000.0
+    n.generators.at["supply", "p_nom"] = 1000.0
+    out = suggest_eh_setup(n)
+    # without the process flag the only electric load is aux's 5 MW; the
+    # 500 t/h offtake is neither a load bus nor part of any MW figure
+    assert "product" not in [s["name"] for s in out["suggestions"]]
+    mw = [float(x) for s in out["suggestions"]
+          for x in re.findall(r"([0-9.]+) MW", s["reason"])]
+    assert mw == [1000.0, 5.0, 5.0]
+
+
+def test_the_concentrator_suggests_its_site_bus_as_critical():
+    n = _strip(TPL.BUILDERS["eh_concentrator_staged"]())
+    out = suggest_eh_setup(n)
+    assert _proposed(out)["critical_bus"] == {"site"}
+    tonnes = float(n.loads_t.p_set["shipments"].max())
+    for s in out["suggestions"]:
+        for mw in re.findall(r"([0-9.]+) MW", s["reason"]):
+            assert abs(float(mw) - tonnes) > 1.0, s["reason"]
+
+
+def test_the_concentrator_site_is_a_high_confidence_pick_from_its_criticality_tier():
+    n = _strip(TPL.BUILDERS["eh_concentrator_staged"]())
+    crit = [s for s in suggest_eh_setup(n)["suggestions"] if s["kind"] == "critical_bus"]
+    assert [(s["name"], s["confidence"]) for s in crit] == [("site", "high")]
+    assert "criticality_tier process_critical" in crit[0]["reason"]
+
+
+def test_a_flexible_only_site_stays_a_medium_pick():
+    n = _strip(TPL.BUILDERS["eh_concentrator_staged"]())
+    n.links["criticality_tier"] = "process_flexible"
+    crit = [s for s in suggest_eh_setup(n)["suggestions"] if s["kind"] == "critical_bus"]
+    assert [(s["name"], s["confidence"]) for s in crit] == [("site", "medium")]
+
+
+def test_a_safety_tier_unit_makes_its_bus_a_high_pick():
+    n = _process_site()
+    n.links["criticality_tier"] = ""
+    n.links.at["mill", "criticality_tier"] = "safety"
+    crit = [s for s in suggest_eh_setup(n)["suggestions"] if s["kind"] == "critical_bus"]
+    assert [(s["name"], s["confidence"]) for s in crit] == [("site", "high")]
+    assert "criticality_tier safety" in crit[0]["reason"]
+
+
+def test_a_tiered_unit_on_a_non_electric_bus_is_no_match():
+    """No match must leave the medium largest-load fallback in place."""
+    n = _process_site()
+    n.buses.at["site", "carrier"] = "H2"
+    n.links["criticality_tier"] = ""
+    n.links.at["mill", "criticality_tier"] = "process_critical"
+    crit = [s for s in suggest_eh_setup(n)["suggestions"] if s["kind"] == "critical_bus"]
+    assert [(s["name"], s["confidence"]) for s in crit] == [("aux", "medium")]
+
+
+def test_a_tier_on_a_non_process_link_is_no_match():
+    n = _process_site()
+    n.add("Link", "aux_tie", bus0="aux", bus1="grid", p_nom=10.0)
+    n.links["criticality_tier"] = ""
+    n.links["eh_process"] = n.links["eh_process"].fillna(False).astype(bool)
+    n.links.at["aux_tie", "criticality_tier"] = "process_critical"
+    crit = [s for s in suggest_eh_setup(n)["suggestions"] if s["kind"] == "critical_bus"]
+    assert [(s["name"], s["confidence"]) for s in crit] == [("site", "medium")]
+
+
+def test_a_source_on_a_tonne_bus_is_not_mw_of_supply():
+    """A mine's ore feed (t/h) on a product bus is neither a PoC nor MW of supply."""
+    n = _process_site()
+    n.add("Bus", "ore", carrier="ore", unit="t")
+    n.add("Generator", "mine", bus="ore", p_nom=5000.0)
+    n.links.loc[["feeder", "aux_feed"], "p_nom"] = 1000.0
+    out = suggest_eh_setup(n)
+    assert "ore" not in [s["name"] for s in out["suggestions"]]
+    imp = [s for s in out["suggestions"] if s["kind"] == "import_link"]
+    assert imp and all(s["reason"].startswith("Bus 'grid' holds 200 MW of supply") for s in imp)
+    # no import link: the PoC fallback still never picks the ore bus
+    n.links.drop(["feeder", "aux_feed"], inplace=True)
+    out = suggest_eh_setup(n)
+    assert [s["name"] for s in out["suggestions"] if s["kind"] == "poc_bus"] == ["grid"]

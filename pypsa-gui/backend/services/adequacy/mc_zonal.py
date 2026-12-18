@@ -54,6 +54,7 @@ from services.adequacy.mc import (
     MCInputs,
     _active_storage,
     _dispatch,
+    _PocketRun,
     block_store_arrays,
     mc_adequacy,
     sample_capacity,
@@ -321,7 +322,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           storage_enabled: bool = True,
                           grid_storage_enabled: bool = True,
                           initial_soc_frac: float = 1.0,
-                          trace: dict | None = None) -> dict:
+                          trace: dict | None = None,
+                          pocket_drawn: dict | None = None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
     for the hub, with each area's import bounded by that area's surplus.
@@ -342,8 +344,16 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     entry per area, ``{"own_mwh", "support_mwh", "charge_mwh"}`` — grid-side
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
+    ``pocket_drawn``: as ``mc._simulate_blocks``'s (DC COH 29b).
     """
     hub = z.hub
+    if hub.common_cause or any(
+            getattr(getattr(a, "grid", None), "common_cause", ())
+            for a in z.areas):
+        # Issue 15: the zonal samplers do not run shared events yet; a
+        # silently independent fleet would be optimistic.
+        raise ValueError("zonal adequacy does not model common-cause groups "
+                         "yet; run the single-area MC for a fleet with groups")
     residual = hub.residual
     weights = hub.weights
     H = residual.size
@@ -356,9 +366,19 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     # placeholders they keep their slots without generating their paths twice.
     hub_units = tuple(_placeholder(u) if i in all_imp else u
                       for i, u in enumerate(units))
-    hub_t = np.ascontiguousarray(sample_capacity(
-        hub_units, H, draws, _fresh(ss), exclude=all_imp,
-        periods=hub.periods).T)
+    pockets = tuple(getattr(hub, "pockets", ()) or ())
+    if not pockets:
+        hub_t = np.ascontiguousarray(sample_capacity(
+            hub_units, H, draws, _fresh(ss), exclude=all_imp,
+            periods=hub.periods).T)
+        run = None
+    else:
+        # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
+        # units and its feeders' cut-off path (``mc._PocketRun``).
+        hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
+                                       _fresh(ss), exclude=all_imp,
+                                       periods=hub.periods)
+        run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
              for a in z.areas]
@@ -387,6 +407,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                         axis=1) if n_store else np.zeros((0, draws))
         for a in areas:
             a.start_block(start, end)
+        if run is not None:
+            run.start_block(all_stores, start, end, any_series=any_series)
         for h in range(start, end):
             offers = [a.offer(h) for a in areas]
             # float32 accumulation in Link-position order, like
@@ -397,17 +419,26 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 cap32 = cap32 + offers[k][1].astype(np.float32)
             cap = cap32.astype(np.float64)
             deficit = residual_raw[h] - cap
+            if run is not None:
+                deficit = run.split(h, deficit)
             if n_store:
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
-                deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s, eff_d,
-                                    order)
+                if run is None:
+                    deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
+                                        eff_d, order)
+                else:
+                    deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
+                                           eff_s, eff_d, order)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
                 a.charge(h, i)
             w_h = weights[h]
-            lole += w_h * (deficit > SHORTFALL_TOL)
+            short = deficit > SHORTFALL_TOL
+            if run is not None:
+                short = run.account(short, eue, w_h)
+            lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
     if trace is not None:
@@ -427,6 +458,8 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
     def _blocks(_inputs, *, draws, seed, **kwargs):
         return simulate_zonal_blocks(z, draws=draws, seed=seed, **kwargs)
+
+    _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
 
     return mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
                        batch=batch, stop_event=stop_event, blocks_fn=_blocks,

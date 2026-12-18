@@ -44,8 +44,8 @@ def test_full_cost_independent_230_eur_oracle(solved, checked):
     receipt = approval(frames)["receipt"]
     assert approval(frames)["verdict"] == "passed"
     assert receipt["request_complete"] is True
-    assert "Total cost on the declared basis: 230 EUR" in public_text(frames)
-    assert "not the solver objective" in public_text(frames)
+    assert "Total cost on the declared basis: €\u00a0230" in public_text(frames)
+    assert "not the optimisation objective" in public_text(frames)
     assert "price year 2026" in public_text(frames)
 
 
@@ -124,7 +124,7 @@ def test_missing_basis_cannot_be_inferred(solved, checked):
     )
     assert approval(frames)["verdict"] == "limited"
     assert "explicit_cost_basis_required" in public_text(frames)
-    assert "230 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames)
 
 
 @pytest.mark.parametrize(
@@ -174,7 +174,7 @@ def test_retained_run_survives_foreground_edit_and_fresh_lookup(solved, checked)
     # Fresh disk lookup/recalculation, independent of a session/provider cache.
     result = checked.client.get("/api/chat/answers/" + approved["answer_id"])
     assert result.status_code == 200
-    assert "retained run" in result.json()["text"]
+    assert "Retained run" in result.json()["text"]
     frames = checked.run(
         NumericalProvider(VALUES),
         checked_scope={**request_scope, "evidence_id": evidence_id},
@@ -221,7 +221,7 @@ def test_network_population_cost_and_supported_component_boundaries(solved, chec
         ),
     )
     assert approval(frames)["verdict"] == "limited"
-    assert "230 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames)
 
 
 @pytest.mark.parametrize("fault", [None, "capacity", "balance"])
@@ -256,7 +256,7 @@ def test_passive_branch_cost_and_physical_limits_have_independent_oracle(
     )
     assert approval(frames)["verdict"] == ("limited" if fault else "passed")
     assert approval(frames)["receipt"]["request_complete"] is (fault is None)
-    assert ("250 EUR" in public_text(frames)) is (fault is None)
+    assert ("€\u00a0250" in public_text(frames)) is (fault is None)
 
 
 def test_retained_raw_corruption_is_rejected(solved, checked):
@@ -344,6 +344,10 @@ def test_effect_cannot_certify_handler_return_or_replay_uncertainty(
     ctx = baseline[0]
     contract = effect_contract(ctx)
     calls = []
+    before = (
+        ctx.network.loads.at["L1", "p_set"],
+        ctx.network.generators.at["G1", "p_nom"],
+    )
 
     def approve(*args):
         if fault == "guard_revision":
@@ -376,7 +380,16 @@ def test_effect_cannot_certify_handler_return_or_replay_uncertainty(
         assert not calls
     else:
         result = checked.client.get("/api/chat/operations/" + contract["operation_id"])
-        assert result.json()["outcome"] == "uncertain"
+        if fault == "wrong_return":
+            assert result.json()["outcome"] == "uncertain"
+        else:
+            # The write gate (AA 49 item 1) puts an extra write or a raised
+            # call back: a known failure, with the network as it was.
+            assert result.json()["outcome"] == "failed"
+            assert (
+                ctx.network.loads.at["L1", "p_set"],
+                ctx.network.generators.at["G1", "p_nom"],
+            ) == before
         checked.run(effect_turns(contract), checked_operation=contract)
         assert len(calls) == 1
 
@@ -406,14 +419,31 @@ def issued_view(ctx):
     owner = assurance_records.actor_id()
     turn = assurance.Turn(ChatSession(owner_user_id=owner), ctx)
     navigation.begin_turn(turn, 7)
+    # Summary is still a mounted view (no displayed-data adapter), so its ACK
+    # is the version-1 one these tests pin.
     issued = navigation.issue(
-        turn, {"kind": "navigate", "panel_id": "results", "results_tab": "dispatch"}
+        turn, {"kind": "navigate", "panel_id": "results", "results_tab": "summary"}
     )
     body = {
         k: issued[k]
         for k in ("version", "action_id", "turn_id", "binding_generation", "target")
     }
     return turn, body
+
+
+def test_displayed_data_tab_with_no_view_issues_no_ack(baseline):
+    """Dispatch attests the data shown (A5.2 S3b-2): with no solved view on the
+    unsolved baseline there is nothing to attest, so no ACK is issued, as for
+    every displayed-data tab, and never a mounted-view one in its place."""
+    from harness import assurance, navigation
+    from harness.session import ChatSession
+
+    turn = assurance.Turn(
+        ChatSession(owner_user_id=assurance_records.actor_id()), baseline[0]
+    )
+    navigation.begin_turn(turn, 7)
+    payload = {"kind": "navigate", "panel_id": "results", "results_tab": "dispatch"}
+    assert navigation.issue(turn, payload) is None
 
 
 def test_issued_navigation_ack_is_authenticated_expiring_and_idempotent(
@@ -687,7 +717,7 @@ def test_cost_grammar_is_useful_without_client_scope(solved, checked):
         message="Show me total cost for generator G1; price year 2026; annual fixed cost fraction 1",
     )
     assert approval(frames)["verdict"] == "passed"
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
     assert approval(frames)["receipt"]["request_scope"]["metrics"] == ["total_cost"]
 
 
@@ -711,7 +741,7 @@ def test_navigation_stream_issues_ack_and_never_claims_unconfirmed_completion(
     frames = checked.run(
         [
             tool_turn(
-                "ui_open_panel", {"panel_id": "results", "results_tab": "dispatch"}
+                "ui_open_panel", {"panel_id": "results", "results_tab": "summary"}
             ),
             text_turn('{"schema_version":1,"blocks":[]}'),
         ],
@@ -763,8 +793,8 @@ def test_signed_comparison_uses_identical_basis_and_baseline_denominator(
     }
     frames = checked.run(NumericalProvider(values), checked_scope=request_scope)
     assert approval(frames)["verdict"] == "passed"
-    assert "candidate minus baseline" in public_text(frames)
-    assert "-30 EUR" in public_text(frames)
+    assert "candidate minus the baseline" in public_text(frames)
+    assert "-€\u00a030" in public_text(frames)
     bad_scope = {
         **request_scope,
         "cost_basis": {**request_scope["cost_basis"], "price_year": 2025},
@@ -783,8 +813,11 @@ def test_reconciliation_requires_actual_finished_effect_and_no_client_verdict(
     contract = effect_contract(baseline[0])
 
     def partial(**args):
+        # The effect lands, then the handler says it did not finish: the record
+        # reads uncertain with the effect in place. (A raise would be rolled
+        # back by the write gate, AA 49 item 1, and read failed.)
         baseline[0].network.loads.at["L1", "p_set"] = 8
-        raise RuntimeError("checkpoint after complete effect failed")
+        return {"ok": False, "error": "checkpoint after complete effect failed"}
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "update_component", partial)
     frames = checked.run(effect_turns(contract), checked_operation=contract)
@@ -886,7 +919,7 @@ def test_in_bounds_but_unbalanced_network_output_cannot_supply_cost(solved, chec
         next(s for s in slots if s["metric"] == "total_cost")["disposition"]
         == "unavailable"
     )
-    assert "230 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames)
 
 
 @pytest.mark.parametrize(

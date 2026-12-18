@@ -2,8 +2,9 @@
 
 Coordinates are the bus's (spec R1; `network_geometry._bus_coord` is the one
 missing-coordinates rule). The profile state reads the same stores the
-editors do: `ctx.user_ts` + `ctx.user_ts_meta` (an entry with no record, or a
-measured one, is `uploaded`; any other is `generated`), then the network's own
+editors do: `ctx.user_ts` + `ctx.user_ts_meta` (an entry the project seeded
+from the network is `network_native`; one with no record, or a measured one,
+is `uploaded`; any other is `generated`), then the network's own
 `generators_t.p_max_pu` (`network_native`).
 
 A generated profile is stale when its bus moved since generation (the
@@ -18,6 +19,7 @@ from typing import Any
 import pandas as pd
 
 from services.network_geometry import _bus_coord
+from services.profile_gen.defaults import is_measured, is_network_native
 
 # Same bound the apply route warns at (routers/profiles.py apply_profile).
 BUS_MOVED_DEG = 0.5
@@ -40,14 +42,27 @@ def _stamps(series: pd.Series) -> pd.DatetimeIndex:
 
 
 def profile_kind(ctx, name: str) -> str:
-    """uploaded / generated / network_native / none, without the staleness
+    """uploaded / unrecorded / generated / network_native / none, without the staleness
     work. `ctx.user_ts` first: opening a project seeds it from the network's
     own series, so the column test alone would call a generated one native."""
     key = (*KEY, name)
     if ctx.user_ts.get(key) is None:
         return "network_native" if name in ctx.network.generators_t.p_max_pu.columns else "none"
-    meta = ctx.user_ts_meta.get(key) or {}
-    if not meta or str(meta.get("provenance") or "").startswith("measured"):
+    meta = ctx.user_ts_meta.get(key)
+    if meta is None:
+        meta = {}
+    elif not isinstance(meta, dict):
+        # A malformed record (RP-20, GK B C1): read as measured, so it is
+        # never replaced and never offered for confirming, and never a 500.
+        return "uploaded"
+    if is_network_native(meta):
+        return "network_native"   # seeded from the network's own column (RP-14)
+    if not meta:
+        # No record at all: a project saved before RP-14 stamped its native
+        # series, or a raw upload. Read as measured (never replaced), never as
+        # native; the user confirms which it is (RP-18).
+        return "unrecorded"
+    if is_measured(meta):
         return "uploaded"
     return "generated"
 
@@ -55,7 +70,7 @@ def profile_kind(ctx, name: str) -> str:
 def supplied_profiles(ctx, names) -> set[str]:
     """The generators among `names` whose profile the user already has
     (uploaded or the network's own): they need no weather point."""
-    return {nm for nm in names if profile_kind(ctx, nm) in ("uploaded", "network_native")}
+    return {nm for nm in names if profile_kind(ctx, nm) in ("uploaded", "network_native", "unrecorded")}
 
 
 def _profile_state(ctx, name: str) -> tuple[str, dict | None, str | None]:
@@ -122,6 +137,11 @@ def readiness_rows(ctx) -> list[dict[str, Any]]:
             "coord_source": "bus" if coord else "missing",
             "profile": profile,
         }
+        if profile == "unrecorded":
+            # What the confirm card froze (#1257): the route refuses a series
+            # whose values changed since.
+            from services.profile_gen.apply import current_digest
+            row["digest"] = current_digest(ctx.user_ts[(*KEY, name)])
         if provenance is not None:
             row["provenance"] = provenance
             if _bus_moved(ctx.user_ts_meta.get((*KEY, name)) or {}, name, coord):

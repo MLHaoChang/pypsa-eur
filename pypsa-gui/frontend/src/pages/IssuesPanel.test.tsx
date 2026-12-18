@@ -9,15 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { simulationApi } from '../api/simulation'
+import { resultsApi, simulationApi } from '../api/simulation'
 import { networkApi } from '../api/network'
 import { useUIStore } from '../store/uiStore'
+import { useSimulationStore } from '../store/simulationStore'
 import type { PreflightResult, Carrier } from '../api/types'
 import IssuesPanel from './IssuesPanel'
 
 vi.mock('../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/simulation')>()
-  return { ...actual, simulationApi: { ...actual.simulationApi, preflight: vi.fn() } }
+  return {
+    ...actual,
+    simulationApi: { ...actual.simulationApi, preflight: vi.fn() },
+    resultsApi: { ...actual.resultsApi, getCo2Limit: vi.fn() },
+  }
 })
 
 vi.mock('../api/network', async (importOriginal) => {
@@ -70,6 +75,7 @@ beforeEach(() => {
   vi.mocked(simulationApi.preflight).mockReset()
   vi.mocked(networkApi.getCarriers).mockReset()
   vi.mocked(networkApi.updateCarrier).mockReset()
+  vi.mocked(resultsApi.getCo2Limit).mockReset().mockResolvedValue(null)
   useUIStore.setState({ currentProject: 'Demo' })
 })
 
@@ -216,5 +222,123 @@ describe('IssuesPanel — preflight fetch failure vs. a genuine clean result (AD
     expect(screen.getByTestId('issue-title').textContent).toBe('Connected bus does not exist')
     expect(screen.queryByText('Could not run the validation check')).toBeNull()
     expect(screen.queryByText('All checks passed')).toBeNull()
+  })
+})
+
+describe('IssuesPanel — infeasible card names the constraint (homer-parity 05)', () => {
+  afterEach(() => useSimulationStore.getState().setLastFailure(null))
+
+  it('shows the constraint name, need/reach and a link that opens Off-grid constraints', async () => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    useSimulationStore.getState().setLastFailure({
+      category: 'infeasible', title: 'No feasible solution', hint: 'Generic hint.', detail: 'infeasible',
+      constraint_hints: [{
+        constraint: 'Minimum renewable fraction', setting: 'offgrid',
+        text: 'the target of 100% (row min_renewable_fraction) needs 55,347.1 MWh of renewable electricity served; the renewable generators can produce at most 46,539.8 MWh.',
+      }],
+    })
+    renderPanel()
+    const hint = await screen.findByTestId('failure-constraint-hint')
+    expect(hint.textContent).toContain('Minimum renewable fraction')
+    expect(hint.textContent).toContain('needs 55,347.1 MWh')
+    expect(hint.textContent).toContain('at most 46,539.8 MWh')
+    await userEvent.click(screen.getByRole('button', { name: /Open Off-grid constraints/ }))
+    expect(useUIStore.getState().solverBlockRequest).toBe('offgrid')
+  })
+
+  it('links an operating reserve hint to Solver settings › Dispatch › Operating reserve', async () => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    useSimulationStore.getState().setLastFailure({
+      category: 'infeasible', title: 'No feasible solution', hint: 'Generic hint.', detail: 'infeasible',
+      constraint_hints: [{ constraint: 'Operating reserve', setting: 'reserve', text: 'needs 12 MW at 03:00; at most 9 MW.' }],
+    })
+    renderPanel()
+    await screen.findByTestId('failure-constraint-hint')
+    expect(screen.queryByRole('button', { name: /Open Off-grid constraints/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /Open Operating reserve/ }))
+    expect(useUIStore.getState().solverBlockRequest).toBe('reserve')
+  })
+
+  it.each(['guided', 'expert'] as const)('links a carbon-free energy target hint to the field, named by its label, with Back (%s, DC chain 24)', async mode => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    useUIStore.setState({ uiMode: mode })
+    useSimulationStore.getState().setLastFailure({
+      category: 'infeasible', title: 'No feasible solution', hint: 'Generic hint.', detail: 'infeasible',
+      constraint_hints: [{ constraint: 'Carbon-free energy target', setting: 'goal',
+        text: '90 % hourly-matched carbon-free energy needs 2,160 MWh of the site\'s 2,400 MWh met by carbon-free supply in the same hour.' }],
+    })
+    renderPanel()
+    expect((await screen.findByTestId('failure-constraint-hint')).textContent).toMatch(/Carbon-free energy target.*90 %/)
+    expect(screen.queryByRole('button', { name: /Open Off-grid constraints/ })).toBeNull()
+    const link = screen.getByTestId('failure-constraint-hint-goal')
+    expect(link.textContent?.trim()).toBe('Carbon-free energy target')
+    await userEvent.click(link)
+    expect(useUIStore.getState().solverBlockRequest).toBe('cfe')
+    expect(useUIStore.getState().uiMode).toBe(mode)
+    expect(useUIStore.getState().flowReturn).not.toBeNull()
+  })
+
+  it('lists every hint, and adds nothing when the list is empty', async () => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    const base = { category: 'infeasible', title: 'No feasible solution', hint: 'Generic hint.', detail: 'infeasible' }
+    useSimulationStore.getState().setLastFailure({
+      ...base,
+      constraint_hints: [
+        { constraint: 'Minimum renewable fraction', setting: 'offgrid', text: 'needs 10 MWh; at most 5 MWh.' },
+        { constraint: 'Operating reserve', setting: 'other', text: 'needs 12 MW; at most 9 MW.' },
+      ],
+    })
+    const view = renderPanel()
+    expect((await screen.findAllByTestId('failure-constraint-hint')).length).toBe(2)
+    // Only the off-grid row carries the link.
+    expect(screen.getAllByRole('button', { name: /Open Off-grid constraints/ }).length).toBe(1)
+    view.unmount()
+    useSimulationStore.getState().setLastFailure({ ...base, constraint_hints: [] })
+    renderPanel()
+    await screen.findByText('No feasible solution')
+    expect(screen.queryByTestId('failure-constraint-hint')).toBeNull()
+  })
+})
+
+describe('IssuesPanel — the CO₂ limit refusal in the last-solve failure banner (DC review 02)', () => {
+  const SENTENCE = 'CO₂ limit: no design meets 100 t CO₂/yr. The least reachable is 420 t CO₂/yr. One extra solve without the limit found it.'
+  afterEach(() => {
+    useSimulationStore.getState().setLastFailure(null)
+    useUIStore.setState({ uiMode: 'expert' })
+  })
+  const failed = () => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    useSimulationStore.getState().setLastFailure({
+      category: 'infeasible', title: 'No feasible solution', hint: 'Generic hint.', detail: 'infeasible',
+    })
+  }
+
+  it('Expert: shows the solve\'s sentence and a link to Solver settings when a first solve fails', async () => {
+    vi.mocked(resultsApi.getCo2Limit).mockResolvedValue({
+      limit_t_per_yr: 100,
+      refusal: { code: 'co2_cap_unreachable', message: SENTENCE, least_t_per_yr: { all: 420 },
+        without_limit: 'feasible', extra_solves: 1 },
+    })
+    useUIStore.setState({ uiMode: 'expert' })
+    failed()
+    renderPanel()
+    const refusal = await screen.findByTestId('results-co2-refusal')
+    expect(refusal.textContent).toContain(SENTENCE)
+    await userEvent.click(screen.getByRole('button', { name: 'Raise the limit in Solver settings ›' }))
+    expect(useUIStore.getState().solverBlockRequest).toBe('goal')
+  })
+
+  it('adds nothing to the banner when the solve refused no CO₂ limit', async () => {
+    failed()
+    renderPanel()
+    await screen.findByText('No feasible solution')
+    await waitFor(() => expect(resultsApi.getCo2Limit).toHaveBeenCalled())
+    expect(screen.queryByTestId('results-co2-refusal')).toBeNull()
+    expect(screen.queryByTestId('hub-co2-refusal')).toBeNull()
   })
 })

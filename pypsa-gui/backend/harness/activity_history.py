@@ -19,13 +19,15 @@ _TOOLS = {
     'foreground_simulation': {'run_simulation', 'run_ac_pf_stage'},
     'adequacy_study': {'run_fmea_sweep', 'run_frontier_study', 'run_mc_study',
                        'run_coupling_loop', 'run_margin_loop', 'run_eh_study',
-                       'run_investment_case'},
+                       'run_investment_case', 'run_business_case', 'run_multi_objective_front'},
     'report_job': {'generate_report', 'regenerate_report_section', 'propose_report_mapping'},
 }
 _PREFIXES = {'foreground_simulation': 'fg:', 'adequacy_study': 'ad:', 'report_job': 'rpt:'}
 _TERMINAL = {
     'foreground_simulation': {'completed', 'failed', 'aborted'},
-    'adequacy_study': {'done', 'met', 'failed', 'aborted', 'refused', 'unreachable', 'budget_exhausted'},
+    # 'not_confident': adequacy loops 04, a finished loop that never met.
+    'adequacy_study': {'done', 'met', 'failed', 'aborted', 'refused', 'unreachable', 'budget_exhausted',
+                       'not_confident'},
     'report_job': {'done', 'failed', 'aborted'},
 }
 _FIELDS = {'source_id', 'family', 'tool_name', 'native_status', 'created_at', 'observed_at'}

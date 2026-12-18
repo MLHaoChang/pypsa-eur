@@ -1,0 +1,1 @@
+{"kinds": {"too_many_excluded_snapshots": {"surface": "inline", "why": "A checked answer asked for a run whose AC power flow did not converge at more snapshots than one sealed section can name (run-metrics/2, AA-25). Nothing ran; the warning is never truncated, so the assistant offers an unchecked answer, per call."}}}

@@ -41,6 +41,7 @@ from models.report import (
     Field,
     Figure,
     FigureRef,
+    Paragraph,
     ReportDocument,
     Section,
     Table,
@@ -51,6 +52,9 @@ from services.reports import formatting as F
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
     NO_DATA_HINTS,
+    NO_STUDY_HINT_DISPLAY,
+    SUMMARY_FIGURES,
+    summary_figures_table,
     WORKSHEET_SECTION,
     Evidence,
     EvidenceSection,
@@ -82,6 +86,8 @@ FIGURE_CAPTIONS: dict[str, str] = {
 }
 
 EXECUTIVE_SUMMARY_ID = "executive_summary"
+# The charts the user pinned from Results (`chart_snapshots`): code-built, never drafted.
+CHARTS_SECTION_ID = "charts_from_results"
 
 #: The report follows the four categories the screens use (UX review N9, owner decision E):
 #: Investment, Grid plan, Reliability, Operation. A section's category is fixed here, by id; the
@@ -94,6 +100,12 @@ _CATEGORY_OF_SECTION = {
     "target": "reliability", "certification": "reliability", "frontier": "reliability",
     "dtc": "reliability", "fmea_top": "reliability", "multi_energy": "reliability",
     "gates": "operation", "island": "operation", "grid_readiness": "grid_plan",
+    "grid_risk": "reliability",
+    # The network-study chapters (LC-21, ``network_chapters``).
+    "headline_results": "investment", "capacity": "investment", "prices_costs": "investment",
+    "model_summary": "operation", "dispatch": "operation", "emissions": "operation",
+    "load_flow": "grid_plan",
+    "option_ranking": "investment",
 }
 
 
@@ -102,7 +114,8 @@ def section_category(section_id: str) -> str | None:
     sections and the expert FMEA worksheet are reliability."""
     if section_id in _CATEGORY_OF_SECTION:
         return _CATEGORY_OF_SECTION[section_id]
-    if section_id in (EXECUTIVE_SUMMARY_ID, PIPELINE_ID, "template_ledger"):
+    if section_id in (EXECUTIVE_SUMMARY_ID, PIPELINE_ID, CHARTS_SECTION_ID, "template_ledger", "harness_run",
+                      "study_method", "study_limitations", "study_inputs", "study_load", "study_time_base"):
         return None
     return "reliability"
 
@@ -171,6 +184,18 @@ def _record_table(section_id: str, label: str, rows: list[dict],
     return TableRef(table_id=table_id, caption=label)
 
 
+# The network Headline results payload keys as a reader names them (reports issue 14); applied at
+# assembly only, so `evidence_hash` is unchanged.
+_HEADLINE_LABELS = {
+    "cost_eur / total": "Total system cost (EUR)",
+    "cost_eur / capex": "Capital cost (EUR)",
+    "cost_eur / opex": "Operating cost (EUR)",
+    "cost_eur / fom": "Fixed operation and maintenance cost (EUR)",
+    "emissions_tCO2": "Total emissions (tCO₂)",
+    "basis": "Cost basis",
+}
+
+
 def _fields(payload: dict, *, skip: tuple[str, ...] = (), section_id: str = "",
             extra_tables: dict[str, Table] | None = None) -> list[Block]:
     """
@@ -182,6 +207,8 @@ def _fields(payload: dict, *, skip: tuple[str, ...] = (), section_id: str = "",
     out: list[Block] = []
 
     def leaf(label: str, value: Any) -> Block:
+        if section_id == "headline_results":
+            label = _HEADLINE_LABELS.get(label, label)
         if extra_tables is not None and _is_record_list(value):
             return _record_table(section_id, label, value, extra_tables)
         return Field(key=label, value=_scalar(value))
@@ -262,23 +289,36 @@ def _site_figure_block(figure_pngs: dict[str, bytes],
     return FigureRef(figure_id=SITE_FIGURE_ID, caption=caption)
 
 
+# The app's cause sentence (`NO_VERDICT_STATEMENT`, `flow_scope._NO_LOAD`), then what it means here.
+NO_RELIABILITY_CHAPTERS = ("No reliability verdict for this site type, so this report has no "
+                           "reliability chapters.")
+
+
 def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None = None,
                        figures: dict[str, Figure] | None = None) -> Section:
     blocks: list[Block] = []
+    # The figures that exist lead (owner RPT-04); the caveats follow them.
+    if SUMMARY_FIGURES in evidence.tables:
+        blocks.append(TableRef(table_id=SUMMARY_FIGURES))
     for gap in evidence.evidence_gaps:
         subject = gap.get("subject") or gap.get("kind") or "evidence"
         detail = gap.get("detail") or gap.get("code") or "unspecified gap"
         blocks.append(Callout(kind="gap", text=f"{subject}: {detail}"))
     for line in evidence.required_disclosures:
         blocks.append(Callout(kind="disclosure", text=line))
+    # Chapters left out are said, not dropped silently (UX 2 (1) e); a summary with nothing
+    # else to say stays out, as before (template-e2e 27).
+    if evidence.no_reliability and blocks:
+        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS))
     status = "ok"
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))
-    else:
+    elif not evidence.no_reliability:
+        # A study that applies and was not run keeps the verdict; the figures still lead.
         status = "not_established"
         blocks.append(Callout(kind="not_established",
-                              text=f"no headline results: "
-                                   f"{NO_DATA_HINTS['eh_reference_design']}."))
+                              text="No reliability results: "
+                                   f"{NO_STUDY_HINT_DISPLAY}."))
     if "completeness" in evidence.tables:
         blocks.append(TableRef(table_id="completeness"))
     # Last, after everything numeric: the picture never leads the summary.
@@ -372,8 +412,13 @@ def _chapter_section(evidence: Evidence, section_id: str) -> Section | None:
         return _not_established_section(section_id, heading, section)
     blocks: list[Block] = [TableRef(table_id=t) for t in _tables_for(evidence, section_id)]
     notes = {C.INVESTMENT: C.investment_disclosures, C.ISLAND: C.island_disclosures,
-             C.GRID_READINESS: C.grid_readiness_disclosures,
-             C.TEMPLATE_LEDGER: C.template_ledger_disclosures}[section_id](section.payload)
+             C.GRID_READINESS: C.grid_readiness_disclosures, C.GRID_RISK: C.grid_risk_disclosures,
+             C.TEMPLATE_LEDGER: C.template_ledger_disclosures,
+             C.STUDY_METHOD: C.study_method_disclosures,
+             C.STUDY_LIMITATIONS: C.study_limitations_disclosures,
+             C.STUDY_INPUTS: C.study_inputs_disclosures,
+             C.STUDY_LOAD: C.study_load_disclosures,
+             C.STUDY_TIME_BASE: C.study_time_base_disclosures}[section_id](section.payload)
     blocks.extend(Callout(kind="disclosure", text=n) for n in notes)
     return Section(section_id=section_id, heading=heading, source="code", status="ok",
                    note=section.note, blocks=blocks)
@@ -389,14 +434,97 @@ def _pipeline_section(evidence: Evidence) -> Section:
         status="not_established",
         blocks=[Callout(kind="not_established",
                         text="no study pipeline was recorded in this session: "
-                             f"{NO_DATA_HINTS['eh_reference_design']}.")])
+                             f"{NO_STUDY_HINT_DISPLAY}.")])
+
+
+def _charts_section(charts: list, figures: dict[str, Figure]) -> Section | None:
+    """The charts the user saved from Results: a figure per readable snapshot (with an
+    "out of date" callout when it is from an earlier solve than the one this report
+    reads), a gap callout per unreadable one. None when there are none."""
+    if not charts:
+        return None
+    blocks: list[Block] = []
+    for chart in charts:
+        if chart.png is None:
+            blocks.append(Callout(kind="gap", text=chart.gap or "A saved chart could not be read."))
+            continue
+        figures[chart.figure_id] = Figure(
+            figure_id=chart.figure_id, png_file=f"figures/{chart.figure_id}.png", caption=chart.caption)
+        blocks.append(FigureRef(figure_id=chart.figure_id, caption=chart.caption))
+        if chart.earlier:
+            blocks.append(Callout(kind="gap", text="This chart is out of date: it was saved from an earlier "
+                                                   "solve than the one this report reads."))
+    return Section(section_id=CHARTS_SECTION_ID, heading="Charts from Results", source="code",
+                   status="ok", blocks=blocks)
 
 
 # ── entry point ──────────────────────────────────────────────────────────
 
 
+def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
+    """The "Option ranking" section of a report variant (business-case 19): the rule
+    in its caption and a rank / option / NPV / IRR table, code-written."""
+    from services.study import option_ranking as OR
+
+    extra_tables[OR.SECTION_ID] = Table(
+        table_id=OR.SECTION_ID, columns=["Rank", "Option", f"NPV ({r.money})", "IRR"],
+        rows=OR.table_rows(r), caption=r.rule, right_columns=[0, 2, 3])
+    return Section(section_id=OR.SECTION_ID, heading="Option ranking", source="code",
+                   status="ok", blocks=[Paragraph(md=r.rule),
+                                        TableRef(table_id=OR.SECTION_ID)])
+
+
+_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")
+
+
+def _plain_line(text: str) -> str:
+    """A chapter caveat line without its em-dash lead-in (reports issue 16): the chapter name takes a
+    colon. An engine section id ("tea", "fmea_top") leads with that section's reader title, and a
+    "not established" line takes the colon too. Other lines keep their wording."""
+    head, sep, rest = text.partition(" — ")
+    if not sep:
+        return text
+    if head in SECTION_TITLES and head not in _PLAIN_LEADS:
+        head = SECTION_TITLES[head]
+    elif not (head in _PLAIN_LEADS or rest.startswith("not established (")):
+        return text
+    return head + ": " + rest
+
+
+def _right_columns(table_id: str, columns: list[str]) -> list[int]:
+    """The figure columns of a table, right-aligned in the viewer and the exports (reports issues
+    15 and 20): the summary's figures, the assumptions Value and the grid-readiness limit,
+    project value and after-battery columns."""
+    from services.reports import chapters as C
+
+    if table_id in (SUMMARY_FIGURES, C.TEMPLATE_LEDGER):
+        return [1]
+    if table_id == C.GRID_READINESS:
+        return [i for i, c in enumerate(columns) if c in ("Limit", "Project", "After battery/UPS")]
+    if table_id in (C.CAMPUS_LAYOUT, C.CAMPUS_LAYOUT_PHASES):   # DC 14 S3: unit and class stay left
+        return [i for i, c in enumerate(columns) if c not in ("Unit", "Class", "Period")]
+    return []
+
+
+def _for_display(evidence: Evidence) -> Evidence:
+    """The evidence as a reader sees it: the no-study note in its current wording
+    and the headline figures table. Both are applied here and not at collection,
+    so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
+    old = NO_DATA_HINTS["eh_reference_design"]
+    sections = {sid: (sec.model_copy(update={"note": NO_STUDY_HINT_DISPLAY})
+                      if sec.note == old else sec)
+                for sid, sec in evidence.sections.items()}
+    tables = dict(evidence.tables)
+    if (figs := summary_figures_table(sections)) is not None:
+        tables[SUMMARY_FIGURES] = figs
+    return evidence.model_copy(update={
+        "sections": sections, "tables": tables,
+        "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})
+
+
 def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
-                           figure_pngs: dict[str, bytes]) -> ReportDocument:
+                           figure_pngs: dict[str, bytes],
+                           option_ranking: Any = None) -> ReportDocument:
     """
     The code-only report (``mode="evidence_only"``) for ``evidence``.
 
@@ -404,18 +532,28 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     ``capacity_mix``) to the PNG the caller rendered; only those figures are
     referenced, and the caller writes them under ``figures/<id>.png``.
     """
+    # The hash is of the evidence as collected (what `_refuse_stale` recomputes), never of the display copy.
+    collected_hash = evidence_hash(evidence)
+    evidence = _for_display(evidence)
     figures: dict[str, Figure] = {}
     extra_tables: dict[str, Table] = {}
     from services.reports import chapters as C
 
     # D8's order: the summary, the investment case, the reliability case, then
     # the island and its control, and the pipeline last.
-    sections: list[Section] = [_executive_summary(evidence, figure_pngs, figures)]
+    # A plant with no load (template-e2e 27) has no reliability case and no study.
+    reliability = not evidence.no_reliability
+    summary = _executive_summary(evidence, figure_pngs, figures)
+    # With no reliability case the summary holds only the disclosures: none, no summary.
+    sections: list[Section] = [summary] if reliability or summary.blocks else []
     if (inv := _chapter_section(evidence, C.INVESTMENT)) is not None:
         sections.append(inv)
-    for name in REPORT_SECTIONS:
-        sections.append(_eh_section(evidence, name, figure_pngs, figures, extra_tables))
-    sections.extend(_adequacy_sections(evidence, extra_tables))
+    if option_ranking is not None:
+        sections.append(_option_ranking_section(option_ranking, extra_tables))
+    if reliability:
+        for name in REPORT_SECTIONS:
+            sections.append(_eh_section(evidence, name, figure_pngs, figures, extra_tables))
+        sections.extend(_adequacy_sections(evidence, extra_tables))
     worksheet = _worksheet_section(evidence)
     if worksheet is not None:
         sections.append(worksheet)
@@ -423,24 +561,38 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         sections.append(isl)
     if (gr := _chapter_section(evidence, C.GRID_READINESS)) is not None:
         sections.append(gr)
+    if (risk := _chapter_section(evidence, C.GRID_RISK)) is not None:
+        sections.append(risk)
     ledger = _chapter_section(evidence, C.TEMPLATE_LEDGER)
     sections.append(ledger if ledger is not None else Section(
         section_id=C.TEMPLATE_LEDGER, heading=C.TITLES[C.TEMPLATE_LEDGER], source="code",
         status="not_established", blocks=[Callout(kind="not_established", text=C.NO_TEMPLATE_LEDGER)]))
-    sections.append(_pipeline_section(evidence))
+    # The method and limitations chapters (DC chain 33), only when the study chain was passed.
+    for chapter in (C.STUDY_METHOD, C.STUDY_INPUTS, C.STUDY_TIME_BASE, C.STUDY_LOAD, C.STUDY_LIMITATIONS):
+        if (sec := _chapter_section(evidence, chapter)) is not None:
+            sections.append(sec)
+    # The network-study chapters (LC-21) and a run's harness chapter (study
+    # harness issue 07), each only when its source was passed.
+    sections.extend(_eh_section(evidence, sid, figure_pngs, figures, extra_tables)
+                    for sid, sec in evidence.sections.items() if sec.kind in ("network", "harness_run"))
+    if (charts := _charts_section(list(getattr(figure_pngs, "charts", ())), figures)) is not None:
+        sections.append(charts)
+    if reliability:
+        sections.append(_pipeline_section(evidence))
     sections = _grouped(sections)
 
     tables = {
         table_id: Table(table_id=t.table_id, columns=list(t.columns),
                         rows=[list(r) for r in t.rows], caption=t.caption,
-                        source_path=t.source_path)
+                        source_path=t.source_path,
+                        right_columns=_right_columns(table_id, t.columns))
         for table_id, t in evidence.tables.items()
     }
     tables.update(extra_tables)
     return ReportDocument(
         report_id=report_id, version=1, title=title or DEFAULT_TITLE,
         created_at=datetime.now(tz=UTC).isoformat(),
-        evidence_hash=evidence_hash(evidence),
+        evidence_hash=collected_hash,
         profile_id=None, model=None, mode="evidence_only",
         sections=sections, tables=tables, figures=figures,
     )

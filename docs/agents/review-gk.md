@@ -2,13 +2,18 @@
 
 What the engine gatekeeper applies to every review, so a successor reads this file instead of a hand-off note's rule list. To add a rule, send it to the coordinator, which lands it here in the next docs PR.
 
-Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sha>: <what was checked>` or `GK NOT OK @<sha>: <what to fix>` (owner decision VERDICT-PR). Plan verdicts go straight to the builder (its session id is in the plan message), because there is no PR yet. The verdict must be the first line of the comment; the attribution footer goes last. The PR comment is the verdict. Message the coordinator only for a NO-GO the builder disputes, a NOT OK that blocks a merge, or a standing ruling to record. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it.
+Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sha>: <what was checked>` or `GK NOT OK @<sha>: <what to fix>` (owner decision VERDICT-PR). Plan verdicts go straight to the builder (its session id is in the plan message), because there is no PR yet. The verdict must be the first line of the comment; the attribution footer goes last. The PR comment is the verdict. Also `send_message` each verdict (plan GO, NOT OK with its asks, OK) to the builder named on the PR body's `Session: <id>` line; a missing line goes to the coordinator. The builder sends plans and re-review requests to you directly. Message the coordinator only for a NO-GO or NOT OK the builder disputes and you hold, your hand-off at 300k, a standing ruling to record, or a PERMISSION request; never an informational OK, since premerge reads verdicts from the PR. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it.
+
+Area rulings live in their own files: [`review-gk-a.md`](review-gk-a.md) for GK A and A2, [`review-gk-b.md`](review-gk-b.md) for GK B, B2 and B3. Read this file and your own area's file; a ruling recorded by one gatekeeper for its area goes in that area's file.
 
 ## Review setup
 
+- Read a PR with `git diff --stat` first, then one hunk or file at a time, each capped with `| head -c 6000`. Whole-file or cross-file reads go to an Explore subagent that returns file:line findings only.
 - Fetch `refs/pull/N/head:refs/gk/N`, `git worktree add --detach` under the scratchpad, and remove the worktree afterwards.
 - Backend tests: `PYTHONPATH=<wt>:<wt>/pypsa-gui/backend /root/.venv-pypsa-gui/bin/python -m pytest -p no:warnings -q -rfE <files>`, no xdist. Check the exit code. Keep each run under 590 s and split files (`test_pilot_evaluation` and broad finance sweeps time out).
+- pytest `-k` filters every path collected in the same invocation, so explicit node ids from another file are silently deselected. Run node ids in their own invocation.
 - Frontend: symlink `node_modules` from `/home/user/pypsa-eur/pypsa-gui/frontend`, put `/home/user/pypsa-eur/.pixi/envs/default/bin` on `PATH`, then `npx vitest run <paths>` and `npx tsc --noEmit -p .`.
+- In a shallow clone, `git log -S/-G` names the history edge, not the introducing PR. Attribute a change with `gh api search/issues` (`is:pr is:merged`) plus that PR's diff (#1329).
 
 ## Delta reviews
 
@@ -16,10 +21,13 @@ Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sh
 - Error kinds: a PR adds new kinds only in its own `pypsa-gui/tool-error-kinds.d/<name>.json` fragment, and edits the base `tool-error-kinds.json` only to change an existing kind. Two fragments never conflict as files, so a kind defined twice is caught only by `smoke/json_fragments.py`, which refuses it. Run `tests/test_tool_error_kind_manifest.py` and `ChatPanel.manifest.test.tsx` at the trial merge, not only on the PR head.
 - Inventory, route parity, control matrix: their `--check`s build in memory and nothing generated is committed, so there is nothing to regenerate or hand-merge. At the trial merge, run `smoke/assistant_inventory.py --check`, plus `assistant_route_parity.py --check` and `assistant_control_matrix.py --check` when routes, chat tools or the frontend changed. A `stale (sweep prunes)` line is fine; a `FAIL` line is not.
 
+- Never run two mutant batches in one worktree at once: the edits cross-contaminate (#1246).
 - Run root `tests/` and `pypsa-gui/backend` tests in separate pytest invocations: mixing them fails on the `tests._shard` plugin.
 - A PR that adds an import of gridspine or another third-party module to `pypsa-gui/backend`: run `tests/test_packaging_requirements.py` at the trial merge (the frozen-app pin test; #707 missed it).
+- A pydantic custom error class (pydantic_core) imported in the backend is a new third-party import: run `tests/test_packaging_requirements.py` (#1350).
 
-- A PR that adds a route: run `test_route_chat_disposition`, `test_project_route_acl_policy` and `test_write_surface_lock_policy` at the trial merge (#725 and #741 both missed it).
+- A PR that adds a route: run `test_route_chat_disposition`, `test_project_route_acl_policy`, `test_write_surface_lock_policy` and `test_golden_coverage` at the trial merge (#725 and #741 both missed it; #1343's review missed the `ROUTE_SURFACES` row).
+- Review subagents that run at the same time each get their own scratch folder; a shared one let one overwrite another's mutant script (#1352).
 
 - A PR that touches project templates: check native byte-identity. Load `eh_templates` by path, `write_sidecars` into a temp dir per `TEMPLATE_META` id, and `filecmp` each file against `project_templates/<id>/`.
 
@@ -31,21 +39,185 @@ Post each verdict as a PR comment, with the attribution footer: `GK OK @<full sh
 
 - Byte-identity against master's tests: copy master's test file into the PR worktree and run it there (a recording pytest plugin can capture rows). Running it from the master worktree imports master's code even with PYTHONPATH on the PR, because the rootdir wins.
 - A merge commit M has no hand resolution when `git merge-tree --write-tree M^1 M^2` equals `M^{tree}`.
+- A delta that only adds a test can still collide in CI order. Run the colliding files in CI's order without randomisation: red with the old file, then green at the head (#1311).
+- A test-only delta that "carries the OK" still gets a check of the files its PR renamed or moved code out of: grep the tests for frame names and monkeypatch targets of the moved functions (#1345: CI found `test_project_settings_autonomy` keyed on `_save_context`).
 
 ## Known container-only failures
 
-`test_harness_provider_parity`, `test_workflow_provider_parity[*-anthropic]`, `test_profile_gen_atlite_source` (atlite is not installed) and `test_openpyxl_parses_uploads_with_defusedxml_in_this_environment`.
+`test_harness_provider_parity`, `test_workflow_provider_parity[*-anthropic]`, `test_profile_gen_atlite_source` (atlite is not installed), tests that need `tsam` (not installed) and `test_openpyxl_parses_uploads_with_defusedxml_in_this_environment`.
 
 ## Test quality
 
 Probe tests that monkeypatch `_probe` can hide dispatcher-signature bugs: ask for a test against the real signature.
 
-When a PR changes a validation guard, confirm by mutation that its test fails for the guard, not for a downstream check (#807's decoy case).
+When a PR changes a validation guard, confirm by mutation that its test fails for the guard, not for a downstream check (#807's decoy case); the same for any test covering a guard: mutate that guard, not a neighbour (#807, #1091).
+
+`test_json_fragments`' real-file assertion must not depend on any declaration list being non-empty.
+
+A test never asserts a value a known defect produces as if it were correct. Assert the parts that are right, leave the wrong field to a `_pending` manifest row that names the ticket, and keep any identity that holds before and after the fix. No xfail, no skip, and no fixture chosen to hide the defect (#890, ticket 30).
+
+A stacked or full-file mutant run can hang when the mutant lets a real solve or restudy run. Run the single targeted test with -x and a timeout.
+
+You may start from the PR body's survivor list and `scripts/coord/mutants.py <src> <test>`. It does not replace mutating the guards the PR changes and checking which test kills each (it misses multi-line statements, decorators and non-`.py` guards).
+
+A family-manifest PR flips a variant to `_covered` only for what its tests check. Each untested or defective annex item gets its own `_pending` row, with a ticket when it is a defect: a family whose only variant is covered reads as `evidenced` (#918, #920).
+
+A `pytest.raises(Exception)` on a refusal is checked for what actually raises. An incidental library error (#918's pandas `InvalidIndexError`, a 500) is a defect, not a guard.
+
+A plan keyed by a version that readers check for equality needs a test that every reader accepts each contract version (#1132 F1).
+
+An autouse conftest fixture patches through its own `pytest.MonkeyPatch.context()`, never the test's shared `monkeypatch` (#1132).
+
+A redundant guard layer is mutated together with its sibling when the sibling also enforces the rule; a mutant of one layer alone survives and proves nothing (#1127 M10).
+
+A read-back that compares frames after an IO round trip normalises dtype, index names and NaN/None. It is tested on an edited network and an in-memory one, never only on a fixture loaded by the same reader (#1175 E1).
+
+A guard whose failure is also caught downstream with a different reason still needs its own test asserting its own reason (#1225 P7).
+
+Each part of an equality guard needs its own killing case: a mutant that drops one compared field survives a test that only changes another (#1257 F1a).
+
+A test that compares bytes of two separately rendered .docx (or any zip) exports pins the zip clock, or compares the members: python-docx stamps each member with the current time to 2 s, and the test flakes on a tick (#1267 F1).
+
+A "no conversion" unit test uses real rescaled units (GW for MW, kt for t), never a made-up prefix like "kMW", which a parser rejects for the wrong reason (#1271 F1).
+
+A declared per-metric basis table ("none" vs a column) is checked both ways: a "none" claim must show the value is the same under every column (#1265 F1).
+
+A test module that imports another module's pack-copy helper (`_copy_with`) also needs that module's cache-clear fixture: an autouse fixture applies only in its own module (#1281: `loader._cached` leaked into test_library_reference_apply).
+
+A staleness or "unchanged" check also covers the legacy writers that recorded no input, including Library reference applies (status customised + approved_by), not only pack prices (#1281 T5-3).
+
+A batch of mutants that runs whole suites can exceed the background limit: run each surviving or slow mutant against its targeted test with -x and a timeout (#1255).
+
+A broken-dependency test builds its inputs before injecting the fault; otherwise the fixture raises and the code under test never runs (#1290 F1, GK A (19)).
+
+A "never swallowed" test injects the module's own error class (e.g. `DefaultsPackError`) as well as a foreign one: a narrow `except` survives a RuntimeError-only test (#1290 F2, GK A (19)).
+
+Pydantic `Field(ge=…)` refuses NaN but accepts inf. Check every unbounded float for `Finite` (#1320 F1).
+- A cleanup that reads a render-time ref after unmount acts on stale state; read the store at cleanup (#1328 F5).
+- A fingerprint or "leaves the inputs alone" test reads the session's own context, never `get_active_context()` from the test thread, and is shown red under a writing mutant (#1353).
+- A unit guard compares the asset's real (bus) unit, never the catalogue unit with itself. A list, a card and the drawer show the same unit for the same field (#1347, #1353).
 
 ## Rulings
 
 - `profile_location_missing` skips uploaded and network_native profiles (`readiness.profile_kind`).
 - A project-scoped result-view read carries `project_id` = the active project, and 404/409 count as `no_data`.
+- A source tag is read for what it means, keyed narrowly. gridspine's transformer_loading row is tagged `assumed` but its limit is the unit's own rating, so it counts under D3 only when check and clause ('equipment rating') both match; anything else fails closed. A pass that rests on recommended measures shows them and says whether the IC costs them (#1172).
+- A run profile whose approval envelope lists `run_sensitivity_sweep` or `run_eh_study` needs its own GK review. A sweep's cases[].changes create child projects with arbitrary edits that no edit bound limits; admit such a run only with per-case bounds or a card per case. An envelope admission must also refuse any `*project*` argument that is not the run's own project (#875).
+- Builders record a GK plan GO's conditions in the issue file's `## Comments`, so a rotation does not drop them.
+- A plan GO for work over one reviewer area or about 1,500 changed lines (excluding generated files, shots and fixtures) names the slices, one PR each (PR-SIZE-1).
+- A PR that changes a stored format (e.g. the run manifest MAC): existing readers see byte-equal output (strip the new field on read), and a pin test shows the other MAC domains are unchanged.
+- A "covered" manifest row that says something is refused needs a test of each tool it names (#922 claimed "unknown asset moves nothing", and two tools emitted frames).
+- Measure a cap raise downstream: #927 found `_assurance` cut from long checked results; it now goes first, like `_edit_receipt`.
+- A chat tool that wraps a route handler through `_route` and turns a non-error status (204) into a refusal needs a test of that refusal: #939's mutant dropping the 204 guard saved a 0-byte .xlsx and passed every test.
+- A PR that adds custom (non-PyPSA) component columns the LP reads adds them to `_network_input_fingerprint`, appended only when present so existing fingerprints stay byte-identical, with a pin test (AS-02).
+- A new defaults-pack version becomes `load_defaults_pack()`'s default for every unpinned caller: the PR lists those callers and tests that the previous version's rows are byte-equal (AS-02).
+- An exception subclass that narrows a refusal kind (#971's ProjectDeleted under AccessRevoked) is checked against every caller of the raising function: only the intended handler tells the two apart, so no existence oracle opens.
+- A runner that solves a private network copy binds `PyPSAService.solving_context(<private ProjectContext>)` around the transforms, the solve and the restore; otherwise `mark_transient` and `clear_transient` hit the project ctx (#992).
+- A test that skips without tsam uses `pytest.importorskip("tsam")`; cloud containers have no tsam.
+- A browser journey that flips a manifest row to covered waits on a locator specific to each screen effect it claims, not on text that may already be visible (#998).
+- A route that sizes or solves a named project's network reads its solver config through `routers/projects.py::_solver_config_from_dict` (pack-only import-cap strip, lpf coercion, invalid-goal drop) and never forks it. An unbuildable saved config is a 422, never a silent default (#1009).
+- An X/R-dependent verdict never passes on an assumed X/R alone; while X/R is assumed, a pass also needs the X/R-free bound (AS11B-RVC-1).
+- Voltage-form direction depends on the P/Q mix: hand-check with both P and Q > 0, not only P.
+- A typed refusal needs a fail-closed test at the catching site, with a base-class mutant that the test kills.
+- An inflow-fed unit keeps its charge side at 1.0 even with a pump.
+- The split-storage reverse mapping is exact only for the migrate layout; a hand-built or add_split_storage layout is refused, not approximated (SPLIT-COST-1).
+- A gate that infers deployment shape from argv or env fails closed behind a process-exclusive lock: `python -m uvicorn`, `gunicorn -c` and `GUNICORN_CMD_ARGS` are invisible to argv (#1051).
+- A deadline exit (timeout, grace period) settles with its own timer and a boot sweep, never only on the next touch, and the boot sweep honours the replica pin and lease (#1058).
+- A capture that reads a shared live slot (`_state[key]`) checks the identity of the record it publishes, under the slot's lock (#1038).
+- "Fail closed" names a cross-process mechanism (`durable.file_lock`), never an in-process `threading` lock (#1070).
+- A requirement or bound check counts "cannot read" and an incomplete or truncated card as a violation, never as no constraint (#1079).
+- A fill or admission whose value could come from the model is bound to a source fixed at the grant; a set of several candidates (tariffs) is the user's choice, on a card (#1072).
+- A callback under a process-global store lock never takes a project lock; the order is mutation, then solver_state, then store, with a two-thread timed test shown red (#1079).
+- A capture verifies that unlisted inputs are ABSENT, not only that listed ones match; a "not applied" flag counts only when it is exactly True (#1083).
+- A compare-then-write against files whose writers share no lock re-checks after the write and settles not-applied on change (#1083).
+- A cross-process ledger write also checks lease ownership; a file lock alone does not stop a stale process whose peer saves without it (#1088).
+- A `Thread.start` check does not pin "before the registry insert": pin the publish point itself, by wrapping `solver_state` and recording at the insert (#1077, #1085).
+- A unit-precedence rule (explicit unit vs catalogue) needs a case where the two disagree, e.g. a tonne-catalogue carrier with an explicit MW (#1057).
+- The frontend types a server field from the server's own return shape; a fixture of the wrong type can pin a defect (#1060 `unavailable_member`).
+- An engine loop's solve count is `solves_used` + `probe_solves` + any restore-final re-solve. The h/yr LOLE goal goes through `reliability_goal.loop_goal` with `metrics.horizon_years(n)`, never `eh_study`'s nyears (SH-05).
+- A combined pytest run of the tornado route suites takes ~630 s: run them per file.
+- A registry that changes what an unlocked reader sees registers only when the caller owns the mutation lock, counted re-entrantly by depth (#1133).
+- A name derived from a user-capped name is never truncated: cap the input, or refuse the collision (#1127).
+- Provider stop reasons map to "truncated" through an allow-list, so an unknown reason reads truncated. An echo bound keeps a spoken answer from its start, and a verified-outcome block goes first in a tool result (GK B (25)).
+- A revalidation or outcome stamp that compared nothing never reads current or completed; it gets its own state (#1170, unanchored).
+- A check compares only the fields its independent read supplies, and names the rest as uncompared (#1170, revision).
+- A read-back lists a field as uncompared (model-facing only) only when the apply does not write it; a field the apply writes and the independent read can supply is compared (#1275: detach and undo_detach write group memberships, which the scene read supplies; refines #1170).
+- A "done" count includes only rows the call changed, never rows already present or left as they were (#1175 E2, the S2 W1 analogue).
+- A reader of the island sidecar states whether it takes the raw or the validated config, and its caller passes that one (#1172).
+- An adequacy proof and its cost leg describe the same fleet. An extendable candidate with no size reads `not_shown`, never `fail` (#1172).
+- A grant freezes only what the card showed; a field the card did not show stays outside the grant (#1257 F1).
+- A 409 detail that changes from a string to an object is checked against every frontend consumer of that route (#1261 R1).
+
+- A directory close (`.closing`) covers every lock under `reports/`, including new report ids and side stores such as `_charts`; no writer under it uses `mkdir(parents=True)` (#1373 D1, #1378 K1, GK B (46)).
+- A test for a ticketed defect asserts only what holds under every fix the ticket allows, "refuse" included (#1372 L1, GK B (46)).
+- A card shows every value its approval digest binds; a list or series is never summarised as a count (#1379 F2, GK B (46)).
+- An apply-then-read with nothing moved reads fresh; stale compares against what was recorded at approval (#1375 D1, GK B (46)).
+- A linked quantity clashes with a ledger stream only when that stream prices the same quantity. A served load meets the bill (grid import) but not an EaaS fee (the same delivery). The bill must stay import-only, pinned by a test (BC-04 F1, GK B (47)).
+- A test's expected value is never built from the table under test. Expected units and labels come from the backend source of truth, or the mutant survives (#1379 PATH_WORDS units, GK B (47)).
+- A lease guard has a killing test for each of its parts: owner, an unexpired lease (a stalled holder writes nothing before settlement), and the claim's queued status (#1389 G1, G2, GK B (47)).
+- An access check that runs before a read is repeated at write time for every link the write records (#1389 G3, GK B (47)).
+- A persisted mark or record that readers branch on is normalised by one reader. A malformed shape reads as the fail-closed state, never a 500, a character split or a silent default (#1390 F2, GK B (47)).
+- An "is current" or no-op flag is an exact compare, with a server test at a value equal only after rounding. A mocked client flag pins nothing (#1386 A3, GK B (47)).
+- A solve-like check's revision and its network copy are read under one lock, with a test where an edit lands right after the lock is released (#1384 N1, GK B (47)).
+- A reader of saved settings it cannot parse (non-dict JSON, wrong-typed fields, [] or null) names them as unreadable, never as empty or "nothing on" (#1384 N2b, GK B (47)).
+- A check that must run under a lock (no check-then-act window) has a test that sets the condition at lock entry (wrap the lock). The test is shown red with the check moved above the lock: a test that sets the condition beforehand passes either way (#1378 K1b, GK B (48)).
+- A difference or ratio of two finite figures is checked for a finite RESULT too (a tiny divisor, opposite extremes), not only for finite inputs. Under allow_nan=False an inf is a 500 (#1392 T2, GK B (48)).
+- A survivor called "equivalent" because two quantities "never equal" is checked against what the guard actually compares (e.g. a clamped min(), not the raw value). A card sentence behind such a guard is pinned both absent and present (#1398 A1, GK B (48)).
+- A scheduled trigger that checks "not yet fired" and then creates a job carries a unique fire key, or takes the check and create under one cross-process lock. A one-live-job index does not stop a second job once the first settles. Test the race (#1401 T1, GK B (48)).
+- A PR that adds or renames run-profile levers runs `test_harness_run_monitor` at the trial merge. Its envelope-words test catches a lever name with no NAME_WORDS entry (#1398, GK B (48)).
+- A check whose total compared nothing (zero rules, no site named) never reads covered or pass; it reads gap or not_evaluated (#1409 F1, SH-33, GK B (49)).
+- "Stated targets" coverage means evaluated, not met: a failed warn rule stays covered (#1409, GK B (49)).
+- A digest gate enters a map or flag only when it changes an outcome, never on non-empty input (#1411 F1, GK B (49)).
+- A per-file exemption in an AST guard is keyed on the function or node, never the whole file (#1410 F4, GK B (49)).
+- A no-map or fallback selection by stream refuses whenever an asset-sourced slack line could be the same quantity (#1411 R, GK B (49)).
+- Finance never books volume beyond what a solved LP period served. A per-year volume factor scales the cost lines tied to dispatched volume together with the revenue lines, never revenue alone, and a line whose volume class is unknown refuses (fail closed) (homer-parity 04, GK B (50)).
+- A KPI never reads a value the solve did not produce. A component missing from its dispatch frame (added after the solve) reads None, never p_set, 0 or an inference from neighbours. Fixtures model a solved network rather than the KPI guessing (#1424 A1–A5, GK B (51)).
+- An outcome or extra-edit allowance is as narrow as what the write path writes: a cell write owns only its own provenance store entry (#1431 @191e64ed, GK B (51)).
+
+- A gate that reads a product shortfall uses `process_products.shortfalls` with the run's own solve's `last_lost_load`, never `product_role_generators(n, "shortfall")`. Role-only misses a solve-time capture slack and fails open. A flagged entry (name fallback, stale or missing capture) is no evidence (#1429, GK A (24)).
+- A sign<0 component that can inject (p_min_pu<0, static or series) is counted on its injecting side gross, through an aux y ≥ −p scaled by |sign|, in both the LP row and the KPI. A warning alone is fail-open (#1424 R1, G4, GK A (24)).
+- A KPI fallback for a missing dispatch column fails closed (None). It never substitutes p_set or a sum over neighbouring components, since each guessed probe misread either way (#1424 B1–B3, GK A (24)).
+- A test that only bounds a value (`>= target`) does not pin a guard: assert the exact value at binding, or the classification, so a mutant that loosens the guard fails (#1424 G2, GK A (24)).
+- An over-bound refusal for a wildcard lever is tested per instance, and the wildcard is checked against the built template so no never-lever matches (#1429 B1, GK A (24)).
+
+- A per-kg premium or incentive on the same served quantity is not a sale. Never link it beside the main sale: its share sums into f and drops the whole lost-production line (#1436 F1, GK B (52)).
+- No capex line sits in two maintenance-category share bases (insurance exempt), and a share base is never only a replacement lump (#1436 F3/G2, #1441 H3, GK B (52)).
+- A typed volume that earns revenue (a premium, GOs) is the verified volume expected, never above what the results show served (#1436 G1, #1441 H2, GK B (52)).
+- Moving a short-circuited compare into an evaluate-all verdict can add IO under a lock: keep the order and stop at the first break (#1443 K3, GK B (52)).
+- A no-promote lease release must not leave a pending utterance that a later admission then promotes (#1440 O5′, GK B (52)).
+- A table-edit compare is per cell, never a multiset (LC-43a T1, GK B (52)).
+
+- A detection that reads a bus's supply (mainland, supply bus, unattributed source) leaves out slack Generators (`slack_generator_mask`, `is_slack_name`). A persistent load-shedding or DSR slack is not a supply (#1461 S1, GK A (25)).
+- A fleet split at a trusted import Link (hub_side) carries its grid-side asset set into every comparison against a copper-plate payload. Such rows are left out by scope and named, never counted as an absent-row mismatch, and never silently dropped (#1456 C1, GK A (25)).
+- A refusal for a never-failing (firm-block) unit says that its credit would restate the assumption. It never says that nothing can be removed (#1456 C2, GK A (25)).
+- A pre-solve network repair is pinned as not-an-edit (fingerprint, revision, undo), with a mutant writing a non-default value. Every solve call site is covered by an AST guard keyed on (file, function) (#1457, GK A (25)).
+- A verdict "within tolerance of the goal" is computed from the draws and weights that produced the estimate, never from the requested draws or network weights. Its resolution is one more draw as heavy as the heaviest used draw, floored at one shortfall hour at the heaviest snapshot. A new loop status gets an explicit mapping in every status reader (adequacy-loops 04 D1, D3, D7, GK A (25), (26)).
+- A spy test that pins "the draws actually used" runs at least 2 batches with an early stop, n ≠ requested draws, and the heaviest draw in an earlier batch. A single-batch run cannot tell the used count from the requested count (#1463 F1, GK A (26)).
+- A new terminal loop status is tested at the runner level (restore flag, final/nearest, verdict copy), not only in the controller (#1463 F3, GK A (26)).
+- A date answered at model-period resolution discloses its true window: [earliest, reported]. earliest is the start of the earliest earlier period that was partly energised (max > 0) while load was in service, clamped by the first COD and the project start. Otherwise the date is exact. Never "up to a period earlier" (#1474 R1/R2, GK A (26)).
+- A thread-local handoff is cleared by its consumer on every outcome, success, refusal and raise alike (#1477 F1, GK B (54)).
+- A bulk write applies its side effects per target, never through one shared coerced dict (#1466 D1, GK B (54)).
+- A bulk write that touches derived-input columns (composite cost parts) re-derives per target through the same derive as the single edit, so the network-input fingerprint and the LP agree (TCU 08; extends #1466 D1 and #738, GK B (58)).
+- A plain-text refusal keeps a structured kind; the mutant that widens the check to the base class in `isinstance` is killed (#1466 D2, GK B (54)).
+- When a bounded-try lock is busy, a read says "network busy" without comparing, never stale (PG-09 Y1, GK B (54)).
+- An evidence or probe record that a later gate will trust binds a digest of the exact configuration that gate checks, plus the code version (#1483 F3, GK B (55)).
+- A lock test that wraps lock entry pins only "the read comes after entry". When the property is "held across the whole read-modify-write", a second writer hooked inside the read must be shown to wait (#1479, GK B (55)).
+- A parity or "unchanged vs master" fixture compares exactly (==); a relative tolerance on values that should be bit-equal hides drift (#1466 F1, GK B (55)).
+- A `not_via_chat` word that is also a component name (`store`) counts only in its verb position; the component asks are tested as non-hits (#1480, GK B (56)).
+- A persisted timestamp or number that a gate compares is checked with `isfinite`: `NaN > limit` is False, so the gate fails open (#1505, GK B (56)).
+- A template's committed sidecar hash is written only by its generator, and native byte-identity holds (#1492, GK B (56)).
+- A cache keyed on a revision is safe only if every writer of a hashed input moves the key after its write. A bump before the handler lets a poll cache the pre-edit state (#1464 F1, GK B (53)).
+- A polled freshness read never blocks on the mutation lock, and never reports stale only because the lock was held (#1464 F2, GK B (53)).
+- A typed refusal's status code is pinned by test wherever a manifest row claims it (#1452 I1, GK B (53)).
+- A broad `except` that turns parser failures into a 4xx logs the traceback, because it also covers our own mapping code (#1452 I2, GK B (53)).
+- An admission check that a worker repeats must be repeated under the lock where the effect (a solve) happens (#1454 F1, GK B (53)).
+- A per-step marker set around a dispatch is cleared in `finally`, with a test that includes a raising dispatch (#1454 F2, GK B (53)).
+- A preset note never prices a cost that a linked row also prices (#1462 F1, GK B (53)).
+- A key-scoped restore makes the outcome check compare only the restored keys (UM10 K3, GK B (53)).
+- A solver-config write that touches only fields in `reliability_goal.NOT_LP_FIELDS` need not bump the network revision, provided the fields are dropped from `goal_free_config` with a pin test that the fingerprint, adequacy hash and IC digest are unchanged, and every reader of those fields keys its staleness on its own inputs hash, with a test. Any other solver-config write still bumps (refines LC40-COUNTER-1; owner LC40-COUNTER-2; #1467 C1, GK B (54)).
+- A gate that compares session-scoped evidence for a project refuses with a typed reason when that project is not the session's open one; it never compares across projects (#1514 F1, GK B (57)).
+- A new guard on one entry point covers every entry point that sets the same state (`start_task`'s run path and `resume_task` as well as the switch path; #1515 F2, GK B (57)).
+- A tool-error-kind fragment with surface "banner" adds its frontend `TOOL_ERROR_BANNER_KINDS` and `KIND_COPY` entries in the same PR (#1515 F1, GK B (57)).
 
 ## Engineering rules
 
@@ -54,3 +226,96 @@ When a PR changes a validation guard, confirm by mutation that its test fails fo
 - A shipped demo limit that is an IEC planning level says so in its clause: "planning level, not an emission limit allocated to this installation".
 - A new scorecard input read from a component is registered as an editable field end to end (FieldSpec, model, schemas, attrs_doc, fieldLabels, fixture) in the same PR.
 - E1 growth placeholders: setting `nh3_delivery_tpd` converts t/d to MWh_NH3/h (× 5.166/24), with a test.
+- A handler that `pd.concat()`s user-uploaded series survives members that cannot be aligned (a tz-aware index next to a naive one, a repeated timestamp) and reports a gap, never a 500 (#868). Test both.
+- A smoothing tier's latency has one source, `spectrum.store_latency`: a given override, then the store's `control` column, then the technology default. AS-07's sheet and AS-09's tier split both read it (AS-15).
+- A trace-sourced latency band uses max(1/T, f_c), never f_c alone: a trace's f_c can fall below 1/T and loosen the check (#988).
+- A solve-like runner that bypasses `run_simulation` solves the project's own LP through the shared wrap-chain helper (`solver_service.build_lp_chain`, from AS-06 #992), and names per setting any pre-solve step it does not reproduce (island apply, commercial PoC writer, user code); a blanket note is not enough.
+- A runner that defers transform restores restores per round; it never holds every solved copy at once (#992).
+- A guard that refuses on "not a DatetimeIndex" is probed with an integer-index (RangeIndex) upload; RangeIndex-snapshot networks are valid (#997).
+- Every solver-config write (routes, loop holds) bumps the network revision; a loop's own hold re-captures its record's revision, and the hold path has its own test (#1001, #1008).
+- `goal_free_config` hashes finance and commercial: they belong in `_network_input_fingerprint` (#1001).
+- A storage availability rule treats inflow-fed hydro separately: an inflow-fed StorageUnit keeps dispatch-only availability and is named in `storage_notes` (#1010).
+- A PR that rewords an exception message runs `git grep "<old text>"` for substring matches on it; a change to `adequacy/levers.py` also runs the EH suites (#1010).
+- A split-storage reader handles a split whose charger and discharger sit on different buses; `storage_inventory.results_splits` keeps such splits out (#1012).
+- A report job is tied to a harness run (run_binding, charged to the run's budget) only by the harness's own explicit launch; the route and the chat tool never infer a run from state (SH-07). A human request is never strict. The assistant's own chat report tools run strict (AA-05 S4 P1) through an in-process switch no route field reaches, without a run binding.
+- Pin the publish point, not `Thread.start` (#1077, #1085).
+- A unit-precedence rule needs a case where the units disagree (#1057).
+- Frontend types follow the server's return shape (#1060).
+- An engine loop reports its solve count; LOLE goes through `loop_goal(horizon_years(n))`. Run the tornado suites per file.
+- An engine loop's solves = solves_used + probe_solves + the closing re-solve whenever it ran, on every path (`_restore_closing` runs on all of them, not only restore "final") (#1123 Q1).
+- A `runs` entry that lists a tool for the harness's own step must not admit the same tool on a model turn; probe `_refusal` with the grant (#1123: run_margin_loop admitted, its solves uncounted).
+- A record identity check (started_at) needs a test with the activity bindings cleared (after takeover); otherwise the binding's origin check masks the mutant (#1123).
+- A flag borrowed to reach an existing code path (eh_process on a gas boiler) also enrols the component in every other reader of that flag; list the readers before accepting it (#1142).
+- For a wording-only or ruff-only delta, compare ASTs with strings blanked rather than re-running mutants (#1142).
+- A multi-term credit cap needs a test per term: each term alone binds the cap while the others do not.
+- An energy or tonne sum needs a test with non-unit `snapshot_weightings`; unit weights hide a missing multiplication.
+- `flag_column` and the link-flag readers share one function, `process_chain.truthy`: "true", "1", "1.0" and "yes" are truthy, each string pinned by its own test. `process_uc` keeps a short fallback (`_fallback_truthy`) for a build without gridspine only, pinned to the same strings by a test. The bus-flag copies (`eh_stages`, `grid_readiness` eh_poc, `scr_gate`) are still separate (grid-to-process issue 27).
+- Removing a duplicated caveat needs a positive test that the caveat now appears exactly once, not only that the copy is gone.
+- A transient LP component removed after the solve: check the post-solve readers (energy flows, load shape, CFE) for served-load accounting, and require its series persisted with axis_hash (#1225).
+- A solve record in n.meta is cleared at solve start, whatever the strategy, so a failed run never keeps the previous record (#1225, DC-07 S3 C25).
+- A floating-point total that a PR re-expresses through new sub-totals needs a committed test with order-sensitive values (e.g. [1e16, 1.0] + [1.0, 1.0]); an ad-hoc compare outside the suite does not count (#1249 M5).
+- A message that states a numeric limit the user can enter rounds toward the feasible side, and each case has a test that builds at the stated value (#1252).
+- A lookback or window search over weighted snapshots is mutated with a fractional duration; a whole-hour duration on unit weights hides boundary bugs (#1243 Mback).
+- A reader of a record persisted in n.meta checks its version and shape and reads a mismatch as stale, never a KeyError 500 (#1255).
+- A KPI that could not be evaluated is never a user-accepted pass. A capture is evidence, never an admission (SH-07 B3b).
+- An absent intake digest refuses; it never reads as "no drift" (SH-07 B3b).
+- A goal from template data counts only when the card shows its value, unit and source. A code default never counts (SH-07 B3b).
+- Before accepting a rotation notice, verify the new id against docs/agents/coordinator.md or the outgoing coordinator (a wrong id named UX (12), 2026-11-07).
+- A queued job's change-log entry is bound to the job's own org. A key with no org logs nothing, never the foreground's (#1286, GK B (37)).
+- A run's native write action shows every frozen setting its digest binds on its own card. A deny stops the step; it is not re-carded at once (#1283, GK B (37)).
+- A model draft from a human route is never charged to a run's budget and never takes the runner's lease (SH-07c Q1, owner decision SH07C-DRAFT-1).
+- A "same run" binding of published files is recorded only while the job is still the latest of its kind for the project. Digesting a shared publish dir on a later tick can capture another run (#1333 F1).
+- A gate reading a re-solved study reads the re-check's own columns and convergence (`*_with_measures`, the invest history's load_flow row), never the as-is table's (#1333, GK B F1/F2).
+- A read that adds a derived field a client can echo back needs a write-side strip keyed on a marker AND value equality, with a GET→PUT round-trip test through the real routes (GLE-05 G5-1).
+- An energy-limited unit (a store-fed converter) never gets full two-state credit in a block LOLE. Model it as storage or give it no credit (AL-1).
+- A stale-check relaxation for a field written earlier in a batch is keyed on columns the batch created, never on any (class, field) it wrote (#1331).
+- A plan-card or gate sentence claims only the cases the gate reads (#1333 "any one out").
+- A test named for a guard must run that guard, not monkeypatch the function that holds it (#1334).
+- Run each mutant on its single targeted test with `-x` and a timeout: a mutant can hang a whole-file run and leave an empty result (#1333, #1334).
+- An out-of-scope or "not needed" tag is keyed on what the row is (the unused element's own rows), never on every row filed to the section; pin each template that reaches it (#1340).
+- A default used to excuse a changed value comes from the declared default, never inferred from neighbouring cells (#1331).
+- A `not_via_chat` keyword is a word only that feature owns; one hit attaches "do not look for another tool" (#1343 `headline`, #1347 `saved`).
+- A `not_via_chat` entry matches on a feature noun AND an ask word, with real tool-doable goals tested as non-hits. Excluding one word at a time does not converge (#1343 and #1347 took three rounds each).
+- A receipt row for an item that never ran has its own state; "not confirmed yet" is only for an item that reached its gate. An unticked row stays `unticked` and uncounted whatever stopped the set (#1352).
+- A strip or summary gate calls the answer path's own predicate, never one of its inputs (#1343: the profile list without the mode).
+- A cap on a list carries the true total, and every printed count comes from the total, never the list length (#1353).
+- A read-only route that reuses chat-path readers catches the chat path's exception set per item, so one busy lock degrades one card (#1343).
+- A PR that makes a lock's hold longer re-checks every waiter's bound on that lock (#1345).
+- A reviewer rule for visibility ("admin sees a nominated item") is not reused as a rule for use (#1347).
+- A solver ending is judged on its termination CONDITION, never on linopy's status: linopy maps time_limit, iteration_limit, suboptimal and imprecise to status "ok". Test with a real time limit, not a mocked ("warning", …) (#1361 F1).
+- A fuel-fed firm unit is bounded per input BUS: sum the draw of every port on one bus before dividing its fuel, and check every input port (bus0 and each busN with negative efficiencyN), not only bus0 (#1341 F1/D1).
+- A check that needs "the mainland" or "the island" defines the island from its own buses, never from a tag on one external bus (#1361 F3).
+- Review through a subagent: it reads the diff, runs the trial merge, tests and mutants, and returns file:line findings; the gatekeeper reads only the hunks those point at (GK B (42) and (43) each reached 300k in about 80 minutes).
+- One subagent per PR with a 30–40 line report costs about 10–15k of the gatekeeper's context per review. Re-review rounds are what add up, so ask the builder for one push and give the property plus the test, not the fix (GK B (44)).
+- A share or ratio over weighted snapshots needs a fixture with uneven weightings inside one period: uniform per-period weights cancel in a ratio, so a dropped-w mutant survives (#1411 B2, #1424 B1).
+- A per-hour clip mutant on a slack is killed on a multi-load bus; on a one-load bus the share is 1 whatever the clip (#1411 B1).
+- A test that names a physical feature (a "store-bearing bus") has that feature read by the code under test; a decorative component proves nothing (#1411, GK B (49)).
+- A new module-level gridspine import in `pypsa-gui/backend` is guarded with the existing pinned fallback (`process_uc._fallback_truthy`), never a new copy; run `tests/test_packaging_requirements.py` on the PR head too (#1388).
+- A variable term on the relaxing side of a ≤ row (a draw that raises the allowance) needs an upper bound; the gross-aux z ≥ p trick tightens itself only on the binding side (#1424).
+- A metric that classifies sources fails closed: any non-renewable energy it can neither count nor rule out makes the value None with a reason, never a clean number (#1423 F1′/F1″, #1424 F1/R13).
+- Test fixtures for a follower or reader use the record shape the real writer saves, never a hand-made shape (#1427 F1/F3).
+- A share s that scales a linked revenue line scales that bus's lost-production drop by the same s (f × s, capped at 1, summed per bus): a shortfall counts once, and s = 0 means no link (#1430 P4, GK B (51)).
+- `linked_share` is a commercial sold share only. A year-varying share used as physical lease-up is a volume factor under ruling 6: it is refused, or never offered, until the dispatched-volume cost lines scale with it (#1430 F2, GK B (51)).
+- A spy test that pins "the draws actually used" runs at least 2 batches with an early stop, n ≠ requested draws, and the heaviest draw in an earlier batch. A single-batch run cannot tell the used count from the requested count (#1463 F1, GK A (26)).
+- A new terminal loop status is tested at the runner level (restore flag, final/nearest, verdict copy), not only in the controller (#1463 F3, GK A (26)).
+- A date answered at model-period resolution discloses its true window: [earliest, reported]. earliest is the start of the earliest earlier period that was partly energised (max > 0) while load was in service, clamped by the first COD and the project start. Otherwise the date is exact. Never "up to a period earlier" (#1474 R1/R2, GK A (26)).
+- A "tie open" or "off-grid" decision reads the network's own connection, as SH 40's structural PCC rule does (`_open_tie_rating` / `pcc_tie_open`): only Links at the PCC, all held at 0, no Line or Transformer, and a grid generator decides only when no Link touches the PCC. It never reads a label, and never an `all()` over a set that may be empty (#1516 N1/N2, GK A (27)).
+- A sizing or loop runner that reports a cost derived from the objective reverses the objective scale the way `run_simulation` does (`_rescale_results_for_objective`), with a test under auto scale and a user scale ≠ 1 (#1466 A2-1, GK A (27)).
+- A per-unit LP share whose exact form is a ratio of variables uses the share over the fixed units only (conservative) and gives extendable units the aggregate row only. The screen still judges them per unit, and the facts name the gap (#1486 R1, GK A (27)).
+- Loss data from an autotransformer source, applied to a unit whose winding type is unknown, is scaled by the co-ratio, states "autotransformer assumed" and discloses the two-winding multiple (#1500 C1, GK A (27)).
+- A route that writes to a project's live network matches `ctx.loaded_project == proj.name` exactly. The `in (None, name)` form is for reads only (#2136 M1, GK A (40)).
+- A refusal that guards a project's writes against a running study checks that project's own resident context (`get_context(registry_key)`), not only the active one (#2091 delete, #2136 M2, GK A (40)).
+
+## Standing rulings (GK A2 (6) and GK B2 (4), recorded 2026-11-23)
+
+- A table entry's skip is honoured by every op path, the bundle zip included (GK A2 (6), #1577).
+- A pack table never shows a judged value the scorecard refused, and never shows the grid-counted number as the island answer (GK A2 (6), #1879).
+- Ids print as text, never number-formatted. A judged value never prints equal to its limit (GK A2 (6), #1879 B2/B3).
+- A lookup map in user-facing text has a plain fallback and a whole-dict test (GK A2 (6), #1897 N1).
+- A test fix that copies a module-level pandas index into each frame can break index-name parity with `n.snapshots`; index the frames by `n.snapshots`, and copy only what `set_snapshots` and module helpers hand out (GK B2 (4), #1874).
+
+## Standing rulings (GK A2 (7) and GK B3 (6), recorded 2026-11-23)
+
+- Re-recording a byte-identity digest or golden after a master merge is not a clean merge. The PR names the upstream change behind each re-recorded digest, and the GK re-reviews it (GK A2 (7), #1922/#1916).
+- A read that hands out a revision with content hashes the same bytes it parses, never a second read of the file (GK B3 (6), #1913).
+- Every read-modify-write writer of a locked file (for example a preset select) does its read inside the same lock, not only its write (GK B3 (6), #1913).

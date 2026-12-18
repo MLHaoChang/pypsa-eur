@@ -26,7 +26,7 @@ import pandas as pd
 
 from models.process_unit import product_role_generators
 from services.solver.process_uc import (committable_mask, flag_column, process_mask,
-                                       weighted_start_cost_units)
+                                       unweighted_start_cost_units)
 
 
 def _cost(n, g) -> pd.Series:
@@ -56,7 +56,7 @@ def _start_costs(n) -> list[str]:
             "objective weight ≠ 1). PyPSA 1.1.2 does not weight it, so it would be undercounted. "
             "Set it to 0: model the restart as min_down_time and price its lost tonnes through the "
             "shortfall slack, and put any other cost of a start in stand_by_cost."
-            for comp, name, attr, value in weighted_start_cost_units(n)]
+            for comp, name, attr, value in unweighted_start_cost_units(n)]
 
 
 def _committable_extendable(n) -> list[str]:

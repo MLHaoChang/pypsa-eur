@@ -10,6 +10,7 @@ import { networkApi } from '../api/network'
 import { campusApi, type GridReadiness } from '../api/campusElectrical'
 import { useUIStore } from '../store/uiStore'
 import IssuesPanel from './IssuesPanel'
+import { countFixture } from '../components/gridReadiness/countFixture'
 
 vi.mock('../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/simulation')>()
@@ -28,6 +29,7 @@ const SCORECARD: GridReadiness = {
   schema: 1, profile: { id: 'eu_rfg_dcc_ce', title: 'EU RfG and DCC', error: null },
   template_id: 'eh_datacenter', envelope: true, basis: 'advisory',
   summary: { pass: 0, warn: 0, fail: 1, unknown: 0, assumed: 1, red_flags: 1 },
+  count: countFixture({ text: { expert: '1 red flag · 0 unknown · 1 assumed' } }),
   rows: [{ id: 'ramp_rate', requirement: 'Load ramp rate at the PoC', limit: 4, unit: 'MW/min',
     source: 'assumed', project_value: 1404, verdict: 'fail', assumed: true, note: null,
     section: 'connection',

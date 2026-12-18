@@ -40,7 +40,7 @@ export default function MapMiniMap({ map, tileUrl }: Props) {
   const [bounds, setBounds] = useState<L.LatLngBounds>(() => map.getBounds())
   return (
     <div
-      className="w-[160px] h-[110px] rounded-[10px] overflow-hidden border border-border shadow-md"
+      className="w-[160px] h-[110px] rounded-card overflow-hidden border border-border shadow-md"
       data-testid="map-minimap"
       title="Overview — click to recentre"
     >
@@ -58,7 +58,7 @@ export default function MapMiniMap({ map, tileUrl }: Props) {
         style={{ height: '100%', width: '100%' }}
       >
         <TileLayer url={tileUrl} maxZoom={19} />
-        <Rectangle bounds={bounds} pathOptions={{ color: '#2f81f7', weight: 1.5, fillOpacity: 0.08 }} interactive={false} />
+        <Rectangle bounds={bounds} pathOptions={{ color: 'var(--color-info)', weight: 1.5, fillOpacity: 0.08 }} interactive={false} />
         <Follow map={map} onBounds={setBounds} />
       </MapContainer>
     </div>

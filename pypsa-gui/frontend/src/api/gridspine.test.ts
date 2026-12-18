@@ -5,7 +5,7 @@
 // against the axios client, with the network mocked out.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import client from './client'
-import { gridspineApi, isNotAStudy } from './gridspine'
+import { gridspineApi, isNotAStudy, NotAStudyError } from './gridspine'
 
 const get = vi.spyOn(client, 'get')
 const post = vi.spyOn(client, 'post')
@@ -123,5 +123,14 @@ describe('gridspineApi', () => {
     expect(isNotAStudy({ response: { status: 404 } })).toBe(false)
     expect(isNotAStudy(new Error('network'))).toBe(false)
     expect(isNotAStudy(null)).toBe(false)
+  })
+
+  it('turns the 200 not_a_study body into the not-a-study error, and a real status through', async () => {
+    get.mockResolvedValueOnce({ data: { status: 'not_a_study', project_kind: 'capacity_expansion' } } as never)
+    const err = await gridspineApi.status('S').then(() => null, e => e)
+    expect(err).toBeInstanceOf(NotAStudyError)
+    expect(isNotAStudy(err)).toBe(true)
+    get.mockResolvedValueOnce({ data: { status: 'completed' } } as never)
+    await expect(gridspineApi.status('S')).resolves.toEqual({ status: 'completed' })
   })
 })

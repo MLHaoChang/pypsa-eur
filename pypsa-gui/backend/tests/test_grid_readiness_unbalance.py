@@ -37,7 +37,7 @@ def _site(share, rated=20.0, sk=1400.0):
 def test_without_an_unbalance_limit_the_row_is_unknown(tmp_path):
     row = _row(tmp_path, _site(0.5), limit=None)
     assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
-    assert row["note"] == "The grid code sets no unbalance limit"
+    assert row["note"] == "The grid code sets no unbalance limit."
 
 
 def test_u2_is_the_unbalanced_load_over_s_sc2_with_the_c_factor(tmp_path):
@@ -64,8 +64,8 @@ def test_a_unit_without_its_share_is_unknown_and_points_at_it(tmp_path):
     n = _harmonic_site()
     row = _row(tmp_path, n)
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"].startswith("compressor has no Single-phase share or Rated apparent power; "
-                                  "a unit without them blocks a pass.")
+    assert row["note"].startswith("Compressor has no Single-phase share or Rated apparent power. "
+                                  "A unit without them blocks a pass.")
     assert "At least" not in row["note"] and "Screening upper bound" not in row["note"]
     assert row["target"]["entity"] == "compressor" and row["target"]["field"] == "single_phase_share"
 
@@ -77,7 +77,7 @@ def test_a_partial_sum_is_said_as_a_floor_without_a_number(tmp_path):
     row = _row(tmp_path, n)
     floor = 100.0 * 0.5 * 20.0 / (1400.0 / 1.1)
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"].startswith("pump has no Single-phase share")
+    assert row["note"].startswith("Pump has no Single-phase share")
     assert f"At least {floor:.4g} % from the units with inputs." in row["note"]
     assert row["target"]["entity"] == "pump"
 

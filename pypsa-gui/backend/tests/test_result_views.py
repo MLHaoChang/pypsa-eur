@@ -6,6 +6,7 @@ the catalogue without an entry fails here, as does an entry whose read is
 not a real read-tier tool.
 """
 import dataclasses
+import inspect
 import json
 from pathlib import Path
 
@@ -43,8 +44,30 @@ def test_every_live_view_reads_through_real_read_tools(view):
             assert enum is None or value in enum, (read.tool, key, value)
 
 
-def test_load_flow_is_the_only_view_that_proves_displayed_data_today():
-    assert {v.view_id for v in rv.RESULT_VIEWS if v.verification == 'displayed_data'} == {'loadflow'}
+def test_every_products_read_binds_to_its_dispatcher(monkeypatch):
+    """The probe calls DISPATCHERS[tool](**args): the args must bind to the dispatcher's own signature
+    (the first products probe passed project_id to a no-argument dispatcher and always read_failed)."""
+    monkeypatch.setattr(rv, 'shown_key', lambda: 'golden')
+    for read in rv.for_results_tab('products').reads:
+        inspect.signature(chat_tools.DISPATCHERS[read.tool]).bind(**read.call()['args'])
+
+
+def test_products_probe_reads_the_process_view_empty_key(monkeypatch):
+    """Products is no_data on an empty product list and available on a listed product, through the real probe."""
+    view = rv.for_results_tab('products')
+    served = {}
+    monkeypatch.setitem(chat_tools.DISPATCHERS, 'get_process_view', lambda: served)
+    served.update(products=[], process_units=[{'name': 'haber'}])
+    assert rv._probe(view) == ('no_data', None)
+    served.update(products=[{'bus': 'NH3 bus', 'lcoh': None}])
+    assert rv._probe(view) == ('available', None)
+
+
+def test_displayed_data_views_are_exactly_the_adapter_table():
+    from harness import displayed_adapters
+
+    displayed_adapters.check_registry(rv.RESULT_VIEWS)
+    assert 'loadflow' in {v.view_id for v in rv.RESULT_VIEWS if v.verification == 'displayed_data'}
     lf = rv.view('loadflow')
     assert [r.tool for r in lf.reads] == ['get_loadflow_summary']
     assert 'active-power proxy' in lf.claim_limits.lower()
@@ -52,7 +75,7 @@ def test_load_flow_is_the_only_view_that_proves_displayed_data_today():
 
 def test_guided_labels_follow_guided_tabs():
     guided = {v.tab for v in rv.RESULT_VIEWS if v.guided_label}
-    assert guided == {'summary', 'adequacy', 'fmea', 'flows', 'loadshape'}
+    assert guided == {'summary', 'adequacy', 'fmea', 'flows', 'loadshape', 'grid_risk', 'products', 'bill', 'contracts_revenue'}
 
 
 def test_gated_views_wait_for_their_tools():
@@ -67,10 +90,12 @@ def test_gated_views_wait_for_their_tools():
 
 def test_only_captured_sections_are_claimed():
     """A view claims a retained section only when run completion captures it
-    (retained_results: load flow, summary, capacity, dispatch); every other view refuses past runs."""
+    (retained_results: load flow, summary, capacity, dispatch, prices, emissions); every other view refuses past runs."""
     assert {v.view_id: v.historical_section for v in rv.RESULT_VIEWS
             if v.historical_section} == {'loadflow': 'loadflow', 'summary': 'results_summary',
-                                         'capex': 'results_capacity', 'dispatch': 'results_dispatch'}
+                                         'capex': 'results_capacity', 'dispatch': 'results_dispatch',
+                                         'prices': 'results_prices',
+                                         'emissions': 'results_emissions'}
 
 
 def test_every_view_declares_its_units():
@@ -92,7 +117,7 @@ CARD_TABS = {
     'capacity': {'build', 'operation', 'curtailment', 'costs_prices'},
     'grid': {'load_flow', 'grid_code', 'electrical_design', 'n1_security'},
     'control': {'island', 'grid_forming', 'dynamics'},
-    'reliability': {'adequacy', 'outage_screening', 'stress_fmea'},
+    'reliability': {'adequacy', 'outage_screening', 'stress_fmea', 'grid_risk'},
     'commercial': {'bill', 'contracts_revenue', 'investment_case', 'parties'},
     'handoff': {'reports', 'exports', 'specialist_packet'},
 }
@@ -126,6 +151,10 @@ BY_CARD = {
     'grid_forming': ('control', 'presets', 'grid_forming'),
     'adequacy': ('reliability', 'goal_study', 'adequacy'),
     'fmea': ('reliability', 'stress', 'stress_fmea'),
+    'grid_risk': ('reliability', 'goal_study', 'grid_risk'),  # G2P-13
+    'products': ('capacity', 'dispatch', 'costs_prices'),  # guided-results 09
+    'bill': ('commercial', 'tariffs', 'bill'),
+    'contracts_revenue': ('commercial', 'contracts', 'contracts_revenue'),
     'investment': ('commercial', 'investment_case', 'investment_case'),
     'asset': (None, None, None),
 }
@@ -257,7 +286,8 @@ def _forced_listing(monkeypatch, mode, **kwargs):
 def test_the_plain_listing_leaves_room_for_the_views_still_to_come(monkeypatch, mode):
     """Headroom for R3-R8's ~13 more ids is measured here, not found in a CI shard."""
     listing = _forced_listing(monkeypatch, mode)
-    assert len(json.dumps(listing)) <= 3200
+    # GR 08 (Bill, Contracts & revenue) took 42 of the headroom; 3300 stays 300 under the 3600 LISTING_BUDGET.
+    assert len(json.dumps(listing)) <= 3300
     assert not listing.get('compact')
     assert len(listing['views']) == len([v for v in rv.RESULT_VIEWS if v.panel == 'results'])
 
@@ -398,3 +428,28 @@ def test_the_control_views_sit_under_scope_options_the_run_does_not_own_yet():
     assert flow_scope.AVAILABILITY[('control', 'island_checks')][0] == flow_scope.NOT_YET
     assert rv.for_results_tab('island').sub_option == 'island_checks'
     assert rv.for_results_tab('grid_forming').sub_option == 'presets'
+
+
+# ── `verification` lives with the reads, in the card listing (A5.2 S3a, GK B 72) ──
+
+
+@pytest.mark.parametrize('mode', ['expert', 'guided'])
+def test_the_plain_listing_carries_no_verification_claim(monkeypatch, mode):
+    """A reader of the plain listing cannot take a partial claim for a full one."""
+    listing = _forced_listing(monkeypatch, mode)
+    assert all('verification' not in row for row in listing['views'])
+    assert 'displayed_data' not in json.dumps(listing)
+
+@pytest.mark.parametrize('mode', ['expert', 'guided'])
+def test_every_card_listing_names_each_bound_tab_and_no_other(monkeypatch, mode):
+    seen = set()
+    for card in sorted({v.card for v in rv.RESULT_VIEWS if v.panel == 'results' and v.card}):
+        for row in _forced_listing(monkeypatch, mode, card=card)['views']:
+            if row.get('card') != card:
+                continue
+            seen.add(row['id'])
+            bound = rv.view(row['id']).verification == 'displayed_data'
+            assert row.get('verification') == ('displayed_data' if bound else None), row['id']
+    bound_tabs = {v.view_id for v in rv.RESULT_VIEWS if v.verification == 'displayed_data' and v.card}
+    assert bound_tabs <= seen
+    assert {'loadflow', 'emissions', 'grid_risk', 'flows', 'loadshape', 'curtailment'} <= bound_tabs

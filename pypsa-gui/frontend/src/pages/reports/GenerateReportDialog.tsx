@@ -24,12 +24,17 @@
 // language field from it when a template is picked; the field stays
 // editable, and switching back to the default keeps what is typed.
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Sparkles, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { reportJobErrorMessage, type GenerateReportOptions } from '../../api/reports'
+import { AddLlmProfileLink, isNoLlmRefusal, toastReportRefusal } from './llmProfileLink'
+import {
+  getReportVariants, reportChartErrorMessage, reportJobErrorMessage,
+  type GenerateReportOptions, type ReportVariant, type ReportVariantsInfo,
+} from '../../api/reports'
 import { listUploads, type UploadMeta } from '../../api/uploads'
 import { Dialog } from '../../components/Dialog'
 import { Btn } from '../../components/PageKit'
+import { removeChart, useReportCharts } from '../results/reportCharts'
 
 export interface SectionChoice { id: string; title: string }
 
@@ -78,8 +83,12 @@ export function GenerateReportDialog({
   const [instruction, setInstruction] = useState('')
   const [templateId, setTemplateId] = useState('')
   const [templates, setTemplates] = useState<UploadMeta[]>([])
+  const [variant, setVariant] = useState<ReportVariant | ''>('')
+  const [variants, setVariants] = useState<ReportVariantsInfo | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorSource, setErrorSource] = useState<unknown>(null)
+  const saved = useReportCharts(project ?? null, open)
 
   // Reset the form on every open so a second report starts clean.
   useEffect(() => {
@@ -89,7 +98,8 @@ export function GenerateReportDialog({
     setPicked([])
     setInstruction('')
     setTemplateId('')
-    setError(null)
+    setVariant('')
+    setError(null); setErrorSource(null)
     setPending(false)
   }, [open, defaultTitle])
 
@@ -103,6 +113,36 @@ export function GenerateReportDialog({
       .catch(() => { if (!cancelled) setTemplates([]) })
     return () => { cancelled = true }
   }, [open, project])
+
+  // Business-case 19: the variants the project's compared options allow. A failed read
+  // leaves Standard as the only choice, as the template list does.
+  useEffect(() => {
+    if (!open || !project) { setVariants(null); return }
+    let cancelled = false
+    getReportVariants(project)
+      .then(v => { if (!cancelled) setVariants(v) })
+      .catch(() => { if (!cancelled) setVariants(null) })
+    return () => { cancelled = true }
+  }, [open, project])
+
+  const variantChoices: { id: ReportVariant; label: string; rule: string }[] = []
+  if (variants && !variants.stale) {
+    if (variants.rankable_npv >= 2) {
+      variantChoices.push({
+        id: 'top_npv', label: 'Top 3 by NPV',
+        rule: variants.rankable_npv <= 3
+          ? `Ranks the options by NPV, highest first. Shows all ${variants.rankable_npv} options.`
+          : 'Ranks the options by NPV, highest first. The report shows the top 3.',
+      })
+    }
+    if (variants.rankable_irr >= 2) {
+      variantChoices.push({
+        id: 'greatest_irr', label: 'Greatest IRR',
+        rule: 'Ranks the options by IRR, highest first. The report shows the option with the greatest IRR.',
+      })
+    }
+  }
+  const showVariants = variantChoices.length > 0 || (variants?.stale ?? false)
 
   function pickTemplate(id: string) {
     setTemplateId(id)
@@ -129,17 +169,23 @@ export function GenerateReportDialog({
     const ordered = choices.map(c => c.id).filter(id => picked.includes(id))
     if (ordered.length > 0) opts.sections = ordered
     if (instruction.trim()) opts.instruction = instruction.trim()
+    if (variant) opts.variant = variant
     if (templateId) opts.template_file_id = templateId
     setPending(true)
-    setError(null)
+    setError(null); setErrorSource(null)
     try {
-      await onGenerate(opts)
-      toast.success('Report generation started')
+      const out = await onGenerate(opts)
+      if ((out as { mode?: string } | null)?.mode === 'plain') {
+        toast.success('Plain report built from the stored results: no LLM key needed.')
+      } else {
+        toast.success('Report generation started')
+      }
       onClose()
     } catch (err) {
       const msg = reportJobErrorMessage(err, 'Could not start the report')
       setError(msg)
-      toast.error(`Could not start the report: ${msg}`)
+      setErrorSource(err)
+      toastReportRefusal('Could not start the report', msg, err)
     } finally {
       setPending(false)
     }
@@ -214,6 +260,32 @@ export function GenerateReportDialog({
           </datalist>
         </div>
 
+        {showVariants && (
+          <fieldset className="flex flex-col gap-1 min-w-0" disabled={pending} data-testid="report-variants">
+            <legend className="text-[10.5px] font-medium text-muted">Report variant</legend>
+            {variants?.stale ? (
+              <p className="text-[11px] text-muted" role="status">
+                Out of date: the inputs changed after the last option compare. Run the compare again to rank the options. Until then only the standard report is offered.
+              </p>
+            ) : (
+              <>
+                {[{ id: '' as const, label: 'Standard', rule: '' }, ...variantChoices].map(v => (
+                  <label key={v.id || 'standard'} className="inline-flex items-center gap-1.5 text-[11.5px] text-text cursor-pointer">
+                    <input type="radio" name={`${ids}-variant`} checked={variant === v.id}
+                           onChange={() => setVariant(v.id)} />
+                    {v.label}
+                  </label>
+                ))}
+                {variant && (
+                  <p className="text-[10.5px] text-muted" data-testid="report-variant-rule">
+                    {variantChoices.find(v => v.id === variant)?.rule}
+                  </p>
+                )}
+              </>
+            )}
+          </fieldset>
+        )}
+
         <fieldset className="flex flex-col gap-1 min-w-0" disabled={pending}>
           <legend className="text-[10.5px] font-medium text-muted">
             Sections <span className="font-normal">(none checked = all)</span>
@@ -246,8 +318,51 @@ export function GenerateReportDialog({
           />
         </div>
 
+        {project && (
+          <section className="flex flex-col gap-1" aria-labelledby={`${ids}-charts`} data-testid="report-charts-list">
+            <h3 id={`${ids}-charts`} className="text-[10.5px] font-medium text-muted">Charts added from results</h3>
+            {!saved.loaded ? null : saved.charts.length === 0 ? (
+              <p className="text-[11.5px] text-muted">
+                No charts added yet. Use "Add to report" on a chart in Results.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1 max-h-[200px] overflow-y-auto pr-1">
+                {saved.charts.map(c => (
+                  <li key={c.id} className="flex items-start justify-between gap-2 text-[11.5px]">
+                    <span className="min-w-0">
+                      <span className="block text-text [overflow-wrap:anywhere]">{c.title}</span>
+                      <span className="block text-[10.5px] text-muted font-mono [overflow-wrap:anywhere]">{c.source_line}</span>
+                      {(c.out_of_date_when_added || c.earlier_solve) && (
+                        <span className="block text-[10.5px] text-muted">
+                          {[c.out_of_date_when_added && 'Out of date when added', c.earlier_solve && 'From an earlier solve']
+                            .filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="shrink-0 inline-flex items-center gap-1 text-muted hover:text-danger"
+                      aria-label={`Remove ${c.title} from report`}
+                      onClick={async () => {
+                        try {
+                          await removeChart(project, c.id)
+                          toast.success('Removed from report')
+                        } catch (err) {
+                          toast.error(reportChartErrorMessage(err, saved.limit))
+                        }
+                      }}
+                    >
+                      <Trash2 size={11} aria-hidden="true" /> Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
         {error && (
-          <p className="text-[11.5px] text-danger" data-testid="generate-error" role="alert">{error}</p>
+          <p className="text-[11.5px] text-danger" data-testid="generate-error" role="alert">{error}{isNoLlmRefusal(errorSource) && <> <AddLlmProfileLink /></>}</p>
         )}
 
         <div className="flex justify-end gap-2 mt-1">

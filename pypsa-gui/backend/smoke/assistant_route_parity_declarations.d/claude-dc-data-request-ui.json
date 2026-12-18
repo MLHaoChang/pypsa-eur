@@ -1,0 +1,4 @@
+{"limitations": [
+ {"method": "GET", "path": "/api/projects/{name}/study-chain/data-request", "reason": "binary-transfer"},
+ {"method": "POST", "path": "/api/projects/{name}/study-chain/data-request", "reason": "binary-transfer"}
+]}

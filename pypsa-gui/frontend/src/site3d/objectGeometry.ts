@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { partShape, partMatrix } from './partGeometry'
 import { toScene } from './scene'
 import type { Anchors, Part } from './templates'
+import { colourOf } from '../utils/cssTokens'
 
 export interface ObjectGeometry {
   /** Every non-rotor part, merged; null when nothing is left (all heroed). */
@@ -28,7 +29,7 @@ function placed(parts: Part[], color: string, offset?: [number, number, number])
   const pieces = parts.map(p => {
     const g = partShape(p).applyMatrix4(partMatrix(p))
     if (shift) g.applyMatrix4(shift)
-    const c = new Color(p.color ?? color)
+    const c = new Color(colourOf(p.color ?? color))
     const n = g.getAttribute('position').count
     const rgb = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) { rgb[i * 3] = c.r; rgb[i * 3 + 1] = c.g; rgb[i * 3 + 2] = c.b }

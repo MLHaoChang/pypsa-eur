@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): the FMEA tab shows the FMECA worksheet (DC study chain 16). Expert gets the full table, its key and a ``.xlsx`` download. Guided gets one plain sentence per single point of failure, with its redundancy step. A network without exactly one critical bus reads "not applicable".

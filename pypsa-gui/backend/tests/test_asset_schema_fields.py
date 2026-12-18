@@ -30,7 +30,17 @@ CUSTOM_COLUMNS = {
 
 # M5: GUI columns one class's create model declares (models/schemas.py `BusCreate.country`, `CarrierCreate.unit`,
 # `GlobalConstraintCreate.carrier`), allowed for that class only.
-CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value"}, "Carrier": {"unit"},
+CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value", "lost_production_value",
+                           # Grid-to-process issue 15: the heat and steam level.
+                           "temperature_c", "pressure_bar"}, "Carrier": {"unit"},
+                   # Typed-cost-units issue 02: the declared DC/AC ratio (models/process_unit.py).
+                   # homer-parity 02a: the fuel curve; 02b: the run-hour pair (services/fuel_curve.py).
+                   "Generator": {"process_role", "dc_ac_ratio", "fuel_curve_slope", "fuel_curve_no_load", "fuel_price",
+                                 "om_cost_per_run_hour", "lifetime_run_hours",
+                                 # DGS-EXTRAS-1: the harmonic screen's inputs and the slack's grid strength.
+                                 "rated_mva", "harmonic_source", "harmonic_spectrum",
+                                 "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"},
+                   "Load": {"rated_mva", "harmonic_source", "harmonic_spectrum"},
                    "GlobalConstraint": {"carrier"},
                    # Grid-to-process ticket 02: the process-unit columns (models/energy_hub.py EH_CUSTOM_COLUMNS).
                    "Link": {"eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t",
@@ -38,6 +48,12 @@ CUSTOM_BY_CLASS = {"Bus": {"country", "mwh_per_t", "product_value"}, "Carrier": 
                             "rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter",
                             "flicker_step_mva", "flicker_changes_per_min",
                             "single_phase_share",
+                            # Grid-to-process issue 18: the motor-start screen's columns.
+                            "motor_kw", "start_method", "i_start_pu",
+                            # Grid-to-process issue 12b: the dip and restart screens' columns.
+                            "ride_through_curve", "restart_time_h",
+                            # Grid-to-process issue 15: a heat or steam device's reach.
+                            "max_supply_temp_c", "max_pressure_bar",
                             # PyPSA registers extra ports on first use (`pypsa.constants.RE_PORTS_GE_2`).
                             "bus2", "bus3", "bus4", "efficiency2", "efficiency3", "efficiency4"}}
 

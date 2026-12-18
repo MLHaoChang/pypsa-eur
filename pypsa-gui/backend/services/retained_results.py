@@ -26,8 +26,24 @@ from collections.abc import Callable
 from fastapi import HTTPException
 
 from services import run_evidence
+from services import not_kept
+from services.results import dispatch_digest, prices_digest
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Digest:
+    """A digest family's module (services/results/*_digest.py) on its adapter.
+
+    `build` digests the live network ({'status': 'ok', ...} or unavailable with
+    a reason); `for_kind` is one get_results kind's answer from a digest;
+    `fields` are what it keeps, named when a run_id read asks for more.
+    """
+
+    build: Callable[[], dict]
+    for_kind: Callable[[dict, str], Any]
+    fields: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -39,9 +55,9 @@ class Retained:
     read did not answer (no section is stored: the run then refuses).
     `refusal` is the unavailable_kind a past run without the section answers.
     `kinds` are the get_results kinds the section keeps (none for other reads).
-    `digest` builds the section from the live network when it keeps a bounded
-    digest rather than the reads themselves; a run_id read of its kinds then
-    answers that digest for the current run too, so a run has one shape.
+    `digest` is set when the section keeps a bounded digest rather than the
+    reads themselves; a run_id read of its kinds then answers that digest for
+    the current run too, so a run has one shape.
     """
 
     section: str
@@ -49,7 +65,7 @@ class Retained:
     refusal: str
     label: str
     kinds: tuple[str, ...] = ()
-    digest: Callable[[], dict] | None = None
+    digest: Digest | None = None
 
 
 def _capture_loadflow(token: dict) -> dict | None:
@@ -64,6 +80,8 @@ def _capture_loadflow(token: dict) -> dict | None:
 SUMMARY_SECTION = 'results_summary'
 CAPACITY_SECTION = 'results_capacity'
 DISPATCH_SECTION = 'results_dispatch'
+PRICES_SECTION = 'results_prices'
+EMISSIONS_SECTION = 'results_emissions'
 
 
 def _capture_kinds(kinds: tuple[str, ...]) -> dict | None:
@@ -94,19 +112,46 @@ def _results_family(section: str, refusal: str, label: str, kinds: tuple[str, ..
 
 def _dispatch_digest() -> dict:
     from services.pypsa_service import PyPSAService
-    from services.results.dispatch_digest import dispatch_digest
 
-    return dispatch_digest(PyPSAService.get_network())
+    return dispatch_digest.dispatch_digest(PyPSAService.get_network())
+
+
+def _prices_digest() -> dict:
+    """The Prices tab's reads: the prices digest, price_drivers as the route serves it."""
+    from routers.results import _result_df
+    from services import chat_tools
+    from services.pypsa_service import PyPSAService
+
+    drivers = chat_tools._payload_or_no_data(
+        'price_drivers', chat_tools._resolve_results_handler('price_drivers')(),
+        chat_tools._RESULTS_NO_DATA_MESSAGE)
+    return prices_digest.prices_digest(
+        PyPSAService.get_network(), result_df=_result_df, price_drivers=drivers,
+        solver_state=PyPSAService.get_solver_state())
+
+
+def _digest_family(section: str, label: str, kinds: tuple[str, ...], build: Callable[[], dict],
+                   module) -> Retained:
+    return Retained(section, lambda token: _capture_digest(build),
+                    'historical_results_unavailable', label, kinds,
+                    Digest(build, module.for_kind, module.FIELDS))
 
 
 def _capture_digest(build: Callable[[], dict]) -> dict | None:
-    """A digest family's section, under the same rule as `_capture_kinds`."""
+    """A digest family's section, under the same rule as `_capture_kinds`.
+
+    A digest that cannot be built for this run (NOT_KEPT_REASONS) keeps a
+    not_kept stub naming its reason, the one the live read names too.
+    """
     from services.workflow_tools import solve_freshness
 
     if solve_freshness().get('results_current') is not True:
         return None
     out = build()
-    return out if out.get('status') == 'ok' else None
+    if out.get('status') == 'ok':
+        return out
+    reason = out.get('reason')
+    return run_evidence.not_kept_stub(reason) if reason in not_kept.WHY else None
 
 
 ADAPTERS: tuple[Retained, ...] = (
@@ -117,9 +162,12 @@ ADAPTERS: tuple[Retained, ...] = (
     # cost_breakdown, the Capacity Expansion tab's other read, is kept with Summary.
     _results_family(CAPACITY_SECTION, 'historical_results_unavailable', 'capacity results',
                     ('economics_by_carrier',)),
-    Retained(DISPATCH_SECTION, lambda token: _capture_digest(_dispatch_digest),
-             'historical_results_unavailable', 'dispatch results',
-             ('generators', 'storage_dispatch'), _dispatch_digest),
+    _digest_family(DISPATCH_SECTION, 'dispatch results', ('generators', 'storage_dispatch'),
+                   _dispatch_digest, dispatch_digest),
+    _digest_family(PRICES_SECTION, 'price results', ('prices', 'price_drivers'),
+                   _prices_digest, prices_digest),
+    _results_family(EMISSIONS_SECTION, 'historical_results_unavailable', 'emissions results',
+                    ('emissions',)),
 )
 
 # get_results kind -> the one section that keeps it.
@@ -133,9 +181,11 @@ def adapter(section: str) -> Retained:
 def capture(ctx: Any, token: dict) -> tuple[dict[str, dict], list[str]]:
     """Every family's section for a completed run, and the ones not captured.
 
-    Binds the run's project context and actor once. A failure, a refusal or a
-    section over the store's size cap stores nothing for that family (an
-    oversized section would refuse the whole manifest).
+    Binds the run's project context (request and turn cell) and actor once,
+    so every read sees that context, never the caller's. A failure or a refusal
+    stores nothing for that family. A section over the store's size cap (which
+    would refuse the whole manifest) and a digest that cannot be built store a
+    not_kept stub naming why. A stub is counted as not captured too.
     """
     from services import chat_tools
     from services.pypsa_service import PyPSAService
@@ -143,6 +193,9 @@ def capture(ctx: Any, token: dict) -> tuple[dict[str, dict], list[str]]:
     sections: dict[str, dict] = {}
     missed: list[str] = []
     binding = PyPSAService.bind_request_context(ctx)
+    # A turn cell outranks the request binding; a fresh one holds this run's
+    # context, so a caller's cell (another project's turn) is never read.
+    cell = PyPSAService.bind_turn_cell()
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(token.get('actor_id'))
     try:
@@ -152,16 +205,18 @@ def capture(ctx: Any, token: dict) -> tuple[dict[str, dict], list[str]]:
             except Exception:  # noqa: BLE001 — a capture failure never breaks a solve
                 logger.exception('%s capture failed for %s', a.section, token.get('run_id'))
                 out = None
-            if out is not None and len(run_evidence._json_bytes(out)) > run_evidence.MAX_SECTION_BYTES:
+            size = None if out is None else len(run_evidence._json_bytes(out))
+            if size is not None and size > run_evidence.MAX_SECTION_BYTES:
                 logger.warning('%s for %s exceeds the section cap; not kept',
                                a.section, token.get('run_id'))
-                out = None
-            if out is None:
+                out = run_evidence.not_kept_stub(run_evidence.OVER_SECTION_CAP, size)
+            if out is None or out.get('status') == run_evidence.NOT_KEPT:
                 missed.append(a.section)
-            else:
+            if out is not None:
                 sections[a.section] = out
     finally:
         chat_tools.set_acting_user(previous)
+        PyPSAService._turn_cell.reset(cell)
         PyPSAService.reset_request_context(binding)
     return sections, missed
 
@@ -181,11 +236,22 @@ def historical(section: str, run_id: str) -> tuple[dict | None, dict | None]:
         return run_evidence.get_run_evidence(run_id, section), None
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if detail.get('section_status') == run_evidence.NOT_KEPT:
+            reason = detail.get('reason')
+            why = not_kept.why(reason)
+            extra = ({} if detail.get('section_bytes') is None
+                     else {'section_bytes': detail['section_bytes']})
+            return None, unavailable(
+                a.refusal,
+                f'No {a.label} was kept for this run: {why}. '
+                'The current results are not this run.',
+                run_id=run_id, reason=reason, section_status=run_evidence.NOT_KEPT,
+                scope='historical', **extra)
         if detail.get('error_kind') in ('run_not_found', 'evidence_unavailable'):
             return None, unavailable(
                 a.refusal,
                 f'No {a.label} was kept for this run: it was solved before {a.label} was '
-                'captured, ran outside a chat-started solve, or its section is missing, '
+                'captured, ran outside a chat-started or queued solve, or its section is missing, '
                 'corrupt or not finished. The current results are not this run.',
                 run_id=run_id, reason=detail.get('reason') or detail.get('error_kind'),
                 scope='historical')
@@ -215,7 +281,7 @@ def run_binding(run_id: str) -> tuple[dict | None, dict]:
     n = PyPSAService.get_network()
     # None = unknown: a run without a recorded fingerprint cannot be compared.
     changed = None if not isinstance(recorded, str) else (
-        recorded != workflow_tools._network_input_fingerprint(PyPSAService.get_active_context()))
+        recorded != workflow_tools.matching_input_fingerprint(PyPSAService.get_active_context(), recorded))
     if (record.get('status') == 'completed' and changed is False
             and latest and latest[0]['run_id'] == run_id
             and getattr(n, 'meta', {}).get('assistant_solve_input_fingerprint') == recorded):

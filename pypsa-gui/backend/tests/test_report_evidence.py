@@ -20,6 +20,7 @@ from pathlib import Path
 import pypsa
 
 from models.energy_hub import REPORT_SECTIONS
+from services import figure_words as FW
 from services.adequacy.study_report import SECTION_ORDER, build_study_report
 from services.reports import formatting as F
 from services.reports.evidence import (
@@ -433,7 +434,7 @@ def test_none_in_payload_never_renders_as_zero_in_any_cell():
     assert cert["EUE interval"] == F.NOT_ESTABLISHED
     sizing_total = ev.tables["sizing"].rows[-1]
     assert sizing_total[0] == "Total" and sizing_total[1] == F.NOT_ESTABLISHED
-    lole = next(r for r in ev.tables["headline"].rows if r[0].startswith("MC LOLE"))
+    lole = next(r for r in ev.tables["headline"].rows if r[0] == FW.label("expected_shortfall"))
     assert lole[1] == F.NOT_ESTABLISHED
     # A pipeline stage with no note is an empty cell, never a zero; its
     # solves are the ints the runner recorded.
@@ -527,6 +528,35 @@ def test_slice_for_adequacy_section_carries_caveat_and_its_disclosures():
     assert not any("reserve margin" in d for d in piece["required_disclosures"])
     keys = _all_keys(piece)
     assert "margin" not in keys and "top" not in keys
+
+
+def test_a_legacy_fmea_top_is_captioned_and_charted_per_horizon(monkeypatch):
+    """LC-30: a report saved before the per-year basis says so in the table
+    caption and on the Pareto axis; a current one reads €/yr."""
+    from services.reports.evidence import fmea_top_modes
+    from services.reports.figures import fmea_pareto_png
+    import services.reports.figures as FIG
+
+    legacy = {"rows": [{"mode_id": "link:L1:forced_outage", "name": "L1",
+                        "criticality_eur_per_year": 5.0}]}
+    current = {"rows": [{**legacy["rows"][0], "criticality_basis": "annualised"}]}
+    assert _t_fmea_top(legacy).caption.startswith(
+        "Saved before FMEA criticality was put on a per-year basis")
+    assert "per-year basis" not in _t_fmea_top(current).caption
+    assert [m["criticality_basis"] for m in fmea_top_modes(legacy)] == ["per_horizon_legacy"]
+
+    seen = []
+    real = FIG._style_axis
+
+    def spy(ax, mpl, **kw):
+        seen.append(kw.get("xlabel"))
+        return real(ax, mpl, **kw)
+
+    monkeypatch.setattr(FIG, "_style_axis", spy)
+    fmea_pareto_png(fmea_top_modes(legacy))
+    fmea_pareto_png(fmea_top_modes(current))
+    assert seen == ["Criticality (€ per modelled horizon, saved before the per-year basis)",
+                    "Criticality (€/yr)"]
 
 
 def test_fmea_top_modes_reads_the_per_class_shape_master_writes():

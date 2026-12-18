@@ -497,6 +497,19 @@ def test_a_refresh_copies_the_resolved_ratings_into_the_campus_file(ext_hub):
     assert (p_mw["from"], p_mw["to"]) == (pytest.approx(10.0), pytest.approx(20.0))
 
 
+def test_a_lumped_unit_the_user_renamed_is_still_refreshed_by_its_pypsa_name(ext_hub):
+    """DC 14b: one unit on each side is matched by pypsa_name, as before;
+    only an element split over several units is matched by campus id."""
+    spec = yaml.safe_load((ce.campus_dir(ext_hub) / ce.CAMPUS_FILE).read_text())
+    units = spec["campus"]["units"]
+    units["STORE_A"] = units.pop("BESS")
+    ce.save_campus(ext_hub, yaml.safe_dump(spec, sort_keys=False))
+    _resolve(ext_hub, bess=20.0)
+    refreshed = cic.refresh_ratings(ext_hub)
+    after = _campus(ext_hub)["units"]
+    assert "BESS" not in after and after["STORE_A"]["p_mw"]["value"] == pytest.approx(20.0)
+    assert {r["unit"] for r in refreshed} == {"STORE_A"}
+
 def test_a_unit_the_solve_newly_builds_is_added(ext_hub):
     assert "PV2" not in _campus(ext_hub)["units"]                  # built at 0 MW in the first draft
     _resolve(ext_hub, pv2=5.0)

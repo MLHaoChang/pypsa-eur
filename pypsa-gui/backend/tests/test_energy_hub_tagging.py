@@ -198,10 +198,11 @@ def test_normaliser_is_idempotent_and_only_touches_present_columns():
 
 
 def test_whitelist_shape():
-    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link"}
+    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link", "StorageUnit"}
     assert set(EH_CUSTOM_COLUMNS["Bus"]) == {
         "eh_poc", "eh_critical", "eh_sk_mva", "eh_ibr_mva"}
     assert set(EH_CUSTOM_COLUMNS["Link"]) == {"eh_role"}
+    assert set(EH_CUSTOM_COLUMNS["StorageUnit"]) == {"eh_bess_role"}
 
 
 # ── readiness preflight: predicts what the driver then does ─────────────────
@@ -474,6 +475,10 @@ _P24_READINESS_KEYS = {"pack_defaults", "outage_units", "import_p_nom_mw"}
 # E2E slice 8 (additive): the import firm in every period of a connection
 # energized in steps; None without an energization schedule.
 _E2E_READINESS_KEYS = {"import_firm_mw"}
+# DC chain 04 (additive): the battery roles; present only when the network uses them.
+_BESS_ROLE_READINESS_KEYS = {"bess_roles"}
+# template-e2e 65 (additive): the pack's own values for the Expert panel's blank fields.
+_PACK_VALUES_READINESS_KEYS = {"pack_values"}
 
 
 def _datacenter_readiness(client, install_network, **over):
@@ -485,6 +490,11 @@ def _datacenter_readiness(client, install_network, **over):
                            / "project_templates"))
     import eh_templates as TPL
     n = TPL.build_eh_datacenter()
+    if "import_p_nom_mw" in over:
+        # template-e2e 02d: a weak-grid preview's cap is the network's
+        # connection limit (an explicit cap that is not it is refused, as the
+        # study refuses it), so a test cap is set on the import Link itself.
+        n.links.loc[n.links.eh_role == "grid_import", "p_nom"] = over["import_p_nom_mw"]
     install_network(n)
     meta = TPL.TEMPLATE_META["eh_datacenter"]
     overrides = {**meta["pack_overrides"], **over}
@@ -495,9 +505,56 @@ def _datacenter_readiness(client, install_network, **over):
     return r.json(), TPL.build_eh_datacenter(), meta, overrides
 
 
+def test_readiness_pack_values_follow_the_pack_with_literal_values(
+        client, install_network):
+    # Overrides move every value off its default, so a swapped key or a
+    # dropped branch in _pack_values shows as a wrong literal.
+    body, _n, _meta, _ov = _datacenter_readiness(
+        client, install_network, import_p_nom_mw=33.0,
+        import_energy_mwh_per_year=1234.0,
+        levers={"storage_duration": False, "import_cap": True,
+                "import_energy": True, "redundancy": False})
+    pv = body["pack_values"]
+    assert pv["import_p_nom_mw"] == 33.0
+    assert pv["import_energy_mwh_per_year"] == 1234.0
+    assert pv["mc_seed"] == 0
+    assert pv["dsr_buses"] == []
+    assert pv["levers"] == {"storage_duration": False, "import_cap": True,
+                            "import_energy": True, "redundancy": False}
+    body, *_ = _datacenter_readiness(
+        client, install_network,
+        levers={"storage_duration": True, "import_cap": False,
+                "import_energy": False, "redundancy": True})
+    assert body["pack_values"]["levers"] == {
+        "storage_duration": True, "import_cap": False,
+        "import_energy": False, "redundancy": True}
+
+
+def test_pack_values_import_cap_prefers_the_pack_over_the_link_rating():
+    import pandas as pd
+    from types import SimpleNamespace
+    from services.adequacy.eh_readiness import _pack_values
+    from services.adequacy.eh_study_runner import _PACK_FACTORY
+
+    net = SimpleNamespace(links=pd.DataFrame({"p_nom": [40.0, 15.0]},
+                                             index=["a", "b"]))
+    pack = _PACK_FACTORY["weak_flexible"]()
+    with_cap = pack.model_copy(update={"import_overlay": pack.import_overlay
+                                       .model_copy(update={"import_p_nom_mw": 50.0})})
+    no_cap = pack.model_copy(update={"import_overlay": pack.import_overlay
+                                     .model_copy(update={"import_p_nom_mw": None})})
+    assert _pack_values(with_cap, net, ["a", "b"])["import_p_nom_mw"] == 50.0
+    assert _pack_values(no_cap, net, ["a", "b"])["import_p_nom_mw"] == 55.0
+    assert _pack_values(no_cap, net, [])["import_p_nom_mw"] is None
+    # a non-default seed reaches the payload as itself (the packs' own is 0)
+    assert _pack_values(pack.model_copy(update={"mc_seed": 7}), net, [])["mc_seed"] == 7
+
+
 def test_readiness_p24_keys_are_additive(client, install_network):
     body, _n, _meta, _ov = _datacenter_readiness(client, install_network)
-    assert set(body) == _PRE_P24_READINESS_KEYS | _P24_READINESS_KEYS | _E2E_READINESS_KEYS
+    assert set(body) == (_PRE_P24_READINESS_KEYS | _P24_READINESS_KEYS
+                         | _E2E_READINESS_KEYS | _BESS_ROLE_READINESS_KEYS
+                         | _PACK_VALUES_READINESS_KEYS)
     assert body["import_firm_mw"] is None          # the single-year campus has no schedule
     # the pre-existing keys keep their shape and values on the template
     assert body["archetype"] == "weak_flexible"
@@ -588,7 +645,8 @@ def test_readiness_import_p_nom_mw_sums_the_import_links(
     assert links
     # the pack's import overlay (import_p_nom_mw = 40) is what would run
     assert body["import_p_nom_mw"] == pytest.approx(ov["import_p_nom_mw"])
-    # ... also when it differs from the rating on the network itself
+    # ... and it follows the network's connection limit, not the template's
+    # rating (template-e2e 02d)
     raw = float(n.links.loc[links, "p_nom"].sum())
     capped, *_ = _datacenter_readiness(client, install_network,
                                        import_p_nom_mw=25.0)

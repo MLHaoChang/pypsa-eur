@@ -59,6 +59,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import math
 import logging
 import pathlib
 import threading
@@ -77,6 +78,7 @@ from models.study import (
     FindingsHashes,
     OptionResult,
 )
+from services import dirty_state, project_write_gate
 from services.pypsa_service import PyPSAService
 from services.study import forks as study_forks
 from services.study import library as study_library
@@ -132,18 +134,48 @@ class SolveDeadlineExceeded(RuntimeError):
 class RunRefused(RuntimeError):
     """The run is refused before anything starts. `status` is the HTTP code."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, extra: dict | None = None):
         super().__init__(f"{code}: {message}")
         self.status = status
         self.code = code
         self.message = message
+        self.extra = extra or {}
 
     @property
     def detail(self) -> dict:
-        return {"error_kind": self.code, "message": self.message}
+        return {**self.extra, "error_kind": self.code, "message": self.message}
 
 
 # ── context plumbing ──────────────────────────────────────────────────────
+
+# Project-viewer-role 02: runs refused because their requester lost edit
+# access mid-run, by (base project id, study id, kind). Nothing of a refused
+# run is written into the project, and the base context is dropped once the
+# run releases it, so this is where its status reads find the refusal. A run
+# finished on disk after it wins (`refused_or_saved`); a restart forgets it.
+_REFUSED: dict[tuple[str, str, str], dict] = {}
+_REFUSED_LOCK = threading.Lock()
+
+
+def remember_refusal(base_uuid, study_id: str, kind: str, record: dict) -> None:
+    with _REFUSED_LOCK:
+        _REFUSED[(str(base_uuid), study_id, kind)] = dict(record)
+
+
+def refused_or_saved(base_uuid, study_id: str, kind: str, saved):
+    """The refused run's record when it is newer than `saved` (the last one on
+    disk), else `saved`."""
+    with _REFUSED_LOCK:
+        refused = _REFUSED.get((str(base_uuid), study_id, kind))
+    if refused is None:
+        return saved
+    finished = saved.get("finished_at") if isinstance(saved, dict) else None
+    # A malformed saved timestamp reads as older (review-gk: never a 500).
+    if (isinstance(finished, (int, float)) and not isinstance(finished, bool)
+            and math.isfinite(finished) and finished > refused["finished_at"]):
+        return saved
+    return dict(refused)
+
 
 def _on_ctx(ctx, fn, *args, **kwargs):
     """Call ``fn`` with ``ctx`` as the active context, without leaking it."""
@@ -151,6 +183,45 @@ def _on_ctx(ctx, fn, *args, **kwargs):
         PyPSAService.bind_request_context(ctx)
         return fn(*args, **kwargs)
     return contextvars.copy_context().run(run)
+
+
+def refuse_unlocated(network, base_dir, *, ctx=None) -> None:
+    """STUDY-GATE-1: a study solves the base project's network, so a base with no
+    site location is refused like a run (422 `site_location_missing`, the one
+    predicate of `services/site_location.py`), on the network the study will
+    solve and before any worker or run record exists. With ``ctx`` the network is
+    read under that context's network lock (non-blocking, as `active_refusal`
+    does), since a resident base may be under edit."""
+    from services import site_location
+
+    if ctx is None:
+        refusal = site_location.refusal(network, base_dir)
+    else:
+        def read():
+            lock = PyPSAService.get_lock()
+            if lock.acquire(blocking=False):
+                try:
+                    return site_location.refusal(ctx.network, base_dir)
+                finally:
+                    lock.release()
+            return site_location.refusal(ctx.network, base_dir)
+        refusal = _on_ctx(ctx, read)
+    if refusal:
+        extra = {k: v for k, v in refusal.items() if k not in ("error_kind", "message")}
+        raise RunRefused(422, refusal["error_kind"], refusal["message"], extra)
+
+
+def release_unlocated_base(ctx, base_dir, key: str, registered: bool) -> None:
+    """The gate for a start that already holds the base context (`base_context`
+    succeeded). A refusal on a context this start registered itself drops it and
+    lifts its cap exemption in ONE critical section (`release_study_owned`), never
+    unmark-then-leave-resident (BC-S6-v2-2)."""
+    try:
+        refuse_unlocated(None, base_dir, ctx=ctx)
+    except RunRefused:
+        if registered:
+            PyPSAService.release_study_owned(key, drop=True)
+        raise
 
 
 def base_context(base_row):
@@ -245,6 +316,15 @@ def _opt_value(value) -> float | None:
     return v if v == v and abs(v) != float("inf") else None
 
 
+def system_cost(n) -> float | None:
+    """A solved network's system cost: the LP objective plus its constant
+    (None without an objective). The one reading the run and the
+    supply-architecture comparison share."""
+    objective = _opt_value(getattr(n, "objective", None))
+    const = _opt_value(getattr(n, "objective_constant", 0.0)) or 0.0
+    return None if objective is None else objective + const
+
+
 def _read_option(n, cfg, opt, fidelity: Fidelity, currency_year, *, compiled) -> dict:
     """
     One option's outcome, from the fork's live frames and its own config.
@@ -258,6 +338,11 @@ def _read_option(n, cfg, opt, fidelity: Fidelity, currency_year, *, compiled) ->
     from services.study import engine_adapter
 
     detail: dict[str, Any] = {"option_id": opt.option_id, "caveats": []}
+    # assistant-assurance 17: an integer (MIP) solve's bus prices are 0.0, not
+    # prices; the report reads this to withhold the figures priced at them.
+    from harness.solve_validity import mip_price_limit
+    if (price_limit := mip_price_limit(n, cfg)) is not None:
+        detail["price_limit"] = price_limit  # only when set: an LP's detail is unchanged
     bill = engine_adapter.bill(n, compiled, fidelity=fidelity)
     detail["bill"] = bill.model_dump(mode="json")
     try:
@@ -281,7 +366,7 @@ def _read_option(n, cfg, opt, fidelity: Fidelity, currency_year, *, compiled) ->
     try:
         from services.results.asset_economics import compute_asset_economics
 
-        econ = compute_asset_economics(n, cfg, result_df=_live_result_df)
+        econ = compute_asset_economics(n, cfg, result_df=_live_result_df, price_limit=price_limit)
         if econ is None:
             raise LookupError("asset economics answered no data for this network")
         # The per-class keys `compute_asset_economics` returns (gate S4 BC-S4-5),
@@ -292,6 +377,8 @@ def _read_option(n, cfg, opt, fidelity: Fidelity, currency_year, *, compiled) ->
             for cls in _ECON_CLASSES}
         detail["asset_economics"]["capital_costs_available"] = econ.get(
             "capital_costs_available")
+        if econ.get("price_limit"):  # only when set: an LP's record is unchanged
+            detail["asset_economics"]["price_limit"] = econ["price_limit"]
         present = [a for a, df in ((packs.BATTERY_NAME, n.storage_units),
                                    (packs.PV_NAME, n.generators)) if a in df.index]
         found = {row.get("name") for cls in _ECON_CLASSES
@@ -334,18 +421,16 @@ def _read_option(n, cfg, opt, fidelity: Fidelity, currency_year, *, compiled) ->
                                             **({} if p is not None else {"p_nom_opt": "not_solved"})}))
         _classify(g, packs.PV_NAME)
 
-    objective = _opt_value(getattr(n, "objective", None))
-    const = _opt_value(getattr(n, "objective_constant", 0.0)) or 0.0
-    system_cost = None if objective is None else objective + const
+    cost = system_cost(n)
     annual = bill.annual_bill
     flags = {}
-    if system_cost is None:
+    if cost is None:
         flags["system_cost"] = "no_objective"
     if annual is None:
         flags["bill"] = (bill.unavailable.get("annual_bill") or "not_computed")
     result = OptionResult(
         option_id=opt.option_id, label=opt.label, solve_status="ok",
-        sizes=sizes, system_cost=system_cost, bill=annual,
+        sizes=sizes, system_cost=cost, bill=annual,
         delta_vs_baseline=_delta_not_yet(), fidelity=fidelity,
         currency_year=currency_year, unavailable=flags,
     )
@@ -443,6 +528,7 @@ def start_study_run(study_id: str, fidelity: Fidelity | str, *, base_row,
         if registered:
             PyPSAService.unmark_study_owned(key)
         raise
+    release_unlocated_base(ctx, base_dir, key, registered)
     stop_event = threading.Event()
     record: dict[str, Any] = {
         "status": "running", "study": STUDY_KEY, "study_id": study_id,
@@ -457,8 +543,13 @@ def start_study_run(study_id: str, fidelity: Fidelity | str, *, base_row,
         # U2 WP6: the minted export series the forks are bound to and the
         # compiled commercial config's digest (set by the worker).
         "export_series": None, "commercial_digest": None,
+        # LC-40: captured on the next line, BEFORE the study starts.
+        "network_revision": None,
         "thread": None, "stop_event": stop_event,
     }
+    # Same thread, before the Thread, the lock and the registry insert, so no
+    # reader sees this record's None (see `dirty_state.capture`).
+    dirty_state.capture(record, ctx)
     worker_args = dict(study_id=study_id, base_row_id=base_uuid,
                        base_dir=base_dir, user_id=user_id, fidelity=fidelity,
                        record=record, stop_event=stop_event, ctx=ctx,
@@ -509,7 +600,8 @@ def start_study_run(study_id: str, fidelity: Fidelity | str, *, base_row,
                     _on_ctx(ctx, campaign.end, "the worker did not start")
                 _release_base(key, registered)
                 raise
-            record["campaign"] = _on_ctx(ctx, campaign.record, STUDY_KEY, solves)
+            record["campaign"] = _on_ctx(ctx, campaign.record, STUDY_KEY, solves,
+                                       network_revision=record["network_revision"])
     finally:
         lock.release()
     return {"status": "running", "study_id": study_id, "fidelity": fidelity.value,
@@ -623,10 +715,13 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
     finance_digests: dict[str, str | None] = {}
     finance_refused: dict[str, tuple[str, str]] = {}
     status, error = "failed", None
+    view_only = False  # the run met a `RequesterViewOnly` (project-viewer-role 02)
     study = None
+    prior_options: list[str] | None = None  # restored when the run is refused
     try:
         base_row = db.get(Project, _uuid(base_row_id))
         study = store.load_study(base_dir, study_id)
+        prior_options = list(study.option_projects)
         question = Q.get_question(study.question_id)
         library = packs.library_for(ledger)
         # The ledger and intake captured when the run started (BC-S4-2), not
@@ -646,6 +741,7 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
         from services.study import compile as study_compile
 
         idx = packs.snapshots_for(intake)
+        project_write_gate.check_requester(user_id, base_row_id)
         try:
             ref = study_compile.mint_export_series(
                 db, base_row.org_id, base_uuid=base_row_id, study_id=study_id,
@@ -693,10 +789,14 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
             flags = export_cycling_flags(issues)
             if flags:
                 preflight_flags[opt.option_id] = flags
+            # Project-viewer-role 02: the requester's role is read again
+            # before each fork is written into the project.
+            project_write_gate.check_requester(user_id, base_row_id)
             row = study_forks.create_option_fork(
                 db, user_id, base_row=base_row, study_id=study_id,
                 option_id=opt.option_id, network=net, solver_config=cfg)
             created.append((opt, row, cfg))
+        project_write_gate.check_requester(user_id, base_row_id)
         with store.WRITE_LOCK:
             study = store.load_study(base_dir, study_id)
             study = study.model_copy(update={
@@ -765,6 +865,8 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
                 break
         status = ("aborted" if stop_event.is_set()
                   else "failed" if error is not None else "done")
+    except project_write_gate.RequesterViewOnly as exc:
+        error, status, view_only = str(exc), "failed", True
     except Exception as exc:  # noqa: BLE001 — recorded on the run
         logger.exception("decision study %s run failed", study_id)
         error = f"{type(exc).__name__}: {exc}"
@@ -785,7 +887,8 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
         try:
             final = _finish(db, ctx, record, study_id=study_id, base_row_id=base_row_id,
                             base_dir=base_dir, created=created, outcomes=outcomes,
-                            fidelity=fidelity, status=status, error=error,
+                            fidelity=fidelity, status=status, error=error, user_id=user_id,
+                            view_only=view_only, prior_options=prior_options,
                             run_ledger=ledger, run_intake=intake,
                             preflight_flags=preflight_flags)
         except Exception as exc:  # noqa: BLE001
@@ -831,16 +934,38 @@ def _flag_codes(preflight_flags: dict[str, list[str]] | None) -> list[str]:
     return list(dict.fromkeys(c for codes in (preflight_flags or {}).values() for c in codes))
 
 
+def _fork_exists(db, project_id: str) -> bool:
+    from db.models import Project
+
+    try:
+        return db.get(Project, _uuid(project_id)) is not None
+    except ValueError:  # a malformed id names no project
+        return False
+
+
 def _finish(db, ctx, record, *, study_id, base_row_id, base_dir, created, outcomes,
             fidelity, status, error, run_ledger, run_intake,
-            preflight_flags: dict[str, list[str]] | None = None) -> dict:
+            preflight_flags: dict[str, list[str]] | None = None, user_id,
+            view_only: bool = False, prior_options: list[str] | None = None) -> dict:
     """
     Remove unsolved forks, write the findings and the run record; return the
     live record's terminal fields, which the worker publishes after release.
+
+    A requester who may no longer write the base project (made a viewer, or
+    removed, mid-run: project-viewer-role 02) gets nothing written: every fork
+    goes, no findings or run record land, and the study's `option_projects`,
+    which the run saved while its requester could still write, is put back as
+    it was before the run (`prior_options`), less any fork the run replaced. The refusal is kept in memory
+    (`remember_refusal`) for `get_study_run`.
     """
-    solved_rows = {o.option_id: r for o, r, _c in created
-                   if outcomes.get(o.option_id, {}).get("result") is not None
-                   and outcomes[o.option_id]["result"].solve_status == "ok"}
+    # A refusal the run already met stays final, whatever a second read says.
+    refused = view_only or project_write_gate.requester_may_not_write(user_id, base_row_id)
+    if refused:
+        status, error = "failed", project_write_gate.REFUSAL
+    solved_rows = {} if refused else {
+        o.option_id: r for o, r, _c in created
+        if outcomes.get(o.option_id, {}).get("result") is not None
+        and outcomes[o.option_id]["result"].solve_status == "ok"}
     removal_errors = []
     for opt, row, _cfg in created:
         if opt.option_id in solved_rows:
@@ -858,6 +983,23 @@ def _finish(db, ctx, record, *, study_id, base_row_id, base_dir, created, outcom
                              study_id, opt.option_id)
             removal_errors.append(f"fork_removal_failed:{type(exc).__name__}")
             db.rollback()
+    if refused:
+        final = {"status": status, "error": error,
+                 "error_code": project_write_gate.KIND, "finished_at": time.time(),
+                 "current": None, "pending": [o.option_id for o, _r, _c in created],
+                 "solved": [], "fork_removal_refused": removal_errors}
+        if prior_options is not None:
+            # A re-run replaces the last run's forks as it makes its own, so
+            # only the prior forks that still exist are put back: the list
+            # never names a project that is gone (GK B4 condition 5).
+            kept = [pid for pid in prior_options if _fork_exists(db, pid)]
+            with store.WRITE_LOCK:
+                study = store.load_study(base_dir, study_id)
+                if list(study.option_projects) != kept:
+                    store.save_study(base_dir, study.model_copy(update={
+                        "option_projects": kept}))
+        remember_refusal(base_row_id, study_id, "run", {**_public(record), **final})
+        return final
 
     with store.WRITE_LOCK:
         study = store.load_study(base_dir, study_id)
@@ -962,7 +1104,8 @@ def get_study_run(study_id: str, *, base_row, base_dir) -> dict | None:
             if (rec and rec.get("study_id") == study_id and rec.get("status") == "running"
                     and rec.get("kind", "run") == "run"):
                 return _public(rec)
-    return store.load_aux(base_dir, study_id, "run")
+    return refused_or_saved(base_row.id, study_id, "run",
+                            store.load_aux(base_dir, study_id, "run"))
 
 
 def abort_study_run(study_id: str, *, base_row, base_dir) -> dict:

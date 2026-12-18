@@ -245,7 +245,7 @@ def test_declarations_merge_fragments_from_the_d_directory(tmp_path):
 
 
 def test_families_match_the_capability_matrix_journeys():
-    slugs = {j['journey_id'].removeprefix('pending:issue-05-') for j in control.FAMILY_JOURNEYS}
+    slugs = {j['journey_id'].removeprefix('manifest:') for j in control.FAMILY_JOURNEYS}
     assert set(parity.FAMILIES) == slugs
 
 
@@ -253,6 +253,66 @@ def test_committed_declarations_use_closed_reasons_and_families():
     decl = parity.load_declarations()
     assert {d['reason'] for d in decl['limitations']} <= set(parity.LIMITATION_REASONS)
     assert {d['family'] for d in decl['needs_tool']} <= set(parity.FAMILIES)
+
+
+# ─── LV08 R2: no needs-tool row; routes held by an open spec issue ──────────
+
+HELD = '.scratch/feat/issues/07-spec.md'
+
+
+def _held(tmp_path, monkeypatch, text: str | None, issue: str = HELD):
+    monkeypatch.setattr(parity, 'ROOT', tmp_path)
+    if text is not None:
+        (tmp_path / HELD).parent.mkdir(parents=True)
+        (tmp_path / HELD).write_text(text)
+    decl = _decl(limitations=[{'method': 'GET', 'path': '/api/things', 'reason': 'held-by-spec', 'issue': issue}])
+    return _build(_app(('GET', '/api/things')), decl, _scan(('GET', '/api/things')))
+
+
+def test_a_route_held_by_an_open_issue_naming_it_is_a_limitation(tmp_path, monkeypatch):
+    rows, problems = _held(tmp_path, monkeypatch, '# SC-07\n\nStatus: needs-triage\n\n- GET /api/things\n')
+    assert not problems
+    assert rows[('GET', '/api/things')] == {'method': 'GET', 'path': '/api/things', 'gui_files': ['api/x.ts'],
+                                                 'class': 'limitation', 'reason': 'held-by-spec', 'issue': HELD}
+
+
+@pytest.mark.parametrize('text, issue, expected', [
+    (None, HELD, 'does not exist'),
+    ('Status: needs-triage\n- POST /api/things\n', HELD, 'does not name the route as "GET /api/things"'),
+    ('Status: done\n- GET /api/things\n', HELD, 'is done'),
+    ('Status: wontfix — dropped\n- GET /api/things\n', HELD, 'is wontfix'),
+    ('- GET /api/things\n', HELD, 'without a Status: line'),
+    (None, 'docs/elsewhere.md', 'is not a .scratch/<feature>/issues/<file>.md path'),
+    (None, '.scratch/feat/../../etc/issues/x.md', 'is not a .scratch/<feature>/issues/<file>.md path'),
+    (None, '.scratch/feat/issues/../x.md', 'is not a .scratch/<feature>/issues/<file>.md path'),
+    (None, None, 'is not a .scratch/<feature>/issues/<file>.md path'),
+])
+def test_a_held_route_needs_an_open_issue_that_names_it(tmp_path, monkeypatch, text, issue, expected):
+    _, problems = _held(tmp_path, monkeypatch, text, issue)
+    assert any(expected in p for p in problems), problems
+
+
+def test_check_fails_on_any_needs_tool_row(monkeypatch, capsys):
+    app = _app(('GET', '/api/things'))
+    decl = _decl(needs_tool=[{'method': 'GET', 'path': '/api/things', 'family': 'projects'}])
+    matrix, problems = parity.build(app=app, declarations=decl, frontend=_scan(('GET', '/api/things')))
+    assert not problems and matrix['counts']['needs-tool'] == 1  # build reports it; --check refuses it
+    monkeypatch.setattr(parity, 'build', lambda: (matrix, []))
+    assert parity.main(['--check']) == 1
+    assert 'FAIL needs-tool GUI route GET /api/things (projects)' in capsys.readouterr().out
+
+
+def test_committed_declarations_have_no_needs_tool_row():
+    assert parity.load_declarations()['needs_tool'] == []
+
+
+def test_each_held_issue_is_one_full_coverage_blocker():
+    summary = {'counts': {}, 'needs_tool_by_family': {},
+               'held_by_issue': {HELD: ['GET /api/a', 'POST /api/b'], '.scratch/g/issues/01.md': ['GET /api/c']}}
+    blockers = control._full_coverage(control.FAMILY_JOURNEYS, summary)['blockers']
+    held = {b['id']: b for b in blockers if b['id'].startswith('route-parity:held:')}
+    assert set(held) == {f'route-parity:held:{HELD}', 'route-parity:held:.scratch/g/issues/01.md'}
+    assert held[f'route-parity:held:{HELD}']['pointer'] == HELD
 
 
 # ─── V6: deterministic output, side-effect-free import ──────────────────────
@@ -273,3 +333,59 @@ def test_importing_the_generator_does_not_import_the_app():
             "assert 'main' not in sys.modules and 'fastapi' not in sys.modules")
     proc = subprocess.run([sys.executable, '-c', code, str(SMOKE)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
+
+
+def _pointer(tmp_path=None, monkeypatch=None, reason='ui-pointer', **extra):
+    if monkeypatch is not None:
+        monkeypatch.setattr(parity, 'ROOT', tmp_path)
+        (tmp_path / 'docs/agents').mkdir(parents=True)
+        (tmp_path / 'docs/agents/owner-decisions.md').write_text(
+            '| Date | Id | Question | Decision | Relayed by |\n|---|---|---|---|---|\n| d | KNOWN-1 | q | a | c |\n')
+    decl = _decl(limitations=[{'method': 'GET', 'path': '/api/things', 'reason': reason, **extra}])
+    return _build(_app(('GET', '/api/things')), decl, _scan(('GET', '/api/things')))
+
+
+def test_a_ui_pointer_route_naming_a_known_decision_is_a_limitation(tmp_path, monkeypatch):
+    rows, problems = _pointer(tmp_path, monkeypatch, decision='KNOWN-1')
+    assert not problems
+    assert rows[('GET', '/api/things')]['reason'] == 'ui-pointer'
+    assert rows[('GET', '/api/things')]['decision'] == 'KNOWN-1'
+
+
+@pytest.mark.parametrize('extra, expected', [
+    ({}, 'needs a non-empty "decision"'),
+    ({'decision': ''}, 'needs a non-empty "decision"'),
+    ({'decision': '  '}, 'needs a non-empty "decision"'),
+    ({'decision': 7}, 'needs a non-empty "decision"'),
+    ({'decision': 'NOPE-9'}, "is not an id in docs/agents/owner-decisions.md"),
+    ({'decision': 'Id'}, "is not an id in docs/agents/owner-decisions.md"),
+    ({'decision': '---'}, "is not an id in docs/agents/owner-decisions.md"),
+])
+def test_a_ui_pointer_route_needs_a_known_decision(tmp_path, monkeypatch, extra, expected):
+    _, problems = _pointer(tmp_path, monkeypatch, **extra)
+    assert any(expected in p for p in problems), problems
+
+
+def test_decision_is_only_allowed_on_ui_pointer(tmp_path, monkeypatch):
+    _, problems = _pointer(tmp_path, monkeypatch, reason='admin', decision='KNOWN-1')
+    assert any('only allowed on a ui-pointer' in p for p in problems), problems
+
+
+def test_the_real_as19_decision_id_is_in_the_owner_decisions_table():
+    assert 'AS19-POINTER-1' in parity._owner_decision_ids()
+
+
+def test_a_closed_issue_still_fails_held_by_spec_even_though_ui_pointer_exists(tmp_path, monkeypatch):
+    _, problems = _held(tmp_path, monkeypatch, 'Status: wontfix\n- GET /api/things\n')
+    assert any('is wontfix' in p for p in problems), problems
+
+
+def test_building_in_a_process_that_has_the_app_leaves_its_environment_alone(monkeypatch):
+    # The CI flake: `build()` with no app, run in-process, set PYPSAGUI_PROJECTS_ROOT
+    # to a temp dir, and a later test_app_paths test on the same worker read it.
+    monkeypatch.delenv('PYPSAGUI_PROJECTS_ROOT', raising=False)
+    before = dict(os.environ)
+    import main  # noqa: PLC0415 - conftest imported it already
+
+    assert parity._isolated_app() is main.app
+    assert dict(os.environ) == before

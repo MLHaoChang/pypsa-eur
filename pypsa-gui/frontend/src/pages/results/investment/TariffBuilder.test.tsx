@@ -8,7 +8,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { commercialApi, libraryApi } from '../../../api/commercial'
 import TariffBuilder from './TariffBuilder'
 import { H3 } from './tariffModel.test'
-import { blankTariff } from './tariffModel'
+import { blankTariff, fieldLabel, FIELD_WORDS, ITEM_WORDS, KINDS, MEASURED, OPTION_WORDS, SETTLEMENTS, UNITS } from './tariffModel'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 
 vi.mock('../../../api/commercial', async (importOriginal) => {
@@ -38,7 +38,7 @@ describe('TariffBuilder', () => {
     expect(api.saveCommercial.mock.calls[0][0]).toEqual({ import_tariff: H3, import_tariff_ref: null })
     fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
     await waitFor(() => expect(lib.putItem).toHaveBeenCalledWith('tariff', 'h3_us_ci', H3))
-    await screen.findByText(/Saved to the Library as h3_us_ci v1/)
+    await screen.findByText(/Saved to the Library as “h3_us_ci”, version 1\. Everyone in your organisation can use it/)
     expectAllButtonsNamed(container)
   })
 
@@ -122,7 +122,7 @@ describe('TariffBuilder — review round 1', () => {
     renderBuilder()
     fireEvent.click(screen.getByRole('button', { name: 'Preview the bill' }))
     const alerts = await screen.findAllByRole('alert')
-    expect(alerts.some(a => a.textContent?.includes('tariff: tariff item ids must be unique'))).toBe(true)
+    expect(alerts.some(a => a.textContent?.includes('Tariff: tariff item ids must be unique'))).toBe(true)
   })
 
   it('shows the Library 422 reason (#4)', async () => {
@@ -153,7 +153,7 @@ describe('TariffBuilder — review round 1', () => {
     fireEvent.focus(months)
     fireEvent.change(months, { target: { value: '6, x' } })
     fireEvent.blur(months)
-    fireEvent.change(screen.getByLabelText('Item e id'), { target: { value: 'e2' } })
+    fireEvent.change(screen.getByLabelText('Item e ID'), { target: { value: 'e2' } })
     expect(screen.getByTestId('tb-blocked').textContent).toContain('Item e2 period 1 months')
     expect(screen.getByRole('button', { name: 'Save as the project tariff' }).hasAttribute('disabled'))
       .toBe(true)
@@ -163,5 +163,98 @@ describe('TariffBuilder — review round 1', () => {
     renderBuilder()
     const box = screen.getByLabelText('Item energy tier rates per period')
     expect(box.hasAttribute('disabled')).toBe(true)      // H3's peak and off-peak rates differ
+  })
+
+  it('the currency input defaults from the jurisdiction, is sent only when typed, and shows its 422', async () => {
+    lib.putItem.mockRejectedValueOnce({ response: { status: 422, data: { detail: {
+      code: 'tariff_currency_required', message: 'x',
+      errors: [{ loc: ['currency'], msg: 'unknown, or state the currency.' }] } } } })
+    renderBuilder({ ...structuredClone(H3), jurisdiction: 'generic' })
+    const cur = screen.getByLabelText('Currency') as HTMLInputElement
+    expect(cur.value).toBe('')
+    expect(cur.placeholder).toBe('')
+    fireEvent.change(screen.getByLabelText('Jurisdiction'), { target: { value: 'NL' } })
+    expect(cur.placeholder).toBe('EUR')
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    expect(lib.putItem.mock.calls[0][2]).not.toHaveProperty('currency')
+    expect(screen.getByText('Currency: unknown, or state the currency.')).toBeTruthy()
+    expect(cur.getAttribute('aria-invalid')).toBe('true')
+    lib.putItem.mockResolvedValue({ kind: 'tariff', id: 'h3_us_ci', version: 1, hash: 'h' })
+    fireEvent.change(cur, { target: { value: 'usd1' } })
+    expect(cur.value).toBe('USD')
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
+    await waitFor(() => expect(lib.putItem).toHaveBeenCalledTimes(2))
+    expect(lib.putItem.mock.calls[1][2]).toMatchObject({ currency: 'USD' })
+  })
+
+  it('describes the implied currency, notes a missing one, and clears the error on a change', async () => {
+    lib.putItem.mockRejectedValueOnce({ response: { status: 422, data: { detail: {
+      code: 'tariff_currency_required', message: 'x',
+      errors: [{ loc: ['currency'], msg: 'unknown.' }] } } } })
+    renderBuilder({ ...structuredClone(H3), jurisdiction: 'generic' })
+    const cur = screen.getByLabelText('Currency')
+    expect(screen.getByTestId('tb-currency-note').textContent)
+      .toBe('State a currency: no currency is known for this jurisdiction.')
+    fireEvent.change(screen.getByLabelText('Jurisdiction'), { target: { value: 'NL' } })
+    expect(screen.queryByTestId('tb-currency-note')).toBeNull()
+    expect(document.getElementById(cur.getAttribute('aria-describedby')!)!.textContent)
+      .toBe('Leave blank to use EUR, the currency for NL.')
+    fireEvent.change(screen.getByLabelText('Jurisdiction'), { target: { value: 'generic' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
+    await screen.findByText('Currency: unknown.')
+    expect(screen.queryByTestId('tb-currency-note')).toBeNull()
+    fireEvent.change(cur, { target: { value: 'EUR' } })
+    expect(screen.queryByText('Currency: unknown.')).toBeNull()
+    expect(cur.getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('one word map drives the visible label, the accessible name and the error prefix', () => {
+    const { container } = renderBuilder()
+    for (const [key, w] of Object.entries(FIELD_WORDS)) {
+      const input = screen.getByLabelText(w.aria)
+      expect(input.closest('label')!.textContent!.startsWith(w.text)).toBe(true)
+      expect(fieldLabel(key)).toBe(w.aria)
+    }
+    expect(container).toBeTruthy()
+  })
+
+  // ui-modern 05: human labels, never a bare lowercase field key.
+  it('every field label is a capitalised word, from the word maps', () => {
+    renderBuilder(blankTariff())
+    for (const w of [...Object.values(FIELD_WORDS), ...Object.values(ITEM_WORDS)]) expect(w.text).toMatch(/^[A-Z]/)
+    const item = screen.getByTestId('tb-item-0')
+    for (const [key, w] of Object.entries(ITEM_WORDS)) {
+      if (key === 'settlement') continue   // shown only for a demand, capacity or peak-import item
+      const control = within(item).getByLabelText(`Item energy ${w.aria}`)
+      expect(control.closest('label')!.textContent!.startsWith(w.text)).toBe(true)
+    }
+    const labels = [...document.querySelectorAll('label')].map(l => l.firstChild?.textContent?.trim())
+    for (const bare of ['id', 'name', 'kind', 'unit', 'measured on']) expect(labels).not.toContain(bare)
+    expect([...item.querySelectorAll('th')].map(th => th.textContent).filter(Boolean))
+      .toEqual(['Name', 'Rate', 'Months', 'Weekdays', 'Start hour', 'End hour', 'Remove'])
+  })
+
+  it('every stored option value has words without an underscore', () => {
+    for (const v of [...KINDS, ...UNITS, ...MEASURED, ...SETTLEMENTS]) {
+      expect(OPTION_WORDS[v], v).toBeTruthy()
+      expect(OPTION_WORDS[v]).not.toContain('_')
+    }
+    renderBuilder(blankTariff())
+    const unit = screen.getByLabelText('Item energy unit') as HTMLSelectElement
+    expect([...unit.options].map(o => o.textContent)).toContain('per kWh')
+    expect(unit.value).toBe('per_kwh')   // the stored value is unchanged
+  })
+
+  it('one add control replaces the six Add … item links', () => {
+    renderBuilder(blankTariff())
+    expect(screen.queryByRole('button', { name: /^Add \w+( \w+)? item$/ })).toBeNull()
+    const add = screen.getByTestId('tb-add-item')
+    expect(within(add).getAllByRole('button')).toHaveLength(1)
+    const kind = within(add).getByLabelText('Add an item: charge type') as HTMLSelectElement
+    expect([...kind.options].map(o => o.value)).toEqual(KINDS)
+    fireEvent.change(kind, { target: { value: 'tax_levy' } })
+    fireEvent.click(within(add).getByRole('button', { name: 'Add item' }))
+    expect((screen.getByLabelText('Item tax_levy_2 charge type') as HTMLSelectElement).value).toBe('tax_levy')
   })
 })

@@ -14,7 +14,16 @@ the G2 additions of `2026-10-07-ic-g1-g2-campus-equipment.md` G-11:
 2026-10-15: the `baseline` keyword of `build_finance_case`, `baseline_plan` and
 `FinanceInputs.island_outage`; and campus-IC 02/05 of 2026-10-22:
 `FinanceCase.campus`; and campus-IC 04 of 2026-10-23: `ExtraOwnerAsset.renewals`,
-`service_to` and `existing_renewal`).
+`service_to` and `existing_renewal`; and grid-to-process 11 of 2026-10-29:
+`FinanceCase.product_shortfall`; and gridspine-library-eu 01 of 2026-11-06: the
+`currency` keyword of `bind_commercial` and `bind_commercial_on_context`; and DC-06 of
+2026-11-06: the `series_meta` keyword of `bind_commercial` and
+`CommercialConfig.reserve_products`; and investment walk 03 case B of 2026-11-22:
+`AssetFinance.terminal_lifetime_years`; and SCU06 K8b of 2026-11-23:
+`CommercialConfig.reserve_no_backup_storages`; and DC chain 45 of 2026-12-03:
+the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`;
+and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
+`assemble_finance_sections`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -57,7 +66,11 @@ SIGNATURES: dict[str, str] = {
         "(name: 'str', n, commercial: 'CommercialConfig', *, dsr_buses=()) -> 'TemplateResult'",
     "services.results.finance_case.build_finance_case":
         "(n, cfg, fin, *, result_df, lost_load=None, owner: 'str | None' = None, "
-        "extra_assets: 'Sequence[ExtraOwnerAsset]' = (), baseline=None) -> 'FinanceCase'",
+        "extra_assets: 'Sequence[ExtraOwnerAsset]' = (), baseline=None, "
+        # DC chain 45 (2026-12-03, owner DC45-DEGR-ON-1): BESS degradation, on by default.
+        "degradation: 'DegradationParams | None' = DegradationParams(cycle_life=6000.0, reference_dod=0.8, dod_exponent=1.5, calendar_fade=0.005, eol_fade=0.2, "
+        'source="assumed generic LFP placeholder: power-law cycle-depth stress N(d) = N_ref·(d_ref/d)^k with Miner\'s rule (Xu et al., \'Modeling of lithium-ion battery degradation for cell life assessment\', IEEE Trans. Smart Grid 9(2), 2018); end of life at 80 % state of health; replace with the supplier\'s cycle-life curve"'
+        ", assumed=True)) -> 'FinanceCase'",
     # The site-today baseline (2026-10-15): which owned rows a baseline removes or keeps.
     "services.results.finance_case.baseline_plan": "(n, cfg, owner: 'str | None' = None)",
     # IC G2 (plan G-11): campus equipment as owner capex.
@@ -94,20 +107,22 @@ SIGNATURES: dict[str, str] = {
     "services.finance.case.AssetFinance":
         "(name: 'str', component: 'str', overnight_cost: 'float | None', "
         "lifetime_years: 'float | None' = None, carrier: 'str | None' = None, "
-        "parts: 'tuple[AssetPart, ...]' = ()) -> None",
+        "parts: 'tuple[AssetPart, ...]' = (), "
+        "terminal_lifetime_years: 'float | None' = None) -> None",
     "services.finance.replacements.schedule":
         "(case: 'FinanceCase', tl: 'Timeline') -> 'tuple[Replacement, ...]'",
     "services.finance.report.assemble_finance_sections":
         "(result, case, *, case_id: 'str' = 'investment_case', "
         "assumptions_hash: 'str | None' = None, packs: 'dict[str, str] | None' = None, "
-        "provenance: 'dict[str, Any] | None' = None) -> 'InvestmentCaseReport'",
+        "provenance: 'dict[str, Any] | None' = None, "
+        "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
         "(report: 'InvestmentCaseReport', *, project: 'str | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":
         "(jurisdiction: 'str', *, as_of: 'date') -> 'JurisdictionPack'",
     "services.library.items.resolve":
         "(db: 'DBSession', org_id: 'UUID', ref: 'M.LibraryItemRef', *, "
-        "root: 'Path | None' = None) -> 'dict'",
+        "root: 'Path | None' = None, project_dir: 'Path | None' = None) -> 'dict'",
     "services.library.items.put_item":
         "(db: 'DBSession', org_id: 'UUID', kind: 'str', name: 'str', payload: 'dict', "
         "meta: 'dict | None' = None, *, created_by: 'UUID | None' = None, "
@@ -131,11 +146,12 @@ SIGNATURES: dict[str, str] = {
     "services.commercial.binding.bind_commercial":
         "(n, commercial, *, project_dir: 'pathlib.Path | None', "
         "resolve_ref: 'Callable[[object], pd.Series]', lock=None, "
-        "resolve_item: 'Callable[[object], dict] | None' = None, solver_cfg=None)"
-        " -> 'dict | None'",
+        "resolve_item: 'Callable[[object], dict] | None' = None, solver_cfg=None, "
+        "currency: 'str | None' = None, "
+        "series_meta: 'Callable[[object], dict] | None' = None) -> 'dict | None'",
     "services.library.series_store.resolve":
-        "(db: 'DBSession', org_id: 'UUID', ref: 'PriceSeriesRef', *, root: 'Path | None' = None)"
-        " -> 'pd.Series'",
+        "(db: 'DBSession', org_id: 'UUID', ref: 'PriceSeriesRef', *, root: 'Path | None' = None, "
+        "project_dir: 'Path | None' = None) -> 'pd.Series'",
     "services.asset_schema.derive.apply_parts":
         "(n, component_class: 'str', name: 'str', parts: 'Mapping[str, Any]', *, "
         "discount_rate: 'float') -> 'None'",
@@ -148,7 +164,7 @@ SIGNATURES: dict[str, str] = {
     # The context-level commercial binding (C, U1 follow-up b; GS Q15).
     "services.commercial.binding.bind_commercial_on_context":
         "(ctx, commercial, *, user=None, in_flight: 'Callable[[object], bool] | None' = None, "
-        "solver_cfg=None) -> 'dict | None'",
+        "solver_cfg=None, currency: 'str | None' = None) -> 'dict | None'",
     # The generic defaults pack (A, U1 follow-up a) and the flat export series (e).
     "services.library.defaults_pack.loader.load_defaults_pack":
         "(version: 'str | None' = None, *, region: 'str | None' = None) -> 'DefaultsPack'",
@@ -251,7 +267,9 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
         "flags", "notes", "unsupported_items", "per_item_sampled", "demand_lines"),
     # IC S0b (plan S2, S4): the parts on the case and a scheduled replacement.
     "services.finance.case.AssetFinance": (
-        "name", "component", "overnight_cost", "lifetime_years", "carrier", "parts"),
+        "name", "component", "overnight_cost", "lifetime_years", "carrier", "parts",
+        # Investment walk 03 case B (2026-11-22): the terminal-only life.
+        "terminal_lifetime_years"),
     "services.finance.case.AssetPart": ("name", "overnight_cost", "lifetime_years", "fom_share"),
     "services.finance.replacements.Replacement": ("year", "asset", "part", "amount", "source"),
     # IC G2 (plan G-4, G-5): the extra asset and the case field that carries it.
@@ -265,7 +283,7 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     "services.finance.case.FinanceCase": (
         "inputs", "owner", "base_year", "cod", "templates", "assets", "flags", "counterfactual",
         "lp_basis", "counterfactual_hash", "conservation_ok", "extra_assets", "campus",
-        "asset_cod"),
+        "asset_cod", "product_shortfall", "degradation", "party_scope"),
 }
 
 # The literal choices the guided study compiles to (IC S0b plan S7: C2 compiles
@@ -288,7 +306,11 @@ MODEL_FIELDS: dict[str, tuple[str, ...]] = {
         # IPP ticket 07 (G7): the wholesale import price series.
         "import_price_ref",
         # Data-to-model slice 2: where a tariff or PPA value was read from (metadata, not LP).
-        "provenance"),
+        "provenance",
+        # DC-06 (2026-11-06): the reserve products and their price series.
+        "reserve_products",
+        # SCU06 K8b (2026-11-23): storage attested to carry no backup obligation.
+        "reserve_no_backup_storages"),
     "models.finance.FinanceInputs": (
         "acquisition_date", "analysis_years", "annualise", "capex_phasing", "cod_by_asset",
         "construction_months_by_asset", "construction_start", "contingency_share",

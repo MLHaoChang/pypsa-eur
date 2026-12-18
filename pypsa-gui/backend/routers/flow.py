@@ -20,7 +20,7 @@ import uuid
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
@@ -35,6 +35,10 @@ router = APIRouter()
 class FlowAck(BaseModel):
     code: str
     entity: str | None = None
+
+
+class FlowAckMany(BaseModel):
+    items: list[FlowAck] = Field(min_length=1)
 
 
 def _require_open(project: AuthorizedProject) -> None:
@@ -64,7 +68,7 @@ def get_project_flow(project: AuthorizedProject = ProjectAccessDep,
     is the Site 3D verdict block (SC-01a, ``_scene_block``)."""
     _require_open(project)
     payload = flow_service.project_flow(project.directory, cache_key=project.registry_key,
-                                        db=db, org_id=_org(project))
+                                        db=db, org_id=_org(project), name=project.name)
     # A new dict: the service may hand back its cached payload, which the
     # scene key must never enter (the electrical keys stay exactly as served).
     return {**payload, "scene": _scene_block(project, db, user)}
@@ -78,7 +82,7 @@ def _scene_block(project: AuthorizedProject, db: DBSession, user: User | None) -
     can later be associated with; no Bus is needed for any native action."""
     from services import project_locks
     from services.pypsa_service import PyPSAService
-    from services.site_scene import proposals, verdicts
+    from services.site_scene import chat, proposals, verdicts
 
     can_edit = True
     try:
@@ -91,7 +95,8 @@ def _scene_block(project: AuthorizedProject, db: DBSession, user: User | None) -
     native_runs = int(not n.generators_t.p.empty)
     owner = str(user.id) if user is not None else None
     return verdicts.scene_block(project.directory, can_edit=can_edit, targets=targets, native_runs=native_runs,
-                                pending_proposal=proposals.has_ready(project.registry_key, owner))
+                                pending_proposal=proposals.has_ready(project.registry_key, owner,
+                                                                      chat.CHAT_ACTIONS))
 
 
 @router.post("/{name}/flow/ack")
@@ -114,11 +119,38 @@ def ack_flow_item(body: FlowAck,
     try:
         ack = flow_service.acknowledge_item(project.directory, body.code, body.entity,
                                             cache_key=project.registry_key, db=db,
-                                            org_id=_org(project))
+                                            org_id=_org(project), name=project.name)
     except flow_service.FlowAckError as exc:
         raise HTTPException(exc.status, {"error_kind": exc.error_kind,
                                           "message": exc.message}) from exc
     return {"ack": ack}
+
+
+@router.post("/{name}/flow/ack-many")
+def ack_flow_items(body: FlowAckMany,
+                   project: AuthorizedProject = ProjectAccessDep,
+                   db: DBSession = Depends(get_db),
+                   user: User | None = Depends(optional_user)) -> dict:
+    """Acknowledge several standing warnings in one write (all or none): the
+    Assumptions card's "Keep all defaults". Same errors as ``/flow/ack``."""
+    from routers.projects import _check_project_lock
+
+    _require_open(project)
+    try:
+        lock_target = SimpleNamespace(id=uuid.UUID(project.uuid), name=project.name)
+    except (TypeError, ValueError):
+        lock_target = None
+    if lock_target is not None:
+        _check_project_lock(db, lock_target, user)
+    try:
+        acks = flow_service.acknowledge_items(
+            project.directory, [(i.code, i.entity) for i in body.items],
+            cache_key=project.registry_key, db=db, org_id=_org(project),
+            name=project.name)
+    except flow_service.FlowAckError as exc:
+        raise HTTPException(exc.status, {"error_kind": exc.error_kind,
+                                          "message": exc.message}) from exc
+    return {"acks": acks}
 
 
 def _solver_settings(project: AuthorizedProject) -> dict | None:
@@ -132,21 +164,10 @@ def _solver_settings(project: AuthorizedProject) -> dict | None:
 
 def _no_load(project: AuthorizedProject, template: dict | None) -> bool:
     """#485's generation-only rule, as the flow applies it: the template only
-    generates and the network has no Load. The loaded network when the project
-    is open, else the template alone (a created plant has no Load)."""
-    from services import flow_scope, network_lengths
-    from services.pypsa_service import PyPSAService
+    generates and the network has no Load (`flow_scope.project_no_load`)."""
+    from services import flow_scope
 
-    if not (template and template.get("generation_only")):
-        return False
-    loads = None
-    active = network_lengths.active_project_dir()
-    if active is not None and os.path.realpath(active) == os.path.realpath(project.directory):
-        try:
-            loads = len(PyPSAService.get_network().loads)
-        except Exception:                                # noqa: BLE001 — the template decides
-            loads = None
-    return flow_scope.no_load_plant(template, loads)
+    return flow_scope.project_no_load(project.directory, template)
 
 
 def _refuse_while_running() -> None:
@@ -279,7 +300,8 @@ def get_flow_scope(project: AuthorizedProject = ProjectAccessDep) -> dict:
                                            no_load=no_load),
             # The size source Asset sizing off dispatches on (read-only here).
             "fixed_sizes": (settings or {}).get("fixed_sizes", "off"),
-            **flow_scope.registry(template, settings, no_load=no_load)}
+            **flow_scope.registry(template, settings, no_load=no_load,
+                                  project_dir=project.directory)}
 
 
 @router.get("/{name}/flow/reliability_goal")
@@ -328,3 +350,118 @@ def put_flow_scope(body: dict,
                                   **({"blocker_code": exc.blocker_code}
                                      if exc.blocker_code else {})}) from exc
     return {"scope": scope}
+
+
+def _check_lock(project: AuthorizedProject, db: DBSession, user: User | None) -> None:
+    """Another user's edit lock refuses the write (409), as on the siblings above."""
+    from routers.projects import _check_project_lock
+
+    try:
+        lock_target = SimpleNamespace(id=uuid.UUID(project.uuid), name=project.name)
+    except (TypeError, ValueError):
+        return                      # no registry row, no lock
+    _check_project_lock(db, lock_target, user)
+
+
+_ENERGIZATION_KEYS = frozenset({"link", "period", "mw"})
+
+
+def _energization_refused(kind: str, message: str) -> HTTPException:
+    return HTTPException(422, {"error_kind": kind, "message": message})
+
+
+@router.get("/{name}/flow/energization_timeline")
+def get_energization_timeline(project: AuthorizedProject = ProjectAccessDep) -> dict:
+    """Demand against energization per model period (DC template review 06):
+    ``{unit, basis, basis_note, periods, time_to_power, stage_reason}``, each
+    period with its peak facility demand, energized grid import, committed
+    on-site firm capacity by kind and the shortfall (MW). Read from the open
+    network and its saved edits, so it redraws after an energization edit with
+    no solve; after a run each period carries ``run`` (MWh served, shed,
+    curtailed) and ``basis`` reads ``run``. 409 when the project is not the
+    open one; 422 ``energization_timeline_unavailable`` without a data-centre
+    load."""
+    from services import dc_energization_timeline
+    from services.dc_time_to_power import REASONS
+    from services.pypsa_service import PyPSAService
+
+    _require_open(project)
+    meta = flow_service.read_template(project.directory)
+    from harness.time_to_power_calculations import _spec
+
+    if _spec(meta if isinstance(meta, dict) else {}) is None:
+        raise _energization_refused(
+            "energization_timeline_unavailable",
+            f"No timeline: {REASONS['no_dc_load_spec']}.")
+    with PyPSAService.get_lock():
+        n = PyPSAService.get_network()
+        return dc_energization_timeline.timeline(n, meta)
+
+
+@router.put("/{name}/flow/energization")
+def put_flow_energization(body: dict,
+                          project: AuthorizedProject = ProjectAccessDep,
+                          db: DBSession = Depends(get_db),
+                          user: User | None = Depends(optional_user)) -> dict:
+    """Set one period of a Link's energization schedule to one MW value, flat
+    across that period's snapshots (template-e2e 02b): ``{link, period, mw}``,
+    ``period`` a year of a multi-period network, or ``"all"`` (or null) on a
+    single-period one. The connection row's ``energization`` reads it back.
+
+    The writer is `energization.set_period_mw`; this route adds what the
+    `/api/network` middleware gives an asset edit there (this prefix has
+    none): the edit lock, one undo step, the edit counter, the unsaved mark,
+    solved dispatch cleared, the change log and the growth placeholder the
+    period sets. 422 with a typed kind, nothing written:
+    ``energization_invalid_request`` (shape), ``energization_invalid_mw``
+    (a bool, not a number, not finite, or not above 0),
+    ``energization_no_schedule`` (the Link has none; one is never created),
+    ``energization_unknown_period``, ``energization_period_not_flat`` (a shaped
+    period, its range named; never scaled). 409: another user's edit lock, the
+    project not open, a live study. An MW above the Link's ``p_nom`` is
+    accepted and the answer's sentence says it does not raise the capacity."""
+    from services import change_log_service, dirty_state, growth_placeholders
+    from services.adequacy import energization as E
+    from services.dispatch_status import clear_dispatch
+    from services.network_undo import push_undo_snapshot
+    from services.pypsa_service import PyPSAService
+    from services.study_state import refuse_edit_during_live_study
+
+    _check_lock(project, db, user)
+    _require_open(project)
+    refuse_edit_during_live_study()
+    if set(body) - _ENERGIZATION_KEYS or "mw" not in body \
+            or not isinstance(body.get("link"), str) or not body["link"]:
+        raise _energization_refused(
+            "energization_invalid_request",
+            "Send {link, period, mw}: the link's name, the period and the MW.")
+    link, period, mw = body["link"], body.get("period"), body["mw"]
+    with PyPSAService.get_lock():
+        n = PyPSAService.get_network()  # read under the lock the edit holds (GK A G2)
+        try:
+            E.plan_period_mw(n, link, period, mw)       # refused before the undo step
+        except E.EnergizationEditError as exc:
+            raise _energization_refused(exc.error_kind, exc.message) from exc
+        push_undo_snapshot()
+        prior = growth_placeholders.before(n, "links", E.ATTR, [link], project_dir=project.directory)
+        try:
+            dirty_state.bump_revision()
+            out = E.set_period_mw(n, link, period, mw)
+            dirty_state.mark_dirty()
+            # An edit sets the growth placeholder of its own period (E1 follow-up).
+            growth_placeholders.mark_set(n, "links", E.ATTR, {link: out.pop("series")}, prior,
+                                         project_dir=project.directory)
+            cleared = clear_dispatch(n)
+        finally:
+            dirty_state.bump_inputs()
+    if cleared:
+        from routers.simulation import _state_update
+
+        _state_update(status="idle", condition=None, objective=None, solve_time=None)
+    when = "" if out["period"] == E.ALL else f" for {out['period']}"
+    was = "" if out["previous_mw"] is None else f" (was {out['previous_mw']:g} MW)"
+    message = f"The energized capacity of {link}{when} is now {out['mw']:g} MW{was}."
+    if out["note"]:
+        message += " " + out["note"]
+    change_log_service.log("update", "Link", link, message)
+    return {**out, "dispatch_cleared": bool(cleared), "message": message}

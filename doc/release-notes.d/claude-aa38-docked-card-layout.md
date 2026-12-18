@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): a long checked answer's docked companion card stays on screen and scrolls at 320 px and 1280 px, and the checked-answers browser smoke retries a cold Vite start instead of timing out.

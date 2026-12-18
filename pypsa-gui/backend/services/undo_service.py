@@ -33,6 +33,8 @@ works even when the user is editing a giant network.
 """
 from __future__ import annotations
 
+import contextvars
+import hashlib
 import logging
 import os
 import pickle
@@ -73,6 +75,9 @@ class _UndoState:
     lock: threading.Lock = field(default_factory=threading.Lock)
     coalesce_lock: threading.Lock = field(default_factory=threading.Lock)
     last_push: float = 0.0
+    # Issue 04 S3 (W5): every pop counts, so a read-back can tell its own pop
+    # from another session's (see `watch_pops`).
+    pops: int = 0
 
 
 def _active() -> _UndoState:
@@ -104,25 +109,37 @@ def claim_push_slot(window_s: float = COALESCE_WINDOW_S) -> bool:
         return False
 
 
-def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = None) -> None:
+def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = None,
+         profile_cutouts: dict | None = None,
+         candidate_config: dict | None = None) -> tuple:
     """
     Serialize network + time-series state and push onto the active stack.
     ``template_meta``: the project's ``eh_template.json`` bytes, which a
     series edit may change (``growth_placeholders``), restored with them.
+    ``profile_cutouts``: the project's cutout record
+    (``weather_prefs.snapshot_cutouts``), which a profile apply changes.
+    ``candidate_config``: the solver config's finance fields
+    (``dc_candidates.config_dict``), which a gas or fuel-cell candidate edit
+    changes (DC COH 12b).
 
     Evicts oldest entries when cumulative payload size would exceed MAX_BYTES.
     Always retains at least one entry so a single-step undo is always available
     regardless of network size.
+
+    Returns the entry itself: a token ``discard`` matches by identity (AA 39 (b)).
     """
     payload = pickle.dumps({"netcdf": netcdf_bytes, "user_ts": user_ts_data,
-                            "template_meta": template_meta})
+                            "template_meta": template_meta,
+                            "profile_cutouts": profile_cutouts,
+                            "candidate_config": candidate_config})
     size = len(payload)
     u = _active()
     with u.lock:
         # deque(maxlen=MAX_STEPS) auto-drops the leftmost when we exceed
         # MAX_STEPS — subtract that from `total_bytes` before appending.
         evicted = u.stack[0] if len(u.stack) == MAX_STEPS else None
-        u.stack.append((payload, size))
+        entry = (payload, size)
+        u.stack.append(entry)
         u.total_bytes += size
         if evicted is not None:
             u.total_bytes -= evicted[1]
@@ -145,6 +162,21 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
             evicted_bytes / (1024 * 1024),
             MAX_BYTES // (1024 * 1024),
         )
+    return entry
+
+
+def discard(token: tuple, state: _UndoState | None = None) -> bool:
+    """Drop the one entry ``push`` returned as ``token``, wherever it sits, by
+    identity, never "the last one" (AA 39 (b): a rolled-back write's own step).
+    Not an undo, so ``pops`` does not move. False when it is gone already."""
+    u = state if state is not None else _active()
+    with u.lock:
+        for i, entry in enumerate(u.stack):
+            if entry is token:
+                del u.stack[i]
+                u.total_bytes -= entry[1]
+                return True
+    return False
 
 
 def pop() -> tuple[bytes, dict] | None:
@@ -154,15 +186,22 @@ def pop() -> tuple[bytes, dict] | None:
 
 
 def pop_entry() -> dict | None:
-    """``pop`` with the whole entry: ``{netcdf, user_ts, template_meta}``."""
+    """``pop`` with the whole entry: ``{netcdf, user_ts, template_meta,
+    profile_cutouts}``."""
     u = _active()
     with u.lock:
         if not u.stack:
             return None
         payload, size = u.stack.pop()
         u.total_bytes -= size
+        u.pops += 1
+        watch = _POP_WATCH.get()
+        if watch is not None:
+            watch.append(hashlib.sha256(payload).hexdigest())
     data = pickle.loads(payload)
     data.setdefault("template_meta", None)
+    data.setdefault("profile_cutouts", None)
+    data.setdefault("candidate_config", None)
     return data
 
 
@@ -174,6 +213,52 @@ def peek() -> bytes | None:
             return None
         payload = u.stack[-1][0]
     return pickle.loads(payload)["netcdf"]
+
+
+def peek_entry() -> tuple[str, int, dict] | None:
+    """The top entry left on the stack: (payload sha256, pops so far, entry).
+
+    Issue 04 S3: the read-back after ``undo_last`` compares this sha with
+    the shas ``watch_pops`` records (W5) and the restored state with this entry (W4).
+    """
+    u = _active()
+    with u.lock:
+        if not u.stack:
+            return None
+        payload, pops = u.stack[-1][0], u.pops
+    entry = pickle.loads(payload)
+    entry.setdefault("template_meta", None)
+    entry.setdefault("profile_cutouts", None)
+    entry.setdefault("candidate_config", None)
+    return hashlib.sha256(payload).hexdigest(), pops, entry
+
+
+def pops_and_depth() -> tuple[int, int]:
+    """(pops so far, depth) for the active stack, read together."""
+    u = _active()
+    with u.lock:
+        return u.pops, len(u.stack)
+
+
+# Issue 04 S3 (W5, GK B (26) X2): the sha256 of each payload popped in THIS
+# call's context, so a pop by another session never stands in for this one's.
+_POP_WATCH: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "undo_pop_watch", default=None
+)
+
+
+def watch_pops() -> tuple[list, contextvars.Token]:
+    """Start recording the payload shas this context pops; returns (list, token)."""
+    watched: list = []
+    return watched, _POP_WATCH.set(watched)
+
+
+def unwatch_pops(token: contextvars.Token) -> None:
+    """Stop recording; a token from another context is ignored."""
+    try:
+        _POP_WATCH.reset(token)
+    except ValueError:
+        _POP_WATCH.set(None)
 
 
 def depth() -> int:

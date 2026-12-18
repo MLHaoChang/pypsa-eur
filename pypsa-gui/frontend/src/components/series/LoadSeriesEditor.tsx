@@ -8,10 +8,15 @@
 // energy, the preview, Apply. The archetype's own parameters and the
 // refinement ops sit under Advanced, open by default in Expert.
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Upload } from 'lucide-react'
 import { Btn, Seg } from '../PageKit'
+import { archetypeLabel, paramLabel } from '../../plainNames'
 import { seriesApi, type PendingSeries } from '../../api/profiles'
+import { resultsApi } from '../../api/simulation'
+import { siteSceneApi } from '../../api/siteScene'
+import { networkApi } from '../../api/network'
+import { campusApi, errorText } from '../../api/campusElectrical'
 import {
   CurrentSeriesLine, DisabledReason, INPUT, PendingCard, RefinePanel, GenerateError, ReplayToggle, useReplay,
   type EditorMode,
@@ -46,6 +51,33 @@ function coerce(raw: string, like: unknown): unknown {
   return raw
 }
 
+// The loads a data-centre project's set-up owns (backend DC_SPLIT_LOADS).
+const DC_OWNED_LOADS = ['it_load', 'cooling']
+
+interface AmbientBasis {
+  source: 'default' | 'site_location' | 'entered'; entered?: string[]; mean_c: number
+  design_day_peak_c: number; peak_pue: number; peak_facility_mw: number
+}
+const AMBIENT_SOURCE_TEXT = {
+  site_location: 'from the site location. It is a climate zone, not weather data',
+  default: 'from the default temperate curve. No site location was set',
+  entered: 'as entered',
+} as const
+const ENTERED_NAME: Record<string, string> = {
+  ambient_annual_mean_c: 'mean', ambient_seasonal_amplitude_k: 'seasonal swing',
+  ambient_diurnal_amplitude_k: 'daily swing',
+}
+
+function ambientBasisText(a: AmbientBasis): string {
+  // An unknown engine key is dropped, not printed.
+  const names = (a.entered ?? []).map(k => ENTERED_NAME[k]).filter((n): n is string => !!n)
+  const entered = (a.entered ?? []).length > 0
+  const source = a.source !== 'entered' && entered
+    ? `${names.length ? `your entries (${names.join(', ')})` : 'your entries'}, the rest ${AMBIENT_SOURCE_TEXT[a.source]}`
+    : AMBIENT_SOURCE_TEXT[a.source]
+  return `Ambient temperature: ${source}. Mean ${a.mean_c.toFixed(1)} °C · design-day peak ${a.design_day_peak_c.toFixed(1)} °C · peak PUE ${a.peak_pue.toFixed(2)} · peak facility load ${a.peak_facility_mw.toFixed(1)} MW`
+}
+
 export default function LoadSeriesEditor({ project, component, mode, initialTab = 'archetype' }: LoadSeriesEditorProps) {
   const [tab, setTab] = useState<'archetype' | 'upload'>(initialTab)
   const [choice, setChoice] = useState('industrial')
@@ -67,6 +99,24 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
     [catalogue, archetypeName],
   )
 
+  // The editor opens on what the load carries: its shape (when it is one of
+  // the archetypes), its peak and its bus's unit. Generating is an explicit
+  // replace, so the peak is shown as a hint and the field stays empty.
+  const { data: current } = useQuery({
+    queryKey: ['series-current', project, 'loads', 'p_set', component],
+    queryFn: () => seriesApi.current(project, 'loads', 'p_set', component),
+  })
+  const [seeded, setSeeded] = useState(false)
+  const currentKind = current?.exists ? current.kind : null
+  if (!seeded && catalogue && current) {
+    setSeeded(true)
+    const known = [...catalogue.archetypes, ...catalogue.presets].some(a => a.name === currentKind)
+    if (known && currentKind) setChoice(currentKind)
+  }
+  const peakUnit = current?.unit || 'MW'
+  const energyUnit = current?.energy_unit || 'MWh'
+  const peakLabel = `Peak load (${peakUnit})`
+  const energyLabel = `Annual energy (${energyUnit})`
   const replay = useReplay(project, 'loads', 'p_set', component, archetypeName)
   const generate = useMutation({
     mutationFn: (replayRefinements: boolean) => {
@@ -87,6 +137,86 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
     onSuccess: setPending,
   })
 
+  // A load the data-centre set-up owns takes no profile of its own: say so
+  // before any work, with the set-up's numbers, instead of building a preview
+  // the server then refuses.
+  const { data: eh } = useQuery({
+    queryKey: ['eh-template', project], queryFn: () => resultsApi.getEhTemplate(project, { quiet: true }),
+    staleTime: 60_000,
+  })
+  const dcBlock = (eh as { dc_load?: { spec?: { pue_at_design?: number; site_latitude?: number | null; phases?: { it_mw?: number }[] }; ambient?: AmbientBasis } } | null)
+    ?.dc_load
+  const dcSpec = dcBlock?.spec
+  const qc = useQueryClient()
+  // The ambient is fixed at create (04b): the card offers a re-derive from the
+  // site anchor's latitude once it differs from the one the ambient came from.
+  const { data: anchorDoc } = useQuery({
+    queryKey: ['site-anchor', project], queryFn: () => siteSceneApi.getAnchor(project),
+    enabled: !!dcBlock?.ambient && DC_OWNED_LOADS.includes(component), staleTime: 30_000,
+  })
+  const anchorLat = anchorDoc?.anchor?.lat ?? null
+  // Compare the rounded values the card prints, so two latitudes that read the
+  // same never offer a re-derive.
+  const round2 = (x: number) => Math.round(x * 100) / 100
+  const storedLat = dcSpec?.site_latitude ?? null
+  const siteMoved = dcBlock?.ambient != null && dcBlock.ambient.source !== 'entered' && anchorLat != null
+    && (storedLat == null || round2(anchorLat) !== round2(storedLat))
+  const rederive = useMutation({
+    mutationFn: (lat: number) => campusApi.setDcLoad(project, { site_latitude: lat }),
+    onSuccess: () => refresh(),
+  })
+  const undo = useMutation({ mutationFn: () => networkApi.undo(), onSuccess: () => { rederive.reset(); refresh() } })
+  // The "re-derived" notice lasts while the site is where it was re-derived for.
+  const rederiveShown = rederive.isSuccess && anchorLat != null && rederive.variables != null
+    && round2(rederive.variables) === round2(anchorLat)
+  function refresh() {
+    for (const queryKey of [['eh-template', project], ['series-current', project], ['loads']]) void qc.invalidateQueries({ queryKey })
+  }
+  if (dcSpec && DC_OWNED_LOADS.includes(component)) {
+    const it = dcSpec.phases?.map(p => p.it_mw).filter((v): v is number => typeof v === 'number').pop()
+    const detail = [it != null ? `IT ${it} MW` : null, dcSpec.pue_at_design != null ? `PUE ${dcSpec.pue_at_design}` : null]
+      .filter(Boolean).join(', ')
+    return (
+      <div className="text-xs" data-testid="load-series-editor">
+        <p className="text-muted" data-testid="dc-owned-note">
+          This load follows the data-centre set-up{detail ? ` (${detail})` : ''}. Change the IT load, PUE and critical share in the
+          Data centre card; a profile cannot replace this load.
+        </p>
+        {dcBlock?.ambient && <p className="mt-1 text-muted" data-testid="dc-ambient-basis">{ambientBasisText(dcBlock.ambient)}</p>}
+        {dcBlock?.ambient && (
+          <div className="mt-1 text-muted" data-testid="dc-ambient-fixed">
+            <p>
+              The ambient was fixed when the project was created. Moving the site does not change it.
+              {siteMoved
+                ? ` The site is now at latitude ${anchorLat.toFixed(2)}°${storedLat != null ? `. The ambient came from ${storedLat.toFixed(2)}°` : ''}.`
+                : ''}
+            </p>
+            {siteMoved && (
+              <>
+                <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
+                  disabled={rederive.isPending} onClick={() => rederive.mutate(anchorLat)}>
+                  {rederive.isPending ? 'Re-deriving…' : 'Re-derive from the site location'}
+                </button>
+                <span className="ml-2">Rebuilds the facility load. Undo restores it. Fields you entered stay.</span>
+              </>
+            )}
+            {rederiveShown && (
+              <p role="status" data-testid="dc-ambient-rederived">
+                The ambient and the facility load were re-derived from the site location.{' '}
+                <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
+                  disabled={undo.isPending} onClick={() => undo.mutate()}>
+                  {undo.isPending ? 'Undoing…' : 'Undo'}
+                </button>
+              </p>
+            )}
+            {rederive.isError && <p role="alert" className="text-danger">{errorText(rederive.error)}</p>}
+            {undo.isError && <p role="alert" className="text-danger">{errorText(undo.error)}</p>}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const busy = generate.isPending || upload.isPending
   const error = generate.error ?? upload.error
 
@@ -103,18 +233,20 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
             <span className="w-20 text-muted">Shape</span>
             <select aria-label="Archetype" className={INPUT} value={choice} onChange={e => { setChoice(e.target.value); setOverrides({}) }}>
               <optgroup label="Archetypes">
-                {(catalogue?.archetypes ?? []).map(a => <option key={a.name} value={a.name}>{a.name.replace(/_/g, ' ')}</option>)}
+                {(catalogue?.archetypes ?? []).map(a => <option key={a.name} value={a.name}>{archetypeLabel(a.name)}</option>)}
               </optgroup>
               <optgroup label="Presets">
-                {(catalogue?.presets ?? []).map(p => <option key={p.name} value={p.name}>{p.name.replace(/_/g, ' ')}</option>)}
+                {(catalogue?.presets ?? []).map(p => <option key={p.name} value={p.name}>{archetypeLabel(p.name)}</option>)}
               </optgroup>
             </select>
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="w-20 text-muted">Scale</span>
             <Seg value={scaleKind} onChange={setScaleKind}
-              options={[{ value: 'peak', label: 'Peak MW' }, { value: 'energy', label: 'Annual MWh' }]} />
-            <input aria-label={scaleKind === 'peak' ? 'Peak MW' : 'Annual MWh'} className={`${INPUT} w-24`}
+              options={[{ value: 'peak', label: <span className="whitespace-nowrap">{peakLabel}</span> },
+                { value: 'energy', label: <span className="whitespace-nowrap">{energyLabel}</span> }]} />
+            <input aria-label={scaleKind === 'peak' ? peakLabel : energyLabel} className={`${INPUT} w-24`}
+              placeholder={scaleKind === 'peak' && current?.peak != null ? `now ${Number(current.peak.toFixed(2))}` : ''}
               inputMode="decimal" value={scale} onChange={e => setScale(e.target.value)} />
           </div>
           <button type="button" className="block text-[11px] text-accent" onClick={() => setAdvanced(!advanced)}>
@@ -124,13 +256,13 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
             <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1" data-testid="archetype-params">
               {Object.entries(defaults).filter(([k]) => !SCALE_KEYS.has(k)).map(([k, v]) => (
                 <label key={k} className="flex items-center gap-1">
-                  <span className="text-muted flex-1 min-w-0 break-words">{k.replace(/_/g, ' ')}</span>
+                  <span className="text-muted flex-1 min-w-0 break-words">{paramLabel(k)}</span>
                   {typeof v === 'boolean' ? (
-                    <input aria-label={k} type="checkbox"
+                    <input aria-label={paramLabel(k)} type="checkbox"
                       checked={overrides[k] !== undefined ? overrides[k] === 'true' : v}
                       onChange={e => setOverrides({ ...overrides, [k]: String(e.target.checked) })} />
                   ) : (
-                    <input aria-label={k} className={`${INPUT} w-24`}
+                    <input aria-label={paramLabel(k)} className={`${INPUT} w-24`}
                       placeholder={Array.isArray(v) ? (v.length ? v.join(', ') : 'none, comma-separated')
                         : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)}
                       value={overrides[k] ?? ''} onChange={e => setOverrides({ ...overrides, [k]: e.target.value })} />
@@ -145,7 +277,7 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
             </Btn>
             <ReplayToggle {...replay} />
             <DisabledReason reason={scale ? null
-              : `Enter ${scaleKind === 'peak' ? 'a peak in MW' : 'the annual energy in MWh'} to preview.`} />
+              : `Enter ${scaleKind === 'peak' ? `a peak in ${peakUnit}` : `the annual energy in ${energyUnit}`} to preview.`} />
           </div>
         </div>
       ) : (

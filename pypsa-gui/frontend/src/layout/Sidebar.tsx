@@ -12,12 +12,17 @@ import { useUIStore } from '../store/uiStore'
 import { networkApi } from '../api/network'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ioApi } from '../api/io'
+import { workbookApi } from '../api/workbook'
+import {
+  AS_LAST_SAVED, INPUT_WORKBOOK_DESC, INPUT_WORKBOOK_LABEL, SAVE_FIRST_REASON, TEMPLATE_DESC, TEMPLATE_LABEL,
+} from '../components/workbook/workbookWords'
 import { projectsApi } from '../api/projects'
 import type { ImportSummary, ProjectInfo } from '../api/types'
 import { ImportZone } from '../pages/ImportExport'
 import { appLog, useSimulationStore } from '../store/simulationStore'
 import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import {
   invalidateNetworkQueries, saveProjectQuietly,
   resetBackendNetwork, slugify as slugifyName, downloadProjectBundle,
@@ -31,8 +36,15 @@ import { mismatchSentence } from '../utils/projectMismatch'
 import { flushPendingEdgeDeletes } from '../utils/pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { SItem, SectionHdr, SubHdr } from './sidebar/SidebarRows'
-import { STEPS, type StepId } from './sidebar/steps'
+import { showResultsTab } from './flowNavigation'
+import {
+  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookViews, workbookBlock, type WorkbookChoice,
+} from './sidebar/ResultsWorkbookPicker'
+import { STEPS, stepsForKind, type Step, type StepId } from './sidebar/steps'
+import { useOpenProjectKind, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
+import { STUDY_KIND } from '../utils/projectActions'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
+import { BrowserNotifyPref } from '../components/runStatus/NotifyOptIn'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const SIDEBAR_EXPANDED_W = 240
@@ -40,14 +52,9 @@ const SIDEBAR_ICON_W = 48
 
 const slugify = slugifyName
 
-// ── IO Modal ───────────────────────────────────────────────────────────────────
-function IoModal({ onClose, initialTab = 'import', projectName }: {
-  onClose: () => void; initialTab?: 'import' | 'export'; projectName: string
-}) {
-  const [tab, setTab] = useState<'import' | 'export'>(initialTab)
-  const [exportFmt, setExportFmt] = useState<'bundle' | 'netcdf' | 'csv' | 'excel' | 'matpower'>('bundle')
-  const [exportFilename, setExportFilename] = useState(slugify(projectName))
-  const [exporting, setExporting] = useState(false)
+// ── Import dialog ──────────────────────────────────────────────────────────────
+// Export is not here: it is Results › Hand-off › Exports (R6), the one export chooser.
+function IoModal({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
   const { setProjectName, currentProject } = useUIStore()
 
@@ -76,117 +83,32 @@ function IoModal({ onClose, initialTab = 'import', projectName }: {
     appLog('INFO', msg)
   }
 
-  const handleExport = async () => {
-    setExporting(true)
-    try {
-      let blob: Blob
-      let ext: string
-      if (exportFmt === 'bundle') {
-        if (!currentProject) {
-          toast.error('Save the project first, then export as bundle.')
-          return
-        }
-        blob = await projectsApi.downloadBundle(currentProject)
-        ext = '.pypsaproj.zip'
-      } else {
-        const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel, matpower: ioApi.exportMatpower }
-        const exts = { netcdf: '.nc', csv: '.zip', excel: '.xlsx', matpower: '.m' }
-        blob = await fns[exportFmt]()
-        ext = exts[exportFmt]
-      }
-      const fname = (exportFilename.trim() || slugify(projectName)) + ext
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url; a.download = fname; a.click()
-      URL.revokeObjectURL(url)
-      toast.success(`Downloaded ${fname}`)
-    } catch { toast.error('Export failed') } finally { setExporting(false) }
-  }
-
+  // Marked so a click in the dialog, or on its backdrop, leaves the slide
+  // panel behind it open: cancelling returns to Results with the same past run
+  // (LC-03 past-run parity).
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
+      data-no-panel-close data-testid="io-modal"
+      style={{ background: 'var(--scrim)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
-      <div className="bg-bg rounded-xl shadow-2xl w-[480px] max-w-[95vw] overflow-hidden">
+      <div className="bg-bg rounded-xl shadow-2xl w-[480px] max-w-[95vw] max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
           <div>
-            <p className="text-[9px] font-bold text-accent uppercase tracking-widest">NETWORK</p>
-            <p className="text-sm font-semibold text-text">Project Data</p>
+            <p className="text-[9px] font-bold text-eyebrow uppercase tracking-widest">NETWORK</p>
+            <p className="text-sm font-semibold text-text">Import</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="p-1 text-muted hover:text-text transition-colors"><X size={16} /></button>
         </div>
-        <div className="flex border-b border-border px-5">
-          {(['import', 'export'] as const).map(t => (
-            <button key={t} onClick={() => setTab(t)}
-              className={`px-3 py-2.5 text-[12px] font-medium border-b-2 -mb-px capitalize transition-colors
-                ${tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-text'}`}>
-              {t === 'import' ? 'Import' : 'Export'}
-            </button>
-          ))}
-        </div>
         <div className="p-5">
-          {tab === 'import' && (
-            <>
-              <ImportZone onSuccess={handleImportSuccess} />
-              <p className="mt-3 text-[10px] text-muted text-center">
-                Recommended: <span className="font-mono">.pypsaproj.zip</span> (network + results).
-                Also: <span className="font-mono">.nc</span> ·{' '}
-                <span className="font-mono">.xlsx</span> ·{' '}
-                <span className="font-mono">.zip</span> ·{' '}
-                <span className="font-mono">.m</span> (network only)
-              </p>
-            </>
-          )}
-          {tab === 'export' && (
-            <>
-              <label className="flex flex-col gap-1 mb-4">
-                <span className="text-xs font-medium text-text">File name</span>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={exportFilename}
-                    onChange={e => setExportFilename(e.target.value)}
-                    placeholder={slugify(projectName)}
-                    className="flex-1 px-2.5 py-1.5 text-xs border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20"
-                  />
-                  <span className="text-[10px] text-muted font-mono">
-                    {exportFmt === 'bundle' ? '.pypsaproj.zip' : exportFmt === 'netcdf' ? '.nc' : exportFmt === 'csv' ? '.zip' : exportFmt === 'excel' ? '.xlsx' : '.m'}
-                  </span>
-                </div>
-              </label>
-              <p className="text-xs text-muted mb-3">Format:</p>
-              <div className="space-y-2 mb-4">
-                {([
-                  { id: 'bundle',   label: 'Project bundle (.pypsaproj.zip)', desc: 'Network + solve results + time series + solver config + layout — full round-trip' },
-                  { id: 'netcdf',   label: 'NetCDF (.nc)',   desc: 'Native PyPSA format — lossless' },
-                  { id: 'excel',    label: 'Excel (.xlsx)',  desc: 'One sheet per component' },
-                  { id: 'csv',      label: 'CSV zip (.zip)', desc: 'Folder of CSVs' },
-                  { id: 'matpower', label: 'MATPOWER (.m)',  desc: 'AC-only, for MATLAB/Octave' },
-                ] as const).map(f => (
-                  <label key={f.id} className="flex items-center gap-3 cursor-pointer p-2.5 rounded-lg border border-border hover:border-accent/50 transition-colors">
-                    <input type="radio" name="fmt" value={f.id} checked={exportFmt === f.id}
-                      onChange={() => setExportFmt(f.id)} className="accent-accent" />
-                    <div>
-                      <div className="text-xs font-semibold text-text">{f.label}</div>
-                      <div className="text-[10px] text-muted">{f.desc}</div>
-                    </div>
-                  </label>
-                ))}
-              </div>
-              <p className="text-[10px] text-muted mb-4 flex items-start gap-1.5">
-                <span className="shrink-0 mt-0.5">ⓘ</span>
-                Files are downloaded to your browser's default download folder. To change the folder, update your browser settings.
-              </p>
-              <div className="flex gap-2 justify-end">
-                <button onClick={onClose} className="px-3 py-1.5 border border-border rounded text-xs text-muted hover:text-text transition-colors">Cancel</button>
-                <button onClick={handleExport} disabled={exporting}
-                  className="flex items-center gap-1.5 px-4 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-50 transition-colors">
-                  <Download size={12} /> {exporting ? 'Downloading…' : 'Download File'}
-                </button>
-              </div>
-            </>
-          )}
+          <ImportZone onSuccess={handleImportSuccess} />
+          <p className="mt-3 text-[10px] text-muted text-center">
+            Recommended: <span className="font-mono">.pypsaproj.zip</span> (network + results).
+            Also: <span className="font-mono">.nc</span> ·{' '}
+            <span className="font-mono">.xlsx</span> ·{' '}
+            <span className="font-mono">.zip</span> ·{' '}
+            <span className="font-mono">.m</span> (network only)
+          </p>
         </div>
       </div>
     </div>
@@ -212,7 +134,7 @@ function OpenProjectModal({
   const fileInputRef = useRef<HTMLInputElement>(null)
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
+      style={{ background: 'var(--scrim)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-bg rounded-xl shadow-2xl w-[480px] max-h-[80vh] flex flex-col overflow-hidden">
@@ -268,7 +190,7 @@ function SaveNameModal({
   const commit = () => { const n = name.trim(); if (n) onSave(n) }
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
+      style={{ background: 'var(--scrim)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-bg rounded-xl shadow-2xl w-80 overflow-hidden">
@@ -295,7 +217,7 @@ function SaveNameModal({
             <button
               onClick={commit}
               disabled={!name.trim()}
-              className="px-4 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
+              className="px-4 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
             >Save</button>
           </div>
         </div>
@@ -311,7 +233,7 @@ function SaveNameModal({
 // carries the button that opens the project's actions (the Expert footer).
 function ProjectHeaderCard({
   currentProject, lastSavedIso, dirty, autosaveEnabled, onToggleAutosave,
-  menu,
+  menu, unsavedNetwork, onSaveUnsaved,
 }: {
   currentProject: string | null
   lastSavedIso: string | null
@@ -319,6 +241,9 @@ function ProjectHeaderCard({
   autosaveEnabled: boolean
   onToggleAutosave: () => void
   menu?: { open: boolean; onToggle: () => void; controls: string }
+  /** A file import replaced the network and it is in no project yet: the file's name. */
+  unsavedNetwork?: string | null
+  onSaveUnsaved?: () => void
 }) {
   // Tick once per minute so "Saved Xm ago" updates without polling the
   // backend. 60 s granularity is fine — the label only changes minute-to-minute.
@@ -327,6 +252,24 @@ function ProjectHeaderCard({
     const id = setInterval(() => setTick(t => t + 1), 60_000)
     return () => clearInterval(id)
   }, [])
+
+  if (!currentProject && unsavedNetwork) {
+    return (
+      <div className="mx-3 mt-2 mb-2 p-3 rounded border border-[var(--color-border)] bg-panel" data-testid="sidebar-network-unsaved">
+        <div className="flex items-start gap-1.5">
+          <div className="text-[12px] font-semibold text-ink-600 mb-0.5 flex-1 min-w-0">Network not saved yet</div>
+          {menu && <ProjectMenuButton {...menu} />}
+        </div>
+        <div className="text-[10px] text-ink-400 leading-relaxed">
+          ‘{unsavedNetwork}’ was loaded from a file and is not in a project.
+        </div>
+        <button type="button" data-testid="sidebar-save-as-project" onClick={onSaveUnsaved}
+          className="mt-2 px-2.5 py-1 text-[11px] rounded bg-accent text-on-accent hover:opacity-90">
+          Save as project
+        </button>
+      </div>
+    )
+  }
 
   if (!currentProject) {
     return (
@@ -353,7 +296,7 @@ function ProjectHeaderCard({
       <span
         aria-hidden
         className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ background: dirty ? '#d97706' : '#16a34a' }}
+        style={{ background: dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
       />
       <span className="text-[13px] font-semibold text-text truncate min-w-0">
         {currentProject}
@@ -382,7 +325,7 @@ function ProjectHeaderCard({
         }}
       >
         <span style={{
-          width: 9, height: 9, borderRadius: '50%', background: '#fff',
+          width: 9, height: 9, borderRadius: '50%', background: 'var(--color-on-status)',
           transform: autosaveEnabled ? 'translateX(11px)' : 'translateX(0)',
           transition: 'transform 200ms', display: 'block',
         }} />
@@ -395,7 +338,7 @@ function ProjectHeaderCard({
     <div
       className={`${compact ? 'mx-2 my-2 px-3 py-2' : 'mx-3 mt-2 mb-2 p-3'} rounded border bg-panel`}
       style={{
-        borderColor: dirty ? 'rgba(217,119,6,0.35)' : 'var(--color-border)',
+        borderColor: dirty ? 'color-mix(in srgb, var(--color-warn) 35%, transparent)' : 'var(--color-border)',
       }}
     >
       {menu ? (
@@ -455,8 +398,10 @@ function ProjectSectionContent({
     autosaveEnabled, setAutosaveEnabled, markProjectSaved,
     lastSavedByProject, recents,
     activeSlidePanel, setSlidePanel, setProjectSwitchInProgress,
-    readOnly, readOnlyReason, projectMismatch,
+    readOnly, readOnlyReason, projectMismatch, unsavedNetwork,
   } = useUIStore()
+  // "Save as project" for a network a file import loaded that belongs to no project yet.
+  const [showSaveUnsaved, setShowSaveUnsaved] = useState(false)
   // Separate flag for the "Save a Copy" flow so its modal can pre-fill a
   // distinct default name and the confirm handler doesn't switch the active
   // project to the copy.
@@ -561,7 +506,7 @@ function ProjectSectionContent({
       const drained = await flushPendingEdgeDeletes()
       if (drained.flushed || drained.failed) {
         appLog(drained.failed ? 'WARN' : 'INFO',
-          `Committed ${drained.flushed} pending edge delete(s) before saving '${name}'` +
+          `Committed ${drained.flushed} pending edge delete(s) before saving “${name}”` +
           (drained.failed ? ` · ${drained.failed} failed` : ''))
       }
       const cur = useUIStore.getState().currentProject
@@ -678,7 +623,7 @@ function ProjectSectionContent({
             useUIStore.getState().setProjectMismatch({ tab: bound[2], backend: bound[1] })
           }
           if (auto) appLog('WARN', `Autosave skipped — ${detail}`)
-          else toast.error(`Can't save '${name}': the backend is on a different project. Reload '${name}' to resync.`)
+          else toast.error(`Can't save “${name}”: the backend is on a different project. Reload “${name}” to resync.`)
         } else if (structured) {
           if (auto) appLog('WARN', `Autosave skipped — ${detail}`)
           else toast.error(detail)
@@ -712,7 +657,10 @@ function ProjectSectionContent({
       // array means the interval isn't torn down + recreated on every
       // status flip (idle → running → completed). Cheap snapshot read.
       const simStatus = useSimulationStore.getState().status
-      if (simStatus === 'running') {
+      // A queue job or a Guided study solving this project (the header's
+      // `setSolvingReadOnly`) refuses a save with 409 too: the legacy
+      // `status` above only covers the direct /run path.
+      if (simStatus === 'running' || useUIStore.getState().solvingReadOnly) {
         appLog('INFO', 'Autosave paused — simulation running. Will resume after solve completes.')
         return
       }
@@ -767,7 +715,7 @@ function ProjectSectionContent({
 
   const handleOpenPick = async (name: string, opts?: { confirmed?: boolean }) => {
     setShowOpenModal(false)
-    const tId = toast.loading(`Opening '${name}'…`)
+    const tId = toast.loading(`Opening “${name}”…`)
     setProjectSwitchInProgress(true)
     try {
       // Re-load when name === currentProject: covers the "stale frontend, empty
@@ -802,7 +750,7 @@ function ProjectSectionContent({
         invalidateNetworkQueries(qc, name)
         setProjectName(name)
         appLog('INFO', `Reloaded project '${name}'`)
-        toast.success(`Opened '${name}'`, { id: tId })
+        toast.success(`Opened “${name}”`, { id: tId })
         return
       }
       // Different project → B8 instant switch (activate + re-key to the
@@ -812,7 +760,7 @@ function ProjectSectionContent({
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Opened project '${name}'`)
-          toast.success(`Opened '${name}'`, { id: tId })
+          toast.success(`Opened “${name}”`, { id: tId })
           break
         case 'noop':
           toast.dismiss(tId)
@@ -821,17 +769,17 @@ function ProjectSectionContent({
           toast.error('Could not abort the running simulation. Try again in a moment.', { id: tId })
           break
         case 'busy-solve':
-          toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
+          toast.error(`Finish or abort the running solve on “${currentProject}” first.`, { id: tId })
           break
         case 'busy-study':
-          toast.error(r.message, { id: tId })
+          toastBusyStudy(r, () => handleOpenPick(name, opts), tId)
           break
         case 'not-found':
-          toast.error(`'${name}' no longer exists`, { id: tId })
+          toast.error(`“${name}” no longer exists`, { id: tId })
           break
         case 'error':
           appLog('ERROR', `Open '${name}' failed: ${r.message}`)
-          toast.error(`Could not open '${name}'`, { id: tId })
+          toast.error(`Could not open “${name}”`, { id: tId })
           break
       }
     } catch (e) {
@@ -843,7 +791,7 @@ function ProjectSectionContent({
       const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
       const msg = formatApiDetail(detail, (e as Error)?.message ?? String(e))
       appLog('ERROR', `Open '${name}' failed: ${msg}`)
-      toast.error(`Could not open '${name}': ${msg}`, { id: tId })
+      toast.error(`Could not open “${name}”: ${msg}`, { id: tId })
     } finally {
       setProjectSwitchInProgress(false)
     }
@@ -871,23 +819,24 @@ function ProjectSectionContent({
       setCurrentProject(res.imported)
       setProjectName(res.imported)
       appLog('INFO', `Opened project '${res.imported}' from disk (${file.name})`)
-      toast.success(`Opened '${res.imported}' (network + results when present)`)
+      toast.success(`Opened “${res.imported}” (network + results when present)`)
     } catch (e) {
       appLog('ERROR', `Open from disk failed: ${String((e as Error)?.message ?? e)}`)
       toast.error('Could not open project from file')
     }
   }
 
-  // Dirty state: any pending undo step means there are unsaved edits since
-  // the last explicit Save (which clears the undo stack as its checkpoint).
-  // Re-polls every 3 s — matches the cadence in AppHeader so badges stay in sync.
+  // Dirty state: `unsaved`, the flag the status bar and every destructive
+  // guard read, not only `depth > 0`: a solve leaves depth 0 with its results
+  // unsaved, and the card read "Saved" beside the status bar's amber dot
+  // (finance-2 walkthrough 04). Re-polls every 3 s, like the status bar.
   const { data: undoInfo } = useQuery({
     queryKey: nk(currentProject, 'undoInfo'),
     queryFn: networkApi.undoInfo,
     refetchInterval: 3000,
     staleTime: 0,
   })
-  const dirty = (undoInfo?.depth ?? 0) > 0
+  const dirty = !!undoInfo?.unsaved || (undoInfo?.depth ?? 0) > 0
 
   const lastSavedIso = currentProject ? lastSavedByProject[currentProject] ?? null : null
   // Recents minus the active project — that's already shown in the header card.
@@ -918,7 +867,7 @@ function ProjectSectionContent({
           <SItem
             icon={<FileDown size={15} />}
             label="Export…"
-            title="Export the project: bundle (.pypsaproj.zip), NetCDF, CSV, Excel or MATPOWER."
+            title="Export the project: bundle (.pypsaproj.zip), NetCDF, CSV, Excel or MATPOWER. Opens Results › Hand-off › Exports."
             onClick={() => { openIo('export'); onCloseModal?.() }}
           />
           </>)}
@@ -961,8 +910,36 @@ function ProjectSectionContent({
     </>
   )
 
+  const handleSaveUnsaved = async (name: string) => {
+    setShowSaveUnsaved(false)
+    try {
+      // rebind: the loaded network becomes this project's, as the wizard's .nc import does.
+      await projectsApi.save(name, false, true, undefined, true)
+    } catch (e) {
+      // Plain words, never the status line: a taken name is the common refusal.
+      const status = (e as { response?: { status?: number } })?.response?.status
+      toast.error(status === 409
+        ? `A project named ‘${name}’ already exists, so nothing was saved. Choose another name.`
+        : `Could not save as ‘${name}’: the project was not created.`)
+      return
+    }
+    useUIStore.getState().noteNewProjectCreated('file')
+    setCurrentProject(name)
+    setProjectName(name)
+    qc.invalidateQueries({ queryKey: ['projects'] })
+    invalidateNetworkQueries(qc, name)
+    toast.success(`Saved as project “${name}”`)
+  }
+
   const modals = (
     <>
+      {showSaveUnsaved && unsavedNetwork && (
+        <SaveNameModal
+          initial={slugify(unsavedNetwork)}
+          onSave={handleSaveUnsaved}
+          onClose={() => setShowSaveUnsaved(false)}
+        />
+      )}
       {showCopyModal && (
         <SaveNameModal
           initial={slugify(`${currentProject || pn}_copy`)}
@@ -976,8 +953,8 @@ function ProjectSectionContent({
           danger
           title="Re-load from disk?"
           message={pendingReload.depthKnown
-            ? `'${pendingReload.name}' will be re-read from disk. Unsaved changes in the current network are lost.`
-            : `Could not check '${pendingReload.name}' for unsaved changes — the backend did not answer. `
+            ? `“${pendingReload.name}” will be re-read from disk. Unsaved changes in the current network are lost.`
+            : `Could not check “${pendingReload.name}” for unsaved changes — the backend did not answer. `
               + 'Re-reading from disk will discard anything unsaved.'}
           confirmLabel="Re-load"
           onConfirm={() => {
@@ -1006,6 +983,8 @@ function ProjectSectionContent({
       dirty={dirty}
       autosaveEnabled={autosaveEnabled}
       onToggleAutosave={() => setAutosaveEnabled(!autosaveEnabled)}
+      unsavedNetwork={unsavedNetwork}
+      onSaveUnsaved={() => setShowSaveUnsaved(true)}
       menu={variant === 'footer'
         ? { open: menuOpen, onToggle: () => setMenuOpen(o => !o), controls: menuId }
         : undefined}
@@ -1023,7 +1002,7 @@ function ProjectSectionContent({
             id={menuId}
             data-testid="sidebar-project-menu-list"
             className="absolute bottom-full left-2 right-2 mb-1 z-20 py-1 rounded border border-border bg-nav overflow-y-auto"
-            style={{ maxHeight: '60vh', boxShadow: '0 -4px 24px rgba(0,0,0,0.30)' }}
+            style={{ maxHeight: '60vh', boxShadow: 'var(--shadow-lg)' }}
             onClick={e => { if ((e.target as HTMLElement).closest('button')) setMenuOpen(false) }}
           >
             {rows}
@@ -1046,6 +1025,16 @@ function ProjectSectionContent({
  * Guided mode's one navigation entry for the hub-design flow (spec §3.5).
  * Rendered only in Guided; Expert never shows it.
  */
+/** One step of the expanded sidebar: its header and, when open, its rows. */
+function StepGroup({ step, open, onToggle }: { step: Step; open: boolean; onToggle: () => void }) {
+  return (
+    <section aria-label={step.label} data-testid={`sidebar-group-${step.id}`}>
+      <SectionHdr title={step.title} open={open} onToggle={onToggle} testId={`sidebar-section-${step.id}`} />
+      {open && <step.Content />}
+    </section>
+  )
+}
+
 function HubDesignNavButton({ compact = false, onCloseModal }: {
   compact?: boolean
   onCloseModal?: () => void
@@ -1067,7 +1056,7 @@ function HubDesignNavButton({ compact = false, onCloseModal }: {
         className="flex flex-col items-center justify-center gap-0.5 w-full py-2 transition-colors"
         style={{
           color: active ? 'var(--color-accent)' : 'var(--color-muted)',
-          background: active ? 'rgba(47,129,247,0.14)' : undefined,
+          background: active ? 'var(--color-tint)' : undefined,
         }}
       >
         <Compass size={18} />
@@ -1085,8 +1074,8 @@ function HubDesignNavButton({ compact = false, onCloseModal }: {
       className="flex items-center gap-2 w-full px-3 py-2 text-[12px] font-semibold rounded-md transition-colors"
       style={{
         color: active ? 'var(--color-accent)' : 'var(--color-text)',
-        background: active ? 'rgba(47,129,247,0.14)' : undefined,
-        border: `1px solid ${active ? 'rgba(47,129,247,0.5)' : 'var(--color-border)'}`,
+        background: active ? 'var(--color-tint)' : undefined,
+        border: `1px solid ${active ? 'var(--color-accent)' : 'var(--color-border)'}`,
       }}
     >
       <Compass size={15} className="shrink-0" />
@@ -1109,7 +1098,8 @@ function PreferencesFooter({ small = false }: { small?: boolean }) {
   const toggleDensity = useUIStore(s => s.toggleDensity)
   const themeTitle = theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'
   const densityTitle = density === 'comfortable' ? 'Switch to compact density' : 'Switch to comfortable density'
-  const ThemeIcon = theme === 'light' ? Sun : Moon
+  // Icon and copy both name the ACTION, as in the command palette.
+  const ThemeIcon = theme === 'light' ? Moon : Sun
   const DensityIcon = density === 'comfortable' ? Rows2 : Rows3
 
   if (small) {
@@ -1149,7 +1139,7 @@ function PreferencesFooter({ small = false }: { small?: boolean }) {
     <div className="shrink-0 border-t border-border p-2">
       <p className="px-2 pb-1 text-[9px] font-bold uppercase tracking-widest text-ink-400">PREFERENCES</p>
       <div className="flex gap-1">
-        <button
+        <button aria-label={themeTitle}
           onClick={toggleTheme} title={themeTitle}
           className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-[10px] rounded transition-colors"
           style={{ color: 'var(--color-muted)', border: '1px solid var(--color-border)' }}
@@ -1157,7 +1147,7 @@ function PreferencesFooter({ small = false }: { small?: boolean }) {
           onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '' }}
         >
           <ThemeIcon size={12} />
-          <span className="capitalize">{theme}</span>
+          <span>{theme === 'light' ? 'Dark theme' : 'Light theme'}</span>
         </button>
         <button
           onClick={toggleDensity} title={densityTitle}
@@ -1170,6 +1160,7 @@ function PreferencesFooter({ small = false }: { small?: boolean }) {
           <span className="capitalize">{density === 'comfortable' ? 'Comfy' : 'Compact'}</span>
         </button>
       </div>
+      <BrowserNotifyPref />
     </div>
   )
 }
@@ -1194,7 +1185,7 @@ function IconStripBtn({
       style={{
         width: SIDEBAR_ICON_W, height: 44,
         color: active ? 'var(--color-accent)' : 'var(--color-muted)',
-        background: active ? 'rgba(47,129,247,0.12)' : undefined,
+        background: active ? 'var(--color-tint)' : undefined,
         borderLeft: active ? '3px solid var(--color-accent)' : '3px solid transparent',
       }}
       onMouseEnter={e => { if (!active) { (e.currentTarget as HTMLElement).style.color = 'var(--color-text)'; (e.currentTarget as HTMLElement).style.background = 'var(--color-border)' } }}
@@ -1230,6 +1221,9 @@ function FlyoutPanel({
     <div
       ref={ref}
       data-testid="sidebar-flyout"
+      // The flyout stands in for the sidebar: a click in it keeps the open
+      // slide panel, as a click in the <aside> does.
+      data-no-panel-close
       className="fixed z-[800] flex flex-col overflow-hidden"
       style={{
         left: SIDEBAR_ICON_W, top: 44,
@@ -1238,7 +1232,7 @@ function FlyoutPanel({
         background: 'var(--color-nav)',
         borderRight: '1px solid var(--color-border)',
         borderBottom: '1px solid var(--color-border)',
-        boxShadow: '4px 4px 24px rgba(0,0,0,0.30)',
+        boxShadow: 'var(--shadow-lg)',
       }}
     >
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-border shrink-0">
@@ -1271,27 +1265,36 @@ export default function Sidebar() {
     sidebarMode, setSidebarMode, toggleSidebar, canvasMode, setCanvasMode,
     activeSlidePanel, projectName,
     setCurrentProject, setProjectName, currentProject, addTab,
-    ioModalRequest, clearIoModalRequest, uiMode,
+    ioModalRequest, ioModalFormat, clearIoModalRequest, uiMode,
   } = useUIStore()
   // Guided (spec §3.5) is a render condition only — `sections` below is untouched.
   const guided = uiMode === 'guided'
+  // A planning → dynamics study shows only the steps that apply to it, and no
+  // hub-design entry: it has no network (pio/08).
+  const kind = useOpenProjectKind()
+  const isStudy = kind === STUDY_KIND
+  // Held while the kind is loading, so a study never flashes the hub bands.
+  const steps = useOpenProjectKindPending() ? [] : stepsForKind(kind)
   const [sections, setSections] = useState<Record<FlyoutSection, boolean>>({
     project: true, setup: true, model: true, run: true, results: true, reports: true,
   })
   const [activeFlyout, setActiveFlyout] = useState<FlyoutSection | null>(null)
   const [ioOpen, setIoOpen] = useState(false)
-  const [ioTab, setIoTab] = useState<'import' | 'export'>('import')
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved'>('idle')
   const [newProjectOpen, setNewProjectOpen] = useState(false)
   const qc = useQueryClient()
 
-  // Chat / agent: open Import/Export modal on request.
+  // Chat / agent: an import request opens the Import dialog; an export request opens
+  // Results › Hand-off › Exports (R6), carrying the format for that tab to read.
   useEffect(() => {
     if (!ioModalRequest) return
-    setIoTab(ioModalRequest)
-    setIoOpen(true)
+    const format = ioModalFormat
     clearIoModalRequest()
-  }, [ioModalRequest, clearIoModalRequest])
+    if (ioModalRequest === 'export') {
+      showResultsTab('exports')
+      useUIStore.setState({ ioModalFormat: format })
+    } else setIoOpen(true)
+  }, [ioModalRequest, ioModalFormat, clearIoModalRequest])
 
   const { data: allProjects = [] } = useQuery({
     queryKey: ['projects'],
@@ -1333,7 +1336,8 @@ export default function Sidebar() {
   }, [])
 
   const openIo = useCallback((tab: 'import' | 'export') => {
-    setIoTab(tab); setIoOpen(true)
+    if (tab === 'export') showResultsTab('exports')
+    else setIoOpen(true)
   }, [])
 
   const toggleSection = (k: FlyoutSection) => setSections(s => ({ ...s, [k]: !s[k] }))
@@ -1390,6 +1394,7 @@ export default function Sidebar() {
     return (
       <>
         <aside
+          aria-label="Project sidebar"
           className="shrink-0 bg-nav border-r border-border h-full flex flex-col items-center overflow-hidden"
           style={{ width: SIDEBAR_ICON_W, minWidth: SIDEBAR_ICON_W }}
         >
@@ -1406,7 +1411,7 @@ export default function Sidebar() {
             </button>
           </div>
 
-          {guided && (
+          {guided && !isStudy && (
             <div className="w-full border-b border-border shrink-0">
               <HubDesignNavButton compact onCloseModal={() => setActiveFlyout(null)} />
             </div>
@@ -1416,7 +1421,7 @@ export default function Sidebar() {
               expanded sidebar keeps it in its footer). Guided shows only the
               project (spec §3.5). */}
           <div className="flex-1 flex flex-col w-full">
-            {!guided && STEPS.map(step => (
+            {(!guided || isStudy) && steps.map(step => (
               <IconStripBtn key={step.id} icon={step.icon} label={step.label} sectionId={step.id}
                 activeFlyout={activeFlyout} onClick={() => toggleFlyout(step.id)} />
             ))}
@@ -1442,7 +1447,7 @@ export default function Sidebar() {
           />
         )}
 
-        {ioOpen && <IoModal onClose={() => setIoOpen(false)} initialTab={ioTab} projectName={projectName} />}
+        {ioOpen && <IoModal onClose={() => setIoOpen(false)} />}
         {newProjectOpen && (
           <NewProjectWizard
             existingProjects={allProjects as ProjectInfo[]}
@@ -1459,6 +1464,7 @@ export default function Sidebar() {
   return (
     <>
       <aside
+        aria-label="Project sidebar"
         className="shrink-0 bg-nav border-r border-border h-full flex flex-col overflow-hidden"
         style={{ width: SIDEBAR_EXPANDED_W, minWidth: SIDEBAR_EXPANDED_W }}
       >
@@ -1482,7 +1488,7 @@ export default function Sidebar() {
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden py-1">
 
-          {guided && (
+          {guided && !isStudy && (
             <div className="px-2 pt-1 pb-1">
               <HubDesignNavButton />
             </div>
@@ -1501,11 +1507,11 @@ export default function Sidebar() {
                 guided
               />
             )}
-          </>) : STEPS.map(step => (
-            <section key={step.id} aria-label={step.label} data-testid={`sidebar-group-${step.id}`}>
-              <SectionHdr title={step.title} open={sections[step.id]} onToggle={() => toggleSection(step.id)} testId={`sidebar-section-${step.id}`} />
-              {sections[step.id] && <step.Content />}
-            </section>
+            {isStudy && steps.map(step => (
+              <StepGroup key={step.id} step={step} open={sections[step.id]} onToggle={() => toggleSection(step.id)} />
+            ))}
+          </>) : steps.map(step => (
+            <StepGroup key={step.id} step={step} open={sections[step.id]} onToggle={() => toggleSection(step.id)} />
           ))}
         </div>
 
@@ -1521,7 +1527,7 @@ export default function Sidebar() {
         <PreferencesFooter />
       </aside>
 
-      {ioOpen && <IoModal onClose={() => setIoOpen(false)} initialTab={ioTab} projectName={projectName} />}
+      {ioOpen && <IoModal onClose={() => setIoOpen(false)} />}
       {newProjectOpen && (
         <NewProjectWizard
           existingProjects={allProjects as ProjectInfo[]}

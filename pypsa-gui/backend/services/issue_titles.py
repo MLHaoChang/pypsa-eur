@@ -43,6 +43,10 @@ ISSUE_TITLES: dict[str, str] = {
     "uc_start_cost_unweighted": "Start-up cost not weighted by the snapshots",
     "safety_tier_off_critical_bus": "Safety-tier process unit not on a critical bus",
     "lost_production_value_below_buy_in": "Lost-production value at or below the buy-in price",
+    "inventory_cadence_needs_year": "Inventory delivered less often than the representative period holds",
+    "heat_level_above_reach": "Heat device feeds a level above its max supply temperature",
+    "steam_level_above_reach": "Steam device feeds a header above its max steam pressure",
+    "level_without_supplier": "Heat or steam level with demand but no supplier",
     "p_max_pu_above_one": "Availability profile above 100 %",
     "curtailment_cost_on_thermal": "Curtailment cost on a non-renewable generator",
     "curtailment_cost_negative_prices": "Curtailment cost can create negative prices",
@@ -50,6 +54,7 @@ ISSUE_TITLES: dict[str, str] = {
     # Storage
     "storage_max_hours_invalid": "Storage duration must be positive",
     "storage_soc_oob": "Initial state of charge outside the storage range",
+    "split_storage_sizes": "Storage power and energy sizes cannot meet its hours",
     "storage_initial_ignored": "Initial state of charge is ignored (cyclic storage)",
 
     # Links, lines and transformers
@@ -116,15 +121,44 @@ ISSUE_TITLES: dict[str, str] = {
     "ens_cap_unsupported_strategy": "Energy-not-served target not supported by this solve strategy",
     "import_energy_cap_unsupported_strategy": "Import energy cap not supported by this solve strategy",
     "import_energy_link_bidirectional": "Metered import link can also export",
+    "min_renewable_fraction_unsupported_strategy": "Minimum renewable fraction not supported by this solve strategy",
+    "min_cfe_share_unsupported_strategy": "Carbon-free energy target not supported by this solve strategy",
+    "min_cfe_share_needs_meter": "Carbon-free energy target needs the site meter",
+    "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
+    "load_growth_stale": "Load growth multipliers out of date for the investment periods",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
     "reserve_margin_myopic_report_is_partial": "Reserve margin report covers only part of a myopic run",
     "reserve_margin_unpriceable_assets": "Reserve margin cannot price some assets",
+    "reserve_margin_import_group_extendable": "Reserve margin cannot credit candidates behind the grid import",
+    "reserve_margin_import_link_extendable": "Reserve margin cannot credit supply behind an extendable grid import",
     "reserve_margin_unreachable": "Reserve margin cannot be reached",
     "reserve_margin_carrier_default_derating": "Reserve margin uses default derating for some assets",
 
     # Tariff sanity (decision study)
     "tariff_export_exceeds_import": "Export pays more than import in some hours",
     "tariff_export_exceeds_import_via_storage": "Export pays more than import after storage losses",
+    # The engine preflight's own codes for the same two findings (template-e2e 14).
+    "commercial.arbitrage_loop": "Export pays more than import in some hours",
+    "commercial.arbitrage_loop_via_storage": "Export pays more than import after storage losses",
+    # The rest of the engine preflight's commercial codes (GK B2 (3) on template-e2e 14).
+    "commercial.binding_invalid": "Commercial setup does not fit this network",
+    "commercial.capacity_double_count": "Grid capacity may be charged twice",
+    "commercial.contract_asset_missing": "Contract names an asset it cannot use",
+    "commercial.contract_tariff_mismatch": "Contract names a different tariff",
+    "commercial.currency_mismatch": "Commercial prices use different currencies",
+    "commercial.demand_partial_months": "Demand charge counts a part month as a full month",
+    "commercial.demand_resolution": "Demand charge interval does not match the time steps",
+    "commercial.dr_without_dsr": "Demand response contract has no flexible load",
+    "commercial.eaas_on_poc": "Energy-as-a-service contract is billed on the grid connection",
+    "commercial.group_fee_bypass": "Some connection capacity avoids the capacity fee",
+    "commercial.link_price_and_tariff": "Connection is priced twice: its own cost and the tariff",
+    "commercial.meter_bypass": "Power can bypass the commercial meter",
+    "commercial.ppa_basis_risk": "PPA settles against a different price than export",
+    "commercial.ppa_dispatch_not_contract_optimal": "PPA keeps paying when the plant curtails",
+    "commercial.ppa_export_double_count": "PPA output may be sold twice",
+    "commercial.preflight_incomplete": "Some commercial checks could not run",
+    "commercial.sleeved_commodity_double_count": "Sleeved PPA energy may be charged twice",
+    "commercial.tariff_out_of_validity": "Run falls outside the tariff's valid dates",
 
     # Commercial preflight
     "commercial.grid_connection_double_count": "Grid connection may be paid twice",
@@ -169,11 +203,24 @@ ISSUE_TITLES: dict[str, str] = {
     "fixed_sizes_unknown": "Sizing source not recognised",
     "fixed_sizes_pf_mode": "Sizing off needs the optimisation mode, not power flow",
     "fixed_sizes_with_myopic": "Sizing off cannot run with the myopic strategy",
-    "fixed_sizes_with_rolling": "Sizing off cannot run with the rolling strategy",
+    "operational_rolling_run_hours": "A run-hour cap cannot be split across rolling windows",
+    "operational_rolling_pcs_sizing": "A converter sized in the LP cannot run in rolling windows",
+    "operational_rolling_user_code": "Your custom constraint code runs once per rolling window",
+    "operational_rolling_multi_period": "A rolling run on fixed sizes cannot span investment periods",
+    "operational_rolling_sclopf": "A rolling run on fixed sizes cannot run N-1",
+    # Cover the loss of a unit (DC study chain 22)
+    "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
+    "scuc_response_time": "Response time is not a positive number of minutes",
+    "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",
     "fixed_sizes_no_capacity_run": "Sizing off needs a capacity run of this network first",
     "fixed_sizes_source_changed": "Network sizes no longer match the capacity run",
     "fixed_sizes_nameplate_empty": "Sizing off on the nameplate: every extendable asset's nameplate is 0",
     "fixed_sizes_zero_nameplate": "Asset with a nameplate of 0 is not built when sizing is off",
+
+    # Generator fuel curve (homer-parity 02a)
+    "fuel_curve_invalid": "Generator fuel curve cannot be priced",
+    "fuel_curve_co2_cap": "Generator fuel curve under a CO2 cap",
+    "fuel_curve_slope_low": "Generator fuel curve slope implies more than 100 % efficiency",
 }
 
 
