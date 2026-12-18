@@ -373,7 +373,7 @@ def test_a_missing_lifecycle_file_refuses_only_the_lifecycle_loader(
 def test_unknown_selector_is_refused_with_the_selector(tech, year):
     with pytest.raises(DefaultsPackError) as e:
         R.load_electrolyser_lifecycle_boundary(tech, year)
-    assert str(e.value) == f"No electrolyser lifecycle boundary for {tech!r} {year}"
+    assert str(e.value) == f"No electrolyser lifecycle boundary for {tech} {year}"
 
 
 # ── C4: every value keeps source, cell, edition and money year ───────────────

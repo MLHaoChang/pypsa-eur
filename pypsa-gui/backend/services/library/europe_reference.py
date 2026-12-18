@@ -272,7 +272,7 @@ def load_electrolyser_lifecycle_boundary(technology: str, projection_year: int) 
     rows = [e for e in data["entries"]
             if e["technology"] == technology and e["projection_year"] == projection_year]
     if len(rows) != 1:
-        raise DefaultsPackError(f"No electrolyser lifecycle boundary for {technology!r} {projection_year}")
+        raise DefaultsPackError(f"No electrolyser lifecycle boundary for {technology} {projection_year}")
     row, source = rows[0], data["source"]
     try:
         return ElectrolyserLifecycleBoundary(
