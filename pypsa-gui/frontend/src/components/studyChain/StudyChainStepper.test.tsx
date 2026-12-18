@@ -53,16 +53,16 @@ describe('StudyChainStepper', () => {
     expect(lines).toEqual(['An assumption it read has changed.', 'Inputs and assumptions ran again.'])
   })
 
-  it('words every cause as a full sentence without the pill\'s lead', () => {
+  it('words every cause as a full sentence, and says nothing the pill already says', () => {
     const row = (because: string[]) => ({ stage: 'ram', label: 'R', status: 'out_of_date', stale_because: because, problem: null }) as never
     const label = (s: string) => s
-    expect(outOfDateLines(row([]), label)).toEqual(['Out of date.'])
+    expect(outOfDateLines(row([]), label)).toEqual([])
     expect(outOfDateLines(row(['network']), label)).toEqual(['The network changed since it ran.'])
     expect(outOfDateLines(row(['ledger:x']), label)).toEqual(['An assumption it read has changed.'])
     expect(outOfDateLines(row(['basis:y']), label)).toEqual(['A study-basis criterion it judged has changed.'])
     expect(outOfDateLines(row(['other']), label)).toEqual(['An input it read has changed.'])
     expect(outOfDateLines(row(['upstream:load:changed']), label)).toEqual(['Load ran again.'])
-    expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Out of date.', 'Waiting on: load.'])
+    expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Waiting on: load.'])
   })
 
   it('splits the cause from the stages it waits on', async () => {

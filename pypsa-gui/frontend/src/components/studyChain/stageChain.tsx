@@ -84,8 +84,7 @@ function waitingOn(code: string): string | null {
 export function outOfDateLines(row: StageRow, label: (s: string) => string): string[] {
   const causes = [...new Set(row.stale_because.filter(c => waitingOn(c) === null).map(c => becauseWords(c, label)))]
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
-  const lines: string[] = causes.length === 0 ? ['Out of date.']
-    : causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
+  const lines: string[] = causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
   return lines
 }
@@ -166,7 +165,7 @@ export function StagePill({ row }: { row: StageRow }) {
 
 /** The sentence under a stage that is out of date, failed or unreadable. */
 export function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
-  if (row.status === 'out_of_date') return outOfDateLines(row, label)
+  if (row.status === 'out_of_date') return outOfDateLines(row, label).length ? outOfDateLines(row, label) : null
   if (row.status === 'failed' && row.attempt?.reason) {
     return [failedWords(row.attempt.reason)]
   }

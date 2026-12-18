@@ -46,7 +46,7 @@ function StageReadiness({ testId, items, title }: { testId: string, items: FlowI
       {items.length > READINESS_CAP && (
         <button type="button" data-testid={`${testId}-toggle`} onClick={() => setAll(v => !v)}
           className="self-start text-[11px] text-link underline underline-offset-2">
-          {all ? 'Show fewer' : `Show all (${items.length - READINESS_CAP} more)`}
+          {all ? 'Show fewer' : `(${items.length - READINESS_CAP} more) Show all`}
         </button>
       )}
     </div>
