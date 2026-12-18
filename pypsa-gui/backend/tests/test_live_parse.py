@@ -478,7 +478,14 @@ def test_parser_module_imports_no_http_client():
         names |= _imports(Path(mod.__file__))
     assert not {m for m in names if m.split(".")[0] in _NET_ROOTS}, names
     code = (
-        "import sys; sys.path.insert(0, sys.argv[1])\n"
+        "import sys, traceback; sys.path.insert(0, sys.argv[1])\n"
+        # Who first imports a network module: its stack goes into the failure.
+        "first = {}\n"
+        "class Spy:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        f"        if name in {NETWORK_MODULES!r} and name not in first:\n"
+        "            first[name] = ''.join(traceback.format_stack(limit=25))\n"
+        "sys.meta_path.insert(0, Spy())\n"
         "from services.library.live_parse import extract\n"
         "from tests._live_parse_docs import html, pdf, profile, xlsx\n"
         "p = profile()\n"
@@ -487,6 +494,8 @@ def test_parser_module_imports_no_http_client():
         "extract(pdf(['Arbeitspreis 1 ct/kWh']), 'pdf', p)\n"
         f"bad = [m for m in {NETWORK_MODULES!r} if m in sys.modules]\n"
         "print(bad)\n"
+        "for m in bad:\n"
+        "    print(m, first.get(m, 'preloaded at startup'), file=sys.stderr)\n"
     )
     out = subprocess.run(
         [sys.executable, "-I", "-B", "-c", code, str(BACKEND)],
@@ -495,7 +504,7 @@ def test_parser_module_imports_no_http_client():
         timeout=60,
     )
     assert out.returncode == 0, out.stderr[-2000:]
-    assert out.stdout.strip() == "[]"
+    assert out.stdout.strip() == "[]", out.stderr[-6000:]
 
 
 @pytest.mark.parametrize(
