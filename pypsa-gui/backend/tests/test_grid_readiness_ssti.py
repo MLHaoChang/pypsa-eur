@@ -499,7 +499,9 @@ def test_a_clear_run_with_no_series_rows_still_reads_unknown(tmp_path, rows, cap
     _write(tmp_path, subsync=_sub_meta("clear"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    _assert_unchecked(row, SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
+    )
 
 
 def _no_margin_row():
@@ -541,7 +543,9 @@ def test_band_clear_rows_under_a_flag_verdict_read_unknown(tmp_path, caplog):
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=[_band_clear_row()])
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    _assert_unchecked(row, SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
+    )
 
 
 def test_a_judged_row_without_a_margin_still_reads_unknown(tmp_path):
@@ -556,7 +560,9 @@ def test_a_resonance_table_without_verdicts_has_no_judged_margin(tmp_path, caplo
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    _assert_unchecked(row, SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
+    )
 
 
 def _assumed_rows(said, margins=(1.0, 3.0), verdict="clear"):
@@ -614,7 +620,9 @@ def test_a_resonance_table_without_margins_has_no_judged_margin(tmp_path, caplog
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    _assert_unchecked(row, SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
+    )
 
 
 def test_a_warn_never_carries_the_assumed_clear_sentence(tmp_path):
@@ -820,7 +828,9 @@ def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path, caplog):
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=_resonance(()))
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    _assert_unchecked(row, SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
+    )
 
 
 def test_a_clearance_changed_since_the_run_reads_unknown(tmp_path):
@@ -1222,7 +1232,12 @@ def test_a_missing_or_malformed_table_reads_unknown(tmp_path, damage, caplog):
         rows["ssti_uif"]["note"]
         == f"The run wrote no UIF rows at a converter bus. {SCREENING}"
     )
-    _assert_unchecked(rows["subsync_series_resonance"], SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        rows["subsync_series_resonance"],
+        SERIES,
+        "the run wrote no torsional margin for a series resonance",
+        caplog,
+    )
 
 
 @pytest.mark.parametrize(
@@ -1573,7 +1588,9 @@ def test_a_resonance_table_with_no_margin_column_reads_unknown(tmp_path, caplog)
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    _assert_unchecked(row, SERIES, "the run wrote no torsional margin for a series resonance", caplog)
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
+    )
 
 
 @pytest.mark.parametrize(
