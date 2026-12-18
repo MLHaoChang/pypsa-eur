@@ -97,7 +97,7 @@ from gridspine.handoff.raw_writer import (
     trafo_impedance,
 )
 from gridspine.schema.contracts import ContractError
-from gridspine.static.cable_r import R20_WRITTEN, export_note, line_r20
+from gridspine.static.cable_r import PSSE_SPLIT, R20_WRITTEN, export_note, line_r20
 from gridspine.static.island_sc import _param
 from gridspine.static.island_sc_seq import (
     DEFAULT_WINDINGS,
@@ -423,7 +423,7 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
     lines.append("Q")
     with open(path, "w", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
-    r_note = export_note(campus.net, f"the zero sequence is drafted from {R20_WRITTEN}")
+    r_note = export_note(campus.net, f"the zero sequence is drafted from {R20_WRITTEN}; {PSSE_SPLIT}")
     if r_note:  # only then, so a net without a library cable keeps its notes
         assumed.append(r_note)
     return sorted(set(assumed))

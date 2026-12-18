@@ -914,6 +914,7 @@ def _apply(spec, needs, lib_by_id):
             cb.update(parallel=n, library_id=lid)
             cb.pop("existing", None)
             cb.pop("r_basis", None)                       # the old cable's basis never outlives it
+            cb.pop("r_operating_ohm_per_km", None)        # nor its stated operating R
             if "r_basis" in e:                            # LG-05: R is the 20 degC DC value; the build converts it
                 cb["r_basis"] = e["r_basis"]["value"]
         else:

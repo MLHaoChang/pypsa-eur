@@ -77,7 +77,7 @@ a value: ``dc20_al`` says ``r_ohm_per_km`` is an aluminium conductor's DC
 resistance at 20 degC (``static/cable_r.py``). The net's ``r_ohm_per_km`` is
 then the operating AC resistance, which load flow and losses use, and
 ``r20_ohm_per_km`` keeps the 20 degC value for the fault paths
-(``static/shortcircuit.fault_basis``). Without ``r_basis`` both columns hold
+(``static/cable_r.fault_basis``). Without ``r_basis`` both columns hold
 the value as written. An aggregated collector (``ingest/aggregate``) may
 instead state ``r_operating_ohm_per_km``, tagged: its members' operating R
 summed beside their 20 degC R in ``r_ohm_per_km``. A transformer, cable or
@@ -810,9 +810,7 @@ def build_campus(spec) -> Campus:
         if "r_basis" in cs:              # LG-05: a library cable's 20 degC DC R; load flow and losses run hot and AC
             r_lf = operating_r(r20, check_basis(f"{where}.r_basis", cs["r_basis"]), f_hz)
         elif R_OPERATING in cs:
-            r_lf = _tagged(where, R_OPERATING, cs, rows)
-            if not r_lf > 0:
-                raise ContractError(f"{where}.{R_OPERATING} must be positive, got {r_lf}")
+            r_lf = _tagged(where, R_OPERATING, cs, rows)   # _tagged refuses a value not > 0
         pp.create_line_from_parameters(
             net, idx[a], idx[b], length_km=v["length_km"], r_ohm_per_km=r_lf,
             x_ohm_per_km=v["x_ohm_per_km"], c_nf_per_km=v["c_nf_per_km"], max_i_ka=v["max_i_ka"],

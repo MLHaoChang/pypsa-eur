@@ -4,7 +4,7 @@ A cable's operating AC resistance from its 20 °C DC resistance (LG-05 PR2).
 The asset library stores a cable's ``r_ohm_per_km`` as the IEC 60228 maximum
 DC resistance at 20 °C, and says so in ``r_basis`` (``dc20_al``: an aluminium
 conductor). That value is the IEC 60909 basis for the maximum short-circuit
-current, so the fault paths keep it (``static/shortcircuit.fault_basis``).
+current, so the fault paths keep it (``static/cable_r.fault_basis``).
 Load flow and losses need the resistance the conductor has in service:
 
     R_op = R20 · kθ · (1 + ys)
@@ -145,7 +145,15 @@ OPERATING_WRITTEN = (
     "the R gridspine's load flow uses; the 20 °C DC value times 1 + 0.00403 x 70 "
     "(NBS Handbook 109) times 1 + ys"
 )
-R20_WRITTEN = (
-    "the 20 °C DC resistance (IEC 60228), the IEC 60909 basis gridspine's fault "
-    "calculations use; gridspine's load flow uses it at 90 °C AC"
+R20_WRITTEN = "R at 20 °C DC (IEC 60228), no temperature or skin correction applied"
+#: The PSS/E pack's split (GK A R5 ruling): RAW for load flow, .seq and EMT for faults.
+PSSE_SPLIT = (
+    "RAW R is the load-flow basis (90 °C operating, assumed), not the IEC 60909 "
+    "max-Ik basis; .seq R0 and the EMT cable data are at 20 °C"
+)
+#: The DGS note: PowerFactory uses TypLne rline as written (no material or
+#: temperature field is exported), so its load flow runs on the 20 °C value.
+DGS_WRITTEN = (
+    f"{R20_WRITTEN}; PowerFactory uses rline as written, while gridspine's load "
+    "flow uses about 1.28-1.30 times it (90 °C AC)"
 )
