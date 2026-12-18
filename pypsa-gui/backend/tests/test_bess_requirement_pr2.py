@@ -503,7 +503,12 @@ def test_a_running_job_lists_only_the_intents_it_finished(client, api_project, t
         for intent, state in (("C", "running"), ("D", "queued")):
             r = client.get(URL.format(name), params={"intent": intent})
             assert r.status_code == 200 and r.json()["intents"] == [
-                {"intent": intent, "outcome": None, "bess_requirement": None, "state": state}
+                {
+                    "intent": intent,
+                    "outcome": None,
+                    "bess_requirement": None,
+                    "state": state,
+                }
             ]
         assert client.get(URL.format(name), params={"intent": "E"}).status_code == 422
     finally:
@@ -540,8 +545,20 @@ POLLED_ON_MASTER = {
     "inputs": None,
     "progress": {"A": "queued", "B": "queued"},
     "rows": [
-        {"intent": "A", "outcome": "pass", "sheet_flags": None, "sheet_ok": None, "status": "converged"},
-        {"intent": "B", "outcome": "pass", "sheet_flags": None, "sheet_ok": None, "status": "converged"},
+        {
+            "intent": "A",
+            "outcome": "pass",
+            "sheet_flags": None,
+            "sheet_ok": None,
+            "status": "converged",
+        },
+        {
+            "intent": "B",
+            "outcome": "pass",
+            "sheet_flags": None,
+            "sheet_ok": None,
+            "status": "converged",
+        },
     ],
     "sidecar_digests": None,
     "sidecars_changed": None,
@@ -553,9 +570,11 @@ def test_the_polled_comparison_payload_is_masters_literal(client, api_project, t
     name = api_project()
     _job(_uuid(client, name), [_row("A", table), _row("B", table)])
     body = client.get(f"/api/projects/{name}/intent-comparison").json()
-    assert {k: v for k, v in body.items() if k not in ("job_id", "started_at", "finished_at")} == (
-        POLLED_ON_MASTER
-    )
+    assert {
+        k: v
+        for k, v in body.items()
+        if k not in ("job_id", "started_at", "finished_at")
+    } == (POLLED_ON_MASTER)
 
 
 def test_out_of_date_names_each_change_since_the_run(
@@ -641,8 +660,11 @@ def posted(client, api_project, monkeypatch):
     name = api_project()
     r = client.post(
         f"/api/projects/{name}/intent-comparison",
-        json={"intents": [{"intent": "A"}, {"intent": "B"}], "critical_mw": 80.0,
-              "inputs": INPUTS},
+        json={
+            "intents": [{"intent": "A"}, {"intent": "B"}],
+            "critical_mw": 80.0,
+            "inputs": INPUTS,
+        },
     )
     assert r.status_code == 202, r.text
     uuid = _uuid(client, name)
@@ -669,7 +691,8 @@ def test_a_saved_network_change_reads_out_of_date(posted, monkeypatch):
 
     real = pathlib.Path.read_bytes
     monkeypatch.setattr(
-        pathlib.Path, "read_bytes",
+        pathlib.Path,
+        "read_bytes",
         lambda self: real(self) + (b"x" if self.name == "network.nc" else b""),
     )
     assert get() == (["the saved network changed since the comparison ran"], [])
@@ -691,8 +714,10 @@ def test_an_input_change_reads_out_of_date(posted, monkeypatch):
     _, get = posted
     monkeypatch.setattr("services.project_settings.poc_xr", lambda d: 7.5)
     assert get() == (
-        ["the comparison's inputs (PoC link, ramp limit, DC load envelope, PoC values or X/R) changed since "
-         "the comparison ran"],
+        [
+            "the comparison's inputs (PoC link, ramp limit, DC load envelope, PoC values or X/R) changed since "
+            "the comparison ran"
+        ],
         [],
     )
     monkeypatch.setattr(
@@ -701,7 +726,9 @@ def test_an_input_change_reads_out_of_date(posted, monkeypatch):
     )
     assert get() == (
         [],
-        ["could not check whether the comparison's inputs changed (they no longer resolve)"],
+        [
+            "could not check whether the comparison's inputs changed (they no longer resolve)"
+        ],
     )
 
 
@@ -960,10 +987,15 @@ def test_refused_and_absent_tables_say_why(monkeypatch):
         ),
         (
             {"status": "aborted"},
-            ["aborted: the comparison was stopped; only the intents it finished are listed"],
+            [
+                "aborted: the comparison was stopped; only the intents it finished are listed"
+            ],
         ),
         (
-            {"could_not_check": ["could not check whether c changed"], "out_of_date": ["x"]},
+            {
+                "could_not_check": ["could not check whether c changed"],
+                "out_of_date": ["x"],
+            },
             ["could not check whether c changed", "out of date: x"],
         ),
     ],
@@ -992,7 +1024,10 @@ def test_an_unfinished_intent_says_it_is_not_built_yet(monkeypatch):
     row = {"intent": "C", "outcome": None, "bess_requirement": None, "state": "queued"}
     D, _ = _tool(monkeypatch, _payload([row], status="running"))
     [r] = D.get_bess_requirement()["intents"]
-    assert r["summary"][-1] == "not built yet: this intent is queued in the running comparison"
+    assert (
+        r["summary"][-1]
+        == "not built yet: this intent is queued in the running comparison"
+    )
 
 
 def test_the_tool_says_no_data_after_a_real_clear(world):
@@ -1228,7 +1263,9 @@ def test_caps_hold_exactly_at_the_cap_and_tolerate_absent_lists(table):
     assert D.capped_table(at)["notes"] == []
 
 
-def test_an_intent_asked_of_a_run_with_no_finished_rows_names_the_held_ones(client, api_project):
+def test_an_intent_asked_of_a_run_with_no_finished_rows_names_the_held_ones(
+    client, api_project
+):
     import threading
 
     name = api_project()

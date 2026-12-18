@@ -14,7 +14,9 @@ NONE_HELD = (
     "comparison to size it."
 )
 _RUNNING = "running: the comparison is still running; only the intents it has finished are listed"
-_ABORTED = "aborted: the comparison was stopped; only the intents it finished are listed"
+_ABORTED = (
+    "aborted: the comparison was stopped; only the intents it finished are listed"
+)
 _FAILED = (
     "failed: the comparison stopped ({error}); only the intents it finished are listed"
 )
@@ -61,13 +63,17 @@ def _capped(lines: list[str]) -> list[str]:
     ]
 
 
-def summary(table: dict | None, lead: list[str] = (), state: str | None = None) -> list[str]:
+def summary(
+    table: dict | None, lead: list[str] = (), state: str | None = None
+) -> list[str]:
     """The lines of one intent's table: `lead` first (could not check, out of date, running, aborted, failed),
     then per group and quantity the value and the stage that sets it, and the string availability with its
     subsystem caveat. `state` (queued, running) marks an intent the running comparison has not finished."""
     lines = list(lead)
     if state is not None:
-        return lines + [f"not built yet: this intent is {state} in the running comparison"]
+        return lines + [
+            f"not built yet: this intent is {state} in the running comparison"
+        ]
     if table is None:
         return lines + [
             "not built: this intent's sizing loop solved no round, or was aborted or failed"
