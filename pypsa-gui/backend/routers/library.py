@@ -317,7 +317,8 @@ def bind_series_semantics(name: str, body: SemanticsIn, org_id: UUID | None = No
     org = _target_org(db, user, org_id, write=True)
     ref = S.ref_for(db, org, name, body.version)
     if ref is None:
-        raise HTTPException(404, f"No version {body.version} of series {name!r} in this Library")
+        raise HTTPException(404, f"No version {body.version} of series \u201c{name}\u201d "
+                                 "in this Library")
     try:
         return SS.bind(db, org, ref, body.fields, descriptive=body.descriptive,
                        created_by=user.id)
