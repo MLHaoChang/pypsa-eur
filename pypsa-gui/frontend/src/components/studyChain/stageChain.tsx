@@ -14,6 +14,9 @@ import { controlFindings } from '../../pages/hubDesign/ControlChapter'
 import { GFM_KEY } from '../../pages/CampusIslandGfmSection'
 import { ISLAND_REPORT_KEY } from '../../pages/CampusIslandSection'
 import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
+import type { FlowItem, FlowSectionId, ProjectFlow } from '../../api/flow'
+import { isOpenItem } from '../../utils/flowItems'
+import { isAssumedItem } from '../../pages/hubDesign/AssumptionsCard'
 import { studyChainApi, studyAssumptionsKey, studyStagesApi, studyStagesKey, type AssumptionRow, type StageRow } from '../../api/studyChain'
 
 export type Mode = 'guided' | 'expert'
@@ -81,10 +84,33 @@ function waitingOn(code: string): string | null {
 export function outOfDateLines(row: StageRow, label: (s: string) => string): string[] {
   const causes = [...new Set(row.stale_because.filter(c => waitingOn(c) === null).map(c => becauseWords(c, label)))]
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
-  const lines: string[] = causes.length === 0 ? ['Out of date.']
-    : causes.map((c, i) => i === 0 ? `Out of date: ${c}.` : `${c[0].toUpperCase()}${c.slice(1)}.`)
+  const lines: string[] = causes.map(c => `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
   return lines
+}
+
+/** The flow sections whose open items belong to a stage's card (the inputs the stage reads). A stage
+ *  with none of its own (its chain row is the pill) lists nothing. */
+export const STAGE_FLOW_SECTIONS: Record<string, FlowSectionId[]> = {
+  inputs: ['project', 'carriers', 'connection', 'assets', 'commercial'],
+  load: ['loads'],
+  time_base: ['profiles', 'scenarios'],
+}
+
+const openOf = (sections: ProjectFlow['sections']): FlowItem[] =>
+  sections.flatMap(s => s.items).filter(i => isOpenItem(i) && !isAssumedItem(i) && i.source !== 'study_chain')
+
+/** The open to-do and to-check items of a stage, the ones Guided's section view lists: assumed defaults
+ *  are the "Assumed" chip's and the chain's own rows the pill's, so neither repeats. */
+export function stageOpenItems(stage: string, flow: ProjectFlow | null): FlowItem[] {
+  const ids = STAGE_FLOW_SECTIONS[stage] ?? []
+  return openOf((flow?.sections ?? []).filter(s => ids.includes(s.section)))
+}
+
+/** Open items of a stateful section no stage lists, so nothing Guided shows is lost in Expert. */
+export function otherOpenItems(flow: ProjectFlow | null): FlowItem[] {
+  const mapped = new Set(Object.values(STAGE_FLOW_SECTIONS).flat())
+  return openOf((flow?.sections ?? []).filter(s => s.state !== null && !mapped.has(s.section)))
 }
 
 /** The reasons the backend writes for a failed attempt, in words. */
@@ -139,7 +165,7 @@ export function StagePill({ row }: { row: StageRow }) {
 
 /** The sentence under a stage that is out of date, failed or unreadable. */
 export function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
-  if (row.status === 'out_of_date') return outOfDateLines(row, label)
+  if (row.status === 'out_of_date') return outOfDateLines(row, label).length ? outOfDateLines(row, label) : null
   if (row.status === 'failed' && row.attempt?.reason) {
     return [failedWords(row.attempt.reason)]
   }
