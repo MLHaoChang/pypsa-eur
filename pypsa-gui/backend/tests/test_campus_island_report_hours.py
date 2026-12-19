@@ -367,38 +367,55 @@ def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved
     assert f"{cs.FREQ_BRIDGE_CSV} (columns differ from the contract)" in report["missing"]
 
 
+
 #: GK A W1: a basis text stored before a wording change, which ``display_note`` does not read.
 OLD_CABLE_R_BASIS = "conductor R at 90 °C (assumed), AC 50 Hz; upper bound"
+#: ... and the line the report shows for any such text (UX 2: no raw string, no file the app cannot give).
+CABLE_R_UNREAD = "Cable resistance basis: this run recorded it in a form this version cannot show."
+CABLE_R_SENTENCE_60 = CABLE_R_SENTENCE.replace("50 Hz", "60 Hz")
+
+
+def _losses_basis(saved, cells):
+    """The losses table's basis line for a losses file whose rows carry ``cells``."""
+    run = _run_dir(saved)
+    _freq(run)
+    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
+           [_row(F.LOSSES_COLUMNS, period=0, hour=h, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
+                 import_lossless_mw=0.5, losses_mw=0.02) for h in range(len(cells))])
+    path = run / cs.FREQ_LOSSES_CSV
+    pd.read_csv(path).assign(cable_r_basis=cells).to_csv(path, index=False)
+    return _tables(island_report(saved))["freq_losses"].get("cable_r_basis")
 
 
 def test_a_recorded_cable_r_basis_the_version_does_not_read_keeps_a_plain_line(saved):
-    """LG-05 (GK A W1): a stored run keeps its basis line after a wording change.
-    The line names the file holding the text and never shows the raw string."""
+    """LG-05 (GK A W1): a stored run keeps its basis line after a wording change,
+    and the raw string never reaches the card."""
     run = _run_dir(saved)
     _static(run, flow_rows=[_row(IH.FLOW_COLUMNS, period=0, hour=3, viable=True, reason="", gate_ok=True,
                                  assumed="")])
     path = run / cs.ISLAND_STATIC_CSV["flow"]
     pd.read_csv(path).assign(cable_r_basis=OLD_CABLE_R_BASIS).to_csv(path, index=False)
-    line = _tables(island_report(saved))["static_flow"]["cable_r_basis"]
-    assert line == ("Cable resistance basis: as recorded with this run, in wording this version does not "
-                    "read. The run's campus_island_flow.csv holds it in the cable_r_basis column.")
-    assert "; " not in line and "(" not in line and line.endswith(".")
+    assert _tables(island_report(saved))["static_flow"]["cable_r_basis"] == CABLE_R_UNREAD
 
 
-def test_a_losses_file_mixing_bases_shows_each_sentence_and_the_unread_line(saved):
-    """LG-05 (GK A W1, N2): each recorded text reads on its own, so a file mixing
-    50 and 60 Hz shows both sentences, and a text it does not read adds the plain line."""
-    run = _run_dir(saved)
-    _freq(run)
-    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
-           [_row(F.LOSSES_COLUMNS, period=0, hour=h, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
-                 import_lossless_mw=0.5, losses_mw=0.02) for h in (3, 4, 5, 6)])
-    path = run / cs.FREQ_LOSSES_CSV
-    texts = [CABLE_R_BASIS, CABLE_R_BASIS.replace("50 Hz", "60 Hz"), OLD_CABLE_R_BASIS, CABLE_R_BASIS]
-    pd.read_csv(path).assign(cable_r_basis=texts).to_csv(path, index=False)
-    line = _tables(island_report(saved))["freq_losses"]["cable_r_basis"]
-    assert line == " ".join([
-        CABLE_R_SENTENCE, CABLE_R_SENTENCE.replace("50 Hz", "60 Hz"),
-        "Cable resistance basis: as recorded with this run, in wording this version does not read. "
-        "The run's campus_freq_losses.csv holds it in the cable_r_basis column.",
-    ])
+def test_a_losses_file_mixing_50_and_60_hz_shows_both_sentences_in_first_seen_order(saved):
+    """LG-05 (GK A W1, N2): each recorded text reads on its own, once, in the order first seen."""
+    assert _losses_basis(saved, [CABLE_R_BASIS.replace("50 Hz", "60 Hz"), CABLE_R_BASIS,
+                                 CABLE_R_BASIS.replace("50 Hz", "60 Hz")]) == f"{CABLE_R_SENTENCE_60} {CABLE_R_SENTENCE}"
+
+
+def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_plain_line(saved):
+    """LG-05 (GK A W1): an unread text beside read ones still adds the plain line, once."""
+    assert _losses_basis(saved, [CABLE_R_BASIS, OLD_CABLE_R_BASIS, CABLE_R_BASIS.replace("50 Hz", "60 Hz"),
+                                 "another old wording"]) == " ".join(
+        [CABLE_R_SENTENCE, CABLE_R_SENTENCE_60, CABLE_R_UNREAD])
+
+
+@pytest.mark.parametrize("cells, line", [
+    ([None, "  "], None),                                 # empty and whitespace-only cells hold no text
+    ([None, CABLE_R_BASIS], CABLE_R_SENTENCE),
+    ([7, None], CABLE_R_UNREAD),                          # a non-string value is a text it does not read
+])
+def test_only_an_empty_basis_cell_counts_as_no_basis(saved, cells, line):
+    """LG-05 (GK A W1): only an empty cell is no basis; any other value is shown."""
+    assert _losses_basis(saved, cells) == line
