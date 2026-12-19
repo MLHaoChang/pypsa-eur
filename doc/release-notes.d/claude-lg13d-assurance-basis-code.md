@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The COPT assurance check now reports an outage-rate basis it refuses (for example EAF) as `unusable_outage_basis`, with the asset and basis as data fields, instead of `unusable_outage_rate`; a rate outside [0, 1) keeps its code.

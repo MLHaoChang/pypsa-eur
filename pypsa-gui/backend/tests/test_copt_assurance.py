@@ -134,6 +134,81 @@ def test_an_unusable_rate_is_named(classical, checked):
     assert refused(checked, classical) == {"unusable_outage_rate"}
 
 
+def test_a_refused_basis_is_named_by_its_own_code(classical, checked):
+    # The real fleet walk refuses the basis; nothing is patched to raise (GK B (100), (106)).
+    classical.network.generators.at["thermal1", "outage_rate_basis"] = "EAF"
+    assert refused(checked, classical) == {"unusable_outage_basis"}
+
+
+def test_a_rate_of_one_is_still_an_unusable_rate(classical, checked):
+    classical.network.generators.at["thermal1", "outage_rate_value"] = 1.0
+    assert refused(checked, classical) == {"unusable_outage_rate"}
+
+
+def test_with_both_causes_the_basis_is_named(classical, checked):
+    # fleet_and_residual refuses a basis before it raises the rate error, so the basis is the first gate failed.
+    classical.network.generators.at["thermal1", "outage_rate_basis"] = "EAF"
+    classical.network.generators.at["thermal2", "outage_rate_value"] = 1.5
+    assert refused(checked, classical) == {"unusable_outage_basis"}
+
+
+def detail(frames):
+    scope = approval(frames)["receipt"]["request_scope"]
+    return scope.get("refusal_detail")
+
+
+def test_the_chat_payload_carries_the_code_and_the_asset_and_basis_as_fields(classical, checked):
+    classical.network.generators.at["thermal1", "outage_rate_basis"] = "EAF"
+    frames = ask(checked, classical, {})
+    assert set(reasons(frames).values()) == {"unusable_outage_basis"}
+    assert detail(frames) == {"assets": [{"asset": "thermal1", "basis": "EAF"}], "more": 0}
+    # The data is never worded into prose the model reads.
+    receipt = str(approval(frames)["receipt"]["result_slots"]) + str(approval(frames)["receipt"].get("limitations", ""))
+    assert "EAF" not in receipt and "thermal1" not in receipt
+
+
+def test_a_rate_refusal_carries_no_basis_detail(classical, checked):
+    classical.network.generators.at["thermal1", "outage_rate_value"] = 1.0
+    assert detail(ask(checked, classical, {})) is None
+
+
+def test_the_forwarded_assets_are_capped_and_the_rest_counted(classical, checked):
+    n = classical.network
+    for i in range(23):
+        n.add("Generator", f"g{i}" + "x" * 100, bus="B1", carrier="gas", p_nom=1, outage_rate_value=0.1,
+              outage_rate_basis="EAF" + "y" * 100)
+    got = detail(ask(checked, classical, {}))
+    assert len(got["assets"]) == 20 and got["more"] == 3
+    assert all(len(e["asset"]) <= 64 and len(e["basis"]) <= 64 for e in got["assets"])
+
+
+def test_a_plain_value_error_from_the_fleet_walk_is_not_labelled_a_rate(classical, checked, monkeypatch):
+    # No malformed network makes the walk raise a plain ValueError (the data readers catch their own), so a
+    # real helper inside the real fleet_and_residual raises one: the handlers and the walk are the real ones.
+    from services.adequacy import copt
+
+    def shape_fault(*_a, **_k):
+        raise ValueError("profile has shape (3,), expected (2,)")
+
+    monkeypatch.setattr(copt, "_occurrence_profile", shape_fault)
+    assert refused(checked, classical) == {"unsupported_or_unavailable_source"}
+
+
+def test_every_ledger_refusals_list_matches_the_harness_refusals():
+    import json
+    import re
+    from pathlib import Path
+
+    from harness.copt_calculations import REFUSALS
+
+    rows = [row for f in sorted(Path(__file__).parent.glob("assurance_acceptance/metric_ledger.d/copt-screening-*.json"))
+            for rows in json.loads(f.read_text())["profiles"].values() for row in rows]
+    assert rows
+    for row in rows:
+        listed = set(re.search(r"Refusals: (.*)$", row["validity"]).group(1).split(", "))
+        assert listed == REFUSALS, (row["metric"], listed ^ REFUSALS)
+
+
 def test_a_residual_that_does_not_reproduce_gives_no_figure(classical, checked, monkeypatch):
     from harness import copt_calculations
 

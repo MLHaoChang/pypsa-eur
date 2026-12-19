@@ -45,6 +45,9 @@ Mapping (URDB field → model):
     (`lookbackrange ≠ 0` and any month true; 12 zeros mean months mode is
     off) → refused.
 
+A non-zero `adj` adds the note `rider_adj_folded_into_rate:<field>` (the riders
+are in the rate; the official schedule leaf lists the charge without them).
+
 Refused by name: `mincharge`, `annualmincharge`, `coincidentrate*`, demand
 units other than kW, energy units other than kWh, `sell` tiers, and any other
 non-empty field that is neither mapped nor metadata (`_METADATA`). A 0, an
@@ -184,7 +187,12 @@ class _Import:
                 if u is not None and str(u).strip().lower() != unit.lower():
                     self.refuse(f"{field}.unit", f"only {unit} is supported, got {u!r}")
                 try:
-                    r = float(t.get("rate") or 0.0) + float(t.get("adj") or 0.0)
+                    adj = float(t.get("adj") or 0.0)
+                    r = float(t.get("rate") or 0.0) + adj
+                    if adj:
+                        # The adj riders are folded into the rate; an official schedule
+                        # leaf lists the charge without them (LG-09-01), so say so.
+                        self.note(f"rider_adj_folded_into_rate:{field}")
                     mx = None if t.get("max") is None else float(t["max"])
                 except (TypeError, ValueError):
                     self.refuse(field, "a tier rate, adj or max is not a number")

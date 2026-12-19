@@ -8,8 +8,9 @@ proxy, §7) with TLS always verified against the hostname. HTTP/1.1 is framed
 by h11 over the stdlib socket and ssl: no ambient proxy, CA or netrc setting
 is ever read. Redirects are followed by hand (§5); bodies are streamed,
 counted and decoded here (§6). The kill switches are re-read at K1–K6 (§2).
-No chat tool calls this yet (PR4c), and PR4c wires nothing to a caller until
-the budgets (PR4b2) have merged (GK B (104) B0).
+The §10 budgets (`live_fetch_budget`) are reserved once per fetch (turn and
+chat) and once per hop (org requests and bytes, host rate) before the socket,
+then settled. No chat tool calls this yet (PR4c, GK B (104) B0).
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from urllib.parse import urljoin, urlsplit
 import certifi
 import h11
 
+from services.library import live_fetch_budget as budgets
 from services.library import live_fetch_ledger as ledger
 from services.library import live_fetch_policy as policy
 from services.library import live_parse
@@ -231,6 +233,7 @@ class Fetcher:
         limits: Limits | None = None,
         facts: policy.ProcessFacts | None = None,
         clock: Callable[[], float] = time.monotonic,
+        budget: budgets.Budget | None = None,
     ):
         self.ctx = ctx
         self.env = dict(os.environ if env is None else env)
@@ -239,6 +242,10 @@ class Fetcher:
         self.resolver, self.dialer, self.clock = resolver, dialer, clock
         self.limits = limits or Limits.from_env(self.env)
         concurrency(self.env)  # a bad cap refuses to start, like a bad limit
+        # §10: caps from server config only; a bad one refuses to start too.
+        self.budget = budget or budgets.Budget(
+            budgets.Caps.from_env(self.env), sessions
+        )
         self.facts = facts or policy.process_facts()
         self.proxy = self.env.get(PROXY_ENV, "").strip() or None
         self._proxy_target = _proxy_target(self.proxy) if self.proxy else None
@@ -249,6 +256,7 @@ class Fetcher:
         self._attachments = 0
         self._page = False
         self._head: bytearray | None = None
+        self._read = 0  # decoded bytes of the current hop, for its §10 settle
 
     # -- switches and refusals ------------------------------------------------
 
@@ -342,6 +350,10 @@ class Fetcher:
             url = policy.build_url(host, template_id, params)
         except Refused as refusal:
             self._refuse(refusal, 0, None, template_id=template_id)
+        try:  # §10: the turn and chat budgets, once per confirmed fetch
+            self.budget.reserve_fetch(self.ctx)
+        except Refused as refusal:
+            self._refuse(refusal, 0, url, template_id=template_id)
         doc = self._document(url, template_id, params)
         self._page = True
         return doc
@@ -456,6 +468,13 @@ class Fetcher:
             pinned_ip=str(pinned) if pinned else None,
             proxy=self.proxy,
         )
+        # §10: every hop reserves one org request, its byte cap and the host's
+        # rate slot before the attempt row and the socket; refused, it stops
+        # here. From here on every path settles the reservation.
+        try:
+            reservation = self.budget.reserve_hop(self.ctx, name, self._byte_cap())
+        except Refused as refusal:
+            self._refuse(refusal, hop, valid.url, **base)
         try:
             attempt = ledger.record(
                 self.ctx,
@@ -470,7 +489,9 @@ class Fetcher:
                 **base,
             )
         except ledger.AuditFailed:
+            self._settle(reservation, 0)  # no socket opened: nothing was read
             raise Refused(ledger.AUDIT_FAILED, "attempt row not written") from None
+        self._read = 0
         try:
             if not _SLOTS.acquire(timeout=self._left(deadline)):
                 raise Refused(TIMEOUT, "no fetch slot")
@@ -479,9 +500,20 @@ class Fetcher:
             finally:
                 _SLOTS.release()
         except Refused as refusal:
+            self._settle(reservation, self._read)
             self._refuse(refusal, hop, valid.url, attempt_id=attempt, **base)
         except Exception as exc:  # every attempt gets its outcome row (§8, B5)
+            self._settle(reservation, self._read)
             self._refuse(_wire_refusal(exc), hop, valid.url, attempt_id=attempt, **base)
+        # §10 settle (GK B (106) C2): every hop releases the bytes it did not
+        # read, a failed one included; its request always stays counted.
+        # Received counts as read (GK B (106) review: a gzip member whose
+        # header carries megabytes decodes to a few bytes). A redirect's body
+        # is never read, so its `_read` is what came over the wire.
+        used = self._read
+        if not isinstance(result, _Redirect):
+            used = max(used, len(result[3]))
+        self._settle(reservation, used)
         ms = int((self.clock() - started) * 1000)
         try:
             if isinstance(result, _Redirect):
@@ -532,6 +564,17 @@ class Fetcher:
             attempt,
             hop,
         )
+
+    def _byte_cap(self) -> int:
+        """The bytes this hop may read (§6), which it reserves (§10)."""
+        return max(0, min(self.limits.doc_bytes, self.limits.fetch_bytes - self._bytes))
+
+    def _settle(self, reservation: budgets.Reservation, used: int) -> None:
+        """Release the unused bytes; a failed release only over-counts."""
+        try:
+            self.budget.release(reservation, used)
+        except Refused:
+            logger.warning("live fetch budget release failed; the hop stays counted")
 
     # -- the wire ---------------------------------------------------------------
 
@@ -693,7 +736,7 @@ class Fetcher:
         ctype, charset = _content_type(types[0]) if len(types) == 1 else ("", None)
         if ctype not in CONTENT_TYPES:
             raise Refused(CONTENT_TYPE, "content type not allowed")
-        cap = min(self.limits.doc_bytes, self.limits.fetch_bytes - self._bytes)
+        cap = self._byte_cap()
         if lengths and int(lengths[0]) > cap:
             raise Refused(TOO_LARGE, "Content-Length over the cap")
         body = self._body(conn, sock, deadline, cap, tokens == [b"gzip"])
@@ -716,10 +759,14 @@ class Fetcher:
                 raise Refused(UPSTREAM, "unexpected HTTP event")
             self._check("K4")
             raw += len(event.data)
+            # Received bytes count too (a cut hop or a gzip header chunk):
+            # the hop settles max(received, decoded), never less.
+            self._read = max(self._read, min(raw, cap))
             if raw > cap:
                 raise Refused(TOO_LARGE, "body over the cap", decision="cut")
             if decoder is None:
                 out += event.data
+                self._read = max(self._read, min(len(out), cap))
             else:
                 data = bytes(event.data)
                 while data:  # only input max_length held back; ends on every path
@@ -727,6 +774,7 @@ class Fetcher:
                         out += decoder.decompress(data, cap - len(out) + 1)
                     except zlib.error:
                         raise Refused(ENCODING, "bad gzip", decision="cut") from None
+                    self._read = max(self._read, min(len(out), cap))
                     if len(out) > cap:
                         break
                     data = decoder.unconsumed_tail

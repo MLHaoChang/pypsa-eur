@@ -32,8 +32,9 @@ DELTA_MW = 1.0
 SNAP = 1e-12  # the engine's grid snap
 REL_TOLERANCE = 1e-9
 REFUSALS = frozenset({
-    "network_scope_required", "no_copt_fleet", "unusable_outage_rate", "copt_conventions_not_reproduced",
-    "unsupported_snapshot_scope", "copt_inputs_not_finite", "copt_table_too_large",
+    "network_scope_required", "no_copt_fleet", "unusable_outage_rate", "unusable_outage_basis",
+    "copt_conventions_not_reproduced", "unsupported_snapshot_scope", "copt_inputs_not_finite",
+    "copt_table_too_large",
 })
 # Table points x units: the convolution's work, about 1 s at this size.
 COPT_WORK_BUDGET = 1_000_000_000
@@ -132,9 +133,25 @@ def _must_take_varies(n):
                for _g, _cap, series, row in _membership_walk(n, electrical))
 
 
+REFUSED_BASIS_CAP = 20  # entries a refusal forwards; the rest is only counted
+REFUSED_FIELD_CHARS = 64  # each asset name and basis is cut to this
+
+
+def _basis_detail(refused):
+    """``{"assets": [{asset, basis}, ...], "more": n}``: at most
+    ``REFUSED_BASIS_CAP`` entries, each string cut to ``REFUSED_FIELD_CHARS``,
+    and the count of those left out (GK B (98))."""
+    return {
+        "assets": [{"asset": str(a)[:REFUSED_FIELD_CHARS], "basis": str(b)[:REFUSED_FIELD_CHARS]}
+                   for a, b in refused[:REFUSED_BASIS_CAP]],
+        "more": max(len(refused) - REFUSED_BASIS_CAP, 0),
+    }
+
+
 def source(ctx, entity, profile=PROFILE):
     from services.adequacy.copt import fleet_and_residual
     from services.adequacy.copt_endpoint import build_copt_payload
+    from services.adequacy.occurrence import OutageBasisError, OutageRateError
     from services.pypsa_service import PyPSAService
 
     if entity != "network":
@@ -143,7 +160,18 @@ def source(ctx, entity, profile=PROFILE):
     try:
         units, engine_residual, weights = fleet_and_residual(n, cfg=cfg)
         payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
-    except ValueError as exc:  # an outage rate outside [0, 1)
+    # Order matters (GK B (94), (106)): OutageBasisError is a subclass of
+    # OutageRateError, so it must come first or every basis refusal reads as
+    # a rate problem. With both causes on one network the basis wins:
+    # fleet_and_residual refuses a basis (refuse_bases) before it raises the
+    # rate error, so the basis is the first gate the network fails.
+    # Any other ValueError (a shape or data fault, never an outage rate) is
+    # not relabelled: it reaches the caller as it is and the assurance check
+    # reports "unsupported_or_unavailable_source".
+    except OutageBasisError as exc:
+        # The assets and bases travel as data in args[1], never in a sentence.
+        raise ValueError("unusable_outage_basis", _basis_detail(exc.refused)) from exc
+    except OutageRateError as exc:  # an outage rate outside [0, 1)
         raise ValueError("unusable_outage_rate") from exc
     if not units or payload is None:
         raise ValueError("no_copt_fleet")

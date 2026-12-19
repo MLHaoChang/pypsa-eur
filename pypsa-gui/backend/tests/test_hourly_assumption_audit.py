@@ -45,6 +45,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "solver/adequacy.py": (3, "EH import-energy cap: E MWh/yr × Σ w / 8760 per period "
                               "(formula, code, message) — a unit"),
     "solver_service.py": (1, "comment restating the solver/adequacy.py cap formula"),
+    "solver/contingency_dispatch.py": (4, "DC chain 26: π = f·D/8760, the share of the year in a "
+                                          "contingency (docstring, HOURS_PER_YEAR) and the time-base "
+                                          "disclosure (docstring, result scope) — 8760 h/yr, a unit"),
     "solver/co2_cap.py": (3, "DC review 02 CO2 limit goal: the cap's constant is "
                              "limit t/yr × years × Σ w / 8760 per period (docstring, "
                              "HOURS_PER_YEAR, year_fraction) — 8760 h/yr, a unit"),
@@ -217,6 +220,7 @@ def test_the_inventory_is_pinned():
     # DC chain 41: study_chain/data_request.py (2), the h and h/yr range [0, 8760] in the request sheets.
     # AA 42 2b: harness/pending_readback.py (1), the year-hours lower bound on a generated artifact.
     # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
-    assert sum(c for c, _ in ALLOWED.values()) == 117
-    assert len(ALLOWED) == 63
+    # DC chain 26: solver/contingency_dispatch.py (4), π = f·D/8760 and the time-base disclosure.
+    assert sum(c for c, _ in ALLOWED.values()) == 121
+    assert len(ALLOWED) == 64
     assert all(reason for _, reason in ALLOWED.values())

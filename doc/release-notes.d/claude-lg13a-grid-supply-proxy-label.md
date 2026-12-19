@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The data-centre templates' grid-supply outage figures are now labelled a screening proxy from a service index (SAIDI/SAIFI), not a forced rate; values and template versions are unchanged.

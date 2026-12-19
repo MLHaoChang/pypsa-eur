@@ -86,3 +86,31 @@ def test_an_old_network_without_the_data_still_gets_the_named_refusal(tid):
     with pytest.raises(fr.FrontConfigError, match=r"cannot price .*grid_supply"):
         fr._margin_preflight(n, threading.Lock(), _cfg(), 0.1, "test")
     assert math.isnan(n.generators.at["grid_supply", "outage_rate_value"])
+
+
+#: The pre-LG-13a values (FOR, MTTR in h): a change here is a new template version.
+_PINNED_VALUES = (7.506e-06, 0.487)
+
+
+@pytest.mark.parametrize("tid", DC)
+def test_the_ledger_labels_the_figures_a_screening_proxy_and_keeps_the_values(tid):
+    """LG-13a (LG13A-GRIDRATE): label only. The values stay the SAIDI/SAIFI
+    derivation, so saved projects pinned to the templates keep them."""
+    assert (T.GRID_SUPPLY_FOR, T.GRID_SUPPLY_MTTR_H) == _PINNED_VALUES
+    g = _BUILD[tid]().generators.loc["grid_supply"]
+    assert (g["outage_rate_value"], g["mttr_hours"]) == _PINNED_VALUES
+    for meta in (
+        T.TEMPLATE_META[tid],
+        json.loads((_HERE / tid / T.META_FILE).read_text()),
+    ):
+        rows = [r for r in meta["ledger"] if r.get("entity") == "grid_supply"]
+        assert len(rows) == 2
+        for r in rows:
+            assert "screening proxy" in r["label"]
+            if r["field"] == "mttr_hours":
+                assert r["label"] == (
+                    "Grid supply mean time to repair (screening proxy from a service index)"
+                )
+            assert (
+                "Screening proxy from a service index, not a forced rate" in r["note"]
+            )

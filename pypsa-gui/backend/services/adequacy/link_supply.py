@@ -384,7 +384,9 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     from services.adequacy.metrics import electrical_columns
     from services.adequacy.occurrence import (
         OutageRateError,
+        basis_refusal,
         rate_is_usable,
+        refuse_bases,
         resolve_outage_params,
     )
     from services.adequacy.slack import is_slack_carrier, is_slack_name
@@ -421,6 +423,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
     units: list = []
     notes: list[str] = []
     bad: list[str] = []
+    bad_basis: list[str] = []
     for lk in cands:
         ports = _input_ports(n, lk)
         why: list[str] = []
@@ -439,6 +442,9 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
         src = str(occ["source"])
         if src == "missing":
             notes.append(f"firm Link {lk}: not credited (0 MW) — no outage data")
+            continue
+        if (why := basis_refusal(occ)) is not None:
+            bad_basis.append(f"{lk} ({why})")
             continue
         if not rate_is_usable(occ["rate"]):
             bad.append(f"{lk} (rate {float(occ['rate']):g})")
@@ -486,6 +492,7 @@ def firm_backup_units(n, *, keep_zero_capacity: bool = False):
                 capacity_series=None if constant else delivered.copy(),
             )
         )
+    refuse_bases(bad_basis, "firm Link(s)")
     if bad:
         raise OutageRateError(
             f"outage rate outside [0, 1) on firm Link(s): {', '.join(bad)}. "
