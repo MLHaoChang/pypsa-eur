@@ -65,7 +65,9 @@ import pandas as pd
 from services.adequacy.occurrence import (
     OutageRateError,
     _as_float,
+    basis_refusal,
     rate_is_usable,
+    refuse_bases,
 )
 from services.adequacy.metrics import (
     HOURS_PER_YEAR,
@@ -786,6 +788,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
     units: list[CoptUnit] = []
     must_take = pd.Series(0.0, index=snapshots)
     unusable: list[str] = []
+    refused: list[str] = []
     for g, cap, series, row in _membership_walk(
             n, elec_buses, keep_zero_capacity=keep_zero_capacity):
         if row["source"] != "missing":
@@ -794,6 +797,11 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
             # the whole fleet's table into nonsense (LOLE −1.4 h measured
             # for one q = 1.5 unit), so it is REFUSED, named, before any
             # unit is built — the MC and both loops read this same walk.
+            # LG-13b: a basis outside FOR/EFORd is refused the same way,
+            # ahead of the rate gate and named by its own message.
+            if (why := basis_refusal(row)) is not None:
+                refused.append(f"{g} ({why})")
+                continue
             if not rate_is_usable(row["rate"]):
                 unusable.append(f"{g} (rate {_as_float(row['rate']):g})")
                 continue
@@ -851,6 +859,7 @@ def fleet_and_residual(n, *, keep_zero_capacity: bool = False, cfg=None,
                 avail = pd.Series(max(static, 0.0) * cap_h, index=snapshots)
             must_take = must_take.add(avail, fill_value=0.0)
 
+    refuse_bases(refused, "generator(s)")
     if unusable:
         raise OutageRateError(
             "outage rate outside [0, 1) on "
