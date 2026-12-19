@@ -245,3 +245,9 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 2. A refusal subclass that reuses its parent's handlers is checked at every handler for what text reaches the user, not only that it is caught. A handler that maps it to the parent's code or text is a defect of that handler (#2944 E1/N1).
 3. A label-only template change is verified by three checks: the changed fields lie outside `record._LEDGER_VALUE_FIELDS`, saved projects read their own marker's ledger, and `write_sidecars` is byte-identical (#2940).
 4. A priced or credited quantity reads only active participants, the same set the rule's own rows use (#2946 N1).
+
+## Standing rulings (GK A (63), recorded 2026-12-19)
+
+1. A survivor called equivalent because "the config path validates it" is checked against every entry point of the function. An engine API that takes typed objects directly bypasses the config validator, so the guard still needs a killing test (#2984 F1, extends GK A (59) 2).
+2. A pass or a cut that rests on an assumed physical parameter (e.g. a torsional pulsation share) reads "(assumed <param>)", never plain, the same as AS11B-RVC-1 for X/R (DC chain 08 T2).
+3. A sizing filter that stands in for a battery controller is causal. A zero-phase filter sees the future and under-sizes (DC chain 08 T4).
