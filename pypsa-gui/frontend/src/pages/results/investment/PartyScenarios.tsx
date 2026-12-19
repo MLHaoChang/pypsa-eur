@@ -3,7 +3,7 @@
 // scenario. Each figure is the `party_npv` row of that scenario's own stored
 // report (no second calculation); a scenario without one says why in a sentence.
 import { useQuery } from '@tanstack/react-query'
-import { partyScenariosApi, type PartyScenarioRow } from '../../../api/partyScenarios'
+import { partyScenariosApi, type PartyScenarioOmitted, type PartyScenarioRow } from '../../../api/partyScenarios'
 import { Skeleton, useDelayedShow } from '../../../components/Skeleton'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
@@ -27,11 +27,12 @@ export function scenarioWords(r: PartyScenarioRow): string {
   }
 }
 
-export function PartyScenariosTable({ rows, currency }: { rows: PartyScenarioRow[]; currency: string | null }) {
-  if (rows.length === 0) return null
+export function PartyScenariosTable({ rows, currency, omitted = [], notRead = 0 }:
+  { rows: PartyScenarioRow[]; currency: string | null; omitted?: PartyScenarioOmitted[]; notRead?: number }) {
+  if (rows.length === 0 && omitted.length === 0 && notRead === 0) return null
   return (
     <div className="space-y-1" data-testid="ic-party-view-scenarios">
-      <table className="w-full tabular-nums">
+      {rows.length > 0 && <table className="w-full tabular-nums">
         <caption className="sr-only">Across scenarios</caption>
         <thead><tr className="text-muted text-left">
           <th scope="col">Scenario</th>
@@ -45,8 +46,17 @@ export function PartyScenariosTable({ rows, currency }: { rows: PartyScenarioRow
               : <td className="text-muted whitespace-normal">{scenarioWords(r)}</td>}
           </tr>))}
         </tbody>
-      </table>
-      <p className="text-muted">NPV change against the counterfactual per scenario, at each scenario's own WACC.</p>
+      </table>}
+      {rows.length > 0 && (
+        <p className="text-muted">NPV change against the counterfactual per scenario, at each scenario's own WACC.</p>)}
+      {omitted.map(o => (
+        <p key={o.project_id ?? o.name} className="text-muted" data-testid="ic-party-view-scenario-omitted">
+          {o.name}: not shown because {sentence(o.why)}
+        </p>))}
+      {notRead > 0 && (
+        <p className="text-muted" data-testid="ic-party-view-scenarios-not-read">
+          {notRead} more {notRead === 1 ? 'scenario was' : 'scenarios were'} not read.
+        </p>)}
     </div>
   )
 }
@@ -67,5 +77,5 @@ export default function PartyScenarios({ party, currency }: { party: string; cur
   if (q.isError) {
     return <p role="alert" className="text-muted" data-testid="ic-party-view-scenarios-error">{SCENARIOS_FAILED}</p>
   }
-  return <PartyScenariosTable rows={q.data} currency={currency} />
+  return <PartyScenariosTable rows={q.data.scenarios} omitted={q.data.omitted} notRead={q.data.not_read} currency={currency} />
 }
