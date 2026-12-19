@@ -709,6 +709,13 @@ def test_an_unread_resonance_reads_its_reason():
         "not_evaluated",
         L.RESONANCE_UNREAD,
     )
+    # the band's own note wins (the grid study's wording); a missing note reads empty, never None
+    sizes = [(DT, 12000)]
+    assert L.band_gate(dict(BAND, resonance_unread=True, note="why"), sizes) == (
+        "not_evaluated",
+        "why",
+    )
+    assert L.band_gate(dict(BAND, emt=True, note=None), sizes) == ("emt", "")
 
 
 @pytest.mark.parametrize("start", [0.0, 5.0, 115.0])

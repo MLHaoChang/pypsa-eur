@@ -300,6 +300,7 @@ def test_an_emt_band_is_not_also_resonance_unread():
         ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=res
     )[0]
     assert band["emt"] is True and band["resonance_unread"] is False
+    assert su.EMT_NEEDED in band["note"] and su.RESONANCE_UNREAD not in band["note"]
 
 
 @pytest.mark.parametrize(
