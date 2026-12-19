@@ -170,6 +170,9 @@ def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: st
     unknown = sorted(confirm - set(CONFIRMATIONS))
     if unknown:
         _refuse("invalid_edit_value", f"Unknown confirmation(s) {unknown}; known: {list(CONFIRMATIONS)}.")
+    if technology in R.BATTERY_TECHNOLOGIES:
+        _refuse("reference_display_only", f"{technology} is a display-only reference (DEA utility Li-ion "
+                "cost, lifetime and efficiency cells): it is not applied to an asset and nothing is written.")
     try:
         ref = R.load_europe_technology_reference(technology, projection_year)
     except R.DefaultsPackError as exc:

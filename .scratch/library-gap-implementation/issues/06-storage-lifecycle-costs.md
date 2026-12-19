@@ -3,7 +3,7 @@
 
 # LG-06: Admit bounded storage cost and lifecycle references
 
-Status: ready-for-agent
+Status: done
 Type: research-and-implementation
 Priority: P1
 Group: R2
@@ -86,3 +86,21 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 Finance plan review precedes engine edits. Detailed ageing calibration, BLAST-Lite integration and cell data ingestion are separate approved scopes, not implied by this ticket.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Comments
+
+### GK B (107) plan GO and amendment A (2026-12-19)
+
+Conditions recorded verbatim in summary. Plan: C1 production reader through `reference_catalogue.reference_detail` (battery branch before the europe load; `reference`/`pack`/`comparison` Optional, None for batteries); C2 own file+sha pin, wrong or missing file refuses only the battery loader and `battery_unavailable` says so; C3 literal sheet oracles, row24 identity for every year, hand literals at the unit ratio and another; C4 EUR 2020 real + 0.84 HICP note on the result; C5 source years only, typed `year_not_in_source`; C6 each flag has present/absent killing cases, both flags reported together; C7 `replacement_already_in_fom` typed refusal; C8 attribution and `.license`; C9 JSON written only by the extractor, sha pinned in a test; C10 check_bundle, packaging test, regressions; replacements.py and lcos.py unchanged; C11 mutants listed in the PR. Amendment A: A1 reachable path chosen = the chat tool `get_library_reference` documents `li-ion-utility` (list_references unchanged, so no frontend list consumer sees a battery); A2 readers listed in the PR; A3 byte-equal test against master-captured hashes for all 24 selectors; A4 `reference_display_only` (422) with an error-kind fragment; A5 branch order tested; A6 text cells D13/D14 keep source text and float, extractor fails closed.
+
+## Delivery record
+
+- Source: DEA Technology Data for Energy Storage data sheet, https://ens.dk/media/6589/download, version 0011, sheet `180 Lithium Ion Battery` (amended May 2025), sha256 `227c63de212697978815a0a6ed86d84527899d2ae309fd411a6a8490fe122405`, CC BY 4.0 (Intro sheet), owner clearance common 2026-10-21. EUR 2020 real (2024 prices deflated 0.84, HICP). Source years 2025/30/35/40/50.
+- Decision: GO for a display-only reference (energy, power, other-project/EPC components; efficiency; lifetime; cycle life with note S; FOM with note O). NO GO / research-only: PNNL ESGC (user-scoped, no pack data pulled), Oxford ODbL cells and Battery Archive curves (restricted, not downloaded), any degradation or failure law, any separate augmentation cost.
+- Not established (stays unknown): DoD/temperature/C-rate behind the cycle life; costs at any duration other than the source unit's; FOM at other durations; a separate replacement cost (inside FOM, note O).
+- Shipped: `reference_data/eu-dea-2026-08-storage-battery.json` (+ `.license`), loader/helpers in `europe_reference.py`, `battery` keys in `reference_detail`, `reference_display_only` refusal in `reference_apply.py`, chat tool text in `harness/catalogue.py`, error-kind fragment, bundle list line, README section, extractor `.scratch/gridspine-library-eu/build_dea_storage_battery.py`. No pack change (LG-02-01/LG-03-01 regressions still run), no finance change.
+- Tests: `tests/test_library_battery_lifecycle.py` (34 cases, LG-06-01..05). These were written together with the loader and were green on first run; no red-before-green run is claimed.
+- Local runs: new file 34 passed; test_storage_cost_assurance, test_finance_replacements, test_finance_basis_and_lcos, test_library_europe_reference, test_oj06_*, test_library_references, test_library_reference_apply, test_library_electrolyser_lifecycle, test_packaging_requirements passed; test_library_series_semantics, test_market_packs, test_route_chat_disposition, test_golden_coverage passed; assistant_control_matrix, assistant_inventory, assistant_route_parity `--check` ok. `check_bundle.py` needs a built bundle directory and was not run locally.
+- Mutants (13 guards): all killed after one added test; the technology guard of the loader first survived and now has `test_an_unknown_battery_technology_is_not_a_year_refusal`.
+- Remote CI, GK B final OK and merge: see the PR.
+- Next: LG-18 (regional monetary coverage) may add its pack version independently.

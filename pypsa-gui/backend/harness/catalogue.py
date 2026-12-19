@@ -3402,6 +3402,11 @@ TOOLS: list[dict[str, Any]] = [
         "one that asset's overnight cost was priced from; otherwise the "
         "latest generic pack. `pack` names which. Report both values with "
         "their money years; never present the reference as the default. "
+        "A battery selector, technology `li-ion-utility` with projection_year "
+        "2025, 2030, 2035, 2040 or 2050 only (it is not in list_library_references), "
+        "returns the display-only DEA utility Li-ion `battery` section in EUR 2020 "
+        "real with its source cells and notes instead of a comparison; it cannot be "
+        "applied and any other year is refused. "
         "Safety: read.",
         {
             "technology": {"type": "string"},
