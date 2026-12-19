@@ -99,9 +99,14 @@ def test_the_ledger_labels_the_figures_a_screening_proxy_and_keeps_the_values(ti
     assert (T.GRID_SUPPLY_FOR, T.GRID_SUPPLY_MTTR_H) == _PINNED_VALUES
     g = _BUILD[tid]().generators.loc["grid_supply"]
     assert (g["outage_rate_value"], g["mttr_hours"]) == _PINNED_VALUES
-    for meta in (T.TEMPLATE_META[tid], json.loads((_HERE / tid / T.META_FILE).read_text())):
+    for meta in (
+        T.TEMPLATE_META[tid],
+        json.loads((_HERE / tid / T.META_FILE).read_text()),
+    ):
         rows = [r for r in meta["ledger"] if r.get("entity") == "grid_supply"]
         assert len(rows) == 2
         for r in rows:
             assert "screening proxy" in r["label"]
-            assert "Screening proxy from a service index, not a forced rate" in r["note"]
+            assert (
+                "Screening proxy from a service index, not a forced rate" in r["note"]
+            )
