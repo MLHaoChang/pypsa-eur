@@ -371,6 +371,13 @@ def test_d3_d8_the_rows_hold_exactly_what_the_table_reads_and_the_floor_binds():
     n = _tiny()
     tag_store(n, "highC", smoothing_tier=False)
     n.stores["eh_bess_role"] = ["", "generation_side"]
+    # A usable window below 1, so the row's e_max_pu - e_min_pu coefficient is seen (D9).
+    n.stores["e_min_pu"], n.stores["e_max_pu"] = 0.1, 0.95
+    # A plain Store with no charger is no split storage: in no group, in no row.
+    n.add("Store", "plain", bus="mv", e_nom=5.0)
+    n.stores.loc["highC", ["pcs_r_max", "pcs_capital_cost"]] = float(
+        "nan"
+    )  # no PCS: its MVA is its P alone
     cuts = {
         "bess_load_p_mw": 60.0,
         "bess_load_e_mwh": 50.0,
@@ -511,3 +518,180 @@ def test_the_check_and_table_stay_plain_json():
         == out["rounds"][0]["checks"][-1]
     )
     assert math.isfinite(out["cuts"]["bess_load_p_mw"])
+
+
+# ── D9: tests for the mutants the first run left alive ─────────────────────────
+
+
+def test_bess_group_stores_skips_stores_without_a_charger():
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Store", "s", bus="b", e_nom=1.0, smoothing_tier=1.0)
+    assert sc.bess_group_stores(n, "load_side") == []  # no charger column at all
+    n2 = _tiny()
+    n2.add("Store", "plain", bus="mv", e_nom=1.0, smoothing_tier=1.0)
+    assert sc.bess_group_stores(n2, "load_side") == ["energy", "highC"]
+    n2.stores.loc["plain", "charger"] = "nowhere"
+    assert sc.bess_group_stores(n2, "load_side") == ["energy", "highC"]
+    labels = sc.bess_cut_tags(_tagged_tiny({"bess_load_p_mw": 1.0}))
+    assert labels[1][1].index.tolist() == ["energy", "highC"]
+
+
+def test_the_rows_refuse_a_contradicting_store_role_by_name():
+    n = _tagged_tiny({"bess_load_p_mw": 5.0})
+    n.stores["eh_bess_role"] = ["", "generation_side"]  # highC is still smoothing_tier
+    with pytest.raises(
+        sc.SizingCutsRefusal, match="Store highC: eh_bess_role = 'generation_side'"
+    ):
+        sc._check(n)
+
+
+def test_a_zero_floor_asks_nothing_even_with_no_store_in_its_group():
+    n = _tagged_tiny({"bess_gen_p_mw": 0.0})
+    assert sc._check(n)[1] == {"cut_bess_gen_p_mw": 0.0}
+
+
+def test_d4_the_energy_cap_reads_the_usable_window_and_mva_counts_only_pcs_stores():
+    n = _tagged_tiny({"bess_load_e_mwh": 1000.0})
+    n.stores["e_nom_max"], n.stores["e_min_pu"], n.stores["e_max_pu"] = 10.0, 0.2, 0.7
+    with pytest.raises(
+        sc.SizingCutsRefusal, match=r"can reach, 10$"
+    ):  # 2 x 10 MWh x 0.5
+        sc._check(n)
+    n = _tagged_tiny({"bess_load_mva": 1000.0})
+    _cap_chargers(n, 5.0)
+    n.stores.loc["highC", "pcs_r_max"] = float("nan")  # no PCS oversize on highC
+    with pytest.raises(sc.SizingCutsRefusal, match=r"can reach, 11$"):  # 5 x 1.2 + 5
+        sc._check(n)
+
+
+def test_the_held_lhs_of_fixed_stores_is_a_number_without_pcs_rows():
+    from types import SimpleNamespace
+
+    n = _tiny()
+    for ch in ("energy charger", "highC charger"):
+        n.links.loc[ch, ["p_nom_extendable", "p_nom"]] = [False, 10.0]
+    m = SimpleNamespace(variables={})
+    stores = sc.bess_group_stores(n, "load_side")
+    assert sc.bess_held_lhs(n, m, "bess_load_mva", stores) == 20.0
+    assert sc.bess_held_lhs(n, m, "bess_load_p_mw", stores) == 20.0
+
+
+def test_fixed_stores_at_the_floor_solve_with_no_row():
+    n = _tiny()
+    for ch in ("energy charger", "highC charger"):
+        n.links.loc[ch, ["p_nom_extendable", "p_nom"]] = [False, 30.0]
+    res = slr.solve_once(
+        n,
+        _config(),
+        _inputs(),
+        {"cuts": {"bess_load_p_mw": 50.0}, "frozen": {}},
+        reduce=False,
+        undo=[],
+    )
+    assert res["status"] in ("ok", "optimal")
+    assert "Sizing-bess_load_p_mw" not in res["network"].model.constraints
+
+
+def test_the_strings_cut_is_a_whole_count_and_the_others_are_the_requirement():
+    d = Drivers(
+        backup=BACKUP,
+        availability_target=0.99999,
+        string_reliability=REL,
+        smoothing_power_mw=12.3,
+    )
+    t = bfs.size([_load_unit(s_x_mva=1.0)], d)
+    cuts = bfs.floor_cuts(t)
+    assert isinstance(cuts["bess_load_strings"], int)
+    q = t["groups"]["load_side"]["quantities"]
+    assert (
+        cuts["bess_load_mva"]
+        == q["inverter_mva"]["value"]
+        != int(q["inverter_mva"]["value"])
+    )
+    # A generation group holds no strings, even with a backup given.
+    assert t["groups"]["generation_side"]["quantities"]["strings"]["held"] is None
+    g = bfs.size([Unit(name="g", role="generation_side", p_mw=5.0, e_nom_mwh=5.0)], d)
+    assert g["groups"]["generation_side"]["quantities"]["strings"]["held"] is None
+
+
+def test_held_strings_skip_a_zero_per_string_size():
+    assert bfs.held_strings({**BACKUP, "string_mw": 0.0}, 9, 0.0, 18.0) == 9
+    assert (
+        bfs.held_strings({**BACKUP, "e_usable_mwh_per_string": 0.0}, 9, 30.0, 0.0) == 6
+    )
+
+
+def _solved_split(roles=("", ""), tiers=(1.0, 1.0)):
+    n = _tiny()
+    n.stores["eh_bess_role"] = list(roles)
+    n.stores["smoothing_tier"] = list(tiers)
+    return n
+
+
+@pytest.mark.parametrize(
+    "roles, tiers, sizes, present",
+    [
+        (("", ""), (1.0, 0.0), {"charger:energy": 1.0}, True),
+        (
+            ("", ""),
+            (1.0, 0.0),
+            {"charger:highC": 1.0},
+            False,
+        ),  # the flagged store is not solved split
+        (
+            ("", "both"),
+            (0.0, 0.0),
+            {"charger:highC": 1.0},
+            True,
+        ),  # an explicit role, no tier
+        (
+            ("", "  "),
+            (0.0, 0.0),
+            {"charger:highC": 1.0},
+            False,
+        ),  # a blank role is unset
+        (("", ""), (0.0, 0.0), {"charger:energy": 1.0, "charger:highC": 1.0}, False),
+    ],
+)
+def test_d7_a_battery_is_a_set_role_or_a_smoothing_tier_on_a_solved_split_store(
+    roles, tiers, sizes, present
+):
+    assert slr._bess_present(_solved_split(roles, tiers), sizes) is present
+
+
+def test_d7_a_nan_role_is_unset():
+    n = _solved_split(tiers=(0.0, 0.0))
+    n.stores["eh_bess_role"] = [float("nan"), float("nan")]
+    assert slr._bess_present(n, {"charger:energy": 1.0}) is False
+
+
+def test_without_a_bess_floor_held_a_met_table_adds_no_check(monkeypatch):
+    met = bfs.size([_load_unit(p=50.0, e=50.0)], Drivers(smoothing_power_mw=10.0))
+    monkeypatch.setattr(slr, "_bess_table", lambda *a: met)
+    assert slr._bess_check(None, _inputs(), {"cuts": {"p_floor_mw": 40.0}}, {}) is None
+    held = slr._bess_check(
+        None, _inputs(), {"cuts": {"p_floor_mw": 40.0, "bess_load_p_mw": 10.0}}, {}
+    )
+    assert held["ok"] and held["cut"] == {}
+
+
+def test_the_verdict_table_reads_the_held_strings_floor(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        slr,
+        "_bess_table",
+        lambda n, sizes, inp, floor: seen.append(floor) or {"groups": {}},
+    )
+    slr.bess_requirement(
+        None,
+        {"final": {"sizes": {"x": 1.0}}, "cuts": {"bess_load_strings": 7}},
+        _inputs(),
+    )
+    slr.bess_requirement(
+        None, {"final": {"sizes": {"x": 1.0}}, "cuts": None}, _inputs()
+    )
+    slr.bess_requirement(None, {"final": {"sizes": {"x": 1.0}}}, _inputs())
+    assert seen == [7, None, None]
