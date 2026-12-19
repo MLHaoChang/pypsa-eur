@@ -9,13 +9,16 @@ No provider calls.
 
 from __future__ import annotations
 
+import pathlib
+import time
+
 import pytest
 from fastapi import HTTPException
 
 from harness import catalogue, edit_card
 from services import chat_tools
 from services.pypsa_service import PyPSAService
-from services.site_scene import chat, proposals, store
+from services.site_scene import proposals
 from tests.test_sc07_bindings import (
     IT,
     PLACE,
@@ -27,11 +30,13 @@ from tests.test_sc07_bindings import (
     revision,
 )
 from tests import test_sc07_bindings as _bindings
-from tests.test_site_scene_associations import A, _get
+from tests import test_chat_access as _access
+from tests.test_site_scene_associations import A, NAME, _get
 
 # Fixtures shared with their home module (assigned, not imported, so the
 # test parameters that name them do not shadow an import).
 site = _bindings.site
+peer = _access.peer
 
 
 def _counts():
@@ -40,6 +45,17 @@ def _counts():
         c: len(getattr(n, c))
         for c in ("buses", "loads", "links", "stores", "storage_units", "generators")
     }
+
+
+def _previews():
+    return sorted(
+        (k[1], e["owner"], e["status"]) for k, e in proposals._entries.items()
+    )
+
+
+def _untouched(client):
+    """G3: the model, its component counts, the scene revision and the previews."""
+    return _model_state(), _counts(), revision(client), _previews()
 
 
 # ── V95: native connection versus scene link ────────────────────────────────
@@ -60,7 +76,11 @@ def test_v95_an_output_to_storage_request_reads_the_native_ports_and_maps_withou
         {"feature": A, "target": {"class": "Store", "name": "nh3_tank"}},
     )
     assert prep["status"] == "ready" and prep["summary"]["model_changes"] == "none"
+    # The preview says a model change (a new connection) would be its own card.
+    assert "its own card" in prep["note"]
+    rev = revision(client)
     chat_tools.site_scene_apply(**args_of(prep))
+    assert revision(client) == rev + 1
     assert _model_state() == before and _counts() == counts
     n = PyPSAService.get_network()
     assert (n.links.at["haber", "bus1"], n.stores.at["nh3_tank", "bus"]) == (
@@ -86,11 +106,11 @@ def test_v95_an_output_to_storage_request_reads_the_native_ports_and_maps_withou
 def test_v95_a_missing_or_incompatible_endpoint_is_refused_with_no_card(
     client, site, target, code
 ):
-    before = _model_state()
+    before = _untouched(client)
     out = bind(client, {"feature": A, "target": target})
     assert out["status"] == "unresolved" and out["code"] == code
     assert "apply_with" not in out and not proposals.has_ready(*_scope())
-    assert _model_state() == before
+    assert _untouched(client) == before
 
 
 def test_v95_a_new_native_connection_is_its_own_model_card_never_the_scene_card():
@@ -114,26 +134,83 @@ def test_v95_a_new_native_connection_is_its_own_model_card_never_the_scene_card(
 # ── V64: expiry and revoked access refuse Apply ─────────────────────────────
 
 
-def test_v64_an_expired_preview_refuses_apply_and_writes_nothing(
-    client, site, monkeypatch
+class _Clock:
+    """`proposals`' own time source, moved by the test (never a sleep)."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+def _created(prep):
+    key, _owner = _scope()
+    return proposals._entries[(key, prep["proposal_id"])]["created"]
+
+
+def _foreground(project, monkeypatch, uuid):
+    """The project's resident context as this thread's, as the `site` fixture sets it."""
+    key = next(
+        k
+        for k, c in PyPSAService._contexts.items()
+        if c.storage_dir
+        and pathlib.Path(c.storage_dir).resolve() == pathlib.Path(project).resolve()
+    )
+    ctx = PyPSAService.set_active(key)
+    monkeypatch.setattr(ctx, "project_uuid", uuid, raising=False)
+    monkeypatch.setattr(
+        ctx, "loaded_project", ctx.loaded_project or NAME, raising=False
+    )
+
+
+@pytest.mark.parametrize("late, applies", [(-1, True), (1, False)])
+def test_v64_a_preview_applies_until_its_ttl_and_is_expired_after(
+    client, site, monkeypatch, late, applies
 ):
     prep = bind(client, IT)
-    rev = revision(client)
-    monkeypatch.setattr(proposals, "TTL_SECONDS", -1)
+    monkeypatch.setattr(
+        proposals, "time", _Clock(_created(prep) + proposals.TTL_SECONDS + late)
+    )
+    if applies:
+        out = chat_tools.site_scene_apply(**args_of(prep))
+        assert out["read_back"]["receipt_found"] is True
+        return
+    model, counts, rev, previews = _untouched(client)
     refused("proposal_expired", chat_tools.site_scene_apply, **args_of(prep))
-    assert revision(client) == rev and _get(client)["associations"] == []
+    after = _untouched(client)
+    # Expiry only removes previews: none is added, applied or relabelled.
+    assert after[:3] == (model, counts, rev) and set(after[3]) <= set(previews)
+    assert prep["proposal_id"] not in {pid for pid, _o, _s in after[3]}
 
 
-def test_v64_apply_after_access_is_gone_is_not_found_and_writes_nothing(
-    client, site, second_identity
+def test_v64_apply_after_the_membership_is_removed_is_not_found_and_writes_nothing(
+    client, site, peer, project_row, monkeypatch
 ):
-    prep = bind(client, IT)
-    rev = store.read_scene(site, "campus")["revision"]
-    chat_tools.set_acting_user(second_identity["user_id"])
+    browser, peer_id = peer
+    members = f"/api/projects/{NAME}/members"
+    assert client.put(members, json={"user_ids": [peer_id]}).status_code == 200
+    pid = project_row(NAME).id
+    # The member takes the project's edit lock, as their browser would.
+    assert client.delete(f"/api/projects/{pid}/lock").status_code == 200
+    assert browser.post(f"/api/projects/{pid}/activate").status_code == 200
+    assert browser.post(f"/api/projects/{pid}/lock").status_code == 200
+    _foreground(site, monkeypatch, str(pid))
+    chat_tools.set_acting_user(peer_id)
+    prep = bind(client, IT)  # the member's own preview
+    assert prep["status"] == "ready"
+    # The owner takes the lock back and removes the member.
+    assert browser.delete(f"/api/projects/{pid}/lock").status_code == 200
+    assert client.post(f"/api/projects/{pid}/lock").status_code == 200
+    assert client.put(members, json={"user_ids": []}).status_code == 200
+    before = _untouched(client)
     with pytest.raises(HTTPException) as exc:
         chat_tools.site_scene_apply(**args_of(prep))
     assert exc.value.status_code == 404
-    assert store.read_scene(site, "campus")["revision"] == rev
+    assert _untouched(client) == before
 
 
 # ── V68: a missing load asks ────────────────────────────────────────────────
@@ -171,9 +248,10 @@ def test_v92_moving_the_existing_battery_changes_the_scene_only_and_reads_back(
         "campus", "place_existing", revision(client), moved
     )
     assert prep["summary"]["model_changes"] == "none"
+    rev = revision(client)
     out = chat_tools.site_scene_apply(**args_of(prep))
     assert out["read_back"]["receipt_found"] is True
-    assert out["receipt"]["revision"] == revision(client)
+    assert out["receipt"]["revision"] == revision(client) == rev + 1
     placed = _get(client)["site"]["placements"]["StorageUnit:bess"]
     assert (placed["x"], placed["y"], placed["heading"]) == (70.0, -40.0, 90)
     n = PyPSAService.get_network()
@@ -188,15 +266,17 @@ def test_v92_moving_the_existing_battery_changes_the_scene_only_and_reads_back(
 
 
 def test_v93_mapping_a_load_twice_creates_no_second_load(client, site):
-    loads = len(PyPSAService.get_network().loads)
+    before = _untouched(client)
     detail = refused("invalid_input", bind, client, IT, IT)
     assert detail.get("code") == "duplicate"
+    assert _untouched(client) == before
+    model, counts = before[:2]
     chat_tools.site_scene_apply(**args_of(bind(client, IT)))
     # A bind is the whole new set: mapping `it` again replaces its mapping, never adds one.
     chat_tools.site_scene_apply(**args_of(bind(client, IT)))
     mapped = [a for a in _get(client)["associations"] if a["name"] == "it"]
     assert len(mapped) == 1 and mapped[0]["feature"] == A
-    assert len(PyPSAService.get_network().loads) == loads
+    assert (_model_state(), _counts()) == (model, counts)
 
 
 # ── V94: existing assets only, exact names ──────────────────────────────────
@@ -206,7 +286,7 @@ def test_v93_mapping_a_load_twice_creates_no_second_load(client, site):
     "key", ["StorageUnit:bes", "StorageUnit:BESS", "Generator:pv2"]
 )
 def test_v94_a_similar_or_missing_asset_is_not_placed_or_created(client, site, key):
-    counts, before = _counts(), _model_state()
+    before = _untouched(client)
     placement = {"placements": {key: {"x": 60.0, "y": -50.0, "heading": 0}}}
     try:
         out = chat_tools.site_scene_prepare(
@@ -217,7 +297,7 @@ def test_v94_a_similar_or_missing_asset_is_not_placed_or_created(client, site, k
     else:
         assert out["status"] in ("unresolved", "clarify") and "apply_with" not in out
     assert not proposals.has_ready(*_scope())
-    assert _counts() == counts and _model_state() == before
+    assert _untouched(client) == before
     assert "StorageUnit:bess" not in _get(client)["site"]["placements"]
 
 
@@ -231,6 +311,7 @@ def test_v96_capacity_is_native_schema_with_its_unit_and_a_scene_apply_leaves_it
     field = next(f for f in schema["items"] if f["name"] == "p_nom")
     assert field["native_unit"] == "MW" and field["editable"] is True
     p_nom = PyPSAService.get_network().storage_units.at["bess", "p_nom"]
+    model, counts = _model_state(), _counts()
     for action in ("place_existing", "bind_targets"):
         prep = (
             chat_tools.site_scene_prepare(
@@ -242,26 +323,34 @@ def test_v96_capacity_is_native_schema_with_its_unit_and_a_scene_apply_leaves_it
                 {"feature": A, "target": {"class": "StorageUnit", "name": "bess"}},
             )
         )
+        rev = revision(client)
         chat_tools.site_scene_apply(**args_of(prep))
+        assert (
+            revision(client) == rev + 1
+        )  # the scene moves by one; the model not at all
     assert PyPSAService.get_network().storage_units.at["bess", "p_nom"] == p_nom
+    assert (_model_state(), _counts()) == (model, counts)
 
 
 # ── V98: an unsupported scene request is pointed at its native place ────────
 
 
-def test_v98_an_action_chat_does_not_serve_is_refused_with_the_actions_it_does(
+def test_v98_an_action_chat_does_not_serve_makes_no_preview_and_writes_nothing(
     client, site
 ):
-    detail = refused(
-        "invalid_input",
-        chat_tools.site_scene_prepare,
-        "campus",
-        "generate_blender",
-        revision(client),
-        {},
-    )
-    assert detail.get("field") == "action"
-    assert all(a in detail["message"] for a in chat.CHAT_ACTIONS)
+    # Holds under any allowed fix of issue 12 (a refusal, or a pointer to Site 3D):
+    # no preview, no card, nothing written.
+    before = _untouched(client)
+    try:
+        out = chat_tools.site_scene_prepare(
+            "campus", "generate_blender", revision(client), {}
+        )
+    except HTTPException as exc:
+        assert exc.status_code < 500, exc.detail
+    else:
+        assert "apply_with" not in out and "proposal_id" not in out
+    assert not proposals.has_ready(*_scope())
+    assert _untouched(client) == before
 
 
 @pytest.mark.parametrize(

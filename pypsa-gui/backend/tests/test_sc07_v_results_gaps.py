@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pytest
 
-from services import chat_tools
 from services.site_scene import chat_results
 from tests.test_site_scene_results import (
     A,
@@ -37,6 +36,15 @@ def _read(client, bound_ctx, **kwargs):
 def _target(out, words, name):
     feature = next(f for f in out["features"] if f["feature"] == words)
     return next(t for t in feature["targets"] if t["name"] == name)
+
+
+def _spy_solves(monkeypatch, solves):
+    """The solve entry points themselves, not the chat tools' names for them."""
+    from services import solver_service
+
+    monkeypatch.setattr(
+        solver_service, "run_simulation", lambda *a, **k: solves.append(a)
+    )
 
 
 def _counts(ctx):
@@ -93,8 +101,7 @@ def test_v97_an_output_series_never_becomes_a_component_and_no_solve_starts(
     client, solved, bound_ctx, monkeypatch
 ):
     solves = []
-    for name in ("run_simulation", "solve_queue_enqueue"):
-        monkeypatch.setattr(chat_tools, name, lambda *a, **k: solves.append(a))
+    _spy_solves(monkeypatch, solves)
     with bound_ctx(client) as ctx:
         counts = _counts(ctx)
         carriers = set(ctx.network.carriers.index)
@@ -108,8 +115,7 @@ def test_v97_before_a_solve_the_read_starts_none_and_says_unavailable(
     client, project, bound_ctx, monkeypatch
 ):
     solves = []
-    for name in ("run_simulation", "solve_queue_enqueue"):
-        monkeypatch.setattr(chat_tools, name, lambda *a, **k: solves.append(a))
+    _spy_solves(monkeypatch, solves)
     out = _read(client, bound_ctx)
     port = _target(out, "Proposed building 2", "haber")["ports"][0]
     assert port["rate"]["available"] is False and port["rate"]["reason"]

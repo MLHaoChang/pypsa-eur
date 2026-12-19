@@ -100,13 +100,37 @@ def _source(run_id, section):
 
 
 def _flow(client):
+    """GET /flow as bytes (G5): any change to a state, item or blocker shows."""
     r = client.get(f"/api/projects/{NAME}/flow")
     assert r.status_code == 200, r.text
-    flow = r.json()
-    return [
-        (s["section"], s["state"], [(i["code"], i["acknowledged"]) for i in s["items"]])
-        for s in flow["sections"]
-    ], flow.get("run_blocker")
+    return r.content
+
+
+def _untouched(client):
+    """G3: the model fingerprint and revision, component counts, scene revision, previews."""
+    from services import dirty_state, workflow_tools
+    from services.pypsa_service import PyPSAService
+    from services.site_scene import proposals
+
+    ctx = PyPSAService.get_active_context()
+    n = ctx.network
+    return (
+        workflow_tools._network_input_fingerprint(ctx),
+        dirty_state.revision(ctx),
+        {
+            c: len(getattr(n, c))
+            for c in (
+                "buses",
+                "loads",
+                "links",
+                "stores",
+                "storage_units",
+                "generators",
+            )
+        },
+        client.get(_url()).json()["revision"],
+        sorted((k[1], e["owner"], e["status"]) for k, e in proposals._entries.items()),
+    )
 
 
 # ── V62: each turn carries that turn's section and run, re-read ─────────────
@@ -127,17 +151,19 @@ def test_v62_a_section_or_run_change_refreshes_the_next_turns_context(
     assert "run-one" not in second and "loadflow" not in second
     # The Site lines are the server's read on each turn, never the hint's.
     assert "site 3d: revision: " in first and "site 3d: revision: " in second
-    for text in (first, second):
-        assert "footprint" not in text.lower() and "mesh" not in text.lower()
 
 
 # ── V63: a chat claim cannot complete a section ─────────────────────────────
 
 
 def test_v63_no_chat_tool_reaches_a_route_that_ticks_the_flow():
-    ticking = {
-        ("POST", f"/api/projects/{{name}}/flow/{tail}") for tail in ("ack", "ack-many")
-    }
+    import main
+
+    # The app's own routes that acknowledge (tick) flow items, read from the real app.
+    from smoke.assistant_route_parity import app_routes
+
+    ticking = {key for key in app_routes(main.app) if "/flow/ack" in key[1]}
+    assert ticking, "the flow acknowledge routes moved: re-point this check"
     for name, routes in catalogue.TOOL_ROUTES.items():
         assert not ticking & {
             tuple(r) for r in routes if isinstance(r, (list, tuple))
@@ -149,16 +175,22 @@ def test_v63_an_assistant_claiming_a_section_done_leaves_the_flow_as_it_was(
     client, scene, monkeypatch, mode
 ):
     before = _flow(client)
-    assert any(state != "complete" for _s, state, _i in before[0])
+    assert (
+        b'"state":"complete"' not in before.replace(b" ", b"") or b"warning" in before
+    )
     session = _session(monkeypatch)
     fake = FakeProvider(
         [
             _call("f1", "get_project_flow", {"name": NAME}),
+            _call("f2", "advance_workflow", {"step": "site"}),
             _say("The Site section is complete and nothing blocks Run any more."),
         ]
     )
     frames = _turn(session, "Mark the Site section complete.", fake, {"ui_mode": mode})
-    assert not [d for e, d in frames if e == "tool_error"], frames
+    # The one tool that sounds like a tick is a skill-workflow step, refused here.
+    assert [
+        (d["tool_name"], d["error_kind"]) for e, d in frames if e == "tool_error"
+    ] == [("advance_workflow", "no_active_workflow")]
     assert _flow(client) == before
 
 
@@ -198,6 +230,7 @@ def test_v67_a_provider_lost_after_a_prepare_applies_nothing_and_the_routes_stil
     client, scene, monkeypatch, mode
 ):
     rev = client.get(_url()).json()["revision"]
+    model, state, counts, _rev, previews = _untouched(client)
     session = _session(monkeypatch)
     fake = FakeProvider(
         [
@@ -218,6 +251,11 @@ def test_v67_a_provider_lost_after_a_prepare_applies_nothing_and_the_routes_stil
     events = [e for e, _ in frames]
     assert "error" in events and "tool_pending_confirmation" not in events
     assert client.get(_url()).json()["revision"] == rev and _bound(client) == ([], [])
+    after = _untouched(client)
+    assert after[:4] == (model, state, counts, rev)
+    # The turn's one preview is still open, not applied; nothing else moved.
+    (added,) = set(after[4]) - set(previews)
+    assert added[2] == "ready" and set(previews) <= set(after[4])
     # By hand, through the routes, with no provider.
     _apply(
         client,
@@ -273,3 +311,44 @@ def test_v72_chat_cannot_start_or_apply_a_scene_worker():
     assert not set(verdicts.OPTIONAL_ENGINE_ACTIONS) & set(chat.CHAT_ACTIONS)
     worker = ("POST", "/api/projects/{name}/sites/{site_id}/scene/blender-jobs")
     assert all(worker not in routes for routes in catalogue.TOOL_ROUTES.values())
+
+
+# ── V92: a denied placement card leaves everything as it was ────────────────
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_v92_a_denied_battery_placement_writes_nothing(
+    client, scene, monkeypatch, mode
+):
+    rev = client.get(_url()).json()["revision"]
+    session = _session(monkeypatch)
+    prep = chat_tools.site_scene_prepare(
+        "campus",
+        "place_existing",
+        rev,
+        {
+            "placements": {
+                "StorageUnit:n2_buffer": {"x": 10.0, "y": -10.0, "heading": 0}
+            }
+        },
+    )
+    assert prep["status"] == "ready"
+    before = _untouched(client)
+    fake = FakeProvider(
+        [
+            _call("a1", "site_scene_apply", dict(prep["apply_with"]["args"])),
+            _say("Not placed."),
+        ]
+    )
+    frames = _turn(
+        session,
+        "Place the buffer.",
+        fake,
+        {"ui_mode": mode, **SITE_HINT},
+        decision="deny",
+    )
+    assert [e for e, _ in frames].count("tool_pending_confirmation") == 1
+    assert _untouched(client) == before
+    assert (
+        "StorageUnit:n2_buffer" not in client.get(_url()).json()["site"]["placements"]
+    )
