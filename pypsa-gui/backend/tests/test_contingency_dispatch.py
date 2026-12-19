@@ -918,12 +918,10 @@ def test_an_entry_with_nothing_to_outage_or_no_group_is_refused():
         n,
         [
             {"kind": "fuel_interruption", "frequency_per_year": 1.0, "duration_h": 1.0},
-            {"kind": "unit_trip", "frequency_per_year": 1.0, "duration_h": 1.0},
         ],
     )
     msgs = cd.issues(n, got, ["dc"], VOLL)
     assert "scenario 'fuel_interruption'.outaged: nothing is outaged" in msgs
-    assert "scenario 'unit_trip'.outaged: nothing is outaged" in msgs
     with pytest.raises(
         cd.ContingencyDispatchError, match="no common cause group named 'x'"
     ):
@@ -1032,3 +1030,61 @@ def test_a_malformed_outaged_entry_is_refused_and_not_counted():
     )  # diesel, import, shed
     msgs = cd.issues(n, [bad], ["dc"], VOLL)
     assert any("is not a (component, name) pair" in m for m in msgs)
+
+
+@pytest.mark.parametrize("name", ["normal", "emergency"])
+def test_a_scenario_may_not_take_a_cost_mode_name(name):
+    msgs = cd.issues(_site(), [_bad(name=name)], ["dc"], VOLL)
+    assert (
+        f"scenario '{name}'.name: '{name}' names a cost mode; choose another name"
+        in msgs
+    )
+
+
+def test_unit_trip_without_a_sized_unit_is_refused_by_name():
+    """Before a sizing solve an extendable unit without a finite p_nom_max has no size: refused, with the
+    way out, never an empty or arbitrary trip."""
+    with pytest.raises(
+        cd.ContingencyDispatchError, match="no participating generator has a size"
+    ):
+        cd.largest_unit_outaged(_site())
+    n = _site()
+    n.generators.loc["diesel", "p_nom_max"] = 30.0
+    assert cd.largest_unit_outaged(n) == (("Generator", "diesel"),)
+
+
+@pytest.mark.parametrize(
+    "entry, needle",
+    [
+        ({"kind": ["grid_loss"]}, "contingency_scenarios[0].kind: must be text"),
+        (
+            {"kind": "common_cause", "group": ["gas"]},
+            "contingency_scenarios[0].group: must be text",
+        ),
+        (
+            {"kind": "grid_loss", "name": 3},
+            "contingency_scenarios[0].name: must be text",
+        ),
+        (
+            {"kind": "grid_loss", "outaged": "import"},
+            "contingency_scenarios[0].outaged: must be a list",
+        ),
+        (
+            {"kind": "grid_loss", "outaged": [["Link", ["import"]]]},
+            "contingency_scenarios[0].outaged: must be a list",
+        ),
+        (
+            {"kind": "grid_loss", "outaged": [["Link"]]},
+            "contingency_scenarios[0].outaged: must be a list",
+        ),
+    ],
+)
+def test_a_malformed_raw_entry_is_refused_by_name(entry, needle):
+    with pytest.raises(cd.ContingencyDispatchError, match=re.escape(needle)):
+        cd.scenarios_from_entries(_fleet(), [entry])
+
+
+def test_the_split_adds_up_exactly_by_construction():
+    out = _solve(_site(), [GRID_LOSS])
+    assert out["cost"]["normal"] + out["cost"]["emergency"] == out["total"]
+    assert out["total"] == pytest.approx(out["objective"], rel=1e-15)

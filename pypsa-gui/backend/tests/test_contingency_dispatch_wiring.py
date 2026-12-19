@@ -173,7 +173,7 @@ def test_off_the_chain_is_untouched_and_a_stale_record_dropped():
 def project(tmp_path, monkeypatch):
     storage = str(_project(tmp_path))
     real = cd.project_inputs
-    monkeypatch.setattr(cd, "project_inputs", lambda storage_=None: real(storage))
+    monkeypatch.setattr(cd, "project_inputs", lambda storage_=None, **_: real(storage))
     return storage
 
 
@@ -241,7 +241,7 @@ def test_the_chain_refuses_before_any_build(project, cfg, needle):
 def test_a_project_without_a_critical_load_is_refused(tmp_path, monkeypatch):
     storage = str(_project(tmp_path, critical=()))
     real = cd.project_inputs
-    monkeypatch.setattr(cd, "project_inputs", lambda storage_=None: real(storage))
+    monkeypatch.setattr(cd, "project_inputs", lambda storage_=None, **_: real(storage))
     with pytest.raises(cd.ContingencyDispatchError, match="no critical load to cover"):
         build_lp_chain(_site(), _cfg(contingency_scenarios=[GRID_LOSS]), None)
 
@@ -350,7 +350,7 @@ def test_run_simulation_reports_the_refusal_by_name(monkeypatch):
     from services.pypsa_service import PyPSAService
     from services.solver_service import run_simulation
 
-    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None, **_: (None, ()))
     n = _site()
     PyPSAService.set_network(n)
     status, condition = run_simulation(
@@ -372,7 +372,7 @@ def test_the_sizing_loop_reports_the_refusal_by_name(monkeypatch):
     from services.adequacy import sizing_loop_runner as slr
     from tests.test_sizing_loop_runner import _config, _inputs, _tiny
 
-    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None, **_: (None, ()))
     out = slr.run_sizing(
         _tiny(), _config(voll=VOLL, contingency_scenarios=[GRID_LOSS]), _inputs()
     )
@@ -388,7 +388,9 @@ def test_the_sizing_loop_reports_the_refusal_by_name(monkeypatch):
 
 def test_a_project_without_an_island_sidecar_is_refused_by_name(tmp_path, monkeypatch):
     real = cd.project_inputs
-    monkeypatch.setattr(cd, "project_inputs", lambda storage_=None: real(str(tmp_path)))
+    monkeypatch.setattr(
+        cd, "project_inputs", lambda storage_=None, **_: real(str(tmp_path))
+    )
     with pytest.raises(cd.ContingencyDispatchError, match="no island_config.json"):
         build_lp_chain(_site(), _cfg(contingency_scenarios=[GRID_LOSS]), None)
 
@@ -427,7 +429,7 @@ def test_the_stored_split_sums_to_the_total_exactly(project):
 def test_the_solve_route_reports_the_refusal_by_name(
     client, install_network, session_state, monkeypatch
 ):
-    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None, **_: (None, ()))
     install_network(_site())
     client.get("/api/network/meta")  # resolve the client's session context
     session_state(client)["solver_config"] = _cfg(contingency_scenarios=[GRID_LOSS])
@@ -536,7 +538,7 @@ def test_a_refused_run_leaves_the_network_as_it_was(monkeypatch):
     from services.pypsa_service import PyPSAService
     from services.solver_service import run_simulation
 
-    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None, **_: (None, ()))
     n = _site()
     before = {
         c: list(n.components[c].static.index)
@@ -559,3 +561,89 @@ def test_a_refused_run_leaves_the_network_as_it_was(monkeypatch):
         lines.append(str(log_q.get_nowait()))
     assert any(x.startswith("[PHASE] Refused: critical_loads:") for x in lines), lines
     assert not any("modelling restore after refusal failed" in x for x in lines), lines
+
+
+def test_an_unsaved_project_hashes_as_refused_never_the_solving_projects(
+    tmp_path, monkeypatch
+):
+    from services.pypsa_service import PyPSAService
+
+    other = str(_project(tmp_path))
+    monkeypatch.setattr(
+        PyPSAService,
+        "solve_target_context",
+        staticmethod(lambda: types.SimpleNamespace(storage_dir=other)),
+    )
+    part = json.loads(
+        cd.fingerprint_part(_site(), _cfg(contingency_scenarios=[GRID_LOSS]), None)
+    )
+    assert "no island_config.json" in part["invalid"]
+
+
+def test_the_ram_sidecar_is_read_only_for_a_common_cause_entry(tmp_path):
+    from services.adequacy.ram_inputs import CC_FILE
+
+    storage = str(_project(tmp_path))
+    (tmp_path / CC_FILE).write_text("{not json")
+    part = json.loads(
+        cd.fingerprint_part(_site(), _cfg(contingency_scenarios=[GRID_LOSS]), storage)
+    )
+    assert part["critical_loads"] == ["dc"]
+    part = json.loads(
+        cd.fingerprint_part(
+            _site(), _cfg(contingency_scenarios=[GRID_LOSS, CC]), storage
+        )
+    )
+    assert part["invalid"].startswith("common cause groups: ")
+
+
+def test_a_refused_or_failed_run_leaves_no_record(project):
+    n = _site()
+    n.meta[cd.META_KEY] = {"inputs": "an earlier run"}
+    build_lp_chain(
+        n, _cfg(contingency_scenarios=[GRID_LOSS]), None
+    )  # built, never solved
+    assert cd.META_KEY not in n.meta
+    assert cd.finish(n) is None  # no stage-2 model: nothing stored
+    assert cd.META_KEY not in n.meta
+    with pytest.raises(cd.ContingencyDispatchError):
+        build_lp_chain(
+            n, _cfg(contingency_scenarios=[{**GRID_LOSS, "name": "normal"}]), None
+        )
+    assert cd.META_KEY not in n.meta and cd.PENDING_ATTR not in n.__dict__
+
+
+def test_a_finish_failure_is_reported_and_the_solve_restores(monkeypatch, project):
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    def boom(n):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cd, "finish", boom)
+    n = _site()
+    n.generators.loc["diesel", "p_nom_max"] = (
+        100.0  # preflight wants a finite bound for a real solve
+    )
+    gens = list(n.generators.index)
+    PyPSAService.set_network(n)
+    log_q = queue.SimpleQueue()
+    status, _ = run_simulation(
+        _cfg(contingency_scenarios=[GRID_LOSS]),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        log_q,
+        state_update=lambda **k: None,
+    )
+    lines = []
+    while not log_q.empty():
+        lines.append(str(log_q.get_nowait()))
+    assert status in ("ok", "optimal"), lines[-5:]
+    assert any(
+        "Contingency co-optimisation result not stored: boom" in x for x in lines
+    )
+    assert list(n.generators.index) == gens  # the restores after it still ran

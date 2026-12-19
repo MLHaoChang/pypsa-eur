@@ -1609,7 +1609,12 @@ def run_simulation(
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
-                        _contingency.finish(network)
+                        # Inside the finally: a failure here is reported, never hides the solve's own error
+                        # or skips the restores below.
+                        try:
+                            _contingency.finish(network)
+                        except Exception as _cexc:
+                            phase(f"Contingency co-optimisation result not stored: {_cexc}")
                     if _scuc_rec is not None:
                         phase(f"SCUC runtime: {len(_scuc_rec['builds'])} build(s), "
                               f"{_scuc_rec['build_s']:.2f} s building rows, "
