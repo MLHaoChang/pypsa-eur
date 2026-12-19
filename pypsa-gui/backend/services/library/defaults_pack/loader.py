@@ -214,6 +214,10 @@ UNIT_CONVERSIONS: Mapping[tuple[str, str], float] = {
     ("USD/kW", "USD/MW"): 1000.0,
     ("CAD/kW", "CAD/MW"): 1000.0,
     ("GBP/kW", "GBP/MW"): 1000.0,
+    # LG-18: the combined-cycle variable O&M, each currency to itself only.
+    ("USD/MWh", "USD/MWh"): 1.0,
+    ("CAD/MWh", "CAD/MWh"): 1.0,
+    ("GBP/MWh", "GBP/MWh"): 1.0,
 }
 
 

@@ -3,7 +3,7 @@
 
 # LG-18: Expand local-currency cost/O&M coverage without EUR substitution
 
-Status: ready-for-agent
+Status: done
 Type: research-and-implementation
 Priority: P1
 Group: R0/R2
@@ -85,3 +85,11 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 No promise to fill all 90 keys; public evidence may remain absent. Finance-policy and money-year decisions stay separate from dataset enrichment.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Delivery record (2026-12-19, baseline master `1468f8a1`)
+
+- Plan GO: GK B (108), conditions L1–L9; allowlist amended in the PR body with `test_energy_hub_class_c_authoring.py`, `test_library_defaults_pack_regional.py` and `test_library_defaults_pack_typed_units.py` (existing version lists / "latest" constants moved to `2026-12-20`) and the register regeneration.
+- Research: `.scratch/library-gap-implementation/lg18/research-record.md` (source hashes re-verified; GO for CCGT in uk, ca_federal, us_federal; NEEDS INFO for scgt, battery, electrolysis, heat, campus keys and CCGT efficiency/start cost; NO FX anywhere).
+- Shipped: `versions/2026-12-20+{uk,ca_federal,us_federal}` (old rows byte-identical; ccgt overnight, fom_share, vom, lifetime where stated), 3 identity unit conversions in `loader.py`, 3 new hash pins, `check_bundle.py` paths, README. Build: `lg18/make_regional_2026-12-20.py`.
+- Tests: `test_library_defaults_pack_regional_ccgt.py` (LG-18-01..05, LG-02-05, L1/L3/L5/L7/L8); red before the data/loader change, green after. Regressions green: regional, pricing, money_year, typed_units (incl. LG-02-01), finance_packs, source_register, library_series_semantics (LG-03-01), energy_hub_class_c_authoring.
+- Limits: no independent domain calibration; US ccgt interconnection share not separable; ~85 other monetary keys remain unpriced regionally by design.

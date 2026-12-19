@@ -209,6 +209,17 @@ What each region carries (technologies: `solar-utility`, `onwind`, `gas-genset`;
 
 Regional packs carry technology rows only: the finance defaults (discount rate and the rest) stay the EU base's until a regional finance source is cleared, and `price_from_pack` records the base pack as the discount rate's source. A regional `price_from_pack` returns the region's `currency` and `annualised_cost_per_mw_yr` (no `_eur_` key), and records `currency` on its money fields and `fallback: eu_fallback` on a field taken from the EU row.
 
+Version `2026-12-20+<region>` (LG-18) copies the `2026-10-26` rows byte for byte, sits on the EU base
+`2026-12-19`, and adds the combined-cycle gas rows (`ccgt`: overnight, `fom_share`, `vom`, and lifetime where
+the source states one) from the same sources: DESNZ Annex A column AH 'Gas CCGT 93% Load Factor' (the cost
+cells equal the 5 % and 30 % columns; overnight = pre-development + construction, FOM = fixed O&M + insurance,
+infrastructure left out, the same cell roles as the OCGT rows), CER EF2026 'Natural Gas Combined Cycle'
+(ON, CM, 2030; Connection Costs left out) and EIA AEO2025 Table 1-2 case 6 (CC 1x1x1 single shaft, 627 MW,
+2023 dollars; no lifetime, so the EU row, flagged `eu_fallback`). Money years: UK real 2024 GBP, CA 2025 CAD,
+US 2023 USD. `load_defaults_pack(region=...)` without a version now returns this version; every reader in the
+tree passes an explicit version (a saved result keeps its pinned `2026-10-26+<region>`). The scgt, battery and
+other keys stay unpriced: the sources have no exact key map for them.
+
 Not mapped (no clear key): battery power and energy parts (the sources price a whole battery system
 per kW, not the inverter and the storage block), the diesel genset (a diesel engine farm; CER and
 DESNZ give turbines or gas engines), electrolysis, fuel cell, ammonia and tanks, rooftop PV, the campus
