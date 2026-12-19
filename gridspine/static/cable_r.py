@@ -141,7 +141,9 @@ def with_basis(frame, net):
     """
     if not converted_lines(net):
         return frame
-    return frame.assign(**{BASIS_COLUMN: BASIS_NOTE.format(f_hz=int(round(float(net.f_hz))))})
+    return frame.assign(
+        **{BASIS_COLUMN: BASIS_NOTE.format(f_hz=int(round(float(net.f_hz))))}
+    )
 
 
 def export_note(net, written):
