@@ -425,7 +425,8 @@ def _rates(rate):
 def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=()):
     """``fixed_shunts``: ``(bus name, ID, STATUS, GL MW, BL Mvar, comment)`` records written to FIXED SHUNT
     (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis); the network's own shunts
-    are not written. A bus not in ``net`` or a value that is not finite is refused."""
+    are not written. A bus not in ``net``, a value that is not finite or an ID that is not one or two
+    characters is refused."""
     if version not in VERSIONS:
         raise ContractError(f"RAW version {version!r} not in {VERSIONS}")
     nums = _bus_numbers(net)
@@ -485,7 +486,10 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
             raise ContractError(f"RAW: fixed shunt {sid!r} at bus {bus!r}, which the network does not have")
         if not (math.isfinite(gl) and math.isfinite(bl)):
             raise ContractError(f"RAW: fixed shunt {sid!r} GL/BL not finite ({gl}, {bl})")
-        lines.append(f"{nums[bus]},'{str(sid)[:2]:<2s}',{int(status)},{gl:10.4f},{bl:10.4f} / {comment}")
+        if not 1 <= len(str(sid)) <= 2 or "'" in str(sid):
+            # PSS/E's shunt ID is one or two characters; a cut ID would name another shunt (GK A (61) P4)
+            raise ContractError(f"RAW: fixed shunt ID {sid!r} at bus {bus!r} is not one or two characters")
+        lines.append(f"{nums[bus]},'{str(sid):<2s}',{int(status)},{gl:10.4f},{bl:10.4f} / {comment}")
     begin("GENERATOR")
 
     mach_ids = _IdCounter()

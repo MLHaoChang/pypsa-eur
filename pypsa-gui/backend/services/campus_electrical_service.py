@@ -883,8 +883,10 @@ def harmonic_filter_export_note(run: Path, written: dict | None = None, missing:
         return FILTER_EXPORT_STALE
     if design["state"] != "chosen":
         return FILTER_NONE_EXPORTED.format(why=design["state"])
-    chosen = next(r["candidate"] for r in design["rows"] if r["verdict"] == "chosen")
-    q = [float(b["q_mvar"]) for b in design["branches"] if b["candidate"] == chosen]
+    try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
+        q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
+    except ContractError:
+        return FILTER_EXPORT_UNKNOWN
     template = FILTER_NOT_EXPORTED if written is None else missing
     return None if template is None else template.format(n=len(q), q=round(sum(q), 3))
 

@@ -25,6 +25,7 @@ PSCAD is not written: no public source names its filter component's parameters.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from gridspine.schema.contracts import ContractError
@@ -72,23 +73,62 @@ def _finite(name: str, what: str, v, *, positive=False, allow_zero=False) -> flo
     return x
 
 
+def _field(rec, key: str, where: str):
+    """``rec[key]``, or a ContractError naming ``where`` and the field when the record lacks it."""
+    if not isinstance(rec, Mapping):
+        raise ContractError(
+            f"harmonic filter export: {where} is not a record ({rec!r})"
+        )
+    if key not in rec or rec[key] is None:
+        raise ContractError(f"harmonic filter export: {where} has no {key}")
+    return rec[key]
+
+
+def _branch_no(b) -> int:
+    """The branch number: a finite integer of 1 or more, else a ContractError naming the field."""
+    where = f"a branch of candidate {b.get('candidate')!r}"
+    v = _field(b, "branch", where)
+    x = _finite(where, "branch", v)
+    if x != int(x) or x < 1:
+        raise ContractError(
+            f"harmonic filter export: {where} branch must be an integer of 1 or more ({v!r})"
+        )
+    return int(x)
+
+
 def chosen_branches(rows, branches) -> tuple:
     """
     The chosen candidate's branches as ``FilterBranch`` (in branch order), from the design's candidate
     ``rows`` and ``branches`` (records). Empty when no row is chosen; a ContractError when the chosen set
     does not read: more than one chosen row, no branch, an unknown kind or a value that is not finite.
     """
+    for i, r in enumerate(rows):
+        if not isinstance(r, Mapping):
+            raise ContractError(
+                f"harmonic filter export: candidate row {i} is not a record ({r!r})"
+            )
     chosen = [r for r in rows if r.get("verdict") == "chosen"]
     if not chosen:
         return ()
     if len(chosen) > 1:
         raise ContractError("harmonic filter export: more than one chosen candidate")
     row = chosen[0]
-    bus, cand = str(row["bus"]), row["candidate"]
-    vn = _finite(f"candidate {cand}", "vn_kv", row["vn_kv"], positive=True)
+    cand = _field(row, "candidate", "the chosen row")
+    bus = str(_field(row, "bus", f"the chosen row (candidate {cand})"))
+    vn = _finite(
+        f"candidate {cand}",
+        "vn_kv",
+        _field(row, "vn_kv", f"the chosen row (candidate {cand})"),
+        positive=True,
+    )
+    for i, b in enumerate(branches):
+        if not isinstance(b, Mapping):
+            raise ContractError(
+                f"harmonic filter export: branch record {i} is not a record ({b!r})"
+            )
     mine = sorted(
         (b for b in branches if b.get("candidate") == cand),
-        key=lambda b: int(b["branch"]),
+        key=_branch_no,
     )
     if not mine:
         raise ContractError(
@@ -96,7 +136,7 @@ def chosen_branches(rows, branches) -> tuple:
         )
     out = []
     for b in mine:
-        name = f"F{int(b['branch'])}"
+        name = f"F{_branch_no(b)}"
         kind = b.get("kind")
         if kind not in KINDS:
             raise ContractError(
@@ -114,10 +154,16 @@ def chosen_branches(rows, branches) -> tuple:
                 bus=bus,
                 vn_kv=vn,
                 kind=kind,
-                q_mvar=_finite(name, "q_mvar", b["q_mvar"], positive=True),
-                r_ohm=_finite(name, "r_ohm", b["r_ohm"], positive=True),
-                x_c_ohm=_finite(name, "x_c_ohm", b["x_c_ohm"], positive=True),
-                x_l_ohm=_finite(name, "x_l_ohm", b["x_l_ohm"], positive=True),
+                q_mvar=_finite(
+                    name, "q_mvar", _field(b, "q_mvar", name), positive=True
+                ),
+                r_ohm=_finite(name, "r_ohm", _field(b, "r_ohm", name), positive=True),
+                x_c_ohm=_finite(
+                    name, "x_c_ohm", _field(b, "x_c_ohm", name), positive=True
+                ),
+                x_l_ohm=_finite(
+                    name, "x_l_ohm", _field(b, "x_l_ohm", name), positive=True
+                ),
                 x_c2_ohm=x_c2,
                 loss_mw=_finite(
                     name,

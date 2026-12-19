@@ -24,6 +24,8 @@ from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 
 from tests.test_campus_scan_and_grid_code_since_run import CLEARANCE, _publish, _run
 from tests.test_equipment_schedule_harmonic_filter import (
     INDICATIVE,
+    NO_PASS,
+    NONE_NEEDED,
     _seal,
     _site,
     _write,
@@ -616,12 +618,17 @@ def test_bundles_that_carry_the_chosen_set_note_only_the_format_that_does_not(
 
 
 def test_bundles_written_with_another_filter_record_read_stale(tmp_path, monkeypatch):
-    """GK A (61) E2: the status keeps the record's sha256; bundles never read current against another
-    design."""
+    """GK A (61) E2, P2: the status keeps the record's sha256; once the real filter record is rewritten
+    with another design, the bundles written against the first read stale."""
     from tests.test_equipment_schedule_harmonic_filter import CHOSEN
 
     run = _chosen_run(tmp_path, monkeypatch, hf.design(_site(**CHOSEN)))
-    _written(run, record="0" * 64)
+    _written(run)
+    for listing in (ce.psse_bundles, ce.powerfactory_bundles):
+        assert listing("p")["stale"] is False
+    before = ce.harmonic_filter_record_sha256(run)
+    _write(run, hf.design(_site(**INDICATIVE)))
+    assert ce.harmonic_filter_record_sha256(run) != before
     for listing, zipped in (
         (ce.psse_bundles, ce.psse_bundle_zip),
         (ce.powerfactory_bundles, ce.powerfactory_bundle_zip),
@@ -635,17 +642,21 @@ def test_bundles_written_with_another_filter_record_read_stale(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize(
-    "site,state", [(INDICATIVE, "indicative"), (dict(spectrum="5: 8, 7: 6"), None)]
+    "site,why",
+    [
+        (INDICATIVE, "indicative"),
+        (NONE_NEEDED, "no filter needed"),
+        (NO_PASS, "no passing set"),
+    ],
 )
 def test_a_run_with_no_chosen_set_says_so_in_every_bundle(
-    tmp_path, monkeypatch, site, state
+    tmp_path, monkeypatch, site, why
 ):
-    """GK A (61) E1: no filter is written, and the note says why by the state."""
+    """GK A (61) E1, P3: no filter is written, and the note names the design's exact state."""
     d = hf.design(_site(**site))
     run = _chosen_run(tmp_path, monkeypatch, d)
     _written(run, branches=())
-    why = state or ce.filter_state(d.rows)
-    assert why != "chosen"
+    assert ce.filter_state(d.rows) == why
     note = f"no harmonic filter exported: the design chose no set ({why})"
     for listing, zipped in (
         (ce.psse_bundles, ce.psse_bundle_zip),
@@ -915,3 +926,58 @@ def test_a_bundle_of_a_run_without_a_filter_design_zips_with_no_note(
     ):
         assert "filter_note" not in listing("p")
         assert _zip_names(zipped("p", "p2030_h9")[0]) == {"p2030_h9/case.txt": "x"}
+
+
+@pytest.mark.parametrize("field", ["branch", "q_mvar"])
+def test_a_chosen_set_that_does_not_read_is_recorded_by_both_bundle_steps(
+    tmp_path, monkeypatch, field
+):
+    """GK A (61) P1: a malformed branch record in the chosen design is a recorded error naming the field in
+    each bundle step's status, never an exception that fails the run."""
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    d = hf.design(_site(**CHOSEN))
+    run = tmp_path / "run"
+    run.mkdir()
+    _write(run, d)
+    real = ce._harmonic_filter_results(run)
+    assert real["state"] == "chosen"
+    chosen = real["rows"][[r.get("verdict") for r in real["rows"]].index("chosen")]
+    bad = [dict(b) for b in real["branches"]]
+    for b in bad:
+        if b.get("candidate") == chosen["candidate"]:
+            del b[field]
+            break
+    monkeypatch.setattr(
+        ce, "_harmonic_filter_results", lambda r: {**real, "branches": bad}
+    )
+    monkeypatch.setattr(ce.cs, "island_hours", lambda r: [(2030, 9)])
+    monkeypatch.setattr(
+        ce.cs, "load_run_campus", lambda r: type("C", (), {"plant": None})()
+    )
+    monkeypatch.setattr(ce.cs, "psse_campus", lambda *a, **k: pytest.fail("written"))
+    monkeypatch.setattr(
+        ce.cs, "powerfactory_campus", lambda *a, **k: pytest.fail("written")
+    )
+    ce._psse_bundles(run, "p")
+    ce._powerfactory_bundles(run)
+    for status in (ce.PSSE_STATUS_FILE, ce.POWERFACTORY_STATUS_FILE):
+        (error,) = json.loads((run / status).read_text()).values()
+        assert error.startswith("harmonic filter export: ") and field in error
+        assert set(json.loads((run / status).read_text())) == {"error"}
+
+
+def test_a_chosen_set_that_does_not_read_lists_as_unknown(tmp_path, monkeypatch):
+    """GK A (61) P1: the bundle listings' note reads the set as the steps do, so a malformed branch record
+    lists as not known instead of failing the listing."""
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    run = _chosen_run(tmp_path, monkeypatch, hf.design(_site(**CHOSEN)))
+    _written(run)
+    real = ce._harmonic_filter_results(run)
+    bad = [{k: v for k, v in b.items() if k != "q_mvar"} for b in real["branches"]]
+    monkeypatch.setattr(
+        ce, "_harmonic_filter_results", lambda r: {**real, "branches": bad}
+    )
+    for listing in (ce.psse_bundles, ce.powerfactory_bundles):
+        assert listing("p")["filter_note"] == ce.FILTER_EXPORT_UNKNOWN

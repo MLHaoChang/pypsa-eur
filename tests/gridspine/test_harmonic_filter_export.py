@@ -107,6 +107,43 @@ def test_a_chosen_set_that_does_not_read_is_refused_by_name(damage):
         chosen_branches(rows, branches)
 
 
+def _drop(rec: dict, key: str) -> None:
+    del rec[key]
+
+
+@pytest.mark.parametrize(
+    "damage, field",
+    [
+        (lambda r, b: _drop(r[1], "bus"), "bus"),
+        (lambda r, b: _drop(r[1], "candidate"), "candidate"),
+        (lambda r, b: _drop(r[1], "vn_kv"), "vn_kv"),
+        (lambda r, b: r.__setitem__(0, "not a row"), "candidate row 0"),
+        (lambda r, b: b.__setitem__(0, None), "branch record 0"),
+        (lambda r, b: _drop(b[1], "branch"), "no branch"),
+        (lambda r, b: b[1].__setitem__("branch", None), "no branch"),
+        (lambda r, b: b[1].__setitem__("branch", "one"), "branch is not a number"),
+        (
+            lambda r, b: b[1].__setitem__("branch", float("nan")),
+            "branch must be finite",
+        ),
+        (lambda r, b: b[1].__setitem__("branch", 1.5), "branch must be an integer"),
+        (lambda r, b: b[1].__setitem__("branch", 0), "branch must be an integer"),
+        (lambda r, b: _drop(b[1], "q_mvar"), "F1 has no q_mvar"),
+        (lambda r, b: _drop(b[1], "r_ohm"), "F1 has no r_ohm"),
+        (lambda r, b: _drop(b[1], "x_c_ohm"), "F1 has no x_c_ohm"),
+        (lambda r, b: _drop(b[1], "x_l_ohm"), "F1 has no x_l_ohm"),
+        (lambda r, b: _drop(b[0], "x_c2_ohm"), "F2 x_c2_ohm"),
+        (lambda r, b: _drop(b[1], "r_loss_fundamental_kw"), "F1 r_loss_fundamental_kw"),
+    ],
+)
+def test_a_malformed_record_is_refused_naming_the_field(damage, field):
+    """GK A P1: a missing or malformed field is a ContractError naming it, never a KeyError."""
+    rows, branches = _records()
+    damage(rows, branches)
+    with pytest.raises(ContractError, match=f"harmonic filter export: .*{field}"):
+        chosen_branches(rows, branches)
+
+
 def test_a_fundamental_loss_of_zero_is_kept_and_kw_become_mw():
     rows, branches = _records()
     branches[1]["r_loss_fundamental_kw"] = 25.0
@@ -129,6 +166,18 @@ def test_raw_fixed_shunts_are_scaled_to_the_bus_base():
     assert raw_fixed_shunts([b], {"mv": 34.5})[0][3:5] == (0.02, 10.0)
     with pytest.raises(ContractError, match="does not have"):
         raw_fixed_shunts([b], {"lv": 33.0})
+
+
+@pytest.mark.parametrize("sid", ["F10", "", "F'"])
+def test_a_fixed_shunt_id_the_raw_cannot_carry_is_refused_by_name(tmp_path, sid):
+    """GK A (61) P4: PSS/E's shunt ID is one or two characters; F10 is refused, never cut to F1."""
+    net = fixture_net()
+    bus = net.bus["name"].iloc[0]
+    with pytest.raises(ContractError, match=f"fixed shunt ID {sid!r}"):
+        write_raw(
+            net, tmp_path / "c.raw", fixed_shunts=[(bus, sid, 1, 0.0, 1.0, RAW_COMMENT)]
+        )
+    assert not (tmp_path / "c.raw").exists()
 
 
 @pytest.mark.parametrize("version", [33, 35, 36])
