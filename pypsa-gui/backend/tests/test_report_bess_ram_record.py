@@ -216,3 +216,52 @@ def test_an_unreadable_file_reads_could_not_be_read_never_500(jobs, tmp_path, da
     assert src["ram_record"] == {"record": None}
     _, doc = _ram(src["ram_record"])
     assert "could not be read" in _text(doc, C.STUDY_RAM_RBD)
+
+
+# ── survivors of the first mutant run ───────────────────────────────────────────
+
+
+def test_a_group_note_and_a_missing_held_value_print():
+    t = _table()
+    t["groups"]["load_side"]["note"] = "holds no unit"
+    ev, text = _load(_rec(t))
+    assert "base / load_side: holds no unit" in text
+    strings = [r for r in ev.tables[C.STUDY_LOAD].rows if r[0].endswith("Strings")][0]
+    assert strings[1:] == ["not sized", "not sized: no driver", "not established"]
+    _, text = _load(_rec(_table(groups={"g": {"note": None}})))
+    assert "base / g:" not in text
+
+
+def test_a_quantity_that_is_not_an_object_prints_as_not_established_never_raises():
+    t = _table()
+    t["groups"]["load_side"]["quantities"] = {"power_mw": "junk"}
+    ev, _ = _load(_rec(t))
+    row = [r for r in ev.tables[C.STUDY_LOAD].rows if "load_side" in r[0]][0]
+    assert row[1] == "not sized"
+
+
+def test_a_payload_without_the_bess_keys_still_renders_the_default_line():
+    payload = C.study_load_payload(VIEW)
+    for k in ("bess_rows", "bess_lines"):
+        payload.pop(k)
+    assert C.NO_BESS_SIZING in C.study_load_disclosures(payload)
+    assert C.study_load_table(payload, "/p").rows
+
+
+def test_a_table_without_schema_or_refused_is_unknown_and_a_refused_key_beside_schema_one_is_a_table():
+    t = _table()
+    t.pop("schema")
+    _, text = _load(_rec(t))
+    assert "unknown schema (not established)" in text
+    ev, text = _load(_rec(_table(refused="x")))
+    assert "refused: x" not in text and any("base /" in r[0] for r in ev.tables[C.STUDY_LOAD].rows)
+
+
+def test_the_unexpected_form_note_names_only_a_scalar_floor_or_check():
+    _, doc = _ram({"record": _ram_rec(floor="12", check=None, target_availability="x")})
+    t = _text(doc, C.STUDY_RAM_RBD)
+    assert "Floor: 12 (stored in an unexpected form)" in t
+    assert "Check: not established" in t and "Check: not established (stored" not in t
+    assert "Target availability: x" in t and "Target availability: x (stored" not in t
+    _, doc = _ram({"record": _ram_rec()})
+    assert "(stored in an unexpected form)" not in _text(doc, C.STUDY_RAM_RBD)
