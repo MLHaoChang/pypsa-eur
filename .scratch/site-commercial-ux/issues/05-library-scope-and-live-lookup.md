@@ -149,3 +149,13 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
   - A whole allowlist is refused when any host's profile fails.
   - A host without a profile is refused before the card and before a socket opens.
   - A reused turn id fails closed. It can refuse wrongly, and the operator doc says so.
+
+### 2026-12-19 L4 PR4c2: admin routes (GK B (108) plan GO, K1–K12)
+
+- Routes under `/api/admin/live-fetch`: state, org key, kill switch (super-admin), host subset, org caps and the audit read. Each gets a lock-policy fragment, a `not_via_chat.d/` entry (`live_lookup_admin`) and a gate test. Error kinds: `live_fetch_admin_only`, `live_fetch_super_admin_only`, `live_fetch_no_org`, `live_fetch_settings_moved`, `live_fetch_cap_invalid`.
+- Q1: switching off (org key off, suspend) commits even when its audit row fails, and says `audit_failed: true`. Every other change fails closed.
+- Q2: the link store keeps each org's first 100 ids (`ORG_FLOOR`) safe from global eviction (PR4c1 follow-up 2).
+- PR4c1 follow-up 1: `offered()` is false with no audit key.
+- K12: the admin page (UX (57) plan GO, its points 1–6) and the route-parity fragment move to PR4c2b, after the backend lands.
+- Left: PR4c1 follow-ups 3 and 5; 4 goes to PR4c3. Admin settings are not shown in local mode (routes refused there).
+

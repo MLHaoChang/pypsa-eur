@@ -379,7 +379,7 @@ def test_a_change_row_carries_exact_fields(auth_session_local, env):
         _put(
             admin,
             "/caps",
-            {"max_requests": 7, "max_bytes": None, "revision": state["caps_revision"]},
+            {"max_requests": 7, "max_bytes": 1000, "revision": state["caps_revision"]},
         )
         [row] = _changed(auth_session_local, admin.org.id, "org_caps")
         assert (
@@ -394,7 +394,7 @@ def test_a_change_row_carries_exact_fields(auth_session_local, env):
             "org_caps",
             admin.user_id,
             admin.org.id,
-            "requests=deployment bytes=deployment -> requests=7 bytes=deployment",
+            "requests=deployment bytes=deployment -> requests=7 bytes=1000",
             None,
         )
 
@@ -706,9 +706,9 @@ def test_eviction_takes_the_biggest_orgs_oldest_first(monkeypatch):
     monkeypatch.setattr(links, "MAX_LINKS", 10)
     monkeypatch.setattr(links, "ORG_FLOOR", 2)
     store = links.LinkStore(clock=lambda: 0.0)
+    small = _flood(store, "org-b", 3)  # above its floor, and the oldest of all
     big = _flood(store, "org-a", 7)
-    small = _flood(store, "org-b", 3)
-    _flood(store, "org-c", 1)  # the store is full: org-a's oldest goes
+    _flood(store, "org-c", 1)  # the store is full: the biggest org's oldest goes
     held = set(store._links)
     assert big[0] not in held and set(big[1:]) <= held and set(small) <= held
 
@@ -727,3 +727,63 @@ def test_a_store_full_of_floors_refuses_a_new_org_and_keeps_every_link(monkeypat
         and held[0] not in store._links
         and set(held[1:]) <= set(store._links)
     )
+
+
+# --- mutant follow-ups ---------------------------------------------------------------
+
+
+def test_state_reports_the_deployment_keys(auth_session_local, env, monkeypatch):
+    with _as(auth_session_local, role="admin") as admin:
+        on = _state(admin)
+        assert (on["opted_in"], on["audit_key_set"]) == (True, True)
+        assert KEY not in str(on)  # the key itself is never shown
+        monkeypatch.setenv("PYPSA_GUI_LIVE_FETCH", "0")
+        monkeypatch.setenv(ledger.AUDIT_KEY_ENV, "too-short")
+        off = _state(admin)
+        assert (off["opted_in"], off["audit_key_set"]) == (False, False)
+
+
+def test_a_change_is_audited_without_an_operator_audit_key(
+    auth_session_local, env, monkeypatch
+):
+    monkeypatch.setenv(ledger.AUDIT_KEY_ENV, "too-short")
+    with _as(auth_session_local, role="admin") as admin:
+        r = _put(admin, "/enabled", {"enabled": True})
+        assert r.status_code == 200 and r.json()["audit_failed"] is False
+        [row] = _changed(auth_session_local, admin.org.id, "org_enabled")
+        assert row.detail == "false -> true"
+
+
+def test_a_vanished_org_changes_nothing(auth_session_local, env):
+    ctx = ledger.Context(uuid.uuid4(), uuid.uuid4())
+    with pytest.raises(LookupError):
+        A.set_org_enabled(ctx, True, {})
+    with auth_session_local() as db:
+        assert not db.scalars(
+            select(LiveFetchAudit).where(LiveFetchAudit.org_id == ctx.org_id)
+        ).all()
+
+
+def test_the_audit_pages_by_time_alone(auth_session_local, env):
+    with _as(auth_session_local, role="admin") as admin:
+        ctx = ledger.Context(admin.org.id, admin.user_id)
+        with auth_session_local() as db:
+            for hour in (10, 11, 12):
+                row = ledger._row(
+                    ctx,
+                    "refused",
+                    KEY.encode(),
+                    uuid.uuid4(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    {"reason": "x"},
+                )
+                row.created_at = datetime(2026, 12, 19, hour, 0, tzinfo=UTC)
+                db.add(row)
+            db.commit()
+        page = admin.get(f"{BASE}/audit?before=2026-12-19T11:00:00%2B00:00").json()[
+            "rows"
+        ]
+        assert [r["created_at"][:13] for r in page] == ["2026-12-19T10"]
