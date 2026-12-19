@@ -94,9 +94,10 @@ function bessRoleRow(r: EhReadiness): Row | undefined {
   }
   if (clash.length) {
     const k = clash.length
-    sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} with conflicting settings: ${foldedNames(clash)}. `
-      + `${k > 1 ? 'Their roles take no smoothing, but they are' : 'Its role takes no smoothing, but it is'}`
-      + ' marked as smoothing the load, so the study stops until one of the two is changed.')
+    sentences.push(`${k} ${k > 1 ? 'batteries with conflicting roles' : 'battery with a conflicting role'}: `
+      + `${foldedNames(clash)}. ${k > 1
+        ? 'They smooth the load, but their roles do not, so the study stops until the roles are changed.'
+        : 'It smooths the load, but its role does not, so the study stops until the role is changed.'}`)
   }
   return {
     value: sentences.length ? sentences.join(' ') : 'no batteries', gap: n > 0,

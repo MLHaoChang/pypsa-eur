@@ -208,8 +208,9 @@ describe('SiteCard rows', () => {
     mount()
     await screen.findByTestId('hub-site-fix-bess_role')
     const row = text('hub-site-bess_role')
-    expect(row).toContain('1 battery with conflicting settings: Tier BESS. Its role takes no smoothing, but it is '
-      + 'marked as smoothing the load, so the study stops until one of the two is changed.')
+    expect(row).toContain('1 battery with a conflicting role: Tier BESS. It smooths the load, but its role does '
+      + 'not, so the study stops until the role is changed.')
+    expect(row).toContain('Load side: UPS battery.')
     expect(row).not.toContain('Generation side: Tier BESS')
     expect(row).not.toContain('without a role')
     expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set role ›')
@@ -221,9 +222,11 @@ describe('SiteCard rows', () => {
         contradicted: ['tier_a', 'tier_b'] } }))
     mount()
     await screen.findByTestId('hub-site-fix-bess_role')
-    expect(text('hub-site-bess_role')).toContain('2 batteries with conflicting settings: Tier a, Tier b. Their roles '
-      + 'take no smoothing, but they are marked as smoothing the load, so the study stops until one of the two is '
-      + 'changed.')
+    const row = text('hub-site-bess_role')
+    expect(row).toContain('2 batteries with conflicting roles: Tier a, Tier b. They smooth the load, but their roles '
+      + 'do not, so the study stops until the roles are changed.')
+    expect(row).not.toMatch(/Generation side|Load side|without a role/)
+    expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set roles ›')
   })
 
   it('folds a long list of names after five', () => {
