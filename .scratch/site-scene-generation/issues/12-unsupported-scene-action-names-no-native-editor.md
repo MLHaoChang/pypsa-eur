@@ -3,7 +3,7 @@
 
 # An unsupported scene action gets a bare refusal, with no pointer to Site 3D
 
-Status: needs-triage
+Status: ready-for-agent
 Type: task
 Found by: SC-07 V-row gaps package (V98; GK B (107) plan condition G7)
 
