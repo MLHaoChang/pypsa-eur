@@ -296,3 +296,52 @@ def test_an_attribute_without_a_default_is_compared_as_it_is():
     a = pd.DataFrame({"g1": [1.0]})
     b = pd.DataFrame({"g2": [1.0]})
     assert _as_saved(n, n, "generators_t", "no_such_attr", a, b) == (a, b)
+
+
+# ── a stored report that records no digest (a refused case keeps no provenance) ──
+
+
+def _key_under_the_first_recipe(R, monkeypatch):
+    """The key master computed: its dispatch part is the first recipe's digest."""
+    from services import dispatch_status
+
+    monkeypatch.setitem(R._state, "investment_case_report", None)
+    real = dispatch_status.dispatch_digest
+    with monkeypatch.context() as m:
+        m.setattr(
+            dispatch_status,
+            "dispatch_digest",
+            lambda n, result_df=None, *, recorded=None: next(
+                dispatch_status.older_digests(n, result_df)
+            ),
+        )
+        old, _ = R._ic_current_assumptions()
+    assert dispatch_status.dispatch_digest is real
+    new, _ = R._ic_current_assumptions()
+    assert old[0] != new[0]
+    return old, new
+
+
+def test_a_refused_case_keyed_under_the_first_recipe_reads_current(
+    client, site, monkeypatch
+):
+    from routers import results as R
+
+    site()
+    old, _new = _key_under_the_first_recipe(R, monkeypatch)
+    monkeypatch.setitem(
+        R._state, "investment_case_report", {"assumptions_hash": old[0]}
+    )
+    current, why = R._ic_current_assumptions()
+    assert why is None and current == old
+
+
+def test_a_refused_case_under_no_recipe_reads_the_newest_key(client, site, monkeypatch):
+    from routers import results as R
+
+    site()
+    _old, new = _key_under_the_first_recipe(R, monkeypatch)
+    for stored in ({"assumptions_hash": "0" * 32}, {"assumptions_hash": None}, {}):
+        monkeypatch.setitem(R._state, "investment_case_report", stored)
+        current, why = R._ic_current_assumptions()
+        assert why is None and current[0] == new[0]

@@ -449,6 +449,12 @@ def _digest(n, result_df, recipe: str) -> str:
     return h.hexdigest()[:32]
 
 
+def older_digests(n, result_df=None):
+    """The digest under each older recipe, newest of them first (lazily: a caller stops at a match).
+    For a stored record that keeps only a key built on the digest, not the digest itself."""
+    return (_digest(n, result_df, recipe) for recipe in DIGEST_RECIPES[1:])
+
+
 def dispatch_digest(n, result_df=None, *, recorded: str | None = None) -> str:
     """A digest of the solve's result tables (dispatch, optimised capacities,
     prices, snapshot weights and the objective). `result_df(n, accessor,

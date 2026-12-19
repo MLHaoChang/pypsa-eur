@@ -34,6 +34,7 @@ MASTER = (
     / "aa36"
     / "investment-case-3-master.json"
 )
+MASTER_REPORT = MASTER.with_name("investment-case-3-master-report.json")
 HAND = {
     "equity_npv": 4.132231404958677,
     "project_npv": PROJECT_NPV,
@@ -420,18 +421,12 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
     verbatim, never recomputed on this host (a recompute is host-dependent before
     .scratch/finance-engine/03, and differs in the last bits from master's after it)."""
     captured = json.loads(MASTER.read_text())
-    (master_raw,) = [
-        r["raw"] for r in captured["records"].values() if r["record_kind"] == "evidence"
-    ]
-
-    def as_master_stored(payload):
-        hand(payload)
-        payload["cash"].update(master_raw["cash"])
-        payload.update(master_raw["rates"])
-        payload.update(master_raw["headlines"])
-
-    seeded = store(project, as_master_stored)
-    _keyed_under_the_first_dispatch_recipe(project)
+    # The stored report as master's code held it (captured at ebb518b2 after this test's own setup:
+    # `store` with the evidence's raw cash, rates and headlines): its bytes, never rebuilt here. Its
+    # assumptions hash is master's key, whose dispatch part was the digest's first recipe; the report
+    # records no digest, so the key is matched under each older recipe (dispatch-digest-save-roundtrip 01).
+    project.solver_state["investment_case_report"] = json.loads(MASTER_REPORT.read_text())
+    seeded = project.solver_state["investment_case_report"]["sections"]["project"]["payload"]
     assert (
         seeded["project_post_tax_irr"] == 0.11250840301929513
     )  # master's bits, not a recompute
@@ -481,25 +476,6 @@ def test_every_currency_the_finance_model_accepts_prints_as_money(currency):
 @pytest.mark.parametrize("unit", ["MVA", "MVA/h"])
 def test_a_physical_unit_of_three_capitals_is_never_money(unit):
     assert N.figure(8.0, unit) == f"8 {unit}"
-
-
-def _keyed_under_the_first_dispatch_recipe(ctx):
-    """Master keyed the stored report on the dispatch digest's first recipe (the tables' bytes), so its
-    report records that digest and its assumptions hash is the key under it, as a report a user stored
-    before the newest recipe holds (dispatch-digest-save-roundtrip 01). The key is then read the way
-    every staleness read reads it: the stored report's digest kept while the solve still gives it."""
-    from routers.results import _result_df
-    from services.dispatch_status import DIGEST_RECIPES, _digest
-    from tests.test_investment_assurance import current_hash
-
-    rep = ctx.solver_state["investment_case_report"]
-    payload = rep["sections"]["project"]["payload"]
-    provenance = payload.get("provenance") or {}
-    payload["provenance"] = provenance
-    inputs = provenance.get("inputs") or {}
-    provenance["inputs"] = inputs
-    inputs["dispatch"] = _digest(ctx.network, _result_df, DIGEST_RECIPES[-1])
-    rep["assumptions_hash"] = current_hash()
 
 
 def _why_evidence_refused(project, captured):

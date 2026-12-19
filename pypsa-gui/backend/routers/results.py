@@ -2976,12 +2976,35 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
                               degradation=degradation, run_source=run_source)
 
 
+def _ic_key_as_stored(stored, key, n, result_df) -> tuple[str, dict]:
+    """The current staleness key against `stored`, the report it is compared with. `key(recorded)` is
+    `_ic_assumptions` with `recorded_dispatch`. The report's recorded dispatch digest is kept while the
+    solve still gives it under an older digest recipe (dispatch-digest-save-roundtrip 01). A report that
+    records none (a refused case keeps no provenance) keeps its assumptions hash when the key under an
+    older recipe equals it; those keys are built only when the newest differs (FP-OLD-1)."""
+    from services.dispatch_status import older_digests
+    from services.finance.investment_case_runner import recorded_dispatch
+
+    recorded = recorded_dispatch(stored)
+    current = key(recorded)
+    if recorded is not None:
+        return current
+    if stored is not None and hasattr(stored, "model_dump"):
+        stored = stored.model_dump(mode="json")
+    want = stored.get("assumptions_hash") if isinstance(stored, dict) else None
+    if not isinstance(want, str) or want == current[0]:
+        return current
+    for older in older_digests(n, result_df or _result_df):
+        candidate = key(older)
+        if candidate[0] == want:
+            return candidate
+    return current
+
+
 def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
     """The current staleness key, or (None, why) when it cannot be read now
     (a solve running, the network busy) — the report is then reported stale,
     never silently current."""
-    from services.finance.investment_case_runner import recorded_dispatch
-
     if _solver_in_flight():
         return None, "solve_in_flight"
     # The run the case would read now (DC coherence 04): the same selector as its start, so a case
@@ -2997,10 +3020,13 @@ def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
     if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
         return None, "network_busy"
     try:
-        return _ic_assumptions(cfg, network, lock=lock, extra_assets=campus.digest,
-                               result_df=None if live else run.result_df,
-                               run_source=None if live else _ic_source(run),
-                               recorded_dispatch=recorded_dispatch(_state.get("investment_case_report"))), None
+        def key(recorded):
+            return _ic_assumptions(cfg, network, lock=lock, extra_assets=campus.digest,
+                                   result_df=None if live else run.result_df,
+                                   run_source=None if live else _ic_source(run),
+                                   recorded_dispatch=recorded)
+        stored = _state.get("investment_case_report")
+        return _ic_key_as_stored(stored, key, network, None if live else run.result_df), None
     except Exception as exc:  # noqa: BLE001 — a read must not 500 on a bad input
         logger.warning("investment_case staleness key not computable: %s", exc)
         return None, "current_assumptions_not_established"
@@ -3764,7 +3790,6 @@ def _workbook_scenarios(cfg, n, freshness: dict):
 
     from harness.experiment_comparison import basis_digests
     from services import workflow_tools as wt
-    from services.finance.investment_case_runner import recorded_dispatch
     from services.results_workbook.scenarios import gather_experiments, gather_scenarios
 
     ctx = PyPSAService.get_active_context()
@@ -3780,10 +3805,12 @@ def _workbook_scenarios(cfg, n, freshness: dict):
     def ic_key(run_ctx, result_df):
         try:
             # A scenario's network is its own private copy: no lock to take.
-            return _ic_assumptions(run_ctx.solver_state.get("solver_config"), run_ctx.network,
-                                   lock=contextlib.nullcontext(), result_df=result_df,
-                                   recorded_dispatch=recorded_dispatch(
-                                       run_ctx.solver_state.get("investment_case_report"))), None
+            def key(recorded):
+                return _ic_assumptions(run_ctx.solver_state.get("solver_config"), run_ctx.network,
+                                       lock=contextlib.nullcontext(), result_df=result_df,
+                                       recorded_dispatch=recorded)
+            return _ic_key_as_stored(run_ctx.solver_state.get("investment_case_report"), key,
+                                     run_ctx.network, result_df), None
         except Exception as exc:  # noqa: BLE001 — the case then reads stale, never current
             logger.warning("results workbook: a scenario's case key not computable: %s", exc)
             return None, "current_assumptions_not_established"
