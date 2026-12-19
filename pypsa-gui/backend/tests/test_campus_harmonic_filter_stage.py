@@ -857,3 +857,61 @@ def test_the_export_note_names_the_chosen_set_and_says_unknown_when_it_does_not_
     inf.loc[inf["candidate"] == chosen, "q_mvar"] = float("inf")
     inf.to_csv(branches_csv, index=False)
     assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
+
+
+def test_both_bundle_steps_write_the_chosen_set_and_record_it(tmp_path, monkeypatch):
+    """The real PSS/E and PowerFactory steps pass the chosen set to their writers and record it, with the
+    filter record they read, in their status (GK A (61) E2)."""
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    d = hf.design(_site(**CHOSEN))
+    run = tmp_path / "run"
+    run.mkdir()
+    _write(run, d)
+    record = ce.harmonic_filter_record_sha256(run)
+    got = {}
+
+    class _Bundle:
+        def __init__(self, name):
+            self.path = run / name
+
+    def psse(run_dir, hours, *, filter_branches=(), **kw):
+        got["psse"] = filter_branches
+        return [_Bundle("p2030_h9")]
+
+    def pf(run_dir, hours, *, filter_branches=()):
+        got["pf"] = filter_branches
+        return [run / "p2030_h9"]
+
+    monkeypatch.setattr(ce.cs, "island_hours", lambda r: [(2030, 9)])
+    monkeypatch.setattr(
+        ce.cs, "load_run_campus", lambda r: type("C", (), {"plant": None})()
+    )
+    monkeypatch.setattr(ce.cs, "psse_campus", psse)
+    monkeypatch.setattr(ce.cs, "powerfactory_campus", pf)
+    ce._psse_bundles(run, "p")
+    ce._powerfactory_bundles(run)
+    branches, _ = ce._filter_export_branches(run)
+    assert got["psse"] == got["pf"] == branches and branches
+    for status in (ce.PSSE_STATUS_FILE, ce.POWERFACTORY_STATUS_FILE):
+        written = json.loads((run / status).read_text())
+        assert written["bundles"] == ["p2030_h9"]
+        assert written[ce.FILTER_STATUS_KEY] == {
+            "branches": [b.name for b in branches],
+            "record_sha256": record,
+        }
+
+
+def test_a_bundle_of_a_run_without_a_filter_design_zips_with_no_note(
+    tmp_path, monkeypatch
+):
+    """A run from before the design was a stage lists no note, and its zip holds only the bundle's files."""
+    run = _chosen_run(tmp_path, monkeypatch, hf.design(_site(**INDICATIVE)))
+    for name in (*ce.HARMONIC_FILTER_FILES, ce.HARMONIC_FILTER_META):
+        (run / name).unlink()
+    for listing, zipped in (
+        (ce.psse_bundles, ce.psse_bundle_zip),
+        (ce.powerfactory_bundles, ce.powerfactory_bundle_zip),
+    ):
+        assert "filter_note" not in listing("p")
+        assert _zip_names(zipped("p", "p2030_h9")[0]) == {"p2030_h9/case.txt": "x"}

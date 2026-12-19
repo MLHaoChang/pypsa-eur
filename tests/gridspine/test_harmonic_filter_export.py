@@ -513,3 +513,13 @@ def test_the_psse_bundle_carries_the_set_in_its_raw_and_manifest(tmp_path):
         (plain.path / "manifest.json").read_text()
     )
     assert read_raw(next(plain.path.glob("*.raw"))).tables["fixed_shunt"].empty
+
+
+def test_a_filter_branch_of_a_kind_with_no_elmshnt_type_is_refused():
+    from gridspine.handoff.dgs_writer import filter_rows
+
+    bad = FilterBranch(
+        "F1", "mv_2", 33.0, "double-tuned", 1.0, 1.0, 1.0, 1.0, None, 0.0
+    )
+    with pytest.raises(ContractError, match="has no ElmShnt type"):
+        filter_rows([ST, bad], 50.0)
