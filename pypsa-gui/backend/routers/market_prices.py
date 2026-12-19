@@ -299,8 +299,8 @@ class CaisoOut(BaseModel):
 
 
 async def _capped_body(request: Request) -> bytes:
-    """The raw request body, refused as soon as it passes `caiso_oasis.MAX_BODY`
-    (the declared length is only a first look; the stream is what is counted)."""
+    """The raw request body, refused as soon as the bytes read pass
+    `caiso_oasis.MAX_BODY` (the stream is counted, never a declared length)."""
     cap = caiso_oasis.MAX_BODY
     too_big = HTTPException(
         413,
@@ -309,9 +309,6 @@ async def _capped_body(request: Request) -> bytes:
             "message": f"The upload is larger than {cap // (1024 * 1024)} MB.",
         },
     )
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > cap:
-        raise too_big
     chunks: list[bytes] = []
     size = 0
     async for chunk in request.stream():
