@@ -25,6 +25,7 @@ import pathlib
 import sys
 
 import numpy as np
+import pandas as pd
 import pytest
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -44,8 +45,31 @@ EXPECT_KWH_PER_T = 1277.5518  # 5.166 * 0.2473 * 1000
 HB_CAPACITY_T_PER_YEAR = 58_400.0  # 160 * 365
 DELIVERY_T_PER_YEAR = {2027: 18_250.0, 2030: 36_500.0, 2035: 54_750.0}
 
+HB_FIELDS = (
+    "bus0",
+    "bus1",
+    "bus2",
+    "carrier",
+    "p_nom",
+    "p_nom_extendable",
+    "efficiency",
+    "efficiency2",
+    "committable",
+    "p_min_pu",
+    "min_up_time",
+    "min_down_time",
+    "ramp_limit_up",
+    "ramp_limit_down",
+    "start_up_cost",
+    "shut_down_cost",
+    "eh_process",
+    "criticality_tier",
+    "throughput_unit",
+    "specific_energy_kwh_per_t",
+)
+
 # Pinned build output, taken from master cf5e8a0b before this change (GK B P3).
-PIN_BUILD_SHA256 = "22cc0ee812497557f1b8ff4411df4bf103d98c05a342675a0629e6de024318a9"
+PIN_BUILD_SHA256 = "0c6b98ae42fac96a14d808e93c7630a2f8fc4ca01d75b7afd05461fa678f0625"
 PIN_LEDGER_SHA256 = "6d8538bdbd34f93adc651d410ad0c89d28f4a1289e523068a433699842b4d8dd"
 
 
@@ -152,10 +176,16 @@ def test_lg15_p3_template_output_is_byte_identical_to_master(net):
     """GK B P3: the built network and ledger equal master's, as pinned literals."""
     hb = net.links.loc["haber_bosch"]
     payload = {
+        # an explicit field list: the pypsa version in CI adds link columns the template does not set
         "hb": {
-            k: (None if isinstance(v, float) and np.isnan(v) else v)
-            for k, v in hb.items()
-            if not hasattr(v, "shape")
+            k: (
+                None
+                if pd.isna(hb[k])
+                else hb[k].item()
+                if hasattr(hb[k], "item")
+                else hb[k]
+            )
+            for k in HB_FIELDS
         },
         "loads": {
             c: [round(float(x), 9) for x in net.loads_t.p_set[c].to_numpy()]
