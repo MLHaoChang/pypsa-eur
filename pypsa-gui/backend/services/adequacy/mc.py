@@ -482,8 +482,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             # hourly walk credits it no discharge (`bess_roles.hourly_credit`).
             # DC chain 73b: a split Store's role through `store_role` (an unset smoothing_tier Store is load side),
             # the reader the four-stage table and the BESS floor rows use, so one fleet has one role.
-            role = (bess_roles.store_role(n.stores, e.name) if e.layout == SPLIT
-                    else bess_roles.role_of(frame, e.name))
+            role = bess_roles.store_role(n.stores, e.name) if e.layout == SPLIT else bess_roles.role_of(frame, e.name)
             if not bess_roles.hourly_credit(role):
                 notes.append(f"{e.name}: load-side BESS: no hourly discharge credited (ride-through is sub-hourly; issue 07)")
                 continue

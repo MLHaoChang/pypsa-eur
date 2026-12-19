@@ -447,7 +447,9 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
                 out.append(str(x))
             elif comp != "generators" and not bess_roles.hourly_credit(
                 # DC chain 73b: a Store's role as the MC walk reads it (`store_role`)
-                bess_roles.store_role(df, str(x)) if comp == "stores" else bess_roles.role_of(df, str(x))
+                bess_roles.store_role(df, str(x))
+                if comp == "stores"
+                else bess_roles.role_of(df, str(x))
             ):
                 continue
             elif any(_cap(df, str(x), a) > 0 for a in attrs if a in df.columns):

@@ -288,7 +288,6 @@ def network_fingerprint(n) -> str:
     return f"{FINGERPRINT_VERSION}:{h.hexdigest()}"
 
 
-
 def _derived_store_roles(n, h) -> None:
     """DC chain 73b: the MC reads a split Store's role with `bess_roles.store_role`, so a role derived from the
     ``smoothing_tier`` flag decides its hourly credit as a set role does. Hashed after the role columns, only
