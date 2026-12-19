@@ -1,0 +1,121 @@
+"""Dispatch digest save round trip (dispatch-digest-save-roundtrip 01).
+
+A save then reload changes the result tables' bytes with no change to the
+solve: an output column equal to its PyPSA default throughout is left out of
+the file, and a −0.0 reloads as +0.0. The digest's newest recipe hashes the
+tables as a save writes them, so a reopened project's investment case reads
+current. A digest stored under the first recipe (the bytes as they were) still
+matches the network it was taken from (GK B, as FP-OLD-1 does for the input
+fingerprint).
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.dispatch_status import dispatch_digest
+from tests.test_project_flow import site  # noqa: F401
+
+# `dispatch_digest(_network())` under the first recipe, computed on master
+# ebb518b2 before the recipe list existed. Never recompute it: it stands for
+# the digests stored IC reports carry.
+V1_DIGEST = "d459327687aba3cd82333cd6ecb323a5"
+
+
+def _network() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", "b")
+    n.add("Generator", ["g1", "g2"], bus="b", p_nom=10, carrier="gas")
+    n.add("StorageUnit", "idle", bus="b", p_nom=5, carrier="battery")
+    n.add("Load", "l", bus="b", p_set=4)
+    n.generators_t.p = pd.DataFrame(
+        {"g1": [4.0, -0.0, 4.0], "g2": [0.0, 4.0, -0.0]}, index=n.snapshots
+    )
+    n.storage_units_t.p = pd.DataFrame({"idle": [0.0, 0.0, 0.0]}, index=n.snapshots)
+    n.loads_t.p = pd.DataFrame({"l": [4.0, 4.0, 4.0]}, index=n.snapshots)
+    n.buses_t.marginal_price = pd.DataFrame(
+        {"b": [50.0, -0.0, 50.0]}, index=n.snapshots
+    )
+    n.generators["p_nom_opt"] = [10.0, 10.0]
+    n._objective = 123.5
+    return n
+
+
+def _as_reloaded(n: pypsa.Network) -> pypsa.Network:
+    """The copy a save then reload gives: the idle unit's all-zero column
+    left out, every −0.0 read back as +0.0."""
+    m = n.copy()
+    m._objective = n.objective
+    m.storage_units_t.p = m.storage_units_t.p.drop(columns=["idle"])
+    m.generators_t.p = m.generators_t.p + 0.0
+    m.buses_t.marginal_price = m.buses_t.marginal_price + 0.0
+    return m
+
+
+def test_a_reloaded_copy_has_the_same_digest():
+    n = _network()
+    assert dispatch_digest(_as_reloaded(n)) == dispatch_digest(n)
+
+
+def test_a_digest_stored_under_the_first_recipe_still_matches():
+    n = _network()
+    assert dispatch_digest(n) != V1_DIGEST  # the newest recipe is another hash
+    assert dispatch_digest(n, recorded=V1_DIGEST) == V1_DIGEST
+
+
+def test_a_recorded_digest_matching_no_recipe_reads_the_newest():
+    n = _network()
+    assert dispatch_digest(n, recorded="0" * 32) == dispatch_digest(n)
+    assert dispatch_digest(n, recorded=None) == dispatch_digest(n)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda m: m.generators_t.p.iloc.__setitem__((1, 1), 3.0),
+        lambda m: m.storage_units_t.p.iloc.__setitem__((0, 0), 1.0),
+        lambda m: m.buses_t.marginal_price.iloc.__setitem__((0, 0), 51.0),
+        lambda m: m.generators.loc.__setitem__(("g1", "p_nom_opt"), 9.0),
+        lambda m: setattr(m, "_objective", 124.0),
+        # A unit that ran is never dropped, though another one's column is gone.
+        lambda m: setattr(m.generators_t, "p", m.generators_t.p.drop(columns=["g1"])),
+    ],
+)
+def test_a_changed_solve_changes_the_digest_under_every_recipe(edit):
+    n = _network()
+    m = n.copy()
+    m._objective = n.objective
+    edit(m)
+    assert dispatch_digest(m) != dispatch_digest(n)
+    assert dispatch_digest(m, recorded=V1_DIGEST) != V1_DIGEST
+    assert dispatch_digest(m, recorded=dispatch_digest(n)) != dispatch_digest(n)
+
+
+@pytest.mark.live_solve
+def test_a_reopened_data_centre_reads_its_investment_case_current(client, site):  # noqa: F811
+    from tests.test_ic_sensitivity_e2e import _run_case, _solve
+
+    name = "dc_digest_roundtrip"
+    r = client.post("/api/projects/from_template/eh_datacenter", params={"name": name})
+    assert r.status_code == 200, r.text
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    _solve(client)
+    _run_case(client)
+    live = client.get("/api/results/investment_case").json()["report"]
+    assert live["stale"] is False, live
+    assert (
+        client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
+    )
+    # A new session: another project takes the context, then this one loads from disk.
+    other = pypsa.Network()
+    other.add("Bus", "x")
+    site(other, name=f"{name}_other")
+    assert client.get(f"/api/projects/{name}").status_code == 200
+
+    report = client.get("/api/results/investment_case").json()["report"]
+    assert report["stale"] is False, report
+    assert report["current_hash"] == live["current_hash"]
+
