@@ -413,6 +413,39 @@ def test_an_unsolved_network_keeps_the_first_recipe():
     assert dispatch_digest(n) == _digest(n, None, DIGEST_RECIPES[0])  # a table: solved
 
 
+def test_an_objective_without_tables_reads_as_solved():
+    from services.dispatch_status import DIGEST_RECIPES, _digest
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", "b")
+    n._objective = 5.0
+    assert dispatch_digest(n) == _digest(n, None, DIGEST_RECIPES[0])
+    assert dispatch_digest(n) != _digest(n, None, DIGEST_RECIPES[-1])
+
+
+def test_all_default_tables_without_an_objective_keep_their_digest_through_a_save(
+    tmp_path,
+):
+    """An all-zero `p` and an all-NaN state of charge reload as no columns: in memory and after a
+    real save and reopen the network reads unsolved, so both give the same digest (GK B (107))."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom=1)
+    n.add("StorageUnit", "s", bus="b", p_nom=1)
+    n.generators_t.p = pd.DataFrame({"g": [0.0, -0.0, 0.0]}, index=n.snapshots)
+    n.storage_units_t.state_of_charge = pd.DataFrame(
+        {"s": [float("nan")] * 3}, index=n.snapshots
+    )
+    assert n.objective is None
+    path = tmp_path / "n.nc"
+    n.export_to_netcdf(path)
+    m = pypsa.Network(path)
+    assert m.objective is None and "g" not in m.generators_t.p.columns
+    assert dispatch_digest(m) == dispatch_digest(n)
+
+
 def test_a_state_of_charge_a_nan_default_drops_only_when_all_nan():
     n = _network()
     n.storage_units_t.state_of_charge = pd.DataFrame(
@@ -423,3 +456,19 @@ def test_a_state_of_charge_a_nan_default_drops_only_when_all_nan():
         {"idle": [1.0, float("nan"), float("nan")]}, index=n.snapshots
     )
     assert dispatch_digest(m) != dispatch_digest(n)
+
+
+def test_a_real_refused_report_keyed_under_the_first_recipe_reads_current(
+    client, site, monkeypatch
+):
+    from routers import results as R
+    from services.finance.report import refused_finance_report
+
+    site()
+    old, _new = _key_under_the_first_recipe(R, monkeypatch)
+    report = refused_finance_report(
+        "refused_for_test", "a case the engine refused", assumptions_hash=old[0]
+    ).model_dump(mode="json")
+    monkeypatch.setitem(R._state, "investment_case_report", report)
+    current, why = R._ic_current_assumptions()
+    assert why is None and current == old

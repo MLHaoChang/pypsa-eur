@@ -450,10 +450,13 @@ def _digest(n, result_df, recipe: str) -> str:
 
 
 def _has_results(n, result_df) -> bool:
+    """A solve a save keeps: an objective, or a digested table with a column the exporter writes (a
+    table of all-default columns reloads as none, so it counts as none here too; GK B (107))."""
     if getattr(n, "objective", None) is not None:
         return True
     for acc, attr in _DIGEST_T_TABLES:
         df = result_df(n, acc, attr) if result_df is not None else getattr(getattr(n, acc, None), attr, None)
+        df = _as_saved_frame(n, acc, attr, df)
         if df is not None and not getattr(df, "empty", True):
             return True
     return False
