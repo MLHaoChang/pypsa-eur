@@ -52,6 +52,10 @@ def refused(call, *args, **kwargs):
 
 SHAPES = {
     "commercial domain": ("commercial", [{"id": "ppa", "changes": [DISCOUNT]}]),
+    "commercial domain with a network-shaped path": (
+        "commercial",
+        [{"id": "p", "changes": [NETWORK]}],
+    ),
     "commercial case beside a network case": (
         "network",
         [{"id": "net", "changes": [NETWORK]}, {"id": "tariff", "changes": [TARIFF]}],
@@ -102,7 +106,10 @@ def test_the_plan_never_reads_ready_or_completed(baseline, shape):
         assert view["status"] == "planned"
         assert view["executed"] is False and view["execution_available"] is False
         assert view["preflight"] == {"status": "not_prepared"}
-        assert view["unsupported"]["error_kind"] == "experiment_domain_unsupported"
+        assert view["unsupported"] == {
+            "error_kind": "experiment_domain_unsupported",
+            "reason": ex.COMMERCIAL_UNSUPPORTED,
+        }
         assert view["note"] == ex.COMMERCIAL_UNSUPPORTED
 
 
@@ -144,3 +151,10 @@ def test_a_commercial_case_reads_unavailable_in_a_comparison(baseline):
     assert not report["comparable"]
     assert report["case"]["status"] == "unavailable"
     assert report["case"]["last_error"] == "experiment_domain_unsupported"
+
+
+@pytest.mark.parametrize(
+    "cases", [None, [None], [{"changes": None}], [{"changes": [{"path": None}]}]]
+)
+def test_malformed_input_reads_supported_without_raising(cases):
+    assert ex.unsupported_reason("network", cases) is None
