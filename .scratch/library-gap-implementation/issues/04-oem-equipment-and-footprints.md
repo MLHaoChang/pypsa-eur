@@ -3,7 +3,7 @@
 
 # LG-04: Add a small model-identified equipment and footprint reference subset
 
-Status: partly-delivered (PR1: research record and characterisation tests; no value admitted)
+Status: done (closed at PR1, #2898: research record and characterisation tests; no value admitted; PR2 not pursued, owner decision LG04-NEXT)
 Type: research-and-implementation
 Priority: P1
 Group: R1

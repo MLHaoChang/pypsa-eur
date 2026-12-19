@@ -9,6 +9,7 @@ loss from the verdict round. Generic engineering and round illustrative numbers 
 from __future__ import annotations
 
 import dataclasses
+import types
 import warnings
 
 import pandas as pd
@@ -104,6 +105,31 @@ def test_a_ram_k_above_the_setting_raises_it():
         "kept_existing": False,
         "note": None,
     }
+
+
+def test_a_ram_k_at_the_settings_cap_is_applied():
+    out, applied = with_ram_k(SolverConfig(), [_floor(20)])
+    assert out.firm_power_k == 20 and applied["firm_power_k"] == 20
+
+
+def test_the_setting_and_the_ram_path_share_the_cap_of_20():
+    import pydantic
+
+    from models.schemas import SolverConfigSchema
+
+    assert SolverConfigSchema(firm_power_k=20).firm_power_k == 20
+    with pytest.raises(pydantic.ValidationError, match="less than or equal to 20"):
+        SolverConfigSchema(firm_power_k=21)
+
+
+def test_a_ram_k_above_the_settings_cap_is_refused_by_name():
+    """GK A (61) nit on #2904: the setting caps k at 20; a RAM k above it is refused, never applied
+    past the cap the user could not have set."""
+    with pytest.raises(
+        X.RamExchangeError,
+        match=r"the RAM record's k=21 is above the firm-power k cap of 20 \(run ram.json#r1\)",
+    ):
+        with_ram_k(SolverConfig(firm_power_k=2), [_floor(21)])
 
 
 def test_a_higher_setting_is_kept():
@@ -337,6 +363,39 @@ def test_a_higher_project_k_is_kept_per_period(monkeypatch):
 def test_without_ram_rows_or_the_rule_the_result_has_no_firm_power(monkeypatch):
     out, seen = _vintage_run(monkeypatch, _config(), [])
     assert out["firm_power"] is None and all(not F.enabled(c) for c in seen)
+
+
+_RAM = {"run": "ram.json#r1", "ram_k": 1, "firm_power_k": 1}
+
+
+@pytest.mark.parametrize(
+    "n, reason",
+    [
+        (None, "no round solved, so no firm-power facts were read"),
+        (
+            types.SimpleNamespace(),
+            "the verdict round's solve kept no solver meta, so no firm-power facts were read",
+        ),
+        (
+            types.SimpleNamespace(meta={}),
+            "the firm-power rule was off in the verdict round, so no firm-power facts were read",
+        ),
+    ],
+    ids=["no-round", "no-meta", "rule-off"],
+)
+def test_a_ram_row_without_facts_says_why_by_name(n, reason):
+    """GK A (61) nit on #2904 (applying GK A (60) 5): with a RAM row in play and no facts read,
+    `periods` is None beside a named reason, never a bare None that reads as "rule off"."""
+    assert slr.firm_power_facts(n, _RAM) == {
+        "ram": _RAM,
+        "periods": None,
+        "periods_reason": reason,
+    }
+
+
+def test_neither_a_ram_row_nor_facts_is_no_firm_power():
+    assert slr.firm_power_facts(None, None) is None
+    assert slr.firm_power_facts(types.SimpleNamespace(meta={}), None) is None
 
 
 def test_the_verdict_rounds_network_is_the_one_read(monkeypatch):

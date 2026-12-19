@@ -21,6 +21,13 @@ function refusalText(e: unknown): string {
   return 'The prices could not be fetched. Try again later.'
 }
 
+/** A stored step in words: PT15M → "15 min", PT1H → "hourly". */
+function resolutionWords(iso: string): string {
+  if (iso === 'PT1H') return 'hourly'
+  const m = /^PT(\d+)M$/.exec(iso)
+  return m ? `${m[1]} min` : 'its published step'
+}
+
 function TokenForm({ onSaved }: { onSaved: () => void }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,6 +68,7 @@ export function DayAheadPrices() {
                           queryFn: () => marketPricesApi.project(project as string) })
   const [zone, setZone] = useState('')
   const [year, setYear] = useState('')
+  const [native, setNative] = useState(false)
   const [fetching, setFetching] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [landed, setLanded] = useState<DayAheadResult | null>(null)
@@ -90,7 +98,7 @@ export function DayAheadPrices() {
     if (!picked || yearError) return
     setFetching(true); setRefusal(null); setLanded(null)
     try {
-      const out = await marketPricesApi.fetchDayAhead(project, picked.code, y)
+      const out = await marketPricesApi.fetchDayAhead(project, picked.code, y, native)
       setLanded(out)
       await qc.invalidateQueries({ queryKey: nk(project, 'library', 'series') })
       await qc.invalidateQueries({ queryKey: key })
@@ -125,6 +133,11 @@ export function DayAheadPrices() {
                    aria-describedby="da-year-hint" onChange={e => setYear(e.target.value)}
                    data-testid="da-year" />
           </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={native} onChange={e => setNative(e.target.checked)}
+                   aria-describedby="da-native-hint" data-testid="da-native" />
+            Keep the market's own resolution: 15 min from 1 Oct 2025, not averaged to hours
+          </label>
           <button type="button" className="underline disabled:opacity-40" data-testid="da-fetch"
                   disabled={fetching || !picked || !!yearError || !!blocked} onClick={fetchPrices}>
             Fetch day-ahead prices</button>
@@ -135,6 +148,11 @@ export function DayAheadPrices() {
           <p>{data.pin_zone
             ? (zone === data.pin_zone ? 'Zone from the site pin.' : `The site pin is in ${zoneName(data.pin_zone)}.`)
             : 'The site pin does not settle the zone: choose one.'}</p>
+          <p id="da-native-hint" data-testid="da-native-hint">{
+            !native ? 'Off: prices are averaged to one per hour.'
+              : (!yearError && y < 2025) ? `The market was hourly in ${y}, so this keeps hourly prices.`
+              : y === 2025 ? 'On: nothing is averaged; hourly prices before 1 Oct 2025 are repeated for each quarter hour.'
+              : 'On: nothing is averaged; prices stay at the 15-minute step the market published.'}</p>
           {yearError && <p id="da-year-hint" className="text-danger">{yearError}</p>}
           {blocked && <p>{blocked}</p>}
         </div>
@@ -150,6 +168,8 @@ export function DayAheadPrices() {
         <p role="status" className="text-success" data-testid="da-landed">
           Stored as {landed.ref.id} v{landed.ref.version}: {landed.source} · {landed.zone} · {landed.year}
           {' '}· fetched {landed.fetched} · EUR/MWh ({landed.year} EUR)
+          {landed.resolution && ` · ${resolutionWords(landed.resolution)}`}
+          {landed.held && ' (where the market was still hourly, each price is repeated for its four quarter hours)'}
         </p>
       )}
       {data.token_set && data.can_set_token && !confirmClear && (

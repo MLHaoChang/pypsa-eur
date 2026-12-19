@@ -22,14 +22,17 @@ export interface DayAheadResult {
   year: number
   fetched: string
   source: string
+  // Only for a native landing (LG-11): the stored step and whether coarser prices were held.
+  resolution?: string | null
+  held?: boolean
 }
 
 export const marketPricesApi = {
   project: (project: string) =>
     client.get<ProjectMarketPrices>(`/projects/${enc(project)}/market-prices`).then(r => r.data),
-  fetchDayAhead: (project: string, zone: string, year: number) =>
+  fetchDayAhead: (project: string, zone: string, year: number, native = false) =>
     client.post<DayAheadResult>(`/projects/${enc(project)}/market-prices/day-ahead`,
-      { zone, year }, QUIET).then(r => r.data),
+      native ? { zone, year, native: true } : { zone, year }, QUIET).then(r => r.data),
   saveToken: (value: string) =>
     client.put<TokenStatus>('/market-prices/token', { value }, QUIET).then(r => r.data),
   clearToken: () => client.delete<TokenStatus>('/market-prices/token', QUIET).then(r => r.data),

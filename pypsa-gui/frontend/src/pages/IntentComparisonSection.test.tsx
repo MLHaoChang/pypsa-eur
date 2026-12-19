@@ -165,6 +165,16 @@ describe('IntentComparisonSection', () => {
     await waitFor(() => expect(api.choose).toHaveBeenCalledWith('Hub A', 'job-9', 'A'))
   })
 
+  it('a row shows its loop firm-power line, a row without facts none (DC 20 (a))', async () => {
+    const fp = { ram: null, periods: { ALL: { k: 1, loss_assumed_mw: 25, loss_built_mw: 20, forced_by_unbuilt_mw: 5,
+      solved_firm_mw: 80, margin_after_trip_mw: 10 } } }
+    api.get.mockResolvedValue(job([row('A', { firm_power: fp }), row('B')]))
+    renderIt()
+    expect((await screen.findByTestId('intent-firm-power-A')).textContent)
+      .toBe('Firm power: 1 unit lost (k) · margin after trip 10.0 MW')
+    expect(screen.queryByTestId('intent-firm-power-B')).toBeNull()
+  })
+
   it('D with no grid code says so and links to the grid-code section; D rows show the backend warning', async () => {
     const user = userEvent.setup()
     api.get.mockResolvedValue(job([row('D', { warnings: ['This grid code may not count transfer to BESS.'] }), row('B')]))

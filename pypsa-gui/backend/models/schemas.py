@@ -39,6 +39,9 @@ OutageRate = Annotated[float, Field(ge=0.0, lt=1.0, allow_inf_nan=False)]
 # The mean time to repair is a duration in hours: finite and >= 0 (0 is a valid
 # instant repair). Same boundary rule as OutageRate; `null` stays "unset".
 MTTR_TEXT = "Repair time (MTTR) must be a whole or decimal number of hours, 0 or more."
+#: The firm-power rule's N-k cap: the setting's bound, and the most a RAM record's k may raise it to
+#: (`coupling.with_ram_k` refuses above it).
+FIRM_POWER_K_MAX = 20
 
 
 def _mttr_sentence(v, handler):
@@ -781,7 +784,7 @@ class SolverConfigSchema(BaseModel):
     # N-k rule, off while both firm_power_k and the availability target are
     # unset. The target is the agreed availability metric as a fraction; the
     # battery duration is required when a battery is credited.
-    firm_power_k: int | None = Field(default=None, ge=0, le=20)
+    firm_power_k: int | None = Field(default=None, ge=0, le=FIRM_POWER_K_MAX)
     firm_power_availability_target: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     firm_power_bess_duration_h: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     firm_power_unit_mw: dict[str, Annotated[float, Field(gt=0, allow_inf_nan=False)]] = Field(
