@@ -32,13 +32,22 @@ def _site():
     n.add("Generator", "grid_supply", bus="grid", p_nom=100.0, marginal_cost=50.0)
     n.add("Link", "import", bus0="grid", bus1="site", p_nom=20.0)
     n.links["eh_role"] = "grid_import"
-    n.add("Generator", "diesel", bus="site", p_nom_extendable=True, capital_cost=100.0, marginal_cost=200.0)
+    n.add(
+        "Generator",
+        "diesel",
+        bus="site",
+        p_nom_extendable=True,
+        capital_cost=100.0,
+        marginal_cost=200.0,
+    )
     return n
 
 
 def _project(tmp_path, critical=("dc",)):
     units = {x: {"kind": "load", "critical": x in critical} for x in ("dc", "office")}
-    (tmp_path / "island_config.json").write_text(json.dumps({"units": units, "requirements": _REQ}))
+    (tmp_path / "island_config.json").write_text(
+        json.dumps({"units": units, "requirements": _REQ})
+    )
     return tmp_path
 
 
@@ -47,17 +56,25 @@ def _cfg(**kw):
 
 
 def _ctx(n, cfg, storage):
-    return types.SimpleNamespace(network=n, solver_state={"solver_config": cfg}, storage_dir=storage,
-                                 user_ts={}, network_revision=0)
+    return types.SimpleNamespace(
+        network=n,
+        solver_state={"solver_config": cfg},
+        storage_dir=storage,
+        user_ts={},
+        network_revision=0,
+    )
 
 
 def _fp(n, cfg, storage):
-    return W._network_input_fingerprint(_ctx(n, cfg, storage)), W._network_input_fingerprint(
-        _ctx(n, cfg, storage), exact=True)
+    return W._network_input_fingerprint(
+        _ctx(n, cfg, storage)
+    ), W._network_input_fingerprint(_ctx(n, cfg, storage), exact=True)
 
 
 def _ic(cfg):
-    return assumptions_digest(finance=None, commercial=None, dispatch=None, packs={}, solver=asdict(cfg))[0]
+    return assumptions_digest(
+        finance=None, commercial=None, dispatch=None, packs={}, solver=asdict(cfg)
+    )[0]
 
 
 # ── inert when off ───────────────────────────────────────────────────────────
@@ -84,14 +101,22 @@ def test_off_the_field_is_out_of_the_config_line_and_the_ic_digest():
     cfg = _cfg()
     assert "contingency_scenarios" not in goal_free_config(cfg)
     before = {k: v for k, v in asdict(cfg).items() if k != "contingency_scenarios"}
-    assert _ic(cfg) == assumptions_digest(finance=None, commercial=None, dispatch=None, packs={},
-                                          solver=before)[0]
+    assert (
+        _ic(cfg)
+        == assumptions_digest(
+            finance=None, commercial=None, dispatch=None, packs={}, solver=before
+        )[0]
+    )
 
 
 def test_off_the_fingerprint_has_no_block(tmp_path, monkeypatch):
     texts = []
     real = W.hashlib.sha256
-    monkeypatch.setattr(W, "hashlib", types.SimpleNamespace(sha256=lambda b: texts.append(b.decode()) or real(b)))
+    monkeypatch.setattr(
+        W,
+        "hashlib",
+        types.SimpleNamespace(sha256=lambda b: texts.append(b.decode()) or real(b)),
+    )
     _fp(_site(), _cfg(), str(_project(tmp_path)))
     assert texts and not any("contingency-dispatch/1" in t for t in texts)
     assert cd.fingerprint_part(_site(), _cfg(), str(tmp_path)) is None
@@ -106,16 +131,26 @@ def test_on_the_fingerprint_and_ic_digest_move_with_every_resolved_input(tmp_pat
     off = _fp(n, _cfg(), storage)
     on = _fp(n, _cfg(contingency_scenarios=[GRID_LOSS]), storage)
     assert on[0] != off[0] and on[1] != off[1]
-    longer = _fp(n, _cfg(contingency_scenarios=[{**GRID_LOSS, "duration_h": 9.0}]), storage)
+    longer = _fp(
+        n, _cfg(contingency_scenarios=[{**GRID_LOSS, "duration_h": 9.0}]), storage
+    )
     assert longer[0] != on[0]
-    _project(tmp_path, critical=("dc", "office"))  # the sidecar, outside network and config
-    assert _fp(n, _cfg(contingency_scenarios=[GRID_LOSS]), storage)[0] not in (on[0], off[0])
+    _project(
+        tmp_path, critical=("dc", "office")
+    )  # the sidecar, outside network and config
+    assert _fp(n, _cfg(contingency_scenarios=[GRID_LOSS]), storage)[0] not in (
+        on[0],
+        off[0],
+    )
     assert _ic(_cfg(contingency_scenarios=[GRID_LOSS])) != _ic(_cfg())
 
 
 def test_a_refusal_is_hashed_as_invalid_not_dropped(tmp_path):
-    part = cd.fingerprint_part(_site(), _cfg(contingency_scenarios=[{"kind": "common_cause", "group": "x"}]),
-                               str(_project(tmp_path)))
+    part = cd.fingerprint_part(
+        _site(),
+        _cfg(contingency_scenarios=[{"kind": "common_cause", "group": "x"}]),
+        str(_project(tmp_path)),
+    )
     assert "invalid" in json.loads(part)
 
 
@@ -152,27 +187,50 @@ def test_the_chain_adds_stage_two_and_the_record_is_kept_with_its_scope(project)
     assert rec["inputs"]["critical_loads"] == ["dc"]
     assert rec["inputs"]["scenarios"][0]["outaged"] == [["Link", "import"]]
     out = rec["result"]
-    assert out["cost"]["normal"] + out["cost"]["emergency"] == pytest.approx(out["total"])
-    assert out["scenarios"]["grid_loss"]["covered"]  # the diesel is built for it at voll 10k
-    assert set(out["scope"]) >= {"coverage", "normal_stage", "network", "time_base", "not_modelled_not_credited"}
+    assert out["cost"]["normal"] + out["cost"]["emergency"] == pytest.approx(
+        out["total"]
+    )
+    assert out["scenarios"]["grid_loss"][
+        "covered"
+    ]  # the diesel is built for it at voll 10k
+    assert set(out["scope"]) >= {
+        "coverage",
+        "normal_stage",
+        "network",
+        "time_base",
+        "not_modelled_not_credited",
+    }
     json.dumps(rec)  # the network's meta stores it as JSON
 
 
 def test_the_record_survives_a_netcdf_round_trip(project, tmp_path):
     n = _site()
-    n.optimize(solver_name="highs", extra_functionality=build_lp_chain(
-        n, _cfg(contingency_scenarios=[GRID_LOSS]), None))
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=build_lp_chain(
+            n, _cfg(contingency_scenarios=[GRID_LOSS]), None
+        ),
+    )
     rec = cd.finish(n)
     path = tmp_path / "n.nc"
     n.export_to_netcdf(path)
-    assert pypsa.Network(path).meta[cd.META_KEY]["result"]["scope"] == rec["result"]["scope"]
+    assert (
+        pypsa.Network(path).meta[cd.META_KEY]["result"]["scope"]
+        == rec["result"]["scope"]
+    )
 
 
 @pytest.mark.parametrize(
     "cfg, needle",
     [
-        (_cfg(contingency_scenarios=[GRID_LOSS], solve_strategy="rolling"), "'rolling' solve strategy"),
-        (replace(SolverConfig(), contingency_scenarios=[GRID_LOSS]), "voll: must be a finite number > 0"),
+        (
+            _cfg(contingency_scenarios=[GRID_LOSS], solve_strategy="rolling"),
+            "'rolling' solve strategy",
+        ),
+        (
+            replace(SolverConfig(), contingency_scenarios=[GRID_LOSS]),
+            "voll: must be a finite number > 0",
+        ),
     ],
 )
 def test_the_chain_refuses_before_any_build(project, cfg, needle):
@@ -201,10 +259,23 @@ def _dc_project(tmp_path, beta=0.1):
 
     n = T.build_eh_datacenter()
     units = {"it_load": {"kind": "load", "critical": True}}
-    (tmp_path / "island_config.json").write_text(json.dumps({"units": units, "requirements": _REQ}))
+    (tmp_path / "island_config.json").write_text(
+        json.dumps({"units": units, "requirements": _REQ})
+    )
     version = R.load_groups(tmp_path).version
-    R.save_groups(tmp_path, version, [{"name": "gas", "kind": "gas_supply",
-                                       "members": ["genset_1", "genset_2"], "beta": beta}], lambda g: None)
+    R.save_groups(
+        tmp_path,
+        version,
+        [
+            {
+                "name": "gas",
+                "kind": "gas_supply",
+                "members": ["genset_1", "genset_2"],
+                "beta": beta,
+            }
+        ],
+        lambda g: None,
+    )
     return n, str(tmp_path)
 
 
@@ -216,7 +287,11 @@ def test_common_cause_sources_are_hashed_and_each_reader_moves_the_digest(tmp_pa
     cfg = _cfg(contingency_scenarios=[CC])
     part = json.loads(cd.fingerprint_part(n, cfg, storage))
     src = part["common_cause"][0]
-    assert src["group"] == "gas" and src["beta"] == 0.1 and set(src["members"]) == {"genset_1", "genset_2"}
+    assert (
+        src["group"] == "gas"
+        and src["beta"] == 0.1
+        and set(src["members"]) == {"genset_1", "genset_2"}
+    )
     base = _fp(n, cfg, storage)[0]
     # the RAM sidecar's β (ram_inputs.load_groups)
     _dc_project(tmp_path, beta=0.2)
@@ -258,7 +333,9 @@ def test_the_schema_refuses_a_bad_entry(entry):
 def test_the_schema_takes_a_good_entry():
     from models.schemas import SolverConfigSchema
 
-    s = SolverConfigSchema(contingency_scenarios=[{**GRID_LOSS, "outaged": [["Link", "import"]]}])
+    s = SolverConfigSchema(
+        contingency_scenarios=[{**GRID_LOSS, "outaged": [["Link", "import"]]}]
+    )
     assert s.contingency_scenarios[0].frequency_per_year == 1.0
 
 
@@ -276,10 +353,18 @@ def test_run_simulation_reports_the_refusal_by_name(monkeypatch):
     monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
     n = _site()
     PyPSAService.set_network(n)
-    status, condition = run_simulation(_cfg(contingency_scenarios=[GRID_LOSS]), n, PyPSAService.get_lock(),
-                                       threading.Event(), queue.SimpleQueue(), state_update=lambda **k: None)
+    status, condition = run_simulation(
+        _cfg(contingency_scenarios=[GRID_LOSS]),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **k: None,
+    )
     assert status == "error"
-    assert condition.startswith("contingency_refused: critical_loads: the project has no island_config.json")
+    assert condition.startswith(
+        "contingency_refused: critical_loads: the project has no island_config.json"
+    )
     assert classify_failure(status, condition)["category"] == "contingency_refused"
 
 
@@ -288,10 +373,14 @@ def test_the_sizing_loop_reports_the_refusal_by_name(monkeypatch):
     from tests.test_sizing_loop_runner import _config, _inputs, _tiny
 
     monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
-    out = slr.run_sizing(_tiny(), _config(voll=VOLL, contingency_scenarios=[GRID_LOSS]), _inputs())
+    out = slr.run_sizing(
+        _tiny(), _config(voll=VOLL, contingency_scenarios=[GRID_LOSS]), _inputs()
+    )
     assert out["status"] != "converged"
     words = "ContingencyDispatchError: critical_loads: the project has no island_config.json"
-    assert any(words in str(r.get("condition", "")) for r in out["rounds"]), out["rounds"]
+    assert any(words in str(r.get("condition", "")) for r in out["rounds"]), out[
+        "rounds"
+    ]
 
 
 # ── D6: the critical loads ───────────────────────────────────────────────────
@@ -306,7 +395,9 @@ def test_a_project_without_an_island_sidecar_is_refused_by_name(tmp_path, monkey
 
 def test_an_unreadable_island_sidecar_is_refused_by_name(tmp_path):
     (tmp_path / "island_config.json").write_text("{not json")
-    with pytest.raises(cd.ContingencyDispatchError, match="is not a valid island config"):
+    with pytest.raises(
+        cd.ContingencyDispatchError, match="is not a valid island config"
+    ):
         cd.project_inputs(str(tmp_path))
 
 
@@ -322,14 +413,20 @@ def test_a_run_without_the_rule_keeps_its_meta_as_it_was():
 
 def test_the_stored_split_sums_to_the_total_exactly(project):
     n = _site()
-    n.optimize(solver_name="highs", extra_functionality=build_lp_chain(
-        n, _cfg(contingency_scenarios=[GRID_LOSS]), None))
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=build_lp_chain(
+            n, _cfg(contingency_scenarios=[GRID_LOSS]), None
+        ),
+    )
     out = cd.finish(n)["result"]
     assert out["cost"]["normal"] + out["cost"]["emergency"] == out["total"]
     assert out["cost"]["emergency"] == sum(v["cost"] for v in out["scenarios"].values())
 
 
-def test_the_solve_route_reports_the_refusal_by_name(client, install_network, session_state, monkeypatch):
+def test_the_solve_route_reports_the_refusal_by_name(
+    client, install_network, session_state, monkeypatch
+):
     monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
     install_network(_site())
     client.get("/api/network/meta")  # resolve the client's session context

@@ -253,13 +253,19 @@ def test_import_is_priced_with_the_grid_behind_it():
     )
 
 
-
 def test_import_price_reads_only_active_generators_behind_it():
     """N1 (GK A standing ruling): an inactive grid-side Generator does not price the import, in the rows or
     in result(); the same active filter the participants use."""
     trip = Scenario("diesel trip", "unit_trip", (("Generator", "diesel"),), 1.0, 8.0)
     n = _site()
-    n.add("Generator", "retired_grid", bus="grid", p_nom=100.0, marginal_cost=1.0, active=False)
+    n.add(
+        "Generator",
+        "retired_grid",
+        bus="grid",
+        p_nom=100.0,
+        marginal_cost=1.0,
+        active=False,
+    )
     n.links.loc["import", "efficiency"] = 0.5
     n.links.loc["import", "marginal_cost"] = 10.0
     n.links.loc["import", "p_max_pu"] = 0.8
@@ -400,7 +406,12 @@ def _bad(**kw):
             "'x'.frequency_per_year: must be",
         ),
         ([_bad(duration_h="1")], ["dc"], VOLL, "'x'.duration_h: must be"),
-        ([_bad(frequency_per_year=True)], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
+        (
+            [_bad(frequency_per_year=True)],
+            ["dc"],
+            VOLL,
+            "'x'.frequency_per_year: must be",
+        ),
         ([_bad(duration_h=0)], ["dc"], VOLL, "'x'.duration_h: must be"),
         ([_bad()], "dc", VOLL, "critical_loads: a list of load names, not one string"),
         (
@@ -718,7 +729,9 @@ def test_stage2_above_the_cap_is_refused_before_build(monkeypatch):
     monkeypatch.setattr(cd, "MAX_STAGE2_VARIABLES", size - 1)
     calls = []
     with pytest.raises(cd.ContingencyDispatchError, match="MAX_STAGE2_VARIABLES"):
-        cd.wrap(n, lambda *a: calls.append(a), [GRID_LOSS], critical_loads=["dc"], voll=VOLL)
+        cd.wrap(
+            n, lambda *a: calls.append(a), [GRID_LOSS], critical_loads=["dc"], voll=VOLL
+        )
     assert calls == []
 
 
@@ -734,9 +747,20 @@ def _fleet():
     n = _site()
     n.generators.loc["diesel", "carrier"] = "diesel"
     n.add("Generator", "pv", bus="site", p_nom=3.0, carrier="solar")
-    n.add("Generator", "gas_a", bus="site", p_nom=8.0, carrier="gas", marginal_cost=80.0)
-    n.add("Generator", "gas_b", bus="site", p_nom=12.0, carrier="ocgt", marginal_cost=80.0)
-    n.add("Generator", "oil", bus="site", p_nom=12.0, carrier="diesel", marginal_cost=150.0)
+    n.add(
+        "Generator", "gas_a", bus="site", p_nom=8.0, carrier="gas", marginal_cost=80.0
+    )
+    n.add(
+        "Generator", "gas_b", bus="site", p_nom=12.0, carrier="ocgt", marginal_cost=80.0
+    )
+    n.add(
+        "Generator",
+        "oil",
+        bus="site",
+        p_nom=12.0,
+        carrier="diesel",
+        marginal_cost=150.0,
+    )
     n.add("Link", "import_2", bus0="grid", bus1="site", p_nom=5.0)
     n.add("Link", "import_old", bus0="grid", bus1="site", p_nom=5.0, active=False)
     n.links["eh_role"] = "grid_import"
@@ -756,36 +780,56 @@ def test_largest_unit_builder_trips_every_tied_largest_participant():
 
 def test_fuel_interruption_builder_outages_piped_gas_only():
     n = _fleet()  # oil and solar ride through
-    assert cd.fuel_interruption_outaged(n) == (("Generator", "gas_a"), ("Generator", "gas_b"))
+    assert cd.fuel_interruption_outaged(n) == (
+        ("Generator", "gas_a"),
+        ("Generator", "gas_b"),
+    )
 
 
 @pytest.mark.parametrize("carrier", ["", "hydrogen", "AC"])
 def test_a_fuel_of_unknown_kind_is_refused_not_taken_as_riding_through(carrier):
     n = _fleet()
     n.generators.loc["oil", "carrier"] = carrier
-    with pytest.raises(cd.ContingencyDispatchError, match=re.escape(f"oil ({carrier!r})")):
+    with pytest.raises(
+        cd.ContingencyDispatchError, match=re.escape(f"oil (carrier '{carrier}')")
+    ):
         cd.fuel_interruption_outaged(n)
     # an explicit list skips the builder (G11)
-    got = cd.scenarios_from_entries(n, [{"kind": "fuel_interruption", "frequency_per_year": 1.0,
-                                        "duration_h": 1.0, "outaged": [["Generator", "gas_a"]]}])
+    got = cd.scenarios_from_entries(
+        n,
+        [
+            {
+                "kind": "fuel_interruption",
+                "frequency_per_year": 1.0,
+                "duration_h": 1.0,
+                "outaged": [["Generator", "gas_a"]],
+            }
+        ],
+    )
     assert got[0].outaged == (("Generator", "gas_a"),)
 
 
 def test_an_entry_with_an_unknown_key_is_refused():
-    with pytest.raises(cd.ContingencyDispatchError, match=re.escape("unknown keys ['beta']")):
+    with pytest.raises(
+        cd.ContingencyDispatchError, match=re.escape("unknown keys ['beta']")
+    ):
         cd.scenarios_from_entries(_fleet(), [{"kind": "grid_loss", "beta": 0.1}])
 
 
 def test_an_inactive_critical_load_is_refused_not_dropped():
     n = _site()
     n.loads.loc["dc", "active"] = False
-    assert cd.issues(n, [GRID_LOSS], ["dc"], VOLL) == ["critical_loads: not active: ['dc']"]
+    assert cd.issues(n, [GRID_LOSS], ["dc"], VOLL) == [
+        "critical_loads: not active: ['dc']"
+    ]
 
 
 def _group(members, beta=0.1, name="gas line"):
     from services.adequacy.common_cause import CommonCauseGroup
 
-    return CommonCauseGroup(name=name, kind="gas_supply", members=tuple(members), beta=beta)
+    return CommonCauseGroup(
+        name=name, kind="gas_supply", members=tuple(members), beta=beta
+    )
 
 
 def test_common_cause_frequency_is_beta_times_mean_rate_per_year():
@@ -800,7 +844,11 @@ def test_common_cause_frequency_is_beta_times_mean_rate_per_year():
 @pytest.mark.parametrize(
     "members, rates, needle",
     [
-        (["gas_a", "cooling"], {"gas_a": (1e-4, 1.0)}, "['cooling'] are not participating"),
+        (
+            ["gas_a", "cooling"],
+            {"gas_a": (1e-4, 1.0)},
+            "['cooling'] are not participating",
+        ),
         (["gas_a", "gas_b"], {"gas_a": (1e-4, 1.0)}, "no failure rate for ['gas_b']"),
         ([], {}, "no failure rate for any member"),
     ],
@@ -818,26 +866,53 @@ def test_entries_build_scenarios_and_explicit_outaged_wins():
         n,
         [
             {"kind": "grid_loss", "frequency_per_year": 1.0, "duration_h": 8.0},
-            {"kind": "unit_trip", "name": "trip", "frequency_per_year": 2.0, "duration_h": 4.0},
-            {"kind": "fuel_interruption", "frequency_per_year": 0.5, "duration_h": 24.0},
+            {
+                "kind": "unit_trip",
+                "name": "trip",
+                "frequency_per_year": 2.0,
+                "duration_h": 4.0,
+            },
+            {
+                "kind": "fuel_interruption",
+                "frequency_per_year": 0.5,
+                "duration_h": 24.0,
+            },
             {"kind": "common_cause", "group": "gas line"},
-            {"kind": "grid_loss", "name": "one feeder", "frequency_per_year": 1.0, "duration_h": 2.0,
-             "outaged": [["Link", "import_2"]]},
+            {
+                "kind": "grid_loss",
+                "name": "one feeder",
+                "frequency_per_year": 1.0,
+                "duration_h": 2.0,
+                "outaged": [["Link", "import_2"]],
+            },
         ],
         groups=groups,
         rates=rates,
     )
-    assert [s.name for s in got] == ["grid_loss", "trip", "fuel_interruption", "gas line", "one feeder"]
+    assert [s.name for s in got] == [
+        "grid_loss",
+        "trip",
+        "fuel_interruption",
+        "gas line",
+        "one feeder",
+    ]
     assert got[0].outaged == cd.grid_loss_outaged(n)
     assert got[1].outaged == cd.largest_unit_outaged(n)
     assert got[2].outaged == cd.fuel_interruption_outaged(n)
-    assert got[3].frequency_per_year == pytest.approx(0.1 * 2e-4 * 8760) and got[3].duration_h == 20.0
-    assert got[4].outaged == (("Link", "import_2"),)  # G11: names one import, the other survives
+    assert (
+        got[3].frequency_per_year == pytest.approx(0.1 * 2e-4 * 8760)
+        and got[3].duration_h == 20.0
+    )
+    assert got[4].outaged == (
+        ("Link", "import_2"),
+    )  # G11: names one import, the other survives
     assert cd.issues(n, got, ["dc"], VOLL) == []
 
 
 def test_an_entry_with_nothing_to_outage_or_no_group_is_refused():
-    n = _site()  # no gas unit; the diesel is extendable without p_nom_max, so it has no size
+    n = (
+        _site()
+    )  # no gas unit; the diesel is extendable without p_nom_max, so it has no size
     n.generators.loc["diesel", "carrier"] = "diesel"
     got = cd.scenarios_from_entries(
         n,
@@ -849,7 +924,11 @@ def test_an_entry_with_nothing_to_outage_or_no_group_is_refused():
     msgs = cd.issues(n, got, ["dc"], VOLL)
     assert "scenario 'fuel_interruption'.outaged: nothing is outaged" in msgs
     assert "scenario 'unit_trip'.outaged: nothing is outaged" in msgs
-    with pytest.raises(cd.ContingencyDispatchError, match="no common cause group named 'x'"):
+    with pytest.raises(
+        cd.ContingencyDispatchError, match="no common cause group named 'x'"
+    ):
         cd.scenarios_from_entries(n, [{"kind": "common_cause", "group": "x"}])
-    with pytest.raises(cd.ContingencyDispatchError, match=re.escape("contingency_scenarios[0]")):
+    with pytest.raises(
+        cd.ContingencyDispatchError, match=re.escape("contingency_scenarios[0]")
+    ):
         cd.scenarios_from_entries(n, ["grid_loss"])
