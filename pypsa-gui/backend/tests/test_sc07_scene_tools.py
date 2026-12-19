@@ -655,8 +655,13 @@ class _DenySession:
 def _decide(args, decision="deny", tool_name="site_scene_apply"):
     """The real confirm path (harness.confirm), driven to its end."""
     gen = confirm._confirm_destructive_tool(
-        _DenySession(decision), tool_use_id="tu-1", tool_name=tool_name,
-        args=args, tier="write", tool_results_collector=[], guided=True,
+        _DenySession(decision),
+        tool_use_id="tu-1",
+        tool_name=tool_name,
+        args=args,
+        tier="write",
+        tool_results_collector=[],
+        guided=True,
     )
     frames = []
     try:
@@ -669,11 +674,17 @@ def _decide(args, decision="deny", tool_name="site_scene_apply"):
 def _resume_ids(site_id="campus"):
     """What Resume would list: the caller's own previews still open, read fresh."""
     with chat.scope() as (_db, _user, project, owner):
-        return [p["id"] for p in chat.my_previews(project, owner, site_id) if p["status"] == "open"]
+        return [
+            p["id"]
+            for p in chat.my_previews(project, owner, site_id)
+            if p["status"] == "open"
+        ]
 
 
 def _status(prep):
-    return chat_tools.site_scene_read("campus", prep["proposal_id"])["proposal"]["status"]
+    return chat_tools.site_scene_read("campus", prep["proposal_id"])["proposal"][
+        "status"
+    ]
 
 
 def test_deny_cancels_the_cards_preview_and_resume_offers_nothing(geo):
@@ -699,8 +710,10 @@ def test_deny_after_apply_cancel_or_expiry_is_a_no_op(geo, how, monkeypatch):
     before = None if how == "expired" else _status(prep)
     seen = []
     real = chat.cancel
-    monkeypatch.setattr(chat, "cancel", lambda *a, **k: seen.append(real(*a, **k)) or seen[-1])
-    entries = dict(proposals._entries)
+    monkeypatch.setattr(
+        chat, "cancel", lambda *a, **k: seen.append(real(*a, **k)) or seen[-1]
+    )
+    entries = copy.deepcopy(proposals._entries)
     frames, approved = _decide(_apply_args(prep))
     assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
     assert len(seen) == 1 and seen[0]["changed"] is False
