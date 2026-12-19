@@ -204,7 +204,7 @@ def goal_sources(goal: dict, overridden: set[str] | frozenset[str] = frozenset()
 # computed before the field existed still matches (homer-parity 01a R1).
 OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_share_load",
                             "reserve_share_pv", "reserve_share_wind",
-                            "scuc", "scuc_contingencies", "scuc_response_min",
+                            "scuc", "scuc_contingencies", "scuc_response_min", "contingency_scenarios",
                             "reserve_fast_share", "reserve_fast_response_s", "reserve_fast_duration_min",
                             "reserve_spinning_response_min", "reserve_spinning_duration_min",
                             "firm_power_k", "firm_power_availability_target",
