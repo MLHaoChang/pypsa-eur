@@ -154,3 +154,4 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
   > R10. Run mutants on cable_r, the ingest lines, fault_basis and every swap site. List each survivor with a killing test or an equivalence argument (GK A (59) 2).
   >
   > Amendments since: R5 as above (23:04Z); R1's coordinator is now v90, session_01G7qCuiV2Nioidb4aSaRxM6.
+- 2026-12-19 01:05Z, owner: LG05-NBS109 = (a), NBS Handbook 109 Table 1 EC-H19 α20 cleared (R1); register and clearances rows added.

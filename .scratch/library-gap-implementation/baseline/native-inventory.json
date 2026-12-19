@@ -1,5 +1,5 @@
 {
-  "clearance_keys": 14,
+  "clearance_keys": 15,
   "common_items": [
     "contract/eu-cfd.json",
     "contract/eu-ppa-as-consumed-btm.json",
@@ -268,7 +268,7 @@
       }
     ]
   },
-  "research_register_records": 36,
+  "research_register_records": 37,
   "tariffs": 2,
   "technologies": [
     "battery",

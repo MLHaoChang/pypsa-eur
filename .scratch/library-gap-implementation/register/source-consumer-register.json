@@ -68,8 +68,8 @@
     }
   ],
   "inputs": {
-    ".scratch/gridspine-library-eu/source-register.json": "5c877ee4011e69946c620ae66f04d96579ab357cf57dc5fe373d88299bdd1605",
-    ".scratch/gridspine-library-research/terms/clearances.json": "5f4dd127fba34be6710477e890eda9e7623e20506730ccce78eac603f4e430c6",
+    ".scratch/gridspine-library-eu/source-register.json": "0bc6bba29e2d8f0d75e167d1004b9baf118bbb9c09cd0f2af95e9c9badb706eb",
+    ".scratch/gridspine-library-research/terms/clearances.json": "6ff0f7ea00972e42e76c6798bfb99e3ea90984e61d7f9363f2ac4c99cd73cc0d",
     "gridspine/templates/data/campus_assets.yaml": "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
   },
@@ -892,6 +892,29 @@
       },
       "source_id": "JRC-CETO",
       "title": "JRC Clean Energy Technology Observatory"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Not region-specific (conductor material property); US federal publication"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "NBS-109"
+        ],
+        "dated": "2026-12-19",
+        "record": "common",
+        "scope": null,
+        "stated": "us_government_work_17_USC_105"
+      },
+      "source_id": "NBS-109",
+      "title": "National Bureau of Standards Handbook 109, \"Aluminum Wire Tables\" (Feb. 1972)"
     },
     {
       "admission": "research_only",
