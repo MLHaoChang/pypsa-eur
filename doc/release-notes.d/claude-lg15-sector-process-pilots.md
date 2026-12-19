@@ -1,0 +1,1 @@
+* Docs(pypsa-gui): LG-15 sector process field-gap map for ammonia, hydrogen, mining and DC, plus a read-only mass/energy test of the shipped ammonia template; the H2/NH3 reference pilot stays needs-info until the specific-consumption cells are cleared.
