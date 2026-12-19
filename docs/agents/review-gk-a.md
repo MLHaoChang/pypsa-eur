@@ -196,3 +196,8 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 1. A survivor called equivalent because "the config path validates it" is checked against every entry point of the function. An engine API that takes typed objects directly bypasses the config validator, so the guard still needs a killing test (#2984 F1, extends GK A (59) 2).
 2. A pass or a cut that rests on an assumed physical parameter (e.g. a torsional pulsation share) reads "(assumed <param>)", never plain, the same as AS11B-RVC-1 for X/R (DC chain 08 T2).
 3. A sizing filter that stands in for a battery controller is causal. A zero-phase filter sees the future and under-sizes (DC chain 08 T4).
+
+## Standing rulings (GK A (64), recorded 2026-12-19)
+
+1. An amplitude screen on a mode that bursts excite measures time-locally: the max over segments no longer than the resolution gate's shortest window, stepped finely enough that a burst of that length at any offset reads in full. A whole-window spectral average dilutes a short burst into a pass. Tests include a burst oracle at the window's edges and straddling a segment boundary (#2995 B1/G6).
+2. A band (or row) a screen does not judge (EMT, not_evaluated, unresolved) is not acted on either: one shared predicate decides both what is judged and what is shaped or cut, so an unjudged band never becomes a battery cut through another check's floor (#2995 B2, extends GK A2 (7) subsync_judged).
