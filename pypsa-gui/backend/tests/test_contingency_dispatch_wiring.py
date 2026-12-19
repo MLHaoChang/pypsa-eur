@@ -327,3 +327,17 @@ def test_the_stored_split_sums_to_the_total_exactly(project):
     out = cd.finish(n)["result"]
     assert out["cost"]["normal"] + out["cost"]["emergency"] == out["total"]
     assert out["cost"]["emergency"] == sum(v["cost"] for v in out["scenarios"].values())
+
+
+def test_the_solve_route_reports_the_refusal_by_name(client, install_network, session_state, monkeypatch):
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    install_network(_site())
+    client.get("/api/network/meta")  # resolve the client's session context
+    session_state(client)["solver_config"] = _cfg(contingency_scenarios=[GRID_LOSS])
+    assert client.post("/api/simulation/run").status_code == 200
+    state = session_state(client)
+    state["thread"].join(timeout=90)
+    words = "contingency_refused: critical_loads: the project has no island_config.json"
+    assert str(state["condition"]).startswith(words), state["condition"]
+    status = client.get("/api/simulation/status").json()
+    assert str(status["condition"]).startswith(words), status
