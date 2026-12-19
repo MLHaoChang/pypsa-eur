@@ -3,6 +3,8 @@ The harmonic filter design of a campus run (DC template review 08): the
 four CSVs, the candidate buses and the chosen set in the reactive balance.
 """
 
+import json
+
 import pandas as pd
 import pytest
 
@@ -14,6 +16,7 @@ from gridspine.drivers.campus_study import (
     HARMONIC_FILTER_ENVELOPE_CSV,
     HARMONIC_FILTER_SCAN_CSV,
     harmonic_filter_campus,
+    harmonic_filter_with_basis,
     load_run_campus,
     rank_campus,
 )
@@ -169,3 +172,112 @@ def test_the_transformer_impedance_by_hand():
     pp.create_transformer_from_parameters(net, hv, lv, **kw)
     pp.create_transformer_from_parameters(net, hv, lv, in_service=False, **kw)
     assert _trafo_z(net, hv, lv) == pytest.approx((r / 2, x / 2), rel=1e-12)
+
+
+# ── DC review 08 PR2 (GK A W6): the freshness basis records each effective input ──
+
+
+def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
+    import copy
+    import importlib.util
+    from pathlib import Path
+
+    from gridspine.drivers import campus_study as cs
+    from gridspine.static import harmonic_filter as hf
+    from gridspine.static import harmonic_scan as hs
+
+    spec_ = importlib.util.spec_from_file_location(
+        "thf", Path(__file__).with_name("test_harmonic_filter.py")
+    )
+    thf = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(thf)
+    site = thf._site(spectrum="5: 20, 7: 14")
+    spec = {"campus": {"pcc": {"bus": "PoC", "vn_kv": 33.0}}}
+    band = {"q_min_mvar": -5.0, "q_max_mvar": 5.0}
+    base = cs._filter_basis(site, spec, band)
+    # A stored basis read back from JSON compares equal (NaN cells, numpy types, tuples).
+    assert json.loads(json.dumps(base)) == base == cs._filter_basis(site, spec, band)
+
+    def changed(**over):
+        s = copy.deepcopy(site)
+        sp, qb = over.pop("spec", spec), over.pop("q_band", band)
+        for k, v in over.items():
+            setattr(s, k, v)
+        new = cs._filter_basis(s, sp, qb)
+        return {k for k in base if json.dumps(base[k]) != json.dumps(new[k])}
+
+    units = site.units.copy()
+    units.loc[0, "harmonic_spectrum"] = "5: 21, 7: 14"
+    net = copy.deepcopy(site.net)
+    net.f_hz = 50.0
+    cases = {**site.cases, "min": (400.0, 0.1)}
+    for over, key in (
+        ({"poc": "PCC"}, "poc"),
+        ({"sk_mva": 400.0}, "sk_mva"),
+        ({"i_l_mva": 30.0}, "i_l_mva"),
+        ({"vn_kv": 20.0}, "vn_kv"),
+        ({"standard": "ieee519-2022"}, "standard"),
+        ({"law": "arithmetic"}, "law"),
+        ({"units": units}, "units"),
+        ({"background_pct": {5: 1.0}}, "background_pct"),
+        ({"net": net}, "f_hz"),
+        ({"cases": cases}, "cases"),
+        ({"limit_h": 0.3}, "limit_h"),
+        ({"limit_assumed": True}, "limit_assumed"),
+        ({"buses": [*site.buses, ("MV", 1, 11.0, (0.1, 1.0))]}, "buses"),
+        ({"spec": {"campus": {"pcc": {"bus": "PoC", "vn_kv": 20.0}}}}, "campus_spec"),
+        ({"q_band": {**band, "q_max_mvar": 6.0}}, "q_band"),
+    ):
+        assert changed(**over) == {key}, key
+    # A NaN, an infinity and a missing value are three different values.
+    assert (
+        len({json.dumps(cs._plain_json(v)) for v in (float("nan"), float("inf"), None)})
+        == 3
+    )
+    for module, name, key in (
+        (hf, "DETUNE", "settings"),
+        (hf, "Q_SINGLE", "settings"),
+        (hf, "MVAR_STEPS", "settings"),
+        (hf, "CORNERS", "settings"),
+        (hs, "DH", "screens"),
+    ):
+        with monkeypatch.context() as mp:
+            value = getattr(module, name)
+            mp.setattr(
+                module, name, value * 2 if not isinstance(value, tuple) else value[:-1]
+            )
+            assert changed() == {key}, name
+    assert set(base) == {
+        "poc",
+        "sk_mva",
+        "i_l_mva",
+        "vn_kv",
+        "standard",
+        "law",
+        "units",
+        "background_pct",
+        "campus_spec",
+        "cases",
+        "f_hz",
+        "limit_h",
+        "limit_assumed",
+        "buses",
+        "q_band",
+        "settings",
+        "screens",
+    }
+
+
+def test_a_staging_directory_takes_the_tables_and_the_run_keeps_none(tmp_path):
+    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    design, basis = harmonic_filter_with_basis(str(run), out_dir=staged)
+    assert design.chosen is not None and basis["poc"]
+    for name in (
+        HARMONIC_FILTER_CSV,
+        HARMONIC_FILTER_BRANCHES_CSV,
+        HARMONIC_FILTER_SCAN_CSV,
+        HARMONIC_FILTER_ENVELOPE_CSV,
+    ):
+        assert (staged / name).is_file() and not (run / name).exists()

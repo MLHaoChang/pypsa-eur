@@ -231,7 +231,8 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     (f,) = _by(rows, "filter")
     assert (
         f["source"] == "not sized"
-        and f["governing"] == "not sized yet: filter sizing is not part of this study"
+        and f["governing"]
+        == "not sized: this study has no filter design; run the DC Grid study again"
         and f["rating"] is None
     )
 

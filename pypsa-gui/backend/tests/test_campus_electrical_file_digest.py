@@ -249,6 +249,8 @@ def test_the_staleness_result_is_unchanged(hub, spy):
 def test_the_milp_staleness_hashes_the_least_cost_files_once(hub, monkeypatch, spy):
     run_milp(hub, monkeypatch)
     spy.clear()
+    # Other readers share the memo (the harmonic filter's freshness hashes campus.yaml too): start empty.
+    ce._DIGEST_CACHE.clear()
     d = ce.campus_dir(hub)
     assert ce._milp_stale(hub, d) is False
     first = len(spy)

@@ -70,6 +70,11 @@ two faces" §3 rule 4). The pack holds:
   8-GPU B200 server), 2026 USD at the ECB 2025 average rate (1.13 USD/EUR), so 2026 EUR. Assumed and illustrative:
   the range low is the list price itself, since no public source states the discount large buyers get. Every 2026-12-07 row is unchanged. Read by the GPU-cloud business-case preset. The build
   script is `.scratch/dc-template-coherence-2026-12-10/19b/make_pack_2026-12-13.py`;
+- from version 2026-12-18, the harmonic filter price per fundamental Mvar (`harmonic_filter.investment.*`, basis
+  `per_Mvar`, DC review 08), read by the equipment schedule for a chosen filter set: assumed at twice the per-Mvar
+  cost of the Ei 33 kV 10 Mvar capacitor bank (2025 EUR), range 1x to 3x; lifetime assumed, fixed O&M as the campus
+  capacitor banks (DEA). Every 2026-12-13 row is unchanged. The build script is
+  `.scratch/dc-template-review-2026-11-24/08/make_pack_2026-12-18.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
@@ -227,6 +232,7 @@ are:
 | EUR | EUR/unit (basis `lump`) | ×1 |
 | EUR/km | EUR/km (basis `per_km`) | ×1 |
 | EUR/bay | EUR/bay (basis `per_bay`) | ×1 |
+| EUR/Mvar | EUR/Mvar (basis `per_Mvar`) | ×1 |
 | share/year | share/year (a campus `opex_frac`) | ×1 |
 | USD/kW, CAD/kW, GBP/kW | USD/MW, CAD/MW, GBP/MW (regional packs) | ×1000 |
 | EUR/MWh | EUR/MWh (a variable O&M) | ×1 |

@@ -1,12 +1,11 @@
 {
   "alias_note": "PR #491 keys appear only as aliases (prior_source_ids). No PR #524 identifier exists on master; none is invented. Counts are never summed across the two.",
-  "audited_master": "4cd54a62e087cd09ebef9ef51f28cdcaa02cf31f",
+  "audited_master": "8a7320a3711ef39bc8d0f58f25bb65b08c869214",
   "clearances_without_a_research_record": [
     "EU-C02",
     "cost_dea_energy_transport",
     "cost_dea_industrial_heat",
     "cost_us_atb_2025",
-    "rel-eia861",
     "rel-oeb-scorecard"
   ],
   "common_items": [
@@ -68,7 +67,7 @@
     }
   ],
   "inputs": {
-    ".scratch/gridspine-library-eu/source-register.json": "5c877ee4011e69946c620ae66f04d96579ab357cf57dc5fe373d88299bdd1605",
+    ".scratch/gridspine-library-eu/source-register.json": "2ef73930117bfa8cae51eac78d1c310a05ebd41fbecc4b5e7031d143467e4948",
     ".scratch/gridspine-library-research/terms/clearances.json": "5f4dd127fba34be6710477e890eda9e7623e20506730ccce78eac603f4e430c6",
     "gridspine/templates/data/campus_assets.yaml": "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
@@ -1182,6 +1181,29 @@
       },
       "source_id": "WOMBAT",
       "title": "WOMBAT O&M simulation software"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "US"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "rel-eia861"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "scope": null,
+        "stated": "public_domain_us_government_work"
+      },
+      "source_id": "rel-eia861",
+      "title": "EIA-861 annual utility reliability files (SAIDI/SAIFI/CAIDI, IEEE 1366)"
     }
   ],
   "template_and_study_pins": "per-project pins are runtime data written by services/library/bundle_pins.py; not inventoried as shipped files."

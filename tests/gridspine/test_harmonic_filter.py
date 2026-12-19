@@ -950,3 +950,20 @@ def test_c2s_peak_fails_at_nominal_when_v3_equals_v1():
     assert d["c2_v_rms_ratio"] == pytest.approx(1.0, rel=1e-12)
     assert d["c2_v_peak_ratio"] == pytest.approx(math.sqrt(2), rel=1e-12)
     assert "c2_v_peak_ratio" in d["over"] and d["verdict"] == "fail"
+
+
+def test_a_campus_with_no_harmonic_source_is_not_evaluated_never_a_pass():
+    """
+    No unit at all: IEEE 519 is unknown (``NO_SOURCE``), so without a flagged resonance the step is not
+    evaluated, never "no filter needed" (DC review 08 PR2: the hub campus has no harmonic source).
+    """
+    site = _site()
+    site.units = site.units.iloc[0:0]
+    d = hf.design(site)
+    (row,) = d.rows.to_dict("records")
+    assert row["verdict"] == hf.NOT_EVALUATED
+    assert (
+        row["note"]
+        == f"not evaluated: IEEE 519 is unknown ({hf.NO_SOURCE}) and no resonance flags"
+    )
+    assert d.chosen is None
