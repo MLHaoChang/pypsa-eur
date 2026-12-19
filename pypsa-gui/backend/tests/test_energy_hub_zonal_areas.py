@@ -269,6 +269,7 @@ def _assert_refused_by_name(frozen):
     assert frozen.mc_error is not None and frozen.mc_error.startswith("MC snapshot refused: Store grid_bess: "
                                                                       "eh_bess_role = 'generation_side' takes no smoothing")
     assert frozen.mc_inputs is None and frozen.zonal_inputs is None
+    assert frozen.scope is None  # no grid-area payload, so no v1 unbounded-surplus note for grid_b
     assert "unbounded surplus" not in frozen.mc_error
 
 

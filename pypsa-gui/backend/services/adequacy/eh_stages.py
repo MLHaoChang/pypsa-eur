@@ -819,13 +819,13 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     """
     from services.adequacy.mc import snapshot_inputs
     from services.adequacy.occurrence import OutageRateError
-    from services.solver.bess_roles import StoreRoleError
     from services.adequacy.mc_zonal import (
         CommonMode,
         GridArea,
         ZonalInputs,
         expected_surplus_fraction,
     )
+    from services.solver.bess_roles import StoreRoleError
 
     live = [m for m in scope.link_models
             if m.model not in ("islanded", "excluded")]

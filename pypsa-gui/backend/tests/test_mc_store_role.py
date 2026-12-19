@@ -267,15 +267,39 @@ def test_readiness_names_a_contradicted_store_and_never_shows_its_role_as_set():
     n.storage_units[R.COLUMN] = "load_side"
     r = _bess_roles(n)
     assert r["units"] == {"bess": None, "ups": "load_side"}
-    assert r["missing"] == ["bess"] and r["contradicted"] == ["bess"] and "derived" not in r
+    assert (
+        r["missing"] == ["bess"]
+        and r["contradicted"] == ["bess"]
+        and "derived" not in r
+    )
     # master's payload otherwise, byte for byte (literals read off master's _bess_roles)
-    assert _bess_roles(_split("generation_side")) == {"units": {"bess": "generation_side"}, "missing": [], "flagged": []}
-    assert _bess_roles(_split("both", tier=True)) == {"units": {"bess": "both"}, "missing": [], "flagged": []}
+    assert _bess_roles(_split("generation_side")) == {
+        "units": {"bess": "generation_side"},
+        "missing": [],
+        "flagged": [],
+    }
+    assert _bess_roles(_split("both", tier=True)) == {
+        "units": {"bess": "both"},
+        "missing": [],
+        "flagged": [],
+    }
     assert _bess_roles(_split("", tier=True)) == {
-        "units": {"bess": None}, "missing": ["bess"], "flagged": [], "derived": ["bess"]}
-    assert _bess_roles(_split("")) == {"units": {"bess": None}, "missing": ["bess"], "flagged": []}
+        "units": {"bess": None},
+        "missing": ["bess"],
+        "flagged": [],
+        "derived": ["bess"],
+    }
+    assert _bess_roles(_split("")) == {
+        "units": {"bess": None},
+        "missing": ["bess"],
+        "flagged": [],
+    }
     # a stale unknown value keeps today's None/missing path, never contradicted
-    assert _bess_roles(_split("bogus", tier=True)) == {"units": {"bess": None}, "missing": ["bess"], "flagged": []}
+    assert _bess_roles(_split("bogus", tier=True)) == {
+        "units": {"bess": None},
+        "missing": ["bess"],
+        "flagged": [],
+    }
 
 
 def test_readiness_reads_a_storage_unit_battery_by_its_own_layout():
