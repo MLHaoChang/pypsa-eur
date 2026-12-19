@@ -344,6 +344,7 @@ def _confirm_destructive_tool(
     attention.confirmation(session, pc, tool_use_id, outcome if recorded else 'unavailable')
     if decision == "deny" and tool_name == "site_scene_apply":
         _cancel_denied_scene_preview(args)
+        _reopen_denied_scene_prepare(session, args)
     if decision == "approve" and recorded:
         return True
     if decision == "approve":
@@ -394,6 +395,18 @@ def _cancel_denied_scene_preview(args: dict[str, Any]) -> None:
     except Exception:  # noqa: BLE001 — the Deny is already recorded; fall back to the TTL
         logging.getLogger(__name__).warning(
             "denied site_scene_apply card: its preview was not cancelled", exc_info=True)
+
+
+def _reopen_denied_scene_prepare(session, args: dict[str, Any]) -> None:
+    """Site-scene issue 13: inside a plan, the denied card's prepare step is offered again
+    (`assistant_tasks.reopen_prepare_after_denied_apply`). A failure is logged and never undoes
+    the Deny."""
+    try:
+        from services import assistant_tasks
+        assistant_tasks.reopen_prepare_after_denied_apply(session, args)
+    except Exception:  # noqa: BLE001 — the Deny is already recorded
+        logging.getLogger(__name__).warning(
+            "denied site_scene_apply card: the plan's prepare step was not reopened", exc_info=True)
 
 
 def _deny(tool_use_id: str, tool_name: str, error_kind: str, message: str,

@@ -21,7 +21,7 @@ from harness import confirm, edit_card
 from services import assistant_tasks as tasks, chat_service, chat_tools
 from services.pypsa_service import PyPSAService
 from services.site_scene import chat, proposals, store
-from tests.test_sc07_scene_tools import BOX, SITE, _adopt, _save
+from tests.test_sc07_scene_tools import BOX, SITE, _adopt, _resume_ids, _save
 
 INPUTS = {"greenfield": [BOX]}
 PREPARE = {
@@ -539,3 +539,73 @@ def test_a_denied_card_cancels_its_preview_so_the_same_card_cannot_be_approved_l
     # refused before any card: the cancelled preview is not a card to show
     assert not asked and results[-1]["is_error"] and spy == []
     assert store.read_scene(geo, "campus")["revision"] == 1
+
+
+# ── Site-scene issue 13: a denied apply card re-offers the plan's prepare step ──
+
+BRIEF = {
+    "objective": "Generate the campus buildings for the 2035 study.",
+    "cards": ["capacity", "grid"],
+    "cases": [{"name": "Base"}],
+    "phases": [
+        {"card": "capacity", "steps": ["prep"]},
+        {"card": "grid", "steps": ["apply"]},
+    ],
+}
+
+
+def denied_at_the_card(session, monkeypatch, request_id="scene-deny"):
+    """A brief plan driven to its apply card, and the card denied."""
+    task = plan(request_id=request_id, brief=BRIEF)
+    args = prepared(session, monkeypatch)
+    tasks.continue_at_card(session, task["task_id"])
+    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "deny")
+    assert asked and results[-1]["is_error"]
+    return task["task_id"], args
+
+
+def test_a_denied_apply_card_reopens_the_plans_prepare_step(geo, session, monkeypatch, spy):
+    task_id, args = denied_at_the_card(session, monkeypatch)
+    assert chat_tools.site_scene_read("campus", args["proposal_id"])["proposal"]["status"] == "cancelled"  # issue 11
+    task = tasks._read(task_id)[1]
+    prep, apply = (step(session, name, task_id) for name in ("prep", "apply"))
+    assert prep["status"] == apply["status"] == "pending"
+    assert "result" not in prep and prep["reopened"] == "apply_card_denied"
+    assert task["status"] == "ready" and tasks._next(task)["id"] == "prep"
+    assert session.task_id == task_id and spy == []
+
+
+def test_resume_after_the_deny_offers_nothing_stale(geo, session, monkeypatch, spy):
+    task_id, args = denied_at_the_card(session, monkeypatch, "scene-deny-resume")
+    view = tasks.resume_task(task_id)
+    assert view["next_step"]["id"] == "prep"
+    assert args["proposal_id"] not in json.dumps(view, default=str)
+    assert _resume_ids() == []  # the scene's own Resume offers no preview either
+    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "approve")
+    assert not asked and results[-1]["is_error"] and spy == []
+    assert store.read_scene(geo, "campus")["revision"] == 1
+
+
+def test_a_fresh_prepare_then_a_new_card_completes_the_plan(geo, session, monkeypatch, spy):
+    task_id, old = denied_at_the_card(session, monkeypatch, "scene-deny-again")
+    new = prepared(session, monkeypatch)
+    assert new["proposal_id"] != old["proposal_id"]
+    task = tasks._read(task_id)[1]
+    assert task["status"] == "paused_at_card" and task["pause"]["card"] == "grid"
+    tasks.continue_at_card(session, task_id)
+    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", new, "approve")
+    assert asked and not results[-1].get("is_error") and spy == [new["proposal_id"]]
+    assert step(session, task_id=task_id)["status"] == "completed"
+    assert tasks._read(task_id)[1]["status"] == "completed"
+    assert store.read_scene(geo, "campus")["revision"] == 2
+
+
+def test_a_denied_card_that_is_not_the_plans_next_apply_leaves_the_plan(geo, session, monkeypatch):
+    task = plan(request_id="scene-deny-other", brief=BRIEF)
+    prepared(session, monkeypatch)
+    tasks.continue_at_card(session, task["task_id"])
+    other = dict(chat.prepare(**PREPARE)["apply_with"]["args"])  # a preview the plan did not make
+    before = tasks._read(task["task_id"])[1]
+    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", other, "deny")
+    assert asked and results[-1]["is_error"]
+    assert tasks._read(task["task_id"])[1]["steps"] == before["steps"]

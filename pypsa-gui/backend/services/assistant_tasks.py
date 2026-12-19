@@ -1379,6 +1379,50 @@ def continue_at_card(session, task_id):
     return f"Continue to the {card} card (plan: {task['title']})"
 
 
+# Site-scene issue 13: what a reopened prepare step records (a typed reason, read by tests and views).
+REOPENED_APPLY_DENIED = "apply_card_denied"
+_STEP_ATTEMPT_FIELDS = ("result", "attempt_id", "session_id", "error", "error_kind", "receipt",
+                        "write_outcome", "verified", "claim")
+
+
+def reopen_prepare_after_denied_apply(session, args):
+    """Site-scene issue 13 (GK B option a): a Deny on the plan's own `site_scene_apply` card has
+    cancelled its preview (issue 11), so the plan re-offers the one prepare step its refs name: a
+    fresh preview, then, past the COP-1 boundary pause, a new card. Nothing else changes: a card
+    that is not the plan's next apply step, a harness run or an ended plan is left as it is.
+    Returns the reopened step's id, or None."""
+    task_id = getattr(session, "task_id", None)
+    if not task_id:
+        return None
+    with _LOCK:
+        try:
+            path, task = _read(task_id)
+        except HTTPException:
+            return None
+        if task.get("run") or task["status"] in _ENDED_TASK:
+            return None
+        step = _next(task)
+        if step is None or step["tool"] != SCENE_APPLY or step["status"] != "pending":
+            return None
+        match = _REF.fullmatch(str(step["args"].get("proposal_id", "")))
+        prep = next((s for s in task["steps"] if match and s["id"] == match[1]), None)
+        if prep is None or prep["tool"] != SCENE_PREPARE or prep["status"] != "completed":
+            return None
+        try:
+            expected = _resolve(step["args"], task["steps"])
+        except HTTPException:
+            return None
+        if not _same_args(SCENE_APPLY, expected, args):
+            return None
+        for field in _STEP_ATTEMPT_FIELDS:
+            prep.pop(field, None)
+        prep["status"], prep["reopened"] = "pending", REOPENED_APPLY_DENIED
+        task["status"] = "ready"
+        task.pop("pause", None)
+        _save(path, task)
+        return prep["id"]
+
+
 def resolve_task_step(task_id: str, outcome: str, result: dict | None = None) -> dict:
     """Explicitly confirmed reconciliation; never an automatic write retry.
 
