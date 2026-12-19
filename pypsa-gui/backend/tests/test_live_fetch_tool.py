@@ -656,3 +656,153 @@ def test_a_reused_turn_id_after_a_reset_fails_closed(tool, monkeypatch):
         "live_fetch_budget_exhausted",
         "turn",
     )
+
+
+# --- P9 killing cases ------------------------------------------------------------------
+
+
+def test_a_stale_card_at_approval_refuses_through_the_loop(tool, monkeypatch):
+    """loop.py re-checks the P1 binding after approval (killing H2)."""
+    import uuid
+
+    from harness import loop
+
+    tool.server.route(REG, COUNTRY_PATH, response(page(), "text/html"))
+    real = T.policy.load_allowlist
+    frames, collector = [], []
+    call = {"id": uuid.uuid4().hex, "name": "live_fetch_tariff", "input": COUNTRY}
+    for event, data in loop._dispatch_real_tool_call(tool.session, call, collector):
+        frames.append((event, data))
+        if event == "tool_pending_confirmation":
+            monkeypatch.setattr(
+                T.policy,
+                "load_allowlist",
+                lambda: T.policy.Allowlist("fixture-bumped", real().hosts),
+            )
+            tool.session.record_decision(data["confirmation_token"], "approve")
+    (result,) = [r for r in collector if r.get("type") == "tool_result"]
+    assert result.get("is_error") and T.CARD_STALE in str(result["content"])
+    assert not rows(tool.live, decision="attempt", tool_call_id=call["id"])
+
+
+def test_the_worker_audits_the_loops_tool_call_id(tool):
+    """Each loop step runs in a fresh context copy (iterate_in_threadpool), so
+    the id set for the card is gone after the yield; the loop sets it again
+    for the worker (killing H5)."""
+    import uuid
+
+    from harness import loop
+
+    tool.server.route(REG, COUNTRY_PATH, response(page(), "text/html"))
+    collector = []
+    call = {"id": uuid.uuid4().hex, "name": "live_fetch_tariff", "input": COUNTRY}
+    for event, data in loop._dispatch_real_tool_call(tool.session, call, collector):
+        if event == "tool_pending_confirmation":
+            chat_tools.set_tool_call_id(None)  # what a fresh step's context holds
+            tool.session.record_decision(data["confirmation_token"], "approve")
+    assert rows(tool.live, decision="attempt", tool_call_id=call["id"])
+
+
+@pytest.mark.parametrize("missing", ["session", "user"])
+def test_no_chat_session_or_no_user_is_refused(tool, missing):
+    if missing == "session":
+        chat_tools.set_chat_session(None)
+    else:
+        chat_tools.set_acting_user(None)
+    assert _kind(lambda: T.card(COUNTRY))["error_kind"] == "live_fetch_disabled"
+    assert rows(tool.live, switch_key=T.KEY_NO_CHAT) or missing == "session"
+
+
+@pytest.mark.parametrize("field", ["turn_id", "chat_session_id"])
+def test_budget_left_needs_a_turn_and_a_chat(tool, field):
+    from dataclasses import replace
+
+    ctx = replace(T.context(), **{field: None})
+    with pytest.raises(budgets.BudgetRefused) as info:
+        budgets.Budget(budgets.Caps(), tool.live["sessions"]).left(ctx)
+    assert info.value.budget == "state_unreadable"
+
+
+def test_budget_left_for_an_unknown_org_refuses(tool):
+    import uuid
+    from dataclasses import replace
+
+    ctx = replace(T.context(), org_id=uuid.uuid4())
+    with pytest.raises(budgets.BudgetRefused) as info:
+        budgets.Budget(budgets.Caps(), tool.live["sessions"]).left(ctx)
+    assert info.value.budget == "state_unreadable"
+
+
+def test_budget_left_reads_the_orgs_lowered_caps(tool, second_identity):
+    sessions = tool.live["sessions"]
+    caps = budgets.Caps(org_requests=10**6, org_bytes=10**15)
+    used = budgets.Budget(caps, sessions).left(T.context())
+    req, byt = used["org_requests"]["used"], used["org_bytes"]["used"]
+    budgets.set_org_caps(second_identity["org_id"], req + 50, byt + 50, caps, sessions)
+    budgets.set_org_caps(tool.live["org"], req + 3, byt + 7, caps, sessions)
+    try:
+        left = budgets.Budget(caps, sessions).left(T.context())
+        assert (left["org_requests"]["left"], left["org_bytes"]["left"]) == (3, 7)
+    finally:
+        budgets.set_org_caps(tool.live["org"], None, None, caps, sessions)
+        budgets.set_org_caps(second_identity["org_id"], None, None, caps, sessions)
+
+
+def test_link_store_bounds_exactly(monkeypatch):
+    assert links.TTL == 30 * 60  # the operator doc says 30 minutes
+    now = [0.0]
+    store = links.LinkStore(clock=lambda: now[0])
+    scope = ("chat", "user", "org")
+    kw = dict(
+        url="https://h.test/a", host_id="h", host="h.test", operator="o", path="/a"
+    )
+    first = store.issue(scope, **kw)
+    now[0] = links.TTL  # exactly at expiry: gone
+    assert store.peek(first, scope) is None
+    store.issue(scope, **kw)
+    assert len(store._links) == 1  # the expired one was dropped on issue
+    monkeypatch.setattr(links, "MAX_LINKS", 3)
+    ids = [store.issue(scope, **kw) for _ in range(3)]
+    assert len(store._links) == 3 and store.peek(ids[-1], scope) is not None
+
+
+def test_the_child_takes_only_a_href_and_keeps_an_exact_length_link():
+    from services.library import live_parse as L
+
+    exact = "/" + "x" * (L.LINK_MAX - 1)
+    html_ = (
+        '<link href="/style.pdf"><base href="/base/"><a title="/t.pdf">t</a>'
+        f'<a href href="/second.pdf">s</a><a href="{exact}">e</a>'
+    )
+    found = L.extract(page(html_), "html", D.profile())["links"]
+    assert found == ["/second.pdf", exact]
+
+
+@pytest.mark.parametrize(
+    "links_, fmt, ok",
+    [
+        (["/caf\u00e9"], "html", False),
+        ([""], "html", False),
+        (["/" + "x" * 2047], "html", True),
+        ([], "pdf", True),
+    ],
+    ids=["non-ascii", "empty", "exact-length", "pdf-without-links"],
+)
+def test_the_parent_link_bounds_exactly(links_, fmt, ok):
+    from pydantic import ValidationError
+
+    from services.library import live_parse_sandbox as S
+
+    meta = {
+        "operator": "O",
+        "timezone": "Europe/Berlin",
+        "price_basis": {"vat_included": False, "levies_included": False},
+        "format": fmt,
+        "currency": "EUR",
+    }
+    doc = {"tariff": None, "values": [], "refused": [], "meta": meta, "links": links_}
+    if ok:
+        assert S._Result.model_validate(doc).links == links_
+    else:
+        with pytest.raises(ValidationError):
+            S._Result.model_validate(doc)
