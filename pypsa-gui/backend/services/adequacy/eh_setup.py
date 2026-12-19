@@ -370,7 +370,7 @@ def suggest_eh_setup(n, archetype: str | None = None) -> dict[str, Any]:
     from services.adequacy.eh_readiness import outage_scan
     from services.adequacy.occurrence import resolve_outage_params
 
-    _by_class, missing = outage_scan(n, already_import + proposed_imports)
+    _by_class, missing, refused = outage_scan(n, already_import + proposed_imports)
     attr = {"Generator": "generators", "Link": "links", "StorageUnit": "storage_units"}
     params = {c: resolve_outage_params(n, a) for c, a in attr.items()
               if any(m["class"] == c for m in missing)}
@@ -395,6 +395,20 @@ def suggest_eh_setup(n, archetype: str | None = None) -> dict[str, Any]:
         out["notes"].append(
             f"{cls} '{name}': no outage data — ask the user for outage_rate_value "
             "and mttr_hours.")
+    # LG-13c (GK A (63) C4): a refused basis is its own question — the rate is
+    # there, on a basis no engine reads as forced — never "no outage data".
+    from services.adequacy.occurrence import refused_basis_reason, refused_basis_text
+
+    for r in refused:
+        cls, name, basis = r["class"], r["name"], r["basis"]
+        reason = f"{cls} {refused_basis_reason(name, basis)}"
+        suggestions.append({
+            "kind": "outage_basis", "component_class": cls, "name": name,
+            "current": {"outage_rate_basis": basis},
+            "proposed": None, "reason": reason, "confidence": "high", "action": None})
+        out["notes"].append(
+            f"{cls} {refused_basis_text(name, basis)} — ask the user to restate "
+            "the rate on a valid basis, or clear it.")
 
     # ── the deduplicated, ready-to-run list ────────────────────────────────
     groups: dict[tuple, list[dict]] = {}
