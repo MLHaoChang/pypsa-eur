@@ -1068,9 +1068,10 @@ def active_mask(n, comp: str, P) -> pd.Series:
 
     One case is absorbed, checked up front rather than caught: a known
     PyPSA component the network has no frame for has no assets, so its mask
-    is empty. A name PyPSA does not know is refused by name. What the engine
-    and PyPSA raise for an unknown period, a label that is not a period or a
-    frame without an ``active`` column is refused as ``ReserveMarginError``
+    is empty. A name PyPSA does not know, and a frame without an ``active``
+    column, are refused by name up front. What the engine and PyPSA raise for
+    an unknown period or a label that is not a period (``ValueError``,
+    ``TypeError``, ``KeyError``) is refused as ``ReserveMarginError``
     naming the component and the period, never an all-True mask that would
     credit a later vintage in an earlier period (DC 20 follow-up b, applying
     GK A (60) A1). Any other exception is a bug and propagates as raised."""
@@ -1080,12 +1081,17 @@ def active_mask(n, comp: str, P) -> pd.Series:
         raise ReserveMarginError(
             f"reserve margin: {comp!r} is not a PyPSA component, so which are "
             f"active in period {P} cannot be read")
-    if getattr(n, comp, None) is None:
+    df = getattr(n, comp, None)
+    if df is None:
         return pd.Series(dtype=bool)
+    if "active" not in df.columns:
+        raise ReserveMarginError(
+            f"reserve margin: cannot read which {comp} are active in period "
+            f"{P}: the {comp} table has no 'active' column")
     from services.adequacy import activity as _activity
     try:
         return _activity.active_mask(n, comp, P)
-    except (ValueError, TypeError, AttributeError, KeyError) as exc:
+    except (ValueError, TypeError, KeyError) as exc:
         raise ReserveMarginError(
             f"reserve margin: cannot read which {comp} are active in period "
             f"{P}: {exc}") from exc

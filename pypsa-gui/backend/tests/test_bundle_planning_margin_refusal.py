@@ -23,9 +23,16 @@ def _run(monkeypatch, peaks_error: Exception):
     monkeypatch.setattr(BC, "_solves_the_basis", lambda r, cfg, judged: None)
     monkeypatch.setattr(BC, "_ram_rows", lambda r: ([{"key": "firm_cover_mw"}], None))
     r = BC.StageRun(
-        fork_dir="", fork_name="f", run_id="r", ctx=types.SimpleNamespace(solver_state={}),
-        network_fingerprint="", ledger_keys=[], overrides={}, stop_event=threading.Event(),
-        solve=lambda *a, **k: None)
+        fork_dir="",
+        fork_name="f",
+        run_id="r",
+        ctx=types.SimpleNamespace(solver_state={}),
+        network_fingerprint="",
+        ledger_keys=[],
+        overrides={},
+        stop_event=threading.Event(),
+        solve=lambda *a, **k: None,
+    )
     with pytest.raises(BC.StepRefused) as err:
         BC._run_planning(r)
     return str(err.value)
@@ -37,4 +44,7 @@ def test_a_mask_the_margin_cannot_read_is_refused_in_the_margins_words(monkeypat
 
 
 def test_any_other_value_error_still_names_the_ram_floor(monkeypatch):
-    assert _run(monkeypatch, ValueError("no peak")) == "the RAM firm floor cannot be held: no peak"
+    assert (
+        _run(monkeypatch, ValueError("no peak"))
+        == "the RAM firm floor cannot be held: no peak"
+    )

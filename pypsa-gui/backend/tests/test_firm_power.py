@@ -1239,7 +1239,9 @@ def test_the_margins_mask_on_a_known_component_without_a_frame_is_empty(monkeypa
     from services.adequacy import activity
 
     calls: list = []
-    monkeypatch.setattr(activity, "active_mask", lambda n, comp, period: calls.append(comp))
+    monkeypatch.setattr(
+        activity, "active_mask", lambda n, comp, period: calls.append(comp)
+    )
     out = A.active_mask(types.SimpleNamespace(), "storage_units", "ALL")
     assert out.empty and out.dtype == bool
     assert calls == []
@@ -1248,7 +1250,9 @@ def test_the_margins_mask_on_a_known_component_without_a_frame_is_empty(monkeypa
 @pytest.mark.parametrize("comp", ["no_such_frame", "generator", "storage_unit"])
 def test_the_margins_mask_refuses_a_name_pypsa_does_not_know(comp):
     """B3: a misspelt or unknown component name is refused by name, never read as empty."""
-    with pytest.raises(A.ReserveMarginError, match=rf"'{comp}' is not a PyPSA component.*period ALL"):
+    with pytest.raises(
+        A.ReserveMarginError, match=rf"'{comp}' is not a PyPSA component.*period ALL"
+    ):
         A.active_mask(_fixture(), comp, "ALL")
 
 
@@ -1261,17 +1265,20 @@ def test_the_margins_mask_on_a_present_frame_is_the_engines(monkeypatch):
     assert A.active_mask(n, "generators", "ALL") is want
 
 
-def test_the_margins_mask_lets_an_unexpected_error_propagate(monkeypatch):
+@pytest.mark.parametrize("exc_type", [RuntimeError, AttributeError])
+def test_the_margins_mask_lets_an_unexpected_error_propagate(monkeypatch, exc_type):
     """Only what the engine and PyPSA raise for bad input is refused by name; any other exception is
-    a bug and surfaces by its own type, never as an all-True mask (GK A (60) A1)."""
+    a bug and surfaces by its own type, never as an all-True mask (GK A (60) A1). AttributeError is
+    one: the missing-`active` case it used to signal is refused up front."""
     from services.adequacy import activity
 
     def broken(n, comp, period):
-        raise RuntimeError("boom in the engine")
+        raise exc_type("boom in the engine")
 
     monkeypatch.setattr(activity, "active_mask", broken)
-    with pytest.raises(RuntimeError, match="boom in the engine"):
+    with pytest.raises(exc_type, match="boom in the engine") as err:
         A.active_mask(_fixture(), "generators", "ALL")
+    assert type(err.value) is exc_type
 
 
 def _two_periods() -> pypsa.Network:
@@ -1283,7 +1290,9 @@ def _two_periods() -> pypsa.Network:
 
 
 def test_the_margins_mask_reads_a_known_period():
-    assert A.active_mask(_two_periods(), "generators", 2030).to_dict() == {"late": False}
+    assert A.active_mask(_two_periods(), "generators", 2030).to_dict() == {
+        "late": False
+    }
     assert A.active_mask(_two_periods(), "generators", 2040).to_dict() == {"late": True}
 
 
@@ -1303,7 +1312,8 @@ def test_the_margins_mask_refuses_a_period_the_network_does_not_have():
 )
 def test_the_margins_mask_refuses_a_label_that_is_not_a_period(label, cause):
     with pytest.raises(
-        A.ReserveMarginError, match=rf"cannot read which generators are active in period {label}: "
+        A.ReserveMarginError,
+        match=rf"cannot read which generators are active in period {label}: ",
     ) as err:
         A.active_mask(_fixture(), "generators", label)
     assert type(err.value.__cause__) is cause
@@ -1313,10 +1323,12 @@ def test_the_margins_mask_refuses_a_frame_without_an_active_column():
     n = _fixture()
     n.generators.drop(columns="active", inplace=True)
     with pytest.raises(
-        A.ReserveMarginError, match=r"cannot read which generators are active in period ALL: .*active"
+        A.ReserveMarginError,
+        match=r"cannot read which generators are active in period ALL: "
+        r"the generators table has no 'active' column$",
     ) as err:
         A.active_mask(n, "generators", "ALL")
-    assert isinstance(err.value.__cause__, AttributeError)
+    assert err.value.__cause__ is None
 
 
 def test_the_margins_mask_refuses_a_key_error_by_name(monkeypatch):
@@ -1327,6 +1339,7 @@ def test_the_margins_mask_refuses_a_key_error_by_name(monkeypatch):
 
     monkeypatch.setattr(activity, "active_mask", missing)
     with pytest.raises(
-        A.ReserveMarginError, match=r"cannot read which links are active in period 2030: 'build_year'"
+        A.ReserveMarginError,
+        match=r"cannot read which links are active in period 2030: 'build_year'",
     ):
         A.active_mask(_fixture(), "links", 2030)

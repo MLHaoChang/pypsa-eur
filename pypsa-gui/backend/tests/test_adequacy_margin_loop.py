@@ -1499,10 +1499,12 @@ def test_preflight_names_a_mask_the_margin_cannot_read(
         "reserve margin: cannot read which generators are active in period ALL: stub")
 
 
-def test_a_failed_iterate_names_a_mask_the_margin_cannot_read(
+def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
         client, install_network, monkeypatch):
     """GK A (61) B2: `_margin_out_of_reach` used to read any margin failure as "within reach" (None),
-    leaving the iterate's bare `validation_failed`. The named refusal is now the iterate's condition."""
+    leaving the iterate's bare `validation_failed`, so the loop kept stepping and ended
+    `budget_exhausted` ("raise max_solves"). The named refusal now ends the loop as failed, the
+    study's error naming it, with no advice to raise max_solves."""
     from services.solver import adequacy as SA
 
     real = SA.active_mask
@@ -1526,9 +1528,9 @@ def test_a_failed_iterate_names_a_mask_the_margin_cannot_read(
     monkeypatch.setattr(SA, "active_mask", mask)
     _setup(client, install_network, reserve_margin=0.10)
 
-    _start(client, max_solves=2)
+    _start(client, max_solves=4)
     body = _poll(client)
-    conditions = [str(it["condition"]) for it in body["iterations"]]
-    assert conditions and all(
-        c == "reserve margin: cannot read which generators are active in period ALL: stub"
-        for c in conditions), conditions
+    assert body["status"] == "failed", body
+    assert body["error"] == (
+        "reserve margin: cannot read which generators are active in period ALL: stub")
+    assert body.get("advice") is None and "max_solves" not in body["verdict"], body

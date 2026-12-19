@@ -389,10 +389,11 @@ def start_margin_loop(
             with lock:
                 f = reserve_margin_facts(
                     n, dataclasses.replace(base_cfg, reserve_margin=float(m)))
-        except ReserveMarginError as exc:
-            # The margin cannot read the network: that, by name, is why the
-            # solve failed, never "within reach" (DC 20 b).
-            return str(exc)
+        except ReserveMarginError:
+            # The margin cannot read the network: never "within reach". It
+            # ends the loop by name (the controller records a raising solve
+            # as failed and stops), never "raise max_solves" (DC 20 b).
+            raise
         except Exception:                                     # noqa: BLE001
             return None
         if not f:
