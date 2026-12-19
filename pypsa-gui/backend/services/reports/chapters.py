@@ -68,7 +68,9 @@ NO_STUDY_LOAD = ("no current high-resolution load run is available for this proj
 NO_STUDY_TIME_BASE = ("the time base and its fidelity could not be read for this project: they are not "
                       "established")
 #: The four-stage BESS sizing (DC chain 19) has no stored source yet; its rows are stated, never filled.
-NO_BESS_SIZING = ("Four-stage BESS sizing is not reported here yet: not established (no sizing result is read by this report)")
+NO_BESS_SIZING = ("Four-stage BESS requirement: not run in this server session, so there is no stored requirement table "
+                  "to show here (the record is kept in memory and a restart clears it). This report does not start a "
+                  "sizing run.")
 NO_STUDY_LIMITATIONS = ("no study-chain record for this project: its limitations are not established")
 
 NO_INVESTMENT = ("no investment case has been stored for this project: run it from the "
@@ -1023,7 +1025,7 @@ def study_inputs_disclosures(payload: dict) -> list[str]:
     return out
 
 
-def study_load_payload(view: dict | None) -> dict | None:
+def study_load_payload(view: dict | None, bess_record: dict | None = None) -> dict | None:
     """DC 07's stored smoothing run (``load_smoothing_view.state_view``), only for a current run; None for
     none, stale or an unreadable view. Its rows are stored as computed."""
     if not isinstance(view, dict) or view.get("state") != "current" \
@@ -1035,7 +1037,7 @@ def study_load_payload(view: dict | None) -> dict | None:
             "soc_band": view.get("soc_band"), "soc_source": view.get("soc_source"),
             "ramp_as_run": view.get("ramp_as_run"), "windows": len(view.get("windows") or []),
             "schedule_note": view.get("schedule_note"), "notes": [str(n) for n in view.get("notes") or []],
-            "bess_sizing": None}
+            "bess_sizing": None, **bess_payload(bess_record)}
 
 
 def study_load_reason(view: dict | None) -> str:
@@ -1057,12 +1059,25 @@ def study_load_reason(view: dict | None) -> str:
     return f"{words}: not established. {own}".strip()
 
 
+_DEFUSE = str.maketrans({"*": "\u2217", "`": "\u2035", "[": "\uff3b"})
+
+
+def _defuse(text: str) -> str:
+    """Stored free text printed as data: the report writer's inline markup (bold, italic, code, link) is turned
+    into look-alike characters so a stored note can never format the report or add a link."""
+    return text.translate(_DEFUSE)
+
+
+def _t(value: Any) -> str:
+    return _defuse(F.fmt_text(value))
+
+
 def _stored(value: Any, unit: str | None = None) -> str:
-    """A stored value as stored (``repr`` of the float, never rounded again); None is not established."""
+    """A stored value as stored (``str`` of the number, never rounded again); None is not established."""
     if value is None:
         return F.NOT_ESTABLISHED
-    text = repr(value) if isinstance(value, (int, float)) else F.fmt_text(value)
-    return f"{text} {unit}" if unit else text
+    text = _t(value)
+    return f"{text} {_defuse(str(unit))}" if unit else text
 
 
 def study_load_table(payload: dict, source_path: str):
@@ -1077,9 +1092,113 @@ def study_load_table(payload: dict, source_path: str):
                      _stored(r.get("floor"), r.get("unit")), "closed form",
                      f"simulated {_stored(r.get('simulated'), r.get('unit'))}, "
                      f"{F.fmt_text(r.get('status'))}" + (f". {r['reason']}" if r.get("reason") else "")])
+    rows += payload.get("bess_rows") or []
     return EvidenceTable(table_id=STUDY_LOAD, columns=["Quantity", "Value", "Basis", "Note"], rows=rows,
                          caption="Battery operating requirements from the high-resolution load windows",
                          source_path=source_path)
+
+
+def _obj(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _items(value: Any) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _bess_group(intent: str, gname: Any, group: dict, rows: list, lines: list) -> None:
+    where = f"{_t(intent)} / {_t(gname)}"
+    if group.get("note"):
+        lines.append(f"{where}: {_t(group['note'])}")
+    for key, q in _obj(group.get("quantities")).items():
+        q = _obj(q)
+        sized = q.get("status") == "sized"
+        basis = (f"set by stage {_stored(q.get('binding_stage'))}" if sized
+                 else f"not sized: {_t(q.get('reason'))}")
+        held = ""
+        if q.get("held") is not None:
+            held = f"held {_stored(q['held'], q.get('unit'))}"
+            if q.get("shortfall") is not None:
+                held += f", shortfall {_stored(q['shortfall'], q.get('unit'))}"
+        rows.append([f"{where}: {_t(q.get('label', key))}",
+                     _stored(q.get("value"), q.get("unit")) if sized else "not sized", basis,
+                     held or F.NOT_ESTABLISHED])
+    a = group.get("availability")
+    if isinstance(a, dict):
+        line = (f"{where}: {_t(a.get('label'))}: {_stored(a.get('value_pct'), '%')} with "
+                f"{_stored(a.get('strings'))} strings against a target of {_stored(a.get('target_pct'), '%')}")
+        if a.get("indicative"):
+            line += "; indicative only"
+        for k in ("verdict_note", "note"):
+            if a.get(k):
+                line += f". {_t(a[k])}"
+        lines.append(line)
+
+
+def bess_payload(rec: dict | None) -> dict:
+    """The load chapter's BESS requirement rows and lines from ``intent_jobs.bess_requirements`` (DC 19's stored
+    table, ``bess_four_stage`` SCHEMA 1), read as stored: nothing is recomputed, no job is started, and the
+    figures are outside the staleness check. Any schema other than the int 1 is named unknown and shows no
+    figures; no record in this server process says so."""
+    if not isinstance(rec, dict):
+        return {"bess_rows": [], "bess_lines": [NO_BESS_SIZING]}
+    lines = [f"BESS requirement from comparison {_t(rec.get('job_id'))}, finished "
+             f"{_t(rec.get('finished_at'))} (status {_t(rec.get('status'))}), as stored: not covered "
+             "by the report's staleness check; currency not checked here."]
+    rows: list[list[str]] = []
+    intents = rec.get("intents")
+    if not isinstance(intents, list):
+        return {"bess_rows": [], "bess_lines": lines + ["The stored BESS requirement could not be read."]}
+    for entry in intents:
+        entry = _obj(entry)
+        name, table = entry.get("intent"), entry.get("bess_requirement")
+        tag = f"Intent {_t(name)}"
+        if table is None:
+            lines.append(f"{tag}: no requirement table is held (its loop solved no round, or was aborted or "
+                         "failed): not established.")
+        elif not isinstance(table, dict):
+            lines.append(f"{tag}: the stored requirement could not be read.")
+        elif "refused" in table and "schema" not in table:
+            lines.append(f"{tag}: refused: {_t(table['refused'])}")
+        elif type(table.get("schema")) is not int or table["schema"] != 1:
+            lines.append(f"{tag}: unknown schema ({_t(table.get('schema'))}); no figures shown.")
+        else:
+            lines += [f"{tag}: {_t(n)}" for n in _items(table.get("notes"))]
+            for gname, group in _obj(table.get("groups")).items():
+                _bess_group(str(name), gname, _obj(group), rows, lines)
+    return {"bess_rows": rows, "bess_lines": lines}
+
+
+_RAM_RECORD_KEYS = (("target_availability", "Target availability"), ("floor", "Floor"), ("check", "Check"))
+
+
+def _record_value(value: Any) -> str:
+    import json
+
+    if isinstance(value, (dict, list)):
+        try:
+            return _defuse(json.dumps(value, ensure_ascii=False, default=str))
+        except (TypeError, ValueError, RecursionError):
+            return "could not be shown"
+    return _stored(value)
+
+
+def ram_record_lines(src: dict | None) -> list[str]:
+    """The study-chain RAM stage record (``scenario_bundle_ram.json``) as stored: run, artefact, target, floor,
+    check. None (no file) adds nothing; a file that could not be read says so."""
+    if not isinstance(src, dict):
+        return []
+    rec = src.get("record")
+    if not isinstance(rec, dict):
+        return ["The study-chain RAM stage record (scenario_bundle_ram.json) could not be read."]
+    out = [f"Study-chain RAM stage record, run {_stored(rec.get('run_id'))}, artefact "
+           f"{_stored(rec.get('artefact_id'))}, as stored: not covered by the report's staleness check."]
+    for key, label in _RAM_RECORD_KEYS:
+        v = rec.get(key)
+        form = "" if key == "target_availability" or v is None or isinstance(v, dict) \
+            else " (stored in an unexpected form)"
+        out.append(f"{label}: {_record_value(v)}{form}")
+    return out
 
 
 def study_load_disclosures(payload: dict) -> list[str]:
@@ -1088,8 +1207,7 @@ def study_load_disclosures(payload: dict) -> list[str]:
     if payload.get("schedule_note"):
         out.append(str(payload["schedule_note"]))
     out += payload["notes"]
-    if payload.get("bess_sizing") is None:
-        out.append(NO_BESS_SIZING)
+    out += payload.get("bess_lines") or [NO_BESS_SIZING]
     return out
 
 
@@ -1219,7 +1337,7 @@ def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
     return [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows]
 
 
-def study_ram_payload(kind: str, src: dict | None) -> dict | None:
+def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -> dict | None:
     """One RAM chapter's payload from the live read, only for state ``current`` and the expected shape; None
     otherwise (the reason says which). Rows are kept as stored; nothing is derived."""
     if not isinstance(src, dict) or src.get("state") != "current" or not isinstance(src.get("figures"), dict):
@@ -1231,7 +1349,8 @@ def study_ram_payload(kind: str, src: dict | None) -> dict | None:
         nc = figs.get("not_credited")
         if rows is None or not isinstance(nc, list):
             return None
-        return {**ident, "rows": rows, "not_credited": nc}
+        return {**ident, "rows": rows, "not_credited": nc,
+                **({"stage_record_lines": lines} if (lines := ram_record_lines(record)) else {})}
     if kind == STUDY_RAM_FMECA:
         rows = _ram_rows(figs, "rows", kind)
         if rows is None or any(k not in figs for k in _RAM_FMECA_KEYS) or not isinstance(figs["assumptions"], list):
@@ -1363,6 +1482,7 @@ def study_ram_disclosures(payload: dict) -> list[str]:
         out.append("Flagged by the worksheet as single points of failure: "
                    + ("; ".join(F.fmt_text(n) for n in payload["spofs"]) or "none")
                    + ". The table lists the worksheet rows carrying that flag.")
+    out += payload.get("stage_record_lines") or []
     if "not_credited" in payload and payload["not_credited"]:
         out.append("Not credited in the diagram: " + "; ".join(
             f"{F.fmt_text(nc.get('name'))} ({F.fmt_text(nc.get('note'))})" for nc in payload["not_credited"]))

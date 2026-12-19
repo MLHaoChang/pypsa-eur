@@ -3,7 +3,7 @@
 
 # 33 Report chapters: method, inputs, load and RAM
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: GK B + GK A (numbers)
@@ -53,3 +53,5 @@ PR4 (#2863), 2026-12-18: the RAM chapters are in (study_ram_rbd, study_ram_fmeca
 - BESS requirement rows in the load chapter: wait for #2840 (DC 19 PR2) to merge; read schema 1 only, any other value named "unknown", never start a job or recompute, no persisted record reads "not established".
 - The study-chain RAM stage record (`scenario_bundle_ram.json`: run_id, artefact_id, target availability, floor, check) as a stored-run source for the RAM chapters: not in PR4 (GK A (59)); follow-up.
 - Maintenance note from #2853 prints as stored when the worksheet payload carries `maintenance_note`; nothing to do here once #2853 lands, beyond a check that its key name is `maintenance_note`.
+
+PR5, 2026-12-19: the stored BESS requirement rows are in the load chapter (schema 1 only), the study-chain RAM stage record prints in the RBD chapter, and `maintenance_note` is confirmed and tested as stored. Chapters in the report: method, inputs, time base, load (with BESS), RAM x3 (RBD with the stage record), limitations. Status done.
