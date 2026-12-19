@@ -82,10 +82,6 @@ EXPECTED = {
         "ccgt.investment.vom": (Decimal("3.33"), "USD/MWh", Decimal("3.33"), "2023"),
     },
 }
-# the cell role each existing gas-genset field cites, per region, and the CCGT one beside it
-LOCATOR_FIELDS = {
-    "uk": {"overnight": ("D8", "D20"), "fom": ("34", "36")},
-}
 
 
 @pytest.fixture(autouse=True)
@@ -254,22 +250,46 @@ def test_l1_new_vom_units_map_each_currency_to_itself_only():
 # -- L3 convention parity ------------------------------------------------------------------------
 
 
-def test_l3_uk_ccgt_cites_the_same_cell_roles_as_the_existing_ocgt_rows():
-    cells = _cells(NEW, "uk")
+def _roles(region: str, tech: str, parameter: str) -> set[str]:
+    """The source-cell role each row cites, stripped of its technology/column/case."""
+    out = set()
+    for c in _cells(NEW, region):
+        if c["key"] != f"{tech}.investment.{parameter}":
+            continue
+        loc = c["locator"]
+        if region == "uk":  # "sheet ... cell AH8 (Pre-development Cost, Medium; ...)"
+            out.add(loc.split("(", 1)[1].split(";", 1)[0])
+        elif region == "ca_federal":  # "...; Field=Overnight Capital Cost"
+            out.add(loc.rsplit("Field=", 1)[1])
+        else:  # "Table 1-2 ..., Case N (...), Capital Cost"
+            out.add(loc.rsplit("), ", 1)[1])
+    return out
 
-    def locators(key):
-        return sorted(c["locator"] for c in cells if c["key"] == key)
 
-    # overnight = pre-development + construction (no Infrastructure); FOM = fixed O&M + insurance
-    for tech in ("gas-genset", "ccgt"):
-        over = locators(f"{tech}.investment.overnight")
-        assert any("Pre-development" in s for s in over) and any(
-            "Construction" in s for s in over
-        )
-        assert not any("Infrastructure" in s for s in over)
-        fom = locators(f"{tech}.investment.fom_share")
-        assert any("Fixed O&M" in s for s in fom) and any("Insurance" in s for s in fom)
-        assert not any("Connection" in s for s in fom)
+@pytest.mark.parametrize("region", sorted(REGIONS))
+def test_l3_each_ccgt_field_cites_the_same_cell_roles_as_the_existing_gas_row(region):
+    for parameter in ("overnight", "fom_share", "lifetime"):
+        gas = _roles(region, "gas-genset", parameter)
+        if not gas:  # the US study states no lifetime for either
+            assert not _roles(region, "ccgt", parameter)
+            continue
+        assert _roles(region, "ccgt", parameter) == gas, (region, parameter)
+    # the literal roles, so a change to the existing rows is also seen
+    expected = {
+        "uk": (
+            {"Pre-development Cost, Medium", "Construction Cost, Medium"},
+            {"Fixed O&M", "Insurance"},
+        ),
+        "ca_federal": (
+            {"Overnight Capital Cost"},
+            {"Fixed O&M Cost", "Overnight Capital Cost"},
+        ),
+        "us_federal": ({"Capital Cost"}, {"Fixed O&M Cost", "Capital Cost"}),
+    }[region]
+    assert _roles(region, "ccgt", "overnight") == expected[0]
+    assert _roles(region, "ccgt", "fom_share") == expected[1]
+    for c in _cells(NEW, region):
+        assert "Infrastructure" not in c["locator"] and "Connection" not in c["locator"]
 
 
 def test_l3_ca_ccgt_overnight_excludes_the_connection_field_like_the_ocgt_row():
@@ -336,28 +356,104 @@ def test_l7_l8_the_default_per_region_is_the_new_version_and_a_pinned_read_keeps
     out = pricing.price_from_pack(
         _net(), "generators", "g", "onwind", version=OLD, region=region
     )
-    assert out["pack_version"] == f"{OLD}+{region}" if "pack_version" in out else True
+    assert out["pack_version"] == f"{OLD}+{region}"
+    assert out["pack_hash"] == D.load_defaults_pack(OLD, region=region).hash
     new = pricing.price_from_pack(
         _net(), "generators", "g", "onwind", version=NEW, region=region
     )
     assert new["currency"] == out["currency"] == REGIONS[region]
 
 
-def test_l7_no_reader_outside_the_loader_asks_for_a_region_without_a_version():
-    import re
+_VERSIONED_CALLS = {"load_defaults_pack": 0, "price_from_pack": None, "pack_prices": 0}
 
+
+def _unversioned_region_calls(source: str) -> list[int]:
+    """Lines of calls that pass `region` but no usable version: the version is missing, the
+    constant None, or a name the module assigns None."""
+    import ast
+
+    tree = ast.parse(source)
+    none_names = {
+        t.id
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign)
+        and isinstance(n.value, ast.Constant)
+        and n.value.value is None
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+    bad = []
+    for n in ast.walk(tree):
+        if not isinstance(n, ast.Call):
+            continue
+        f = n.func
+        name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+        if name not in _VERSIONED_CALLS:
+            continue
+        kws = {k.arg: k.value for k in n.keywords}
+        pos = _VERSIONED_CALLS[name]
+        has_region = "region" in kws or (name == "pack_prices" and len(n.args) > 1)
+        if not has_region:
+            continue
+        version = kws.get("version")
+        if version is None and pos is not None and len(n.args) > pos:
+            version = n.args[pos]
+        if (
+            version is None
+            or (isinstance(version, ast.Constant) and version.value is None)
+            or (isinstance(version, ast.Name) and version.id in none_names)
+        ):
+            bad.append(n.lineno)
+    return bad
+
+
+def test_l7_the_guard_kills_the_literal_and_the_variable_forms():
+    assert _unversioned_region_calls("load_defaults_pack(region='uk')") == [1]
+    assert _unversioned_region_calls("load_defaults_pack(None, region='uk')") == [1]
+    assert _unversioned_region_calls(
+        "v = None\nload_defaults_pack(v, region='uk')"
+    ) == [2]
+    assert _unversioned_region_calls(
+        "price_from_pack(n, 'c', 'g', 't', version=None, region='uk')"
+    ) == [1]
+    assert _unversioned_region_calls(
+        "v = None\nprice_from_pack(n, 'c', 'g', 't', version=v, region='uk')"
+    ) == [2]
+    assert _unversioned_region_calls(
+        "price_from_pack(n, 'c', 'g', 't', region='uk')"
+    ) == [1]
+    assert _unversioned_region_calls("pack_prices(None, 'uk')") == [1]
+    assert _unversioned_region_calls("load_defaults_pack(version, region=r)") == []
+    assert (
+        _unversioned_region_calls(
+            "price_from_pack(n, 'c', 'g', 't', version=v, region=r)"
+        )
+        == []
+    )
+
+
+def test_l7_the_readers_take_the_version_as_a_required_argument():
+    import inspect
+
+    from services.adequacy import dc_backup
+
+    for fn in (pricing.price_from_pack, dc_backup.pack_prices):
+        param = inspect.signature(fn).parameters["version"]
+        assert param.default is inspect.Parameter.empty, fn.__name__
+
+
+def test_l7_no_reader_outside_the_loader_asks_for_a_region_without_a_version():
     root = Path(D.__file__).resolve().parents[3]
     offenders = []
     for path in root.rglob("*.py"):
         rel = path.relative_to(root).as_posix()
-        if (
-            rel.startswith(("tests/", "services/library/defaults_pack/loader.py"))
-            or ".pixi" in rel
-        ):
+        if rel.startswith("tests/") or ".pixi" in rel or "node_modules" in rel:
             continue
-        for m in re.finditer(
-            r"load_defaults_pack\(\s*(?:region\s*=|None\s*,\s*region\s*=)",
-            path.read_text(encoding="utf-8", errors="ignore"),
-        ):
-            offenders.append(rel)
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if "region" not in text:
+            continue
+        try:
+            offenders += [f"{rel}:{n}" for n in _unversioned_region_calls(text)]
+        except SyntaxError:
+            continue
     assert offenders == []
