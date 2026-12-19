@@ -3,7 +3,7 @@
 
 # SC-07 — integrated AI guidance and project-flow continuity
 
-Status: ready-for-agent; S1-S6 confirmed on master and the S7 journey shots taken (sc-07/record.md, PR pending); adopt stays in Site 3D with chat pointing there (SC07-ADOPT-1, no longer held); left: V95 untested and the partial V rows listed in the record, issue 11, the real-provider evaluation
+Status: ready-for-agent; S1-S6 confirmed on master and the S7 journey shots taken (sc-07/record.md, PR pending); adopt stays in Site 3D with chat pointing there (SC07-ADOPT-1, no longer held); V95 and the V-row gaps tested by `tests/test_sc07_v_*_gaps.py` (record.md, each proven row with a killed mutant); left: V61, V63, V66, V67, V68, V70, V72, V91, V94, V98 partial with their reasons in the record (V98: issue 12), issue 11, the real-provider evaluation
 Model: Opus
 Type: task
 Dependencies: accepted SC-00 N contracts; develop native adapters with SC-01–SC-03, optional adapters only when their respective engine gates pass
@@ -58,6 +58,20 @@ Follow optional-site-workflow.md through optional coordinate-gated creation, cam
 Implement the example intent-to-effect contract in ai-guided-project-flow.md and V91–V98: guided creation, building/placement adjustments, exact multi-load/facility associations, PV/battery placement, supported native process/connection and parameter edits, and evidence-grounded channel mapping. Separate scene, model and display effects, ask about ambiguous output/connection wording, reuse normal native edit cards and exact scene proposals, and show truthful partial receipts. Unsupported tools/fields retain named refusal/editor fallback. This is a required guided adjustment path, not a read-only explainer.
 
 ## Comments
+
+### 2026-12-19: GK B (107) plan GO for the V-row gaps package (tests only)
+
+Conditions, each answered in the package's PR:
+- G1 real paths, no mirrors: tool dispatchers, the harness loop with the scripted provider, the routes; no monkeypatch of a guard.
+- G2 one mutant per row at the guard's call site; a row → mutant → killed table in the PR body; a row whose test kills none stays partial.
+- G3 "nothing written" compares the model fingerprint, the scene revision, the proposals store and the component counts (V64, V67, V92–V97).
+- G4 V64 TTL by a moved time source, both sides pinned (TTL−1 applies, TTL+1 is `proposal_expired`).
+- G5 V63: GET /flow compared byte for byte; no TOOL_ROUTES entry matches a flow acknowledge route, over the real catalogue.
+- G6 V71 flips only once the adopt ui-pointer fragment is on master.
+- G7 V98: the unknown-action defect is issue 12; the row stays partial; no product fix.
+- G8 fixtures in the real writers' shapes; access loss is a real membership removal.
+- G9 harness-seam tests in `pypsa-gui/backend/tests`.
+- G10 record.md flips only what each test checks; every partial row says why.
 
 ### 2026-11-05: triage sweep (AA-FILL-2), role ready-for-agent
 
