@@ -5,7 +5,7 @@
 
 Baseline: master `1c98dfb1c821565ea23cd70be7e08ce2b9e7c4f0`. Overlap checked: `docs/agents/outsourced.md` has no tariff row; open PRs #2911 and #2936 do not touch `urdb.py`, `tariff_engine.py` or the tariff tests.
 
-**Decision: NEEDS INFO (rights).** The schedule below is a sound candidate, but admitting any value needs an owner rights clearance, and the bill can only be "complete" for the delivery charges with named exclusions. No value is admitted by this record; the numeric oracle table is held back until the clearance.
+**Decision: NEEDS INFO (rights), then owner decision LG09-LIPA = A (user-scoped only): proceed with a synthetic fixture; no LIPA or URDB value ships.** The schedule below is a sound candidate, but admitting any value needs an owner rights clearance, and the bill can only be "complete" for the delivery charges with named exclusions. No value is admitted by this record; the numeric oracle table is held back until the clearance.
 
 ## Candidate
 

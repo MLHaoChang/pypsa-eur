@@ -36,7 +36,7 @@ def compare_to_official(record: dict, official: dict) -> list[str]:
         if len(urdb) != len(want):
             out.append(f"{key}.periods")
             continue
-        out += [f"{key}.{i}" for i, (a, b) in enumerate(zip(urdb, want)) if abs(a - b) > tol]
+        out += [f"{key}.{i}" for i, (a, b) in enumerate(zip(urdb, want)) if round(abs(a - b), 9) > tol]
     return out
 
 

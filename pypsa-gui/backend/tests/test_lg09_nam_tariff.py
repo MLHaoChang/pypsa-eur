@@ -81,8 +81,7 @@ def test_lg09_01_a_folded_rider_is_disclosed_not_silent():
     assert _bill(tariff).per_item["energy"] == pytest.approx(2037.00, abs=CENT)
 
 
-@pytest.mark.parametrize("delta,matches", [(0.0, True), (4.9e-5, True), (5.1e-5, False)])
-def test_lg09_01_recipe_tolerance_is_a_literal(delta, matches):
+def _recipe():
     import importlib.util
 
     path = (pathlib.Path(__file__).resolve().parents[3] / ".scratch"
@@ -90,10 +89,21 @@ def test_lg09_01_recipe_tolerance_is_a_literal(delta, matches):
     spec = importlib.util.spec_from_file_location("lg09_recipe", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("kind,period,base,delta,matches", [
+    ("energy", 1, 0.05, 5.0e-5, True), ("energy", 1, 0.05, 4.9e-5, True),
+    ("energy", 1, 0.05, 5.1e-5, False),
+    ("demand", 1, 40.0, 5.0e-3, True), ("demand", 1, 40.0, 4.9e-3, True),
+    ("demand", 1, 40.0, 5.1e-3, False)])
+def test_lg09_01_recipe_tolerance_is_a_literal(kind, period, base, delta, matches):
+    mod = _recipe()
     assert mod.ENERGY_TOL == 5e-5 and mod.DEMAND_TOL == 5e-3
     official = {"energy": [0.01, 0.05, 0.03], "demand": [0.0, 40.0, 10.0]}
-    official["energy"][1] += delta
-    assert mod.compare_to_official(_record(), official) == ([] if matches else ["energy.1"])
+    official[kind][period] = base + delta
+    assert mod.compare_to_official(_record(), official) == (
+        [] if matches else [f"{kind}.{period}"])
 
 
 def test_lg09_03_unsupported_minimum_and_a_folded_rider_together_give_no_total():
@@ -116,6 +126,47 @@ def test_lg09_04_a_usd_tariff_is_refused_for_a_cad_or_eur_project_without_conver
         msg = tariff_currency_mismatch(tariff, cur)
         assert msg is not None and "priced in USD" in msg and "Nothing is converted" in msg
     assert tariff_currency_mismatch(tariff, "USD") is None
+
+
+def test_a_tier_with_only_an_adj_bills_the_adj():
+    rec = _record()
+    rec["energyratestructure"][1] = [{"adj": 0.07, "unit": "kWh"}]
+    tariff, _, _ = U.urdb_to_tariff(rec, name="syn")
+    assert 0.07 in {round(p.rate, 6) for it in tariff.items if it.id == "energy"
+                    for p in it.periods}
+
+
+def test_a_no_adj_import_stores_the_same_item_bytes_as_master():
+    """The whole stored item (payload, meta and the digest over both) of a record with
+    no adj equals master's: the digest below was computed with master's urdb.py."""
+    from services.library import items as I
+
+    rec = _record()
+    for per in rec["energyratestructure"]:
+        for t in per:
+            t.pop("adj")
+    tariff, _, notes = U.urdb_to_tariff(rec, name="syn")
+    meta = {"source": "urdb", "provider": "OpenEI URDB", "notes": notes, "description": None}
+    digest = I.prepare_item("tariff", "syn", tariff.model_dump(mode="json"), meta).digest
+    assert digest == "bbacbb5fdc953e5a5f9b5c2fbcea03abc91591c841cef42685d78de2debe0564"
+
+
+def test_lg09_01_the_rider_note_reaches_the_chat_import_and_read_back(
+        client, install_network, tmp_projects_dir):
+    from services import chat_tools, upload_service
+    from tests.fixtures.investment_case.edge_15min import build_edge_15min
+
+    install_network(build_edge_15min(), name="P")
+    (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
+    (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
+    up = upload_service.add_upload("P", json.dumps({"items": [_record()]}).encode(),
+                                   "rate.json", "application/json")
+    out = chat_tools.DISPATCHERS["import_urdb_tariff"](file_id=up.file_id, name="syn_nam",
+                                                       valid_from="2026-01-01")
+    assert "rider_adj_folded_into_rate:energyratestructure" in out["notes"]
+    assert all(len(n) < 80 for n in out["notes"])
+    got = chat_tools.DISPATCHERS["get_library_item"](kind="tariff", name="syn_nam")
+    assert "rider_adj_folded_into_rate:energyratestructure" in got["meta"]["notes"]
 
 
 def test_the_import_changes_no_stored_tariff_bytes():

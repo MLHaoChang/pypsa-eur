@@ -3,7 +3,7 @@
 
 # LG-09: Add one complete US C&I tariff and stage Canadian/Mexican coverage
 
-Status: needs-info (rights clearance for LIPA 284 Secondary pending; research record only, no value admitted)
+Status: in-progress (PR for the LIPA 284 Secondary user-scoped pilot; no value ships; Canada/Mexico staged as written follow-ups)
 Type: research-and-implementation
 Priority: P1
 Group: R3
@@ -87,4 +87,4 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
 
 ## Delivery record (2026-12-19)
 
-Research decision NEEDS INFO. Candidate: LIPA Rate Code 284 Secondary, 2026 (URDB label `697801cf0f1fa7fd8d0e7b48`, bulk file sha256 `2b408c25...20b4`; official tariff PDF sha256 `edba84c9...8186`, Leaf 227/228/99). Field/source map, rights evidence, oracle plan and the Canadian/Mexican requirement list are in `research/lg09-nam-tariff-pilot.md`. URDB is user-scoped by standing owner decision and the LIPA site terms bar republication, so no value is admitted until the owner clears it. Even then the bill is delivery-only: riders and the annual minimum demand true-up are excluded. LG-09-01..05 stay planned.
+Owner decision LG09-LIPA = A (user-scoped only, nothing in common_items, no LIPA or URDB value ships); GK B (106) plan GO. Delivered: the importer notes `rider_adj_folded_into_rate:<field>` when `adj` riders are added to a rate; a synthetic URDB-shaped fixture and `test_lg09_nam_tariff.py` execute LG-09-01 (disclosure plus the recipe's literal tolerances), -02 (15-minute 21 000.00 vs hourly 9 000.00 on literal hand values; `tariff_engine.py` untouched), -03 (mincharge plus rider: total None at the engine), -04 (USD tariff refused for CAD/EUR, nothing converted) and -05 (import, reload, other org refused). Rule for LG-09-01: disclose, never silently match; official numbers are the user's own input to `research/lg09_recipe.py`. "Complete" stays delivery charges only: riders and the annual minimum demand true-up are excluded. Research record, earlier decision: NEEDS INFO. Candidate: LIPA Rate Code 284 Secondary, 2026 (URDB label `697801cf0f1fa7fd8d0e7b48`, bulk file sha256 `2b408c25...20b4`; official tariff PDF sha256 `edba84c9...8186`, Leaf 227/228/99). Field/source map, rights evidence, oracle plan and the Canadian/Mexican requirement list are in `research/lg09-nam-tariff-pilot.md`. URDB is user-scoped by standing owner decision and the LIPA site terms bar republication, so no value is admitted until the owner clears it. Even then the bill is delivery-only: riders and the annual minimum demand true-up are excluded. LG-09-01..05 stay planned.
