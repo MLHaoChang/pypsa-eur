@@ -80,7 +80,9 @@ def generate_and_store(
         raise Unbuildable(str(err)) from err
     H.store_windows(project_dir, hires)
     envelope = dynamic_envelope(spec)
-    bands, _ = read_bands(project_dir)  # DC 08: unreadable bands make no shaped run; the check names why
+    bands, _ = read_bands(
+        project_dir
+    )  # DC 08: unreadable bands make no shaped run; the check names why
     try:
         run = L.smooth_windows(
             hires.windows,

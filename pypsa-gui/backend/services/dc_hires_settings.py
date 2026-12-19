@@ -100,7 +100,9 @@ def _encode(
     load: HiresLoadSettings, smoothing: SmoothingSettings, assumed: bool
 ) -> dict:
     smooth = smoothing.model_dump(mode="json")
-    if smooth["torsional_shaping"] is True:  # DC 08: the default stays unstored, so stored blocks keep their bytes
+    if (
+        smooth["torsional_shaping"] is True
+    ):  # DC 08: the default stays unstored, so stored blocks keep their bytes
         del smooth["torsional_shaping"]
     return {
         "load": load.model_dump(mode="json"),

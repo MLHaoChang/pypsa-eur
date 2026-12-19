@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""DC study-chain 08: torsional bands and their power-oscillation limits (``ssti_uif.band_limits``).
+"""
+DC study-chain 08: torsional bands and their power-oscillation limits (``ssti_uif.band_limits``).
 
 Hand values, generic engineering only (SAGC-1). dP_lim = eps x S_i / (1 - SC_i / SC_tot)^2 = eps x S_plant / UIF_i:
 
@@ -20,34 +21,73 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static import ssti_uif as su
 
 
-def _row(machine, case, s_i, sc_i, sc_tot, role=su.ROLE_CONVERTER, verdict="clear", s_plant=30.0):
+def _row(
+    machine,
+    case,
+    s_i,
+    sc_i,
+    sc_tot,
+    role=su.ROLE_CONVERTER,
+    verdict="clear",
+    s_plant=30.0,
+):
     uif = s_plant / s_i * (1 - sc_i / sc_tot) ** 2 if sc_tot > 0 else math.nan
-    return {"bus": "b1", "role": role, "case": case, "c": 1.1, "machine": machine, "s_plant_mva": s_plant,
-            "s_machine_mva": s_i, "sc_without_mva": sc_i, "sc_tot_mva": sc_tot, "uif": uif, "threshold": 0.1,
-            "verdict": verdict}
+    return {
+        "bus": "b1",
+        "role": role,
+        "case": case,
+        "c": 1.1,
+        "machine": machine,
+        "s_plant_mva": s_plant,
+        "s_machine_mva": s_i,
+        "sc_without_mva": sc_i,
+        "sc_tot_mva": sc_tot,
+        "uif": uif,
+        "threshold": 0.1,
+        "verdict": verdict,
+    }
 
 
-ROWS = pd.DataFrame([
-    _row("G1", "max", 12.0, 300.0, 400.0),
-    _row("G1", "min", 12.0, 150.0, 250.0),
-    _row("G1", "max", 12.0, 0.0, 1000.0, role=su.ROLE_PCC),  # PCC information row: never binds (0.12 MW)
-    _row("G1", "island max", 12.0, 0.0, 0.0, role=su.ROLE_ISLAND, verdict="not evaluated"),
-    _row("G2", "max", 5.0, 350.0, 400.0),
-    _row("G3", "max", 8.0, 400.0, 400.0),  # no fault infeed share: UIF 0
-])
+ROWS = pd.DataFrame(
+    [
+        _row("G1", "max", 12.0, 300.0, 400.0),
+        _row("G1", "min", 12.0, 150.0, 250.0),
+        _row(
+            "G1", "max", 12.0, 0.0, 1000.0, role=su.ROLE_PCC
+        ),  # PCC information row: never binds (0.12 MW)
+        _row(
+            "G1",
+            "island max",
+            12.0,
+            0.0,
+            0.0,
+            role=su.ROLE_ISLAND,
+            verdict="not evaluated",
+        ),
+        _row("G2", "max", 5.0, 350.0, 400.0),
+        _row("G3", "max", 8.0, 400.0, 400.0),  # no fault infeed share: UIF 0
+    ]
+)
 
 
 def _bands(modes, **kw):
     kw.setdefault("clearance_assumed", False)
     kw.setdefault("eps_pu", 0.01)
-    return {(b["machine"], b["mode_hz"]): b for b in su.band_limits(ROWS, modes, 1.0, **kw)}
+    return {
+        (b["machine"], b["mode_hz"]): b for b in su.band_limits(ROWS, modes, 1.0, **kw)
+    }
 
 
 def test_hand_limits_on_two_gensets_of_different_ratings_and_shares():
     b = _bands({"G1": [12.5], "G2": [18.0]})
     g1, g2 = b["G1", 12.5], b["G2", 18.0]
     assert g1["limit_mw"] == pytest.approx(0.75, rel=1e-12)
-    assert (g1["case"], g1["basis"], g1["s_machine_mva"], g1["s_plant_mva"]) == ("min", "uif", 12.0, 30.0)
+    assert (g1["case"], g1["basis"], g1["s_machine_mva"], g1["s_plant_mva"]) == (
+        "min",
+        "uif",
+        12.0,
+        30.0,
+    )
     assert g2["limit_mw"] == pytest.approx(3.2, rel=1e-12)
     # the same UIF the screen computes, term for term: dP_lim = eps x S_plant / UIF_i
     assert g1["uif"] == pytest.approx(su.uif(30.0, 12.0, 150.0, 250.0)[0], rel=1e-15)
@@ -56,17 +96,35 @@ def test_hand_limits_on_two_gensets_of_different_ratings_and_shares():
 
 def test_band_edges_are_the_mode_plus_minus_the_clearance_floored_at_zero():
     b = su.band_limits(ROWS, {"G1": [12.5, 0.4]}, 1.0, clearance_assumed=False)
-    assert [(x["mode_hz"], x["f_lo_hz"], x["f_hi_hz"]) for x in b] == [(0.4, 0.0, 1.4), (12.5, 11.5, 13.5)]
+    assert [(x["mode_hz"], x["f_lo_hz"], x["f_hi_hz"]) for x in b] == [
+        (0.4, 0.0, 1.4),
+        (12.5, 11.5, 13.5),
+    ]
 
 
 def test_uif_zero_gives_no_limit_and_a_missing_row_says_so():
     b = _bands({"G3": [10.0], "G9": [11.0]})
-    assert (b["G3", 10.0]["limit_mw"], b["G3", 10.0]["basis"], b["G3", 10.0]["note"]) == (None, "no_share", su.NO_SHARE)
-    assert (b["G9", 11.0]["limit_mw"], b["G9", 11.0]["basis"], b["G9", 11.0]["note"]) == (None, "no_row", su.NO_ROW)
+    assert (
+        b["G3", 10.0]["limit_mw"],
+        b["G3", 10.0]["basis"],
+        b["G3", 10.0]["note"],
+    ) == (None, "no_share", su.NO_SHARE)
+    assert (
+        b["G9", 11.0]["limit_mw"],
+        b["G9", 11.0]["basis"],
+        b["G9", 11.0]["note"],
+    ) == (None, "no_row", su.NO_ROW)
 
 
-@pytest.mark.parametrize("field,value,name", [("sc_tot_mva", 0.0, "SC_tot"), ("s_machine_mva", math.nan, "S_i"),
-                                              ("s_machine_mva", 0.0, "S_i"), ("sc_tot_mva", math.nan, "SC_tot")])
+@pytest.mark.parametrize(
+    "field,value,name",
+    [
+        ("sc_tot_mva", 0.0, "SC_tot"),
+        ("s_machine_mva", math.nan, "S_i"),
+        ("s_machine_mva", 0.0, "S_i"),
+        ("sc_tot_mva", math.nan, "SC_tot"),
+    ],
+)
 def test_a_zero_or_nan_rating_or_fault_level_refuses_by_name(field, value, name):
     rows = ROWS.copy()
     rows.loc[0, field] = value
@@ -75,25 +133,61 @@ def test_a_zero_or_nan_rating_or_fault_level_refuses_by_name(field, value, name)
 
 
 def test_assumed_inputs_are_listed():
-    assert su.band_limits(ROWS, {"G2": [18.0]}, 1.0, clearance_assumed=True)[0]["assumed"] == ["eps", "clearance"]
-    assert su.band_limits(ROWS, {"G2": [18.0]}, 1.0, clearance_assumed=False, eps_pu=0.02,
-                          eps_assumed=True)[0]["assumed"] == ["eps"]
-    one = su.band_limits(ROWS, {"G2": [18.0]}, 1.0, clearance_assumed=False, eps_pu=0.02)[0]
-    assert (one["assumed"], one["eps_pu"], one["limit_mw"]) == ([], 0.02, pytest.approx(6.4, rel=1e-12))
+    assert su.band_limits(ROWS, {"G2": [18.0]}, 1.0, clearance_assumed=True)[0][
+        "assumed"
+    ] == ["eps", "clearance"]
+    assert su.band_limits(
+        ROWS,
+        {"G2": [18.0]},
+        1.0,
+        clearance_assumed=False,
+        eps_pu=0.02,
+        eps_assumed=True,
+    )[0]["assumed"] == ["eps"]
+    one = su.band_limits(
+        ROWS, {"G2": [18.0]}, 1.0, clearance_assumed=False, eps_pu=0.02
+    )[0]
+    assert (one["assumed"], one["eps_pu"], one["limit_mw"]) == (
+        [],
+        0.02,
+        pytest.approx(6.4, rel=1e-12),
+    )
 
 
-@pytest.mark.parametrize("f_comp,emt", [(13.4999, True), (13.5, False), (11.5001, True), (11.5, False)])
-def test_a_series_resonance_within_the_clearance_marks_the_band_emt_at_the_exact_boundary(f_comp, emt):
-    res = pd.DataFrame([{"case": "max", "kind": su.SERIES_KIND, "f_comp_hz": f_comp, "verdict": "flag"},
-                        {"case": "max", "kind": "SSCI", "f_comp_hz": 12.5, "verdict": "not evaluated"}])
-    band = su.band_limits(ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=res)[0]
+@pytest.mark.parametrize(
+    "f_comp,emt", [(13.4999, True), (13.5, False), (11.5001, True), (11.5, False)]
+)
+def test_a_series_resonance_within_the_clearance_marks_the_band_emt_at_the_exact_boundary(
+    f_comp, emt
+):
+    res = pd.DataFrame(
+        [
+            {
+                "case": "max",
+                "kind": su.SERIES_KIND,
+                "f_comp_hz": f_comp,
+                "verdict": "flag",
+            },
+            {
+                "case": "max",
+                "kind": "SSCI",
+                "f_comp_hz": 12.5,
+                "verdict": "not evaluated",
+            },
+        ]
+    )
+    band = su.band_limits(
+        ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=res
+    )[0]
     assert band["emt"] is emt
     assert (su.EMT_NEEDED in band["note"]) is emt
 
 
 def test_pulsation_from_profile():
     assert su.pulsation_from_profile(None) == (None, [])
-    v, cited = su.pulsation_from_profile({su.PULSATION_KEY: {"value": 0.02, "clause": "x", "source": "code"}})
+    v, cited = su.pulsation_from_profile(
+        {su.PULSATION_KEY: {"value": 0.02, "clause": "x", "source": "code"}}
+    )
     assert (v, cited[0]["source"]) == (0.02, "code")
     with pytest.raises(ContractError, match=su.PULSATION_KEY):
         su.pulsation_from_profile({su.PULSATION_KEY: {"value": 0.0}})
@@ -101,19 +195,31 @@ def test_pulsation_from_profile():
 
 # --- the campus stage carries the bands (``campus_study.ssti_screens_campus``) -----------------------------------
 
-def test_the_campus_screens_carry_one_band_per_mode_with_the_screens_limit_and_emt_flag(tmp_path, monkeypatch):
+
+def test_the_campus_screens_carry_one_band_per_mode_with_the_screens_limit_and_emt_flag(
+    tmp_path, monkeypatch
+):
     from tests.gridspine.test_campus import t
     from tests.gridspine.test_campus_series_capacitors import cap_spec
     from tests.gridspine.test_campus_torsional_modes import XC, _modes, _screens
 
     # complement f0 - f_er = 9.055 Hz (max) and 10.428 Hz (min): 9.5 Hz lies within the 1 Hz clearance, 30 Hz not
-    out, _ = _screens(tmp_path, monkeypatch, _modes(cap_spec(xc_ohm=t(XC)), [t(9.5), t(30.0)]))
+    out, _ = _screens(
+        tmp_path, monkeypatch, _modes(cap_spec(xc_ohm=t(XC)), [t(9.5), t(30.0)])
+    )
     bands = {b["mode_hz"]: b for b in out.bands}
     assert set(bands) == {9.5, 30.0}
     assert (bands[9.5]["emt"], bands[30.0]["emt"]) == (True, False)
-    assert bands[30.0]["assumed"] == ["eps", "clearance"] and bands[30.0]["eps_pu"] == su.DEFAULT_PULSATION_PU
+    assert (
+        bands[30.0]["assumed"] == ["eps", "clearance"]
+        and bands[30.0]["eps_pu"] == su.DEFAULT_PULSATION_PU
+    )
     rows = pd.read_csv(tmp_path / "campus_ssti_uif.csv")
-    rows = rows[rows["role"].isin(su.BAND_ROLES) & (rows["verdict"] != "not evaluated") & (rows["uif"] > 0)]
+    rows = rows[
+        rows["role"].isin(su.BAND_ROLES)
+        & (rows["verdict"] != "not evaluated")
+        & (rows["uif"] > 0)
+    ]
     expected = min(0.01 * r.s_plant_mva / r.uif for r in rows.itertuples())
     assert bands[30.0]["limit_mw"] == pytest.approx(expected, rel=1e-12)
 
@@ -126,8 +232,15 @@ def test_a_campus_without_modes_has_no_bands(tmp_path, monkeypatch):
     assert out.bands == []
 
 
-@pytest.mark.parametrize("kw,name", [({"clearance_hz": 0.0}, "clearance_hz"), ({"clearance_hz": -1.0}, "clearance_hz"),
-                                     ({"eps_pu": 0.0}, "eps_pu"), ({"eps_pu": -0.01}, "eps_pu")])
+@pytest.mark.parametrize(
+    "kw,name",
+    [
+        ({"clearance_hz": 0.0}, "clearance_hz"),
+        ({"clearance_hz": -1.0}, "clearance_hz"),
+        ({"eps_pu": 0.0}, "eps_pu"),
+        ({"eps_pu": -0.01}, "eps_pu"),
+    ],
+)
 def test_a_zero_or_negative_clearance_or_eps_refuses_by_name(kw, name):
     args = {"clearance_hz": 1.0, **kw}
     c = args.pop("clearance_hz")
@@ -137,4 +250,9 @@ def test_a_zero_or_negative_clearance_or_eps_refuses_by_name(kw, name):
 
 def test_an_empty_resonance_frame_flags_nothing():
     empty = pd.DataFrame(columns=["case", "kind", "f_comp_hz", "verdict"])
-    assert su.band_limits(ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=empty)[0]["emt"] is False
+    assert (
+        su.band_limits(
+            ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=empty
+        )[0]["emt"]
+        is False
+    )

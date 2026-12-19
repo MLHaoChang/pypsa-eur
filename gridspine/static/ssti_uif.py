@@ -189,7 +189,9 @@ BAND_ROLES = (ROLE_CONVERTER, ROLE_ISLAND, "island converter bus (not judged)")
 #: The sub-synchronous scan's series rows (``subsync_scan.SERIES``), named here to keep this module numpy-free.
 SERIES_KIND = "series resonance"
 EMT_NEEDED = "EMT study needed: a sub-synchronous series resonance lies within the clearance of this mode"
-NO_SHARE = "the machine takes no share of the plant's oscillation here (UIF 0): no limit"
+NO_SHARE = (
+    "the machine takes no share of the plant's oscillation here (UIF 0): no limit"
+)
 NO_ROW = "the UIF screen has no evaluated row for this machine: no limit can be read"
 
 
@@ -201,7 +203,9 @@ def pulsation_from_profile(profile: dict | None) -> tuple[float | None, list]:
     value = _finite(PULSATION_KEY, lim["value"])
     if value <= 0:
         raise ContractError(f"UIF screen: {PULSATION_KEY} must be > 0, got {value}")
-    return value, [{"key": PULSATION_KEY, "clause": lim.get("clause"), "source": lim.get("source")}]
+    return value, [
+        {"key": PULSATION_KEY, "clause": lim.get("clause"), "source": lim.get("source")}
+    ]
 
 
 def band_limits(
@@ -236,45 +240,68 @@ def band_limits(
     eps = DEFAULT_PULSATION_PU if eps_pu is None else _finite("eps_pu", eps_pu)
     if eps <= 0:
         raise ContractError(f"UIF screen: eps_pu must be > 0, got {eps}")
-    assumed = [*(["eps"] if eps_pu is None or eps_assumed else []), *(["clearance"] if clearance_assumed else [])]
-    rows = uif_rows[uif_rows["role"].isin(BAND_ROLES) & (uif_rows["verdict"] != "not evaluated")]
-    series = (resonance[resonance["kind"] == SERIES_KIND] if resonance is not None and len(resonance)
-              else pd.DataFrame(columns=["f_comp_hz"]))
-    comps = [float(f) for f in pd.to_numeric(series["f_comp_hz"], errors="coerce") if math.isfinite(float(f))]
+    assumed = [
+        *(["eps"] if eps_pu is None or eps_assumed else []),
+        *(["clearance"] if clearance_assumed else []),
+    ]
+    rows = uif_rows[
+        uif_rows["role"].isin(BAND_ROLES) & (uif_rows["verdict"] != "not evaluated")
+    ]
+    series = (
+        resonance[resonance["kind"] == SERIES_KIND]
+        if resonance is not None and len(resonance)
+        else pd.DataFrame(columns=["f_comp_hz"])
+    )
+    comps = [
+        float(f)
+        for f in pd.to_numeric(series["f_comp_hz"], errors="coerce")
+        if math.isfinite(float(f))
+    ]
     out = []
     for machine in sorted(modes, key=str):
         mine = rows[rows["machine"].astype(str) == str(machine)]
         best = None
         for r in mine.itertuples(index=False):
-            value, _ = uif(r.s_plant_mva, r.s_machine_mva, r.sc_without_mva, r.sc_tot_mva)
+            value, _ = uif(
+                r.s_plant_mva, r.s_machine_mva, r.sc_without_mva, r.sc_tot_mva
+            )
             if value > 0:
                 lim = eps * float(r.s_plant_mva) / value
                 if best is None or lim < best[0]:
                     best = (lim, r, value)
         basis = "uif" if best is not None else "no_share" if len(mine) else "no_row"
-        for mode in sorted(_finite(f"torsional mode of {machine}", f) for f in modes[machine]):
+        for mode in sorted(
+            _finite(f"torsional mode of {machine}", f) for f in modes[machine]
+        ):
             emt = any(abs(f - mode) < c for f in comps)
-            note = [*([EMT_NEEDED] if emt else []), *([NO_SHARE] if basis == "no_share" else []),
-                    *([NO_ROW] if basis == "no_row" else [])]
-            out.append({
-                "machine": str(machine),
-                "mode_hz": mode,
-                "f_lo_hz": max(mode - c, 0.0),
-                "f_hi_hz": mode + c,
-                "clearance_hz": c,
-                "eps_pu": eps,
-                "limit_mw": None if best is None else best[0],
-                "basis": basis,
-                "bus": None if best is None else str(best[1].bus),
-                "case": None if best is None else str(best[1].case),
-                "uif": None if best is None else best[2],
-                "s_machine_mva": None if best is None else float(best[1].s_machine_mva),
-                "s_plant_mva": None if best is None else float(best[1].s_plant_mva),
-                "emt": emt,
-                "assumed": list(assumed),
-                "note": "; ".join(note),
-                "label": LABEL,
-            })
+            note = [
+                *([EMT_NEEDED] if emt else []),
+                *([NO_SHARE] if basis == "no_share" else []),
+                *([NO_ROW] if basis == "no_row" else []),
+            ]
+            out.append(
+                {
+                    "machine": str(machine),
+                    "mode_hz": mode,
+                    "f_lo_hz": max(mode - c, 0.0),
+                    "f_hi_hz": mode + c,
+                    "clearance_hz": c,
+                    "eps_pu": eps,
+                    "limit_mw": None if best is None else best[0],
+                    "basis": basis,
+                    "bus": None if best is None else str(best[1].bus),
+                    "case": None if best is None else str(best[1].case),
+                    "uif": None if best is None else best[2],
+                    "s_machine_mva": None
+                    if best is None
+                    else float(best[1].s_machine_mva),
+                    "s_plant_mva": None if best is None else float(best[1].s_plant_mva),
+                    "emt": emt,
+                    "assumed": list(assumed),
+                    "note": "; ".join(note),
+                    "label": LABEL,
+                }
+            )
     return out
 
 

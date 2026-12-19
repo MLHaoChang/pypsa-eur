@@ -163,7 +163,13 @@ def _shape(target: np.ndarray, dt: float, bands) -> np.ndarray:
     for band in bands:
         if band.get("limit_mw") is None or shapeable(band, dt) is not None:
             continue
-        sos = butter(2, [band["f_lo_hz"], band["f_hi_hz"]], btype="bandstop", fs=1.0 / dt, output="sos")
+        sos = butter(
+            2,
+            [band["f_lo_hz"], band["f_hi_hz"]],
+            btype="bandstop",
+            fs=1.0 / dt,
+            output="sos",
+        )
         target, _ = sosfilt(sos, target, zi=sosfilt_zi(sos) * target[0])
     return target
 
@@ -415,7 +421,9 @@ def resolvable(band: dict, dt: float, n: int) -> str | None:
     return shapeable(band, dt)
 
 
-def torsional_rows(windows: list[SmoothedWindow], bands: list[dict], *, shaped: bool) -> list[dict]:
+def torsional_rows(
+    windows: list[SmoothedWindow], bands: list[dict], *, shaped: bool
+) -> list[dict]:
     """Per band, the worst over ``windows`` of its amplitude at the load (``before_mw``) and the PoC
     (``after_mw``) against ``limit_mw``, and its ``state``:
 
@@ -428,10 +436,30 @@ def torsional_rows(windows: list[SmoothedWindow], bands: list[dict], *, shaped: 
     """
     rows = []
     for band in bands:
-        row = {k: band.get(k) for k in ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "clearance_hz", "limit_mw",
-                                        "basis", "eps_pu", "emt", "assumed")}
+        row = {
+            k: band.get(k)
+            for k in (
+                "machine",
+                "mode_hz",
+                "f_lo_hz",
+                "f_hi_hz",
+                "clearance_hz",
+                "limit_mw",
+                "basis",
+                "eps_pu",
+                "emt",
+                "assumed",
+            )
+        }
         row.update(before_mw=None, after_mw=None, reason=band.get("note") or "")
-        why = next((r for w in windows if (r := resolvable(band, w.resolution_s, len(w.load_mw)))), None)
+        why = next(
+            (
+                r
+                for w in windows
+                if (r := resolvable(band, w.resolution_s, len(w.load_mw)))
+            ),
+            None,
+        )
         if band.get("emt"):
             row["state"] = "emt"
         elif band.get("basis") == "no_row":
@@ -440,8 +468,12 @@ def torsional_rows(windows: list[SmoothedWindow], bands: list[dict], *, shaped: 
             row.update(state="not_evaluated", reason=why)
         else:
             lo, hi = band["f_lo_hz"], band["f_hi_hz"]
-            row["before_mw"] = max(band_amplitude(w.load_mw, w.resolution_s, lo, hi) for w in windows)
-            row["after_mw"] = max(band_amplitude(w.poc_mw, w.resolution_s, lo, hi) for w in windows)
+            row["before_mw"] = max(
+                band_amplitude(w.load_mw, w.resolution_s, lo, hi) for w in windows
+            )
+            row["after_mw"] = max(
+                band_amplitude(w.poc_mw, w.resolution_s, lo, hi) for w in windows
+            )
             limit = band.get("limit_mw")
             if limit is None or row["before_mw"] <= limit:
                 row["state"] = "pass"

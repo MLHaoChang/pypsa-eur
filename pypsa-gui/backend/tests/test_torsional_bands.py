@@ -3,6 +3,7 @@
 Synthetic loads and generic engineering only (SAGC-1). The oracles are analytic: a sine of amplitude A reads A, and
 a square wave of step H (between base - H/2 and base + H/2) has its fundamental at 2H/pi.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -24,10 +25,28 @@ from services.solver import torsional_bands as TB
 from tests.test_load_smoothing_store import CUR, RAMP, _network, _spec, _store
 
 DT = 0.01
-FAST_RAMP = 60000.0  # MW/min: 10 MW a sample at 10 ms, so the ramp limiter never clips the step
-BAND = {"machine": "G1", "mode_hz": 7.2, "f_lo_hz": 6.2, "f_hi_hz": 8.2, "clearance_hz": 1.0, "eps_pu": 0.01,
-        "limit_mw": 1.0, "basis": "uif", "bus": "b1", "case": "min", "uif": 0.3, "s_machine_mva": 12.0,
-        "s_plant_mva": 30.0, "emt": False, "assumed": ["eps", "clearance"], "note": "", "label": "screening"}
+FAST_RAMP = (
+    60000.0  # MW/min: 10 MW a sample at 10 ms, so the ramp limiter never clips the step
+)
+BAND = {
+    "machine": "G1",
+    "mode_hz": 7.2,
+    "f_lo_hz": 6.2,
+    "f_hi_hz": 8.2,
+    "clearance_hz": 1.0,
+    "eps_pu": 0.01,
+    "limit_mw": 1.0,
+    "basis": "uif",
+    "bus": "b1",
+    "case": "min",
+    "uif": 0.3,
+    "s_machine_mva": 12.0,
+    "s_plant_mva": 30.0,
+    "emt": False,
+    "assumed": ["eps", "clearance"],
+    "note": "",
+    "label": "screening",
+}
 
 
 def _t(seconds=120.0, dt=DT):
@@ -40,16 +59,30 @@ def _square(f_hz, step_mw, base=50.0, seconds=120.0, dt=DT):
 
 
 def _window(load, dt=DT):
-    return HiresWindow(pd.Timestamp("2028-01-01 10:00"), "train", dt, np.asarray(load) - 1.0,
-                       np.zeros(len(load)), 1.0, float(np.mean(load)), (0.0, len(load) * dt))
+    return HiresWindow(
+        pd.Timestamp("2028-01-01 10:00"),
+        "train",
+        dt,
+        np.asarray(load) - 1.0,
+        np.zeros(len(load)),
+        1.0,
+        float(np.mean(load)),
+        (0.0, len(load) * dt),
+    )
 
 
 def _run(load, settings, bands, dt=DT, ramp=FAST_RAMP):
-    return L.smooth_windows([_window(load, dt)], settings, ramp_mw_per_min=ramp, unit_efficiency=(0.95, 0.95),
-                            bands=bands)
+    return L.smooth_windows(
+        [_window(load, dt)],
+        settings,
+        ramp_mw_per_min=ramp,
+        unit_efficiency=(0.95, 0.95),
+        bands=bands,
+    )
 
 
 # -- the measure (T3) -------------------------------------------------------------------------------------------
+
 
 def test_a_pure_sine_reads_its_amplitude():
     x = 50.0 + 4.0 * np.sin(2 * np.pi * 7.0 * _t())
@@ -58,15 +91,20 @@ def test_a_pure_sine_reads_its_amplitude():
 
 
 def test_a_square_step_reads_its_analytic_fundamental():
-    assert L.band_amplitude(_square(7.0, 4.0), DT, 6.2, 8.2) == pytest.approx(2 * 4.0 / math.pi, rel=0.05)
+    assert L.band_amplitude(_square(7.0, 4.0), DT, 6.2, 8.2) == pytest.approx(
+        2 * 4.0 / math.pi, rel=0.05
+    )
 
 
-@pytest.mark.parametrize("seconds,dt,why", [
-    (2.0, DT, None),                  # 1/T = 0.5 Hz = c/2: resolved, the edge included
-    (1.9, DT, "frequency resolution"),  # 1/T just above c/2
-    (120.0, 1 / 16.4, "Nyquist"),       # upper edge 8.2 Hz exactly at Nyquist
-    (120.0, 0.1, "Nyquist"),
-])
+@pytest.mark.parametrize(
+    "seconds,dt,why",
+    [
+        (2.0, DT, None),  # 1/T = 0.5 Hz = c/2: resolved, the edge included
+        (1.9, DT, "frequency resolution"),  # 1/T just above c/2
+        (120.0, 1 / 16.4, "Nyquist"),  # upper edge 8.2 Hz exactly at Nyquist
+        (120.0, 0.1, "Nyquist"),
+    ],
+)
 def test_a_band_the_window_cannot_resolve_is_not_evaluated(seconds, dt, why):
     n = int(round(seconds / dt))
     got = L.resolvable(BAND, dt, n)
@@ -75,28 +113,45 @@ def test_a_band_the_window_cannot_resolve_is_not_evaluated(seconds, dt, why):
 
 # -- the acceptance: a step inside a torsional band fails before smoothing and passes after ----------------------
 
-@pytest.mark.parametrize("settings", [SmoothingSettings(filter="band"), SmoothingSettings(cutoff_hz=0.05)])
+
+@pytest.mark.parametrize(
+    "settings", [SmoothingSettings(filter="band"), SmoothingSettings(cutoff_hz=0.05)]
+)
 def test_a_step_inside_the_band_fails_at_the_load_and_passes_at_the_poc(settings):
     run = _run(_square(7.0, 4.0), settings, [BAND])
     (row,) = run.torsional
-    assert row["before_mw"] == pytest.approx(2 * 4.0 / math.pi, rel=0.05) and row["before_mw"] > 1.0
+    assert (
+        row["before_mw"] == pytest.approx(2 * 4.0 / math.pi, rel=0.05)
+        and row["before_mw"] > 1.0
+    )
     assert row["after_mw"] <= 1.0
     assert row["state"] == "pass_shaped"
 
 
 def test_the_band_filter_unshaped_lets_the_step_through_and_fails():
-    run = _run(_square(7.0, 4.0), SmoothingSettings(filter="band", torsional_shaping=False), [BAND])
+    run = _run(
+        _square(7.0, 4.0),
+        SmoothingSettings(filter="band", torsional_shaping=False),
+        [BAND],
+    )
     (row,) = run.torsional
-    assert row["after_mw"] > 1.0 and (row["state"], row["reason"]) == ("fail", L.NOT_SHAPED)
+    assert row["after_mw"] > 1.0 and (row["state"], row["reason"]) == (
+        "fail",
+        L.NOT_SHAPED,
+    )
 
 
 def test_a_step_outside_every_band_is_left_alone():
     load = _square(0.5, 4.0)
     shaped = _run(load, SmoothingSettings(filter="band"), [BAND])
-    plain = _run(load, SmoothingSettings(filter="band", torsional_shaping=False), [BAND])
+    plain = _run(
+        load, SmoothingSettings(filter="band", torsional_shaping=False), [BAND]
+    )
     assert shaped.torsional[0]["state"] == "pass"
     # the step's own frequency at the PoC is the unshaped run's (its 13th and 15th harmonics are in the band)
-    a, b = (L.band_amplitude(r.windows[0].poc_mw, DT, 0.3, 0.7) for r in (shaped, plain))
+    a, b = (
+        L.band_amplitude(r.windows[0].poc_mw, DT, 0.3, 0.7) for r in (shaped, plain)
+    )
     assert a == pytest.approx(b, rel=0.02)
 
 
@@ -111,9 +166,18 @@ def test_the_shaping_is_causal():
 
 
 def test_emt_no_row_and_no_share_bands():
-    rows = {r["machine"]: r for r in _run(_square(7.0, 4.0), SmoothingSettings(cutoff_hz=0.05), [
-        dict(BAND, machine="E", emt=True), dict(BAND, machine="R", basis="no_row", limit_mw=None),
-        dict(BAND, machine="Z", basis="no_share", limit_mw=None)]).torsional}
+    rows = {
+        r["machine"]: r
+        for r in _run(
+            _square(7.0, 4.0),
+            SmoothingSettings(cutoff_hz=0.05),
+            [
+                dict(BAND, machine="E", emt=True),
+                dict(BAND, machine="R", basis="no_row", limit_mw=None),
+                dict(BAND, machine="Z", basis="no_share", limit_mw=None),
+            ],
+        ).torsional
+    }
     assert rows["E"]["state"] == "emt" and rows["E"]["before_mw"] is None
     assert rows["R"]["state"] == "not_evaluated"
     assert rows["Z"]["state"] == "pass"
@@ -121,8 +185,10 @@ def test_emt_no_row_and_no_share_bands():
 
 # -- nothing moves without bands (T4, T5): the literals were computed on master 587994d1 ------------------------
 
-MASTER_SMOOTH = {"lowpass": "cb126859f19021110ec9a1dc648805e815bfc04d95e7a6fe00a74d92fdc62405",
-                 "band": "78d2fce7c9902b5642c08e6a486fe9c22f765129f910df242256120cd276603b"}
+MASTER_SMOOTH = {
+    "lowpass": "cb126859f19021110ec9a1dc648805e815bfc04d95e7a6fe00a74d92fdc62405",
+    "band": "78d2fce7c9902b5642c08e6a486fe9c22f765129f910df242256120cd276603b",
+}
 MASTER_RUN_FILES = "ffbdcb94b6924f090b41a0e1a45813ad0f6cf6eb54fa1dad736b42fcef813756"
 MASTER_DIGEST = "4fd0c95d8c434731ad0cfcba26faf139733513bf2c58d5a5bc824ee8a75bbd21"
 
@@ -130,12 +196,27 @@ MASTER_DIGEST = "4fd0c95d8c434731ad0cfcba26faf139733513bf2c58d5a5bc824ee8a75bbd2
 @pytest.mark.parametrize("bands,shaping", [((), True), ((BAND,), False)])
 def test_without_bands_or_with_shaping_off_the_controller_is_masters(bands, shaping):
     t = np.arange(0, 60, 0.01)
-    load = 50 + 5 * np.sign(np.sin(2 * np.pi * 7.0 * t)) + 3 * np.sin(2 * np.pi * 0.3 * t)
-    for s in (SmoothingSettings(cutoff_hz=0.05, torsional_shaping=shaping),
-              SmoothingSettings(filter="band", torsional_shaping=shaping)):
-        out = L.smooth(load, 0.01, s, ramp_mw_per_min=60.0, cutoff_hz=s.cutoff_hz, efficiency_store=0.95,
-                       efficiency_dispatch=0.95, bands=bands)
-        assert hashlib.sha256(np.concatenate(out).tobytes()).hexdigest() == MASTER_SMOOTH[s.filter]
+    load = (
+        50 + 5 * np.sign(np.sin(2 * np.pi * 7.0 * t)) + 3 * np.sin(2 * np.pi * 0.3 * t)
+    )
+    for s in (
+        SmoothingSettings(cutoff_hz=0.05, torsional_shaping=shaping),
+        SmoothingSettings(filter="band", torsional_shaping=shaping),
+    ):
+        out = L.smooth(
+            load,
+            0.01,
+            s,
+            ramp_mw_per_min=60.0,
+            cutoff_hz=s.cutoff_hz,
+            efficiency_store=0.95,
+            efficiency_dispatch=0.95,
+            bands=bands,
+        )
+        assert (
+            hashlib.sha256(np.concatenate(out).tobytes()).hexdigest()
+            == MASTER_SMOOTH[s.filter]
+        )
 
 
 @pytest.fixture(scope="module")
@@ -160,20 +241,32 @@ def test_a_run_without_bands_stores_masters_bytes_and_digest(tmp_path, hires):
 
 def _digest(hires, bands, settings=None):
     n = _network()
-    return S.run_digest(hires.digest, settings or SmoothingSettings(), RAMP, S._unit_params(n, "smooth"),
-                        [w.resolution_s for w in hires.windows], bands)
+    return S.run_digest(
+        hires.digest,
+        settings or SmoothingSettings(),
+        RAMP,
+        S._unit_params(n, "smooth"),
+        [w.resolution_s for w in hires.windows],
+        bands,
+    )
 
 
-@pytest.mark.parametrize("change", [{"mode_hz": 7.3}, {"eps_pu": 0.02}, {"clearance_hz": 0.9}, {"limit_mw": 1.1}])
+@pytest.mark.parametrize(
+    "change",
+    [{"mode_hz": 7.3}, {"eps_pu": 0.02}, {"clearance_hz": 0.9}, {"limit_mw": 1.1}],
+)
 def test_the_bands_enter_the_digest_only_when_there_are_some(hires, change):
     assert _digest(hires, None) == _digest(hires, []) == MASTER_DIGEST
     with_bands = _digest(hires, [BAND])
     assert with_bands != MASTER_DIGEST
     assert _digest(hires, [dict(BAND, **change)]) != with_bands
-    assert _digest(hires, [BAND], SmoothingSettings(torsional_shaping=False)) != with_bands
+    assert (
+        _digest(hires, [BAND], SmoothingSettings(torsional_shaping=False)) != with_bands
+    )
 
 
 # -- reading the bands and the run's freshness (T6) --------------------------------------------------------------
+
 
 def _meta(project, bands=None, raw=None):
     path = TB.meta_path(project)
@@ -190,7 +283,12 @@ def test_read_bands(tmp_path):
     assert TB.read_bands(tmp_path) == ([], None)
     _meta(tmp_path, [BAND])
     assert TB.read_bands(tmp_path) == ([BAND], None)
-    for bad in ([dict(BAND, f_lo_hz=9.0)], [dict(BAND, limit_mw=float("nan"))], [dict(BAND, basis="x")], {}):
+    for bad in (
+        [dict(BAND, f_lo_hz=9.0)],
+        [dict(BAND, limit_mw=float("nan"))],
+        [dict(BAND, basis="x")],
+        {},
+    ):
         _meta(tmp_path, bad)
         assert TB.read_bands(tmp_path) == (None, TB.UNREADABLE)
     _meta(tmp_path, raw="{not json")
@@ -203,24 +301,45 @@ def _store_with_bands(tmp_path, hires, n, bands):
 
     H.store_windows(tmp_path, hires)
     unit = S._unit_params(n, "smooth")
-    run = L.smooth_windows(hires.windows, SmoothingSettings(), ramp_mw_per_min=RAMP,
-                           envelope=P.dynamic_envelope(_spec()),
-                           unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]), bands=bands)
+    run = L.smooth_windows(
+        hires.windows,
+        SmoothingSettings(),
+        ramp_mw_per_min=RAMP,
+        envelope=P.dynamic_envelope(_spec()),
+        unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]),
+        bands=bands,
+    )
     rows = L.requirements(run, active_hours=4000)
     load = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()
-    digest = S.run_digest(hires.digest, SmoothingSettings(), RAMP, unit, [w.resolution_s for w in hires.windows],
-                          bands)
-    S.store_run(tmp_path, run, rows, L.reconcile(rows, P.dynamic_envelope(_spec()), RAMP),
-                L.hourly_schedule(run, load), digest)
+    digest = S.run_digest(
+        hires.digest,
+        SmoothingSettings(),
+        RAMP,
+        unit,
+        [w.resolution_s for w in hires.windows],
+        bands,
+    )
+    S.store_run(
+        tmp_path,
+        run,
+        rows,
+        L.reconcile(rows, P.dynamic_envelope(_spec()), RAMP),
+        L.hourly_schedule(run, load),
+        digest,
+    )
 
 
 def test_a_run_made_on_bands_is_current_only_for_those_bands(tmp_path, hires):
     n = _network()
-    band = dict(BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3)  # under the 2.5 Hz Nyquist
+    band = dict(
+        BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3
+    )  # under the 2.5 Hz Nyquist
     _meta(tmp_path, [band])
     _store_with_bands(tmp_path, hires, n, [band])
     m = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
-    assert m is not None and m["bands"] == [band] and m["torsional"][0]["machine"] == "G1"
+    assert (
+        m is not None and m["bands"] == [band] and m["torsional"][0]["machine"] == "G1"
+    )
     assert m["settings"]["torsional_shaping"] is True
     _meta(tmp_path, [dict(band, mode_hz=1.6)])  # the grid study moved the mode: stale
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is None
@@ -235,20 +354,48 @@ def test_project_torsional_states(tmp_path, monkeypatch):
 
     assert S.project_torsional(tmp_path, None, RAMP, timezone=None) is None
     _meta(tmp_path, raw="oops")
-    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {"state": "not_evaluated",
-                                                                         "reason": TB.UNREADABLE}
-    _meta(tmp_path, [BAND])
-    monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("stale", None, "inputs changed"))
-    got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
-    assert got["state"] == "not_evaluated" and "generate the load profile (inputs changed)" in got["reason"]
-    row = _row("pass", reason="")
-    manifest = {"digest": "d", "torsional": [row],
-                "requirements": [{"id": "power_mw", "value": 7.5}, {"id": "energy_mwh", "value": 1.0}]}
-    monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("current", manifest, None))
-    monkeypatch.setattr(S, "smoothing_floors", lambda m: {"power_floor_mw": 7.5, "energy_floor_mwh": 1.0})
     assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
-        "state": "current", "digest": "d", "rows": [row], "power_floor_mw": 7.5}
-    for bad in ([{"state": "pass"}], [dict(row, state="odd")], [dict(row, assumed="eps")], ["x"]):
+        "state": "not_evaluated",
+        "reason": TB.UNREADABLE,
+    }
+    _meta(tmp_path, [BAND])
+    monkeypatch.setattr(
+        V, "current_manifest", lambda *a, **k: ("stale", None, "inputs changed")
+    )
+    got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
+    assert (
+        got["state"] == "not_evaluated"
+        and "generate the load profile (inputs changed)" in got["reason"]
+    )
+    row = _row("pass", reason="")
+    manifest = {
+        "digest": "d",
+        "torsional": [row],
+        "requirements": [
+            {"id": "power_mw", "value": 7.5},
+            {"id": "energy_mwh", "value": 1.0},
+        ],
+    }
+    monkeypatch.setattr(
+        V, "current_manifest", lambda *a, **k: ("current", manifest, None)
+    )
+    monkeypatch.setattr(
+        S,
+        "smoothing_floors",
+        lambda m: {"power_floor_mw": 7.5, "energy_floor_mwh": 1.0},
+    )
+    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+        "state": "current",
+        "digest": "d",
+        "rows": [row],
+        "power_floor_mw": 7.5,
+    }
+    for bad in (
+        [{"state": "pass"}],
+        [dict(row, state="odd")],
+        [dict(row, assumed="eps")],
+        ["x"],
+    ):
         manifest["torsional"] = bad
         got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
         assert got["state"] == "not_evaluated" and "cannot be read" in got["reason"]
@@ -256,13 +403,23 @@ def test_project_torsional_states(tmp_path, monkeypatch):
 
 # -- the forward check (T2, T6, T7, T8) --------------------------------------------------------------------------
 
+
 def _row(state, **kw):
-    return {**{k: BAND[k] for k in ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "limit_mw", "assumed")},
-            "state": state, "reason": kw.pop("reason", ""), **kw}
+    return {
+        **{
+            k: BAND[k]
+            for k in ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "limit_mw", "assumed")
+        },
+        "state": state,
+        "reason": kw.pop("reason", ""),
+        **kw,
+    }
 
 
 def _n(flagged=True):
-    return SimpleNamespace(stores=pd.DataFrame({"smoothing_tier": [1.0 if flagged else 0.0]}, index=["s"]))
+    return SimpleNamespace(
+        stores=pd.DataFrame({"smoothing_tier": [1.0 if flagged else 0.0]}, index=["s"])
+    )
 
 
 def _check(t, p_sm=5.0, flagged=True):
@@ -270,24 +427,44 @@ def _check(t, p_sm=5.0, flagged=True):
 
 
 def _cur(*rows, floor=8.0):
-    return {"state": "current", "digest": "d", "rows": list(rows), "power_floor_mw": floor}
+    return {
+        "state": "current",
+        "digest": "d",
+        "rows": list(rows),
+        "power_floor_mw": floor,
+    }
 
 
 def test_no_bands_no_check():
     assert _check(None) is None
 
 
-@pytest.mark.parametrize("t", [{"state": "not_evaluated", "reason": "no current smoothing run"},
-                               _cur(_row("not_evaluated", reason="Nyquist"))])
+@pytest.mark.parametrize(
+    "t",
+    [
+        {"state": "not_evaluated", "reason": "no current smoothing run"},
+        _cur(_row("not_evaluated", reason="Nyquist")),
+    ],
+)
 def test_stale_missing_or_unresolved_reads_not_evaluated_never_a_pass_or_a_cut(t):
     c = _check(t, p_sm=0.0)
-    assert (c["ok"], c.get("skipped"), c["verdict"], c["cut"]) == (True, True, "not_evaluated", {})
+    assert (c["ok"], c.get("skipped"), c["verdict"], c["cut"]) == (
+        True,
+        True,
+        "not_evaluated",
+        {},
+    )
     assert c["note"].startswith("not evaluated: ")
 
 
 def test_emt_needed_is_lever_none():
     c = _check(_cur(_row("emt"), _row("pass_shaped")), p_sm=0.0)
-    assert (c["ok"], c["lever"], c["verdict"], c["cut"]) == (False, "none", slr.EMT_STUDY, {})
+    assert (c["ok"], c["lever"], c["verdict"], c["cut"]) == (
+        False,
+        "none",
+        slr.EMT_STUDY,
+        {},
+    )
 
 
 def test_a_band_the_shaping_cannot_meet_is_lever_none_with_its_reason():
@@ -298,13 +475,21 @@ def test_a_band_the_shaping_cannot_meet_is_lever_none_with_its_reason():
 def test_a_shaped_band_short_of_power_cuts_the_smoothing_power_floor_with_its_source():
     c = _check(_cur(_row("pass_shaped")), p_sm=5.0)
     assert (c["ok"], c["lever"], c["cut"]) == (False, "cut", {"p_floor_mw": 8.0})
-    assert c["source"] == ("SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps, clearance")
+    assert c["source"] == (
+        "SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps, clearance"
+    )
     assert _check(_cur(_row("pass_shaped")), p_sm=5.0, flagged=False)["lever"] == "none"
 
 
 def test_a_pass_on_an_assumed_input_says_so():
-    assert _check(_cur(_row("pass_shaped")), p_sm=8.0)["verdict"] == "pass (assumed eps, clearance)"
-    assert _check(_cur(_row("pass", assumed=["eps"])), p_sm=0.0)["verdict"] == "pass (assumed eps)"
+    assert (
+        _check(_cur(_row("pass_shaped")), p_sm=8.0)["verdict"]
+        == "pass (assumed eps, clearance)"
+    )
+    assert (
+        _check(_cur(_row("pass", assumed=["eps"])), p_sm=0.0)["verdict"]
+        == "pass (assumed eps)"
+    )
     assert _check(_cur(_row("pass", assumed=[])), p_sm=0.0)["verdict"] == "pass"
     # a band with no limit (UIF 0) rests on no eps
     assert _check(_cur(_row("pass", limit_mw=None)), p_sm=0.0)["verdict"] == "pass"
@@ -312,10 +497,16 @@ def test_a_pass_on_an_assumed_input_says_so():
 
 # -- the loop's history (T7, T9) ---------------------------------------------------------------------------------
 
+
 def _loop(checks_for_round):
     def solve(state):
         p = state["cuts"].get("p_floor_mw", 5.0)
-        return {"status": "ok", "condition": "optimal", "cost_eur": 100.0 + p, "sizes": {"p_sm": p}}
+        return {
+            "status": "ok",
+            "condition": "optimal",
+            "cost_eur": 100.0 + p,
+            "sizes": {"p_sm": p},
+        }
 
     def forward(result, state):
         return checks_for_round(result["sizes"]["p_sm"])
@@ -327,27 +518,65 @@ def test_the_torsional_cut_lands_in_history_with_its_source_and_is_not_added_to_
     t = _cur(_row("pass_shaped"), floor=8.0)
 
     def checks(p_sm):
-        smoothing = {"name": "smoothing", "ok": p_sm >= 8.0, "lever": "cut", "cut": {"p_floor_mw": 8.0}}
-        return [smoothing, slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm})]
+        smoothing = {
+            "name": "smoothing",
+            "ok": p_sm >= 8.0,
+            "lever": "cut",
+            "cut": {"p_floor_mw": 8.0},
+        }
+        return [
+            smoothing,
+            slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm}),
+        ]
 
     out = _loop(checks)
     first = out["rounds"][0]
     assert first["cuts_after"] == {"p_floor_mw": 8.0}  # max of the two, never 16
-    assert first["cut_sources"] == {"p_floor_mw": [
-        "torsional: SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps, clearance"]}
+    assert first["cut_sources"] == {
+        "p_floor_mw": [
+            "torsional: SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps, clearance"
+        ]
+    }
     assert out["status"] == "converged" and "cut_sources" not in out["rounds"][1]
 
 
 def test_a_loop_without_a_sourced_cut_has_no_cut_sources_key():
-    out = _loop(lambda p: [{"name": "smoothing", "ok": p >= 8.0, "lever": "cut", "cut": {"p_floor_mw": 8.0}}])
+    out = _loop(
+        lambda p: [
+            {
+                "name": "smoothing",
+                "ok": p >= 8.0,
+                "lever": "cut",
+                "cut": {"p_floor_mw": 8.0},
+            }
+        ]
+    )
     assert out["status"] == "converged"
     assert all("cut_sources" not in r for r in out["rounds"])
-    assert set(out["rounds"][0]) == {"round", "basis", "cuts", "frozen", "solve_s", "status", "condition",
-                                     "cost_eur", "sizes", "checks", "failing", "unresolved", "not_run",
-                                     "filter_cost_eur", "total_cost_eur", "cuts_after", "info", "forward_s"}
+    assert set(out["rounds"][0]) == {
+        "round",
+        "basis",
+        "cuts",
+        "frozen",
+        "solve_s",
+        "status",
+        "condition",
+        "cost_eur",
+        "sizes",
+        "checks",
+        "failing",
+        "unresolved",
+        "not_run",
+        "filter_cost_eur",
+        "total_cost_eur",
+        "cuts_after",
+        "info",
+        "forward_s",
+    }
 
 
 # -- the settings form and the stored block are unchanged until the UI follow-up ---------------------------------
+
 
 def test_the_settings_view_hides_the_toggle_and_a_save_keeps_its_bytes(tmp_path):
     from services import dc_hires_settings as D
@@ -357,13 +586,23 @@ def test_the_settings_view_hides_the_toggle_and_a_save_keeps_its_bytes(tmp_path)
     assert "torsional_shaping" not in view["bounds"]["smoothing"]
     from models.dc_hires_spec import HiresLoadSettings
 
-    assert "torsional_shaping" not in D._encode(HiresLoadSettings(seed=1), SmoothingSettings(), False)["smoothing"]
-    off = D._encode(HiresLoadSettings(seed=1), SmoothingSettings(torsional_shaping=False), False)["smoothing"]
+    assert (
+        "torsional_shaping"
+        not in D._encode(HiresLoadSettings(seed=1), SmoothingSettings(), False)[
+            "smoothing"
+        ]
+    )
+    off = D._encode(
+        HiresLoadSettings(seed=1), SmoothingSettings(torsional_shaping=False), False
+    )["smoothing"]
     assert off["torsional_shaping"] is False
-    assert D.parse({"load": {"seed": 1}, "smoothing": off})[1].torsional_shaping is False
+    assert (
+        D.parse({"load": {"seed": 1}, "smoothing": off})[1].torsional_shaping is False
+    )
 
 
 # -- the guards the mutant run pointed at -------------------------------------------------------------------------
+
 
 def test_a_band_reaching_zero_hz_is_not_shapeable():
     assert "0 Hz" in L.shapeable(dict(BAND, f_lo_hz=0.0), DT)
@@ -374,7 +613,11 @@ def test_only_a_band_with_a_limit_that_can_be_built_is_shaped():
     load = _square(7.0, 4.0)
     s = SmoothingSettings(filter="band")
     plain = L._target(load, DT, s, None)
-    for band in (dict(BAND, limit_mw=None), dict(BAND, f_lo_hz=0.0), dict(BAND, f_hi_hz=60.0)):
+    for band in (
+        dict(BAND, limit_mw=None),
+        dict(BAND, f_lo_hz=0.0),
+        dict(BAND, f_hi_hz=60.0),
+    ):
         assert np.array_equal(L._target(load, DT, s, None, [band]), plain)
     assert not np.array_equal(L._target(load, DT, s, None, [BAND]), plain)
 
@@ -386,8 +629,11 @@ def test_the_band_stop_starts_in_steady_state():
 
 
 def test_a_band_carries_its_note_as_the_reason():
-    rows = _run(_square(7.0, 4.0), SmoothingSettings(cutoff_hz=0.05),
-                [dict(BAND, machine="R", basis="no_row", limit_mw=None, note="no row here")]).torsional
+    rows = _run(
+        _square(7.0, 4.0),
+        SmoothingSettings(cutoff_hz=0.05),
+        [dict(BAND, machine="R", basis="no_row", limit_mw=None, note="no row here")],
+    ).torsional
     assert rows[0]["reason"] == "no row here"
 
 
@@ -395,8 +641,16 @@ def test_a_sourced_cut_looser_than_the_merged_one_is_not_named():
     t = _cur(_row("pass_shaped"), floor=8.0)
 
     def checks(p_sm):
-        smoothing = {"name": "smoothing", "ok": p_sm >= 9.0, "lever": "cut", "cut": {"p_floor_mw": 9.0}}
-        return [smoothing, slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm})]
+        smoothing = {
+            "name": "smoothing",
+            "ok": p_sm >= 9.0,
+            "lever": "cut",
+            "cut": {"p_floor_mw": 9.0},
+        }
+        return [
+            smoothing,
+            slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm}),
+        ]
 
     first = _loop(checks)["rounds"][0]
     assert first["cuts_after"] == {"p_floor_mw": 9.0} and "cut_sources" not in first

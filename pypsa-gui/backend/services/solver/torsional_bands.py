@@ -12,6 +12,7 @@ smoothing run is then made, stored and fingerprinted byte for byte as before. ``
 its bands cannot be read: never read as "no bands" (a run made on bands then reads stale, and the sizing loop's
 ``torsional`` check reads not evaluated with the reason). A read: no lock, no write.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,7 +30,9 @@ def _number(v) -> bool:
 def _valid(band) -> bool:
     if not isinstance(band, dict):
         return False
-    edges = [band.get(k) for k in ("mode_hz", "f_lo_hz", "f_hi_hz", "clearance_hz", "eps_pu")]
+    edges = [
+        band.get(k) for k in ("mode_hz", "f_lo_hz", "f_hi_hz", "clearance_hz", "eps_pu")
+    ]
     limit = band.get("limit_mw")
     return (
         all(_number(v) for v in edges)
