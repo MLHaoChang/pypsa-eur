@@ -370,6 +370,39 @@ _DIGEST_STATIC: tuple[tuple[str, str], ...] = (
 )
 
 
+def output_default(n, accessor: str, attr: str):
+    """The PyPSA default of a time-varying attribute (`generators_t`, `p` → 0.0), or None when the
+    component does not declare it. A save writes only the columns that differ from it
+    (`Network.export_to_netcdf`), so a unit that never left it reloads with no column."""
+    comp = accessor.removesuffix("_t")
+    try:
+        defaults = n.components[comp].defaults
+    except (AttributeError, KeyError, TypeError):
+        return None
+    return defaults.at[attr, "default"] if attr in defaults.index else None
+
+
+def _as_saved_frame(n, accessor: str, attr: str, obj):
+    """`obj` as a save then reload gives it back: the columns the exporter leaves out (every value
+    the attribute's default; with a NaN default, every value NaN) dropped, the rest sorted, and
+    −0.0 read as +0.0."""
+    if obj is None or getattr(obj, "empty", True):
+        return obj
+    if isinstance(obj, pd.DataFrame):
+        default = output_default(n, accessor, attr) if accessor.endswith("_t") else None
+        if default is not None:
+            keep = obj.notna().any() if pd.isnull(default) else (obj != default).any()
+            obj = obj.loc[:, keep]
+        obj = obj.reindex(columns=sorted(obj.columns, key=str))
+        num = obj.select_dtypes("number").columns
+        if len(num):
+            obj[num] = obj[num] + 0.0
+        return obj
+    if pd.api.types.is_numeric_dtype(obj):
+        return obj.astype(float) + 0.0
+    return obj
+
+
 def _hash_frame(h, label: str, obj) -> None:
     h.update(label.encode())
     if obj is None or getattr(obj, "empty", True):
@@ -380,26 +413,87 @@ def _hash_frame(h, label: str, obj) -> None:
     h.update(pd.util.hash_pandas_object(obj, index=True).to_numpy().tobytes())
 
 
-def dispatch_digest(n, result_df=None) -> str:
-    """A digest of the solve's result tables (dispatch, optimised capacities,
-    prices, snapshot weights and the objective). `result_df(n, accessor,
-    attr)` reads a table the way the results router does (the stored LOPF
-    snapshot first); default: the live network. Deterministic across
-    processes; an unsolved network has a digest too (its empty tables')."""
+# The digest's recipes, newest first (FP-OLD-1's shape, dispatch-digest-save-roundtrip 01). `as_saved`
+# hashes the tables as a save writes them, so a reopened project reads the digest its solve had;
+# `bytes` is the first recipe, the tables' bytes as they are, which the digests stored before it carry.
+# Never change a recipe in place: add a newer one in front.
+DIGEST_RECIPES: tuple[str, ...] = ("as_saved", "bytes")
+
+
+def _digest(n, result_df, recipe: str, *, unsolved: bool = False) -> str:
+    """`unsolved`: the network has no result a save keeps (`_has_results` False), so each digested
+    table is hashed as the save gives it back (its all-default columns dropped) under `recipe`'s
+    bytes; a template's truly empty tables hash as before (GK B (107))."""
     import hashlib
 
+    as_saved = recipe == "as_saved"
+
+    def norm(acc, attr, obj):
+        return _as_saved_frame(n, acc, attr, obj) if as_saved else obj
+
     h = hashlib.sha256()
+    if as_saved:
+        h.update(b"dispatch-digest/as_saved\x00")
     obj = getattr(n, "objective", None)
-    h.update(repr(None if obj is None else float(obj)).encode())
-    _hash_frame(h, "snapshot_weightings", getattr(n, "snapshot_weightings", None))
+    value = None if obj is None else float(obj)
+    h.update(repr(value + 0.0 if as_saved and value is not None else value).encode())
+    _hash_frame(h, "snapshot_weightings",
+                norm("snapshot_weightings", "", getattr(n, "snapshot_weightings", None)))
     for acc, attr in _DIGEST_T_TABLES:
         if result_df is not None:
             df = result_df(n, acc, attr)
         else:
             df = getattr(getattr(n, acc, None), attr, None)
-        _hash_frame(h, f"{acc}.{attr}", df)
+        if unsolved and df is not None and not getattr(df, "empty", True):
+            df = _as_saved_frame(n, acc, attr, df)
+        _hash_frame(h, f"{acc}.{attr}", norm(acc, attr, df))
     for comp, col in _DIGEST_STATIC:
         frame = getattr(n, comp, None)
         ser = frame[col] if frame is not None and col in frame.columns else None
-        _hash_frame(h, f"{comp}.{col}", ser)
+        _hash_frame(h, f"{comp}.{col}", norm(comp, col, ser))
     return h.hexdigest()[:32]
+
+
+def _has_results(n, result_df) -> bool:
+    """A solve a save keeps: an objective, or a digested table with a column the exporter writes (a
+    table of all-default columns reloads as none, so it counts as none here too; GK B (107))."""
+    if getattr(n, "objective", None) is not None:
+        return True
+    for acc, attr in _DIGEST_T_TABLES:
+        df = result_df(n, acc, attr) if result_df is not None else getattr(getattr(n, acc, None), attr, None)
+        df = _as_saved_frame(n, acc, attr, df)
+        if df is not None and not getattr(df, "empty", True):
+            return True
+    return False
+
+
+def older_digests(n, result_df=None):
+    """The digest under each older recipe, newest of them first (lazily: a caller stops at a match).
+    For a stored record that keeps only a key built on the digest, not the digest itself."""
+    return (_digest(n, result_df, recipe) for recipe in DIGEST_RECIPES[1:])
+
+
+def dispatch_digest(n, result_df=None, *, recorded: str | None = None) -> str:
+    """A digest of the solve's result tables (dispatch, optimised capacities,
+    prices, snapshot weights and the objective). `result_df(n, accessor,
+    attr)` reads a table the way the results router does (the stored LOPF
+    snapshot first); default: the live network. Deterministic across
+    processes; an unsolved network has a digest too (its empty tables').
+
+    The newest recipe's digest, or `recorded` when the tables still give it
+    under an older recipe (a stored report taken before the newest recipe
+    stays current while its solve does; FP-OLD-1). The older recipes are
+    hashed only when the newest does not match."""
+    # No solve (no objective, every table empty): a save changes nothing, so the digest stays the
+    # first recipe's, as every unsolved project's and template's key was (GK B (107)).
+    # Its tables then hash as a save gives them back: every column all-default, so none.
+    if _has_results(n, result_df):
+        newest = _digest(n, result_df, DIGEST_RECIPES[0])
+    else:
+        newest = _digest(n, result_df, DIGEST_RECIPES[-1], unsolved=True)
+    if recorded is None or recorded == newest:
+        return newest
+    for recipe in DIGEST_RECIPES[1:]:
+        if _digest(n, result_df, recipe) == recorded:
+            return recorded
+    return newest

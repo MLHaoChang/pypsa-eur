@@ -305,6 +305,16 @@ def test_a_changed_run_is_refused_per_quantity(client, solved, bound_ctx):
     _all_unavailable(_results(client, snapshot=T3, run="0" * 32), "run_changed")
 
 
+def test_a_run_read_under_the_first_digest_recipe_is_still_current(client, solved, bound_ctx):
+    """dispatch-digest-save-roundtrip 01: a run id a client read before the digest's newest recipe
+    still names this solve; the gate echoes it. `v1` is the run id master ebb518b2 served for this
+    solve (read there from this module's `test_a_changed_run_is_refused_per_quantity`)."""
+    v1 = "705eba13fae19b1fbc6b3bc3a7ded163"
+    assert _results(client, snapshot=T3)["run"]["digest"] != v1  # served under the newest recipe
+    run = _results(client, snapshot=T3, run=v1)["run"]
+    assert run["current"] is True and run["digest"] == v1
+
+
 def test_another_open_project_leaves_this_scene_unavailable(client, solved, install_network):
     install_network(oracle_network(), name="d07_other")
     assert client.post("/api/projects/d07_other", params={"force": True, "rebind": True}).status_code == 200

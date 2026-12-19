@@ -94,7 +94,7 @@ def gate(ctx, n, run: str | None) -> dict[str, Any]:
 
     if not calculations.solve_matches_inputs(ctx):
         return {"current": False, "reason": _label(ctx.solver_state), "digest": None}
-    digest = dispatch_digest(n)
+    digest = dispatch_digest(n, recorded=run)   # a digest read before a newer recipe still names this run
     if run is not None and run != digest:
         return {"current": False, "reason": "run_changed", "digest": None}
     return {"current": True, "reason": None, "digest": digest}

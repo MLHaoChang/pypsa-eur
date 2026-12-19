@@ -34,6 +34,7 @@ MASTER = (
     / "aa36"
     / "investment-case-3-master.json"
 )
+MASTER_REPORT = MASTER.with_name("investment-case-3-master-report.json")
 HAND = {
     "equity_npv": 4.132231404958677,
     "project_npv": PROJECT_NPV,
@@ -420,17 +421,18 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
     verbatim, never recomputed on this host (a recompute is host-dependent before
     .scratch/finance-engine/03, and differs in the last bits from master's after it)."""
     captured = json.loads(MASTER.read_text())
-    (master_raw,) = [
-        r["raw"] for r in captured["records"].values() if r["record_kind"] == "evidence"
+    # The stored report as master's code held it, its bytes never rebuilt here. Captured on a worktree of
+    # master ebb518b20932df313e197c2bde66f05f0a7ba6d6 by running this test there with, after its
+    # `seeded = store(project, as_master_stored)`, `json.dumps(project.solver_state["investment_case_report"])`
+    # written out (sort_keys, indent=1); the report holds neither the owner nor the project id. Its
+    # assumptions hash is master's key, whose dispatch part was the digest's first recipe; the report
+    # records no digest, so the key is matched under each older recipe (dispatch-digest-save-roundtrip 01).
+    project.solver_state["investment_case_report"] = json.loads(
+        MASTER_REPORT.read_text()
+    )
+    seeded = project.solver_state["investment_case_report"]["sections"]["project"][
+        "payload"
     ]
-
-    def as_master_stored(payload):
-        hand(payload)
-        payload["cash"].update(master_raw["cash"])
-        payload.update(master_raw["rates"])
-        payload.update(master_raw["headlines"])
-
-    seeded = store(project, as_master_stored)
     assert (
         seeded["project_post_tax_irr"] == 0.11250840301929513
     )  # master's bits, not a recompute

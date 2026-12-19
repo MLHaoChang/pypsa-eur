@@ -219,10 +219,14 @@ def _as_saved(live, saved, acc: str, attr: str, a, b):
     dispatched reloads with no column at all (finance-2 walkthrough 04: the
     data-centre template's idle UPS and BESS). Only an asset both networks
     have is filled: a column of an asset one side lacks still differs."""
+    from services.dispatch_status import output_default
+
     if a is None or b is None:
         return a, b
     comp = acc.removesuffix("_t")
-    default = live.components[comp].defaults.at[attr, "default"]
+    default = output_default(live, acc, attr)
+    if default is None:
+        return a, b
     both = live.components[comp].static.index.intersection(
         saved.components[comp].static.index
     )
