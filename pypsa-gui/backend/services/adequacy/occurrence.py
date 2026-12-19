@@ -355,6 +355,25 @@ BASIS_REFUSAL_HINT = (
     "per-carrier default applies.")
 
 
+def refused_basis_text(name, basis) -> str:
+    """LG-13c (GK A (63) G6): the one named reason every reader shows for an
+    asset that ``basis_refusal`` refuses — the sweep, the EH report note, the
+    grid-risk lines, the readiness checklist and the setup suggestions.
+    Never "no outage data": the rate is there, on the wrong basis."""
+    return (f"{name}: not evaluated: outage-rate basis '{basis}' is not "
+            f"{' or '.join(VALID_BASES)}")
+
+
+def refused_basis_reason(name, basis) -> str:
+    """``refused_basis_text`` with the fix (``BASIS_REFUSAL_HINT``)."""
+    return f"{refused_basis_text(name, basis)}. {BASIS_REFUSAL_HINT}"
+
+
+def refused_list_text(entries) -> str:
+    """``refused_basis_text`` of each ``{name, basis}`` entry, joined."""
+    return "; ".join(refused_basis_text(e["name"], e["basis"]) for e in entries)
+
+
 def rate_is_usable(rate: object) -> bool:
     """Finite and in [0, 1) — the only shape a two-state unit can take."""
     q = _as_float(rate)

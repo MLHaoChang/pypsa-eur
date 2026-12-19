@@ -279,7 +279,7 @@ class _Refused:
     and not a tuple, so a caller cannot unpack it as ``q, mttr``."""
 
     link: str
-    why: str  # "basis 'X'"
+    basis: str
 
 
 def _outage(n, link: str) -> tuple[float | None, float | None] | _Refused:
@@ -288,19 +288,18 @@ def _outage(n, link: str) -> tuple[float | None, float | None] | _Refused:
     row = resolve_outage_params(n, "links").loc[link]
     if row["source"] == "missing":
         return None, None
-    if (why := basis_refusal(row)) is not None:
-        return _Refused(link, why)
+    if basis_refusal(row) is not None:
+        return _Refused(link, str(row["basis"]))
     return _num(row["rate"]), _num(row["mttr_hours"])
 
 
 def _refused_need(r: _Refused) -> tuple:
     """The line's need for a refused basis: names the Link and the basis, and
     points at the basis field — "enter a rate" is the wrong fix."""
-    from services.adequacy.occurrence import BASIS_REFUSAL_HINT, VALID_BASES
+    from services.adequacy.occurrence import refused_basis_reason
 
     return _need(
-        f"outage-rate {r.why} of {r.link} is not {' or '.join(VALID_BASES)}: "
-        f"not evaluated. {BASIS_REFUSAL_HINT}",
+        refused_basis_reason(r.link, r.basis),
         "outage_rate_basis",
         _target("assets", None, "Link", r.link, "outage_rate_basis"),
     )

@@ -28,7 +28,6 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
     """(solves, basis, not_established_reason) for one requested stage."""
     from services.adequacy import levers as lev
     from services.adequacy import redundancy as red
-    from services.adequacy import sweep as sw
 
     if stage == "ens_solve":
         return 1, "exact", None
@@ -81,7 +80,9 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
             return 0, "exact", ctx["class_b"]["error"]
         if not k and ctx["class_b"].get("basis_refused"):
             # LG-13c: the Links are there, on a basis no study reads as forced.
-            return 0, "exact", "no Class-B Link evaluated; " + sw.refused_links_text(
+            from services.adequacy.occurrence import refused_list_text
+
+            return 0, "exact", "no Class-B Link evaluated; " + refused_list_text(
                 ctx["class_b"]["basis_refused"])
         if not k:
             return 0, "exact", "no Class-B-eligible Links (no outage data)"

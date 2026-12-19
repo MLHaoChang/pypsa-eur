@@ -397,20 +397,18 @@ def suggest_eh_setup(n, archetype: str | None = None) -> dict[str, Any]:
             "and mttr_hours.")
     # LG-13c (GK A (63) C4): a refused basis is its own question — the rate is
     # there, on a basis no engine reads as forced — never "no outage data".
-    from services.adequacy.occurrence import BASIS_REFUSAL_HINT, VALID_BASES
+    from services.adequacy.occurrence import refused_basis_reason, refused_basis_text
 
     for r in refused:
         cls, name, basis = r["class"], r["name"], r["basis"]
-        reason = (f"{cls} '{name}': outage-rate basis '{basis}' is not "
-                  f"{' or '.join(VALID_BASES)}, so no study reads its rate. "
-                  + BASIS_REFUSAL_HINT)
+        reason = f"{cls} {refused_basis_reason(name, basis)}"
         suggestions.append({
             "kind": "outage_basis", "component_class": cls, "name": name,
             "current": {"outage_rate_basis": basis},
             "proposed": None, "reason": reason, "confidence": "high", "action": None})
         out["notes"].append(
-            f"{cls} '{name}': outage-rate basis '{basis}' is refused — ask the "
-            f"user to restate the rate as {' or '.join(VALID_BASES)}, or clear it.")
+            f"{cls} {refused_basis_text(name, basis)} — ask the user to restate "
+            "the rate on a valid basis, or clear it.")
 
     # ── the deduplicated, ready-to-run list ────────────────────────────────
     groups: dict[tuple, list[dict]] = {}

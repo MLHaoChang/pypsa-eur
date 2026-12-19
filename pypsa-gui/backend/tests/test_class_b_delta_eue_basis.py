@@ -418,9 +418,7 @@ def test_criticality_is_master_s_to_the_last_bit(monkeypatch):
         "basis": "FOR",
         "in_metric_scope": True,
     }
-    monkeypatch.setattr(
-        S, "class_b_scan", lambda n: ([{"id": cid, "meta": meta}], [])
-    )
+    monkeypatch.setattr(S, "class_b_scan", lambda n: ([{"id": cid, "meta": meta}], []))
     monkeypatch.setattr(
         S,
         "run_contingency_sweep",

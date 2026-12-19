@@ -1077,7 +1077,9 @@ def _stage_fmea_top(st: _Study) -> None:
     # LG-13c (GK A (63) C1): a Link with a refused outage basis is named, never
     # read as "no outage data"; the key and the note only when there is one.
     named = {"basis_refused": refused} if refused else {}
-    refused_note = f"; {sw.refused_links_text(refused)}" if refused else ""
+    from services.adequacy.occurrence import refused_list_text
+
+    refused_note = f"; {refused_list_text(refused)}" if refused else ""
     if k == 0:
         if refused:
             return _not_established(

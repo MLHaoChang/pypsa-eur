@@ -561,21 +561,11 @@ def class_b_contingencies(n) -> list[dict]:
 def basis_refused_entry(name, row) -> dict:
     """LG-13c: a Link the class-B sweep does not evaluate because
     ``occurrence.basis_refusal`` refuses its resolved ``row``'s basis, named
-    with the occurrence module's hint — never as "no outage data"."""
-    from services.adequacy.occurrence import BASIS_REFUSAL_HINT, VALID_BASES
+    with the occurrence module's reason — never as "no outage data"."""
+    from services.adequacy.occurrence import refused_basis_reason
 
     return {"name": str(name), "basis": str(row["basis"]),
-            "reason": f"not evaluated: outage-rate basis '{row['basis']}' is "
-                      f"not {' or '.join(VALID_BASES)}. {BASIS_REFUSAL_HINT}"}
-
-
-def refused_links_text(refused: list[dict]) -> str:
-    """The one sentence every reader of the sweep's ``basis_refused`` shows:
-    ``"not evaluated (outage-rate basis is not FOR or EFORd): a (basis 'X'), …"``."""
-    from services.adequacy.occurrence import VALID_BASES
-
-    return (f"not evaluated (outage-rate basis is not {' or '.join(VALID_BASES)}): "
-            + ", ".join(f"{r['name']} (basis '{r['basis']}')" for r in refused))
+            "reason": refused_basis_reason(name, row["basis"])}
 
 
 def class_b_scan(n) -> tuple[list[dict], list[dict]]:
