@@ -155,7 +155,12 @@ EXTRA_SOURCES = [
             "dated": "2026-12-19",
             "clearance_keys": ["NL-LIANDER-2026-MS"],
             "scope": {
-                "cleared_rows": ["2a Tarieven!58", "2a Tarieven!59", "2a Tarieven!60", "2a Tarieven!61"],
+                "cleared_rows": [
+                    "2a Tarieven!58",
+                    "2a Tarieven!59",
+                    "2a Tarieven!60",
+                    "2a Tarieven!61",
+                ],
                 "uncleared_row_count": 25,
                 "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
             },
