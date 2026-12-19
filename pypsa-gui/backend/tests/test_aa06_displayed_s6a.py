@@ -642,3 +642,8 @@ def test_a_modes_204_serves_no_modes_and_the_worksheet(client, solved, monkeypat
 )
 def test_the_fmea_read_ref_claims_only_a_modes_payload(result):
     assert displayed_adapters.ADAPTERS["fmea"].read_ref(result) is None
+
+
+def test_a_payload_of_exactly_the_modes_keys_is_claimed():
+    ref = displayed_adapters.ADAPTERS["fmea"].read_ref
+    assert ref({"per_mode": [], "source": "live"}) is not None
