@@ -71,7 +71,16 @@ The description is one YAML mapping under ``campus``:
 A transformer or cable may carry ``existing: true``: it is owned already, so
 an investment study (``static/campus_invest.py``) prices it at zero. It may
 also carry ``library_id``, the asset-library entry it was taken from. Both
-are plain flags, not values, so they are untagged. A transformer, cable or
+are plain flags, not values, so they are untagged. A cable may also carry
+``r_basis`` (LG-05), untagged like ``library_id`` since it names a basis, not
+a value: ``dc20_al`` says ``r_ohm_per_km`` is an aluminium conductor's DC
+resistance at 20 degC (``static/cable_r.py``). The net's ``r_ohm_per_km`` is
+then the operating AC resistance, which load flow and losses use, and
+``r20_ohm_per_km`` keeps the 20 degC value for the fault paths
+(``static/cable_r.fault_basis``). Without ``r_basis`` both columns hold
+the value as written. An aggregated collector (``ingest/aggregate``) may
+instead state ``r_operating_ohm_per_km``, tagged: its members' operating R
+summed beside their 20 degC R in ``r_ohm_per_km``. A transformer, cable or
 compensation entry may carry ``commissioning_year`` (plan C14), tagged, a
 whole year: when it was put in service, so that the investment study can
 replace it at the end of its life. It changes nothing in the net.
@@ -209,6 +218,7 @@ from gridspine.schema.island import (
 from gridspine.schema.network import validate_canonical
 from gridspine.schema.transformer import VECTOR_GROUP, check_tap
 from gridspine.static import series_caps as SC
+from gridspine.static.cable_r import check_basis, operating_r
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
@@ -257,6 +267,10 @@ _TRAFO_FIELDS = ("sn_mva", "vn_hv_kv", "vn_lv_kv", "vk_percent", "vkr_percent", 
 _CABLE_FIELDS = ("length_km", "r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka")
 #: A cable's zero sequence (island plan I5b), tagged and optional.
 _CABLE_ZERO = ("r0_ohm_per_km", "x0_ohm_per_km", "c0_nf_per_km")
+#: A cable's operating R stated outright (LG-05): an aggregated collector's
+#: sum of its members' operating R, beside ``r_ohm_per_km``'s sum of their
+#: 20 degC R (``ingest/aggregate``). Never with ``r_basis``.
+R_OPERATING = "r_operating_ohm_per_km"
 #: ``Dyn11``: the HV winding (``D``, ``Y``, ``YN``), the LV winding (``d``,
 #: ``y``, ``yn``) and the clock number 0-11 (``schema/transformer.py``).
 _VECTOR_GROUP = VECTOR_GROUP
@@ -777,7 +791,7 @@ def build_campus(spec) -> Campus:
     for cname, cs in cables.items():
         where = f"cables.{cname}"
         _fields(where, cs, _CABLE_FIELDS, ("from_bus", "to_bus", "pypsa_name", "parallel", *_CABLE_ZERO, *_ASSET_FLAGS,
-                                           _COMMISSIONED))
+                                           _COMMISSIONED, "r_basis", R_OPERATING))
         _flags(where, cs)
         _commissioned(where, cs, rows)
         parallel = _whole(where, "parallel", cs["parallel"]) if "parallel" in cs else 1
@@ -790,10 +804,17 @@ def build_campus(spec) -> Campus:
         for f in _CABLE_ZERO:
             if f in cs:
                 _tagged(where, f, cs, rows)
+        r20 = r_lf = v["r_ohm_per_km"]
+        if "r_basis" in cs and R_OPERATING in cs:
+            raise ContractError(f"{where}: give r_basis or {R_OPERATING}, not both")
+        if "r_basis" in cs:              # LG-05: a library cable's 20 degC DC R; load flow and losses run hot and AC
+            r_lf = operating_r(r20, check_basis(f"{where}.r_basis", cs["r_basis"]), f_hz)
+        elif R_OPERATING in cs:
+            r_lf = _tagged(where, R_OPERATING, cs, rows)   # _tagged refuses a value not > 0
         pp.create_line_from_parameters(
-            net, idx[a], idx[b], length_km=v["length_km"], r_ohm_per_km=v["r_ohm_per_km"],
+            net, idx[a], idx[b], length_km=v["length_km"], r_ohm_per_km=r_lf,
             x_ohm_per_km=v["x_ohm_per_km"], c_nf_per_km=v["c_nf_per_km"], max_i_ka=v["max_i_ka"],
-            endtemp_degree=LINE_ENDTEMP_DEGREE, parallel=parallel, name=str(cname))
+            endtemp_degree=LINE_ENDTEMP_DEGREE, parallel=parallel, name=str(cname), r20_ohm_per_km=r20)
         edges.append((a, b))
 
     et_rows = []

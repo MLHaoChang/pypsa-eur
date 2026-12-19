@@ -60,6 +60,7 @@ from dataclasses import asdict, dataclass
 
 import pandas as pd
 
+from gridspine.static.cable_r import BASIS_NOTE, operating_r
 from gridspine.static.campus_sc import PEAK_FACTOR, judge
 from gridspine.templates.campus_assets import library_entries, value
 
@@ -389,13 +390,19 @@ def cable_checks(
     ith_ka: float,
     margin: float,
     a: CableAssumptions = CableAssumptions(),
+    f_hz: int = 50,
 ) -> dict:
     """
     Utilisation per criterion (<= 1 passes) of ``n`` runs of library cable
     ``entry``. ``ith_ka`` is the thermal equivalent current over
-    ``a.t_clear_s``; NaN leaves the withstand out (not evaluated).
+    ``a.t_clear_s``; NaN leaves the withstand out (not evaluated). An entry
+    with an ``r_basis`` (LG-05) drops voltage over its operating AC
+    resistance at ``f_hz`` (``cable_r.operating_r``), one without over its
+    R as written.
     """
     r, x = float(value(entry["r_ohm_per_km"])), float(value(entry["x_ohm_per_km"]))
+    if "r_basis" in entry:
+        r = operating_r(r, value(entry["r_basis"]), f_hz)
     sin = math.sqrt(max(0.0, 1 - a.pf**2))
     vd_pct = 100 * math.sqrt(3) * i_ka * length_km * (r * a.pf + x * sin) / (n * vn_kv)
     out = {
@@ -422,20 +429,22 @@ def choose_cable(
     ith_ka: float,
     margin: float,
     a: CableAssumptions = CableAssumptions(),
+    f_hz: int = 50,
 ) -> dict:
     """
     The cheapest passing ``(entry, n)``: ``chosen_id``, ``conductor``,
     ``k``, ``runs``, ``section_mm2``, ``chosen_i_ka`` (n x max_i_ka, before
     derating), ``capex_eur``, ``governing``, ``utilisation``, ``vd_pct``,
-    ``s_min_mm2``, ``withstand_evaluated``; ``chosen_id`` None when nothing
-    in the library passes.
+    ``s_min_mm2``, ``withstand_evaluated``, ``vd_r_basis`` (the resistance
+    the voltage drop used, LG-05); ``chosen_id`` None when nothing in the
+    library passes.
     """
     check_margin(margin)
     evaluated = _finite(ith_ka)
     best = None
     for e in library_entries(library, "cables", vn_kv=vn_kv) if library else []:
         for n in range(1, MAX_RUNS + 1):
-            c = cable_checks(e, n, i_ka, length_km, vn_kv, ith_ka, margin, a)
+            c = cable_checks(e, n, i_ka, length_km, vn_kv, ith_ka, margin, a, f_hz)
             crit = {k: v for k, v in c.items() if not k.startswith("_")}
             if max(crit.values()) > 1 + 1e-12:
                 continue
@@ -457,6 +466,11 @@ def choose_cable(
                         "governing": gov,
                         "utilisation": crit[gov],
                         "vd_pct": c["_vd_pct"],
+                        "vd_r_basis": (
+                            BASIS_NOTE.format(f_hz=f_hz)
+                            if "r_basis" in e
+                            else "cable R as written in the library"
+                        ),
                         "s_min_mm2": c["_s_min_mm2"],
                     },
                 )
@@ -472,6 +486,7 @@ def choose_cable(
             "governing": f"no library cable at {vn_kv:g} kV passes in 1..{MAX_RUNS} runs",
             "utilisation": math.nan,
             "vd_pct": math.nan,
+            "vd_r_basis": None,
             "s_min_mm2": math.nan,
         }
     return {**base, **best[1]}

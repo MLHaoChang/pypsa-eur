@@ -124,6 +124,14 @@ LINKS: list[dict] = [
         "tests": ["pypsa-gui/backend/tests/test_library_common_contracts.py"],
         "note": "Cited only as a value range inside an authored illustrative CfD template; no source value is imported.",
     },
+    {
+        "source": "NBS-109",
+        "status": "approved_apply",
+        "file": "gridspine/static/cable_r.py",
+        "symbol": "ALPHA20",
+        "tests": ["tests/gridspine/test_cable_r_lg05.py"],
+        "note": "LG-05 PR2: the one cleared value alpha20 = 0.00403/degC (Table 1, EC-H19) converts a library cable's 20 degC R to its 90 degC operating R; fault paths keep 20 degC (owner decision LG05-NBS109).",
+    },
 ]
 # Sources the research register does not list, shipped as native consumers.
 EXTRA_SOURCES = [

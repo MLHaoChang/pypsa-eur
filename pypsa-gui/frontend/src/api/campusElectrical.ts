@@ -936,6 +936,10 @@ export interface IslandTable {
   rows: unknown[][]
   /** Indexes into `rows` of the rows resting on an assumed value. */
   assumed_rows: number[]
+  /** The sentence naming the cable resistance basis of an island load flow,
+   *  shown as the whole line; present only when a cable has `r_basis`
+   *  (LG-05, GK A R3). */
+  cable_r_basis?: string
 }
 
 export interface IslandReport { caveat: string; tables: IslandTable[]; missing: string[] }

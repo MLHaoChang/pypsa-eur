@@ -66,10 +66,11 @@ from collections import deque
 
 import pandas as pd
 
-from gridspine.ingest.campus import build_campus
+from gridspine.ingest.campus import R_OPERATING, build_campus, campus_f_hz
 from gridspine.schema.campus import validate_hourly
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import new_model_set
+from gridspine.static.cable_r import check_basis, operating_r
 
 #: The unit kinds an equivalent is built for: the converter-interfaced ones.
 CONVERTER_KINDS = ("bess", "pv", "wind", "fuel_cell")
@@ -261,6 +262,9 @@ def _collector(c, root, parent, units, down, p_tot, assumptions):
     if not cables:
         return None
     r = x = cap = 0.0
+    r_op = 0.0  # LG-05: the operating R, where a member has an r_basis
+    based = False
+    f_hz = campus_f_hz(c)
     r0 = x0 = c0 = 0.0
     fields, zero_fields, missing = [], [], []
     i_max = 0.0
@@ -271,6 +275,22 @@ def _collector(c, root, parent, units, down, p_tot, assumptions):
         refer = (v_root / _bus_kv(c, v)) ** 2
         w = (down.get(v, 0.0) / p_tot) ** 2
         r += _v(cb["r_ohm_per_km"]) * ln / n * refer * w
+        if "r_basis" in cb:
+            based = True
+            r_op += (
+                operating_r(
+                    _v(cb["r_ohm_per_km"]),
+                    check_basis(f"cables.{name}.r_basis", cb["r_basis"]),
+                    f_hz,
+                )
+                * ln
+                / n
+                * refer
+                * w
+            )
+        else:
+            r_op += _v(cb.get(R_OPERATING, cb["r_ohm_per_km"])) * ln / n * refer * w
+            based = based or R_OPERATING in cb
         x += _v(cb["x_ohm_per_km"]) * ln / n * refer * w
         cap += _v(cb["c_nf_per_km"]) * ln * n / refer
         fields += [
@@ -313,6 +333,8 @@ def _collector(c, root, parent, units, down, p_tot, assumptions):
         "c_nf_per_km": _tag(cap, *fields),
         "max_i_ka": _tag(i_max, *fields),
     }
+    if based:  # mixed or not: both sums, so neither basis is dropped (GK A R7)
+        out[R_OPERATING] = _tag(r_op, *fields)
     if missing or not zero_fields:
         assumptions.append(
             f"aggregation: the equivalent collector behind {root} has no zero sequence: "

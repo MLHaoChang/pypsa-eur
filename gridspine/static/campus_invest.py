@@ -191,6 +191,7 @@ import math
 import pandas as pd
 
 from gridspine.ingest.campus import build_campus
+from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
@@ -913,6 +914,10 @@ def _apply(spec, needs, lib_by_id):
             cb.update({f: _tag(e[f]) for f in ("r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka")})
             cb.update(parallel=n, library_id=lid)
             cb.pop("existing", None)
+            cb.pop("r_basis", None)                       # the old cable's basis never outlives it
+            cb.pop("r_operating_ohm_per_km", None)        # nor its stated operating R
+            if "r_basis" in e:                            # LG-05: R is the 20 degC DC value; the build converts it
+                cb["r_basis"] = e["r_basis"]["value"]
         else:
             (_, lid, _n), = cand.items
             where = c["pcc"] if str(c["pcc"]["bus"]) == t["bus"] else c["buses"][t["bus"]]
@@ -1349,9 +1354,10 @@ def with_measures(as_is, compliance) -> pd.DataFrame:
 
 
 def _pcc_table(study):
-    return pd.DataFrame([{"period": p, "hour": h, "case": case, "converged": f.converged, "p_mw": f.pcc_p_mw,
-                          "q_mvar": f.pcc_q_mvar, "losses_mw": f.losses_mw}
-                         for (p, h), cases in sorted(study.flows.items()) for case, f in cases.items()])
+    return with_basis(pd.DataFrame([{"period": p, "hour": h, "case": case, "converged": f.converged,
+                                     "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar, "losses_mw": f.losses_mw}
+                                    for (p, h), cases in sorted(study.flows.items()) for case, f in cases.items()]),
+                      study.campus.net)  # LG-05 (GK A R3)
 
 
 def _dispatch_table(study):

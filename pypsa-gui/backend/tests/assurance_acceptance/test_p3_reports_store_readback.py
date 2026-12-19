@@ -1390,6 +1390,17 @@ def test_a_second_identical_report_exported_after_the_first_reads_uncertain(
             return datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=tz or UTC)
 
     monkeypatch.setattr(assemble, "datetime", _Frozen)
+    # The .docx zip stamps each part with the wall clock (2 s steps), so two
+    # exports either side of a step differ too: freeze zipfile's clock as well.
+    import time
+    import types
+    import zipfile
+
+    monkeypatch.setattr(
+        zipfile,
+        "time",
+        types.SimpleNamespace(time=lambda: 1_767_323_045.0, localtime=time.localtime),
+    )
     a, b = _new("Same"), _new("Same")
     chat_tools.export_report_docx(report_id=a)
     note = outcomes.note_write("export_report_docx", {"report_id": b})
