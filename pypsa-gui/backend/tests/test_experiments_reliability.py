@@ -21,30 +21,56 @@ SCUC = {"path": "solver_config.scuc", "value_type": "boolean", "value": True}
 VOLL = {"path": "solver_config.voll", "value_type": "number", "value": 5000}
 
 # Written out, not read from the module, so dropping a root or a prefix there fails here.
-ROOTS = ["reliability", "adequacy", "voll", "ens_cap_permyriad", "target_lole_h",
-         "mc_draws", "site_archetype", "redundancy"]
-PREFIXED = ["scuc", "scuc_contingencies", "scuc_response_min", "reserve_fast_share",
-            "reserve_spinning_duration_min"]
+ROOTS = [
+    "reliability",
+    "adequacy",
+    "voll",
+    "ens_cap_permyriad",
+    "target_lole_h",
+    "mc_draws",
+    "site_archetype",
+    "redundancy",
+]
+PREFIXED = [
+    "scuc",
+    "scuc_contingencies",
+    "scuc_response_min",
+    "reserve_fast_share",
+    "reserve_spinning_duration_min",
+]
 
 PINNED = (
     "Reliability/study experiments cannot run from chat: no isolated path applies a reliability setting "
     "change to a case, so a case would change the baseline. Study the current network with run_fmea_sweep, "
     "run_mc_study or run_eh_study, or make a scenario with create_scenario, set its reliability options "
-    "with update_solver_config and solve it.")
+    "with update_solver_config and solve it."
+)
 
 SHAPES = {
     "reliability domain": ("reliability", [{"id": "n1", "changes": [SCUC]}]),
-    "reliability domain with a network-shaped path": ("reliability", [{"id": "p", "changes": [NETWORK]}]),
+    "reliability domain with a network-shaped path": (
+        "reliability",
+        [{"id": "p", "changes": [NETWORK]}],
+    ),
     "reliability case beside a network case": (
-        "network", [{"id": "net", "changes": [NETWORK]}, {"id": "voll", "changes": [VOLL]}]),
-    "reliability target beside a network target": ("network", [{"id": "mixed", "changes": [NETWORK, SCUC]}]),
+        "network",
+        [{"id": "net", "changes": [NETWORK]}, {"id": "voll", "changes": [VOLL]}],
+    ),
+    "reliability target beside a network target": (
+        "network",
+        [{"id": "mixed", "changes": [NETWORK, SCUC]}],
+    ),
     "upper-case nested reliability target in gridspine": (
-        "gridspine", [{"id": "g", "changes": [{**VOLL, "path": "SOLVER_CONFIG.ENS_CAP_PERMYRIAD"}]}]),
+        "gridspine",
+        [{"id": "g", "changes": [{**VOLL, "path": "SOLVER_CONFIG.ENS_CAP_PERMYRIAD"}]}],
+    ),
 }
 
 
 def change(path):
-    return [{"id": "c", "changes": [{"path": path, "value_type": "number", "value": 1}]}]
+    return [
+        {"id": "c", "changes": [{"path": path, "value_type": "number", "value": 1}]}
+    ]
 
 
 @pytest.mark.parametrize("root", ROOTS + PREFIXED)
@@ -53,15 +79,28 @@ def change(path):
 def test_every_reliability_root_refuses_with_the_reliability_reason(root, prefix, case):
     path = prefix + case(root) + ".value"
     assert ex.unsupported_reason("network", change(path)) == ex.RELIABILITY_UNSUPPORTED
-    assert ex.unsupported_reason("network", change(prefix + case(root))) == ex.RELIABILITY_UNSUPPORTED
+    assert (
+        ex.unsupported_reason("network", change(prefix + case(root)))
+        == ex.RELIABILITY_UNSUPPORTED
+    )
 
 
-@pytest.mark.parametrize("path", [
-    "Generator.reserve_gen.p_nom", "Generator.VOLL.marginal_cost", "Link.adequacy.p_nom",
-    "StorageUnit.scuc.max_hours", "Generator.G1.voll",  # a network target names its class first
-    "my_voll.x", "xreserve_y.z", "reliability_extra.x", "adequacy2.x", "sc.uc",  # segments, not substrings
-    "solver_config.solver_config.voll",  # one prefix strip only
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "Generator.reserve_gen.p_nom",
+        "Generator.VOLL.marginal_cost",
+        "Link.adequacy.p_nom",
+        "StorageUnit.scuc.max_hours",
+        "Generator.G1.voll",  # a network target names its class first
+        "my_voll.x",
+        "xreserve_y.z",
+        "reliability_extra.x",
+        "adequacy2.x",
+        "sc.uc",  # segments, not substrings
+        "solver_config.solver_config.voll",  # one prefix strip only
+    ],
+)
 def test_network_targets_and_near_misses_are_never_caught(path):
     assert ex.unsupported_reason("network", change(path)) is None
 
@@ -78,8 +117,14 @@ def test_no_network_component_class_collides_with_a_reliability_root():
 def test_commercial_keeps_precedence_when_both_apply():
     both = [{"id": "m", "changes": [SCUC, DISCOUNT]}]
     assert ex.unsupported_reason("network", both) == ex.COMMERCIAL_UNSUPPORTED
-    assert ex.unsupported_reason("reliability", [{"id": "f", "changes": [DISCOUNT]}]) == ex.COMMERCIAL_UNSUPPORTED
-    assert ex.unsupported_reason("commercial", [{"id": "s", "changes": [SCUC]}]) == ex.COMMERCIAL_UNSUPPORTED
+    assert (
+        ex.unsupported_reason("reliability", [{"id": "f", "changes": [DISCOUNT]}])
+        == ex.COMMERCIAL_UNSUPPORTED
+    )
+    assert (
+        ex.unsupported_reason("commercial", [{"id": "s", "changes": [SCUC]}])
+        == ex.COMMERCIAL_UNSUPPORTED
+    )
 
 
 def test_the_table_has_one_row_per_unsupported_domain_commercial_first():
@@ -110,7 +155,10 @@ def test_the_plan_never_reads_ready_or_completed(baseline, shape):
         assert view["status"] == "planned"
         assert view["executed"] is False and view["execution_available"] is False
         assert view["preflight"] == {"status": "not_prepared"}
-        assert view["unsupported"] == {"error_kind": "experiment_domain_unsupported", "reason": PINNED}
+        assert view["unsupported"] == {
+            "error_kind": "experiment_domain_unsupported",
+            "reason": PINNED,
+        }
 
 
 def test_the_reason_is_pinned_and_every_tool_it_names_exists(baseline):
@@ -119,10 +167,19 @@ def test_the_reason_is_pinned_and_every_tool_it_names_exists(baseline):
     from harness.catalogue import TOOLS
 
     names = {t["name"] for t in TOOLS}
-    for named in ("run_fmea_sweep", "run_mc_study", "run_eh_study", "create_scenario", "update_solver_config"):
+    for named in (
+        "run_fmea_sweep",
+        "run_mc_study",
+        "run_eh_study",
+        "create_scenario",
+        "update_solver_config",
+    ):
         assert named in PINNED and named in names
-    described = {t["name"]: t["description"] for t in TOOLS
-                 if t["name"] in ("start_experiment", "prepare_experiment", "advance_experiment")}
+    described = {
+        t["name"]: t["description"]
+        for t in TOOLS
+        if t["name"] in ("start_experiment", "prepare_experiment", "advance_experiment")
+    }
     assert len(described) == 3
     for text in described.values():
         assert "no isolated path applies a reliability setting change to a case" in text

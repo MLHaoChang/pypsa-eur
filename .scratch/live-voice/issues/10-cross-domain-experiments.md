@@ -3,7 +3,7 @@
 
 # Typed cross-domain experimentation and resumable task advancement
 
-Status: ready-for-agent; commercial/settings: unsupported from chat (PR1, GK B option C, 2026-12-19), adapter open pending an owner decision (options A/B below); left: commercial adapter, reliability (PR2) and GridSpine (PR3) adapters
+Status: ready-for-agent; commercial/settings: unsupported from chat (PR1, GK B option C, 2026-12-19), adapter open pending an owner decision (options A/B below); reliability/studies: unsupported from chat (PR2, GK B option A, 2026-12-19), adapter open (option B below needs an owner decision); left: commercial and reliability adapters, GridSpine (PR3) adapter
 Model: Opus
 Previous status: ready-for-agent
 Progress: Network experiment persistence, prepare, compare, two-case admission shipped; commercial, reliability, GridSpine execution adapters and resume absent
@@ -96,3 +96,34 @@ business_case target beside supported ones, refuses `prepare_experiment`,
   `harness/job_holds.py`.
 - B: commercial `solver_config` targets in `run_sensitivity_sweep`. Rejected by
   GK B: the outcome is the dispatch objective, not a commercial result.
+
+**2026-12-19 PR2 (reliability/studies): unsupported, adapter still open.**
+Inventory from master e5caff7e: no chat tool applies a reliability case change on
+an isolated copy.
+- `run_sensitivity_sweep` deep-copies `solver_config` into the fork
+  (`services/workflow_tools.py:1096`), and the fork's solve honours SCUC, VOLL
+  and the ENS cap. But its cases take network `_ATTRIBUTES` only (`:1099`).
+- The adequacy study tools (`run_fmea_sweep`, `run_frontier_study`, `run_mc_study`,
+  `run_coupling_loop`, `run_margin_loop`, `run_eh_study`;
+  `harness/catalogue_tools/adequacy_studies.py`) run on a private copy
+  (`services/adequacy/private_study.py`) with study-kind run evidence
+  (`services/run_evidence.py:1099`). They take no case changes, run on the
+  unchanged resident network one at a time, and their evidence has no input
+  fingerprint pairing to a fork.
+
+GK B (109) chose option A for PR2. A `reliability` plan, or a target whose first
+segment is a reliability root, refuses the same way as commercial with
+`RELIABILITY_UNSUPPORTED`. The roots are `reliability`, `adequacy`, `voll`,
+`ens_cap_permyriad`, `target_lole_h`, `mc_draws`, `site_archetype` and
+`redundancy`, plus the prefixes `scuc*` and `reserve_*`. Matching is on whole
+segments, after an optional `solver_config.` prefix, case-insensitive.
+`services/experiments.py` `UNSUPPORTED_DOMAINS` is the per-domain table, and
+commercial keeps precedence. GridSpine still reads `experiment_adapter_unavailable`.
+Follow-up (owner decision needed, not built):
+- B: typed reliability `solver_config` targets (scuc, scuc_contingencies, voll,
+  ens_cap_permyriad, reserve_*) through the `run_sensitivity_sweep` fork. This
+  changes a chat tool's contract, gives LP-level reliability only (no MC/LOLE
+  study per case), and is about 800–1,200 lines.
+- C: a study-parameter adapter over the adequacy runners. Rejected: the cases
+  are not baseline changes, the runs are serialized on the resident network, and
+  it touches engine runners.
