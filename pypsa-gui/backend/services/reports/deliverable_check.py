@@ -13,7 +13,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from models.report import Bullets, Callout, Field, Paragraph, ReportDocument, TableRef
+from models.report import (
+    Bullets,
+    Callout,
+    Field,
+    FigureRef,
+    Paragraph,
+    ReportDocument,
+    TableRef,
+)
 
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("a code block", re.compile(r"```|~~~")),
@@ -71,6 +79,9 @@ def _equation(text: str) -> re.Match[str] | None:
     return None
 
 
+NOT_EVALUATED = "not evaluated"
+
+
 @dataclass(frozen=True)
 class Finding:
     section_id: str
@@ -80,7 +91,9 @@ class Finding:
 
 
 def _texts(doc: ReportDocument, section) -> list[str]:
-    out: list[str] = []
+    """Every string the writer prints for ``section``: its heading, note, blocks, and the captions, column
+    headers and cells of the tables and figures it refers to."""
+    out: list[str] = [section.heading, section.note or ""]
     for block in section.blocks:
         if isinstance(block, Paragraph):
             out.append(block.md)
@@ -95,35 +108,55 @@ def _texts(doc: ReportDocument, section) -> list[str]:
             out.append(block.caption or "")
             if table is not None:
                 out.append(table.caption or "")
+                out.extend(str(c) for c in table.columns)
                 for row in table.rows:
                     out.extend(str(c) for c in row)
-    if section.note:
-        out.append(section.note)
+        elif isinstance(block, FigureRef):
+            figure = doc.figures.get(block.figure_id)
+            out.append(block.caption or "")
+            if figure is not None:
+                out.append(figure.caption or "")
     return [t for t in out if t]
 
 
 def check(doc: ReportDocument) -> list[Finding]:
-    """Every place the report prints code or a detailed formulation; empty when it is deliverable."""
+    """Every place the report prints code or a detailed formulation; empty when it is deliverable. A report
+    with no section text at all compared nothing, so it reads ``not evaluated``, never as a pass."""
     found: list[Finding] = []
-    for section in doc.sections:
-        for text in _texts(doc, section):
+    compared = 0
+
+    def scan(section_id: str, heading: str, texts: list[str]) -> None:
+        for text in texts:
             hits = [(kind, rule.search(text)) for kind, rule in _RULES]
             hits.append(("a formula", _equation(text)))
             for kind, m in hits:
                 if m:
                     found.append(
                         Finding(
-                            section.section_id,
-                            section.heading,
+                            section_id,
+                            heading,
                             kind,
                             text[max(0, m.start() - 20) : m.end() + 20].strip(),
                         )
                     )
                     break
+
+    for section in doc.sections:
+        texts = _texts(doc, section)
+        compared += len(texts)
+        scan(section.section_id, section.heading, texts)
+    scan("title", "Report title", [doc.title])
+    if compared == 0:
+        found.append(Finding("report", "The report", NOT_EVALUATED, ""))
     return found
 
 
 def refusal_text(findings: list[Finding]) -> str:
+    if any(f.kind == NOT_EVALUATED for f in findings):
+        return (
+            "The report has no section text, so it could not be checked for source code or detailed "
+            "formulations, and a PDF is not delivered unchecked."
+        )
     seen: dict[str, str] = {}
     for f in findings:
         seen.setdefault(f.section_id, f"{f.heading} ({f.kind})")
