@@ -178,6 +178,10 @@ def test_a_fixed_shunt_id_the_raw_cannot_carry_is_refused_by_name(tmp_path, sid)
             net, tmp_path / "c.raw", fixed_shunts=[(bus, sid, 1, 0.0, 1.0, RAW_COMMENT)]
         )
     assert not (tmp_path / "c.raw").exists()
+    write_raw(
+        net, tmp_path / "c.raw", fixed_shunts=[(bus, "9", 1, 0.0, 1.0, RAW_COMMENT)]
+    )
+    assert ",'9 ',1," in (tmp_path / "c.raw").read_text()  # one character is a full ID
 
 
 @pytest.mark.parametrize("version", [33, 35, 36])
