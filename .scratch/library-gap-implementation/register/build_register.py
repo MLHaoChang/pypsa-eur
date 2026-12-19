@@ -147,6 +147,32 @@ EXTRA_SOURCES = [
         ],
     },
     {
+        "source_id": "NL-DSO-LIANDER-2026-MS",
+        "title": "ACM Tarievenblad Liander elektriciteit 2026, MS rows 58-61",
+        "clearance_keys": ["NL-LIANDER-2026-MS"],
+        "rights": {
+            "record": "common",
+            "dated": "2026-12-19",
+            "clearance_keys": ["NL-LIANDER-2026-MS"],
+            "scope": {
+                "cleared_rows": ["2a Tarieven!58", "2a Tarieven!59", "2a Tarieven!60", "2a Tarieven!61"],
+                "uncleared_row_count": 25,
+                "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
+            },
+        },
+        "admission": "common_shipped_partial",
+        "aliases": [],
+        "links": [
+            {
+                "status": "approved_apply",
+                "file": f"{LIB}/common.py",
+                "symbol": "nl-liander-2026-ms",
+                "tests": ["pypsa-gui/backend/tests/test_library_common_tariff.py"],
+                "note": "Complete network-tariff bill for Liander MS (contracted 136-2000 kW); scope limited to the four cleared rows. Eligibility is data only; enforcement is a follow-up issue.",
+            }
+        ],
+    },
+    {
         "source_id": "CAMPUS-ASSETS-2026-10-12",
         "title": "Campus asset reference costs (adopted 2026-10-12 proposal)",
         "rights": {
@@ -361,6 +387,7 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
             }
         )
     for e in EXTRA_SOURCES:
+        used_clear.update(e.get("clearance_keys", []))
         links = [
             {
                 "status": l["status"],
