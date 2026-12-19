@@ -422,7 +422,20 @@ def _links(ctx, doc: lf.Document, found, allow, key) -> list[dict]:
     """Issue ids for the page's links that pass §3 now (checked again at use)."""
     base = urlsplit(doc.url)
     base_url = f"{base.scheme}://{base.netloc}{base.path}"
-    enabled = ledger.load_org_hosts(ctx, allow, key, SESSIONS)
+    # GK A2: after the fetch, a refusal or an unreadable host list is still the
+    # tool's typed error with an outcome row for this attempt, never raw.
+    try:
+        enabled = ledger.load_org_hosts(ctx, allow, key, SESSIONS)
+    except Refused as refusal:
+        _refuse(ctx, refusal, attempt_id=doc.attempt_id)
+    except ledger.AuditFailed:
+        raise _http(ledger.AUDIT_FAILED) from None
+    except Exception:  # noqa: BLE001 - an unreadable host list enables nothing
+        _refuse(
+            ctx,
+            Refused(policy.DISABLED, "org hosts unreadable after the fetch"),
+            attempt_id=doc.attempt_id,
+        )
     out = []
     for href in found:
         if not href or href.startswith("#"):
@@ -564,6 +577,7 @@ def run(**args) -> dict:
             ctx,
             Refused(exc.kind, f"document attempt {doc.attempt_id}"),
             url=target["url"],
+            attempt_id=doc.attempt_id,  # GK A1: the row names its fetch as a field
         )
     return _payload(
         ctx, doc, host, parsed, fetcher.allow, ledger.audit_key(_env()) or b""

@@ -11,7 +11,8 @@ confirming turn can be the next one.
 The store is in memory and fails closed: an id from a restarted worker, or one
 issued on another worker of a multi-worker deployment, is unknown there and
 refused. A named risk of PR4c1, not a security gap. It holds at most
-`MAX_PER_SCOPE` ids per scope and `MAX_LINKS` in all, oldest out first.
+`MAX_PER_SCOPE` ids per scope, `MAX_PER_USER` per user, `MAX_PER_ORG` per org
+and `MAX_LINKS` in all, oldest out first.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from dataclasses import dataclass
 TTL = 30 * 60.0  # seconds
 MAX_LINKS = 500  # held ids, all scopes; the oldest go first past it
 MAX_PER_SCOPE = 100  # held ids per (chat, user, org); that scope's oldest go first
+MAX_PER_USER = 150  # held ids per user, all their chats; that user's oldest go first
+MAX_PER_ORG = 200  # held ids per org, all its users; that org's oldest go first
 
 Scope = tuple[str, str, str]  # (chat session id, user id, org id)
 
@@ -63,10 +66,17 @@ class LinkStore:
         link_id = "lnk_" + secrets.token_urlsafe(16)
         with self._lock:
             self._drop_expired()
-            # Security review: one chat evicts its own ids before anyone else's.
-            mine = [k for k, v in self._links.items() if v.scope == scope]
-            for key in mine[: max(0, len(mine) - MAX_PER_SCOPE + 1)]:
-                del self._links[key]
+            # Security review: one chat evicts its own ids before anyone else's,
+            # and so does one user (many chats) and one org (many users), so no
+            # tenant can push another's ids out under MAX_LINKS (GK F3).
+            for limit, same in (
+                (MAX_PER_SCOPE, lambda s: s == scope),
+                (MAX_PER_USER, lambda s: s[1] == scope[1]),
+                (MAX_PER_ORG, lambda s: s[2] == scope[2]),
+            ):
+                mine = [k for k, v in self._links.items() if same(v.scope)]
+                for key in mine[: max(0, len(mine) - limit + 1)]:
+                    del self._links[key]
             while len(self._links) >= MAX_LINKS:
                 self._links.pop(next(iter(self._links)))
             self._links[link_id] = Link(

@@ -185,6 +185,18 @@ def test_a_toolset_narrows_the_list(local_client, endpoint):
     assert 0 < len(narrowed) < len(everything)
 
 
+@pytest.mark.parametrize("toolset", [None, "all"])
+def test_live_fetch_is_listed_only_while_it_is_offered(monkeypatch, toolset):
+    # GK F5 (SCU 05 L4 P4): tools/list and the call's offered set follow offered().
+    from harness import mcp_server
+    from services.library import live_fetch_tool
+
+    monkeypatch.setattr(live_fetch_tool, "offered", lambda: False)
+    assert "live_fetch_tariff" not in {t["name"] for t in mcp_server.exposed_tools(toolset)}
+    monkeypatch.setattr(live_fetch_tool, "offered", lambda: True)
+    assert "live_fetch_tariff" in {t["name"] for t in mcp_server.exposed_tools(toolset)}
+
+
 # ── calls ──────────────────────────────────────────────────────────────────
 
 def test_a_read_runs_at_once_and_is_logged(local_client, endpoint, probes):

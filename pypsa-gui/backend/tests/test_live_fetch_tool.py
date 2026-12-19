@@ -584,6 +584,18 @@ def test_the_parent_refuses_out_of_bounds_links(links_, fmt):
         "/docs/" + "a" * 2100 + ".pdf",
         "/docs/caf\u00e9.pdf",
         "/elsewhere/a.pdf",
+        # GK F6: IP literals, ports, controls, an uppercase scheme, fragment-only.
+        "https://127.0.0.1/docs/a.pdf",
+        "https://[::1]/docs/a.pdf",
+        "https://[::ffff:127.0.0.1]/docs/a.pdf",
+        "https://tariffs.fixture.test:8443/docs/a.pdf",
+        "https://tariffs.fixture.test:/docs/a.pdf",
+        "/docs/a\x01b.pdf",
+        "/docs/a\x7fb.pdf",
+        "HTTP://tariffs.fixture.test/docs/a.pdf",
+        "JAVASCRIPT:alert(1)",
+        "#",
+        "#/docs/a.pdf",
     ],
     ids=[
         "javascript",
@@ -597,6 +609,17 @@ def test_the_parent_refuses_out_of_bounds_links(links_, fmt):
         "over-length",
         "non-ascii",
         "outside-prefix",
+        "ipv4-literal",
+        "ipv6-literal",
+        "ipv4-mapped-ipv6",
+        "port-8443",
+        "empty-port",
+        "control-soh",
+        "control-del",
+        "uppercase-http",
+        "uppercase-javascript",
+        "fragment-empty",
+        "fragment-path",
     ],
 )
 def test_a_hostile_href_gets_no_id_through_child_parent_and_dispatcher(tool, href):
@@ -1063,3 +1086,355 @@ def test_the_result_names_its_source_in_full(tool):
     )
     assert src["sha256"] == hashlib.sha256(body).hexdigest()
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", src["fetched_at"])
+
+
+# --- gatekeeper review of #2969 ----------------------------------------------------
+
+
+def _value(item: str, period: str):
+    from services.library import live_parse_sandbox as S
+
+    return S.ParsedValue.model_validate(
+        {
+            "item_id": item,
+            "period": period,
+            "value": 4.52,
+            "unit": "per_kwh",
+            "source_value": "4,52",
+            "source_unit": "ct/kWh",
+            "span": {"loc": "row 1", "quote": "Arbeitspreis 4,52"},
+        }
+    )
+
+
+def test_the_last_gate_keeps_only_the_profiles_pairs_and_fences_the_period(tool):
+    # GK R2: `_payload` itself drops a forged item and a forged period for a real
+    # item, and fences the period it keeps, whatever the parent let through.
+    from services.library import live_parse_sandbox as S
+
+    meta = S.ParseMeta.model_validate(
+        {
+            "operator": "O",
+            "timezone": "Europe/Berlin",
+            "price_basis": {"vat_included": False, "levies_included": False},
+            "format": "html",
+            "currency": "EUR",
+        }
+    )
+    parsed = S.ParsedTariff(
+        None,
+        [_value("energy", "all"), _value("energy", "peak"), _value("forged", "all")],
+        [],
+        meta,
+    )
+    host = SimpleNamespace(
+        host="tariffs.fixture.test", operator="Fixture regulator", profile=D.profile()
+    )
+    doc = SimpleNamespace(
+        url=f"https://{REG}{COUNTRY_PATH}", attempt_id="a-1", sha256="0" * 64
+    )
+    out = T._payload(
+        T.context(),
+        doc,
+        host,
+        parsed,
+        T.policy.load_allowlist(),
+        _fx.AUDIT_KEY.encode(),
+    )
+    assert [(v["item_id"], v["period"]) for v in out["values"]] == [
+        ("energy", "<untrusted_data>all</untrusted_data>")
+    ]
+
+
+def test_the_card_binding_is_exactly_these_parts(tool):
+    # GK F1: every part of the binding, by value.
+    card = T.card(COUNTRY)
+    assert card["binding"] == {
+        "host_id": "fixture-regulator",
+        "template_id": "country-page",
+        "params": '{"country":"DE"}',
+        "link_id": None,
+        "allowlist_version": T.policy.load_allowlist().version,
+        "url_sha256": "21a45887c0579c96d3d4a2cb04513aae4308d5ab35e55cad4b006bf8340bea84",
+    }
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_an_approved_binding_with_other_parts_is_stale(tool, change):
+    # GK F2: a binding missing a part, or with one more, is no approval.
+    card = T.card(COUNTRY)
+    if change == "missing":
+        del card["binding"]["url_sha256"]
+    else:
+        card["binding"]["extra"] = None
+    detail = _kind(lambda: T.require_current(COUNTRY, card))
+    assert detail["error_kind"] == T.CARD_STALE
+    assert rows(tool.live, reason=T.CARD_STALE)[-1].detail == "binding parts changed"
+
+
+def test_a_membership_removed_between_card_and_run_is_refused(tool, seeded_identity):
+    # GK P2: membership is read from the database again at execution.
+    import uuid
+
+    from db.models import OrgMembership
+
+    card = T.card(COUNTRY)
+    uid, org = uuid.UUID(str(seeded_identity["user_id"])), tool.live["org"]
+    sessions = tool.live["sessions"]
+    with sessions() as db:
+        m = db.scalar(
+            select(OrgMembership).where(
+                OrgMembership.user_id == uid, OrgMembership.org_id == org
+            )
+        )
+        saved = dict(id=m.id, user_id=m.user_id, org_id=m.org_id, role=m.role)
+        db.delete(m)
+        db.commit()
+    try:
+        before = len(rows(tool.live, switch_key=T.KEY_NOT_MEMBER))
+        detail = _kind(lambda: T.require_current(COUNTRY, card))
+        assert detail["error_kind"] == "live_fetch_disabled"
+        assert _kind(lambda: T.run(**COUNTRY))["error_kind"] == "live_fetch_disabled"
+        assert len(rows(tool.live, switch_key=T.KEY_NOT_MEMBER)) == before + 2
+    finally:
+        with sessions() as db:
+            db.add(OrgMembership(**saved))
+            db.commit()
+
+
+def test_one_orgs_flood_never_evicts_another_orgs_links():
+    # GK F3: one org (many users, many chats each) stays under its own caps;
+    # another org's ids survive the flood.
+    from collections import Counter
+
+    store = links.LinkStore(clock=lambda: 0.0)
+    kw = dict(
+        url="https://h.test/a", host_id="h", host="h.test", operator="o", path="/a"
+    )
+    b = ("chat-b", "user-b", "org-b")
+    theirs = [store.issue(b, **kw) for _ in range(50)]
+    for user in range(4):
+        for chat in range(5):
+            scope = (f"chat-{user}-{chat}", f"user-a{user}", "org-a")
+            for _ in range(links.MAX_PER_SCOPE):
+                store.issue(scope, **kw)
+    assert all(store.peek(i, b) is not None for i in theirs)
+    held = [v.scope for v in store._links.values()]
+    assert sum(1 for s in held if s[2] == "org-a") == links.MAX_PER_ORG
+    assert max(Counter(s[1] for s in held if s[2] == "org-a").values()) <= (
+        links.MAX_PER_USER
+    )
+
+
+def test_a_user_or_org_over_its_cap_drops_its_own_oldest(monkeypatch):
+    # GK F3: past the user cap the user's oldest id goes (another chat of theirs);
+    # past the org cap the org's oldest goes, never another org's.
+    monkeypatch.setattr(links, "MAX_PER_USER", 3)
+    monkeypatch.setattr(links, "MAX_PER_ORG", 4)
+    store = links.LinkStore(clock=lambda: 0.0)
+    kw = dict(
+        url="https://h.test/a", host_id="h", host="h.test", operator="o", path="/a"
+    )
+    c1, c2 = ("c1", "u1", "o1"), ("c2", "u1", "o1")
+    other = store.issue(("c9", "u9", "o9"), **kw)
+    first = store.issue(c1, **kw)
+    kept = [store.issue(c1, **kw), store.issue(c2, **kw)]
+    newest = store.issue(c2, **kw)  # u1 over 3: its oldest (in c1) goes
+    assert store.peek(first, c1) is None
+    assert all(store.peek(i, s) is not None for i, s in zip(kept, (c1, c2)))
+    u2 = ("c3", "u2", "o1")
+    late = [store.issue(u2, **kw), store.issue(u2, **kw)]  # o1 over 4
+    assert store.peek(kept[0], c1) is None and store.peek(newest, c2) is not None
+    assert all(store.peek(i, u2) is not None for i in late)
+    assert store.peek(other, ("c9", "u9", "o9")) is not None
+
+
+def test_fetch_link_validates_before_it_reserves_and_reserves_once(
+    live, net, server, monkeypatch
+):
+    # GK F7: a refused URL spends no budget; GK B1: a link fetch reserves the
+    # turn and chat budgets, once.
+    calls = []
+    real = budgets.Budget.reserve_fetch
+
+    def spy(self, ctx):
+        calls.append(ctx)
+        return real(self, ctx)
+
+    monkeypatch.setattr(budgets.Budget, "reserve_fetch", spy)
+    with pytest.raises(Refused):
+        _fx.fetcher(live, net).fetch_link(f"https://{REG}/elsewhere/a.pdf")
+    assert calls == []
+    server.route(REG, "/docs/a.pdf", response())
+    assert _fx.fetcher(live, net).fetch_link(f"https://{REG}/docs/a.pdf").sha256
+    assert calls == [live["ctx"]]
+
+
+def test_fetch_link_checks_the_kill_switch_first(live, net, server, monkeypatch):
+    # GK K1: fetch_link refuses at K1, before the budget or any later point.
+    reserved = []
+    monkeypatch.setattr(
+        budgets.Budget, "reserve_fetch", lambda self, ctx: reserved.append(ctx)
+    )
+    ledger.set_suspended(True, None, live["sessions"])
+    with pytest.raises(Refused) as info:
+        _fx.fetcher(live, net).fetch_link(f"https://{REG}/docs/a.pdf")
+    assert info.value.reason == "live_fetch_disabled" and reserved == []
+    assert rows(live, reason="live_fetch_disabled")[-1].detail == "off at K1"
+
+
+def test_budget_left_counts_the_orgs_bytes(tool):
+    # GK B2: the card's org_bytes figure is the bytes reserved in the window.
+    import uuid
+
+    ctx = T.context()
+    caps = budgets.Caps(org_requests=10**6, org_bytes=10**15)
+    b = budgets.Budget(caps, tool.live["sessions"])
+    before = b.left(ctx)["org_bytes"]["used"]
+    b.reserve_hop(ctx, f"{uuid.uuid4().hex}.test", 1234)
+    after = b.left(ctx)["org_bytes"]
+    assert after == {"used": before + 1234, "left": 10**15 - before - 1234}
+
+
+def test_an_unaudited_release_failure_is_logged_and_the_fetch_goes_on(
+    live, net, server, monkeypatch, caplog
+):
+    # GK B3: `_settle` never raises. A failed release only over-counts, so when
+    # its audit row cannot be written either, that is logged, not propagated.
+    server.route(REG, _fx.page_target(), response())
+    f = _fx.fetcher(live, net)
+
+    def broken(*_a, **_k):
+        raise Refused(budgets.BUDGET_EXHAUSTED, "release failed")
+
+    real = ledger.record
+
+    def record(*a, **k):
+        if k.get("reason") == budgets.RELEASE_FAILED:
+            raise ledger.AuditFailed("x")
+        return real(*a, **k)
+
+    monkeypatch.setattr(f.budget, "release", broken)
+    monkeypatch.setattr(ledger, "record", record)
+    with caplog.at_level("WARNING"):
+        doc = f.fetch_page(
+            "fixture-regulator", "grid-tariff", {"year": 2026, "grid": "lv"}
+        )
+    assert doc.sha256
+    assert "budget release failure not audited" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "path, kind",
+    [
+        ("content-type", "live_fetch_parse_failed"),
+        ("failed", "live_fetch_parse_failed"),
+        ("limit", "live_fetch_parse_limit"),
+        ("unavailable", "live_fetch_parse_unavailable"),
+    ],
+)
+def test_a_parse_refusal_writes_its_row_with_the_fetch_attempt_id(
+    tool, monkeypatch, path, kind
+):
+    # GK A1: every parse refusal is the typed kind with a refused row whose
+    # attempt_id field is the fetch's own.
+    from services.library import live_parse_sandbox as S
+
+    if path == "content-type":  # the core takes CSV; the parser does not
+        tool.server.route(REG, COUNTRY_PATH, response(b"a,b\n1,2\n", "text/csv"))
+    else:
+        exc = {
+            "failed": S.LiveParseFailed,
+            "limit": S.LiveParseLimit,
+            "unavailable": S.LiveParseUnavailable,
+        }[path]
+
+        def parse(*_a, **_k):
+            raise exc("x")
+
+        monkeypatch.setattr(S, "parse_tariff_document", parse)
+        tool.server.route(REG, COUNTRY_PATH, response(page(), "text/html"))
+    card = T.card(COUNTRY)
+    T.require_current(COUNTRY, card)
+    assert _kind(lambda: T.run(**COUNTRY))["error_kind"] == kind
+    fetched = rows(tool.live, decision="allowed")[-1]
+    row = rows(tool.live, reason=kind)[-1]
+    assert row.decision == "refused" and row.attempt_id == fetched.attempt_id
+
+
+@pytest.mark.parametrize(
+    "error, kind",
+    [
+        (Refused("live_fetch_host_not_allowed", "x"), "live_fetch_host_not_allowed"),
+        (RuntimeError("db down"), "live_fetch_disabled"),
+    ],
+    ids=["refused", "db-error"],
+)
+def test_a_host_list_failure_after_the_fetch_is_typed_with_a_row(
+    tool, monkeypatch, error, kind
+):
+    # GK A2: `_links` reading the org's hosts after the fetch fails as the tool's
+    # typed error with an outcome row for the attempt, never raw.
+    from services.library import live_parse_sandbox as S
+
+    real = S.parse_tariff_document
+
+    def parse(*a, **k):
+        out = real(*a, **k)
+
+        def broken(*_a, **_k):
+            raise error
+
+        monkeypatch.setattr(ledger, "load_org_hosts", broken)
+        return out
+
+    monkeypatch.setattr(S, "parse_tariff_document", parse)
+    tool.server.route(REG, COUNTRY_PATH, response(page(), "text/html"))
+    card = T.card(COUNTRY)
+    T.require_current(COUNTRY, card)
+    assert _kind(lambda: T.run(**COUNTRY))["error_kind"] == kind
+    fetched = rows(tool.live, decision="allowed")[-1]
+    row = rows(tool.live, reason=kind)[-1]
+    assert row.decision == "refused" and row.attempt_id == fetched.attempt_id
+
+
+def test_a_refusal_without_an_audit_key_stores_no_url(tool, monkeypatch):
+    # GK Q1: with no audit key the URL is not stored, not even hashed.
+    import uuid
+
+    ctx = T.context()
+    env = {k: v for k, v in tool.live["env"].items() if k != ledger.AUDIT_KEY_ENV}
+    assert ledger.audit_key(env) is None
+    monkeypatch.setattr(T, "_env", lambda: env)
+    probe = f"q1 probe {uuid.uuid4().hex}"
+    refusal = Refused(T.policy.URL_REFUSED, probe)
+    _kind(lambda: T._refuse(ctx, refusal, url=f"https://{REG}/docs/a.pdf?q=x"))
+    (row,) = rows(tool.live, detail=probe)
+    assert row.url is None
+
+
+def test_a_card_refusal_through_the_loop_carries_this_calls_id(tool):
+    # GK L1: the card's refusal row names this tool call, never a stale id.
+    chat_tools.set_tool_call_id("stale-call")
+    ledger.set_suspended(True, None, tool.live["sessions"])
+    frames, _ = _dispatch(tool.session, COUNTRY)
+    (err,) = [d for e, d in frames if e == "tool_error"]
+    row = rows(tool.live, reason="live_fetch_disabled")[-1]
+    assert row.tool_call_id == err["tool_use_id"]
+
+
+@pytest.mark.parametrize(
+    "args, kind",
+    [
+        ({**COUNTRY, "host_id": "nope"}, "live_fetch_host_not_allowed"),
+        ({"link_id": "lnk_" + "A" * 22}, T.LINK_REFUSED),
+        ({**COUNTRY, "params": {"country": "a b"}}, "live_fetch_url_refused"),
+    ],
+    ids=["host", "link", "free-text"],
+)
+def test_a_card_refusal_through_the_loop_keeps_its_own_kind(tool, args, kind):
+    # GK L2: a typed card refusal reaches the model as its own kind.
+    frames, collector = _dispatch(tool.session, args)
+    assert not [e for e, _ in frames if e == "tool_pending_confirmation"]
+    (err,) = [d for e, d in frames if e == "tool_error"]
+    assert err["error_kind"] == kind and collector[-1]["is_error"] is True
