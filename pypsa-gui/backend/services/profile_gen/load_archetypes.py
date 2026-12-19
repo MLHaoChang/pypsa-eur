@@ -52,6 +52,7 @@ dependency); ``holidays`` takes the dates.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import re
 import zlib
@@ -91,11 +92,15 @@ class _Clock:
     """The local-clock features of a UTC hourly index."""
 
     def __init__(self, idx: pd.DatetimeIndex, timezone: str | None,
-                 holidays: Any, year: int):
+                 holidays: Any, year: int, *, standard_time: bool = False):
         self.utc, self.timezone = idx, timezone
         if timezone:
             try:
-                local = idx.tz_localize("UTC").tz_convert(timezone).tz_localize(None)
+                aware = idx.tz_localize("UTC").tz_convert(timezone)
+                local = aware.tz_localize(None)
+                if standard_time:
+                    # A shape on a fixed standard-time clock: take daylight saving out.
+                    local = local - pd.TimedeltaIndex([t.dst() for t in aware])
             except Exception:  # noqa: BLE001 — pytz/zoneinfo raise many types,
                 # and zoneinfo's text can carry the server's tzdata path
                 raise InvalidArchetypeParamsError(
@@ -344,6 +349,44 @@ def _library_table(profile_id: str) -> dict[tuple[int, str, int], float]:
                 for r in csv.DictReader(fh)}
 
 
+def _set_info(profile_id: str) -> dict[str, Any] | None:
+    """The provenance sidecar (``<set>.json``) that lists ``profile_id``, or None for
+    the synthetic study-library shapes, which have none."""
+    for f in sorted(LIBRARY_DIR.glob("*.json")):
+        info = json.loads(f.read_text(encoding="utf-8"))
+        if profile_id in info.get("profiles", {}):
+            return info
+    return None
+
+
+def _library_meta(info: dict[str, Any], profile_id: str, timezone: str) -> dict[str, Any]:
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+
+    cohort_offset = float(info["clock"]["standard_utc_offset_hours"])
+    z = ZoneInfo(timezone)
+    jan = datetime(2018, 1, 15, 12, tzinfo=z)          # winter: standard time
+    offset = jan.utcoffset().total_seconds() / 3600.0
+    c = info["cohort"]
+    prof = info["profiles"][profile_id]
+    return {
+        "library_source": {
+            "release": info["source"]["release"], "licence": info["source"]["licence"],
+            "attribution": info["source"]["attribution"], "file_sha256": info["source"]["sha256"],
+            "cohort": f"{c['building_type']}, {c['state']}, {c['weather']}",
+            "limits": list(info["limits"]), "label": info["label"],
+        },
+        "library_carrier": prof["carrier"], "library_part": prof["part"],
+        "library_mapping": {
+            "clock": info["clock"]["basis"], "clock_evidence": info["clock"]["evidence"],
+            "applied_on": f"{timezone} standard time (daylight saving removed)",
+            "same_standard_time": offset == cohort_offset,
+            "note": (f"{c['state']} {c['weather']} weather is not mapped to {timezone}: the "
+                     f"typical-day shape is placed on the site's standard-time clock as it is."),
+        },
+    }
+
+
 def _library(clock: _Clock, p: Mapping[str, Any], idx) -> np.ndarray:
     table = _library_table(str(p["profile_id"]))
     daytype = np.where(clock.weekday, "weekday", "weekend")
@@ -442,7 +485,13 @@ def generate_frame(ids: list[str], archetype: str, params: Mapping[str, Any],
     the engine merges (archetype, resolved params, unit and scale)."""
     p = resolve_params(archetype, params)
     idx = pd.date_range(f"{year}-01-01T00:00", f"{year}-12-31T23:00", freq="h")
-    clock = _Clock(idx, p["timezone"], p["holidays"], int(year))
+    info = _set_info(str(p["profile_id"])) if archetype == "library" else None
+    if info is not None and not p["timezone"]:
+        raise InvalidArchetypeParamsError(
+            f"{p['profile_id']} is a modelled shape on a local standard-time clock; "
+            "state the site's IANA timezone")
+    clock = _Clock(idx, p["timezone"], p["holidays"], int(year),
+                   standard_time=info is not None)
     shape_fn, _ = ARCHETYPES[archetype]
     raw = np.asarray(shape_fn(clock, p, idx), dtype=float)
     season = float(p["seasonal_amplitude"])
@@ -476,7 +525,7 @@ def generate_frame(ids: list[str], archetype: str, params: Mapping[str, Any],
     meta = {"archetype": archetype, "preset": p["preset"] or "custom",
             "params": stored, "unit": unit, "scale_mw": scale,
             **({} if by_peak else {"per_unit_mean_of": "source_year"}),
-            "provenance": PROVENANCE,
+            "provenance": info["provenance"] if info else PROVENANCE,
             # The series is on UTC hours (apply's contract); this says how the
             # working hours were placed. `time_basis` itself is apply's to
             # record: the snapshots' basis it mapped with.
@@ -485,4 +534,6 @@ def generate_frame(ids: list[str], archetype: str, params: Mapping[str, Any],
                                   else "UTC (assumed; site clock unknown)")}
     if archetype == "library":
         meta["library_profile"] = str(p["profile_id"])
+        if info is not None:
+            meta.update(_library_meta(info, str(p["profile_id"]), str(p["timezone"])))
     return frame, meta

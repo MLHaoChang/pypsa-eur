@@ -950,6 +950,32 @@
       "title": "ACM TenneT 2026 decision and calculation workbook"
     },
     {
+      "admission": "common_shipped",
+      "alias_origin": null,
+      "aliases": [],
+      "best_consumer_status": "reference_available",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/profile_gen/load_archetypes.py::def _set_info(",
+          "note": "Five modelled month x daytype x hour shapes (electricity total, cooling, heating, other; natural gas) for one cohort, via the library archetype. Modelled, not meter data; clock inferred; not a new profile kind.",
+          "status": "reference_available",
+          "tests": [
+            "pypsa-gui/backend/tests/test_profile_gen_load_comstock.py"
+          ]
+        }
+      ],
+      "origin": "native",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [],
+      "rights": {
+        "evidence": "owner decision LG14-COMSTOCK (2026-12-19): .scratch/library-gap-implementation/lg14/SOURCE.md (release citation.txt and manifest.json state CC-BY-4.0; owner decision LG14-COMSTOCK, 2026-12-19, one cohort, attribution as in the sidecar)",
+        "record": "common",
+        "stated": null
+      },
+      "source_id": "NREL-EULP-COMSTOCK-2025R3",
+      "title": "NREL/DOE End-Use Load Profiles, ComStock 2025 Release 3 (AMY 2018), Massachusetts medium offices"
+    },
+    {
       "admission": "research_only",
       "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
       "aliases": [],
