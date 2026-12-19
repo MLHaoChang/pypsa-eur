@@ -7,8 +7,9 @@ the org's lowered caps).
 
 Security review of #2901, finding (4): a database-level append-only guard.
 `live_fetch_audit` refuses every UPDATE and DELETE (and TRUNCATE on Postgres);
-`live_fetch_usage` refuses every UPDATE, and a DELETE of a row younger than
-48 h (the budget's own pruning deletes only older rows). Retention pruning of
+`live_fetch_usage` refuses every UPDATE, and a DELETE of any row but an org or
+host row older than 48 h (the budget prunes only those, an hour later still;
+chat and turn rows are a lifetime count and are never deleted). Retention pruning of
 the audit table is an explicit operator step (see the operator doc).
 
 Revision ID: 0018_live_fetch_budget
@@ -38,8 +39,9 @@ _SQLITE = (
     """CREATE TRIGGER live_fetch_usage_no_update BEFORE UPDATE ON live_fetch_usage
     BEGIN SELECT RAISE(ABORT, 'live_fetch_usage is append-only'); END""",
     """CREATE TRIGGER live_fetch_usage_no_delete BEFORE DELETE ON live_fetch_usage
-    WHEN OLD.created_at >= datetime('now', '-48 hours')
-    BEGIN SELECT RAISE(ABORT, 'live_fetch_usage rows are pruned only after 48 h'); END""",
+    WHEN OLD.scope NOT IN ('org', 'host')
+      OR OLD.created_at >= datetime('now', '-48 hours')
+    BEGIN SELECT RAISE(ABORT, 'live_fetch_usage rows are pruned only after 48 h (org and host rows only)'); END""",
 )
 _SQLITE_TRIGGERS = (
     "live_fetch_audit_no_update",
@@ -53,6 +55,7 @@ _POSTGRES = (
     LANGUAGE plpgsql AS $$
     BEGIN
         IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'live_fetch_usage'
+           AND OLD.scope IN ('org', 'host')
            AND OLD.created_at < now() - interval '48 hours' THEN
             RETURN OLD;
         END IF;

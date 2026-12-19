@@ -31,16 +31,12 @@ Each TYPED field it writes is stamped `default` through `asset_schema.provenance
 field the asset schema marks `derived` (`fields.fields_for`) is never recorded. A class the schema does
 not describe yet (Link) records everything it writes.
 """
-
 from __future__ import annotations
 
 from typing import Any
 
 from services.library.defaults_pack.loader import (
-    LegacyPackVersion,
-    load_defaults_pack,
-    typed_successor,
-)
+    LegacyPackVersion, load_defaults_pack, typed_successor)
 
 BATTERY = "battery"
 #: The technologies priced as investment parts (`asset_schema.schema.COMPOSITE`): the component class and the
@@ -51,12 +47,8 @@ COMPOSITE_TECHNOLOGIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "sofc": ("Generator", ("stack", "bop")),
     "pemfc": ("Generator", ("stack", "bop")),
 }
-_CLASS = {
-    "generators": "Generator",
-    "storage_units": "StorageUnit",
-    "links": "Link",
-    "stores": "Store",
-}
+_CLASS = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link",
+          "stores": "Store"}
 
 
 class PartsOwnCosts(ValueError):
@@ -73,13 +65,10 @@ class CapacityBasisMismatch(ValueError):
 #: which errs safe: a refusal, never a misprice), and the carrier of a product-priced technology's
 #: output.
 ELECTRIC_CARRIERS = frozenset({"AC", "DC", "electricity"})
-PRODUCT_CARRIER = {
-    "haber-bosch": "NH3",
-    # Electrified heat (refinery gap 2): priced per MW of heat output.
-    "electric-boiler-steam": "heat",
-    "industrial-heat-pump-ht": "heat",
-    "electric-process-heater": "heat",
-}
+PRODUCT_CARRIER = {"haber-bosch": "NH3",
+                   # Electrified heat (refinery gap 2): priced per MW of heat output.
+                   "electric-boiler-steam": "heat", "industrial-heat-pump-ht": "heat",
+                   "electric-process-heater": "heat"}
 
 #: Component x row capacity basis -> how the overnight cost is scaled (or "refuse"). The `_ac` basis
 #: follows `output_electric`; `_dc` has its own rows: only a Generator declares a DC rating
@@ -113,9 +102,7 @@ SCALING_RULES: dict[tuple[str, str], str] = {
 
 
 def _rule_basis(capacity_basis: str) -> str:
-    return (
-        "output_electric" if capacity_basis == "output_electric_ac" else capacity_basis
-    )
+    return "output_electric" if capacity_basis == "output_electric_ac" else capacity_basis
 
 
 def _carrier(n, bus) -> str:
@@ -146,15 +133,11 @@ def _dc_ac_ratio(df, name: str, refuse) -> float:
     try:
         return declared_dc_ac_ratio(df, name)
     except ValueError as exc:
-        refuse(
-            "the row is priced per MW of DC module rating, and Capacity is the AC rating: "
-            f"set the generator's DC/AC ratio first ({exc})"
-        )
+        refuse("the row is priced per MW of DC module rating, and Capacity is the AC rating: "
+               f"set the generator's DC/AC ratio first ({exc})")
 
 
-def _scale_for(
-    n, component: str, name: str, technology: str, capacity_basis: str
-) -> float:
+def _scale_for(n, component: str, name: str, technology: str, capacity_basis: str) -> float:
     return _scale_input(n, component, name, technology, capacity_basis)[1]
 
 
@@ -167,9 +150,8 @@ def scale_rule(component: str, capacity_basis: str) -> str:
     return SCALING_RULES.get((component, _rule_basis(capacity_basis)), "refuse")
 
 
-def _scale_input(
-    n, component: str, name: str, technology: str | None, capacity_basis: str
-) -> tuple[str | None, float]:
+def _scale_input(n, component: str, name: str, technology: str | None,
+                 capacity_basis: str) -> tuple[str | None, float]:
     """(column, scale): the column of the asset the scale is read from (`dc_ac_ratio`, or a Link's
     `efficiency`/`efficiencyN` of the bus carrying the priced output; a Link's static efficiency
     only, never `links_t.efficiency`), None for a unit rule (scale 1). Raises
@@ -180,15 +162,12 @@ def _scale_input(
     def refuse(why: str):
         raise CapacityBasisMismatch(
             f"{component[:-1]} {name!r} cannot be priced from {technology!r} "
-            f"(capacity_basis {capacity_basis}): {why}"
-        )
+            f"(capacity_basis {capacity_basis}): {why}")
 
     if rule == "unit":
         return None, 1.0
     if rule == "refuse":
-        refuse(
-            "the component's nominal does not measure what the row's capacity measures"
-        )
+        refuse("the component's nominal does not measure what the row's capacity measures")
     if rule == "dc_ac_ratio":
         return "dc_ac_ratio", _dc_ac_ratio(df, name, refuse)
     product = PRODUCT_CARRIER.get(technology)
@@ -198,28 +177,19 @@ def _scale_input(
         return None, 1.0
     if rule == "link_input_electric":
         if _carrier(n, df.at[name, "bus0"]) not in ELECTRIC_CARRIERS:
-            refuse(
-                "bus0 is not an electricity bus, so p_nom is not the electrical input"
-            )
+            refuse("bus0 is not an electricity bus, so p_nom is not the electrical input")
         return None, 1.0
     wanted = ELECTRIC_CARRIERS if rule == "link_output_electric" else {product}
     if rule == "link_output_product" and product is None:
         refuse("the pack names no product carrier for this technology")
-    hits = [
-        (col, eff)
-        for carrier, eff, col in _link_outputs(n, df, name)
-        if carrier in wanted
-    ]
+    hits = [(col, eff) for carrier, eff, col in _link_outputs(n, df, name) if carrier in wanted]
     if len(hits) != 1:
-        refuse(
-            f"{len(hits)} of its output buses carry {sorted(wanted)}; exactly one must"
-        )
+        refuse(f"{len(hits)} of its output buses carry {sorted(wanted)}; exactly one must")
     return hits[0]
 
 
-def current_scale_input(
-    n, component_class: str, name: str, technology: str | None, capacity_basis: str
-) -> tuple[str | None, float]:
+def current_scale_input(n, component_class: str, name: str, technology: str | None,
+                        capacity_basis: str) -> tuple[str | None, float]:
     """`_scale_input` by component class (`Generator`, `Link`), for the provenance graph
     (`provenance_graph.money.compare_priced_through`): the one reader of the current scale input,
     so the check cannot drift from what pricing would do."""
@@ -231,7 +201,7 @@ def _refuse_unpriced(pack, key: str) -> None:
     """A regional pack's missing money row: `MissingRegionalRow`, never the EU row."""
     info = pack.region_info
     if info is not None and key in info.unpriced:
-        pack.value(key)  # raises MissingRegionalRow
+        pack.value(key)               # raises MissingRegionalRow
 
 
 def _row(pack, key: str):
@@ -247,13 +217,11 @@ def _derived(component_class: str) -> set[str]:
 
     try:
         return {f.key for f in fields.fields_for(component_class) if f.derived}
-    except KeyError:  # not described yet: record what is written
+    except KeyError:              # not described yet: record what is written
         return set()
 
 
-def _stamp(
-    n, component_class: str, name: str, pack, entries: dict, *, money=()
-) -> None:
+def _stamp(n, component_class: str, name: str, pack, entries: dict, *, money=()) -> None:
     """`entries`: {field: (row or None, range scale)}; a row None is the finance discount rate.
     A regional pack's finance defaults are the EU base's, so that source names the base pack;
     `money` are the fields in the region's currency; a row taken from the EU pack is `eu_fallback`."""
@@ -261,40 +229,23 @@ def _stamp(
 
     info = pack.region_info
     source = f"{pack.pack_id}@{pack.version}#{pack.hash[:16]}"
-    base_source = (
-        source
-        if info is None
-        else f"{pack.pack_id}@{info.base_version}#{info.base_hash[:16]}"
-    )
+    base_source = source if info is None else \
+        f"{pack.pack_id}@{info.base_version}#{info.base_hash[:16]}"
     skip = _derived(component_class)
     for field, (row, scale) in entries.items():
         if field in skip:
             continue
         src = pack.finance.discount_rate if row is None else row
-        rng = (
-            None
-            if src.range is None
-            else (src.range.low * scale, src.range.high * scale)
-        )
-        fell_back = (
-            info is not None
-            and row is not None
-            and info.row_source.get(row.key) == "eu_fallback"
-        )
-        provenance.record(
-            n,
-            component_class,
-            name,
-            field,
-            status="default",
-            source=base_source if row is None else source,
-            source_year=src.source_year,
-            currency_year=getattr(src, "currency_year", None),
-            range=rng,
-            illustrative=bool(src.illustrative),
-            currency=info.currency if info is not None and field in money else None,
-            fallback="eu_fallback" if fell_back else None,
-        )
+        rng = None if src.range is None else (src.range.low * scale, src.range.high * scale)
+        fell_back = info is not None and row is not None and \
+            info.row_source.get(row.key) == "eu_fallback"
+        provenance.record(n, component_class, name, field, status="default",
+                          source=base_source if row is None else source,
+                          source_year=src.source_year,
+                          currency_year=getattr(src, "currency_year", None),
+                          range=rng, illustrative=bool(src.illustrative),
+                          currency=info.currency if info is not None and field in money else None,
+                          fallback="eu_fallback" if fell_back else None)
 
 
 def _review(flag) -> bool:
@@ -308,15 +259,9 @@ def _annotate(n, component_class: str, name: str, field: str, row) -> None:
     against a double count (`connection_fee_review`)."""
     from services.asset_schema import provenance
 
-    provenance.annotate(
-        n,
-        component_class,
-        name,
-        field,
-        capacity_basis=row.capacity_basis,
-        includes_grid_connection=row.includes_grid_connection,
-        connection_fee_review=_review(row.includes_grid_connection),
-    )
+    provenance.annotate(n, component_class, name, field, capacity_basis=row.capacity_basis,
+                        includes_grid_connection=row.includes_grid_connection,
+                        connection_fee_review=_review(row.includes_grid_connection))
 
 
 def _value(pack, key: str) -> float:
@@ -327,15 +272,8 @@ def _value(pack, key: str) -> float:
     raise KeyError(f"defaults pack {pack.version} has no row {key!r}")
 
 
-def price_from_pack(
-    n,
-    component: str,
-    name: str,
-    technology: str,
-    *,
-    version: str,
-    region: str | None = None,
-) -> dict[str, Any]:
+def price_from_pack(n, component: str, name: str, technology: str, *,
+                    version: str, region: str | None = None) -> dict[str, Any]:
     """Write `technology`'s pack costs onto `n.<component>.loc[name]`; return what was written with
     the pack's id, version and hash, and the annual charge: `capital_cost` (the annuity alone),
     `fom_cost` and `annualised_cost_eur_per_mw_yr` (their sum, what the LP charges per MW-year). Raises `KeyError` for a technology the pack does not price.
@@ -347,24 +285,11 @@ def price_from_pack(
         raise LegacyPackVersion(pack.version, typed_successor(pack.version, region))
     rate = float(pack.finance.discount_rate.value)
     df = getattr(n, component)
-    currency = (
-        pack.region_info.currency
-        if pack.region_info is not None
-        else pack.finance.currency
-    )
-    stamp = {
-        "technology": technology,
-        "pack_id": pack.pack_id,
-        "pack_version": pack.version,
-        "pack_hash": pack.hash,
-        "discount_rate": rate,
-        "currency": currency,
-    }
-    annual_key = (
-        "annualised_cost_per_mw_yr"
-        if pack.region_info is not None
-        else "annualised_cost_eur_per_mw_yr"
-    )
+    currency = pack.region_info.currency if pack.region_info is not None else pack.finance.currency
+    stamp = {"technology": technology, "pack_id": pack.pack_id, "pack_version": pack.version,
+             "pack_hash": pack.hash, "discount_rate": rate, "currency": currency}
+    annual_key = ("annualised_cost_per_mw_yr" if pack.region_info is not None
+                  else "annualised_cost_eur_per_mw_yr")
     if technology in COMPOSITE_TECHNOLOGIES:
         from services.asset_schema.derive import apply_parts
 
@@ -372,55 +297,27 @@ def price_from_pack(
 
         cls, names = COMPOSITE_TECHNOLOGIES[technology]
         if CLASS_ATTR[cls] != component:
-            raise ValueError(
-                f"{technology} prices a {cls} ({CLASS_ATTR[cls]}), not {component}"
-            )
-        parts = {
-            f"inv_{part}_{field}": _value(pack, f"{technology}.{part}.{field}")
-            for part in names
-            for field in ("overnight", "lifetime", "fom_share")
-        }
+            raise ValueError(f"{technology} prices a {cls} ({CLASS_ATTR[cls]}), not {component}")
+        parts = {f"inv_{part}_{field}": _value(pack, f"{technology}.{part}.{field}")
+                 for part in names for field in ("overnight", "lifetime", "fom_share")}
         rows = {part: _row(pack, f"{technology}.{part}.overnight") for part in names}
         df.at[name, "discount_rate"] = rate
         apply_parts(n, cls, name, parts, discount_rate=rate)
-        _stamp(
-            n,
-            cls,
-            name,
-            pack,
-            {
-                **{
-                    f"inv_{part}_{field}": (
-                        _row(pack, f"{technology}.{part}.{field}"),
-                        1.0,
-                    )
-                    for part in names
-                    for field in ("overnight", "lifetime", "fom_share")
-                },
-                "discount_rate": (None, 1.0),
-            },
-            money=tuple(f"inv_{part}_overnight" for part in rows),
-        )
+        _stamp(n, cls, name, pack,
+               {**{f"inv_{part}_{field}": (_row(pack, f"{technology}.{part}.{field}"), 1.0)
+                   for part in names for field in ("overnight", "lifetime", "fom_share")},
+                "discount_rate": (None, 1.0)},
+               money=tuple(f"inv_{part}_overnight" for part in rows))
         for part, row in rows.items():
             _annotate(n, cls, name, f"inv_{part}_overnight", row)
-        capital, fom = (
-            float(df.at[name, "capital_cost"]),
-            float(df.at[name, "fom_cost"]),
-        )
+        capital, fom = float(df.at[name, "capital_cost"]), float(df.at[name, "fom_cost"])
         flags = [r.includes_grid_connection for r in rows.values()]
-        return {
-            **stamp,
-            **parts,
-            "capital_cost": capital,
-            "fom_cost": fom,
-            "money_year": rows[names[0]].money_year,
-            "capacity_basis": {part: r.capacity_basis for part, r in rows.items()},
-            "includes_grid_connection": flags[0]
-            if len(set(map(str, flags))) == 1
-            else "unknown",
-            "connection_fee_review": any(_review(f) for f in flags),
-            annual_key: capital + fom,
-        }
+        return {**stamp, **parts, "capital_cost": capital, "fom_cost": fom,
+                "money_year": rows[names[0]].money_year,
+                "capacity_basis": {part: r.capacity_basis for part, r in rows.items()},
+                "includes_grid_connection": flags[0] if len(set(map(str, flags))) == 1 else "unknown",
+                "connection_fee_review": any(_review(f) for f in flags),
+                annual_key: capital + fom}
     # Refused before any write, so the frame is untouched (TCU 10). By attribute, `lines` included: `has_parts`
     # is False for a class without parts.
     from services.asset_schema.derive import has_parts
@@ -428,83 +325,47 @@ def price_from_pack(
 
     cls = next((c for c, a in CLASS_ATTR.items() if a == component), component)
     if name in df.index and has_parts(cls, df.loc[name]):
-        raise PartsOwnCosts(
-            f"{cls} '{name}': its costs are set by its investment parts; "
-            f"pricing it as '{technology}' would be re-derived away"
-        )
+        raise PartsOwnCosts(f"{cls} '{name}': its costs are set by its investment parts; "
+                            f"pricing it as '{technology}' would be re-derived away")
     over_row = _row(pack, f"{technology}.investment.overnight")
-    scale_col, scale = _scale_input(
-        n, component, name, technology, over_row.capacity_basis
-    )
+    scale_col, scale = _scale_input(n, component, name, technology, over_row.capacity_basis)
     overnight = _value(pack, f"{technology}.investment.overnight") * scale
-    written = {
-        "overnight_cost": overnight,
-        "lifetime": _value(pack, f"{technology}.investment.lifetime"),
-        "fom_cost": overnight * _value(pack, f"{technology}.investment.fom_share"),
-        "discount_rate": rate,
-        "capital_cost": 0.0,
-    }
+    written = {"overnight_cost": overnight,
+               "lifetime": _value(pack, f"{technology}.investment.lifetime"),
+               "fom_cost": overnight * _value(pack, f"{technology}.investment.fom_share"),
+               "discount_rate": rate, "capital_cost": 0.0}
     for col, v in written.items():
         df.at[name, col] = v
-    _stamp(
-        n,
-        _CLASS.get(component, component),
-        name,
-        pack,
-        {
-            "overnight_cost": (over_row, scale),
+    _stamp(n, _CLASS.get(component, component), name, pack,
+           {"overnight_cost": (over_row, scale),
             "lifetime": (_row(pack, f"{technology}.investment.lifetime"), 1.0),
             # FOM per MW: the overnight cost × the share's range
             "fom_cost": (_row(pack, f"{technology}.investment.fom_share"), overnight),
-            "discount_rate": (None, 1.0),
-        },  # capital_cost: derived on every class
-        money=("overnight_cost", "fom_cost"),
-    )
+            "discount_rate": (None, 1.0)},   # capital_cost: derived on every class
+           money=("overnight_cost", "fom_cost"))
     _annotate(n, _CLASS.get(component, component), name, "overnight_cost", over_row)
     if scale_col is not None:
         from services.asset_schema import provenance
 
         # The input this price was scaled by, on both money fields it scales, so a later change of
         # the column or its value reads stale (TCU-05). `dc_ac_ratio` is TC-02's key, kept.
-        scaled_by = {
-            "column": scale_col,
-            "value": scale,
-            "technology": technology,
-            "capacity_basis": over_row.capacity_basis,
-        }
+        scaled_by = {"column": scale_col, "value": scale, "technology": technology,
+                     "capacity_basis": over_row.capacity_basis}
         for field in ("overnight_cost", "fom_cost"):
-            provenance.annotate(
-                n,
-                _CLASS.get(component, component),
-                name,
-                field,
-                scaled_by=dict(scaled_by),
-            )
+            provenance.annotate(n, _CLASS.get(component, component), name, field,
+                                scaled_by=dict(scaled_by))
         if scale_col == "dc_ac_ratio":
-            provenance.annotate(
-                n,
-                _CLASS.get(component, component),
-                name,
-                "overnight_cost",
-                dc_ac_ratio=scale,
-            )
-    from pypsa.costs import (
-        annuity as _annuity,
-    )  # PyPSA's own; an IC package never imports the solver
+            provenance.annotate(n, _CLASS.get(component, component), name, "overnight_cost",
+                                dc_ac_ratio=scale)
+    from pypsa.costs import annuity as _annuity   # PyPSA's own; an IC package never imports the solver
 
     # The disclosure states what the LP charges per MW-year: `capital_cost` the annuity alone
     # (its meaning everywhere in the GUI; the column itself stays 0, PyPSA annuitises
     # `overnight_cost`), `fom_cost` beside it, and their sum. A regional sum is in the region's
     # money, not EUR.
     annuity = overnight * _annuity(rate, written["lifetime"])
-    return {
-        **stamp,
-        **written,
-        "capital_cost": annuity,
-        "scale": scale,
-        "money_year": over_row.money_year,
-        "capacity_basis": over_row.capacity_basis,
-        "includes_grid_connection": over_row.includes_grid_connection,
-        "connection_fee_review": _review(over_row.includes_grid_connection),
-        annual_key: annuity + written["fom_cost"],
-    }
+    return {**stamp, **written, "capital_cost": annuity, "scale": scale,
+            "money_year": over_row.money_year, "capacity_basis": over_row.capacity_basis,
+            "includes_grid_connection": over_row.includes_grid_connection,
+            "connection_fee_review": _review(over_row.includes_grid_connection),
+            annual_key: annuity + written["fom_cost"]}

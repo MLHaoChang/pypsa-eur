@@ -461,12 +461,6 @@ class Fetcher:
         except Refused as refusal:
             self._refuse(refusal, hop, valid.url, resolved_ips=addresses, **base)
         self._check("K3", hop, valid.url)
-        # §10: every hop reserves one org request, its byte cap and the host's
-        # rate slot before the attempt row and the socket; refused, it stops here.
-        try:
-            reservation = self.budget.reserve_hop(self.ctx, name, self._byte_cap())
-        except Refused as refusal:
-            self._refuse(refusal, hop, valid.url, resolved_ips=addresses, **base)
         # The dial gets the parsed, checked address, never the resolver's text.
         pinned = None if self.proxy else ipaddress.ip_address(addresses[0])
         base.update(
@@ -474,6 +468,13 @@ class Fetcher:
             pinned_ip=str(pinned) if pinned else None,
             proxy=self.proxy,
         )
+        # §10: every hop reserves one org request, its byte cap and the host's
+        # rate slot before the attempt row and the socket; refused, it stops
+        # here. From here on every path settles the reservation.
+        try:
+            reservation = self.budget.reserve_hop(self.ctx, name, self._byte_cap())
+        except Refused as refusal:
+            self._refuse(refusal, hop, valid.url, **base)
         try:
             attempt = ledger.record(
                 self.ctx,
@@ -754,12 +755,14 @@ class Fetcher:
                 raise Refused(UPSTREAM, "unexpected HTTP event")
             self._check("K4")
             raw += len(event.data)
-            self._read = max(self._read, min(raw, cap))  # received counts too
+            # Received bytes count too (a cut hop or a gzip header chunk):
+            # the hop settles max(received, decoded), never less.
+            self._read = max(self._read, min(raw, cap))
             if raw > cap:
                 raise Refused(TOO_LARGE, "body over the cap", decision="cut")
             if decoder is None:
                 out += event.data
-                self._read = min(len(out), cap)
+                self._read = max(self._read, min(len(out), cap))
             else:
                 data = bytes(event.data)
                 while data:  # only input max_length held back; ends on every path
@@ -767,7 +770,7 @@ class Fetcher:
                         out += decoder.decompress(data, cap - len(out) + 1)
                     except zlib.error:
                         raise Refused(ENCODING, "bad gzip", decision="cut") from None
-                    self._read = min(len(out), cap)
+                    self._read = max(self._read, min(len(out), cap))
                     if len(out) > cap:
                         break
                     data = decoder.unconsumed_tail

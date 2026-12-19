@@ -26,7 +26,6 @@ Kinds:
 Access control is the caller's (router / `library_acl`); every function is
 scoped by an explicit `org_id`.
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -34,7 +33,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 from uuid import UUID
@@ -53,13 +52,8 @@ from services.storage_paths import library_file
 
 KINDS = ("tariff", "contract", "connection_agreement")
 CONTRACT_TYPES: dict[str, type[BaseModel]] = {
-    "ppa": M.PpaContract,
-    "cfd": M.CfdContract,
-    "dr": M.DrContract,
-    "lease": M.LeaseContract,
-    "eaas": M.EaasContract,
-    "retail": M.RetailContract,
-}
+    "ppa": M.PpaContract, "cfd": M.CfdContract, "dr": M.DrContract,
+    "lease": M.LeaseContract, "eaas": M.EaasContract, "retail": M.RetailContract}
 _NAME_MAX = 128
 _PUT_RETRIES = 5
 
@@ -144,9 +138,7 @@ def validate_payload(kind: str, payload: Any) -> BaseModel:
 def _validate(kind: str, payload: Any) -> BaseModel:
     """The payload as its kind's model, or ValueError with a readable reason."""
     if kind not in KINDS:
-        raise ValueError(
-            f"unknown Library item kind {kind!r}; one of {', '.join(KINDS)}"
-        )
+        raise ValueError(f"unknown Library item kind {kind!r}; one of {', '.join(KINDS)}")
     if not isinstance(payload, dict):
         raise ValueError("payload must be a JSON object")
     try:
@@ -158,9 +150,8 @@ def _validate(kind: str, payload: Any) -> BaseModel:
         ctype = payload.get("type")
         model = CONTRACT_TYPES.get(ctype) if isinstance(ctype, str) else None
         if model is None:
-            raise ValueError(
-                f"contract payload needs type, one of {', '.join(CONTRACT_TYPES)}"
-            )
+            raise ValueError(f"contract payload needs type, one of "
+                             f"{', '.join(CONTRACT_TYPES)}")
         body = {k: v for k, v in payload.items() if k not in ("type", "library_ref")}
         return model.model_validate(body)
     except ValidationError as exc:
@@ -169,9 +160,7 @@ def _validate(kind: str, payload: Any) -> BaseModel:
         if isinstance(cause, M.TariffStampUnreadableError):
             raise TariffStampUnreadable(str(cause)) from exc
         where = ".".join(str(x) for x in err.get("loc", ()))
-        raise ValueError(
-            f"invalid {kind}: {where + ': ' if where else ''}{err['msg']}"
-        ) from exc
+        raise ValueError(f"invalid {kind}: {where + ': ' if where else ''}{err['msg']}") from exc
 
 
 def _payload_dict(kind: str, model: BaseModel, raw: dict) -> dict:
@@ -185,31 +174,20 @@ def _payload_dict(kind: str, model: BaseModel, raw: dict) -> dict:
 def _canonical_bytes(kind: str, model: BaseModel, raw: dict) -> bytes:
     if kind == "contract":
         # The contract type is part of the content (two types can share fields).
-        return json.dumps(
-            _payload_dict(kind, model, raw), sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        return json.dumps(_payload_dict(kind, model, raw), sort_keys=True,
+                          separators=(",", ":")).encode("utf-8")
     return H.library_item_canonical(model).encode("utf-8")
 
 
 def _ref(row: LibraryItem) -> M.LibraryItemRef:
-    return M.LibraryItemRef(
-        kind=row.kind, id=row.name, version=row.version, hash=row.hash
-    )
+    return M.LibraryItemRef(kind=row.kind, id=row.name, version=row.version, hash=row.hash)
 
 
-def _latest_row(
-    db: DBSession, org_id: UUID, kind: str, name: str
-) -> LibraryItem | None:
+def _latest_row(db: DBSession, org_id: UUID, kind: str, name: str) -> LibraryItem | None:
     return db.scalars(
         select(LibraryItem)
-        .where(
-            LibraryItem.org_id == org_id,
-            LibraryItem.kind == kind,
-            LibraryItem.name == name,
-        )
-        .order_by(LibraryItem.version.desc())
-        .limit(1)
-    ).first()
+        .where(LibraryItem.org_id == org_id, LibraryItem.kind == kind, LibraryItem.name == name)
+        .order_by(LibraryItem.version.desc()).limit(1)).first()
 
 
 def _write(target: Path, data: bytes, digest: str) -> None:
@@ -251,22 +229,18 @@ class TariffCurrencyRequired(ValueError):
         # input (gridspine-library-eu 02).
         super().__init__(
             f"\u201c{jurisdiction}\u201d names no country, so the tariff's currency is unknown. "
-            "Use the country's two-letter code, such as NL, GB or US, or state the currency."
-        )
+            "Use the country's two-letter code, such as NL, GB or US, or state the currency.")
 
 
 class PreparedItem(NamedTuple):
     """What `put_item` would store: the validated name, meta and canonical bytes."""
-
     name: str
     meta: ItemMeta
     data: bytes
     digest: str
 
 
-def prepare_item(
-    kind: str, name: str, payload: dict, meta: dict | None = None
-) -> PreparedItem:
+def prepare_item(kind: str, name: str, payload: dict, meta: dict | None = None) -> PreparedItem:
     """Every check `put_item` makes before it touches storage, and the canonical bytes it
     would store. Pure: the edit card calls it, so it shows exactly what the write stores."""
     name = (name or "").strip()
@@ -277,8 +251,7 @@ def prepare_item(
     if common.is_common(kind, name):
         raise LibraryItemCommonReadonly(
             f"{kind} {name!r} is a shipped common Library item and cannot be overwritten; "
-            "store your own version under another name"
-        )
+            "store your own version under another name")
     model = validate_payload(kind, payload)
     if kind == "tariff" and model.currency is None:
         # A new Library tariff names its currency (owner Q-GS-1): stated, or implied
@@ -289,24 +262,14 @@ def prepare_item(
     except ValidationError as exc:
         raise ValueError(f"invalid item meta: {exc.errors()[0]['msg']}") from exc
     if meta_ok.scope != "org":
-        raise ValueError(
-            "only shipped items are common; an organization's item has scope 'org'"
-        )
+        raise ValueError("only shipped items are common; an organization's item has scope 'org'")
     data = _canonical_bytes(kind, model, payload)
     return PreparedItem(name, meta_ok, data, hashlib.sha256(data).hexdigest())
 
 
-def put_item(
-    db: DBSession,
-    org_id: UUID,
-    kind: str,
-    name: str,
-    payload: dict,
-    meta: dict | None = None,
-    *,
-    created_by: UUID | None = None,
-    root: Path | None = None,
-) -> M.LibraryItemRef:
+def put_item(db: DBSession, org_id: UUID, kind: str, name: str, payload: dict,
+             meta: dict | None = None, *, created_by: UUID | None = None,
+             root: Path | None = None) -> M.LibraryItemRef:
     """Store `payload` as item `name` of `kind`; idempotent on content (the
     series store's race rule: the unique key arbitrates, the loser re-reads)."""
     name, meta_ok, data, digest = prepare_item(kind, name, payload, meta)
@@ -317,17 +280,10 @@ def put_item(
         latest = _latest_row(db, org_id, kind, name)
         if latest is not None and latest.hash == digest:
             return _ref(latest)
-        row = LibraryItem(
-            org_id=org_id,
-            kind=kind,
-            name=name,
-            version=1 if latest is None else latest.version + 1,
-            hash=digest,
-            path=rel.as_posix(),
-            meta_json=meta_json,
-            created_by=created_by,
-            created_at=datetime.now(UTC),
-        )
+        row = LibraryItem(org_id=org_id, kind=kind, name=name,
+                          version=1 if latest is None else latest.version + 1,
+                          hash=digest, path=rel.as_posix(), meta_json=meta_json,
+                          created_by=created_by, created_at=datetime.now(timezone.utc))
         ref = _ref(row)
         db.add(row)
         try:
@@ -339,9 +295,7 @@ def put_item(
     raise RuntimeError(f"could not store {kind} {name!r} after {_PUT_RETRIES} attempts")
 
 
-def latest_ref(
-    db: DBSession, org_id: UUID, kind: str, name: str
-) -> M.LibraryItemRef | None:
+def latest_ref(db: DBSession, org_id: UUID, kind: str, name: str) -> M.LibraryItemRef | None:
     from services.library import common
 
     if common.is_common(kind, name):
@@ -350,22 +304,16 @@ def latest_ref(
     return None if row is None else _ref(row)
 
 
-def ref_for(
-    db: DBSession, org_id: UUID, kind: str, name: str, version: int
-) -> M.LibraryItemRef | None:
+def ref_for(db: DBSession, org_id: UUID, kind: str, name: str,
+            version: int) -> M.LibraryItemRef | None:
     from services.library import common
 
     if common.is_common(kind, name):
         shipped = common.ref(kind, name)
         return shipped if shipped.version == version else None
-    row = db.scalars(
-        select(LibraryItem).where(
-            LibraryItem.org_id == org_id,
-            LibraryItem.kind == kind,
-            LibraryItem.name == name,
-            LibraryItem.version == version,
-        )
-    ).first()
+    row = db.scalars(select(LibraryItem).where(
+        LibraryItem.org_id == org_id, LibraryItem.kind == kind,
+        LibraryItem.name == name, LibraryItem.version == version)).first()
     return None if row is None else _ref(row)
 
 
@@ -397,17 +345,14 @@ def payload_bytes(
     try:
         path = library_file(root or _default_root(), org_id, row.path)
     except ValueError as exc:
-        raise LibraryRefStale(
-            f"Library path for {label} points outside the org's Library"
-        ) from exc
+        raise LibraryRefStale(f"Library path for {label} points outside the org's Library") from exc
     try:
         data = path.read_bytes()
     except FileNotFoundError as exc:
         raise LibraryRefStale(f"Library file for {label} is missing") from exc
     except OSError as exc:
-        raise LibraryRefStale(
-            f"Library file for {label} is unreadable ({type(exc).__name__})"
-        ) from exc
+        raise LibraryRefStale(f"Library file for {label} is unreadable "
+                              f"({type(exc).__name__})") from exc
     if hashlib.sha256(data).hexdigest() != row.hash:
         raise LibraryRefStale(f"Library file for {label} was modified")
     return data
@@ -467,14 +412,9 @@ def item_meta(db: DBSession, org_id: UUID, ref: M.LibraryItemRef) -> dict:
 
     if common.is_common(ref.kind, ref.id):
         return common.meta(ref.kind, ref.id)
-    row = db.scalars(
-        select(LibraryItem).where(
-            LibraryItem.org_id == org_id,
-            LibraryItem.kind == ref.kind,
-            LibraryItem.name == ref.id,
-            LibraryItem.version == ref.version,
-        )
-    ).first()
+    row = db.scalars(select(LibraryItem).where(
+        LibraryItem.org_id == org_id, LibraryItem.kind == ref.kind,
+        LibraryItem.name == ref.id, LibraryItem.version == ref.version)).first()
     try:
         return json.loads(row.meta_json) if row is not None and row.meta_json else {}
     except (TypeError, ValueError):
@@ -483,21 +423,13 @@ def item_meta(db: DBSession, org_id: UUID, ref: M.LibraryItemRef) -> dict:
 
 def list_items(db: DBSession, org_id: UUID, kind: str) -> list[M.LibraryItemRef]:
     """Latest version of every item of `kind` in the org."""
-    latest = (
-        select(LibraryItem.name, func.max(LibraryItem.version).label("v"))
+    latest = (select(LibraryItem.name, func.max(LibraryItem.version).label("v"))
+              .where(LibraryItem.org_id == org_id, LibraryItem.kind == kind)
+              .group_by(LibraryItem.name).subquery())
+    rows = db.scalars(select(LibraryItem).join(
+        latest, (LibraryItem.name == latest.c.name) & (LibraryItem.version == latest.c.v))
         .where(LibraryItem.org_id == org_id, LibraryItem.kind == kind)
-        .group_by(LibraryItem.name)
-        .subquery()
-    )
-    rows = db.scalars(
-        select(LibraryItem)
-        .join(
-            latest,
-            (LibraryItem.name == latest.c.name) & (LibraryItem.version == latest.c.v),
-        )
-        .where(LibraryItem.org_id == org_id, LibraryItem.kind == kind)
-        .order_by(LibraryItem.name)
-    ).all()
+        .order_by(LibraryItem.name)).all()
     from services.library import common
 
     shipped = [common.ref(kind, name) for name in common.names(kind)]

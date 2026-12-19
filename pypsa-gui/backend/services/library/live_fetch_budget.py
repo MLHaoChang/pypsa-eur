@@ -42,7 +42,11 @@ from services.library.live_fetch_policy import Refused
 BUDGET_EXHAUSTED = "live_fetch_budget_exhausted"
 RATE_LIMITED = "live_fetch_rate_limited"
 WINDOW = timedelta(hours=24)
-PRUNE_AFTER = timedelta(hours=48)
+PRUNE_AFTER = timedelta(hours=48)  # the 0018 DELETE trigger's floor
+# The budget prunes an hour past the trigger's floor, so a lock wait, the
+# trigger's whole-second (SQLite) or transaction-start (Postgres) `now`, or a
+# small clock skew never makes the prune hit the guard and refuse the fetch.
+_PRUNE_MARGIN = timedelta(hours=1)
 # Scopes in `live_fetch_usage.scope`. Turn and chat rows are a lifetime count
 # and are never pruned; org and host rows are windowed and pruned after 48 h.
 ORG, HOST, TURN, CHAT = "org", "host", "turn", "chat"
@@ -197,10 +201,10 @@ class Budget:
             raise BudgetRefused("state_unreadable")
         try:
             with self._locked(org_id, host) as (conn, caps):
-                now = self.clock()
+                now = self.clock().astimezone(UTC)
                 conn.execute(
                     delete(LiveFetchUsage.__table__).where(
-                        LiveFetchUsage.created_at < now - PRUNE_AFTER,
+                        LiveFetchUsage.created_at < now - PRUNE_AFTER - _PRUNE_MARGIN,
                         LiveFetchUsage.scope.in_(_PRUNED),
                     )
                 )
@@ -224,16 +228,26 @@ class Budget:
         return conn.execute(query).all()
 
     @staticmethod
-    def _net_bytes(conn, org_id, ids) -> dict:
-        """Bytes per reservation, net of its releases. A release row counts
-        only with its reservation (GK B (106) C1), so one whose reservation
-        has left the window never pushes the sum below what is in it."""
-        if not ids:
-            return {}
+    def _net_bytes(conn, org_id, since: datetime) -> dict:
+        """Bytes per reservation in the window, net of its releases. A release
+        row counts only with its reservation (GK B (106) C1), so one whose
+        reservation has left the window never pushes the sum below what is
+        in it. A subquery, so no bound-variable limit applies."""
         u = LiveFetchUsage.__table__.c
+        in_window = select(u.reservation_id).where(
+            u.org_id == org_id,
+            u.scope == ORG,
+            u.scope_key == str(org_id),
+            u.requests > 0,
+            u.created_at > since,
+        )
         found = conn.execute(
             select(u.reservation_id, func.sum(u.bytes))
-            .where(u.org_id == org_id, u.scope == ORG, u.reservation_id.in_(ids))
+            .where(
+                u.org_id == org_id,
+                u.scope == ORG,
+                u.reservation_id.in_(in_window.scalar_subquery()),
+            )
             .group_by(u.reservation_id)
         ).all()
         return {rid: int(total) for rid, total in found}
@@ -296,7 +310,7 @@ class Budget:
                 raise BudgetRefused(
                     "org_requests", self._frees(rows, lambda r: r.requests, over)
                 )
-            net = self._net_bytes(conn, org, [r.reservation_id for r in rows])
+            net = self._net_bytes(conn, org, since)
             over = sum(net.values()) + byte_cap - max_bytes
             if over > 0:
                 raise BudgetRefused(

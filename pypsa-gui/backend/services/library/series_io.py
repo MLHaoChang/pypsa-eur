@@ -12,7 +12,6 @@ offset pattern does not still makes instants.
 Pure service: no FastAPI. `SeriesInputError` (a `ValueError`) carries the
 message the route returns as a 422.
 """
-
 from __future__ import annotations
 
 import io
@@ -33,13 +32,8 @@ class SeriesInputError(ValueError):
     """An upload the series rules refuse (the route's 422)."""
 
 
-def series_from(
-    timestamps: list[str],
-    values: list[float],
-    timezone: str | None = None,
-    *,
-    max_points: int = MAX_POINTS,
-) -> pd.Series:
+def series_from(timestamps: list[str], values: list[float], timezone: str | None = None,
+                *, max_points: int = MAX_POINTS) -> pd.Series:
     """The float series `values` on the parsed `timestamps` (see module docstring)."""
     if max(len(timestamps), len(values)) > max_points:
         raise SeriesInputError(f"at most {max_points:,} points per series")
@@ -49,24 +43,18 @@ def series_from(
     time_part = raw.str.extract(r"[Tt ](.*)$")[0].fillna("")
     aware = time_part.str.contains(OFFSET_RE, regex=True)
     if aware.any() and not aware.all():
-        raise SeriesInputError(
-            "timestamps mix offset-carrying and naive values; "
-            "send every timestamp with an offset, or none"
-        )
+        raise SeriesInputError("timestamps mix offset-carrying and naive values; "
+                               "send every timestamp with an offset, or none")
     try:
         idx = pd.DatetimeIndex(pd.to_datetime(list(raw), utc=bool(aware.all())))
     except (ValueError, TypeError) as exc:
         raise SeriesInputError(f"unparseable timestamp: {exc}") from exc
     if idx.isna().any():
         # An empty cell or an uncached formula is no instant (WP2.4b-ii review F2).
-        raise SeriesInputError(
-            f"timestamp #{int(np.flatnonzero(idx.isna())[0]) + 1} is empty"
-        )
+        raise SeriesInputError(f"timestamp #{int(np.flatnonzero(idx.isna())[0]) + 1} is empty")
     if idx.tz is None and timezone is not None:
-        raise SeriesInputError(
-            "timestamps carry no UTC offset, so `timezone` is ambiguous "
-            "across DST; send ISO timestamps with an offset"
-        )
+        raise SeriesInputError("timestamps carry no UTC offset, so `timezone` is ambiguous "
+                               "across DST; send ISO timestamps with an offset")
     if idx.tz is not None:
         try:
             idx = idx.tz_convert(timezone or "UTC")
@@ -104,7 +92,7 @@ def _rows(data: bytes, filename: str, cap: int) -> list[list[str]]:
                     out.append(r)
                     if len(out) > cap:
                         break
-        except csv.Error as exc:  # an unterminated quote, a huge field (review F2)
+        except csv.Error as exc:            # an unterminated quote, a huge field (review F2)
             raise SeriesInputError(f"malformed CSV: {exc}") from exc
     elif name.endswith((".xlsx", ".xlsm")):
         try:
@@ -123,25 +111,16 @@ def _rows(data: bytes, filename: str, cap: int) -> list[list[str]]:
     return out
 
 
-def parse_upload(
-    data: bytes,
-    filename: str,
-    timezone: str | None = None,
-    *,
-    max_points: int = MAX_POINTS,
-    allow_empty: bool = False,
-) -> pd.Series:
+def parse_upload(data: bytes, filename: str, timezone: str | None = None, *,
+                 max_points: int = MAX_POINTS, allow_empty: bool = False) -> pd.Series:
     """A `timestamp,value` CSV or the first sheet of an xlsx (header row
     `timestamp`, `value`; ISO 8601 timestamps), under `series_from`'s
     timestamp and zone rules, sorted by time. An empty value is refused with
     its row, or read as NaN with `allow_empty` (meter data: its month is then
     not established)."""
-    rows = _rows(data, filename, max_points + 1)  # the header + the cap, then stop
-    if (
-        not rows
-        or [c.strip().lower() for c in rows[0][:2]] != ["timestamp", "value"]
-        or any(str(c).strip() for c in rows[0][2:])
-    ):
+    rows = _rows(data, filename, max_points + 1)   # the header + the cap, then stop
+    if not rows or [c.strip().lower() for c in rows[0][:2]] != ["timestamp", "value"] \
+            or any(str(c).strip() for c in rows[0][2:]):
         raise SeriesInputError("the first row must be the header timestamp,value")
     body = rows[1:]
     if not body:
@@ -151,9 +130,7 @@ def parse_upload(
     stamps, values = [], []
     for i, r in enumerate(body, start=2):
         if len(r) < 2 or any(str(c).strip() for c in r[2:]):
-            raise SeriesInputError(
-                f"row {i}: expected two columns, timestamp and value"
-            )
+            raise SeriesInputError(f"row {i}: expected two columns, timestamp and value")
         raw = str(r[1]).strip()
         if not raw:
             if not allow_empty:
@@ -163,9 +140,7 @@ def parse_upload(
             try:
                 v = float(raw)
             except ValueError as exc:
-                raise SeriesInputError(
-                    f"row {i}: value {raw!r} is not a number"
-                ) from exc
+                raise SeriesInputError(f"row {i}: value {raw!r} is not a number") from exc
             if not np.isfinite(v):
                 raise SeriesInputError(f"row {i}: value {raw!r} is not finite")
             values.append(v)
@@ -173,16 +148,12 @@ def parse_upload(
         if stamp and not _ISO_DATE.match(stamp):
             # `01/02/2030` would be read month-first, a bare time as today
             # (review F14): a file's timestamps start with an ISO date.
-            raise SeriesInputError(
-                f"row {i}: timestamp {stamp!r} does not start with an ISO "
-                "date (YYYY-MM-DD)"
-            )
+            raise SeriesInputError(f"row {i}: timestamp {stamp!r} does not start with an ISO "
+                                   "date (YYYY-MM-DD)")
         stamps.append(stamp)
     # Stable: plain local times keep the file order of a repeated fall-back
     # hour, which decides its zone (round 2 C1).
-    return series_from(stamps, values, timezone, max_points=max_points).sort_index(
-        kind="stable"
-    )
+    return series_from(stamps, values, timezone, max_points=max_points).sort_index(kind="stable")
 
 
 # ── meter data → monthly history (P2 WP2.4b-ii) ──────────────────────────────
@@ -191,8 +162,8 @@ def parse_upload(
 SETTLEMENTS = {"15min": 0.25, "30min": 0.5, "h": 1.0}
 METER_UNITS = ("kW", "W", "kWh_per_interval")
 LABELS = ("start", "end")
-_GAP_FACTOR = 1.5  # a step longer than this × the month's step is a gap, not coverage
-_STEP_TOL = 0.02  # jitter tolerated on the step and on interval boundaries
+_GAP_FACTOR = 1.5   # a step longer than this × the month's step is a gap, not coverage
+_STEP_TOL = 0.02    # jitter tolerated on the step and on interval boundaries
 
 # The Library's meter-data help (the metered-year sentence is carried from
 # WP2.1a-iii review round 1).
@@ -208,13 +179,10 @@ METER_HISTORY_HELP = (
     "row. A cyclic or months-mode ratchet reads history under the SAME rate-year key, so it "
     "resolves only when the modelled rate year is a metered year: for a future year use "
     "non-cyclic range mode with meter history, or cyclic_year (which reads the modelled "
-    "months themselves)."
-)
+    "months themselves).")
 
 
-def _durations(
-    idx: pd.DatetimeIndex, months: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
+def _durations(idx: pd.DatetimeIndex, months: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(hours each row covers, each row's month step): the step is the median
     gap inside the row's month, so a file mixing 15- and 5-min months keeps
     both (review F11); a gap longer than 1.5 steps covers one step."""
@@ -228,9 +196,8 @@ def _durations(
     return dur, step
 
 
-def meter_series(
-    series: pd.Series, *, timezone: str | None, unit: str = "kW", label: str = "start"
-) -> tuple[pd.Series, list[str]]:
+def meter_series(series: pd.Series, *, timezone: str | None, unit: str = "kW",
+                 label: str = "start") -> tuple[pd.Series, list[str]]:
     """The upload as average kW over each row's interval, each row labelled
     by its interval START, on the site clock (review F1, F4, F5, F6):
 
@@ -248,10 +215,8 @@ def meter_series(
     idx = pd.DatetimeIndex(s.index)
     if idx.tz is not None:
         if timezone is None:
-            raise SeriesInputError(
-                "the timestamps carry UTC offsets: give the site's timezone "
-                "so months and settlement windows are on the site clock"
-            )
+            raise SeriesInputError("the timestamps carry UTC offsets: give the site's timezone "
+                                   "so months and settlement windows are on the site clock")
         try:
             idx = idx.tz_convert(timezone)
         except Exception as exc:  # noqa: BLE001 — bad zone name
@@ -260,17 +225,13 @@ def meter_series(
         try:
             # The repeated fall-back hour: its first occurrence is summer time
             # (row order), the second winter time; a third is a duplicate.
-            idx = idx.tz_localize(
-                timezone, ambiguous=~idx.duplicated(keep="first"), nonexistent="raise"
-            )
+            idx = idx.tz_localize(timezone, ambiguous=~idx.duplicated(keep="first"),
+                                  nonexistent="raise")
         except Exception as exc:  # noqa: BLE001 — a time that does not exist, or no order
-            raise SeriesInputError(
-                f"the local times cannot be placed on {timezone}: {str(exc)[:200]}"
-            ) from exc
+            raise SeriesInputError(f"the local times cannot be placed on {timezone}: "
+                                   f"{str(exc)[:200]}") from exc
         notes.append("local_times_read_on_the_site_clock")
-    s = pd.Series(s.to_numpy(dtype=float), index=idx).sort_index(
-        kind="stable"
-    )  # by instant
+    s = pd.Series(s.to_numpy(dtype=float), index=idx).sort_index(kind="stable")   # by instant
     idx = pd.DatetimeIndex(s.index)
     if idx.has_duplicates:
         raise SeriesInputError("meter timestamps repeat")
@@ -295,9 +256,8 @@ def meter_series(
     return pd.Series(v, index=idx), notes
 
 
-def meter_history(
-    series: pd.Series, *, settlement: str = "15min", timezone: str | None = None
-) -> dict:
+def meter_history(series: pd.Series, *, settlement: str = "15min",
+                  timezone: str | None = None) -> dict:
     """Monthly import peaks (kW, on `settlement` interval means) and energy
     (kWh) of a kW meter series labelled by interval start (`meter_series`),
     on the site clock (`timezone` converts a tz-aware series). Only COMPLETE
@@ -308,9 +268,8 @@ def meter_history(
     from services.commercial.tariff_engine import interval_key
 
     if settlement not in SETTLEMENTS:
-        raise SeriesInputError(
-            f"settlement is one of {', '.join(SETTLEMENTS)}, got {settlement!r}"
-        )
+        raise SeriesInputError(f"settlement is one of {', '.join(SETTLEMENTS)}, "
+                               f"got {settlement!r}")
     s = series.sort_index(kind="stable")
     if s.index.has_duplicates:
         raise SeriesInputError("meter timestamps repeat")
@@ -328,11 +287,8 @@ def meter_history(
         if idx.tz is not None:
             snapped = snapped.tz_convert(idx.tz)
         dev = np.abs(snapped.asi8 - idx.asi8) / 3.6e12
-        if (
-            dev.any()
-            and (dev <= _STEP_TOL * grid.total_seconds() / 3600.0).all()
-            and not snapped.has_duplicates
-        ):
+        if dev.any() and (dev <= _STEP_TOL * grid.total_seconds() / 3600.0).all() \
+                and not snapped.has_duplicates:
             # Logger jitter of a few seconds (review F11): on the step grid.
             idx = snapped
             notes.append("timestamps_snapped_to_the_step_grid")
@@ -346,23 +302,10 @@ def meter_history(
         if neg > 0.5 * known.sum():
             notes.append("mostly_negative_rows_check_the_sign_convention")
     imp = np.clip(np.nan_to_num(kw, nan=0.0), 0.0, None)
-    frame = pd.DataFrame(
-        {
-            "m": code,
-            "e": imp * dur,
-            "dur": np.where(known, dur, 0.0),
-            "nan": ~known,
-            "t0": idx.asi8,
-            "t1": idx.asi8 + dur * 3.6e12,
-        }
-    )
-    g = frame.groupby("m").agg(
-        e=("e", "sum"),
-        cov=("dur", "sum"),
-        nan=("nan", "any"),
-        t0=("t0", "min"),
-        t1=("t1", "max"),
-    )
+    frame = pd.DataFrame({"m": code, "e": imp * dur, "dur": np.where(known, dur, 0.0),
+                          "nan": ~known, "t0": idx.asi8, "t1": idx.asi8 + dur * 3.6e12})
+    g = frame.groupby("m").agg(e=("e", "sum"), cov=("dur", "sum"), nan=("nan", "any"),
+                               t0=("t0", "min"), t1=("t1", "max"))
     complete: list[int] = []
     for m, row in g.iterrows():
         y, mo = divmod(int(m), 100)
@@ -370,23 +313,13 @@ def meter_history(
         end = start + pd.offsets.MonthBegin(1)
         if idx.tz is not None:
             # A DST change at midnight on the 1st (review F2): shift forward.
-            start = start.tz_localize(
-                idx.tz, nonexistent="shift_forward", ambiguous=True
-            )
+            start = start.tz_localize(idx.tz, nonexistent="shift_forward", ambiguous=True)
             end = end.tz_localize(idx.tz, nonexistent="shift_forward", ambiguous=True)
         hours = (end - start).total_seconds() / 3600.0
         tol = 0.5 * float(np.median(step[code == m]))
-        ok = (
-            not row["nan"]
-            and row["cov"] >= hours - tol
-            and row["t0"] <= start.value
-            and row["t1"] >= end.value - tol * 3.6e12
-        )
-        (
-            complete.append(int(m))
-            if ok
-            else notes.append(f"month_incomplete:{y:04d}-{mo:02d}")
-        )
+        ok = (not row["nan"] and row["cov"] >= hours - tol and row["t0"] <= start.value
+              and row["t1"] >= end.value - tol * 3.6e12)
+        (complete.append(int(m)) if ok else notes.append(f"month_incomplete:{y:04d}-{mo:02d}"))
     first, last = int(g.index.min()), int(g.index.max())
     cur = pd.Period(year=first // 100, month=first % 100, freq="M")
     while cur.year * 100 + cur.month < last:
@@ -406,40 +339,21 @@ def meter_history(
     settle_h = SETTLEMENTS[settlement]
     ikey = interval_key(idx, {"15min": "15min", "30min": "30min", "h": "h"}[settlement])
     offset_h = (idx.asi8 - ikey) / 3.6e12
-    rowflags = (
-        pd.DataFrame(
-            {
-                "m": code,
-                "coarse": step > settle_h * (1 + _STEP_TOL),
-                "cross": offset_h + dur > settle_h * (1 + _STEP_TOL),
-            }
-        )
-        .groupby("m")[["coarse", "cross"]]
-        .any()
-    )
-    per = (
-        pd.DataFrame({"key": ikey, "e": imp * dur, "dur": dur, "m": code})
-        .groupby("key")
-        .agg(e=("e", "sum"), dur=("dur", "sum"), m=("m", "first"))
-    )
+    rowflags = pd.DataFrame({"m": code, "coarse": step > settle_h * (1 + _STEP_TOL),
+                             "cross": offset_h + dur > settle_h * (1 + _STEP_TOL)}) \
+        .groupby("m")[["coarse", "cross"]].any()
+    per = pd.DataFrame({"key": ikey, "e": imp * dur, "dur": dur, "m": code}) \
+        .groupby("key").agg(e=("e", "sum"), dur=("dur", "sum"), m=("m", "first"))
     top = (per["e"] / per["dur"]).groupby(per["m"]).max()
     peaks: dict[str, float] = {}
     for m in complete:
         if rowflags.at[m, "coarse"]:
-            notes.append(
-                f"peaks_not_established:{key(m)}:meter_step_coarser_than_"
-                f"settlement_{settlement}"
-            )
+            notes.append(f"peaks_not_established:{key(m)}:meter_step_coarser_than_"
+                         f"settlement_{settlement}")
         elif rowflags.at[m, "cross"]:
-            notes.append(
-                f"peaks_not_established:{key(m)}:meter_rows_cross_{settlement}_"
-                "intervals"
-            )
+            notes.append(f"peaks_not_established:{key(m)}:meter_rows_cross_{settlement}_"
+                         "intervals")
         elif m in top.index:
             peaks[key(m)] = float(top[m])
-    return {
-        "meter_history_peaks_kw": peaks,
-        "meter_history_energy_kwh": energy,
-        "settlement": settlement,
-        "notes": notes,
-    }
+    return {"meter_history_peaks_kw": peaks, "meter_history_energy_kwh": energy,
+            "settlement": settlement, "notes": notes}

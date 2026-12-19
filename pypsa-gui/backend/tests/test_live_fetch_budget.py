@@ -354,10 +354,13 @@ def test_t_bud_07_window_and_pruning(mdb):
         db.add_all(
             [
                 _row(org, now - timedelta(hours=24, seconds=1), requests=2),
-                _row(org, now - timedelta(hours=48, seconds=1)),
+                _row(org, now - timedelta(hours=49, seconds=1)),
+                # Just past the trigger's 48 h floor, with microseconds: inside
+                # the prune margin, so the prune never hits the guard.
+                _row(org, now - timedelta(hours=48, microseconds=300_000)),
                 _row(
                     org,
-                    now - timedelta(hours=48, seconds=1),
+                    now - timedelta(hours=49, seconds=1),
                     scope="turn",
                     key="old-turn",
                 ),
@@ -377,10 +380,11 @@ def test_t_bud_07_window_and_pruning(mdb):
     ages = sorted(
         (now - budgets._utc(r.created_at), r.scope) for r in _usage(sessions, org)
     )
-    # The org row over 48 h is pruned; the 24 h and 47 h rows stay; turn rows are never pruned.
+    # The org row past 48 h + the 1 h margin is pruned; the 24 h, 47 h and
+    # 48 h rows stay; turn rows are never pruned.
     assert [s for _, s in ages].count("turn") == 1
-    assert not any(age > timedelta(hours=48) and s == "org" for age, s in ages)
-    assert sum(1 for age, s in ages if s == "org" and age > timedelta(hours=24)) == 2
+    assert not any(age > timedelta(hours=49) and s == "org" for age, s in ages)
+    assert sum(1 for age, s in ages if s == "org" and age > timedelta(hours=24)) == 3
 
 
 def test_resets_at_is_when_the_oldest_counting_reservation_leaves(mdb):
@@ -635,7 +639,7 @@ def test_finding_4_usage_rows_are_append_only_until_48_hours(migrated):
     now = datetime.now(UTC)
     young, old = (
         _row(org, now - timedelta(hours=47)),
-        _row(org, now - timedelta(hours=49)),
+        _row(org, now - timedelta(hours=50)),
     )
     young_id, old_id = young.id, old.id
     with sessions() as db:
@@ -856,3 +860,19 @@ def test_c6_postgres_ddl_is_paired_with_its_downgrade():
     assert set(re.findall(r"CREATE TRIGGER (\w+)", "\n".join(m._SQLITE))) == set(
         m._SQLITE_TRIGGERS
     )
+
+
+def test_c4_the_guard_never_deletes_chat_or_turn_rows(migrated):
+    engine, sessions, org = migrated
+    old = datetime.now(UTC) - timedelta(hours=72)
+    rows = [_row(org, old, scope=scope, key=f"{scope}-k") for scope in ("chat", "turn")]
+    ids = [r.id for r in rows]
+    with sessions() as db:
+        db.add_all(rows)
+        db.commit()
+    for rid in ids:
+        with pytest.raises(Exception, match="only after 48 h"):
+            with engine.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM live_fetch_usage WHERE id = :i"), {"i": rid.hex}
+                )

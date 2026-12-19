@@ -6,7 +6,6 @@ pack is chosen per asset and named in every answer. Nothing here writes a projec
 a pack or a Library item; applying a reference to an asset is a separate, previewed
 edit.
 """
-
 from __future__ import annotations
 
 import inspect
@@ -40,11 +39,7 @@ def _parse_pack_source(source: str) -> tuple[str, str, str] | None:
     pack_id, at, version = head.partition("@")
     if not sep or not at or len(digest) != 16 or not set(digest) <= _HEX:
         return None
-    if (
-        not pack_id
-        or not version
-        or any(c.isspace() or c in "@#" for c in pack_id + version)
-    ):
+    if not pack_id or not version or any(c.isspace() or c in "@#" for c in pack_id + version):
         return None
     return pack_id, version, digest
 
@@ -108,24 +103,14 @@ def list_references() -> list[ReferenceSummary]:
     rows = []
     for technology, year in R.available_europe_technology_references():
         ref = R.load_europe_technology_reference(technology, year)
-        rows.append(
-            ReferenceSummary(
-                scope=SCOPE,
-                reference_id=ref.reference_id,
-                technology=ref.technology,
-                projection_year=ref.projection_year,
-                currency=ref.currency,
-                currency_year=ref.currency_year,
-                capacity_basis=ref.capacity_basis,
-                capacity_basis_code=ref.capacity_basis_code,
-                includes_grid_connection=ref.includes_grid_connection,
-                applicability=ref.applicability,
-                publisher="Danish Energy Agency and Energinet",
-                licence=ref.licence,
-                attribution=ref.attribution,
-                source_url=ref.source_url,
-            )
-        )
+        rows.append(ReferenceSummary(
+            scope=SCOPE, reference_id=ref.reference_id, technology=ref.technology,
+            projection_year=ref.projection_year, currency=ref.currency,
+            currency_year=ref.currency_year, capacity_basis=ref.capacity_basis,
+            capacity_basis_code=ref.capacity_basis_code,
+            includes_grid_connection=ref.includes_grid_connection,
+            applicability=ref.applicability, publisher="Danish Energy Agency and Energinet",
+            licence=ref.licence, attribution=ref.attribution, source_url=ref.source_url))
     return rows
 
 
@@ -143,33 +128,20 @@ def _load_named_pack(version: str) -> DefaultsPack | None:
             shipped = next((v for v in available_versions() if v == version), None)
             return None if shipped is None else load_defaults_pack(shipped)
         listed = getattr(loader, "available_regions", None)
-        if (
-            listed is None
-            or "region" not in inspect.signature(load_defaults_pack).parameters
-        ):
+        if listed is None or "region" not in inspect.signature(load_defaults_pack).parameters:
             return None
         names = [getattr(r, "region", r) for r in listed()]
-        shipped_region = next(
-            (r for r in names if isinstance(r, str) and r == region), None
-        )
+        shipped_region = next((r for r in names if isinstance(r, str) and r == region), None)
         parts = date.split("-")
-        if (
-            shipped_region is None
-            or len(parts) != 3
-            or not all(p.isdigit() for p in parts)
-        ):
+        if shipped_region is None or len(parts) != 3 or not all(p.isdigit() for p in parts):
             return None
         year, month, day = (int(p) for p in parts)
-        return load_defaults_pack(
-            f"{year:04d}-{month:02d}-{day:02d}", region=shipped_region
-        )
+        return load_defaults_pack(f"{year:04d}-{month:02d}-{day:02d}", region=shipped_region)
     except (DefaultsPackError, DefaultsPackLookupError):
         return None
 
 
-def pack_for_asset(
-    provenance: dict[str, dict] | None,
-) -> tuple[DefaultsPack, PackChoice]:
+def pack_for_asset(provenance: dict[str, dict] | None) -> tuple[DefaultsPack, PackChoice]:
     """The pack an asset would be priced from: the one its `overnight_cost` provenance
     names, else the latest generic version. A named pack this build cannot load falls
     back to the latest generic, and the note says so."""
@@ -181,26 +153,19 @@ def pack_for_asset(
     if m is not None:
         pack_id, version, digest = m
         pack = _load_named_pack(version)
-        if (
-            pack is not None
-            and pack.pack_id == pack_id
-            and pack.hash.startswith(digest)
-        ):
-            return pack, PackChoice(
-                stamp=pack.stamp, version=pack.version, chosen_by="asset_provenance"
-            )
+        if pack is not None and pack.pack_id == pack_id and pack.hash.startswith(digest):
+            return pack, PackChoice(stamp=pack.stamp, version=pack.version,
+                                    chosen_by="asset_provenance")
         note = f"the asset's pack {source!r} is not available here; compared with the latest generic pack"
     else:
         note = None
     pack = load_defaults_pack()
-    return pack, PackChoice(
-        stamp=pack.stamp, version=pack.version, chosen_by="latest_generic", note=note
-    )
+    return pack, PackChoice(stamp=pack.stamp, version=pack.version,
+                            chosen_by="latest_generic", note=note)
 
 
-def reference_detail(
-    technology: str, projection_year: int, provenance: dict[str, dict] | None = None
-) -> ReferenceDetail:
+def reference_detail(technology: str, projection_year: int,
+                     provenance: dict[str, dict] | None = None) -> ReferenceDetail:
     """One reference beside the pack value it would otherwise be; raises `DefaultsPackError`
     for a selector the reader does not hold."""
     ref = R.load_europe_technology_reference(technology, projection_year)
@@ -208,18 +173,9 @@ def reference_detail(
     lifecycle, unavailable = None, None
     if ref.technology in R.LIFECYCLE_TECHNOLOGIES:
         try:
-            lifecycle = R.load_electrolyser_lifecycle_boundary(
-                ref.technology, ref.projection_year
-            )
-        except (
-            DefaultsPackError
-        ) as e:  # only the display section is lost, never the reference
+            lifecycle = R.load_electrolyser_lifecycle_boundary(ref.technology, ref.projection_year)
+        except DefaultsPackError as e:      # only the display section is lost, never the reference
             unavailable = str(e)
-    return ReferenceDetail(
-        scope=SCOPE,
-        reference=ref,
-        pack=choice,
-        comparison=R.compare_europe_reference_with_pack(ref, pack),
-        lifecycle=lifecycle,
-        lifecycle_unavailable=unavailable,
-    )
+    return ReferenceDetail(scope=SCOPE, reference=ref, pack=choice,
+                           comparison=R.compare_europe_reference_with_pack(ref, pack),
+                           lifecycle=lifecycle, lifecycle_unavailable=unavailable)
