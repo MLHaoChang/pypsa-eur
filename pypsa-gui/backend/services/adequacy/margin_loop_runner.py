@@ -143,6 +143,7 @@ def start_margin_loop(
         write_if_current,
     )
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
+    from services.solver.adequacy import ReserveMarginError
     from services.solver_service import _prm_margin, reserve_margin_facts
     from services.validation_service import (
         _check_nonfinite_bounds,
@@ -388,6 +389,10 @@ def start_margin_loop(
             with lock:
                 f = reserve_margin_facts(
                     n, dataclasses.replace(base_cfg, reserve_margin=float(m)))
+        except ReserveMarginError as exc:
+            # The margin cannot read the network: that, by name, is why the
+            # solve failed, never "within reach" (DC 20 b).
+            return str(exc)
         except Exception:                                     # noqa: BLE001
             return None
         if not f:

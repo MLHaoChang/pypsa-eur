@@ -359,6 +359,7 @@ def _run_planning(r: StageRun) -> None:
     if solve is None:
         from services.solver_service import run_simulation as solve
     from services.adequacy.frontier import prm_peaks
+    from services.solver.adequacy import ReserveMarginError
     from services.adequacy.coupling import with_ram_floor
 
     judged = _limits(r, "planning")
@@ -374,6 +375,9 @@ def _run_planning(r: StageRun) -> None:
     else:
         try:
             cfg, applied = with_ram_floor(cfg, ram_rows, prm_peaks(n, cfg))
+        except ReserveMarginError as exc:
+            # The margin could not read the network's activity: its own words, not the RAM floor's.
+            raise StepRefused(str(exc)) from exc
         except ValueError as exc:
             raise StepRefused(f"the RAM firm floor cannot be held: {exc}") from exc
         if applied is None:

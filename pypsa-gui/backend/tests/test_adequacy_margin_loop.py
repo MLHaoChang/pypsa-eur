@@ -1461,3 +1461,74 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert all(r["solve_status"] == "ok" for r in rows), rows
     assert all(r["cost_eur"] is None for r in rows), rows
     assert body["final"] is None, body
+
+
+# ── DC 20 follow-up (b): the margin's mask refusal reaches each route by name ──
+
+def _refuse_mask(monkeypatch):
+    from services.solver import adequacy as SA
+
+    def refused(n, comp, P):
+        raise SA.ReserveMarginError(
+            f"reserve margin: cannot read which {comp} are active in period {P}: stub")
+
+    monkeypatch.setattr(SA, "active_mask", refused)
+
+
+def test_the_loop_route_names_a_mask_the_margin_cannot_read(
+        client, install_network, monkeypatch):
+    _setup(client, install_network)
+    _refuse_mask(monkeypatch)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0})
+    assert r.status_code == 422, r.text
+    assert "reserve margin: cannot read which generators are active in period ALL: stub" in (
+        r.json()["detail"])
+    assert client.get(LOOP_URL).status_code == 204
+
+
+def test_preflight_names_a_mask_the_margin_cannot_read(
+        client, install_network, monkeypatch):
+    """GK A (61) B2: the validator used to drop any margin failure (`except Exception: return
+    issues`), so preflight passed and the solve failed later. The named refusal is an error issue."""
+    _setup(client, install_network, reserve_margin=0.2)
+    _refuse_mask(monkeypatch)
+    out = client.post("/api/simulation/preflight").json()
+    codes = {i["code"]: i for i in out["issues"]}
+    assert codes["reserve_margin_unreadable"]["severity"] == "error"
+    assert codes["reserve_margin_unreadable"]["message"] == (
+        "reserve margin: cannot read which generators are active in period ALL: stub")
+
+
+def test_a_failed_iterate_names_a_mask_the_margin_cannot_read(
+        client, install_network, monkeypatch):
+    """GK A (61) B2: `_margin_out_of_reach` used to read any margin failure as "within reach" (None),
+    leaving the iterate's bare `validation_failed`. The named refusal is now the iterate's condition."""
+    from services.solver import adequacy as SA
+
+    real = SA.active_mask
+    state = {"refusing": False}
+
+    def mask(n, comp, P):
+        if state["refusing"]:
+            raise SA.ReserveMarginError(
+                f"reserve margin: cannot read which {comp} are active in period {P}: stub")
+        return real(n, comp, P)
+
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0, fail_above=-1.0)
+    solve_once = stubs.solve_once
+
+    def failing(cfg, n, lock, log_queue, sink):
+        solve_once(cfg, n, lock, log_queue, sink)
+        state["refusing"] = True                  # the network turns unreadable after the start
+
+    stubs.solve_once = failing
+    _install_stubs(monkeypatch, stubs)
+    monkeypatch.setattr(SA, "active_mask", mask)
+    _setup(client, install_network, reserve_margin=0.10)
+
+    _start(client, max_solves=2)
+    body = _poll(client)
+    conditions = [str(it["condition"]) for it in body["iterations"]]
+    assert conditions and all(
+        c == "reserve margin: cannot read which generators are active in period ALL: stub"
+        for c in conditions), conditions

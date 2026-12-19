@@ -696,7 +696,9 @@ def with_ram_k(cfg, rows) -> tuple:
     the RAM stage carried it) applies nothing and ``applied`` says so; so does
     a RAM k that does not raise the setting.
 
-    Rows from more than one RAM run are refused: one exchange, one run."""
+    Rows from more than one RAM run are refused: one exchange, one run. A RAM
+    k above the setting's cap (``FIRM_POWER_K_MAX``) is refused by name: the
+    raised config would hold a k the user could not have set."""
     import dataclasses
 
     from services.adequacy.ram_exchange import RamExchangeError, floor_row
@@ -720,6 +722,13 @@ def with_ram_k(cfg, rows) -> tuple:
     _fp.settings(cfg)  # a bad k already set is refused by name before any max
     existing = getattr(cfg, "firm_power_k", None)
     ram_k = row.get("k")
+    from models.schemas import FIRM_POWER_K_MAX
+
+    if ram_k is not None and ram_k > FIRM_POWER_K_MAX:
+        raise RamExchangeError(
+            f"the RAM record's k={ram_k} is above the firm-power k cap of "
+            f"{FIRM_POWER_K_MAX} (run {row.get('run', 'no run')})"
+        )
     if ram_k is None:
         new, note = existing, "no k in the RAM record"
     else:
