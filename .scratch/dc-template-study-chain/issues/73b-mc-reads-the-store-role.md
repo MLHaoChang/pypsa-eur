@@ -38,29 +38,23 @@ test.
 
 ## Comments
 
-GK A (62), triage: ready-for-agent, Size S, one PR. N1 pick: refuse by name. `units_from_network` refuses a split
-Store with a time-varying `e_min_pu` / `e_max_pu`, naming the store and the column (the rule `sizing_cuts` applies to
-the energy floors); with a battery present the runner shows D7's "could not be checked: <reason>", never a silent
-static read. Guard: survey shipped templates, fixtures and the PyPSA-Eur import first; if any has such a Store, ask
-the owner (refuse vs read min-over-t) instead of building.
+GK A (62), triage (verbatim): ready-for-agent, Size S, one PR.
 
-- M1: sweep every `role_of(` caller that reads `n.stores`; list each in the PR body as switched or kept with its
-  reason. StorageUnits keep `role_of`.
-- M2: the MC fingerprint appends a Store's derived role only when one is derived, byte-equal to master otherwise.
-- M3: the 73 table note "the MC still reads them as unset (issue 73b)" removed or reworded in the same PR.
-- M4: MC before/after on the DC template and the weak-flat campus in the PR body (MONEY-YR-SEED-1); the hourly
-  credit moving for derived stores is intended and named in the release note.
-- M5: tests (no hourly credit for a smoothing_tier Store with no role; contradiction refused; byte-equal when
-  nothing derived; the N1 refusal at the table and at the runner entry); each switched call site hand-mutated back
-  to `role_of` must be killed.
+GK A (62) N1 pick: refuse by name. units_from_network refuses a split Store with a time-varying e_min_pu/e_max_pu, naming the store and the column (same rule sizing_cuts applies to energy floors). With a battery present, the runner then shows D7's "could not be checked: <reason>" entry, never a silent static read.
+Guard: the plan first surveys shipped templates, fixtures and the PyPSA-Eur import for a split Store with time-varying e_*_pu. If any shipped source has one, stop and send the coordinator an owner question (options: refuse vs read min-over-t) instead of building.
+Conditions:
+- M1: sweep every role_of( caller that reads n.stores (git grep) and list each in the PR body as switched, or kept with its reason. StorageUnits keep role_of.
+- M2: the MC fingerprint appends a Store's derived role only when one is derived, pinned byte-equal to master's function when nothing is derived.
+- M3: the DC 73 table note "the MC still reads them as unset (issue 73b)" is removed or reworded in the same PR.
+- M4: an MC before/after on the DC template and the weak-flat campus in the PR body (MONEY-YR-SEED-1). Hourly credit moving for derived stores is the intended change; name it in the release note.
+- M5: tests: smoothing_tier Store with no role gets no hourly credit; contradiction refused; byte-equal when nothing derived; the N1 refusal at the table and at the runner entry. Hand-mutate each switched call site back to role_of; each mutant must be killed.
 
-GK A (62), plan GO (DC 73b, one PR). The guard survey found no shipped split Store with a time-varying `e_*_pu`
-(templates set none; the fixture is a field schema; the PyPSA-Eur import's EV, heat and PTES Stores carry no split
-`charger` tag), so the refusal is built. M1 KEEP reasons accepted: `bess_roles.notes` (the LP enforces the flag) and
-the StorageUnit-only readers.
+GK A (62), plan GO (verbatim):
 
-- P1: `eh_readiness` may keep `role_of` only if its row claims nothing about how the MC counts the Store; if the
-  text says an unset Store counts as generation side, reword it for a derived Store so readiness and the MC never
-  contradict (GK A (60) 5).
-- P2: the contradiction the fingerprint skips is refused by name in every switched reader (the MC walk and
-  `critical_feeders`), one test at each site.
+GK A (62): plan GO for DC 73b, one PR, as planned. Record this GO and conditions P1–P2 with M1–M5 in the issue's `## Comments`. The guard survey settles N1: no shipped split Store has a time-varying e_*_pu, so build the refusal. Your M1 sweep and its KEEP reasons are accepted: bess_roles.notes (the LP enforces the flag) and the StorageUnit-only readers.
+
+P1, eh_readiness:152: keeping it is fine only if the row asks the user to set a role and claims nothing about how the MC counts the store. If its text says an unset Store "counts as generation side" or similar, reword it for a derived Store, e.g. "role taken as load side from smoothing_tier; set eh_bess_role to confirm", so readiness and the MC never contradict each other (GK A (60) 5). Report which case it is in the PR body.
+
+P2: the contradiction that the fingerprint skips is refused by name in every switched reader: the MC walk and critical_feeders. Add one test at each site, not only in the MC walk.
+
+Review handed from GK A (62) to GK A (63); the plan GO stands with M1–M5 and P1–P2.
