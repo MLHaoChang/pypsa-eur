@@ -141,12 +141,7 @@ def _member_bytes(raw: bytes) -> bytes:
                 )
             info = infos[0]
             name = info.filename
-            if (
-                info.is_dir()
-                or "/" in name
-                or "\\" in name
-                or not name.lower().endswith(".csv")
-            ):
+            if "/" in name or "\\" in name or not name.lower().endswith(".csv"):
                 raise _refuse(
                     "caiso_bad_archive",
                     "The zip's one member must be a plain .csv file.",
@@ -225,7 +220,7 @@ def _gmt(text: str, what: str, line: int) -> datetime:
 def _value(text: str, line: int) -> Decimal:
     try:
         v = Decimal(text.strip())
-        ok = v.is_finite() and math.isfinite(float(v))
+        ok = math.isfinite(float(v))
     except (InvalidOperation, OverflowError, ValueError):
         ok = False
     if not ok:
@@ -267,7 +262,7 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
             "node must be 1–48 letters, digits, '_', '-' or '.' (its OASIS NODE name).",
         )
     text = _text(raw)
-    reader = csv.reader(_lines(text))
+    reader = csv.reader(_lines(text), strict=True)
     try:
         header = [h.strip() for h in next(reader)]
     except StopIteration:
@@ -373,7 +368,7 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
     assert step is not None
     starts = sorted(total)
     minutes = int(step / timedelta(minutes=1))
-    if starts[0].minute or starts[0].second or len(starts) * minutes % 60:
+    if starts[0].minute or len(starts) * minutes % 60:
         raise _refuse(
             "caiso_partial_hours",
             "The window must start on the hour and span whole hours, so an hourly "

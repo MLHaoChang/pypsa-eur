@@ -410,7 +410,9 @@ def test_an_encrypted_zip_refuses():
     raw[6] |= 1
     central = raw.index(b"PK\x01\x02")
     raw[central + 8] |= 1
-    assert kind(bytes(raw)) == "caiso_bad_archive"
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(bytes(raw))
+    assert e.value.kind == "caiso_bad_archive" and "encrypted" in e.value.message
 
 
 def test_a_zip_bomb_is_refused_by_the_decompressed_size(monkeypatch):
@@ -957,3 +959,24 @@ def test_the_http_route_answers_the_size_caps(
 def test_every_declared_kind_has_an_http_test():
     covered = {f[0] for f in FAMILIES} | {"caiso_too_large", "caiso_body_too_large"}
     assert covered == set(C.KINDS)
+
+
+def test_a_backslash_member_name_and_a_blank_line_and_loose_quoting():
+    assert kind(zipped([("d\\a.csv", dam())])) == "caiso_bad_archive"
+    blank = dam().decode().replace("\n", "\n\n", 3).encode()
+    assert len(parse(blank).series) == 24  # blank lines are skipped, not ragged rows
+    assert kind(dam().replace(b"NODE,", b'"NODE"x,', 1)) == "caiso_bad_row"  # header
+    assert kind(dam().replace(b",ALL,", b',"AL"L,', 1)) == "caiso_bad_row"  # a row
+
+
+def test_a_time_that_is_not_real_and_a_node_that_is_missing_refuse():
+    bad = dam().replace(b"2024-03-05T08:00:00-00:00", b"2024-13-05T08:00:00-00:00", 1)
+    assert kind(bad) == "caiso_bad_interval"
+    assert kind(dam(), node=None) == "caiso_bad_request"
+
+
+def test_a_compact_iso_fetch_date_is_refused():
+    now = datetime(2026, 12, 19, 12, tzinfo=UTC)
+    with pytest.raises(C.CaisoOasisError) as e:
+        C.check_fetched("20261218", now)
+    assert e.value.kind == "caiso_bad_request"
