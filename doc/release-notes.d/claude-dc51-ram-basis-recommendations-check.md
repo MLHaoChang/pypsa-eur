@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The report gains a RAM-basis appendix (method, workflow, interfaces, assumptions and every reliability input with its source), a findings-and-recommendations chapter whose figures pass the number audit, and a deliverable-safe check: a PDF export is refused, naming the sections, when a report holds source code, a script or a detailed formulation.

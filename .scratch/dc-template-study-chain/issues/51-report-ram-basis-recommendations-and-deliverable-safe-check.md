@@ -3,7 +3,7 @@
 
 # 51 Report: RAM basis, recommendations and deliverable-safe check
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: GK B
@@ -41,3 +41,9 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - Expert: chapter selection and the check result
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+PR1, 2026-12-19: the appendix (`study_ram_basis`: method, workflow, interfaces, assumptions in words, plus a table of every `ram` row of the assumptions summary with its source), the recommendations chapter (`study_recommendations`: findings, actions ranked failed, out of date, not run, open items; a line carrying a figure stays only when the number audit verifies it against the other chapters, else it is left out and said so) and `services/reports/deliverable_check.py` (fenced code, script lines, source lines, LaTeX or math signs, equations with two operators; names the section). The PDF export refuses with 422 `report_not_deliverable_safe` and the section names; DOCX is not gated. Both chapters are display-only, outside the evidence hash.
+
+Template before/after (MONEY-YR-SEED-1 pattern): the hash of a report without the new chapters is unchanged (tested equal with and without both). Every datacenter template report passes the check. The concentrator template's ledger carries a Bond-law formula (`eh_concentrator.py:440`) that the check flags, so a concentrator report cannot export as PDF until that ledger value is reworded: follow-up, asked of the coordinator.
