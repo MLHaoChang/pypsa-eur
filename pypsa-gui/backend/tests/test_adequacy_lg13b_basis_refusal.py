@@ -321,3 +321,50 @@ def test_valid_and_unset_bases_match_master(basis):
         "unp": f["unpriceable"],
     }
     assert got == MASTER
+
+
+# ── order: the basis gate runs ahead of the rate gate at each site (E7) ───
+
+def _both_bad(n, df, name):
+    df.at[name, "outage_rate_value"] = 1.5
+    df.at[name, "outage_rate_basis"] = "EAF"
+    return n
+
+
+def _storage_net():
+    n = _gen_net("EFORd")
+    n.add("Carrier", "battery")
+    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=20.0,
+          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
+          mttr_hours=12.0)
+    return n
+
+
+@pytest.mark.parametrize("site", ["copt", "mc_storage", "import_link", "firm_link"])
+def test_a_row_with_both_faults_is_refused_for_its_basis(site):
+    if site == "copt":
+        n = _gen_net("EFORd")
+        run, name = (lambda: C.fleet_and_residual(_both_bad(n, n.generators, "imported"))), "imported"
+    elif site == "mc_storage":
+        n = _storage_net()
+        run, name = (lambda: MC.snapshot_inputs(_both_bad(n, n.storage_units, "bat"))), "bat"
+    elif site == "import_link":
+        n = _hub()
+        n.links["outage_rate_basis"] = ""
+        run, name = (lambda: sampled_fleet(_both_bad(n, n.links, "grid_import"))), "grid_import"
+    else:
+        n = _fuel_cell(_hub(), data=(0.05, 24.0))
+        n.links["outage_rate_basis"] = ""
+        run, name = (lambda: sampled_fleet(_both_bad(n, n.links, "fuel_cell"))), "fuel_cell"
+    with pytest.raises(OutageBasisError) as ei:
+        run()
+    _named(str(ei.value), name, "EAF")
+
+
+def test_margin_names_the_basis_before_the_rate():
+    n = _gen_net("EFORd")
+    _both_bad(n, n.generators, "imported")
+    said: list[str] = []
+    facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
+    assert "imported" in facts["unpriceable"]
+    assert "imported (basis 'EAF')" in said[0]
