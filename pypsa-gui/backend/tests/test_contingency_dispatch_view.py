@@ -184,7 +184,14 @@ def test_odd_kinds_and_outaged_entries_read_as_plain_words(solved):
     rec = copy.deepcopy(solved.meta[cd.META_KEY])
     spec = rec["inputs"]["scenarios"][0]
     spec["kind"] = "meteor"
-    spec["outaged"] = [["Store", "h2"], ["Generator", "diesel"], ["bad"], "x", "xy", {"a": 1, "b": 2}]
+    spec["outaged"] = [
+        ["Store", "h2"],
+        ["Generator", "diesel"],
+        ["bad"],
+        "x",
+        "xy",
+        {"a": 1, "b": 2},
+    ]
     n.meta = {cd.META_KEY: rec}
     [ev] = V.read(n)["events"]
     assert ev["kind_label"] == V.OTHER_KIND
@@ -198,7 +205,11 @@ def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored(
     n = _site()
     n.meta = {
         cd.META_KEY: {
-            "inputs": {"scenarios": None, "critical_loads": None, "common_cause": ["groups.json"]},
+            "inputs": {
+                "scenarios": None,
+                "critical_loads": None,
+                "common_cause": ["groups.json"],
+            },
             "result": {},
         }
     }
@@ -214,7 +225,10 @@ def test_odd_stored_shapes_read_unknown_never_a_crash_or_letters():
     n.meta = {
         cd.META_KEY: {
             "inputs": {
-                "scenarios": [{"name": ["x"], "kind": "grid_loss"}, {"kind": "unit_trip"}],
+                "scenarios": [
+                    {"name": ["x"], "kind": "grid_loss"},
+                    {"kind": "unit_trip"},
+                ],
                 "critical_loads": "dc",
                 "common_cause": {"a": 1},
             },

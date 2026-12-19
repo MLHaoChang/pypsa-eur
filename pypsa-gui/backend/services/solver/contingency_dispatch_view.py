@@ -106,7 +106,9 @@ def read(n) -> dict[str, Any]:
         "objective": _num(result.get("objective")),
         "normal_cost": _num(cost.get("normal")),
         "emergency_cost": _num(cost.get("emergency")),
-        "expected_shortfall_mwh_per_yr": _num(result.get("expected_shortfall_mwh_per_yr")),
+        "expected_shortfall_mwh_per_yr": _num(
+            result.get("expected_shortfall_mwh_per_yr")
+        ),
         "critical_energy_mwh_per_yr": _num(result.get("critical_energy_mwh_per_yr")),
         "time_base_h": _num(result.get("time_base_h")),
         "availability": _num(result.get("availability")),
