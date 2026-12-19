@@ -149,3 +149,4 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
   - A whole allowlist is refused when any host's profile fails.
   - A host without a profile is refused before the card and before a socket opens.
   - A reused turn id fails closed. It can refuse wrongly, and the operator doc says so.
+- LG-19 gap (C8, "fetched content is data", plan §9): T-INJ-01 to T-INJ-04 have no test by that id, and no test shows that a fetched page's text cannot change the allowlist, a budget, a switch or the tool list. `test_live_fetch_tool.py:304` and `:324` cover the fence only. Add the "no widening" case in PR4c2 or PR4c3.
