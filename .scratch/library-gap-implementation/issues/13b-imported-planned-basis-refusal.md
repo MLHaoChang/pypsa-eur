@@ -3,7 +3,7 @@
 
 # LG-13b: An imported outage basis such as "EAF" is assumed FOR instead of refused
 
-Status: needs-triage
+Status: ready-for-agent (needs a GK A plan GO before code)
 Type: implementation
 Priority: P2
 Group: R5
@@ -26,3 +26,10 @@ Typed input already refuses any basis other than FOR/EFORd: the `OutageBasis` sc
 
 - An imported generator with basis "EAF", "EUOF" or "EFOR" is refused by name by COPT and MC; FOR, EFORd and unset still resolve as today.
 - A saved project with only FOR/EFORd/unset bases is byte-equal in results.
+
+## Triage (GK A (62), 2026-12-19)
+
+Plan conditions for the GK A plan GO:
+- B1: the refused set equals the typed OutageBasis schema's, from one list, owned by `occurrence.py`.
+- B2: the plan surveys shipped templates, fixtures and the PyPSA-Eur import for a basis outside FOR/EFORd/unset. An owner question is needed only if a shipped template or a documented import produces one.
+- B3: the refusal names the asset and the basis, and has a fail-closed test at each consumer's catching site (copt, mc, eh_stages, link_supply, critical_feeders, margin).

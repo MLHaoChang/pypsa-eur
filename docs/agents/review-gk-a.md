@@ -231,3 +231,10 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 3. A refusal for missing or unusable data applies only to units the rule counts, never to units it excludes (behind an import, or inactive in every period) (#2884 A2).
 4. Two rows that classify the same fleet share one classification builder; only their coefficients differ. The extracted builder's output is pinned by a whole-dict literal before and after the extraction (#2884 F1).
 5. When a value a screen checks is missing or unreadable, every consumer surfaces the same named reason; none silently falls back to a template or default row (#2889 P2).
+
+## Standing rulings (GK A (61), recorded 2026-12-19)
+
+1. A test of a race fix drives the real route with the real record swapped between the read and the check. A direct call with a wrong digest, or a stub that ignores its argument, leaves the wiring untested (#2885 H3-T).
+2. A pipeline stage that must never fail its run validates its input rows up front and raises its module's named refusal, naming the row and field. An index or `int()` on raw rows is a crash path (#2909 P1).
+3. An export note or exported attribute claims a tool's behaviour (temperature or frequency correction, parameter meaning) only on a public source; otherwise it states only what was written (#2911 R5).
+4. A field or column added to disclose a basis appears only when the basis applies, so outputs without it keep master's bytes (#2911 D2).

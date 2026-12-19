@@ -113,7 +113,9 @@ def active_mask(n, comp: str, period) -> pd.Series:
     one. No exception is swallowed here: on a well-formed network the only
     failures are a label PyPSA does not know or a frame without an
     ``active`` column, and both are caller bugs (v1 review, finding 9). The
-    reserve margin keeps its own all-True guard around this call.
+    reserve margin's wrapper (``solver.adequacy.active_mask``) checks up
+    front for a known component the network has no frame for (an empty
+    mask) and refuses every failure of this call by name (DC 20 follow-up b).
 
     ``"ALL"`` is the only string label there is — the flat-axis block. Any
     other string is a caller bug and raises rather than silently returning

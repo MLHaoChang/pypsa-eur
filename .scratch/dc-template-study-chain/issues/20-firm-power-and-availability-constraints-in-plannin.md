@@ -3,7 +3,7 @@
 
 # 20 Firm power and availability constraints in planning
 
-Status: ready-for-agent
+Status: ready-for-agent; follow-up (a) results route and UI done (#2914); (b) in #2917
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -53,3 +53,5 @@ GK A (60) plan GO, 2026-12-18, on Q1 (a) in-LP Poisson-binomial k, Q2 (a) consta
 - F9. Infinite p_nom_max on an extendable with the target on is refused by name (as planned). Also a non-integer p_nom/unit on a fixed modular fleet is refused by name, never floored silently.
 - F10. Mutants on firm_power.py and on the extracted shared builder. Survivors in the PR body: "reachable only under a fixture we don't have" is not equivalent (GK A (59) 2).
 - The rest stands as planned (off ⇒ user_fn identity, OFF_WHEN_FALSY, strategy refusal, acceptance test, template before/after table).
+
+- 2026-12-19: follow-up (a) in #2914: `GET /api/results/firm_power` (per-period firm-power facts from `n.meta["firm_power"]` and `firm_power.cost_split`), the Results › Summary card "Firm power after a unit trip", and the intent rows' `firm_power` facts. Plan GO from GK B (105) (C1–C8) and UX (55). No engine change.
