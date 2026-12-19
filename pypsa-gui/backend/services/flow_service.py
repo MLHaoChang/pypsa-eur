@@ -1034,6 +1034,9 @@ def readiness_warning_filing(text: str) -> tuple[str, str] | None:
 OUTAGE_ASSETS_CODE = "eh_outage_data_missing"
 OUTAGE_CONNECTION_CODE = "eh_connection_outage_data_missing"
 OUTAGE_NOTE_CODES = (OUTAGE_ASSETS_CODE, OUTAGE_CONNECTION_CODE)
+#: LG-13c: units whose outage-rate basis every study refuses — their own note,
+#: since "enter a rate" is the wrong fix when the basis is the problem.
+OUTAGE_BASIS_CODE = "eh_outage_basis_refused"
 
 
 def _readiness_items(r: dict | Exception, *, voll_noted: bool,
@@ -1080,6 +1083,20 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
                              f"{_count(len(rows), noun)} {'has' if len(rows) == 1 else 'have'} "
                              f"no outage data ({names}{more}).",
                              "eh_readiness", section, fld="outage_rate_value"))
+    refused = (r.get("outage_units") or {}).get("basis_refused") or []
+    if refused:
+        from services.adequacy.occurrence import BASIS_REFUSAL_HINT, refused_list_text
+
+        # The card caps the list; the total counts past the cap (GK A (63) N1).
+        total = int((r.get("outage_units") or {}).get("basis_refused_total")
+                    or len(refused))
+        more = f"; and {total - 5} more" if total > 5 else ""
+        out.append(_item(OUTAGE_BASIS_CODE, "warning",
+                         f"{_count(total, 'unit')} "
+                         f"{'has' if total == 1 else 'have'} an outage-rate "
+                         f"basis no study reads ({refused_list_text(refused[:5])}"
+                         f"{more}). {BASIS_REFUSAL_HINT}",
+                         "eh_readiness", "assets", fld="outage_rate_basis"))
     for w in r.get("warnings") or []:
         text = str(w)
         filed = readiness_warning_filing(text)

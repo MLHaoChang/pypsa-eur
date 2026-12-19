@@ -802,7 +802,9 @@ def test_every_kind_and_assumption_has_words():
         a["name"]
         for a in assumptions_table(SwitchgearAssumptions(), CableAssumptions())
     }
-    assert names | {"design_cases", "margin", "bays"} <= set(es.ASSUMPTION_LABELS)
+    assert names | {"design_cases", "margin", "bays", "cable_r_basis"} <= set(
+        es.ASSUMPTION_LABELS
+    )
 
 
 def test_a_partly_evaluated_bus_names_its_skipped_period_and_keeps_both_flags(tmp_path):

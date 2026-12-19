@@ -83,10 +83,10 @@ def test_every_entry_carries_every_field_tagged():
                 assert set(e[f]) >= {"value", "source"}, (e["id"], f)
 
 
-#: sha256 of the shipped library: the defaults pack 2026-11-13 manifest pins the same bytes
+#: sha256 of the shipped library: the defaults pack 2026-12-19 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
-#: before their sourced losses).
-SHIPPED_SHA256 = "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587"
+#: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2).
+SHIPPED_SHA256 = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
     ("transformers", "capex_eur"): 29,
@@ -774,12 +774,36 @@ def test_the_220_110_kv_losses_are_optcls_220_132_kv_caps_for_an_autotransformer
 
 #: The library's sha256 as the defaults packs 2026-11-06 .. 2026-11-10 pin it, before the sourced losses.
 PREV_SHA256 = "5058116ad6b169fad78677e5638b957ca86ece4e30d63465538c5dc50bb6c23f"
+#: The library's sha256 as the defaults pack 2026-11-13 pins it, before the cables' r_basis (LG-05 PR2).
+PRE_R_BASIS_SHA256 = "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587"
+#: LG-05 PR2's header paragraph and its [NBS-109] source entry, and each cable's r_basis line.
+R_BASIS_PARAGRAPH = "# Cable resistance (LG-05 PR2)."
+R_BASIS_LINE = ('    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium '
+                'maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short '
+                'circuit at 20 °C"}\n')
+
+
+def _without_r_basis(text):
+    """The library text with LG-05 PR2's additions taken out."""
+    start = text.index(R_BASIS_PARAGRAPH)
+    text = text[:start] + text[text.index("\n#\n", start) + 3:]
+    src = text.index("#   [NBS-109]")
+    text = text[:src] + text[text.index("#   [EI-NVL]", src):]
+    assert text.count(R_BASIS_LINE) == 12
+    return text.replace(R_BASIS_LINE, "")
+
+
+def test_the_library_differs_from_the_2026_11_13_pin_only_in_the_cables_r_basis_and_its_citation():
+    """GK A R9: taking out the twelve r_basis lines, the header paragraph and the [NBS-109] source entry
+    gives the 2026-11-13 pin byte for byte, so no value moved."""
+    text = _without_r_basis(DEFAULT_PATH.read_text(encoding="utf-8"))
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PRE_R_BASIS_SHA256
 
 
 def test_the_library_differs_from_the_previous_pin_only_in_the_220_110_losses_and_their_citation():
     """GK A C4: putting the class rule back into the five units' vkr_percent and pfe_kw, and dropping the
     [OPTCL-TS] source entry and header paragraph, gives the previous pin byte for byte."""
-    text = DEFAULT_PATH.read_text(encoding="utf-8").replace(
+    text = _without_r_basis(DEFAULT_PATH.read_text(encoding="utf-8")).replace(
         "# impedances and losses are unchanged from the shipped library, except the\n"
         "# 220/110 kV units' losses (see below), and stay `assumed` (only a cost may be\n"
         "# tagged `literature`).\n",

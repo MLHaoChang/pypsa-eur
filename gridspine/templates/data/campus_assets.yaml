@@ -21,7 +21,21 @@
 # 220/110 kV units' losses (see below), and stay `assumed` (only a cost may be
 # tagged `literature`).
 #
+# Cable resistance (LG-05 PR2). Each cable's r_ohm_per_km is the IEC 60228
+# class-2 aluminium maximum DC resistance at 20 °C, and its r_basis (dc20_al)
+# says so. The study turns it into the operating AC resistance for load flow and
+# losses: x (1 + 0.00403 x (90 - 20)) [NBS-109], times the skin effect of a
+# round conductor at the campus frequency (gridspine/static/cable_r.py). 90 °C
+# is assumed (XLPE continuous rating). Short circuit keeps the 20 °C value
+# (IEC 60909 maximum). The value change needs the defaults pack version that
+# pins this file's sha256.
+#
 # Sources (citation keys used in the notes):
+#   [NBS-109]   National Bureau of Standards, Handbook 109, "Aluminum Wire
+#               Tables" (Feb. 1972), Table 1, p. 5: temperature coefficient of
+#               resistance at 20 °C, EC-H19 (61 % IACS), 0.00403 per °C. US
+#               government work. sha256 7a4610fd…2edc02bd.
+#               https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook109.pdf
 #   [EI-NVL]    Energimarknadsinspektionen (Swedish Energy Markets Inspectorate),
 #               "Normvärdeslista elnät 2024-2027", xlsx, sheet "NVL RP4", column
 #               "Normvärde 2022 [SEK]" (2023-10-13). Installed costs of grid
@@ -478,6 +492,7 @@ cables:
     vn_kv: {value: 33.0, source: assumed}
     cross_section_mm2: {value: 95.0, source: assumed, note: "typical three-core XLPE, aluminium conductor, buried"}
     r_ohm_per_km: {value: 0.32, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.134, source: assumed}
     c_nf_per_km: {value: 135.0, source: assumed}
     max_i_ka: {value: 0.22, source: assumed}
@@ -488,6 +503,7 @@ cables:
     vn_kv: {value: 33.0, source: assumed}
     cross_section_mm2: {value: 150.0, source: assumed}
     r_ohm_per_km: {value: 0.206, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.125, source: assumed}
     c_nf_per_km: {value: 150.0, source: assumed}
     max_i_ka: {value: 0.27, source: assumed}
@@ -498,6 +514,7 @@ cables:
     vn_kv: {value: 33.0, source: assumed}
     cross_section_mm2: {value: 240.0, source: assumed}
     r_ohm_per_km: {value: 0.125, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.115, source: assumed}
     c_nf_per_km: {value: 170.0, source: assumed}
     max_i_ka: {value: 0.35, source: assumed}
@@ -508,6 +525,7 @@ cables:
     vn_kv: {value: 33.0, source: assumed}
     cross_section_mm2: {value: 400.0, source: assumed}
     r_ohm_per_km: {value: 0.078, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.11, source: assumed}
     c_nf_per_km: {value: 190.0, source: assumed}
     max_i_ka: {value: 0.44, source: assumed}
@@ -518,6 +536,7 @@ cables:
     vn_kv: {value: 20.0, source: assumed}
     cross_section_mm2: {value: 95.0, source: assumed}
     r_ohm_per_km: {value: 0.32, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.12, source: assumed}
     c_nf_per_km: {value: 250.0, source: assumed}
     max_i_ka: {value: 0.22, source: assumed}
@@ -528,6 +547,7 @@ cables:
     vn_kv: {value: 20.0, source: assumed}
     cross_section_mm2: {value: 150.0, source: assumed}
     r_ohm_per_km: {value: 0.206, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.115, source: assumed}
     c_nf_per_km: {value: 280.0, source: assumed}
     max_i_ka: {value: 0.28, source: assumed}
@@ -538,6 +558,7 @@ cables:
     vn_kv: {value: 20.0, source: assumed}
     cross_section_mm2: {value: 240.0, source: assumed}
     r_ohm_per_km: {value: 0.125, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.105, source: assumed}
     c_nf_per_km: {value: 320.0, source: assumed}
     max_i_ka: {value: 0.36, source: assumed}
@@ -548,6 +569,7 @@ cables:
     vn_kv: {value: 20.0, source: assumed}
     cross_section_mm2: {value: 400.0, source: assumed}
     r_ohm_per_km: {value: 0.078, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.1, source: assumed}
     c_nf_per_km: {value: 380.0, source: assumed}
     max_i_ka: {value: 0.46, source: assumed}
@@ -558,6 +580,7 @@ cables:
     vn_kv: {value: 11.0, source: assumed}
     cross_section_mm2: {value: 95.0, source: assumed}
     r_ohm_per_km: {value: 0.32, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.108, source: assumed}
     c_nf_per_km: {value: 300.0, source: assumed}
     max_i_ka: {value: 0.22, source: assumed}
@@ -568,6 +591,7 @@ cables:
     vn_kv: {value: 11.0, source: assumed}
     cross_section_mm2: {value: 150.0, source: assumed}
     r_ohm_per_km: {value: 0.206, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.1, source: assumed}
     c_nf_per_km: {value: 350.0, source: assumed}
     max_i_ka: {value: 0.28, source: assumed}
@@ -578,6 +602,7 @@ cables:
     vn_kv: {value: 11.0, source: assumed}
     cross_section_mm2: {value: 240.0, source: assumed}
     r_ohm_per_km: {value: 0.125, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.095, source: assumed}
     c_nf_per_km: {value: 400.0, source: assumed}
     max_i_ka: {value: 0.36, source: assumed}
@@ -588,6 +613,7 @@ cables:
     vn_kv: {value: 11.0, source: assumed}
     cross_section_mm2: {value: 400.0, source: assumed}
     r_ohm_per_km: {value: 0.078, source: assumed}
+    r_basis: {value: dc20_al, source: assumed, note: "r_ohm_per_km is the IEC 60228 class-2 aluminium maximum DC resistance at 20 °C; load flow and losses use it at 90 °C AC (static/cable_r.py), short circuit at 20 °C"}
     x_ohm_per_km: {value: 0.09, source: assumed}
     c_nf_per_km: {value: 470.0, source: assumed}
     max_i_ka: {value: 0.46, source: assumed}

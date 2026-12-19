@@ -66,6 +66,7 @@ import pandas as pd
 from gridspine.schema.contracts import ContractError
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
+from gridspine.static.cable_r import line_r20
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 #: The operator a = e^(j 120 deg).
@@ -315,7 +316,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         name = str(net.line.at[k, "name"])
         a, b = at[int(net.line.at[k, "from_bus"])], at[int(net.line.at[k, "to_bus"])]
         length, par = float(net.line.at[k, "length_km"]), float(net.line.at[k, "parallel"])
-        r, x = float(net.line.at[k, "r_ohm_per_km"]), float(net.line.at[k, "x_ohm_per_km"])
+        r, x = line_r20(net.line.loc[k]), float(net.line.at[k, "x_ohm_per_km"])   # LG-05: IEC 60909 at 20 degC
         r0, x0, c0, _ = line_zero_seq(campus, name, r, x, float(net.line.at[k, "c_nf_per_km"]))
         yb1 = 1.0 / (complex(r * f_t, x) * length / par / zb[a])
         yb0 = 1.0 / (complex(r0 * f_t, x0) * length / par / zb[a])

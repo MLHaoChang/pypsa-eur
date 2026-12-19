@@ -75,9 +75,9 @@
     }
   ],
   "inputs": {
-    ".scratch/gridspine-library-eu/source-register.json": "2ef73930117bfa8cae51eac78d1c310a05ebd41fbecc4b5e7031d143467e4948",
-    ".scratch/gridspine-library-research/terms/clearances.json": "e2e8007a67fd4b5dcec169973b83f325303d7fa1264f429d94e533ff6bac43a4",
-    "gridspine/templates/data/campus_assets.yaml": "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587",
+    ".scratch/gridspine-library-eu/source-register.json": "2f327dce431eee294ea1469750fdf826a6c0f48371c665b473e12a7a949c33aa",
+    ".scratch/gridspine-library-research/terms/clearances.json": "614ce75102e5bcf0fee173a264519eeba9c7f89e1f1b2f2e13ff0ad63a539a3a",
+    "gridspine/templates/data/campus_assets.yaml": "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
   },
   "ladder": [
@@ -926,6 +926,38 @@
       },
       "source_id": "JRC-CETO",
       "title": "JRC Clean Energy Technology Observatory"
+    },
+    {
+      "admission": "common_shipped",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "gridspine/static/cable_r.py::ALPHA20",
+          "note": "LG-05 PR2: the one cleared value alpha20 = 0.00403/degC (Table 1, EC-H19) converts a library cable's 20 degC R to its 90 degC operating R; fault paths keep 20 degC (owner decision LG05-NBS109).",
+          "status": "approved_apply",
+          "tests": [
+            "tests/gridspine/test_cable_r_lg05.py"
+          ]
+        }
+      ],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Not region-specific (conductor material property); US federal publication"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "NBS-109"
+        ],
+        "dated": "2026-12-19",
+        "record": "common",
+        "scope": null,
+        "stated": "us_government_work_17_USC_105"
+      },
+      "source_id": "NBS-109",
+      "title": "National Bureau of Standards Handbook 109, \"Aluminum Wire Tables\" (Feb. 1972)"
     },
     {
       "admission": "research_only",
