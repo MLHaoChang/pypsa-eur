@@ -106,6 +106,17 @@ describe('CaisoOasisPrices', () => {
       + 'Download PRC_LMP (day-ahead) or PRC_INTVL_LMP (real-time) from OASIS and add it.')
   })
 
+  it('a file with many missing columns names the first three and counts the rest', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
+      { kind: 'caiso_missing_column', message: 'The file has no A_X, B_X, C_X, D_X, E_X column. Expected the layout.' } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent)
+      .toContain('missing the A_X, B_X, C_X and 2 more columns of an OASIS LMP file.')
+  })
+
   it('a too-large upload shows the server text without "download again"', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { status: 413, data: { detail:
       { kind: 'caiso_body_too_large', message: 'The upload is larger than 16 MB.' } } } })

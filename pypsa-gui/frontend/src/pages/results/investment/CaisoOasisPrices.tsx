@@ -24,8 +24,12 @@ function refusalText(e: unknown): string {
   }
   msg = msg.trim()
   if (kind === 'caiso_missing_column') {
-    const cols = /has no (.+?) column/i.exec(msg)?.[1]
-    return `File: it is missing ${cols ? `the ${cols} column${/,| and /.test(cols) ? 's' : ''}` : 'columns'} of an OASIS LMP file. `
+    const list = (/has no (.+?) column/i.exec(msg)?.[1] ?? '').split(/,\s*|\s+and\s+/).filter(Boolean)
+    const what = list.length === 0 ? 'columns'
+      : list.length === 1 ? `the ${list[0]} column`
+      : list.length <= 3 ? `the ${list.join(', ')} columns`
+      : `the ${list.slice(0, 3).join(', ')} and ${list.length - 3} more columns`
+    return `File: it is missing ${what} of an OASIS LMP file. `
       + 'Download PRC_LMP (day-ahead) or PRC_INTVL_LMP (real-time) from OASIS and add it.'
   }
   if (!msg) return 'File: the file could not be added. Try again in a moment.'
