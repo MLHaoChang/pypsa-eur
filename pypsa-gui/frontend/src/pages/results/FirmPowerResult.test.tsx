@@ -34,7 +34,7 @@ function payload(over: Partial<FirmPowerPayload> = {}): FirmPowerPayload {
     bess_duration_h: null,
     periods: [{
       period: 'ALL', k: 1, peak_mw: 50, solved_firm_mw: 80, loss_assumed_mw: 25, loss_built_mw: 20,
-      forced_by_unbuilt_mw: 5, margin_after_trip_mw: 10, unknown: [],
+      forced_by_unbuilt_mw: 5, margin_after_trip_mw: 10, unknown: [], built_units_basis: null,
     }],
     cost_split: {
       rows: [
@@ -80,7 +80,7 @@ describe('Firm power after a unit trip card', () => {
     expect(cells(screen.getByTestId('firm-power-cost-gas'))).toBe('gas € 685 € 3.2 k € 3.88 k')
     expect(text(screen.getByTestId('firm-power-closure'))).toBe(
       "Total of the rows: € 3.88 k · cost of existing capacity (not in the model's cost): -€ 12.5 · "
-      + "unexplained: € 0 · sums to the model's total cost: € 3.87 k")
+      + "other terms in the model's cost: € 0 · sums to the model's total cost: € 3.87 k")
     expect(screen.queryByTestId('firm-power-unrecorded')).toBeNull()
     fireEvent.click(screen.getByTestId('firm-power-assets-fold'))
     expect(screen.getByTestId('firm-power-assets').querySelectorAll('tbody tr')).toHaveLength(2)

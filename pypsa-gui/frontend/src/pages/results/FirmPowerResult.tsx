@@ -200,7 +200,7 @@ function CostTable({ split }: { split: CostSplit }) {
       <p className="text-[11px] text-muted" data-testid="firm-power-closure">
         Total of the rows: {signedMoney(split.total_eur, EUR)}
         {' · '}cost of existing capacity (not in the model's cost): {signedMoney(split.residual.objective_constant, EUR)}
-        {' · '}unexplained: {signedMoney(split.residual.unexplained, EUR)}
+        {' · '}other terms in the model's cost: {signedMoney(split.residual.unexplained, EUR)}
         {' · '}sums to the model's total cost: {signedMoney(split.objective, EUR)}
       </p>
       <button type="button" data-testid="firm-power-assets-fold" aria-expanded={byAsset} onClick={() => setByAsset(o => !o)}
@@ -208,7 +208,7 @@ function CostTable({ split }: { split: CostSplit }) {
         {byAsset ? '▾ Hide the cost by asset' : '▸ Cost by asset'}
       </button>
       {byAsset && (
-        <table className="w-full text-[11px]" data-testid="firm-power-assets">
+        <table className="w-full table-fixed text-[11px]" data-testid="firm-power-assets">
           <thead>
             <tr className="text-[9.5px] text-muted text-left">
               <th className="font-normal">Asset</th>
@@ -221,7 +221,7 @@ function CostTable({ split }: { split: CostSplit }) {
           <tbody>
             {split.rows.map(r => (
               <tr key={`${r.component}:${r.name}`}>
-                <td className="py-0.5 pr-2 text-text">{r.name}</td>
+                <td className="py-0.5 pr-2 text-text break-words">{r.name}</td>
                 <td className="py-0.5 pl-2 text-text">{r.carrier || 'No technology set'}</td>
                 <td className={num}>{signedMoney(r.capex_eur, EUR)}</td>
                 <td className={num}>{signedMoney(r.opex_eur, EUR)}</td>

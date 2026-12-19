@@ -37,6 +37,8 @@ def _periods(rec: dict) -> list[dict[str, Any]]:
         for key in PERIOD_KEYS:
             row[key] = per.get(key)
         row["unknown"] = [key for key in PERIOD_KEYS if row[key] is None]
+        # How `finish` counted the built units, as that solve recorded it (null when it never ran).
+        row["built_units_basis"] = per.get("built_units_basis")
         out.append(row)
     return out
 
@@ -64,7 +66,6 @@ def read(n, cfg) -> dict[str, Any]:
         out.update(
             on=True,
             basis=rec.get("basis"),
-            built_units_basis=_fp.BUILT_UNITS_BASIS,
             k_setting=rec.get("k_setting"),
             availability_target=rec.get("availability_target"),
             metric=rec.get("metric"),
@@ -73,7 +74,7 @@ def read(n, cfg) -> dict[str, Any]:
             periods=_periods(rec),
         )
     else:
-        if cfg is not None and _fp.enabled(cfg):
+        if _fp.enabled(cfg):
             out.update(on=None, reason="record_missing")
         out["periods"] = None
     out["cost_split"] = _cost_split(n, cfg)

@@ -35,6 +35,7 @@ PERIOD = {
     "forced_by_unbuilt_mw": 5.0,
     "margin_after_trip_mw": 10.0,
     "unknown": [],
+    "built_units_basis": F.BUILT_UNITS_BASIS,
 }
 CCGT_CAPEX = 50_000.0 * 60.0 * 2.0 / 8760.0
 OBJECTIVE = CCGT_CAPEX + 3200.0
@@ -98,11 +99,14 @@ def test_a_record_whose_solve_never_finished_reads_its_figures_unknown(solved):
     for per in rec["periods"].values():
         for key in ("solved_firm_mw", "loss_built_mw", "forced_by_unbuilt_mw", "margin_after_trip_mw"):
             per.pop(key)
+    for per in rec["periods"].values():
+        per.pop("built_units_basis")
     m.meta[F.META_KEY] = rec
     assert V.read(m, cfg)["periods"] == [{
         **PERIOD, "solved_firm_mw": None, "loss_built_mw": None, "forced_by_unbuilt_mw": None,
         "margin_after_trip_mw": None,
         "unknown": ["solved_firm_mw", "loss_built_mw", "forced_by_unbuilt_mw", "margin_after_trip_mw"],
+        "built_units_basis": None,
     }]
 
 
@@ -176,10 +180,13 @@ def test_the_route_writes_nothing_on_the_network(client, solved):
     n, cfg = solved
     _serve(n, cfg)
     before = copy.deepcopy(n.meta)
+    tables = {c: getattr(n, c).copy(deep=True) for c in ("generators", "storage_units", "links", "stores")}
     a = client.get("/api/results/firm_power").json()
     b = client.get("/api/results/firm_power").json()
     assert a == b
     assert n.meta == before
+    for c, df in tables.items():
+        pd.testing.assert_frame_equal(getattr(n, c), df)
 
 
 def test_the_route_reports_the_solves_k_not_an_edited_setting(client, solved):
@@ -188,12 +195,48 @@ def test_the_route_reports_the_solves_k_not_an_edited_setting(client, solved):
     import routers.simulation as sim_router
 
     sim_router._state["solver_config"] = SolverConfig(firm_power_k=2, firm_power_unit_mw={"fuel_cell_new": 25.0})
+    # The live network still serves (its dispatch is ready); the settings shown are the ones its solve
+    # recorded on n.meta, not the edited k. The cost split prices with ResultsRun.cfg, as every results route.
     r = client.get("/api/results/firm_power")
-    if r.status_code == 204:
-        assert r.headers.get("X-Results-State") == "out_of_date"
-    else:
-        assert r.json()["k_setting"] == 1
-        assert r.json()["periods"] == [PERIOD]
+    assert r.status_code == 200, r.text
+    assert r.json()["k_setting"] == 1
+    assert r.json()["periods"] == [PERIOD]
+
+
+def _not_live(monkeypatch):
+    import routers.results as R
+
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: False)
+
+
+def test_the_route_serves_the_kept_copy_of_an_out_of_date_run(client, monkeypatch, solved):
+    from services import solve_snapshot
+
+    n, cfg = solved
+    install_network_into_backend(_site())
+    snap = _copy(n)
+    snap.meta[solve_snapshot.CFG_KEY] = json.dumps(__import__("dataclasses").asdict(cfg), default=str)
+    snap.meta[solve_snapshot.BACKUP_KEY] = json.dumps(solve_snapshot._backup(n, cfg))
+    _not_live(monkeypatch)
+    monkeypatch.setattr(solve_snapshot, "for_stale_run", lambda live: snap)
+    r = client.get("/api/results/firm_power")
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Results-State") == "out_of_date"
+    assert (r.json()["on"], r.json()["k_setting"], r.json()["periods"]) == (True, 1, [PERIOD])
+
+
+def test_the_route_serves_the_finished_studys_solve(client, monkeypatch, solved):
+    from services import solve_snapshot, study_solve
+
+    n, cfg = solved
+    install_network_into_backend(_site())
+    _not_live(monkeypatch)
+    monkeypatch.setattr(solve_snapshot, "for_stale_run", lambda live: None)
+    monkeypatch.setattr(study_solve, "fallback", lambda *a: {"network": _copy(n), "state": {}, "cfg": cfg})
+    r = client.get("/api/results/firm_power")
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Results-Source") == "study"
+    assert (r.json()["on"], r.json()["k_setting"], r.json()["periods"]) == (True, 1, [PERIOD])
 
 
 def test_the_route_is_204_with_nothing_solved(client):

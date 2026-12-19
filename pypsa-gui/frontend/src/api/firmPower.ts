@@ -17,6 +17,8 @@ export interface FirmPowerPeriod {
   forced_by_unbuilt_mw: number | null
   margin_after_trip_mw: number | null
   unknown: string[]
+  /** How the solve counted built units (a part-built unit trips whole); null when it never finished. */
+  built_units_basis: string | null
 }
 
 export interface CostSplitRow {
