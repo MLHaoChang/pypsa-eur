@@ -146,21 +146,29 @@ BESS_ROLE_LEDGER_ROW = {
             "and does not carry the island"}
 
 
+#: LG-13a (LG13A-GRIDRATE): SAIDI/SAIFI are customer-weighted service indices.
+_GRID_SUPPLY_PROXY_CAVEAT = (
+    "Screening proxy from a service index, not a forced rate: SAIDI and SAIFI "
+    "are customer-weighted, not one asset's forced-outage hours or repair "
+    "times.")
+
+
 def grid_supply_outage_ledger() -> list[dict]:
     """The two `assumed` rows for the grid supply's outage data."""
     def row(item, label, value, unit, field, how):
         return {"item": item, "label": label, "value": value, "unit": unit,
                 "source": "assumed",
                 "note": f"assumed: generic public data, not this site's: {how}; "
-                        f"{_GRID_SUPPLY_SOURCE}. The PoC Link's own outage data "
+                        f"{_GRID_SUPPLY_SOURCE}. {_GRID_SUPPLY_PROXY_CAVEAT} "
+                        "The PoC Link's own outage data "
                         "is separate and not in these figures",
                 "section": "connection", "panel": None, "component": "Generator",
                 "entity": "grid_supply", "field": field}
     return [
-        row("grid_supply_outage_rate", "Grid supply forced-outage rate",
+        row("grid_supply_outage_rate", "Grid supply outage rate (screening proxy, not a forced rate)",
             GRID_SUPPLY_FOR, "p.u. (FOR)", "outage_rate_value",
             f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x 8760)"),
-        row("grid_supply_mttr", "Grid supply mean time to repair",
+        row("grid_supply_mttr", "Grid supply mean time to repair (screening proxy, not a forced rate)",
             GRID_SUPPLY_MTTR_H, "h", "mttr_hours",
             f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x SAIFI "
             f"{GRID_SUPPLY_SAIFI:g} per yr)"),
