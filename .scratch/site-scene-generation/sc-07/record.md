@@ -77,7 +77,7 @@ Results"; the Resume line still offers the denied previews ("(1 more)"), issue 1
 | V95 | `test_sc07_v_scene_gaps.py::test_v95_an_output_to_storage_request_reads_the_native_ports_and_maps_without_a_model_change`, `::test_v95_a_missing_or_incompatible_endpoint_is_refused_with_no_card`, `::test_v95_a_new_native_connection_is_its_own_model_card_never_the_scene_card` | proven |
 | V96 | `test_sc07_bindings.py::test_a_model_edit_and_its_mapping_are_two_cards`, `::test_the_scene_card_names_each_target_and_changes_no_model_value`; `test_sc07_v_scene_gaps.py::test_v96_capacity_is_native_schema_with_its_unit_and_a_scene_apply_leaves_it`; results out of date after a native edit: `test_sc07_integrated_journey.py::test_an_edit_through_the_network_route_leaves_no_number` | proven |
 | V97 | `test_sc07_results_read.py::test_products_and_inputs_keep_their_roles_and_units`, `::test_a_snapshot_outside_the_run_is_unavailable_and_a_bad_one_is_invalid`; `test_sc07_v_results_gaps.py::test_v97_an_output_series_never_becomes_a_component_and_no_solve_starts`, `::test_v97_before_a_solve_the_read_starts_none_and_says_unavailable` | proven |
-| V98 | `test_sc07_task_step.py::test_a_retry_is_no_card`, `::test_a_fault_after_the_bindings_retries_to_one_set_of_bindings`; `test_sc07_v_scene_gaps.py::test_v98_an_action_chat_does_not_serve_makes_no_preview_and_writes_nothing`, `::test_v98_an_unsupported_scene_tool_names_its_native_editor` | partial: an unsupported prepare action is refused with no native-editor pointer ([issue 12](../issues/12-unsupported-scene-action-names-no-native-editor.md)) |
+| V98 | `test_sc07_task_step.py::test_a_retry_is_no_card`, `::test_a_fault_after_the_bindings_retries_to_one_set_of_bindings`; `test_sc07_v_scene_gaps.py::test_v98_an_action_chat_does_not_serve_makes_no_preview_and_writes_nothing`, `::test_v98_an_unsupported_scene_tool_names_its_native_editor`, `::test_v98_an_unserved_action_refusal_points_at_site_3d` | met: an unsupported prepare action is refused with the Site 3D pointer ([issue 12](../issues/12-unsupported-scene-action-names-no-native-editor.md)) |
 
 The mapping was made by search of test names and docstrings. "Partial" means no test by name proves
 the rest of the row; it may still hold. The `test_sc07_v_*_gaps.py` tests (V-row gaps package, 2026-12-19)
@@ -99,6 +99,6 @@ close the halves the earlier audit found missing; each partial row left names wh
 
 ## Not done here
 
-The manifest's SC-07 units stay as they are: V61, V63, V66, V67, V68, V70, V72, V91, V94 and V98 stay partial for the reasons in
+The manifest's SC-07 units stay as they are: V61, V63, V66, V67, V68, V70, V72, V91 and V94 stay partial for the reasons in
 their rows. A separate authorized
 real-provider evaluation (conversational quality) has not run.

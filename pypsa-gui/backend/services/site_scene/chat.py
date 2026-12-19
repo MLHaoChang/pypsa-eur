@@ -40,6 +40,13 @@ from services.site_scene.contract import SceneError
 GEOMETRY_ACTIONS = ("generate_native", "edit_buildings")
 MODEL_ACTIONS = ("bind_targets", "place_existing", "rebind", "detach", "undo_detach")
 CHAT_ACTIONS = GEOMETRY_ACTIONS + MODEL_ACTIONS
+# Issue 12: an action chat does not serve points at the not-via-chat entry that
+# says where Site 3D does it (page and panel), the one find_capabilities returns.
+NATIVE_EDITOR_ENTRY = {
+    "generate_blender": "site_scene_blender_worker",
+    "blender_return": "site_scene_blender_worker",
+    "export": "site_scene_export",
+}
 ROUTE_ONLY_MESSAGE = "This preview was made in the 3D site panel: review it there"
 # G9: a target prepare cannot resolve is asked about, never guessed. Only an
 # ambiguous one has candidates (H2: zero candidates is unknown_target).
@@ -847,6 +854,13 @@ def _model_summary(
     return out
 
 
+def _native_editor_entry(action: str) -> dict[str, Any] | None:
+    from services.not_via_chat import NOT_VIA_CHAT
+
+    wanted = NATIVE_EDITOR_ENTRY.get(action) if isinstance(action, str) else None
+    return next((e for e in NOT_VIA_CHAT if e["id"] == wanted), None)
+
+
 def prepare(
     site_id: str, action: str, base_revision: int, inputs: dict[str, Any]
 ) -> dict[str, Any]:
@@ -854,13 +868,19 @@ def prepare(
     from routers.site_scene import MAX_PROPOSAL_BODY, _too_large
 
     if action not in CHAT_ACTIONS:
-        raise refusal(
-            SceneError(
-                "invalid_input",
-                f"Prepare: action must be one of {', '.join(CHAT_ACTIONS)}",
-                {"field": "action"},
+        message = f"Prepare: action must be one of {', '.join(CHAT_ACTIONS)}"
+        detail: dict[str, Any] = {"field": "action"}
+        entry = _native_editor_entry(action)
+        if entry:
+            message += f". {entry['reason']}"
+            detail.update(
+                {
+                    "not_via_chat": entry["id"],
+                    "page": entry["page"],
+                    "panel": entry["panel"],
+                }
             )
-        )
+        raise refusal(SceneError("invalid_input", message, detail))
     body = {"action": action, "base_revision": base_revision, "inputs": inputs}
     size = len(json.dumps(body).encode("utf-8"))
     with scope(write=True) as (_db, _user, project, owner):

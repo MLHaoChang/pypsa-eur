@@ -369,3 +369,41 @@ def test_v98_an_unsupported_scene_tool_names_its_native_editor(client, goal, ent
     expected = next(e for e in NOT_VIA_CHAT if e["id"] == entry)
     assert hits and hits[0]["title"] == expected["title"]
     assert hits[0]["page"] == "Site 3D"
+
+
+@pytest.mark.parametrize(
+    "action, entry",
+    [
+        ("generate_blender", "site_scene_blender_worker"),
+        ("blender_return", "site_scene_blender_worker"),
+        ("export", "site_scene_export"),
+    ],
+)
+def test_v98_an_unserved_action_refusal_points_at_site_3d(client, site, action, entry):
+    from services.not_via_chat import NOT_VIA_CHAT
+
+    expected = next(e for e in NOT_VIA_CHAT if e["id"] == entry)
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.site_scene_prepare("campus", action, revision(client), {})
+    detail = exc.value.detail
+    assert detail["error_kind"] == "invalid_input"
+    assert detail["not_via_chat"] == entry
+    assert (detail["page"], detail["panel"]) == (expected["page"], expected["panel"])
+    assert "Site 3D" in detail["message"] or "Site canvas" in detail["message"]
+    assert "/api/" not in detail["message"]
+
+
+def test_v98_an_unmapped_action_keeps_the_bare_refusal(client, site):
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.site_scene_prepare("campus", "no_such_action", revision(client), {})
+    assert "not_via_chat" not in exc.value.detail
+
+
+@pytest.mark.parametrize("action", [["export"], {"a": 1}])
+def test_v98_a_non_string_action_still_gets_invalid_input_without_a_pointer(
+    client, site, action
+):
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.site_scene_prepare("campus", action, revision(client), {})
+    assert exc.value.detail["error_kind"] == "invalid_input"
+    assert "not_via_chat" not in exc.value.detail
