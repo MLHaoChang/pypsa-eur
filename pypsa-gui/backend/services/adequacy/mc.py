@@ -483,7 +483,10 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 continue
             # DC chain 04 (GK A C5): the LP's role rule. A load-side battery's ride-through is sub-hourly, so the
             # hourly walk credits it no discharge (`bess_roles.hourly_credit`).
-            if not bess_roles.hourly_credit(bess_roles.role_of(n.stores if e.layout == SPLIT else frame, e.name)):
+            # DC chain 73b: a split Store's role through `store_role` (an unset smoothing_tier Store is load side),
+            # the reader the four-stage table and the BESS floor rows use, so one fleet has one role.
+            role = bess_roles.store_role(n.stores, e.name) if e.layout == SPLIT else bess_roles.role_of(frame, e.name)
+            if not bess_roles.hourly_credit(role):
                 notes.append(f"{e.name}: load-side BESS: no hourly discharge credited (ride-through is sub-hourly; issue 07)")
                 continue
             if e.power_component not in ctxs:
