@@ -884,7 +884,9 @@ def _torsional(n, inp, sizes) -> dict | None:
       takes as its simulated floor, so the cut is the same key ``p_floor_mw`` merged by max, never added to it;
       reserve and dispatch headroom compose with P_sm as before (`envelope_floors`, the headroom row);
     * a band not resolved by the windows: not evaluated.
-    A result resting on an assumed eps says so ("pass (assumed eps)"), and so does the cut's ``source``.
+    A result resting on an assumed input says so ("pass (assumed eps)", "pass (assumed eps, clearance)"), and so
+    does the cut's ``source``: the assumed inputs of the bands whose limit was judged (a band with no limit, UIF 0,
+    rests on neither).
     """
     t = inp.torsional
     if t is None:
@@ -901,7 +903,9 @@ def _torsional(n, inp, sizes) -> dict | None:
     if by["fail"]:
         return _check("torsional", False, lever="none", verdict="fail", **shown,
                       note="; ".join(f"{_band_name(r)}: {r['reason']}" for r in by["fail"]))
-    assumed = any("eps" in (r.get("assumed") or []) for r in rows if r["state"] in ("pass", "pass_shaped"))
+    judged = [r for r in rows if r["state"] in ("pass", "pass_shaped") and r.get("limit_mw") is not None]
+    names = sorted({a for r in judged for a in (r.get("assumed") or [])}, key=("eps", "clearance").index)
+    assumed = f"assumed {', '.join(names)}" if names else ""
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0
     if shaped and sizes["p_sm"] < need - 1e-6:
@@ -909,7 +913,7 @@ def _torsional(n, inp, sizes) -> dict | None:
             return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need,
                           note="no store is flagged smoothing_tier", **shown)
         source = (f"{TORSIONAL_SOURCE}, band(s) " + ", ".join(_band_name(r) for r in shaped)
-                  + ("; assumed eps" if assumed else ""))
+                  + (f"; {assumed}" if assumed else ""))
         return _check("torsional", False, cut={"p_floor_mw": need}, value=sizes["p_sm"], limit=need,
                       verdict="fail", source=source, **shown)
     if by["not_evaluated"]:
@@ -917,7 +921,7 @@ def _torsional(n, inp, sizes) -> dict | None:
                       note="not evaluated: " + "; ".join(f"{_band_name(r)}: {r['reason']}"
                                                          for r in by["not_evaluated"]))
     return _check("torsional", True, value=sizes["p_sm"], limit=need, **shown,
-                  verdict="pass (assumed eps)" if assumed else "pass")
+                  verdict=f"pass ({assumed})" if assumed else "pass")
 
 
 def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:

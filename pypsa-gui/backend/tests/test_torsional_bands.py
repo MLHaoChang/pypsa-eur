@@ -241,18 +241,23 @@ def test_project_torsional_states(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("stale", None, "inputs changed"))
     got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
     assert got["state"] == "not_evaluated" and "generate the load profile (inputs changed)" in got["reason"]
-    manifest = {"digest": "d", "torsional": [{"state": "pass"}],
+    row = _row("pass", reason="")
+    manifest = {"digest": "d", "torsional": [row],
                 "requirements": [{"id": "power_mw", "value": 7.5}, {"id": "energy_mwh", "value": 1.0}]}
     monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("current", manifest, None))
     monkeypatch.setattr(S, "smoothing_floors", lambda m: {"power_floor_mw": 7.5, "energy_floor_mwh": 1.0})
     assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
-        "state": "current", "digest": "d", "rows": [{"state": "pass"}], "power_floor_mw": 7.5}
+        "state": "current", "digest": "d", "rows": [row], "power_floor_mw": 7.5}
+    for bad in ([{"state": "pass"}], [dict(row, state="odd")], [dict(row, assumed="eps")], ["x"]):
+        manifest["torsional"] = bad
+        got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
+        assert got["state"] == "not_evaluated" and "cannot be read" in got["reason"]
 
 
 # -- the forward check (T2, T6, T7, T8) --------------------------------------------------------------------------
 
 def _row(state, **kw):
-    return {**{k: BAND[k] for k in ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "assumed")},
+    return {**{k: BAND[k] for k in ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "limit_mw", "assumed")},
             "state": state, "reason": kw.pop("reason", ""), **kw}
 
 
@@ -293,13 +298,16 @@ def test_a_band_the_shaping_cannot_meet_is_lever_none_with_its_reason():
 def test_a_shaped_band_short_of_power_cuts_the_smoothing_power_floor_with_its_source():
     c = _check(_cur(_row("pass_shaped")), p_sm=5.0)
     assert (c["ok"], c["lever"], c["cut"]) == (False, "cut", {"p_floor_mw": 8.0})
-    assert c["source"] == ("SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps")
+    assert c["source"] == ("SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps, clearance")
     assert _check(_cur(_row("pass_shaped")), p_sm=5.0, flagged=False)["lever"] == "none"
 
 
-def test_a_pass_on_an_assumed_eps_says_so():
-    assert _check(_cur(_row("pass_shaped")), p_sm=8.0)["verdict"] == "pass (assumed eps)"
+def test_a_pass_on_an_assumed_input_says_so():
+    assert _check(_cur(_row("pass_shaped")), p_sm=8.0)["verdict"] == "pass (assumed eps, clearance)"
+    assert _check(_cur(_row("pass", assumed=["eps"])), p_sm=0.0)["verdict"] == "pass (assumed eps)"
     assert _check(_cur(_row("pass", assumed=[])), p_sm=0.0)["verdict"] == "pass"
+    # a band with no limit (UIF 0) rests on no eps
+    assert _check(_cur(_row("pass", limit_mw=None)), p_sm=0.0)["verdict"] == "pass"
 
 
 # -- the loop's history (T7, T9) ---------------------------------------------------------------------------------
@@ -326,7 +334,7 @@ def test_the_torsional_cut_lands_in_history_with_its_source_and_is_not_added_to_
     first = out["rounds"][0]
     assert first["cuts_after"] == {"p_floor_mw": 8.0}  # max of the two, never 16
     assert first["cut_sources"] == {"p_floor_mw": [
-        "torsional: SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps"]}
+        "torsional: SSTI UIF screen and sub-synchronous scan, band(s) G1 7.2 Hz (6.2-8.2 Hz); assumed eps, clearance"]}
     assert out["status"] == "converged" and "cut_sources" not in out["rounds"][1]
 
 

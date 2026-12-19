@@ -42,9 +42,9 @@ import pandas as pd
 from scipy.signal import butter, lfilter, lfilter_zi, sosfilt, sosfilt_zi
 
 from models.load_smoothing import SmoothingSettings
+from services.adequacy.spectrum import band_energy, spectrum
 from services.atomic_io import atomic_write_text
 from services.control_settings import _envelope_terms, _filter_row
-from services.adequacy.spectrum import band_energy, spectrum
 from services.dc_hires_load import HiresWindow
 from services.solver.envelope_floors import floors_from_envelope, sizing_floor
 
@@ -180,6 +180,7 @@ def _target(
 def _filtered(
     load: np.ndarray, dt: float, s: SmoothingSettings, cutoff_hz: float | None
 ) -> np.ndarray:
+    """The low-pass or band filter of step 1, before any torsional band-stop."""
     if s.filter == "band":
         _nyquist(s.band_high_hz, dt, "band_high_hz")
         b, a = butter(2, [s.band_low_hz, s.band_high_hz], btype="band", fs=1.0 / dt)

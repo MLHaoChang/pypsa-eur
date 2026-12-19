@@ -376,6 +376,18 @@ def apply_schedule_gated(
     return {"unit": unit, "network_revision": rev, "hours": len(manifest["schedule"])}
 
 
+#: The row states `load_smoothing.torsional_rows` writes, and the keys the sizing loop's check reads.
+TORSIONAL_STATES = ("emt", "not_evaluated", "pass", "pass_shaped", "fail")
+_ROW_KEYS = ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "limit_mw", "assumed", "reason")
+
+
+def _rows_readable(rows) -> bool:
+    """Each stored torsional row has a known state and the keys the check reads (review-gk: a reader checks the
+    record's shape and reads a malformed one as stale)."""
+    return all(isinstance(r, dict) and r.get("state") in TORSIONAL_STATES and all(k in r for k in _ROW_KEYS)
+               and isinstance(r["assumed"], list) for r in rows)
+
+
 def project_torsional(
     project_dir, n, ramp_mw_per_min, *, timezone: str | None
 ) -> dict | None:
@@ -396,6 +408,9 @@ def project_torsional(
                 "reason": "no current smoothing run on the campus's torsional bands: generate the load profile"
                           + (f" ({why})" if why else "")}
     floors = smoothing_floors(manifest)
+    if not _rows_readable(manifest["torsional"]):
+        return {"state": "not_evaluated", "reason": "the smoothing run's torsional rows cannot be read: "
+                                                    "generate the load profile"}
     if floors is None:
         return {"state": "not_evaluated", "reason": "the smoothing run's power requirement cannot be read"}
     return {"state": "current", "digest": manifest["digest"], "rows": manifest["torsional"],
