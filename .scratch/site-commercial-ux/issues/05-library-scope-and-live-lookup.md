@@ -106,3 +106,22 @@ The dedicated Opus security review of PR4b (#2901, https://github.com/MLHaoChang
 
 Accepted as nits: (5) scoped IPv6 addresses; (6) Azure WireServer 168.63.129.16.
 Accepted with stated risk: (7) issue 19, no netns/seccomp in the parser child, through PR4c for local and single-tenant use only; it must close before the switch is turned on for a hosted multi-tenant deployment.
+
+### 2026-12-19 L4 PR4b2: plan GO conditions C1–C8 (GK B (106))
+
+PR4b2 (`services/library/live_fetch_budget.py`, migration 0018) builds §10 and closes finding (4); finding (3) was already closed on master (`live_fetch_policy.k1_refusal` checks CapEff, CapPrm and CapAmb). GK B (106) gave the plan GO on these conditions:
+
+- **C1:** a release row counts only with its reservation, so it leaves the window with it.
+- **C2:** every hop that opened a socket releases its byte cap minus the bytes it received; its request counts in full. A hop refused before its reservation reserves nothing.
+- **C3:** the host rate refuses with its own kind, `live_fetch_rate_limited`. The live-fetch error kinds get their manifest fragments with the tool in PR4c.
+- **C4:** chat and turn rows are never pruned.
+- **C5:** the T-BUD tests run on an alembic-migrated SQLite, so the append-only triggers are live; the 48 h DELETE boundary is tested.
+- **C6:** the Postgres DDL has no CI coverage: a named risk.
+- **C7:** mutants on `live_fetch_budget.py` and on the `live_fetch.py` call sites; T-BUD-05 runs 20 times.
+- **C8:** an org refusal names when enough room frees for that hop.
+
+PR4c still wires nothing until PR4b2 merges and finding (2) closes with the owner.
+
+### 2026-12-19 L4 PR4b2: for PR4c, no-org fetches (Security and GK B (106) at #2942 review)
+
+The budget refuses every reservation with no org id (`state_unreadable`), so a local-mode fetch with `org_id=None` is always refused. If PR4c wants local mode to fetch, it keys the budget on a server-side install key, never on anything the caller supplies. PR4b2 also leaves for PR4c: auditing a failed budget release (today only logged; it only over-counts), and the "budget left" read for the confirmation card.
