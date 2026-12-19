@@ -3,7 +3,7 @@
 
 # LG-12: Refresh renewable-cost/PPA benchmark editions and comparability
 
-Status: ready-for-agent
+Status: needs-info
 Type: research-and-implementation
 Priority: P2
 Group: R4
@@ -84,3 +84,11 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 No new release values/rights are asserted until cells are inspected. Financial model/basis changes need plan review; future market/contract price disclosure can remain a public-data gap.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Delivery record (2026-12-19): parked as needs-info (owner decision LG12-LBL)
+
+- Baseline: master `658e165a`. No value admitted; no code, pack or register change.
+- Access failure: `https://emp.lbl.gov/publications/us-utility-scale-solar-2026-edition` answered HTTP 403 with `cf-mitigated: challenge` (Cloudflare bot challenge) from the agent container on 2026-12-19. No bypass was attempted. So the 2026 workbook has no inspected bytes, no SHA256, no sheet/cell map and no rights text.
+- Open rights question: the exact licence/terms of the LBL 2026 edition (workbook and its third-party price-index sheets, LG-12-03) are unknown. Unknown rights means no common admission (research protocol).
+- `https://ens.dk/technologydata` loads (HTTP 200) but offers only the DEA workbook rows already admitted through technology-data v0.14.0 (LG20-CLEAR, 25 CC BY rows). It adds no PPA benchmark.
+- To resume: the owner supplies the LBL 2026 workbook (file or hash) with its terms, or access is otherwise available; then redo the plan to GK B (PR1 editions, PR2 LibraryReferences display for UX). LG-12-01..05 stay planned, not run.
