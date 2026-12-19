@@ -39,10 +39,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from scipy.signal import butter, lfilter, lfilter_zi, sosfilt, sosfilt_zi
+from scipy.signal import butter, lfilter, lfilter_zi, sosfilt, sosfilt_zi, welch
 
 from models.load_smoothing import SmoothingSettings
-from services.adequacy.spectrum import band_energy, spectrum
+from services.adequacy.spectrum import band_energy
 from services.atomic_io import atomic_write_text
 from services.control_settings import _envelope_terms, _filter_row
 from services.dc_hires_load import HiresWindow
@@ -159,10 +159,9 @@ def shapeable(band: dict, dt: float) -> str | None:
 
 
 def _shape(target: np.ndarray, dt: float, bands) -> np.ndarray:
-    """The causal band-stop of each shapeable band in turn, each started in steady state at its input's start."""
+    """The causal band-stop of each band in turn, each started in steady state at its input's start. The bands are
+    the judged ones (`band_gate` None), chosen by `smooth_windows`."""
     for band in bands:
-        if band.get("limit_mw") is None or shapeable(band, dt) is not None:
-            continue
         sos = butter(
             2,
             [band["f_lo_hz"], band["f_hi_hz"]],
@@ -327,6 +326,10 @@ def smooth_windows(
     eta_dis = _efficiency(settings.efficiency_dispatch, u_dis, "efficiency_dispatch")
     band, band_source = _soc_band(settings, unit_soc_band)
     band_assumed = settings.soc_min_pu is None and unit_soc_band is None
+    sizes = [(w.resolution_s, len(w.facility_mw)) for w in windows]
+    judged = [
+        b for b in bands if band_gate(b, sizes) is None
+    ]  # the bands shaped: the rows measure the same
     out: list[SmoothedWindow] = []
     joined = 0
     for group in _consecutive(windows):
@@ -339,7 +342,7 @@ def smooth_windows(
             cutoff_hz=cutoff,
             efficiency_store=eta_ch,
             efficiency_dispatch=eta_dis,
-            bands=bands,
+            bands=judged,
         )
         joined += len(group) - 1
         start = 0
@@ -405,11 +408,60 @@ NOT_SHAPED = "torsional_shaping is off: the band's content reaches the PoC"
 STILL_ABOVE = "the shaped PoC still exceeds the band's limit (the ramp limiter or the recovery term puts it back)"
 
 
-def band_amplitude(x: np.ndarray, dt: float, lo: float, hi: float) -> float:
-    """The peak amplitude (MW) of ``x``'s content in [lo, hi] Hz: sqrt(2 x band energy) of the one-sided
-    Hann-windowed density `spectrum.spectrum` gives, so a sine of amplitude A inside the band reads A."""
-    f, psd = spectrum(np.arange(len(x)) * dt, np.asarray(x, dtype=float))
-    return math.sqrt(2.0 * band_energy(f, psd, lo, hi))
+RESONANCE_UNREAD = (
+    "a sub-synchronous series resonance has no readable complement frequency"
+)
+
+
+def segment_samples(clearance_hz: float, dt: float) -> int:
+    """The samples of one measuring segment: the shortest T with 1/T <= c/2, T = 2/c."""
+    return math.ceil(2.0 / (clearance_hz * dt) - 1e-9)
+
+
+def band_amplitude(
+    x: np.ndarray, dt: float, lo: float, hi: float, clearance_hz: float
+) -> float:
+    """The peak amplitude (MW) of ``x``'s content in [lo, hi] Hz, time-local (GK A (64) B1): the largest over
+    segments of T = 2/c (`segment_samples`, the resolution gate's shortest window) stepped by T/4, the last one
+    flush with the end, of sqrt(2 x band energy) of each segment's one-sided Hann-windowed density, the
+    normalisation `spectrum.spectrum` uses (mean removed, ``scaling="density"``). A sine of amplitude A inside the
+    band reads A, and so does a burst of it at least T long anywhere in ``x``; a burst shorter than T reads less."""
+    x = np.asarray(x, dtype=float)
+    m = min(len(x), segment_samples(clearance_hz, dt))
+    starts = sorted({*range(0, len(x) - m + 1, max(1, m // 4)), len(x) - m})
+    segs = np.stack([x[s : s + m] for s in starts])
+    f, psd = welch(
+        segs,
+        fs=1.0 / dt,
+        window="hann",
+        nperseg=m,
+        detrend="constant",
+        scaling="density",
+        axis=-1,
+    )
+    return max(math.sqrt(2.0 * band_energy(f, p, lo, hi)) for p in psd)
+
+
+def band_gate(band: dict, sizes) -> tuple[str, str] | None:
+    """The one predicate the rows and the shaping share (GK A (64) B2): ``(state, reason)`` for a band that is not
+    measured and not shaped, else None. ``sizes`` are the windows' ``(dt, samples)``.
+
+    * ``emt``: a sub-synchronous resonance within the clearance (EMT study needed);
+    * ``not_evaluated``: the resonance's complement cannot be read, no UIF row gives a limit, or a window cannot
+      resolve the band (`resolvable`);
+    * ``pass``: no limit (UIF 0: the machine takes no share).
+    """
+    note = band.get("note") or ""
+    if band.get("emt"):
+        return "emt", note
+    if band.get("resonance_unread"):
+        return "not_evaluated", note or RESONANCE_UNREAD
+    if band.get("basis") == "no_row":
+        return "not_evaluated", note
+    if band.get("limit_mw") is None:
+        return "pass", note
+    why = next((r for dt, n in sizes if (r := resolvable(band, dt, n))), None)
+    return None if why is None else ("not_evaluated", why)
 
 
 def resolvable(band: dict, dt: float, n: int) -> str | None:
@@ -427,10 +479,8 @@ def torsional_rows(
     """Per band, the worst over ``windows`` of its amplitude at the load (``before_mw``) and the PoC
     (``after_mw``) against ``limit_mw``, and its ``state``:
 
-    * ``emt``: a sub-synchronous series resonance lies within the clearance (``band["emt"]``): EMT study needed;
-    * ``not_evaluated``: no limit can be read (``basis`` ``no_row``) or a window cannot resolve the band
-      (`resolvable`); never clear;
-    * ``pass``: no limit (UIF 0), or the load alone is within it;
+    * ``emt``, ``not_evaluated`` or ``pass`` without measuring, as `band_gate` gives (never shaped either);
+    * ``pass``: the load alone is within the limit;
     * ``pass_shaped``: the load exceeds it and the PoC is within it;
     * ``fail``: the PoC exceeds it (``NOT_SHAPED`` or ``STILL_ABOVE``).
     """
@@ -452,30 +502,19 @@ def torsional_rows(
             )
         }
         row.update(before_mw=None, after_mw=None, reason=band.get("note") or "")
-        why = next(
-            (
-                r
-                for w in windows
-                if (r := resolvable(band, w.resolution_s, len(w.load_mw)))
-            ),
-            None,
-        )
-        if band.get("emt"):
-            row["state"] = "emt"
-        elif band.get("basis") == "no_row":
-            row["state"] = "not_evaluated"
-        elif why is not None:
-            row.update(state="not_evaluated", reason=why)
+        gate = band_gate(band, [(w.resolution_s, len(w.load_mw)) for w in windows])
+        if gate is not None:
+            row["state"], row["reason"] = gate
         else:
-            lo, hi = band["f_lo_hz"], band["f_hi_hz"]
+            lo, hi, c = band["f_lo_hz"], band["f_hi_hz"], band["clearance_hz"]
             row["before_mw"] = max(
-                band_amplitude(w.load_mw, w.resolution_s, lo, hi) for w in windows
+                band_amplitude(w.load_mw, w.resolution_s, lo, hi, c) for w in windows
             )
             row["after_mw"] = max(
-                band_amplitude(w.poc_mw, w.resolution_s, lo, hi) for w in windows
+                band_amplitude(w.poc_mw, w.resolution_s, lo, hi, c) for w in windows
             )
-            limit = band.get("limit_mw")
-            if limit is None or row["before_mw"] <= limit:
+            limit = band["limit_mw"]
+            if row["before_mw"] <= limit:
                 row["state"] = "pass"
             elif row["after_mw"] <= limit:
                 row["state"] = "pass_shaped"

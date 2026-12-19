@@ -193,6 +193,9 @@ NO_SHARE = (
     "the machine takes no share of the plant's oscillation here (UIF 0): no limit"
 )
 NO_ROW = "the UIF screen has no evaluated row for this machine: no limit can be read"
+#: A series row that carries a resonance (a finite ``f_er_hz`` or a ``flag``) with no finite complement: whether it
+#: lies near the mode cannot be read, so the band is not judged (GK A (64) T8).
+RESONANCE_UNREAD = "a sub-synchronous series resonance has no readable complement frequency: its distance to the mode is not known"
 
 
 def pulsation_from_profile(profile: dict | None) -> tuple[float | None, list]:
@@ -232,7 +235,9 @@ def band_limits(
     ``basis`` is ``uif``, ``no_share`` (every row UIF 0: no limit) or ``no_row`` (no evaluated row: no limit can
     be read). A series row of ``resonance`` whose complement lies less than c from the mode marks the band
     ``emt`` (``EMT_NEEDED``): the plant's damping there is the EMT study's answer. ``assumed`` lists the assumed
-    inputs (``eps``, ``clearance``). Screening only: the binding answer is the EMT study.
+    inputs (``eps``, ``clearance``). A series row with a resonance but no finite complement marks every band not
+    ``emt`` ``resonance_unread`` (``RESONANCE_UNREAD``): never judged clear. Screening only: the binding answer
+    is the EMT study.
     """
     c = _finite("clearance_hz", clearance_hz)
     if c <= 0:
@@ -250,13 +255,19 @@ def band_limits(
     series = (
         resonance[resonance["kind"] == SERIES_KIND]
         if resonance is not None and len(resonance)
-        else pd.DataFrame(columns=["f_comp_hz"])
+        else pd.DataFrame(columns=["f_er_hz", "f_comp_hz", "verdict"])
     )
-    comps = [
-        float(f)
-        for f in pd.to_numeric(series["f_comp_hz"], errors="coerce")
-        if math.isfinite(float(f))
-    ]
+    comp = pd.to_numeric(series["f_comp_hz"], errors="coerce").astype(float)
+    nan = pd.Series(math.nan, index=series.index, dtype=float)
+    f_er = (
+        pd.to_numeric(series["f_er_hz"], errors="coerce").astype(float)
+        if "f_er_hz" in series
+        else nan
+    )
+    flagged = series["verdict"] == "flag" if "verdict" in series else nan.notna()
+    crossing = f_er.map(math.isfinite) | flagged
+    comps = [float(f) for f in comp if math.isfinite(f)]
+    unread = bool((crossing & ~comp.map(math.isfinite)).any())
     out = []
     for machine in sorted(modes, key=str):
         mine = rows[rows["machine"].astype(str) == str(machine)]
@@ -276,6 +287,7 @@ def band_limits(
             emt = any(abs(f - mode) < c for f in comps)
             note = [
                 *([EMT_NEEDED] if emt else []),
+                *([RESONANCE_UNREAD] if unread and not emt else []),
                 *([NO_SHARE] if basis == "no_share" else []),
                 *([NO_ROW] if basis == "no_row" else []),
             ]
@@ -297,6 +309,7 @@ def band_limits(
                     else float(best[1].s_machine_mva),
                     "s_plant_mva": None if best is None else float(best[1].s_plant_mva),
                     "emt": emt,
+                    "resonance_unread": unread and not emt,
                     "assumed": list(assumed),
                     "note": "; ".join(note),
                     "label": LABEL,

@@ -42,6 +42,7 @@ def _valid(band) -> bool:
         and (limit is None or (_number(limit) and limit > 0))
         and band.get("basis") in BASES
         and isinstance(band.get("emt"), bool)
+        and isinstance(band.get("resonance_unread", False), bool)
         and isinstance(band.get("assumed"), list)
         and isinstance(band.get("machine"), str)
     )
