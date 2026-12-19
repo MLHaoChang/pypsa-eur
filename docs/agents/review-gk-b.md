@@ -131,3 +131,8 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 - A §4 address list names the deprecated or special ranges explicitly (`fec0::/10`, `192.88.99.0/24`, `3fff::/20`, `::ffff:0:0/96`) instead of leaning on `ipaddress.is_global`, whose results differ across CPython patch releases (#2901 P4/P5).
 - An hourly product's price held per finer interval is an exact representation, not a resample, when the stored record states the source resolution segments and the boundary, and a re-aggregation test reproduces the source with `==` (#2906 D1/D2).
 - An opt-in mode needs a reachable production caller (a UI or chat path), and a cache round trip of a new stored field is tested (#2906 N1/E1).
+
+## Standing rulings (GK B (106), recorded 2026-12-19)
+
+- A self-declared flag that drops an open reconciliation item stands only with a test that checks the claim over every item citing the source (#2922).
+- Every attempt's outcome row is written on every failure path after the attempt row, socket errors included, with a test per path (#2925).

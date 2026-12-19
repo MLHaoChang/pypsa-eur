@@ -1,11 +1,12 @@
 {
-  "clearance_keys": 14,
+  "clearance_keys": 15,
   "common_items": [
     "contract/eu-cfd.json",
     "contract/eu-ppa-as-consumed-btm.json",
     "contract/eu-ppa-baseload.json",
     "contract/eu-ppa-pay-as-produced.json",
     "contract/eu-ppa-sleeved.json",
+    "tariff/nl-liander-2026-ms.json",
     "tariff/nl-tennet-2026-ehs.json",
     "tariff/nl-tennet-2026-hs.json"
   ],
@@ -19,7 +20,7 @@
     "commercial_office",
     "industrial_two_shift"
   ],
-  "master": "5310873dfe55e30e8fb3670c3f795ebfc3aa90c9",
+  "master": "002a9df266d9bd6a9aee7e5db36b7a1b9ec546a4",
   "pack_versions": [
     {
       "region": null,

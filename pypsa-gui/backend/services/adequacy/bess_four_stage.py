@@ -88,6 +88,10 @@ PLACEHOLDER_NOTE = "indicative only: the per-string reliability is a placeholder
 NO_UNIT_NOTE = (
     "no {group} battery in the network, so nothing is held against this requirement"
 )
+DERIVED_ROLE_NOTE = (
+    "{names}: no {column} set, so load side by the smoothing_tier flag (issue 73); the adequacy Monte Carlo "
+    "still reads them as unset (issue 73b)"
+)
 UNSET_ROLE_NOTE = (
     "{count} solved split store(s) carry no battery role and count as generation side (an unset role takes "
     "reserve and shifting); load-side ride-through and smoothing are not modelled on them (issue 73)"
@@ -135,6 +139,8 @@ class Unit:
     e_max_pu: float = 1.0
     s_x_mva: float = 0.0
     min_hours: float | None = None
+    #: True when the role was derived from ``smoothing_tier`` (`bess_roles.store_role_source`), not set.
+    role_derived: bool = False
 
     @property
     def usable_fraction(self) -> float:
@@ -163,6 +169,9 @@ class Drivers:
     #: The study-basis criterion the target was converted from ({criterion, label, value, unit}), cited beside
     #: `metric_ref` (GK A S3); None when the target came from elsewhere.
     availability_basis: Mapping[str, Any] | None = None
+    #: DC chain 73: the ``bess_load_strings`` floor the sizing loop holds. The load group then holds that many
+    #: strings once its solved power and usable energy cover them (``held_strings``); None: the backup's strings.
+    strings_floor: int | None = None
 
 
 # ── input checks ─────────────────────────────────────────────────────────────
@@ -591,7 +600,14 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
         "inverter_mva": _sum("held inverter_mva", (u.p_mw + u.s_x_mva for u in units))
         if units
         else None,
-        "strings": backup["strings"] if load and backup is not None else None,
+        "strings": held_strings(
+            backup,
+            d.strings_floor,
+            _solved_p(units) if units else 0.0,
+            _solved_e(units) if units else 0.0,
+        )
+        if load and backup is not None
+        else None,
     }
     by_stage = {s["quantity"]: s for s in stages}
     quantities = {}
@@ -634,18 +650,80 @@ def size(units: Iterable[Unit], drivers: Drivers) -> dict:
             )
     if drivers.string_reliability is not None:
         _check_reliability(drivers.string_reliability)
+    if drivers.strings_floor is not None:
+        _count("strings_floor", drivers.strings_floor)
     backup = _backup(drivers.backup)
     members: dict[str, list[Unit]] = {g: [] for g in GROUPS}
     for u in units:
         for g in groups_of(u.role):
             members[g].append(u)
     unset = sum(1 for u in units if u.role == "")
+    derived = [u.name for u in units if u.role_derived]
+    notes = [UNSET_ROLE_NOTE.format(count=unset)] if unset else []
+    if derived:
+        notes.append(
+            DERIVED_ROLE_NOTE.format(column=bess_roles.COLUMN, names=", ".join(derived))
+        )
     return {
         "schema": SCHEMA,
         "site_metric": metric_ref(),
-        "notes": [UNSET_ROLE_NOTE.format(count=unset)] if unset else [],
+        "notes": notes,
         "groups": {g: _group(g, members[g], drivers, backup) for g in GROUPS},
     }
+
+
+# ── the sizing loop's floor cuts (DC chain 73) ──────────────────────────────
+
+#: The sizing-loop cut key (`sizing_loop.CUT_DIRECTIONS`, every one a floor) for each group's quantity. The
+#: strings key is no LP row: stage 4 already lifts the load group's power, energy and inverter values to the
+#: strings, so those floors buy them; it only tells the next table how many strings the plant holds.
+FLOOR_KEYS = {
+    ("load_side", "power_mw"): "bess_load_p_mw",
+    ("load_side", "energy_mwh"): "bess_load_e_mwh",
+    ("load_side", "inverter_mva"): "bess_load_mva",
+    ("load_side", "strings"): "bess_load_strings",
+    ("generation_side", "power_mw"): "bess_gen_p_mw",
+    ("generation_side", "energy_mwh"): "bess_gen_e_mwh",
+    ("generation_side", "inverter_mva"): "bess_gen_mva",
+}
+#: A string count this close above a whole number is that number (float noise, not a further string).
+STRING_TOL = 1e-9
+
+
+def strings_floor(value: float) -> int:
+    """The whole strings a requirement of ``value`` asks for: rounded up, never down (4.2 -> 5, 4 -> 4); within
+    ``STRING_TOL`` above a whole number it is that number."""
+    return int(math.ceil(_num("strings", value) - STRING_TOL))
+
+
+def held_strings(backup: dict, floor: int | None, p_mw: float, e_mwh: float) -> int:
+    """The strings the load group holds: the backup's, or the held ``floor`` once the solved power ``p_mw`` and
+    usable energy ``e_mwh`` cover it (whole strings only, so rounded down), whichever is larger."""
+    if floor is None:
+        return backup["strings"]
+    covered = floor
+    for held, per in (
+        (p_mw, backup["string_mw"]),
+        (e_mwh, backup["e_usable_mwh_per_string"]),
+    ):
+        if per > 0:
+            covered = min(covered, int(math.floor(held / per + STRING_TOL)))
+    return max(backup["strings"], covered)
+
+
+def floor_cuts(table: Mapping) -> dict:
+    """The floor cuts a table's shortfalls propose: each short quantity of a group that holds a unit, at its
+    requirement (never above it; the strings rounded up, `strings_floor`). Empty when nothing is short."""
+    out = {}
+    for (group, key), cut in FLOOR_KEYS.items():
+        if not table["groups"][group]["units"]:
+            continue  # no store the LP could size: the table names the shortfall
+        q = table["groups"][group]["quantities"][key]
+        if q["short"]:
+            out[cut] = (
+                strings_floor(q["value"]) if key == "strings" else float(q["value"])
+            )
+    return out
 
 
 # ── the solved network ───────────────────────────────────────────────────────
@@ -661,7 +739,7 @@ def units_from_network(n, sizes: Mapping[str, float]) -> list[Unit]:
         if f"charger:{s}" not in sizes:
             continue
         try:
-            role = bess_roles.role_of(stores, s)
+            role, source = bess_roles.store_role_source(stores, s)
         except ValueError as exc:
             raise BessFourStageError(str(exc)) from None
         mh = stores.at[s, "min_hours"] if "min_hours" in stores.columns else None
@@ -680,6 +758,7 @@ def units_from_network(n, sizes: Mapping[str, float]) -> list[Unit]:
                 e_max_pu=float(stores.at[s, "e_max_pu"]),
                 s_x_mva=sizes.get(f"s_x:{s}", 0.0),
                 min_hours=mh,
+                role_derived=source == bess_roles.DERIVED,
             )
         )
     return out

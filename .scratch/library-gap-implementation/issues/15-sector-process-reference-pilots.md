@@ -3,7 +3,7 @@
 
 # LG-15: Map mining, ammonia, hydrogen and DC process data to existing example consumers
 
-Status: ready-for-agent
+Status: needs-info
 Type: research-and-implementation
 Priority: P2
 Group: R5
@@ -82,3 +82,9 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 Capacity/process engine changes need a separate reviewed plan. Public reference data does not substitute for a site flowsheet, production guarantee or control recipe.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Delivery record (2026-12-19, session for LG-15, base `cf5e8a0b`)
+
+Decision: H2/NH3 pilot **NEEDS INFO**. Blocking: no cleared source for H2 per t, Haber-Bosch electricity or NH3 energy content (only `haber-bosch.investment.*` are cleared). Owner question LG01-R1 (option B: clear the DEA-FUELS efficiency/input cells) sent to the coordinator; coordinator chose option A for this PR. No value admitted; no template, pack, pin or register change (before/after template output byte-identical, pinned in the new test).
+
+Delivered: [field-gap map](../research/15-sector-process-field-gap-map.md) and `pypsa-gui/backend/tests/test_lg15_ammonia_process_balance.py` (LG-15-01, -02, -03 met on the shipped numbers; LG-15-04 not exercised; LG-15-05 not met as written, follow-up and verbatim test in the map). Mining and DC stay research. Money year: no monetary value admitted (C2). Software tests do not establish independent domain calibration.

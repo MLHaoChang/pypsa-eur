@@ -3,7 +3,7 @@
 
 # LG-14: Add one bounded calibrated-model C&I demand profile set
 
-Status: ready-for-agent
+Status: in-review (PR pending)
 Type: research-and-implementation
 Priority: P2
 Group: R5
@@ -80,3 +80,21 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 No customer-meter accuracy claim, new universal profile kind or wholesale dataset download. Data-driven sizing is limited to the demonstrated profile consumer.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Comments
+
+### 2026-12-19 allowlist (session for PR `claude/lg14-comstock-profile`)
+
+Owner decision LG14-COMSTOCK (a): one ComStock cohort cleared, CC BY 4.0, attribution "NREL End-Use Load Profiles for the U.S. Building Stock, via OEDI; CC BY 4.0; modelled values aggregated and scaled by this application". Route: the existing `library` archetype of the load family. No new route, item kind, engine, migration or pack version; `index.csv`, the two synthetic CSVs and the defaults packs stay byte-identical.
+
+Files this PR may touch (nothing else):
+
+- this issue file
+- `.scratch/library-gap-implementation/lg14/` (new: source record, extraction recipe)
+- `pypsa-gui/backend/study_library/load_profiles/comstock_ma_office_*.csv` and `comstock_ma_office.json` (new)
+- `pypsa-gui/backend/services/profile_gen/load_archetypes.py`
+- `pypsa-gui/backend/tests/test_profile_gen_load_comstock.py` (new) and `pypsa-gui/backend/tests/fixtures/comstock_ma_office_cells.csv` (new)
+- `.scratch/library-gap-implementation/register/build_register.py` and the regenerated `source-consumer-register.json` (open PRs #2906 and #2911 also touch these; rebuild after they merge)
+- `doc/release-notes.d/claude-lg14-comstock-profile.md` (one fragment)
+
+Outsourced register rows P, Q and S touch none of these. UI word for "modelled" (`SeriesKit.provenanceWord`) is out of scope: a scope amendment if wanted.

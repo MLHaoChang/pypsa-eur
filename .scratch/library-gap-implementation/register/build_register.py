@@ -169,6 +169,40 @@ EXTRA_SOURCES = [
         ],
     },
     {
+        "source_id": "NL-DSO-LIANDER-2026-MS",
+        "title": "ACM Tarievenblad Liander elektriciteit 2026, MS rows 58-61",
+        "clearance_keys": ["NL-LIANDER-2026-MS"],
+        "rights": {
+            "record": "common",
+            "dated": "2026-12-19",
+            "clearance_keys": ["NL-LIANDER-2026-MS"],
+            "scope": {
+                "cleared_rows": [
+                    "2a Tarieven!58",
+                    "2a Tarieven!59",
+                    "2a Tarieven!60",
+                    "2a Tarieven!61",
+                ],
+                "uncleared_row_count": 25,
+                "uncleared_applied": False,
+                "source_file": "tarievenblad-liander-elektriciteit-2026.xlsx",
+                "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6",
+                "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
+            },
+        },
+        "admission": "common_shipped_partial",
+        "aliases": [],
+        "links": [
+            {
+                "status": "approved_apply",
+                "file": f"{LIB}/common.py",
+                "symbol": "nl-liander-2026-ms",
+                "tests": ["pypsa-gui/backend/tests/test_library_common_tariff.py"],
+                "note": "Complete network-tariff bill for Liander MS (contracted 136-2000 kW); scope limited to the four cleared rows. Eligibility is data only; enforcement is a follow-up issue.",
+            }
+        ],
+    },
+    {
         "source_id": "CAMPUS-ASSETS-2026-10-12",
         "title": "Campus asset reference costs (adopted 2026-10-12 proposal)",
         "rights": {
@@ -187,6 +221,25 @@ EXTRA_SOURCES = [
                     "pypsa-gui/backend/tests/test_library_defaults_pack_campus_reference.py"
                 ],
                 "note": "Transcribed into pack rows from 2026-10-23; the YAML hash is pinned in the manifest.",
+            }
+        ],
+    },
+    {
+        "source_id": "NREL-EULP-COMSTOCK-2025R3",
+        "title": "NREL/DOE End-Use Load Profiles, ComStock 2025 Release 3 (AMY 2018), Massachusetts medium offices",
+        "rights": {
+            "record": "common",
+            "evidence": "owner decision LG14-COMSTOCK (2026-12-19): .scratch/library-gap-implementation/lg14/SOURCE.md (release citation.txt and manifest.json state CC-BY-4.0; owner decision LG14-COMSTOCK, 2026-12-19, one cohort, attribution as in the sidecar)",
+        },
+        "admission": "common_shipped",
+        "aliases": [],
+        "links": [
+            {
+                "status": "reference_available",
+                "file": "pypsa-gui/backend/services/profile_gen/load_archetypes.py",
+                "symbol": "def _set_info(",
+                "tests": ["pypsa-gui/backend/tests/test_profile_gen_load_comstock.py"],
+                "note": "Five modelled month x daytype x hour shapes (electricity total, cooling, heating, other; natural gas) for one cohort, via the library archetype. Modelled, not meter data; clock inferred; not a new profile kind.",
             }
         ],
     },
@@ -383,6 +436,7 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
             }
         )
     for e in EXTRA_SOURCES:
+        used_clear.update(e.get("clearance_keys", []))
         links = [
             {
                 "status": l["status"],
@@ -464,7 +518,12 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
     gaps = [
         x["source_id"]
         for x in sorted(sources, key=lambda s: s["source_id"])
-        if x["admission"] in ("shipped_rights_gap", "common_shipped_partial")
+        if x["admission"] == "shipped_rights_gap"
+        or (
+            x["admission"] == "common_shipped_partial"
+            # A scope may state that no native consumer applies the uncleared rows: no open item.
+            and x["rights"]["scope"].get("uncleared_applied", True)
+        )
     ] + [
         f"{r['source_id']}@{r['pack_version']}"
         for r in regional

@@ -3,7 +3,7 @@
 
 # LG-08: Add one complete representable European tariff pilot
 
-Status: ready-for-agent
+Status: in-progress (PR for the Liander 2026 MS pilot; eligibility enforcement is follow-up 08a-tariff-eligibility-preflight.md)
 Type: research-and-implementation
 Priority: P1
 Group: R3
@@ -84,3 +84,7 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 Exact licence and native full-representability evidence are prerequisites. Conditional minute boundaries belong to ticket 10; weighted monthly peak support needs a separate reviewed engine brief.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Delivery record (2026-12-19)
+
+Owner decisions LG08-PILOT (D) and LG08-LIANDER (A). Pilot: Liander 2026, MS (1-20 kV), contracted above 136 kW and up to 2,000 kW (`nl-liander-2026-ms`, ACM tarievenblad sheet `2a Tarieven` rows 58-61). Energinet at 132/150 kV and the Danish DSO time-of-use candidate were rejected as not completely representable (`research/lg08-eu-tariff-pilot.md`). LG-08-01, -02, -04 and -05 executed in `test_library_common_tariff.py`; LG-08-03's expired-schedule half is the existing preflight behaviour and its eligibility half moves to `08a-tariff-eligibility-preflight.md` (GK B (105) T6). "Complete" means the network-tariff bill only: energy tax, VAT, metering and the connection service are excluded and stated in the item.

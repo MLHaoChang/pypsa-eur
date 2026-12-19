@@ -41,7 +41,7 @@ Certificate verification is always on, against the certifi bundle. A deployment 
 
 ## Egress proxy
 
-`PYPSA_GUI_LIVE_FETCH_PROXY=http://<host>:<port>` sends each request as `CONNECT <host>:443` through that proxy, with TLS end to end to the host. Proxy mode is opt-in only. The app resolves the host itself first and refuses unless every answer is a global address. When the proxy is unreachable or refuses, the fetch fails closed and never falls back to a direct connection.
+`PYPSA_GUI_LIVE_FETCH_PROXY=http://<host>:<port>` sends each request as `CONNECT <host>:443` through that proxy, with TLS end to end to the host. Proxy mode is opt-in only. The app resolves the host itself first and refuses unless every answer is a global address. When the proxy is unreachable or refuses, the fetch fails closed and never falls back to a direct connection. Only a plain `http://` proxy is supported: an `https://` proxy (TLS to the proxy), a proxy URL with credentials, a path or a query is refused before any lookup. The CONNECT reply must be a 2xx within the header limits below, with no bytes after it.
 
 **In proxy mode, the final IP check is delegated to the proxy.** The proxy resolves the host again, so the app cannot pin the address it connects to. The proxy must itself refuse private, loopback, link-local and cloud-metadata ranges. Every audit row records `egress_mode`. In direct mode it also records the pinned address; in proxy mode, the app-resolved addresses and the proxy.
 
@@ -63,4 +63,4 @@ The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_<NAME>`:
 | `REDIRECTS` | 3 |
 | `CONCURRENCY` | 4 per process |
 
-The model never sets them.
+The model never sets them. Every value must be a positive finite number, `REDIRECTS` is at most 3, and `DOC_BYTES` is at most the parser's smallest input cap (10 MB); the fetch core refuses to start otherwise.
