@@ -57,6 +57,11 @@ def role_of(frame: pd.DataFrame, name: str) -> str:
     return v
 
 
+class StoreRoleError(ValueError):
+    """A split Store's explicit role takes no smoothing while the Store is flagged ``smoothing_tier``
+    (`store_role_source`): bad input data, refused by name wherever the role is read (DC chain 73c)."""
+
+
 #: Where `store_role` found a Store's role.
 EXPLICIT, DERIVED, UNSET = "explicit", "smoothing_tier", "unset"
 
@@ -66,7 +71,7 @@ def store_role_source(stores: pd.DataFrame, name: str) -> tuple[str, str]:
     four-stage table and the sizing loop's BESS floor rows). An explicit ``eh_bess_role`` wins (``EXPLICIT``).
     Unset, a Store flagged ``smoothing_tier`` (`envelope_floors.tag_store`) is load side (``DERIVED``): its
     headroom and SOC band carry the smoothing slice. Otherwise unset (``UNSET``, reserve and shifting). An explicit
-    role without smoothing on a ``smoothing_tier`` Store is a contradiction and refused (ValueError) by name. The
+    role without smoothing on a ``smoothing_tier`` Store is a contradiction and refused (`StoreRoleError`) by name. The
     adequacy Monte Carlo reads a split Store's role here too (issue 73b): its storage walk, its pocket supply
     and its fingerprint."""
     from services.solver.envelope_floors import _flagged
@@ -75,7 +80,7 @@ def store_role_source(stores: pd.DataFrame, name: str) -> tuple[str, str]:
     tier = str(name) in _flagged(stores, "smoothing_tier")
     if role:
         if tier and SMOOTHING not in constraint_sets(role):
-            raise ValueError(
+            raise StoreRoleError(
                 f"Store {name}: {COLUMN} = '{role}' takes no smoothing, but the Store is flagged "
                 "smoothing_tier; set one of the two"
             )

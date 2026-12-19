@@ -89,6 +89,16 @@ def test_the_mc_walk_refuses_a_contradiction_by_name():
         snapshot_inputs(_split("generation_side", tier=True))
 
 
+def test_the_contradiction_is_a_store_role_error_and_an_unknown_role_is_not():
+    """DC 73c: the contradiction has its own ValueError subclass, so the grid-side snapshot can refuse the study on
+    it while its other refusals keep their scope note."""
+    with pytest.raises(R.StoreRoleError, match="Store bess: .* takes no smoothing"):
+        R.store_role_source(_split("generation_side", tier=True).stores, "bess")
+    with pytest.raises(ValueError, match="not a battery role") as e:
+        R.store_role_source(_split("bogus", tier=True).stores, "bess")
+    assert not isinstance(e.value, R.StoreRoleError)
+
+
 # ── the pocket's supply (services.adequacy.critical_feeders) ─────────────────
 
 
@@ -246,6 +256,50 @@ def test_readiness_names_a_derived_store_and_still_asks_for_a_role():
         _split("generation_side", tier=True)
     )  # contradiction: not derived
     assert _bess_roles(_split("load_side", tier=True))["missing"] == []
+
+
+def test_readiness_names_a_contradicted_store_and_never_shows_its_role_as_set():
+    """DC 73d: every engine refuses the contradiction by name, so readiness names it as a gap, never a set role."""
+    from services.adequacy.eh_readiness import _bess_roles
+
+    n = _split("generation_side", tier=True)
+    n.add("StorageUnit", "ups", bus="ac", carrier="battery", p_nom=1.0, max_hours=1.0)
+    n.storage_units[R.COLUMN] = "load_side"
+    r = _bess_roles(n)
+    assert r["units"] == {"bess": None, "ups": "load_side"}
+    assert (
+        r["missing"] == ["bess"]
+        and r["contradicted"] == ["bess"]
+        and "derived" not in r
+    )
+    # master's payload otherwise, byte for byte (literals read off master's _bess_roles)
+    assert _bess_roles(_split("generation_side")) == {
+        "units": {"bess": "generation_side"},
+        "missing": [],
+        "flagged": [],
+    }
+    assert _bess_roles(_split("both", tier=True)) == {
+        "units": {"bess": "both"},
+        "missing": [],
+        "flagged": [],
+    }
+    assert _bess_roles(_split("", tier=True)) == {
+        "units": {"bess": None},
+        "missing": ["bess"],
+        "flagged": [],
+        "derived": ["bess"],
+    }
+    assert _bess_roles(_split("")) == {
+        "units": {"bess": None},
+        "missing": ["bess"],
+        "flagged": [],
+    }
+    # a stale unknown value keeps today's None/missing path, never contradicted
+    assert _bess_roles(_split("bogus", tier=True)) == {
+        "units": {"bess": None},
+        "missing": ["bess"],
+        "flagged": [],
+    }
 
 
 def test_readiness_reads_a_storage_unit_battery_by_its_own_layout():
