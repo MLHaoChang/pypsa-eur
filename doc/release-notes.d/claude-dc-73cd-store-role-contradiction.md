@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A split battery Store on the grid side whose explicit role takes no smoothing while it is flagged `smoothing_tier` now refuses the adequacy study by name, as on the hub side, instead of certifying the study on an unbounded grid surplus (DC chain 73c). Other grid-side snapshot refusals keep their scope note.

@@ -819,6 +819,7 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
     """
     from services.adequacy.mc import snapshot_inputs
     from services.adequacy.occurrence import OutageRateError
+    from services.solver.bess_roles import StoreRoleError
     from services.adequacy.mc_zonal import (
         CommonMode,
         GridArea,
@@ -868,10 +869,11 @@ def _grid_areas(network, cfg, scope: FleetScope, hub_inputs):
                 why = ("no occurrence data (no unit in this grid area carries "
                        "a resolvable outage rate) — its Links see an "
                        "unbounded surplus (v1)")
-        except OutageRateError:
+        except (OutageRateError, StoreRoleError):
             # Review of PR #55: bad DATA on the grid side refuses the study,
             # exactly as it does on the hub side — falling back to an
-            # unbounded grid would certify on optimistic inputs.
+            # unbounded grid would certify on optimistic inputs. A split
+            # Store's contradictory battery role is bad data too (DC 73c).
             raise
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             why = (f"grid-side snapshot refused ({exc}) — its Links see an "

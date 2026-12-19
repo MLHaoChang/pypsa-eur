@@ -242,3 +242,22 @@ def test_a_refused_grid_snapshot_leaves_that_area_unsampled(monkeypatch):
     assert a["sampled"] is True
     assert b["sampled"] is False and "synthetic refusal" in b["reason"]
     assert b["capacity_mw"] is None and b["demand_peak_mw"] is None
+
+
+def test_a_contradictory_store_role_on_the_grid_side_refuses_the_study_by_name():
+    """DC 73c: a grid-side split Store whose explicit role takes no smoothing while it is flagged smoothing_tier
+    is bad data, as on the hub side: the study is refused by name, never certified on an unbounded grid."""
+    from services.solver import bess_roles as R
+    from services.solver.envelope_floors import tag_store
+    from services.solver.split_storage import migrate_storage_unit
+
+    n = two_grid_hub()
+    n.add("StorageUnit", "grid_bess", bus="grid_b", carrier="battery", p_nom=10.0, max_hours=2.0)
+    migrate_storage_unit(n, "grid_bess")
+    n.stores[R.COLUMN] = "generation_side"
+    tag_store(n, "grid_bess", smoothing_tier=True)
+    frozen = _freeze(n)
+    assert frozen.mc_error is not None and frozen.mc_error.startswith("MC snapshot refused: Store grid_bess: "
+                                                                      "eh_bess_role = 'generation_side' takes no smoothing")
+    assert frozen.mc_inputs is None and frozen.zonal_inputs is None
+    assert "unbounded surplus" not in frozen.mc_error

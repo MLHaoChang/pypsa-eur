@@ -89,6 +89,16 @@ def test_the_mc_walk_refuses_a_contradiction_by_name():
         snapshot_inputs(_split("generation_side", tier=True))
 
 
+def test_the_contradiction_is_a_store_role_error_and_an_unknown_role_is_not():
+    """DC 73c: the contradiction has its own ValueError subclass, so the grid-side snapshot can refuse the study on
+    it while its other refusals keep their scope note."""
+    with pytest.raises(R.StoreRoleError, match="Store bess: .* takes no smoothing"):
+        R.store_role_source(_split("generation_side", tier=True).stores, "bess")
+    with pytest.raises(ValueError, match="not a battery role") as e:
+        R.store_role_source(_split("bogus", tier=True).stores, "bess")
+    assert not isinstance(e.value, R.StoreRoleError)
+
+
 # ── the pocket's supply (services.adequacy.critical_feeders) ─────────────────
 
 
