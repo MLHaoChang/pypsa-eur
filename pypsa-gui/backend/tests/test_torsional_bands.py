@@ -353,3 +353,42 @@ def test_the_settings_view_hides_the_toggle_and_a_save_keeps_its_bytes(tmp_path)
     off = D._encode(HiresLoadSettings(seed=1), SmoothingSettings(torsional_shaping=False), False)["smoothing"]
     assert off["torsional_shaping"] is False
     assert D.parse({"load": {"seed": 1}, "smoothing": off})[1].torsional_shaping is False
+
+
+# -- the guards the mutant run pointed at -------------------------------------------------------------------------
+
+def test_a_band_reaching_zero_hz_is_not_shapeable():
+    assert "0 Hz" in L.shapeable(dict(BAND, f_lo_hz=0.0), DT)
+    assert L.shapeable(BAND, DT) is None
+
+
+def test_only_a_band_with_a_limit_that_can_be_built_is_shaped():
+    load = _square(7.0, 4.0)
+    s = SmoothingSettings(filter="band")
+    plain = L._target(load, DT, s, None)
+    for band in (dict(BAND, limit_mw=None), dict(BAND, f_lo_hz=0.0), dict(BAND, f_hi_hz=60.0)):
+        assert np.array_equal(L._target(load, DT, s, None, [band]), plain)
+    assert not np.array_equal(L._target(load, DT, s, None, [BAND]), plain)
+
+
+def test_the_band_stop_starts_in_steady_state():
+    flat = np.full(2000, 37.0)
+    out = L._target(flat, DT, SmoothingSettings(filter="band"), None, [BAND])
+    assert np.allclose(out, 37.0, atol=1e-9)
+
+
+def test_a_band_carries_its_note_as_the_reason():
+    rows = _run(_square(7.0, 4.0), SmoothingSettings(cutoff_hz=0.05),
+                [dict(BAND, machine="R", basis="no_row", limit_mw=None, note="no row here")]).torsional
+    assert rows[0]["reason"] == "no row here"
+
+
+def test_a_sourced_cut_looser_than_the_merged_one_is_not_named():
+    t = _cur(_row("pass_shaped"), floor=8.0)
+
+    def checks(p_sm):
+        smoothing = {"name": "smoothing", "ok": p_sm >= 9.0, "lever": "cut", "cut": {"p_floor_mw": 9.0}}
+        return [smoothing, slr._torsional(_n(), SimpleNamespace(torsional=t), {"p_sm": p_sm})]
+
+    first = _loop(checks)["rounds"][0]
+    assert first["cuts_after"] == {"p_floor_mw": 9.0} and "cut_sources" not in first

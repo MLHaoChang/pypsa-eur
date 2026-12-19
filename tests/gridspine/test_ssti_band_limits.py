@@ -124,3 +124,17 @@ def test_a_campus_without_modes_has_no_bands(tmp_path, monkeypatch):
 
     out, _ = _screens(tmp_path, monkeypatch, cap_spec())
     assert out.bands == []
+
+
+@pytest.mark.parametrize("kw,name", [({"clearance_hz": 0.0}, "clearance_hz"), ({"clearance_hz": -1.0}, "clearance_hz"),
+                                     ({"eps_pu": 0.0}, "eps_pu"), ({"eps_pu": -0.01}, "eps_pu")])
+def test_a_zero_or_negative_clearance_or_eps_refuses_by_name(kw, name):
+    args = {"clearance_hz": 1.0, **kw}
+    c = args.pop("clearance_hz")
+    with pytest.raises(ContractError, match=name):
+        su.band_limits(ROWS, {"G2": [18.0]}, c, clearance_assumed=False, **args)
+
+
+def test_an_empty_resonance_frame_flags_nothing():
+    empty = pd.DataFrame(columns=["case", "kind", "f_comp_hz", "verdict"])
+    assert su.band_limits(ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=empty)[0]["emt"] is False
