@@ -171,6 +171,25 @@ EXTRA_SOURCES = [
             }
         ],
     },
+    {
+        "source_id": "NREL-EULP-COMSTOCK-2025R3",
+        "title": "NREL/DOE End-Use Load Profiles, ComStock 2025 Release 3 (AMY 2018), Massachusetts medium offices",
+        "rights": {
+            "record": "common",
+            "evidence": "owner decision LG14-COMSTOCK (2026-12-19): .scratch/library-gap-implementation/lg14/SOURCE.md (release citation.txt and manifest.json state CC-BY-4.0; owner decision LG14-COMSTOCK, 2026-12-19, one cohort, attribution as in the sidecar)",
+        },
+        "admission": "common_shipped",
+        "aliases": [],
+        "links": [
+            {
+                "status": "reference_available",
+                "file": "pypsa-gui/backend/services/profile_gen/load_archetypes.py",
+                "symbol": "def _set_info(",
+                "tests": ["pypsa-gui/backend/tests/test_profile_gen_load_comstock.py"],
+                "note": "Five modelled month x daytype x hour shapes (electricity total, cooling, heating, other; natural gas) for one cohort, via the library archetype. Modelled, not meter data; clock inferred; not a new profile kind.",
+            }
+        ],
+    },
 ]
 
 
