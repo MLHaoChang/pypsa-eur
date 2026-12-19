@@ -314,6 +314,7 @@ def h2_output_mw_to_input_mw(boundary: ElectrolyserLifecycleBoundary, output_mw:
 # to another year. See the adjacent README.
 
 BATTERY_TECHNOLOGIES = frozenset({"li-ion-utility"})
+BATTERY_SOURCE_YEARS = (2025, 2030, 2035, 2040, 2050)   # a test pins these to the file
 _MONEY_NOTE = ("EUR 2020, real (source note: 2024 prices deflated by 0.84, ECB HICP); "
                "no conversion to nominal or to another year")
 _INVERTER_LIFE_YEARS = 10.0     # note L (B53): "Inverter replacement is expected every 10 years"
@@ -385,10 +386,19 @@ def available_battery_references() -> tuple[tuple[str, int], ...]:
     return tuple(sorted((e["technology"], e["projection_year"]) for e in _battery_catalogue()["entries"]))
 
 
-def load_battery_lifecycle_reference(technology: str, projection_year: int) -> BatteryReference:
-    data = _battery_catalogue()
+def check_battery_selector(technology: str, projection_year: int) -> None:
+    """The selector checks that need no file, so a missing file never hides a bad year."""
     if technology not in BATTERY_TECHNOLOGIES:
         raise DefaultsPackError(f"No battery reference for {technology}")
+    if projection_year not in BATTERY_SOURCE_YEARS:
+        raise BatteryReferenceRefusal(
+            "year_not_in_source", f"{technology} has source years {list(BATTERY_SOURCE_YEARS)}; "
+            f"{projection_year} is not one of them and is never interpolated or snapped")
+
+
+def load_battery_lifecycle_reference(technology: str, projection_year: int) -> BatteryReference:
+    check_battery_selector(technology, projection_year)
+    data = _battery_catalogue()
     rows = [e for e in data["entries"]
             if e["technology"] == technology and e["projection_year"] == projection_year]
     if len(rows) != 1:
@@ -410,7 +420,7 @@ def load_battery_lifecycle_reference(technology: str, projection_year: int) -> B
                                         f"{row['cells']['unit_power_mw']['value']} MW unit only"),
             cycle_life_status="reference_only_conditions_unstated",
             not_stated=list(_BATTERY_NOT_STATED))
-    except ValidationError:
+    except (ValidationError, KeyError, TypeError):
         raise DefaultsPackError("Battery reference file is malformed") from None
     return ref
 
@@ -503,6 +513,6 @@ def battery_replacement_parts(ref: BatteryReference, power_mw: float, energy_mwh
     cost = battery_system_cost(ref, power_mw, energy_mwh)
     return [{"part": "power", "cost_eur": cost.power_eur, "lifetime_years": _INVERTER_LIFE_YEARS,
              "source": "note L (B53) inverter replacement every 10 years"},
-            {"part": "energy", "cost_eur": cost.energy_eur + cost.epc_eur,
+            {"part": "energy", "cost_eur": cost.energy_eur,     # EPC is a one-off; the source gives no re-spend
              "lifetime_years": ref.cells["technical_lifetime_years"].value,
              "source": f"{ref.cells['technical_lifetime_years'].cell} technical lifetime"}]

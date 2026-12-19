@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -65,11 +66,15 @@ def main(src: str, out: str) -> None:
                     num = float(v.strip())
                 except ValueError:
                     raise SystemExit(f"{col}{row} is not numeric") from None
+                if not math.isfinite(num):
+                    raise SystemExit(f"{col}{row} is not a finite number")
                 src_text, v = v, (int(num) if num == int(num) else num)
             elif isinstance(v, (int, float)) and not isinstance(v, bool):
                 src_text = None
             else:
                 raise SystemExit(f"{col}{row} is not numeric")
+            if not math.isfinite(v):
+                raise SystemExit(f"{col}{row} is not a finite number")
             label = str(ws[f"B{row}"].value).strip()
             if want.lower() not in label.lower():
                 raise SystemExit(f"B{row} label {label!r} lacks {want!r}")

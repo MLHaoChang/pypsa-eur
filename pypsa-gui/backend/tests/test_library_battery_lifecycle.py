@@ -170,6 +170,18 @@ def test_the_extractor_fails_closed_on_a_text_cell_that_will_not_parse(
     with pytest.raises(SystemExit, match="D13 is not numeric"):
         mod.main(str(src), str(tmp_path / "bad.json"))
     assert not (tmp_path / "bad.json").exists()
+    for text in ("nan", "inf", "-inf", "NaN"):  # text that parses to a non-finite float
+        ws["D13"] = text
+        wb.save(src)
+        monkeypatch.setattr(mod, "SHA", hashlib.sha256(src.read_bytes()).hexdigest())
+        with pytest.raises(SystemExit, match="D13 is not a finite number"):
+            mod.main(str(src), str(tmp_path / "bad.json"))
+    ws["D13"] = float("inf")  # and a real non-finite number
+    wb.save(src)
+    monkeypatch.setattr(mod, "SHA", hashlib.sha256(src.read_bytes()).hexdigest())
+    with pytest.raises(SystemExit, match="D13 is not (numeric|a finite number)"):
+        mod.main(str(src), str(tmp_path / "bad.json"))
+    assert not (tmp_path / "bad.json").exists()
 
 
 # ── LG-06-01 power/energy/EPC ────────────────────────────────────────────────
@@ -289,7 +301,7 @@ def test_replacement_parts_with_the_callers_own_fom():
     parts = R.battery_replacement_parts(_ref(2025), 2, 8, fom="own")
     assert [(p["part"], p["cost_eur"], p["lifetime_years"]) for p in parts] == [
         ("power", pytest.approx(172_000.0), 10.0),
-        ("energy", pytest.approx(1_960_000.0), 15),
+        ("energy", pytest.approx(760_000.0), 15),
     ]
 
 
@@ -301,8 +313,10 @@ def test_lg_06_03_replacement_schedule_and_pv_match_a_hand_cashflow():
     power, energy = (
         AssetPart(p["part"], p["cost_eur"], p["lifetime_years"], 0.0) for p in parts
     )
+    # the one-off EPC is part of the purchase and never re-bought (infinite lifetime)
+    epc = AssetPart("epc", 1_200_000.0, float("inf"), 0.0)
     bess = AssetFinance(
-        "bess", "StorageUnit", 2_132_000.0, 15.0, "battery", (power, energy)
+        "bess", "StorageUnit", 2_132_000.0, 15.0, "battery", (power, energy, epc)
     )
     key = "asset:fom:StorageUnit:bess"
     case = FinanceCase(
@@ -343,7 +357,7 @@ def test_lg_06_03_replacement_schedule_and_pv_match_a_hand_cashflow():
     # energy part (15 y) in 2044; the 25-year axis ends before a second energy replacement.
     assert schedule(case, tl) == (
         Replacement(2039, "bess", "power", 172_000.0, "part_lifetimes"),
-        Replacement(2044, "bess", "energy", 1_960_000.0, "part_lifetimes"),
+        Replacement(2044, "bess", "energy", 760_000.0, "part_lifetimes"),
         Replacement(2049, "bess", "power", 172_000.0, "part_lifetimes"),
     )
     layer = (
@@ -354,7 +368,7 @@ def test_lg_06_03_replacement_schedule_and_pv_match_a_hand_cashflow():
         ),
     )
     r = run_case(case, layers=layer)
-    hand = {2039: 172_000.0, 2044: 1_960_000.0, 2049: 172_000.0}
+    hand = {2039: 172_000.0, 2044: 760_000.0, 2049: 172_000.0}
     for year, amount in hand.items():
         assert r.op.replacement[r.tl.index(year)] == pytest.approx(amount)
     assert float(r.op.replacement.sum()) == pytest.approx(
@@ -526,3 +540,78 @@ def test_an_unknown_battery_technology_is_not_a_year_refusal():
     ) as e:
         R.load_battery_lifecycle_reference("lfp-home", 2025)
     assert not isinstance(e.value, R.BatteryReferenceRefusal)
+
+
+def test_source_years_constant_equals_the_file_and_a_bad_year_beats_a_missing_file(
+    monkeypatch, tmp_path
+):
+    assert R.BATTERY_SOURCE_YEARS == tuple(
+        y for _, y in R.available_battery_references()
+    )
+    monkeypatch.setattr(R, "_BATTERY_FILE", tmp_path / "gone.json")
+    with pytest.raises(R.BatteryReferenceRefusal) as e:  # not a 200 "unavailable"
+        C.reference_detail("li-ion-utility", 2032)
+    assert e.value.kind == "year_not_in_source"
+    assert C.reference_detail(
+        "li-ion-utility", 2030
+    ).battery_unavailable  # a source year still says unavailable
+
+
+def test_a_malformed_file_with_a_matching_sha_is_unavailable_not_a_crash(
+    monkeypatch, tmp_path
+):
+    for broken in (
+        lambda d: d["entries"][0].pop("currency"),  # KeyError
+        lambda d: d["entries"][0]["cells"]["cycle_life"].pop(
+            "value"
+        ),  # ValidationError
+        lambda d: d["entries"][0].update(cells=None),  # TypeError
+    ):
+        data = json.loads(FILE.read_text(encoding="utf-8"))
+        broken(data)
+        bad = tmp_path / "m.json"
+        bad.write_text(json.dumps(data), encoding="utf-8")
+        monkeypatch.setattr(R, "_BATTERY_FILE", bad)
+        monkeypatch.setattr(
+            R, "_BATTERY_SHA256", hashlib.sha256(bad.read_bytes()).hexdigest()
+        )
+        with pytest.raises(DefaultsPackError, match="malformed"):
+            R.load_battery_lifecycle_reference("li-ion-utility", 2025)
+        d = C.reference_detail("li-ion-utility", 2025)
+        assert d.battery is None and "malformed" in d.battery_unavailable
+
+
+def test_the_chat_payload_keeps_the_guard_fields_through_the_truncation():
+    from harness.results import _truncate_result
+    from services import chat_tools
+
+    shown = _truncate_result(chat_tools.get_library_reference("li-ion-utility", 2025))
+    assert "_truncated" not in shown and len(json.dumps(shown)) < 4000
+    b = shown["battery"]
+    assert b["cycle_life_status"] == "reference_only_conditions_unstated"
+    assert b["aggregate_investment_scope"] == "3 MWh / 1.5 MW unit only"
+    assert (
+        len(b["not_stated"]) == 4
+        and "note S" in b["not_stated"][0]
+        and "note O" in b["not_stated"][3]
+    )
+    assert (b["currency"], b["currency_year"], b["price_basis"]) == (
+        "EUR",
+        2020,
+        "real",
+    )
+    assert (
+        "0.84" in b["money_note"]
+        and b["licence"] == "CC-BY-4.0"
+        and "Danish Energy Agency" in b["attribution"]
+    )
+    assert b["cells"]["energy_component_meur_per_mwh"] == {
+        "cell": "D25",
+        "value": ROW25[2025],
+        "unit": "MEUR2020/MWh",
+    }
+    assert {"N_fixed_om", "O_variable_om", "S_cycle_life"} == set(b["source_notes"])
+    assert (
+        "B42" in b["source_notes_not_shown"]
+        and "all replacement" in b["source_notes"]["O_variable_om"]["text"]
+    )

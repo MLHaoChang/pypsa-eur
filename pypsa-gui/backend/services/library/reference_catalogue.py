@@ -174,6 +174,7 @@ def reference_detail(technology: str, projection_year: int,
     """One reference beside the pack value it would otherwise be; raises `DefaultsPackError`
     for a selector the reader does not hold."""
     if technology in R.BATTERY_TECHNOLOGIES:      # before the europe load: no pack row exists
+        R.check_battery_selector(technology, projection_year)   # year first: a missing file hides nothing
         battery, battery_unavailable = None, None
         try:
             battery = R.load_battery_lifecycle_reference(technology, projection_year)
