@@ -372,6 +372,55 @@ def test_catalogue_change_checks_the_inventory_and_the_tool_list_vitests(
     assert "frontend tool-list tests: pass" in res.stdout
 
 
+REG = ".scratch/library-gap-implementation/register/source-consumer-register.json"
+
+
+def overlapping_register(repos):
+    remote, clone = repos
+    git(remote, "checkout", "-q", "master")
+    commit(
+        remote,
+        {
+            REG: '{\n  "audited_master": "abc",\n  "a": 1,\n  "m": 2,\n  "z": 3\n}\n',
+            "pypsa-gui/backend/keep": "",
+        },
+        "add register",
+    )
+    git(remote, "branch", "-f", "pr", "master")
+    git(clone, "pull", "-q")
+    commit(
+        remote,
+        {REG: '{\n  "audited_master": "abc",\n  "a": 0,\n  "m": 2,\n  "z": 3\n}\n'},
+        "master register",
+    )
+    publish_pr(
+        remote,
+        {REG: '{\n  "audited_master": "abc",\n  "a": 1,\n  "m": 2,\n  "z": 4\n}\n'},
+    )
+    return clone
+
+
+@pytest.mark.parametrize(("code", "verdict"), [(0, 0), (1, 1)])
+def test_register_overlap_is_decided_by_the_register_check(
+    repos, tmp_path, code, verdict
+):
+    """REGISTER-OVERLAP-1: a register-only overlap passes when, on the trial
+    merge, build_register.py --check and the register tests pass."""
+    clone = overlapping_register(repos)
+    res = run(clone, PREMERGE_PYTHON=fake_python(tmp_path, code))
+    out = res.stdout + res.stderr
+    assert res.returncode == verdict, out
+    assert f"register   {REG}" in res.stdout
+    assert "build_register.py --root . --master abc" in res.stdout
+    if code == 0:
+        assert "test_library_source_register.py" in res.stdout
+        assert "waived      register overlap (1 file(s))" in res.stdout
+    else:
+        assert "register: FAIL" in res.stdout
+        assert "overlap: 1 register file" in res.stdout
+    assert git(clone, "worktree", "list").count("\n") == 0
+
+
 def test_a_failing_tool_list_vitest_blocks(repos, tmp_path):
     remote, clone = repos
     publish_pr(
