@@ -980,3 +980,32 @@ def test_a_compact_iso_fetch_date_is_refused():
     with pytest.raises(C.CaisoOasisError) as e:
         C.check_fetched("20261218", now)
     assert e.value.kind == "caiso_bad_request"
+
+
+def test_refusal_messages_name_a_missing_market_type_and_item():
+    def message(raw, market="DAM"):
+        with pytest.raises(C.CaisoOasisError) as e:
+            parse(raw, market)
+        return e.value.message
+
+    no_market = dam().replace(b",DAM,", b",,", 1)
+    assert "(none)" in message(no_market)
+    no_type = dam().replace(b",LMP,LMP_PRC,", b",,LMP_PRC,", 1)
+    assert "LMP_TYPE (none) with XML_DATA_ITEM LMP_PRC" in message(no_type)
+    no_item = dam().replace(b",LMP,LMP_PRC,", b",LMP,,", 1)
+    assert "LMP_TYPE LMP with XML_DATA_ITEM (none)" in message(no_item)
+
+
+def test_the_stored_locator_carries_the_whole_source_segment():
+    loc = C._locator(parse(dam()))
+    assert (
+        '[{"resolution":"PT1H","from":"2024-03-05T08:00Z","to":"2024-03-06T08:00Z"}]'
+        in loc
+    )
+
+
+def test_check_fetched_uses_the_clock_it_is_given():
+    now = datetime(2020, 1, 1, tzinfo=UTC)
+    assert C.check_fetched(None, now) == "2020-01-01"
+    with pytest.raises(C.CaisoOasisError):
+        C.check_fetched("2021-01-01", now)
