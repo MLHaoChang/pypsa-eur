@@ -26,7 +26,7 @@ from services.library.defaults_pack.loader import (
 
 TYPED = "2026-10-22"
 LATEST = "2026-12-19"      # LG-05 PR2: the cables' r_basis (2026-12-18: DC review 08 filter price)
-LATEST_REGIONAL = "2026-10-26"      # money-year 01: the seed tariffs converted to 2025 money
+LATEST_REGIONAL = "2026-12-20"      # LG-18: the newest typed regional version (CCGT rows added)
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 
 

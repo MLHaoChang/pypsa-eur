@@ -195,6 +195,24 @@
       "technologies": 113,
       "values_rows": 418,
       "version": "2026-12-19"
+    },
+    {
+      "region": "ca_federal",
+      "technologies": 4,
+      "values_rows": 13,
+      "version": "2026-12-20+ca_federal"
+    },
+    {
+      "region": "uk",
+      "technologies": 4,
+      "values_rows": 13,
+      "version": "2026-12-20+uk"
+    },
+    {
+      "region": "us_federal",
+      "technologies": 4,
+      "values_rows": 9,
+      "version": "2026-12-20+us_federal"
     }
   ],
   "reference_snapshots": 24,
@@ -220,6 +238,13 @@
         "source_cells_rows": 12,
         "values_rows": 9,
         "version": "2026-10-26+ca_federal"
+      },
+      {
+        "base": "2026-12-19",
+        "currency": "CAD",
+        "source_cells_rows": 17,
+        "values_rows": 13,
+        "version": "2026-12-20+ca_federal"
       }
     ],
     "uk": [
@@ -243,6 +268,13 @@
         "source_cells_rows": 15,
         "values_rows": 9,
         "version": "2026-10-26+uk"
+      },
+      {
+        "base": "2026-12-19",
+        "currency": "GBP",
+        "source_cells_rows": 21,
+        "values_rows": 13,
+        "version": "2026-12-20+uk"
       }
     ],
     "us_federal": [
@@ -266,6 +298,13 @@
         "source_cells_rows": 9,
         "values_rows": 6,
         "version": "2026-10-26+us_federal"
+      },
+      {
+        "base": "2026-12-19",
+        "currency": "USD",
+        "source_cells_rows": 13,
+        "values_rows": 9,
+        "version": "2026-12-20+us_federal"
       }
     ]
   },

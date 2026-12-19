@@ -292,6 +292,7 @@ def test_pricing_stamps_the_regional_source_and_never_the_eu_one(with_region):
 REGIONS = {"ca_federal": "CAD", "uk": "GBP", "us_federal": "USD"}
 SHIPPED = "2026-10-22"
 LATEST = "2026-10-26"      # money-year 01: the regional packs re-based on the 2025-money EU pack
+NEWEST = "2026-12-20"      # LG-18: the same rows plus the combined-cycle rows, on the 2026-12-19 EU base
 CLEARANCE = "2026-10-21, coordinator-relayed (decision G2)"
 SOURCE_IDS = {"ca_federal": "cost_canada_cer_ef2026", "uk": "cost_uk_desnz_2025",
               "us_federal": "cost_eia_reference_plants"}
@@ -312,8 +313,8 @@ def test_the_three_regions_ship_with_their_currency_and_are_not_versions(shipped
     assert BASE in D.available_versions() and not any("+" in v for v in D.available_versions())
     for region, currency in REGIONS.items():
         pack = D.load_defaults_pack(region=region)
-        assert pack.version == f"{LATEST}+{region}"
-        assert pack.region_info.currency == currency and pack.region_info.base_version == LATEST
+        assert pack.version == f"{NEWEST}+{region}"
+        assert pack.region_info.currency == currency and pack.region_info.base_version == "2026-12-19"
         for v in pack.cost_values:
             if v.currency is not None:
                 assert v.currency == currency and v.unit.startswith(currency + "/")
@@ -326,9 +327,9 @@ def test_regional_hashes_are_pinned_and_the_eu_pins_are_unchanged(shipped_caches
     regional = json.loads((FIXTURES / "regional_pack_hashes.json").read_text())[
         "generic_defaults_regional"]
     # the 2026-10-21 versions are legacy (untyped, GS-2b) and stay pinned beside the typed ones
-    assert set(regional) == {f"{d}+{r}" for r in REGIONS for d in ("2026-10-21", SHIPPED, LATEST)}
+    assert set(regional) == {f"{d}+{r}" for r in REGIONS for d in ("2026-10-21", SHIPPED, LATEST, NEWEST)}
     for region in REGIONS:
-        for date in ("2026-10-21", SHIPPED, LATEST):
+        for date in ("2026-10-21", SHIPPED, LATEST, NEWEST):
             pack = D.load_defaults_pack(date, region=region)
             assert pack.hash == regional[pack.version]
             assert pack.region_info.base_hash == \
@@ -363,7 +364,7 @@ def test_every_regional_row_cites_its_source_table_money_year_and_mapping(shippe
 
 def test_source_cells_back_every_regional_row(shipped_caches):
     for region in REGIONS:
-        pack = D.load_defaults_pack(region=region)
+        pack = D.load_defaults_pack(LATEST, region=region)
         path = D.VERSIONS_DIR / f"{SHIPPED}+{region}" / "source_cells.csv"
         with path.open(encoding="utf-8", newline="") as fh:
             cells = list(csv.DictReader(fh))

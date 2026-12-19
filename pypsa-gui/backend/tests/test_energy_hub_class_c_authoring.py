@@ -200,6 +200,7 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
                     "2026-10-25",                                            # MONEY-YEAR-1 relabel
                     "2026-10-26", "2026-10-26+ca_federal", "2026-10-26+uk",   # money-year 01
                     "2026-10-26+us_federal",
+                    "2026-12-20+ca_federal", "2026-12-20+uk", "2026-12-20+us_federal",   # LG-18
                     "2026-10-30",                                            # AS-02 split storage
                     "2026-11-06",                                            # campus 220/110 kV
                     "2026-11-07",                                            # DC-05 power architecture

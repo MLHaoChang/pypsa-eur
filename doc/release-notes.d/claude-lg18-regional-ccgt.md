@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The UK, Canada and US regional defaults packs gain combined-cycle gas rows in their own currency (new versions `2026-12-20+<region>`: overnight cost, fixed and variable O&M, and where the source states one the lifetime). Older regional versions are unchanged; a money row a region still lacks refuses by name and is never taken from EUR.
