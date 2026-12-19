@@ -129,6 +129,17 @@ def redact_url(url: str | None, key: bytes) -> str | None:
 _URL_IN_TEXT = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'\"<>]+")
 
 
+def _redact_text(text: str | None, key: bytes) -> str | None:
+    """Free text bound for an audit column: every URL in it through `redact_url`,
+    then, if an `@` is left, everything up to the last `@` dropped (§8)."""
+    if text is None:
+        return None
+    text = _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0), key), text)
+    if "@" in text:
+        text = "<userinfo>@" + text.rsplit("@", 1)[1]
+    return text
+
+
 class RedactQueries(logging.Filter):
     """Rewrites every URL in a log record through `redact_url` (§8)."""
 
@@ -334,6 +345,11 @@ def _row(
     )
     if params_json is not None and len(params_json) > _MAX_PARAMS:
         params_json = json.dumps({"truncated": True})
+    # Security review of #2901, finding (1): `detail` and every other free-text
+    # column go through the same redaction as the URL.
+    fields = {
+        k: _redact_text(v, key) if isinstance(v, str) else v for k, v in fields.items()
+    }
     return LiveFetchAudit(
         id=uuid.uuid4(),
         attempt_id=attempt_id,
