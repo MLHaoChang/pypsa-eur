@@ -3,7 +3,7 @@
 
 # LG-05b Test a DGS export with both a library cable and a harmonic filter
 
-Status: needs-triage
+Status: done (#PR)
 Review: GK A
 Blocked by: 05
 Size: S
