@@ -13,6 +13,7 @@ mapping carries it), the critical-feeder rows take the feeder as out, and
 the reserve margin leaves the asset unpriceable — each naming the asset and
 the basis.
 """
+
 from __future__ import annotations
 
 import typing
@@ -54,11 +55,27 @@ def _gen_net(basis: object = "EFORd") -> pypsa.Network:
     n.set_snapshots(pd.date_range("2030-01-01", periods=8, freq="h"))
     n.add("Bus", "b", carrier="AC")
     n.add("Carrier", "gas")
-    n.add("Generator", "good", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=10.0, outage_rate_value=0.1, outage_rate_basis="EFORd",
-          mttr_hours=24.0)
-    n.add("Generator", "imported", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=12.0, outage_rate_value=0.08, mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "good",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
+    n.add(
+        "Generator",
+        "imported",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=12.0,
+        outage_rate_value=0.08,
+        mttr_hours=24.0,
+    )
     n.generators.at["imported", "outage_rate_basis"] = basis
     n.add("Load", "l", bus="b", p_set=150.0)
     return n
@@ -66,10 +83,11 @@ def _gen_net(basis: object = "EFORd") -> pypsa.Network:
 
 def _named(msg: str, asset: str, basis: str) -> None:
     assert asset in msg and f"'{basis}'" in msg, msg
-    assert "[0, 1)" not in msg, msg      # not the rate-range refusal
+    assert "[0, 1)" not in msg, msg  # not the rate-range refusal
 
 
 # ── the rule and its one list ─────────────────────────────────────────────
+
 
 def test_the_schema_literal_is_the_one_list():
     """B1: the typed schema refuses exactly what the engines refuse."""
@@ -100,13 +118,13 @@ def test_a_missing_row_is_never_refused():
 
 @pytest.mark.parametrize("basis", REFUSED)
 def test_preflight_says_refused_not_assumed(basis):
-    msgs = validate_outage_params(
-        resolve_outage_params(_gen_net(basis), "generators"))
+    msgs = validate_outage_params(resolve_outage_params(_gen_net(basis), "generators"))
     (m,) = [m for m in msgs if "imported" in m and "outage-rate basis" in m]
     assert f"'{basis}'" in m and "refused" in m and "assuming FOR" not in m
 
 
 # ── engines: raise, naming asset and basis ────────────────────────────────
+
 
 @pytest.mark.parametrize("basis", REFUSED)
 def test_copt_walk_refuses(basis):
@@ -128,9 +146,17 @@ def test_mc_generators_refuse(basis):
 def test_mc_storage_refuses(basis):
     n = _gen_net("EFORd")
     n.add("Carrier", "battery")
-    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=20.0,
-          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
-          mttr_hours=12.0)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom=20.0,
+        max_hours=2.0,
+        marginal_cost=1.0,
+        outage_rate_value=0.1,
+        mttr_hours=12.0,
+    )
     n.storage_units.at["bat", "outage_rate_basis"] = basis
     with pytest.raises(OutageBasisError) as ei:
         MC.snapshot_inputs(n)
@@ -165,9 +191,11 @@ def test_copt_route_answers_422_naming_asset_and_basis(client, install_network):
     _named(r.json()["detail"], "imported", "EAF")
 
 
-def test_mc_route_answers_422_naming_asset_and_basis(client, install_network,
-                                                     session_state):
+def test_mc_route_answers_422_naming_asset_and_basis(
+    client, install_network, session_state
+):
     import dataclasses
+
     install_network(_gen_net("EUOF"))
     st = session_state(client)
     st["solver_config"] = dataclasses.replace(st["solver_config"], voll=1000.0)
@@ -178,13 +206,15 @@ def test_mc_route_answers_422_naming_asset_and_basis(client, install_network,
 
 # ── critical feeders: taken as out, the reason names the basis ────────────
 
+
 @pytest.mark.parametrize("basis", REFUSED)
 def test_critical_feeder_is_not_read(basis):
     n = _hub_with_one_critical_feeder()
     n.links["outage_rate_basis"] = ""
     n.links.at["crit_feeder", "outage_rate_basis"] = basis
-    (r,) = critical_feeder_rows(n, hub_buses=["island", "crit"],
-                                import_links=["import_poc"])
+    (r,) = critical_feeder_rows(
+        n, hub_buses=["island", "crit"], import_links=["import_poc"]
+    )
     assert r["model"] == NO_OUTAGE_DATA and r["q"] is None
     assert r["pocket_unavailability"] == 1.0
     _named(r["reason"], "", basis)
@@ -195,18 +225,21 @@ def test_critical_feeder_with_a_valid_basis_is_read():
     n = _hub_with_one_critical_feeder()
     n.links["outage_rate_basis"] = ""
     n.links.at["crit_feeder", "outage_rate_basis"] = "FOR"
-    (r,) = critical_feeder_rows(n, hub_buses=["island", "crit"],
-                                import_links=["import_poc"])
+    (r,) = critical_feeder_rows(
+        n, hub_buses=["island", "crit"], import_links=["import_poc"]
+    )
     assert r["model"] != NO_OUTAGE_DATA and r["q"] == 0.01
 
 
 # ── reserve margin: unpriceable, the message names asset and basis ────────
 
+
 @pytest.mark.parametrize("basis", REFUSED)
 def test_margin_leaves_the_generator_unpriceable(basis):
     said: list[str] = []
-    facts = reserve_margin_facts(_gen_net(basis), SolverConfig(reserve_margin=0.2),
-                                 emit=said.append)
+    facts = reserve_margin_facts(
+        _gen_net(basis), SolverConfig(reserve_margin=0.2), emit=said.append
+    )
     assert "imported" in facts["unpriceable"]
     assert "imported" not in {r["name"] for r in facts["stash"]["assets"]}
     (m,) = said
@@ -220,19 +253,27 @@ def test_margin_leaves_the_generator_unpriceable(basis):
 def test_margin_leaves_the_storage_unpriceable(basis):
     n = _gen_net("EFORd")
     n.add("Carrier", "battery")
-    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=20.0,
-          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
-          mttr_hours=12.0)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom=20.0,
+        max_hours=2.0,
+        marginal_cost=1.0,
+        outage_rate_value=0.1,
+        mttr_hours=12.0,
+    )
     n.storage_units.at["bat", "outage_rate_basis"] = basis
     said: list[str] = []
-    facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2),
-                                 emit=said.append)
+    facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
     assert "bat" in facts["unpriceable"]
     (m,) = said
     assert "bat" in m and f"'{basis}'" in m
 
 
 # ── imported via netCDF ───────────────────────────────────────────────────
+
 
 def test_a_netcdf_round_trip_is_refused(tmp_path):
     path = tmp_path / "imported.nc"
@@ -258,8 +299,11 @@ def test_a_netcdf_round_trip_of_an_unset_basis_reads_as_unset(tmp_path):
 
 # ── the import path reads a basis as the typed schema does (E2) ───────────
 
-@pytest.mark.parametrize("value", ["for", " FOR", "FOR ", "EAF", "", " ",
-                                   "nan", "None", None, "FOR", "EFORd"])
+
+@pytest.mark.parametrize(
+    "value",
+    ["for", " FOR", "FOR ", "EAF", "", " ", "nan", "None", None, "FOR", "EFORd"],
+)
 def test_import_reading_matches_the_typed_schema(value):
     try:
         typed = ("accepted", TypeAdapter(S.OutageBasis).validate_python(value))
@@ -279,6 +323,7 @@ def test_import_reading_matches_the_typed_schema(value):
 
 
 # ── rbd: fails closed, the note names the basis (E6) ──────────────────────
+
 
 @pytest.mark.parametrize("basis", REFUSED)
 def test_rbd_component_fails_closed_naming_the_basis(basis):
@@ -308,9 +353,17 @@ MASTER = {
 def test_valid_and_unset_bases_match_master(basis):
     n = _gen_net(basis)
     n.add("Carrier", "battery")
-    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=20.0,
-          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
-          mttr_hours=12.0)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom=20.0,
+        max_hours=2.0,
+        marginal_cost=1.0,
+        outage_rate_value=0.1,
+        mttr_hours=12.0,
+    )
     n.storage_units.at["bat", "outage_rate_basis"] = basis
     units, res, _ = C.fleet_and_residual(n)
     d = C.build_copt(units)
@@ -329,6 +382,7 @@ def test_valid_and_unset_bases_match_master(basis):
 
 # ── order: the basis gate runs ahead of the rate gate at each site (E7) ───
 
+
 def _both_bad(n, df, name):
     df.at[name, "outage_rate_value"] = 1.5
     df.at[name, "outage_rate_basis"] = "EAF"
@@ -338,9 +392,17 @@ def _both_bad(n, df, name):
 def _storage_net():
     n = _gen_net("EFORd")
     n.add("Carrier", "battery")
-    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=20.0,
-          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
-          mttr_hours=12.0)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom=20.0,
+        max_hours=2.0,
+        marginal_cost=1.0,
+        outage_rate_value=0.1,
+        mttr_hours=12.0,
+    )
     return n
 
 
@@ -348,18 +410,30 @@ def _storage_net():
 def test_a_row_with_both_faults_is_refused_for_its_basis(site):
     if site == "copt":
         n = _gen_net("EFORd")
-        run, name = (lambda: C.fleet_and_residual(_both_bad(n, n.generators, "imported"))), "imported"
+        run, name = (
+            (lambda: C.fleet_and_residual(_both_bad(n, n.generators, "imported"))),
+            "imported",
+        )
     elif site == "mc_storage":
         n = _storage_net()
-        run, name = (lambda: MC.snapshot_inputs(_both_bad(n, n.storage_units, "bat"))), "bat"
+        run, name = (
+            (lambda: MC.snapshot_inputs(_both_bad(n, n.storage_units, "bat"))),
+            "bat",
+        )
     elif site == "import_link":
         n = _hub()
         n.links["outage_rate_basis"] = ""
-        run, name = (lambda: sampled_fleet(_both_bad(n, n.links, "grid_import"))), "grid_import"
+        run, name = (
+            (lambda: sampled_fleet(_both_bad(n, n.links, "grid_import"))),
+            "grid_import",
+        )
     else:
         n = _fuel_cell(_hub(), data=(0.05, 24.0))
         n.links["outage_rate_basis"] = ""
-        run, name = (lambda: sampled_fleet(_both_bad(n, n.links, "fuel_cell"))), "fuel_cell"
+        run, name = (
+            (lambda: sampled_fleet(_both_bad(n, n.links, "fuel_cell"))),
+            "fuel_cell",
+        )
     with pytest.raises(OutageBasisError) as ei:
         run()
     _named(str(ei.value), name, "EAF")
@@ -376,10 +450,12 @@ def test_margin_names_the_basis_before_the_rate():
 
 # ── margin import Link, and the truncated lists (E7 survivors) ────────────
 
+
 @pytest.mark.parametrize("basis", REFUSED)
 def test_margin_leaves_an_import_link_unpriceable(basis):
     from tests.test_margin_import_cap import _cfg
     from tests.test_margin_import_cap import _net as _poc_net
+
     n = _poc_net()
     n.links.at["poc", "outage_rate_basis"] = basis
     said: list[str] = []
@@ -395,21 +471,29 @@ def test_margin_leaves_an_import_link_unpriceable(basis):
 @pytest.mark.parametrize("k,cut", [(10, False), (11, True)])
 def test_refuse_bases_lists_ten_then_cuts(k, cut):
     from services.adequacy.occurrence import refuse_bases
+
     bad = [f"g{i} (basis 'EAF')" for i in range(k)]
     with pytest.raises(OutageBasisError) as ei:
         refuse_bases(bad, "generator(s)")
     msg = str(ei.value)
     assert f"on {k} generator(s)" in msg and ("…" in msg) is cut
     assert "g9 (basis 'EAF')" in msg and "g10 (basis" not in msg
-    refuse_bases([], "generator(s)")          # nothing to refuse: no raise
+    refuse_bases([], "generator(s)")  # nothing to refuse: no raise
 
 
 @pytest.mark.parametrize("k,cut", [(20, False), (21, True)])
 def test_margin_lists_twenty_refused_bases_then_cuts(k, cut):
     n = _gen_net("EFORd")
     for i in range(k):
-        n.add("Generator", f"x{i:02d}", bus="b", carrier="gas", p_nom=1.0,
-              outage_rate_value=0.05, mttr_hours=24.0)
+        n.add(
+            "Generator",
+            f"x{i:02d}",
+            bus="b",
+            carrier="gas",
+            p_nom=1.0,
+            outage_rate_value=0.05,
+            mttr_hours=24.0,
+        )
         n.generators.at[f"x{i:02d}", "outage_rate_basis"] = "EAF"
     said: list[str] = []
     reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
@@ -419,6 +503,7 @@ def test_margin_lists_twenty_refused_bases_then_cuts(k, cut):
 
 
 # ── review follow-ups ─────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("basis", REFUSED)
 def test_a_zero_capacity_import_link_in_the_loop_superset_is_refused(basis):
@@ -448,18 +533,21 @@ def test_the_margin_names_both_reasons_when_both_are_present():
 def test_the_schema_json_is_master_bytes():
     """E3: the generated JSON schema of the field, captured on master."""
     import json
+
     got = json.dumps(TypeAdapter(S.OutageBasis).json_schema())
-    assert got == ('{"anyOf": [{"enum": ["FOR", "EFORd"], "type": "string"}, '
-                   '{"type": "null"}]}')
+    assert got == (
+        '{"anyOf": [{"enum": ["FOR", "EFORd"], "type": "string"}, {"type": "null"}]}'
+    )
 
 
-def test_preflight_margin_issue_names_asset_and_basis(client, install_network,
-                                                      session_state):
+def test_preflight_margin_issue_names_asset_and_basis(
+    client, install_network, session_state
+):
     import dataclasses
+
     install_network(_gen_net("EAF"))
     st = session_state(client)
-    st["solver_config"] = dataclasses.replace(st["solver_config"],
-                                              reserve_margin=0.2)
+    st["solver_config"] = dataclasses.replace(st["solver_config"], reserve_margin=0.2)
     out = client.post("/api/simulation/preflight").json()
     codes = {i["code"]: i for i in out["issues"]}
     m = codes["reserve_margin_unpriceable_assets"]["message"]
@@ -473,12 +561,15 @@ def test_a_zero_capacity_import_link_is_only_refused_where_it_is_sampled():
     comparison), a 0 MW Link carries nothing and is islanded as before."""
     from models.energy_hub import default_strong_grid_pack
     from services.adequacy import eh_stages as ST
+
     n = _hub(import_mw=0.0)
     n.links["outage_rate_basis"] = ""
     n.links.at["grid_import", "outage_rate_basis"] = "EAF"
     overlay = default_strong_grid_pack().import_overlay
-    for kw in (dict(keep_zero_capacity=False),
-               dict(keep_zero_capacity=True, sample_links=False)):
+    for kw in (
+        dict(keep_zero_capacity=False),
+        dict(keep_zero_capacity=True, sample_links=False),
+    ):
         scope = ST.hub_fleet_scope(n, overlay, **kw)
         (m,) = [m for m in scope.link_models if m.name == "grid_import"]
         assert m.model == "islanded", (kw, m)
@@ -488,8 +579,9 @@ def test_a_zero_capacity_import_link_is_only_refused_where_it_is_sampled():
 
 def test_the_margin_reason_names_the_basis_clause_only_when_present():
     said: list[str] = []
-    reserve_margin_facts(_gen_net("EAF"), SolverConfig(reserve_margin=0.2),
-                         emit=said.append)
+    reserve_margin_facts(
+        _gen_net("EAF"), SolverConfig(reserve_margin=0.2), emit=said.append
+    )
     assert "basis other than FOR or EFORd" in said[0]
     n = _gen_net("EFORd")
     n.add("Generator", "nodata", bus="b", carrier="unknown_carrier", p_nom=10.0)

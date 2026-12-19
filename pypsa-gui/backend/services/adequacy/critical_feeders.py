@@ -371,11 +371,14 @@ def critical_feeder_rows(
                     "reason": reason
                     if read
                     else (
-                        (f"outage-rate {refused[lk]} is not FOR or EFORd, so "
-                         "its outage data is refused and the feeder is taken "
-                         "as out for the upper bound" if lk in refused else
-                         "no usable outage data: its outage rate is not known "
-                         "and is taken as certain for the upper bound")
+                        (
+                            f"outage-rate {refused[lk]} is not FOR or EFORd, so "
+                            "its outage data is refused and the feeder is taken "
+                            "as out for the upper bound"
+                            if lk in refused
+                            else "no usable outage data: its outage rate is not known "
+                            "and is taken as certain for the upper bound"
+                        )
                         + ("; " + reason if chained else "")
                     ),
                     "chained": chained,
