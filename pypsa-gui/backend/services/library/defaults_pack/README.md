@@ -75,6 +75,9 @@ two faces" §3 rule 4). The pack holds:
   cost of the Ei 33 kV 10 Mvar capacitor bank (2025 EUR), range 1x to 3x; lifetime assumed, fixed O&M as the campus
   capacitor banks (DEA). Every 2026-12-13 row is unchanged. The build script is
   `.scratch/dc-template-review-2026-11-24/08/make_pack_2026-12-18.py`;
+- from version 2026-12-19, the campus library pinned again after each cable gained `r_basis` (LG-05 PR2: the
+  stored R is the 20 °C DC value, which load flow converts to the 90 °C AC operating value): the pack carries no
+  cable R, so every 2026-12-18 row is unchanged and only the manifest's campus sha256 moves;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
