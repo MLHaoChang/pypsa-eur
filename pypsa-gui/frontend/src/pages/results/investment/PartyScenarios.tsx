@@ -27,9 +27,9 @@ export function scenarioWords(r: PartyScenarioRow): string {
   }
 }
 
-export function PartyScenariosTable({ rows, currency, omitted = [] }:
-  { rows: PartyScenarioRow[]; currency: string | null; omitted?: PartyScenarioOmitted[] }) {
-  if (rows.length === 0 && omitted.length === 0) return null
+export function PartyScenariosTable({ rows, currency, omitted = [], notRead = 0 }:
+  { rows: PartyScenarioRow[]; currency: string | null; omitted?: PartyScenarioOmitted[]; notRead?: number }) {
+  if (rows.length === 0 && omitted.length === 0 && notRead === 0) return null
   return (
     <div className="space-y-1" data-testid="ic-party-view-scenarios">
       {rows.length > 0 && <table className="w-full tabular-nums">
@@ -53,6 +53,10 @@ export function PartyScenariosTable({ rows, currency, omitted = [] }:
         <p key={o.project_id ?? o.name} className="text-muted" data-testid="ic-party-view-scenario-omitted">
           {o.name}: not shown because {sentence(o.why)}
         </p>))}
+      {notRead > 0 && (
+        <p className="text-muted" data-testid="ic-party-view-scenarios-not-read">
+          {notRead} more {notRead === 1 ? 'scenario was' : 'scenarios were'} not read.
+        </p>)}
     </div>
   )
 }
@@ -73,5 +77,5 @@ export default function PartyScenarios({ party, currency }: { party: string; cur
   if (q.isError) {
     return <p role="alert" className="text-muted" data-testid="ic-party-view-scenarios-error">{SCENARIOS_FAILED}</p>
   }
-  return <PartyScenariosTable rows={q.data.scenarios} omitted={q.data.omitted} currency={currency} />
+  return <PartyScenariosTable rows={q.data.scenarios} omitted={q.data.omitted} notRead={q.data.not_read} currency={currency} />
 }

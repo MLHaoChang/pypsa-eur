@@ -56,6 +56,7 @@ def _party_row(report: Any, party: str) -> dict | None:
 
 _BRANCHED_UNSOLVED = "it is not solved"
 _BRANCHED_NO_CASE = "its investment case has not been run"
+_BRANCHED_UNREADABLE = "its saved project could not be read"
 
 
 def gather_branched(
@@ -65,36 +66,67 @@ def gather_branched(
     ic_key,
     solved_settings_for=None,
     dispatch_ready=None,
-) -> tuple[list[Run], list[dict]]:
+) -> tuple[list[Run], list[dict], int]:
     """The scenarios branched from the base (`POST /projects/{base}/scenarios`) that hold a stored
-    case report: `(runs, omitted)`. A branched design differs from the base by intent, so none of
-    the sensitivity comparison's likeness checks apply; its own figure is read from its own report.
-    A stale one is a run (the row reads out of date). A branched scenario without a stored case is not a run: it is named in `omitted` with why."""
+    case report: `(runs, omitted, not_read)`. A branched design differs from the base by intent, so
+    none of the sensitivity comparison's likeness checks apply; its own figure is read from its own
+    report. A stale one with a stored report is a run (the row reads out of date). One with no stored
+    case, or whose saved project cannot be read, is not a run: it is named in `omitted` with why, and
+    one bad branch never fails the others. At most `MAX_CASES` branches are read; `not_read` counts the
+    rest. Only the base not being a saved project raises (a 404 from `sc._resolve`)."""
+    import logging
+
     from fastapi import HTTPException
 
     from harness import sensitivity_comparison as sc
     from harness.experiment_execution import is_case_project_name
     from services import chat_tools, project_registry, workflow_tools as wt
+    from services.finance.report import load_ic_report
     from services.results_workbook.scenarios import _fill
 
-    runs: list[Run] = []
+    log = logging.getLogger(__name__)
+
+    def unread(child) -> dict:
+        return {
+            "name": child.name,
+            "project_id": str(child.id),
+            "why": _BRANCHED_UNREADABLE,
+            "message": f"Not shown: {_BRANCHED_UNREADABLE}.",
+        }
+
+    candidates: list = []
     omitted: list[dict] = []
-    with chat_tools._acting() as (db, user):
+    with chat_tools._acting() as (
+        db,
+        user,
+    ):  # the DB session ends before any context is loaded
         base = sc._resolve(db, user, base_project_id)
-        children = sorted(
+        for child in sorted(
             project_registry.direct_children(db, base), key=lambda c: c.name.lower()
-        )
-        for child in children:
+        ):
             if is_case_project_name(child.name):
                 continue  # an experiment case, listed by the workbook's experiment gather
             try:  # access first: nothing of a child the user cannot open is read
                 child = project_registry.resolve_project(db, user, str(child.id))
             except HTTPException:
                 continue
-            if wt._read_json(
-                project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE
-            ):
+            try:
+                spec = wt._read_json(
+                    project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE
+                )
+            except Exception as exc:  # noqa: BLE001 -- one bad file never fails the others
+                log.warning(
+                    "party scenarios: %s's case file unreadable: %s", child.id, exc
+                )
+                omitted.append(unread(child))
+                continue
+            if spec:
                 continue  # a sensitivity run: the workbook's own gather lists it
+            candidates.append(child)
+    not_read = max(0, len(candidates) - sc.MAX_CASES)
+    runs: list[Run] = []
+    for child in candidates[: sc.MAX_CASES]:
+        try:
             read = sc._read(child)
             reasons = []
             if not read["summary"].get("has_solve"):
@@ -113,13 +145,23 @@ def gather_branched(
             if "case_unsolved" in run.reasons:
                 why = _BRANCHED_UNSOLVED
             elif "case_stale" in run.reasons:
-                runs.append(run)  # listed, as out of date: its report is not read
-                continue
+                # `_fill` does not read the report of a stale run: a stored case is what lists it.
+                why = (
+                    None
+                    if load_ic_report(read["ctx"].solver_state) is not None
+                    else _BRANCHED_NO_CASE
+                )
             elif run.ic_report is None:
                 why = _BRANCHED_NO_CASE
             else:
-                runs.append(run)
-                continue
+                why = None
+        except Exception as exc:  # noqa: BLE001 -- one bad branch never fails the others
+            log.warning("party scenarios: %s could not be read: %s", child.id, exc)
+            omitted.append(unread(child))
+            continue
+        if why is None:
+            runs.append(run)
+        else:
             omitted.append(
                 {
                     "name": child.name,
@@ -128,7 +170,7 @@ def gather_branched(
                     "message": f"Not shown: {why}.",
                 }
             )
-    return runs, omitted
+    return runs, omitted, not_read
 
 
 def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:

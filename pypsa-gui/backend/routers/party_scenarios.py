@@ -24,7 +24,7 @@ def get_party_scenarios(
     project_id, why, message}]}` for `party`: a row per sensitivity run of the open project and per
     scenario branched from it that has a stored case report (SCU15D-SCOPE-1), empty when it has none or
     nothing is solved. `state` is one of `services.results_workbook.party_scenarios.STATES`; `npv` is
-    set only for `figure`. `omitted` names a branched scenario with no stored case; `why` is the bare reason, `message` the sentence."""
+    set only for `figure`. `omitted` names a branched scenario with no stored case; `why` is the bare reason, `message` the sentence; at most `MAX_CASES` branches are read and `not_read` counts the rest."""
     from routers.results import _dispatch_ready, _workbook_readers, _workbook_scenarios
     from routers.simulation import _solver_in_flight, _state
     from services import chat_tools
@@ -50,23 +50,23 @@ def get_party_scenarios(
 
     def read(n):
         if not _dispatch_ready(n):
-            return {"scenarios": [], "omitted": []}
+            return {"scenarios": [], "omitted": [], "not_read": 0}
         cfg = _state.get("solver_config")
         previous = chat_tools.acting_user_id()
         chat_tools.set_acting_user(str(user.id))
         try:
             scen = _workbook_scenarios(cfg, n, solve_freshness())
             pid = getattr(PyPSAService.get_active_context(), "project_uuid", None)
-            try:
-                branched, omitted = (
+            try:  # only the base not being a saved project raises 404: a scratch network
+                branched, omitted, not_read = (
                     gather_branched(str(pid), **_workbook_readers())
                     if pid
-                    else ([], [])
+                    else ([], [], 0)
                 )
             except HTTPException as exc:
-                if exc.status_code != 404:  # no saved project row (a scratch network)
+                if exc.status_code != 404:
                     raise
-                branched, omitted = [], []
+                branched, omitted, not_read = [], [], 0
         except HTTPException:
             raise
         finally:
@@ -76,6 +76,7 @@ def get_party_scenarios(
         return {
             "scenarios": sorted(rows, key=lambda r: r["name"].lower()),
             "omitted": omitted,
+            "not_read": not_read,
         }
 
     return ctx_read(PyPSAService.get_active_context(), read)
