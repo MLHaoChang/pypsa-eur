@@ -8,7 +8,7 @@ No electrical field could be admitted (research record:
 .scratch/library-gap-implementation/research/lg05-grid-technical-sources.md), so these tests pin
 what holds instead. LG-05-02: a 60 Hz switchgear judgement never reuses the library's 50 Hz peak
 rating. G05-3: the switchgear ratings are the standard series. LG-05-04: no technical tag was
-upgraded. The known cable-resistance gap (GK A B2) is also pinned. LG-05-01 and LG-05-05 stay
+upgraded. The cable-resistance basis (GK A B2) is pinned as LG-05 PR2 closed it. LG-05-01 and LG-05-05 stay
 planned: no impedance or cable value was admitted, so there is nothing to convert or apply.
 """
 
@@ -112,24 +112,39 @@ def test_switchgear_short_time_ratings_are_r10_and_the_peak_is_exactly_2p5_ik():
         assert ip == 2.5 * ik, s["id"]
 
 
-# ── GK A B2: the known cable-resistance gap ────────────────────────────────
+# ── GK A B2: the cable-resistance basis (closed by LG-05 PR2) ─────────────
 
 
-def test_cable_r_is_still_the_iec60228_dc20_value_known_gap():
+def test_cable_r_is_the_iec60228_dc20_value_and_load_flow_converts_it():
     """
-    Known defect (GK A B2, open). Every cable's r_ohm_per_km is the IEC 60228 maximum DC resistance
-    at 20 °C, rounded to 3 dp, but load flow and losses use it as the operating AC resistance. For
-    aluminium at 90 °C, R is about 1 + 0.00403 x 70 = 1.28 times that, before skin effect, so cable
-    losses are about 22 % low. Voltage drop is low by less, depending on X/R and power factor. The
-    20 °C value is the right basis for the IEC 60909 maximum short-circuit current, so the follow-up
-    PR must not raise R there. This test fails when a value changes, so the record has to move with
-    it.
+    GK A B2, closed. Every cable's r_ohm_per_km is still the IEC 60228 maximum DC resistance at
+    20 °C, rounded to 3 dp, and its r_basis says so (dc20_al). The study no longer uses it as the
+    operating AC resistance: load flow and losses take it at 90 °C AC (x 1.2821, NBS Handbook 109,
+    times the skin effect), and the IEC 60909 paths keep the 20 °C value
+    (tests/gridspine/test_cable_r_lg05.py). A changed value fails here, so the record moves with it.
     """
+    from gridspine.ingest.campus import build_campus
+    from gridspine.static.cable_r import R20_COLUMN
+    from tests.gridspine.test_campus import campus_spec, t
+
     assert len(LIB["cables"]) == 12
     for c in LIB["cables"]:
         mm2 = int(value(c["cross_section_mm2"]))
         assert value(c["r_ohm_per_km"]) == round(IEC60228_AL_DC20[mm2], 3), c["id"]
         assert c["r_ohm_per_km"]["source"] == "assumed", c["id"]
+        assert (c["r_basis"]["value"], c["r_basis"]["source"]) == (
+            "dc20_al",
+            "assumed",
+        ), c["id"]
+        spec = campus_spec()
+        spec["campus"]["cables"]["CB1"].update(
+            r_ohm_per_km=t(value(c["r_ohm_per_km"])), r_basis="dc20_al"
+        )
+        line = build_campus(spec).net.line.iloc[0]
+        assert line[R20_COLUMN] == value(c["r_ohm_per_km"]), c["id"]
+        assert line["r_ohm_per_km"] > 1.28 * value(c["r_ohm_per_km"]), c[
+            "id"
+        ]  # no longer the 20 °C value
 
 
 # ── LG-05-04: only cost provenance improved ────────────────────────────────

@@ -271,13 +271,38 @@ def _import_link(n) -> tuple[str | None, str | None]:
     return links[0], None
 
 
-def _outage(n, link: str) -> tuple[float | None, float | None]:
-    from services.adequacy.occurrence import resolve_outage_params
+@dataclass(frozen=True)
+class _Refused:
+    """LG-13c (GK A (63) C3): a Link whose resolved outage-rate basis is
+    refused (``occurrence.basis_refusal``). Its rate is no forced-outage ``q``,
+    so the line is not evaluated; never ``(None, None)`` like missing data,
+    and not a tuple, so a caller cannot unpack it as ``q, mttr``."""
+
+    link: str
+    basis: str
+
+
+def _outage(n, link: str) -> tuple[float | None, float | None] | _Refused:
+    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
     row = resolve_outage_params(n, "links").loc[link]
     if row["source"] == "missing":
         return None, None
+    if basis_refusal(row) is not None:
+        return _Refused(link, str(row["basis"]))
     return _num(row["rate"]), _num(row["mttr_hours"])
+
+
+def _refused_need(r: _Refused) -> tuple:
+    """The line's need for a refused basis: names the Link and the basis, and
+    points at the basis field — "enter a rate" is the wrong fix."""
+    from services.adequacy.occurrence import refused_basis_reason
+
+    return _need(
+        refused_basis_reason(r.link, r.basis),
+        "outage_rate_basis",
+        _target("assets", None, "Link", r.link, "outage_rate_basis"),
+    )
 
 
 # ── the lines ────────────────────────────────────────────────────────────
@@ -363,8 +388,10 @@ def _island(n, campus: CampusRun, prices: _Prices, periods) -> dict:
     q = mttr = None
     if link is None:
         missing.append(_need(why, "grid_import", _target("connection")))
+    elif isinstance(got := _outage(n, link), _Refused):
+        missing.append(_refused_need(got))
     else:
-        q, mttr = _outage(n, link)
+        q, mttr = got
         if q is None or not mttr or mttr <= 0:
             field = "outage_rate_value" if q is None else "mttr_hours"
             missing.append(
@@ -522,9 +549,16 @@ def _fold(products) -> tuple:
 
 def _n_1(n, lost_load, periods) -> dict:
     src = [NETWORK_FILE]
-    feeding, rows, flags, skipped = [], [], [], []
+    feeding, rows, flags, skipped, refused = [], [], [], [], []
     for link in _site_transformers(n):
-        q, mttr = _outage(n, link)
+        got = _outage(n, link)
+        if isinstance(got, _Refused):
+            if PL.units_cut_off(n, link):
+                refused.append(_refused_need(got))
+            else:
+                skipped.append(link)
+            continue
+        q, mttr = got
         if q is None or not mttr or mttr <= 0 or not PL.units_cut_off(n, link):
             skipped.append(link)
             continue
@@ -553,6 +587,10 @@ def _n_1(n, lost_load, periods) -> dict:
             }
         )
         flags += res["flags"]
+    if refused:
+        # A sum over the other transformers would read as the whole N-1
+        # figure: the line is not evaluated and names each refused Link.
+        return _line("n_1", source_files=src, missing=refused)
     if not feeding:
         return _line(
             "n_1",

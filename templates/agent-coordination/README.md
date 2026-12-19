@@ -114,7 +114,7 @@ When a change is specific to this project, such as a pypsa-gui test path in `sem
 
 **Intentional differences** between the live files and the template:
 - The live files name pypsa-gui paths, tests, models and session ids. The template uses placeholders and `docs/agents/roles.md`. So the live `whois.py` reads four roles from `coordinator.md`, and the template's reads the gatekeeper and UX reviewer from `roles.md`; the live `shots.sh` also tries the backend venv and pixi pythons.
-- The live premerge.sh also has the semantic test list, the assistant-inventory check, the error-kind tests and the frontend tool-list tests; the template has an empty `semantic_re`.
+- The live premerge.sh also has the semantic test list, the assistant-inventory check, the error-kind tests, the frontend tool-list tests and the library-gap register waiver (`register_overlap_re`, REGISTER-OVERLAP-1); the template has an empty `semantic_re`.
 - Bootstrap exists only in the template, because this repo is already set up. The live gatekeeper runs from its first message rather than from a skill file.
 
 Learnings from another project that used the template come back here by hand: that project's coordinator sends them to this repo's coordinator, or the owner opens a PR.

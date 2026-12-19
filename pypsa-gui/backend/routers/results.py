@@ -3778,14 +3778,36 @@ def post_business_case(user: User | None = Depends(optional_user)):
     )
 
 
+def _workbook_readers() -> dict:
+    """The routes' own readers over a saved scenario's context, as `gather_scenarios` takes them."""
+    import contextlib
+    import functools
+
+    def ic_key(run_ctx, result_df):
+        try:
+            # A scenario's network is its own private copy: no lock to take.
+            def key(recorded):
+                return _ic_assumptions(run_ctx.solver_state.get("solver_config"), run_ctx.network,
+                                       lock=contextlib.nullcontext(), result_df=result_df,
+                                       recorded_dispatch=recorded)
+            return _ic_key_as_stored(run_ctx.solver_state.get("investment_case_report"), key,
+                                     run_ctx.network, result_df), None
+        except Exception as exc:  # noqa: BLE001 — the case then reads stale, never current
+            logger.warning("results workbook: a scenario's case key not computable: %s", exc)
+            return None, "current_assumptions_not_established"
+
+    return dict(ic_key=ic_key,
+                result_df_for=lambda state: functools.partial(_result_df, state=state),
+                solved_settings_for=lambda state, net: functools.partial(
+                    _solved_settings, state, net),
+                dispatch_ready=_dispatch_ready)
+
+
 def _workbook_scenarios(cfg, n, freshness: dict):
     """The open project's sensitivity runs and the acting user's own experiment
     cases for the results workbook (RW-SCEN-1), each read from its own saved
     context, or None without any. Neither gather is entered holding
     `experiments._LOCK`: the experiment one takes it only to read its store."""
-    import contextlib
-    import functools
-
     import pandas as pd
 
     from harness.experiment_comparison import basis_digests
@@ -3802,24 +3824,7 @@ def _workbook_scenarios(cfg, n, freshness: dict):
                   "mode": (raw.get("mode"), isinstance(n.snapshots, pd.MultiIndex)),
                   "basis": basis_digests(ctx), "ok": freshness.get("results_current") is True}
 
-    def ic_key(run_ctx, result_df):
-        try:
-            # A scenario's network is its own private copy: no lock to take.
-            def key(recorded):
-                return _ic_assumptions(run_ctx.solver_state.get("solver_config"), run_ctx.network,
-                                       lock=contextlib.nullcontext(), result_df=result_df,
-                                       recorded_dispatch=recorded)
-            return _ic_key_as_stored(run_ctx.solver_state.get("investment_case_report"), key,
-                                     run_ctx.network, result_df), None
-        except Exception as exc:  # noqa: BLE001 — the case then reads stale, never current
-            logger.warning("results workbook: a scenario's case key not computable: %s", exc)
-            return None, "current_assumptions_not_established"
-
-    readers = dict(ic_key=ic_key,
-                   result_df_for=lambda state: functools.partial(_result_df, state=state),
-                   solved_settings_for=lambda state, net: functools.partial(
-                       _solved_settings, state, net),
-                   dispatch_ready=_dispatch_ready)
+    readers = _workbook_readers()
     try:
         return gather_experiments(str(pid), base_basis,
                                   gather_scenarios(str(pid), base_basis, **readers), **readers)

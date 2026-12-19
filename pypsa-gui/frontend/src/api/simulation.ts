@@ -1133,8 +1133,15 @@ export interface EhReadiness {
   import_p_nom_mw?: number | null
   /** The import available in every period when the connection is energized in steps. */
   import_firm_mw?: number | null
-  /** Each battery's role (DC chain 04); null when the network uses no roles. `missing` has no role. */
-  bess_roles?: { units: Record<string, BessRole | null>; missing: string[]; flagged: string[] } | null
+  /** Each battery's role (DC chain 04); null when the network uses no roles. `missing` has no role.
+   *  `derived` (DC chain 73b): the split stores in `missing` the engine takes as load side from their
+   *  smoothing_tier flag; absent when there are none. `contradicted` (DC chain 73d): the split stores in
+   *  `missing` whose set role takes no smoothing while they are flagged smoothing_tier, which every engine
+   *  refuses; absent when there are none. */
+  bess_roles?: {
+    units: Record<string, BessRole | null>; missing: string[]; flagged: string[]; derived?: string[]
+    contradicted?: string[]
+  } | null
 }
 
 /** A StorageUnit's `eh_bess_role` (`models.energy_hub.EH_BESS_ROLES`); '' is unset. */

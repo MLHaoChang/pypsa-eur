@@ -1,0 +1,60 @@
+{
+ "plain": {
+  "caveat": "Screening, not a certificate: a steady-state hub LP, converter-aware fault current and aggregate-frequency screening of the site's island capability.",
+  "missing": [],
+  "tables": [
+   {
+    "id": "static_flow",
+    "group": "static",
+    "title": "Island load flow at the island hours",
+    "model": "steady-state island load flow (pandapower), droop-weighted distributed slack, P and current limits in an outer loop (plan I4)",
+    "caveat": "Screening, not a certificate: a steady-state hub LP, converter-aware fault current and aggregate-frequency screening of the site's island capability.",
+    "columns": [
+     "period",
+     "hour",
+     "viable",
+     "reason",
+     "df_hz",
+     "delta_p_ac_mw",
+     "sync_df_hz",
+     "sync_dv_pu",
+     "gate_ok",
+     "gate_problems",
+     "assumed"
+    ],
+    "rows": [
+     [
+      0,
+      3,
+      true,
+      "",
+      0.03,
+      0.41,
+      0.0,
+      0.0,
+      true,
+      "",
+      ""
+     ],
+     [
+      0,
+      4,
+      true,
+      "",
+      0.05,
+      0.62,
+      0.0,
+      0.0,
+      true,
+      "",
+      ""
+     ]
+    ],
+    "assumed_rows": []
+   }
+  ]
+ },
+ "basis": "Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.",
+ "basis_mixed": "Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound. Cable resistance in this load flow: conductor resistance at 90 °C, AC 60 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.",
+ "basis_unread": "Cable resistance basis: this run recorded it in a form this version cannot show."
+}

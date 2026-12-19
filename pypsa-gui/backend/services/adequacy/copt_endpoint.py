@@ -288,7 +288,8 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_base_restored": (sweep or {}).get("base_restored"),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
-            "edited_since_sweep": _edited_since_sweep(sweep)}
+            "edited_since_sweep": _edited_since_sweep(sweep),
+            **_sweep_refused(sweep)}
 
 
 def _edited_since_sweep(sweep: dict | None) -> bool | None:
@@ -303,13 +304,24 @@ def _edited_since_sweep(sweep: dict | None) -> bool | None:
     return edited_since(sweep)
 
 
+def _sweep_refused(sweep: dict | None) -> dict:
+    """LG-13c: the Links a finished sweep did not evaluate (a refused outage
+    basis), as ``sweep_basis_refused``; empty when there is none, so the
+    payload keeps master's keys (GK A (38))."""
+    if not sweep or sweep.get("status") not in ("done", "aborted"):
+        return {}
+    refused = sweep.get("basis_refused")
+    return {"sweep_basis_refused": refused} if refused else {}
+
+
 def _sweep_fields(sweep: dict | None) -> dict:
     """The last sweep's status fields as both paths serve them."""
     return {"sweep_status": (sweep or {}).get("status"),
             "sweep_base_restored": (sweep or {}).get("base_restored"),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
-            "edited_since_sweep": _edited_since_sweep(sweep)}
+            "edited_since_sweep": _edited_since_sweep(sweep),
+            **_sweep_refused(sweep)}
 
 
 def _study_fmea_modes(
@@ -338,6 +350,9 @@ def _study_fmea_modes(
             # rows must keep the worksheet polling and its abort control,
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
+            # LG-13c: the Links the study's own class-B sweep did not evaluate.
+            **({"study_basis_refused": payload["basis_refused"]}
+               if payload.get("basis_refused") else {}),
             "study_finished_at": finished_at,
             "edited_since_study": edited_since}
 

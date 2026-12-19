@@ -242,3 +242,46 @@ def test_a_refused_grid_snapshot_leaves_that_area_unsampled(monkeypatch):
     assert a["sampled"] is True
     assert b["sampled"] is False and "synthetic refusal" in b["reason"]
     assert b["capacity_mw"] is None and b["demand_peak_mw"] is None
+
+
+def test_a_contradictory_store_role_on_the_grid_side_refuses_the_study_by_name():
+    """DC 73c: a grid-side split Store whose explicit role takes no smoothing while it is flagged smoothing_tier
+    is bad data, as on the hub side: the study is refused by name, never certified on an unbounded grid."""
+    n = _contradictory_grid_store_hub()
+    frozen = _freeze(n)
+    _assert_refused_by_name(frozen)
+
+
+def _contradictory_grid_store_hub():
+    from services.solver import bess_roles as R
+    from services.solver.envelope_floors import tag_store
+    from services.solver.split_storage import migrate_storage_unit
+
+    n = two_grid_hub()
+    n.add("StorageUnit", "grid_bess", bus="grid_b", carrier="battery", p_nom=10.0, max_hours=2.0)
+    migrate_storage_unit(n, "grid_bess")
+    n.stores[R.COLUMN] = "generation_side"
+    tag_store(n, "grid_bess", smoothing_tier=True)
+    return n
+
+
+def _assert_refused_by_name(frozen):
+    assert frozen.mc_error is not None and frozen.mc_error.startswith("MC snapshot refused: Store grid_bess: "
+                                                                      "eh_bess_role = 'generation_side' takes no smoothing")
+    assert frozen.mc_inputs is None and frozen.zonal_inputs is None
+    assert frozen.scope is None  # no grid-area payload, so no v1 unbounded-surplus note for grid_b
+    assert "unbounded surplus" not in frozen.mc_error
+
+
+def test_the_grid_side_refusal_reads_not_established_at_certification_with_the_store_named():
+    """DC 73c (GK A (63) E1/E3): the refusal lands in the snapshot, so MC certification reads not_established
+    with the Store named; nothing raises out of the study."""
+    from services.adequacy import eh_study as S
+
+    frozen = _freeze(_contradictory_grid_store_hub())
+    st = S._Study(pack=default_strong_grid_pack(), fixed_plan=({}, frozen), records=[], sections={})
+    S._stage_mc_certify(st)
+    status, _payload, reason = st.sections["certification"]
+    assert status == "not_established"
+    assert "Store grid_bess: eh_bess_role = 'generation_side' takes no smoothing" in reason
+    assert "unbounded surplus" not in reason

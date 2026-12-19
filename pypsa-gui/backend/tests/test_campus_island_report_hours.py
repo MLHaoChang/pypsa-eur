@@ -309,3 +309,113 @@ def test_a_frequency_summary_from_before_the_tie_state_shows_no_tie_rows(saved):
     _freq(_run_dir(saved))
     rows = {r[0] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
     assert "tie_open_hours" not in rows and "e1_bridge_note" not in rows
+
+
+#: GK A R3: the text a load flow's CSV carries in ``cable_r_basis`` once a cable has r_basis.
+CABLE_R_BASIS = ("conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
+                 "upper bound at light load")
+#: ... and the sentence the report shows for it (house style).
+CABLE_R_SENTENCE = ("Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin "
+                    "effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the "
+                    "losses and voltage drop are an upper bound.")
+
+
+def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(saved):
+    """LG-05: the flow tables pass the basis through as ``cable_r_basis``; a
+    table without it gets no key, and a non-flow table with it stays off the contract."""
+    run = _run_dir(saved)
+    cols = IH.FLOW_COLUMNS
+    _static(run, flow_rows=[_row(cols, period=0, hour=3, viable=True, reason="", gate_ok=True, assumed="")])
+    plain = _tables(island_report(saved))
+    assert not [t["id"] for t in plain.values() if "cable_r_basis" in t]
+    for name in ("flow", "flow_units", "flow_bus", "flow_branch", "sc"):
+        path = run / cs.ISLAND_STATIC_CSV[name]
+        df = pd.read_csv(path)
+        df.assign(cable_r_basis=CABLE_R_BASIS).to_csv(path, index=False)
+    report = island_report(saved)
+    tables = _tables(report)
+    flow = tables["static_flow"]
+    assert flow["cable_r_basis"] == CABLE_R_SENTENCE
+    assert flow["columns"] == list(cols) and flow["rows"] == plain["static_flow"]["rows"]
+    # a header-only flow table has no sentence to show
+    assert all("cable_r_basis" not in tables[f"static_{n}"] for n in ("flow_units", "flow_bus", "flow_branch"))
+    assert "static_sc" not in tables
+    assert f"{cs.ISLAND_STATIC_CSV['sc']} (columns differ from the contract)" in report["missing"]
+    assert not any(cs.ISLAND_STATIC_CSV[n] in m for n in ("flow", "flow_units", "flow_bus", "flow_branch")
+                   for m in report["missing"])
+
+
+def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved):
+    """LG-05 (GK A R3): losses_mw comes from a load flow, so the losses table passes the
+    basis through as ``cable_r_basis``; another frequency table with it stays off the contract."""
+    run = _run_dir(saved)
+    _freq(run)
+    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
+           [_row(F.LOSSES_COLUMNS, period=0, hour=3, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
+                 import_lossless_mw=0.5, losses_mw=0.02)])
+    plain = _tables(island_report(saved))
+    assert "cable_r_basis" not in plain["freq_losses"]
+    for fname in (cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV):
+        path = run / fname
+        pd.read_csv(path).assign(cable_r_basis=CABLE_R_BASIS).to_csv(path, index=False)
+    report = island_report(saved)
+    tables = _tables(report)
+    losses = tables["freq_losses"]
+    assert losses["cable_r_basis"] == CABLE_R_SENTENCE
+    assert losses["columns"] == list(F.LOSSES_COLUMNS) and losses["rows"] == plain["freq_losses"]["rows"]
+    assert "freq_bridge" not in tables
+    assert f"{cs.FREQ_BRIDGE_CSV} (columns differ from the contract)" in report["missing"]
+
+
+
+#: GK A W1: a basis text stored before a wording change, which ``display_note`` does not read.
+OLD_CABLE_R_BASIS = "conductor R at 90 °C (assumed), AC 50 Hz; upper bound"
+#: ... and the line the report shows for any such text (UX 2: no raw string, no file the app cannot give).
+CABLE_R_UNREAD = "Cable resistance basis: this run recorded it in a form this version cannot show."
+CABLE_R_SENTENCE_60 = CABLE_R_SENTENCE.replace("50 Hz", "60 Hz")
+
+
+def _losses_basis(saved, cells):
+    """The losses table's basis line for a losses file whose rows carry ``cells``."""
+    run = _run_dir(saved)
+    _freq(run)
+    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
+           [_row(F.LOSSES_COLUMNS, period=0, hour=h, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
+                 import_lossless_mw=0.5, losses_mw=0.02) for h in range(len(cells))])
+    path = run / cs.FREQ_LOSSES_CSV
+    pd.read_csv(path).assign(cable_r_basis=cells).to_csv(path, index=False)
+    return _tables(island_report(saved))["freq_losses"].get("cable_r_basis")
+
+
+def test_a_recorded_cable_r_basis_the_version_does_not_read_keeps_a_plain_line(saved):
+    """LG-05 (GK A W1): a stored run keeps its basis line after a wording change,
+    and the raw string never reaches the card."""
+    run = _run_dir(saved)
+    _static(run, flow_rows=[_row(IH.FLOW_COLUMNS, period=0, hour=3, viable=True, reason="", gate_ok=True,
+                                 assumed="")])
+    path = run / cs.ISLAND_STATIC_CSV["flow"]
+    pd.read_csv(path).assign(cable_r_basis=OLD_CABLE_R_BASIS).to_csv(path, index=False)
+    assert _tables(island_report(saved))["static_flow"]["cable_r_basis"] == CABLE_R_UNREAD
+
+
+def test_a_losses_file_mixing_50_and_60_hz_shows_both_sentences_in_first_seen_order(saved):
+    """LG-05 (GK A W1, N2): each recorded text reads on its own, once, in the order first seen."""
+    assert _losses_basis(saved, [CABLE_R_BASIS.replace("50 Hz", "60 Hz"), CABLE_R_BASIS,
+                                 CABLE_R_BASIS.replace("50 Hz", "60 Hz")]) == f"{CABLE_R_SENTENCE_60} {CABLE_R_SENTENCE}"
+
+
+def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_plain_line(saved):
+    """LG-05 (GK A W1): an unread text beside read ones still adds the plain line, once."""
+    assert _losses_basis(saved, [CABLE_R_BASIS, OLD_CABLE_R_BASIS, CABLE_R_BASIS.replace("50 Hz", "60 Hz"),
+                                 "another old wording"]) == " ".join(
+        [CABLE_R_SENTENCE, CABLE_R_SENTENCE_60, CABLE_R_UNREAD])
+
+
+@pytest.mark.parametrize("cells, line", [
+    ([None, "  "], None),                                 # empty and whitespace-only cells hold no text
+    ([None, CABLE_R_BASIS], CABLE_R_SENTENCE),
+    ([7, None], CABLE_R_UNREAD),                          # a non-string value is a text it does not read
+])
+def test_only_an_empty_basis_cell_counts_as_no_basis(saved, cells, line):
+    """LG-05 (GK A W1): only an empty cell is no basis; any other value is shown."""
+    assert _losses_basis(saved, cells) == line

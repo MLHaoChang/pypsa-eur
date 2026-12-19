@@ -128,10 +128,14 @@ def start_fmea_sweep(
                         pn, plock, cfg, scenarios, stop_event=stop_event,
                         restore_base=False)
                     rows = rows + rows_c
+            # LG-13c: the Links class B did not evaluate (a refused outage
+            # basis), named on the record; the key only when there is one.
+            named = ({"basis_refused": _restore_b["basis_refused"]}
+                     if _restore_b.get("basis_refused") else {})
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
-                rows=rows, finished_at=time.time(), error=None,
+                rows=rows, finished_at=time.time(), error=None, **named,
                 # Phase 12e (shipped-code review, finding 1): whether the
                 # user's plan is the network they hold, and the word why
                 # — here, always: the sweep never touched it.

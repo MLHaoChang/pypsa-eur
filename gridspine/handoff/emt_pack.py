@@ -105,6 +105,7 @@ from gridspine.handoff.test_battery import (
     voltage_factor,
 )
 from gridspine.schema.contracts import ContractError
+from gridspine.static.cable_r import R20_WRITTEN, export_note
 
 #: 2 (GC-27): every file written as UTF-8 and hashed from its bytes on disk, so
 #: the read-back checks each one; version-1 packs hashed the text before writing.
@@ -694,6 +695,9 @@ def write_emt_pack(
         )
         + f"\nConverter control: {CC.TABLE_DOC}\n"
     )
+    r_note = export_note(campus.net, f"cables.csv r_ohm_per_km is {R20_WRITTEN}")
+    if r_note:  # LG-05: only then, so a pack without a library cable keeps its bytes
+        texts[README] += f"\nCable resistance: {r_note}.\n"
     supply += sheet_gaps.to_dict("records")
     texts[SUPPLY_CSV] = _csv(supply, SUPPLY_COLUMNS)
     if ratings is not None:

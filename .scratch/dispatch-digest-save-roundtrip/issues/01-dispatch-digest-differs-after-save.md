@@ -26,3 +26,7 @@ Confirmed on the reopen path: `eh_datacenter`, solve, run the investment case, s
 
 1. `storage_units_t.p`: `ups_battery`, `bess_new`, `bess_smoothing_new` are all zero, so the exporter leaves them out;
 2. `generators_t.p`: 336 cells are −0.0 live and +0.0 reloaded (`hash_pandas_object` tells them apart). This is why removing the idle storage alone did not cure it.
+
+## Comments
+
+2026-12-19, SCU 15d (real app, rig `.scratch/site-commercial-ux/shots/k5-scenarios-rig`): the reopen path is confirmed. Solve, run the investment case, save, reload: `GET /results/investment_case` gives `report.stale=true`, `changed=['dispatch']` (live right after the run: `stale=false`). Removing the template's idle storage units (and their stored owners) did not cure it, so something besides the all-zero columns differs too. The workbook Scenarios sheet and the party view's "Across scenarios" read the same staleness, so a saved scenario shows "Out of date" there instead of a figure.

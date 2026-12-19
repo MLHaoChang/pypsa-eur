@@ -47,6 +47,13 @@ min, max, step_percent}`` with ``step_percent`` tagged
 offered only when these allow it to run in parallel with them
 (``static/campus_invest.ParallelRules``); the shipped file has neither yet.
 
+**Optional on a cable** (LG-05 PR2): ``r_basis``, a tagged string naming what
+``r_ohm_per_km`` is (``dc20_al``: the IEC 60228 DC resistance at 20 °C of an
+aluminium conductor). The investment copies it into the campus file, and the
+build turns it into the operating AC resistance for load flow and losses
+(``static/cable_r.py``). A basis ``cable_r`` does not know is refused. A cable
+without one is used as written, as before.
+
 ``annuity`` is the same formula as pypsa-gui's ``_annuity``; gridspine does
 not import from pypsa-gui, so a test restates it instead.
 
@@ -59,6 +66,7 @@ import yaml
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.transformer import check_tap, check_vector_group
+from gridspine.static.cable_r import check_basis
 
 DEFAULT_PATH = Path(__file__).parent / "data" / "campus_assets.yaml"
 #: The tags a rating may carry: a campus file's, since a bought item's ratings are copied into it.
@@ -80,7 +88,7 @@ _FIELDS = {
 REQUIRED = {k: (*f, *(("capex_eur_per_km", *_COST[1:]) if k == "cables" else _COST)) for k, f in _FIELDS.items()}
 KINDS = tuple(_FIELDS)
 #: Optional fields, untouched by ``REQUIRED`` (plan C13).
-OPTIONAL = {"transformers": ("vector_group", "tap")}
+OPTIONAL = {"transformers": ("vector_group", "tap"), "cables": ("r_basis",)}
 _MAY_BE_ZERO = frozenset({"pfe_kw", "i0_percent", "c_nf_per_km", "opex_frac"})
 _TOP = frozenset({"discount_rate", "currency", "price_year", *KINDS})
 _TAG_KEYS = frozenset({"value", "source", "note"})
@@ -159,6 +167,8 @@ def _check_entry(kind, i, e, seen):
             check_vector_group(f"{where}.vector_group", _tagged_text(where, "vector_group", e))
         if "tap" in e:
             check_tap(f"{where}.tap", e["tap"], _tagged, with_pos=False)
+    if kind == "cables" and "r_basis" in e:
+        check_basis(f"{where}.r_basis", _tagged_text(where, "r_basis", e))
     if kind == "capacitor_banks" and not isinstance(v["steps"], int):
         raise ContractError(f"{where}.steps must be a whole number, got {v['steps']!r}")
 

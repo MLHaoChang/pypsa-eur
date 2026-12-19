@@ -236,6 +236,8 @@ ROOTED = (
     "services/library/defaults_pack/versions/2026-12-13/manifest.json",
     # DC review 08: the harmonic filter price.
     "services/library/defaults_pack/versions/2026-12-18/manifest.json",
+    # LG-05 PR2: the cables' r_basis (campus sha256 only).
+    "services/library/defaults_pack/versions/2026-12-19/manifest.json",
     # The shipped common Library items (GS-EU P2d): `common.COMMON_DIR` = the module's
     # sibling `common_items/`; one probe per shipped kind.
     "services/library/common_items/tariff/nl-tennet-2026-hs.json",
