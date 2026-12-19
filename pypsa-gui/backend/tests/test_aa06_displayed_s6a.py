@@ -141,9 +141,7 @@ def _edit_worksheet(rows):
 # ── Hand oracle and byte-equal parity with the old routes ───────────────────
 
 
-def test_summary_view_is_every_old_route_byte_equal_and_the_hand_oracle(
-    client, solved
-):
+def test_summary_view_is_every_old_route_byte_equal_and_the_hand_oracle(client, solved):
     body = _get(client, "summary").json()
     data, binding = body["data"], body["binding"]
     assert list(data) == list(SUMMARY_PARTS)
@@ -231,7 +229,9 @@ def test_an_unreadable_summary_gate_serves_its_state_never_204(
     client, solved, monkeypatch
 ):
     monkeypatch.setattr(results, "get_statistics", _boom)
-    monkeypatch.setattr(results, "get_cost_breakdown", lambda: Response(status_code=204))
+    monkeypatch.setattr(
+        results, "get_cost_breakdown", lambda: Response(status_code=204)
+    )
     monkeypatch.setattr(results, "get_emissions", lambda _s: Response(status_code=204))
     response = _get(client, "summary")
     assert response.status_code == 200
@@ -321,7 +321,9 @@ def test_ack_after_the_modes_change_is_refused(client, solved, monkeypatch):
     _, ack = _issue(solved, "fmea")
     moved = copy.deepcopy(MODES)
     moved["per_mode"][0]["mw"] = 8.0
-    monkeypatch.setattr(copt_endpoint, "build_fmea_modes_payload", lambda *a, **k: moved)
+    monkeypatch.setattr(
+        copt_endpoint, "build_fmea_modes_payload", lambda *a, **k: moved
+    )
     _refused_409(client, _ack_body(ack), ack["action_id"])
 
 
@@ -502,7 +504,8 @@ def test_an_unmoved_run_reads_one_digest(solved):
 def test_a_lost_load_read_of_the_horizon_says_showing(client, solved):
     turn, ack = _issue(solved, "lostload")
     turn.note_read(
-        "get_results", chat_tools.get_results(result_kind="lost_load"),
+        "get_results",
+        chat_tools.get_results(result_kind="lost_load"),
         {"result_kind": "lost_load"},
     )
     _ack_ok(client, ack)
@@ -512,13 +515,19 @@ def test_a_lost_load_read_of_the_horizon_says_showing(client, solved):
 def test_a_lost_load_read_of_the_horizon_differs_at_a_window(client, solved):
     turn = _turn(solved)
     turn.note_read(
-        "get_results", chat_tools.get_results(result_kind="lost_load"),
+        "get_results",
+        chat_tools.get_results(result_kind="lost_load"),
         {"result_kind": "lost_load"},
     )
     ack = navigation.issue(
         turn,
-        {"kind": "navigate", "panel_id": "results", "results_tab": "lostload",
-         "window_from": 1, "window_to": 2},
+        {
+            "kind": "navigate",
+            "panel_id": "results",
+            "results_tab": "lostload",
+            "window_from": 1,
+            "window_to": 2,
+        },
     )
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
@@ -541,14 +550,20 @@ def test_an_fmea_read_of_other_modes_differs(client, solved, monkeypatch):
     turn = _turn(solved)
     other = copy.deepcopy(MODES)
     other["per_mode"][0]["mw"] = 9.0
-    monkeypatch.setattr(copt_endpoint, "build_fmea_modes_payload", lambda *a, **k: other)
-    turn.note_read("get_adequacy_results", chat_tools.get_adequacy_results("fmea_modes"),
-                   {"kind": "fmea_modes"})
+    monkeypatch.setattr(
+        copt_endpoint, "build_fmea_modes_payload", lambda *a, **k: other
+    )
+    turn.note_read(
+        "get_adequacy_results",
+        chat_tools.get_adequacy_results("fmea_modes"),
+        {"kind": "fmea_modes"},
+    )
     monkeypatch.setattr(
         copt_endpoint, "build_fmea_modes_payload", lambda *a, **k: copy.deepcopy(MODES)
     )
-    ack = navigation.issue(turn, {"kind": "navigate", "panel_id": "results",
-                                  "results_tab": "fmea"})
+    ack = navigation.issue(
+        turn, {"kind": "navigate", "panel_id": "results", "results_tab": "fmea"}
+    )
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert out["say"] == "opened" and "differs_from_read" in out
@@ -567,9 +582,10 @@ def test_the_s6a_views_claim_displayed_data_and_the_registry_holds():
     views = {v.tab: v for v in result_views.RESULT_VIEWS}
     for tab in TABS:
         assert views[tab].verification == "displayed_data"
-        assert displayed_adapters.for_target(
-            {"panel_id": "results", "results_tab": tab}
-        ) is displayed_adapters.ADAPTERS[tab]
+        assert (
+            displayed_adapters.for_target({"panel_id": "results", "results_tab": tab})
+            is displayed_adapters.ADAPTERS[tab]
+        )
     displayed_adapters.check_registry(result_views.RESULT_VIEWS)
 
 

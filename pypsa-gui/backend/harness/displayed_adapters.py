@@ -501,7 +501,6 @@ ADAPTERS = MappingProxyType(
 )
 
 
-
 # ── Summary, Lost load and FMEA (A5.2 S6a) ──────────────────────────────────
 
 # The Summary's parts (routers/results_displayed.summary_view). Each binds its
@@ -588,6 +587,7 @@ ADAPTERS = MappingProxyType(
         ),
     }
 )
+
 
 def for_target(target) -> DisplayedAdapter | None:
     """The adapter for exactly a results-tab target, else None."""
