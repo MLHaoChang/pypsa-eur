@@ -30,13 +30,6 @@ PERIOD_KEYS = (
     "margin_after_trip_mw",
 )
 
-#: Why the cost split was not drawn. The card words these by code; `refused` keeps the engine's sentence.
-SPLIT_REFUSALS = {
-    "multi_period": "cost_split_multi_period",
-    "other": "cost_split_refused",
-}
-
-
 def _periods(rec: dict) -> list[dict[str, Any]]:
     out = []
     for period, per in rec["periods"].items():
@@ -52,10 +45,11 @@ def _cost_split(n, cfg) -> dict[str, Any]:
     try:
         return _fp.cost_split(n, cfg)
     except _fp.FirmPowerRefusal as exc:
-        kind = SPLIT_REFUSALS[
-            "multi_period" if isinstance(n.snapshots, pd.MultiIndex) else "other"
-        ]
-        return {"refused": str(exc), "code": kind, "error_kind": kind}
+        # The card words these by code; `refused` keeps the engine's sentence.
+        if isinstance(n.snapshots, pd.MultiIndex):
+            return {"refused": str(exc), "code": "cost_split_multi_period",
+                    "error_kind": "cost_split_multi_period"}
+        return {"refused": str(exc), "code": "cost_split_refused", "error_kind": "cost_split_refused"}
 
 
 def read(n, cfg) -> dict[str, Any]:

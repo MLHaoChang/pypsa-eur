@@ -3,10 +3,10 @@
   "id": "firm_power_after_a_unit_trip_result",
   "title": "Firm power after a unit trip result",
   "disposition": "unbuilt",
-  "reason": "Chat cannot read the firm power left after a unit trip or the cost by technology yet (owner decision SCUC-CHAT-1 precedent). Until then the Firm power after a unit trip card on Results › Summary shows them.",
+  "reason": "Chat cannot read firm power after a unit trip or the cost by technology yet (SCUC-CHAT-1 precedent). The Firm power after a unit trip card on Results › Summary shows them.",
   "page": "Results › Summary",
   "panel": null,
-  "keywords": ["firm power", "unit trip", "cost by technology"],
+  "keywords": ["firm", "trip", "split"],
   "routes": [["GET", "/api/results/firm_power"]]
  }]
 }
