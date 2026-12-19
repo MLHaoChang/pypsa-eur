@@ -336,6 +336,7 @@
     "timezone": "Time zone"
   },
   "reliability": {
+    "contingency_scenarios": "Normal and emergency events",
     "min_cfe_share": "Carbon-free energy target",
     "reserve_fast_duration_min": "Fast reserve duration",
     "reserve_fast_response_s": "Fast reserve response time",

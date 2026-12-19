@@ -1,0 +1,10 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/results/contingency_dispatch",
+   "reason": "ui-pointer",
+   "decision": "SCUC-CHAT-1"
+  }
+ ]
+}

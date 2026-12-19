@@ -1,0 +1,168 @@
+// DC study chain 26 PR3: the "Normal and emergency events" sub-block of Solver
+// settings › Network › Reliability, under "Cover the loss of a unit" (Expert
+// only, as that block: Guided has no home for a dispatch setting, UX 41). It
+// edits the solver-config list `contingency_scenarios` that PR2 added.
+//
+// One row per event: its kind, how often it happens (per year), how long it
+// lasts (hours) and an optional name; a common-cause event also names its
+// group, and may leave frequency and duration blank to take the group's rates.
+// The engine picks which assets go out from the kind, so there is no asset
+// picker; an asset list set elsewhere (chat, a saved file) is kept and said.
+// A number that is not above 0, a missing required number or a missing group
+// is refused inline, opening with the field's label, and never patched.
+import { useEffect, useState } from 'react'
+import type { ContingencyScenario, SolverConfig } from '../../api/types'
+import { plainNameOf } from '../../catalogue/displayPlainNames'
+
+export const EVENTS_TITLE = plainNameOf('reliability', 'contingency_scenarios') ?? 'Normal and emergency events'
+export const KINDS: { value: ContingencyScenario['kind']; label: string }[] = [
+  { value: 'grid_loss', label: 'Grid loss' },
+  { value: 'unit_trip', label: 'Unit trip' },
+  { value: 'fuel_interruption', label: 'Fuel interruption' },
+  { value: 'common_cause', label: 'Common-cause group' },
+]
+export const NO_EVENTS = 'None: the run plans for normal operation only.'
+export const WORDS = {
+  kind: 'Event',
+  frequency: 'Times per year',
+  duration: 'Duration (h)',
+  name: 'Name (optional)',
+  group: 'Group',
+}
+export const NEW_EVENT: ContingencyScenario = { kind: 'grid_loss', frequency_per_year: 1, duration_h: 4 }
+
+type NumKey = 'frequency_per_year' | 'duration_h'
+
+/** The first refusal for an event, or null. A common-cause event may leave its numbers blank (the group's rates). */
+export function eventProblem(e: ContingencyScenario, i: number): string | null {
+  const at = `Event ${i + 1}`
+  for (const [k, label] of [['frequency_per_year', WORDS.frequency], ['duration_h', WORDS.duration]] as const) {
+    const v = e[k]
+    if (v == null) {
+      if (e.kind !== 'common_cause') return `${at}, ${label}: enter a number above 0.`
+    } else if (!Number.isFinite(v) || v <= 0) {
+      return `${at}, ${label}: enter a number above 0.`
+    }
+  }
+  if (e.kind === 'common_cause' && !e.group?.trim()) return `${at}, ${WORDS.group}: enter the common-cause group's name.`
+  return null
+}
+
+export function ContingencySettings({ draft, patch, onError }: {
+  draft: SolverConfig
+  patch: (p: Partial<SolverConfig>) => void
+  onError?: (e: string | null) => void
+}) {
+  const events = draft.contingency_scenarios ?? []
+  // Typed text of a number field that does not parse, keyed `${row}:${field}`; it is never patched.
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const bad = Object.keys(typed).sort()[0]
+  const error = bad
+    ? `Event ${Number(bad.split(':')[0]) + 1}, ${bad.endsWith('duration_h') ? WORDS.duration : WORDS.frequency}: enter a number above 0.`
+    : events.map(eventProblem).find(p => p) ?? null
+  // The Save button's block follows the shown refusal, from the first render (a saved list may already be wrong).
+  useEffect(() => { onError?.(error) }, [error, onError])
+  const set = (next: ContingencyScenario[]) => patch({ contingency_scenarios: next })
+  const edit = (i: number, p: Partial<ContingencyScenario>) =>
+    set(events.map((e, j) => {
+      if (j !== i) return e
+      const next = { ...e, ...p }
+      for (const k of Object.keys(p) as (keyof ContingencyScenario)[]) if (p[k] === undefined) delete next[k]
+      return next
+    }))
+  const num = (i: number, k: NumKey, text: string) => {
+    const key = `${i}:${k}`
+    const rest = { ...typed }
+    delete rest[key]
+    // Blank: a common-cause event takes the group's rate; any other event's number is required (and a number
+    // input reads unparsable text as blank too), so it is refused like a bad number, never patched.
+    if (text.trim() === '' && events[i]?.kind === 'common_cause') {
+      setTyped(rest)
+      return set(events.map((e, j) => j === i ? omit(e, k) : e))
+    }
+    const v = Number(text)
+    if (!Number.isFinite(v) || v <= 0) { setTyped({ ...rest, [key]: text }); return }
+    setTyped(rest)
+    set(events.map((e, j) => j === i ? { ...e, [k]: v } : e))
+  }
+  const remove = (i: number) => {
+    // Row keys shift down past the removed row.
+    const t: Record<string, string> = {}
+    for (const [k, v] of Object.entries(typed)) {
+      const [r, f] = k.split(':')
+      if (Number(r) < i) t[k] = v
+      else if (Number(r) > i) t[`${Number(r) - 1}:${f}`] = v
+    }
+    setTyped(t)
+    set(events.filter((_, j) => j !== i))
+  }
+  const field = 'px-2 py-1 border border-border rounded text-xs bg-bg focus:outline-none focus:border-accent'
+  return (
+    <div id="solver-contingency" data-testid="solver-contingency" className="mt-3 pt-3 border-t border-border flex flex-col gap-2">
+      <span className="text-xs text-text">{EVENTS_TITLE}</span>
+      <p className="text-[10px] text-muted">
+        Plan the build for normal operation and for each event below, weighted by how often it happens and how
+        long it lasts. The run picks the assets each kind of event takes out.
+      </p>
+      {events.length === 0 && <p className="text-[10px] text-muted" data-testid="solver-contingency-none">{NO_EVENTS}</p>}
+      {events.map((e, i) => {
+        const common = e.kind === 'common_cause'
+        const shown = (k: NumKey) => typed[`${i}:${k}`] ?? (e[k] == null ? '' : String(e[k]))
+        return (
+          <fieldset key={i} data-testid="solver-contingency-row" className="flex flex-wrap items-end gap-2 border border-border rounded px-2 py-1">
+            <legend className="text-[10px] text-muted">Event {i + 1}</legend>
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-muted">{WORDS.kind}</span>
+              <select value={e.kind} data-testid="solver-contingency-kind" className={field}
+                onChange={ev => {
+                  const kind = ev.target.value as ContingencyScenario['kind']
+                  edit(i, kind === 'common_cause' ? { kind } : { kind, group: undefined })
+                }}>
+                {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+              </select>
+            </label>
+            {common && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[10px] text-muted">{WORDS.group}</span>
+                <input type="text" data-testid="solver-contingency-group" value={e.group ?? ''} className={`w-32 ${field}`}
+                  onChange={ev => edit(i, { group: ev.target.value || undefined })} />
+              </label>
+            )}
+            {(['frequency_per_year', 'duration_h'] as const).map(k => (
+              <label key={k} className="flex flex-col gap-1">
+                <span className="text-[10px] text-muted">{k === 'duration_h' ? WORDS.duration : WORDS.frequency}</span>
+                <input type="number" min={0} step="any" data-testid={`solver-contingency-${k}`}
+                  value={shown(k)} placeholder={common ? "Group's rate" : undefined}
+                  aria-invalid={typed[`${i}:${k}`] !== undefined ? true : undefined}
+                  onChange={ev => num(i, k, ev.target.value)}
+                  className={`w-24 font-mono ${field}`} />
+              </label>
+            ))}
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] text-muted">{WORDS.name}</span>
+              <input type="text" data-testid="solver-contingency-name" value={e.name ?? ''} maxLength={80} className={`w-32 ${field}`}
+                onChange={ev => edit(i, { name: ev.target.value || undefined })} />
+            </label>
+            <button type="button" data-testid="solver-contingency-remove" onClick={() => remove(i)}
+              className="text-[11px] text-muted underline underline-offset-2">Remove</button>
+            {e.outaged != null && (
+              <p className="basis-full text-[10px] text-muted" data-testid="solver-contingency-own-list">
+                Its own list of {e.outaged.length} asset{e.outaged.length === 1 ? '' : 's'} out, set outside this form, is kept.
+              </p>
+            )}
+          </fieldset>
+        )
+      })}
+      <button type="button" data-testid="solver-contingency-add"
+        onClick={() => set([...events, { ...NEW_EVENT }])}
+        className="self-start text-[11px] text-muted underline underline-offset-2">+ Add event</button>
+      {error && <p className="text-[10px] text-danger" role="alert" data-testid="solver-contingency-error">{error}</p>}
+    </div>
+  )
+}
+
+function omit(e: ContingencyScenario, k: NumKey): ContingencyScenario {
+  const next = { ...e }
+  delete next[k]
+  return next
+}
