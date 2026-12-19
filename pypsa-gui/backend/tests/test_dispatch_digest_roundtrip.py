@@ -345,3 +345,50 @@ def test_a_refused_case_under_no_recipe_reads_the_newest_key(client, site, monke
         monkeypatch.setitem(R._state, "investment_case_report", stored)
         current, why = R._ic_current_assumptions()
         assert why is None and current[0] == new[0]
+
+
+def test_a_report_keyed_under_the_newest_recipe_never_tries_the_older(
+    client, site, monkeypatch
+):
+    from routers import results as R
+    from services import dispatch_status
+
+    site()
+    _old, new = _key_under_the_first_recipe(R, monkeypatch)
+    tried: list = []
+    real = dispatch_status.older_digests
+    monkeypatch.setattr(
+        dispatch_status,
+        "older_digests",
+        lambda *a, **k: tried.append(a) or real(*a, **k),
+    )
+    monkeypatch.setitem(
+        R._state, "investment_case_report", {"assumptions_hash": new[0]}
+    )
+    current, why = R._ic_current_assumptions()
+    assert why is None and current == new
+    assert tried == []
+
+
+def test_a_refused_case_keyed_under_the_first_recipe_reads_stale_once_the_dispatch_moves(
+    client, site, monkeypatch
+):
+    from routers import results as R
+    from services.pypsa_service import PyPSAService
+
+    site()
+    old, _new = _key_under_the_first_recipe(R, monkeypatch)
+    monkeypatch.setitem(
+        R._state, "investment_case_report", {"assumptions_hash": old[0]}
+    )
+    n = PyPSAService.get_network()
+    p = n.generators_t.p
+    monkeypatch.setattr(
+        n.generators_t,
+        "p",
+        pd.DataFrame({"moved": [1.0] * len(n.snapshots)}, index=n.snapshots)
+        if p.empty
+        else p + 1.0,
+    )
+    current, why = R._ic_current_assumptions()
+    assert why is None and current[0] != old[0]
