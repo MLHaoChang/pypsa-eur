@@ -3,7 +3,7 @@
 
 # An unsupported scene action gets a bare refusal, with no pointer to Site 3D
 
-Status: ready-for-agent
+Status: ready-for-agent → fixed on master (b79b9634, 910bf745)
 Type: task
 Found by: SC-07 V-row gaps package (V98; GK B (107) plan condition G7)
 
@@ -28,3 +28,11 @@ Should the refusal carry the matching `services/not_via_chat.py` entry (page and
 
 `tests/test_sc07_v_scene_gaps.py::test_v98_an_action_chat_does_not_serve_makes_no_preview_and_writes_nothing`
 asserts only what holds for a refusal or a pointer: no preview, no card, nothing written.
+
+## Resolution
+
+Triage answer: the refusal carries the matching `not_via_chat` entry (`not_via_chat`, `page`, `panel` in the
+error detail, reason appended to the message); it stays an `invalid_input` error, not a `ui-pointer` result,
+so nothing in the apply chain can mistake it for a preview. Unmapped and non-string actions keep the bare refusal.
+Tests: `tests/test_sc07_v_scene_gaps.py` (`test_v98_an_unserved_action_refusal_points_at_site_3d`, the unmapped and
+non-string cases, and the held no-preview test).
