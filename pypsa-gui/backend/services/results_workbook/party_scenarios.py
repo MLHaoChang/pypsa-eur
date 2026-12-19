@@ -124,6 +124,7 @@ def gather_branched(
                 {
                     "name": child.name,
                     "project_id": str(child.id),
+                    "why": why,
                     "message": f"Not shown: {why}.",
                 }
             )

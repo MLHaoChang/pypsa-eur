@@ -19,6 +19,7 @@ export interface PartyScenarioRow {
 export interface PartyScenarioOmitted {
   name: string
   project_id: string | null
+  why: string // the bare reason, e.g. 'it is not solved'
   message: string
 }
 

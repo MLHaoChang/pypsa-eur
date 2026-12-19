@@ -21,10 +21,10 @@ def get_party_scenarios(
     party: str = Query(..., min_length=1), user: User = Depends(require_user)
 ):
     """`{"scenarios": [{name, project_id, state, npv, reason, message}], "omitted": [{name,
-    project_id, message}]}` for `party`: a row per sensitivity run of the open project and per
+    project_id, why, message}]}` for `party`: a row per sensitivity run of the open project and per
     scenario branched from it that has a stored case report (SCU15D-SCOPE-1), empty when it has none or
     nothing is solved. `state` is one of `services.results_workbook.party_scenarios.STATES`; `npv` is
-    set only for `figure`. `omitted` names a branched scenario with no stored case, and why."""
+    set only for `figure`. `omitted` names a branched scenario with no stored case; `why` is the bare reason, `message` the sentence."""
     from routers.results import _dispatch_ready, _workbook_readers, _workbook_scenarios
     from routers.simulation import _solver_in_flight, _state
     from services import chat_tools

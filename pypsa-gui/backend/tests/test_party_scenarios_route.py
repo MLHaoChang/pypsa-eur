@@ -126,7 +126,8 @@ def test_a_branched_scenario_without_a_stored_case_is_omitted_and_says_why(
     body = r.json()
     assert "Design C" not in [x["name"] for x in body["scenarios"]]
     assert [x["name"] for x in body["omitted"]] == ["Design C"]
-    assert body["omitted"][0]["message"].startswith("Not shown:")
+    assert body["omitted"][0]["why"] == "it is not solved"
+    assert body["omitted"][0]["message"] == "Not shown: it is not solved."
 
 
 def test_a_branched_scenario_the_user_cannot_open_is_neither_listed_nor_omitted(

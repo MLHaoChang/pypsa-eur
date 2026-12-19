@@ -51,7 +51,7 @@ export function PartyScenariosTable({ rows, currency, omitted = [] }:
         <p className="text-muted">NPV change against the counterfactual per scenario, at each scenario's own WACC.</p>)}
       {omitted.map(o => (
         <p key={o.project_id ?? o.name} className="text-muted" data-testid="ic-party-view-scenario-omitted">
-          {o.name}: {sentence(o.message.replace(/^Not shown:\s*/, 'not shown, '))}
+          {o.name}: not shown because {sentence(o.why)}
         </p>))}
     </div>
   )
