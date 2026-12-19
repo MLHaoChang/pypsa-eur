@@ -302,7 +302,8 @@ class AuditFailed(Exception):
     reason = AUDIT_FAILED
 
 
-DECISIONS = ("attempt", "allowed", "refused", "cut", "aborted")
+# "changed": an admin changed a setting (switch_key names it; live_fetch_admin).
+DECISIONS = ("attempt", "allowed", "refused", "cut", "aborted", "changed")
 
 
 def record(

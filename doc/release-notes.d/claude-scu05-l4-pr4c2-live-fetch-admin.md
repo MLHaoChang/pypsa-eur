@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Org admins can turn live lookup on or off, pick its official sources from the shipped list, lower its daily budget and read its audit log on the Admin page; a super-admin can suspend it for every organization. Every change is audited, and no chat path can change these settings.

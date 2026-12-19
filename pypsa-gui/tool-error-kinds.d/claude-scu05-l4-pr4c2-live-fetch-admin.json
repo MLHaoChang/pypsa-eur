@@ -1,0 +1,24 @@
+{
+ "kinds": {
+  "live_fetch_admin_only": {
+   "surface": "inline",
+   "why": "The live lookup admin routes' refusal (routers/live_fetch_admin.py): the user is not an org admin. Nothing changes; no chat tool calls these routes."
+  },
+  "live_fetch_super_admin_only": {
+   "surface": "inline",
+   "why": "PUT /api/admin/live-fetch/suspended refuses an org admin: only a super-admin suspends live lookup for every org. Nothing changes."
+  },
+  "live_fetch_no_org": {
+   "surface": "inline",
+   "why": "The live lookup admin routes' refusal when the actor belongs to no organization (a super-admin with no membership). Nothing changes."
+  },
+  "live_fetch_settings_moved": {
+   "surface": "inline",
+   "why": "PUT hosts or caps carried a revision from an older read: another admin changed the settings since. Nothing changes; the page reloads them."
+  },
+  "live_fetch_cap_invalid": {
+   "surface": "inline",
+   "why": "PUT /api/admin/live-fetch/caps refuses a cap that is not a positive whole number or is above the deployment's. Nothing changes."
+  }
+ }
+}

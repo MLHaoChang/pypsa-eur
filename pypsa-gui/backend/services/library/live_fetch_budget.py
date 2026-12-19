@@ -441,14 +441,10 @@ class Budget:
         return self._run(reservation.org_id, None, body)
 
 
-def set_org_caps(
-    org_id: uuid.UUID,
-    max_requests: int | None,
-    max_bytes: int | None,
-    caps: Caps,
-    sessions: ledger.SessionFactory | None = None,
+def check_org_caps(
+    max_requests: int | None, max_bytes: int | None, caps: Caps
 ) -> None:
-    """An org admin lowers the org's caps (route: PR4c). Never above `caps`."""
+    """A cap is a positive whole number at most the deployment's, or None."""
     for value, ceiling in (
         (max_requests, caps.org_requests),
         (max_bytes, caps.org_bytes),
@@ -459,6 +455,17 @@ def set_org_caps(
             raise ValueError("an org cap is a positive whole number")
         if value > ceiling:
             raise ValueError("an org cap cannot exceed the deployment's")
+
+
+def set_org_caps(
+    org_id: uuid.UUID,
+    max_requests: int | None,
+    max_bytes: int | None,
+    caps: Caps,
+    sessions: ledger.SessionFactory | None = None,
+) -> None:
+    """An org admin lowers the org's caps (route: live_fetch_admin). Never above `caps`."""
+    check_org_caps(max_requests, max_bytes, caps)
     with ledger._sessions(sessions)() as db:
         row = db.get(LiveFetchOrgBudget, org_id)
         if row is None:
