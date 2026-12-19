@@ -1009,3 +1009,17 @@ def test_check_fetched_uses_the_clock_it_is_given():
     assert C.check_fetched(None, now) == "2020-01-01"
     with pytest.raises(C.CaisoOasisError):
         C.check_fetched("2021-01-01", now)
+
+
+def test_mismatch_messages_name_what_the_file_holds():
+    def message(raw, **kw):
+        with pytest.raises(C.CaisoOasisError) as e:
+            parse(raw, **kw)
+        return e.value.message
+
+    assert "is market RTM, not DAM" in message(dam().replace(b",DAM,", b",RTM,", 1))
+    assert "is node OTHER, not " + NODE in message(
+        dam().replace(NODE.encode(), b"OTHER")
+    )
+    no_node = dam().replace(b"," + NODE.encode() + b",DAM,", b",,DAM,", 1)
+    assert "is node (none), not " + NODE in message(no_node)
