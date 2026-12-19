@@ -21,6 +21,8 @@ import pathlib
 
 UNREADABLE = "the grid study's torsional bands cannot be read: rerun the grid study"
 BASES = ("uif", "no_share", "no_row")
+#: The inputs a band can rest on as assumed (`ssti_uif.band_limits`), in the order a verdict names them.
+ASSUMED_INPUTS = ("eps", "clearance")
 
 
 def _number(v) -> bool:

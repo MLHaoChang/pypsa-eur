@@ -256,3 +256,73 @@ def test_an_empty_resonance_frame_flags_nothing():
         )[0]["emt"]
         is False
     )
+
+
+# --- GK A (64) T8, G1 ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "row,unread",
+    [
+        ({"f_er_hz": 37.5, "f_comp_hz": math.nan, "verdict": "pass"}, True),
+        ({"f_er_hz": math.nan, "f_comp_hz": math.nan, "verdict": "flag"}, True),
+        ({"f_er_hz": math.nan, "f_comp_hz": math.nan, "verdict": "pass"}, False),
+        ({"f_er_hz": 37.5, "f_comp_hz": 30.0, "verdict": "pass"}, False),
+    ],
+)
+def test_a_crossing_series_row_with_no_complement_reads_resonance_unread(row, unread):
+    res = pd.DataFrame([{"case": "max", "kind": su.SERIES_KIND, **row}])
+    band = su.band_limits(
+        ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=res
+    )[0]
+    assert band["resonance_unread"] is unread and band["emt"] is False
+    assert (su.RESONANCE_UNREAD in band["note"]) is unread
+
+
+def test_an_emt_band_is_not_also_resonance_unread():
+    res = pd.DataFrame(
+        [
+            {
+                "case": "max",
+                "kind": su.SERIES_KIND,
+                "f_comp_hz": 12.5,
+                "verdict": "flag",
+            },
+            {
+                "case": "max",
+                "kind": su.SERIES_KIND,
+                "f_comp_hz": math.nan,
+                "verdict": "flag",
+            },
+        ]
+    )
+    band = su.band_limits(
+        ROWS, {"G1": [12.5]}, 1.0, clearance_assumed=False, resonance=res
+    )[0]
+    assert band["emt"] is True and band["resonance_unread"] is False
+
+
+@pytest.mark.parametrize(
+    "clearance,c_source,e_source,assumed",
+    [
+        (None, "code", "code", ["clearance"]),  # no clearance: the default, assumed
+        (0.8, "code", "code", []),
+        (0.8, "other", "code", ["clearance"]),
+        (0.8, "code", "other", ["eps"]),
+        (0.8, "code", None, ["eps"]),  # no eps in the profile: the default, assumed
+    ],
+)
+def test_the_campus_bands_mark_an_input_assumed_unless_the_code_cites_it(
+    clearance, c_source, e_source, assumed
+):
+    from gridspine.drivers import campus_study as cs
+
+    code = (
+        None
+        if e_source is None
+        else {su.PULSATION_KEY: {"value": 0.02, "clause": "x", "source": e_source}}
+    )
+    c_cited = [{"source": c_source}]
+    bands = cs._bands(su, ROWS, {"G1": [12.5]}, clearance, c_cited, code, None)
+    assert bands[0]["assumed"] == assumed
+    assert bands[0]["eps_pu"] == (su.DEFAULT_PULSATION_PU if e_source is None else 0.02)

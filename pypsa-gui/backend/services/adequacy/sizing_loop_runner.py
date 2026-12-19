@@ -63,6 +63,7 @@ from services.solver.envelope_floors import _flagged, floors_from_envelope
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
 from services.solver.runtime import _AbortWatcher
+from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
 
 logger = logging.getLogger(__name__)
@@ -904,7 +905,7 @@ def _torsional(n, inp, sizes) -> dict | None:
         return _check("torsional", False, lever="none", verdict="fail", **shown,
                       note="; ".join(f"{_band_name(r)}: {r['reason']}" for r in by["fail"]))
     judged = [r for r in rows if r["state"] in ("pass", "pass_shaped") and r.get("limit_mw") is not None]
-    names = sorted({a for r in judged for a in (r.get("assumed") or [])}, key=("eps", "clearance").index)
+    names = sorted({a for r in judged for a in (r.get("assumed") or [])}, key=ASSUMED_INPUTS.index)
     assumed = f"assumed {', '.join(names)}" if names else ""
     shaped = by["pass_shaped"]
     need = float(t["power_floor_mw"]) if shaped else 0.0

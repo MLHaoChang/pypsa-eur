@@ -55,7 +55,7 @@ from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest
 from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
 from services.solver.envelope_floors import sizing_floor
-from services.solver.torsional_bands import read_bands
+from services.solver.torsional_bands import ASSUMED_INPUTS, _number, read_bands
 from services.solver.load_smoothing import (
     LoadSmoothingError,
     SmoothingRun,
@@ -398,7 +398,12 @@ def _rows_readable(rows) -> bool:
         isinstance(r, dict)
         and r.get("state") in TORSIONAL_STATES
         and all(k in r for k in _ROW_KEYS)
+        and isinstance(r["machine"], str)
+        and isinstance(r["reason"], str)
+        and all(_number(r[k]) for k in ("mode_hz", "f_lo_hz", "f_hi_hz"))
+        and (r["limit_mw"] is None or _number(r["limit_mw"]))
         and isinstance(r["assumed"], list)
+        and all(a in ASSUMED_INPUTS for a in r["assumed"])
         for r in rows
     )
 

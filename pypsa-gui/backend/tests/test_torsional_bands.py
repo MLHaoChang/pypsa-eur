@@ -6,6 +6,7 @@ a square wave of step H (between base - H/2 and base + H/2) has its fundamental 
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import math
@@ -86,12 +87,14 @@ def _run(load, settings, bands, dt=DT, ramp=FAST_RAMP):
 
 def test_a_pure_sine_reads_its_amplitude():
     x = 50.0 + 4.0 * np.sin(2 * np.pi * 7.0 * _t())
-    assert L.band_amplitude(x, DT, 6.2, 8.2) == pytest.approx(4.0, rel=0.01)
-    assert L.band_amplitude(x, DT, 1.0, 5.0) < 0.04  # nothing of it outside the band
+    assert L.band_amplitude(x, DT, 6.2, 8.2, 1.0) == pytest.approx(4.0, rel=0.01)
+    assert (
+        L.band_amplitude(x, DT, 1.0, 5.0, 1.0) < 0.04
+    )  # nothing of it outside the band
 
 
 def test_a_square_step_reads_its_analytic_fundamental():
-    assert L.band_amplitude(_square(7.0, 4.0), DT, 6.2, 8.2) == pytest.approx(
+    assert L.band_amplitude(_square(7.0, 4.0), DT, 6.2, 8.2, 1.0) == pytest.approx(
         2 * 4.0 / math.pi, rel=0.05
     )
 
@@ -150,7 +153,8 @@ def test_a_step_outside_every_band_is_left_alone():
     assert shaped.torsional[0]["state"] == "pass"
     # the step's own frequency at the PoC is the unshaped run's (its 13th and 15th harmonics are in the band)
     a, b = (
-        L.band_amplitude(r.windows[0].poc_mw, DT, 0.3, 0.7) for r in (shaped, plain)
+        L.band_amplitude(r.windows[0].poc_mw, DT, 0.3, 0.7, 0.2)
+        for r in (shaped, plain)
     )
     assert a == pytest.approx(b, rel=0.02)
 
@@ -349,6 +353,30 @@ def test_a_run_made_on_bands_is_current_only_for_those_bands(tmp_path, hires):
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is None
 
 
+def test_generate_and_store_with_bands_makes_a_current_run_with_its_rows(tmp_path):
+    """GK A (64) G4: end to end, the bands the grid study wrote enter the stored run, its rows and its digest."""
+    from services.solver import load_smoothing_run as R
+    from tests.test_load_smoothing_store import HS
+
+    n = _network()
+    band = dict(BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3)
+    _meta(tmp_path, [band])
+    digest = R.generate_and_store(
+        tmp_path,
+        _spec(),
+        HS,
+        SmoothingSettings(),
+        ramp_mw_per_min=RAMP,
+        timezone=None,
+        unit=S._unit_params(n, "smooth"),
+    )
+    m = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    assert m is not None and m["digest"] == digest and m["bands"] == [band]
+    (row,) = m["torsional"]
+    assert row["machine"] == "G1" and row["state"] in S.TORSIONAL_STATES
+    assert S._rows_readable(m["torsional"])
+
+
 def test_project_torsional_states(tmp_path, monkeypatch):
     from services.solver import load_smoothing_view as V
 
@@ -395,10 +423,38 @@ def test_project_torsional_states(tmp_path, monkeypatch):
         [dict(row, state="odd")],
         [dict(row, assumed="eps")],
         ["x"],
+        [dict(row, mode_hz=None)],  # GK A (64) G5: the types the check formats
+        [dict(row, f_lo_hz="6.2")],
+        [dict(row, f_hi_hz=float("nan"))],
+        [dict(row, limit_mw="1")],
+        [dict(row, machine=1)],
+        [dict(row, reason=None)],
+        [dict(row, assumed=["bogus"])],
     ):
         manifest["torsional"] = bad
         got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
         assert got["state"] == "not_evaluated" and "cannot be read" in got["reason"]
+    manifest["torsional"] = [dict(row, limit_mw=None, assumed=["eps", "clearance"])]
+    assert (
+        S.project_torsional(tmp_path, None, RAMP, timezone=None)["state"] == "current"
+    )
+    # GK A (64) G3: a torsional record that is not a list, and floors that cannot be read
+    manifest["torsional"] = {"0": row}
+    got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
+    assert (
+        got["state"] == "not_evaluated" and "generate the load profile" in got["reason"]
+    )
+    manifest["torsional"] = [row]
+    monkeypatch.setattr(S, "smoothing_floors", lambda m: None)
+    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+        "state": "not_evaluated",
+        "reason": "the smoothing run's power requirement cannot be read",
+    }
+    _meta(tmp_path, raw="[1, 2]")  # a meta that is not an object
+    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+        "state": "not_evaluated",
+        "reason": TB.UNREADABLE,
+    }
 
 
 # -- the forward check (T2, T6, T7, T8) --------------------------------------------------------------------------
@@ -610,16 +666,89 @@ def test_a_band_reaching_zero_hz_is_not_shapeable():
 
 
 def test_only_a_band_with_a_limit_that_can_be_built_is_shaped():
-    load = _square(7.0, 4.0)
-    s = SmoothingSettings(filter="band")
-    plain = L._target(load, DT, s, None)
+    sizes = [(DT, 12000)]
     for band in (
         dict(BAND, limit_mw=None),
         dict(BAND, f_lo_hz=0.0),
         dict(BAND, f_hi_hz=60.0),
     ):
-        assert np.array_equal(L._target(load, DT, s, None, [band]), plain)
-    assert not np.array_equal(L._target(load, DT, s, None, [BAND]), plain)
+        assert L.band_gate(band, sizes) is not None
+    assert L.band_gate(BAND, sizes) is None
+    # `_shape` shapes every band it is given: the choice is `band_gate`'s, made in `smooth_windows`
+    load = _square(7.0, 4.0)
+    assert not np.array_equal(L._shape(load.copy(), DT, [BAND]), load)
+
+
+def _poc(load, bands):
+    return _run(load, SmoothingSettings(filter="band"), bands).windows[0].poc_mw
+
+
+@pytest.mark.parametrize(
+    "band,state",
+    [
+        (dict(BAND, emt=True), "emt"),
+        (dict(BAND, resonance_unread=True), "not_evaluated"),
+        (dict(BAND, f_hi_hz=60.0), "not_evaluated"),  # above Nyquist: unresolved
+        (dict(BAND, clearance_hz=0.001), "not_evaluated"),  # 120 s cannot resolve it
+        (dict(BAND, basis="no_row", limit_mw=None), "not_evaluated"),
+        (dict(BAND, basis="no_share", limit_mw=None), "pass"),
+    ],
+)
+def test_a_band_the_rows_do_not_judge_is_not_shaped(band, state):
+    """GK A (64) B2: the shaping and the rows share `band_gate`, so a band with no judged row leaves the PoC as
+    the no-band run's."""
+    load = _square(7.0, 4.0)
+    run = _run(load, SmoothingSettings(filter="band"), [band])
+    assert run.torsional[0]["state"] == state
+    assert np.array_equal(run.windows[0].poc_mw, _poc(load, []))
+    assert not np.array_equal(_poc(load, [BAND]), _poc(load, []))
+
+
+def test_an_unread_resonance_reads_its_reason():
+    assert L.band_gate(dict(BAND, resonance_unread=True), [(DT, 12000)]) == (
+        "not_evaluated",
+        L.RESONANCE_UNREAD,
+    )
+
+
+@pytest.mark.parametrize("start", [0.0, 5.0, 115.0])
+def test_a_burst_reads_its_amplitude_wherever_it_sits(start):
+    """GK A (64) B1: a 5 s burst of 4 MW at 7 Hz in a 120 s window reads 4 MW, at the window's start, inside it
+    and flush with its end; a whole-window measure would dilute it to about 0.8 MW."""
+    t = _t()
+    on = (t >= start) & (t < start + 5.0)
+    x = 50.0 + np.where(on, 4.0 * np.sin(2 * np.pi * 7.0 * t), 0.0)
+    assert L.band_amplitude(x, DT, 6.2, 8.2, 1.0) == pytest.approx(4.0, rel=0.05)
+
+
+def test_the_segment_is_two_over_the_clearance():
+    assert L.segment_samples(1.0, DT) == 200
+    assert L.segment_samples(0.3, DT) == 667
+
+
+@pytest.mark.parametrize("sizes", [[(DT, 100), (DT, 12000)], [(DT, 12000), (DT, 100)]])
+def test_one_window_that_cannot_resolve_the_band_is_enough(sizes):
+    """GK A (64) G2: the gate reads every window, the first one included."""
+    state, why = L.band_gate(BAND, sizes)
+    assert state == "not_evaluated" and "frequency resolution" in why
+
+
+def test_rows_over_two_windows_where_only_the_first_is_too_short():
+    long = _square(7.0, 4.0)
+    run = L.smooth_windows(
+        [
+            dataclasses.replace(
+                _window(long[:100]), snapshot=pd.Timestamp("2028-01-01 08:00")
+            ),
+            _window(long),
+        ],
+        SmoothingSettings(filter="band"),
+        ramp_mw_per_min=FAST_RAMP,
+        unit_efficiency=(0.95, 0.95),
+        bands=[BAND],
+    )
+    (row,) = run.torsional
+    assert row["state"] == "not_evaluated" and row["before_mw"] is None
 
 
 def test_the_band_stop_starts_in_steady_state():
