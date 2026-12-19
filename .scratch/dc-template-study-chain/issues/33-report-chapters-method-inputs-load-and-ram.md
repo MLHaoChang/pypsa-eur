@@ -73,3 +73,7 @@ R4 No 500 (GK B (101) 4). A nested JSON bomb raises RecursionError, which your e
 R5 User text as data (GK B (103) 5). Labels, notes, verdict_note, reason and maintenance_note print as escaped data in the report's format, never as markup. repr is for numbers only. Test with a value holding markup characters.
 R6 Mutants. Run mutants.py on the chapters.py hunks, plus hand mutants on the schema == 1 check, the project key and the RecursionError catch. Put the table in the body.
 RAM block in the RBD chapter only: accepted. Set issue 33 to done only if its other acceptance rows are met, and list them in the body.
+
+Follow-ups from GK A (62), non-blocking, not in PR5:
+- N1: carry the route's `_bess_currency` sentences into the load chapter's BESS block (today it says "currency not checked here").
+- N2: carry the chain's RAM-stage freshness into the RAM stage record line.
