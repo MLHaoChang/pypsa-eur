@@ -25,6 +25,7 @@ while its `comparison_sha256` is still current.
 from __future__ import annotations
 
 import json
+import logging
 import math
 
 from fastapi import HTTPException
@@ -159,11 +160,14 @@ def _resolve(db, user, ref: str):
 
 
 def _projects(baseline_project_id, case_project_ids):
-    """(base, [(case, spec)]): access first, then the child relation."""
+    """(base, [(case, spec)], unreadable): access first, then the child relation.
+    `unreadable` counts listed children whose case file is not a JSON object; one
+    such file never fails the others (15f, as 15e)."""
     from harness.experiment_execution import is_case_project_name
     from services import chat_tools, project_registry, workflow_tools as wt
     with chat_tools._acting() as (db, user):
         base = _resolve(db, user, baseline_project_id)
+        unreadable = 0
         if case_project_ids is None:
             children = []
             for child in project_registry.direct_children(db, base):
@@ -173,15 +177,21 @@ def _projects(baseline_project_id, case_project_ids):
                     child = project_registry.resolve_project(db, user, str(child.id))
                 except HTTPException:
                     continue            # a case the user cannot open is not listed
-                spec = wt._read_json(project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE)
+                try:
+                    spec = wt._read_json(project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE)
+                except Exception as exc:  # noqa: BLE001 -- one bad file never fails the others
+                    logging.getLogger(__name__).warning(
+                        "compare_sensitivities: %s's case file unreadable: %s", child.id, exc, exc_info=True)
+                    unreadable += 1
+                    continue
                 if spec:
                     children.append((child, spec))
-            if not children:
+            if not children and not unreadable:
                 _refuse("no_sensitivity_cases", "This base has no sensitivity cases you can open; run a sweep first.", 404)
             if len(children) > MAX_CASES:
                 _refuse("invalid_sensitivity_comparison",
                         f"This base has {len(children)} cases; name up to {MAX_CASES} in case_project_ids.")
-            return base, sorted(children, key=lambda pair: pair[0].name.lower())
+            return base, sorted(children, key=lambda pair: pair[0].name.lower()), unreadable
         cases = []
         for ref in case_project_ids:
             child = _resolve(db, user, ref)
@@ -193,7 +203,7 @@ def _projects(baseline_project_id, case_project_ids):
             if child.id == base.id:
                 _refuse("invalid_sensitivity_comparison", "The base cannot be one of its own cases.")
             cases.append((child, spec))
-        return base, cases
+        return base, cases, 0
 
 
 def _read(project):
@@ -378,7 +388,7 @@ def _report(baseline_project_id, case_project_ids, metrics, rank_by, rank_order,
     chosen = list(metrics or METRICS)
     if rank_by is not None and rank_by not in chosen:
         chosen.append(rank_by)
-    base, cases = _projects(baseline_project_id, case_project_ids)
+    base, cases, unreadable = _projects(baseline_project_id, case_project_ids)
     base_read = _read(base)
     base_values = _values(base_read)
     base_reasons = (["case_unsolved"] if not base_read["summary"].get("has_solve")
@@ -476,6 +486,10 @@ def _report(baseline_project_id, case_project_ids, metrics, rank_by, rank_order,
                    "with the Compare view's own engines. Table: one row per metric headed by its `header`, "
                    "one column per comparable case, each cell its `cell` as given (value · delta · delta %; "
                    "the unit is in the header). List each not_comparable line as written. No input was changed.")
+    if unreadable:
+        out["unreadable_cases"] = unreadable
+        out["note"] += (f" {unreadable} case project(s) of this base were left out because their saved "
+                        "case file cannot be read; say so.")
     out["comparison_sha256"] = ex._digest(out)
     return out
 
