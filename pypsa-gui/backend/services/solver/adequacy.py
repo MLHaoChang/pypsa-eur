@@ -1079,7 +1079,7 @@ def active_mask(n, comp: str, P) -> pd.Series:
 
     if comp not in set(component_types_df["list_name"]):
         raise ReserveMarginError(
-            f"reserve margin: {comp!r} is not a PyPSA component, so which are "
+            f"reserve margin: {comp} is not a PyPSA component, so which are "
             f"active in period {P} cannot be read")
     df = getattr(n, comp, None)
     if df is None:

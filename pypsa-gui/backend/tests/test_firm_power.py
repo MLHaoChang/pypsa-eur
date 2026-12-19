@@ -1251,7 +1251,7 @@ def test_the_margins_mask_on_a_known_component_without_a_frame_is_empty(monkeypa
 def test_the_margins_mask_refuses_a_name_pypsa_does_not_know(comp):
     """B3: a misspelt or unknown component name is refused by name, never read as empty."""
     with pytest.raises(
-        A.ReserveMarginError, match=rf"'{comp}' is not a PyPSA component.*period ALL"
+        A.ReserveMarginError, match=rf"reserve margin: {comp} is not a PyPSA component.*period ALL"
     ):
         A.active_mask(_fixture(), comp, "ALL")
 
