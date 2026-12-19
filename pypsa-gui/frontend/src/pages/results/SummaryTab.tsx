@@ -149,7 +149,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // run; the root carries its binding, so a chat ACK proves these figures. Each part's state says
   // whether it was shown, not run (204) or could not be read (GK B S1): an unreadable part never
   // reads as "none". `configured: false` maps to none, as the old reserve-margin and adequacy reads did.
-  const { data: displayed, isPending: costPending } = useQuery({
+  const { data: displayed, isPending: costPending, isError: summaryUnreadable } = useQuery({
     queryKey: nk(project, 'results', 'displayed', 'summary'), queryFn: displayedResultsApi.summary,
   })
   const parts = displayed?.data
@@ -248,6 +248,10 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   if (!c && !e && !caps.length && !SUMMARY_GATES.some(unreadable)) {
     // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
     if (costPending) return <div className="p-6" data-testid="summary-loading" />
+    // The whole view failed (a 500, or the run changed twice): say so, never "No results yet" (GK B S1).
+    if (summaryUnreadable) {
+      return <div className="p-6" data-testid="summary-unreadable"><Absent>{unreadableText('The summary')}</Absent></div>
+    }
     // A Guided study with no solve (control-strategy 06 / #1618-01): Guided's verdict, from the study, and
     // that the dispatch solve has not run, with one link to run it, never a bare "No results yet".
     if (studyHasResults(study) && review?.status === 'ok') {

@@ -354,6 +354,10 @@ it('an unreadable adequacy report says so, never "not modelled"', async () => {
   vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue(NO_SHED as never)
   vi.mocked(resultsApi.getAdequacy).mockReset().mockRejectedValue(new Error('500'))
   renderPage()
-  expect(await screen.findByTestId('lostload-adequacy-unreadable')).toBeTruthy()
+  const line = await screen.findByTestId('lostload-adequacy-unreadable')
+  // UX (57): no pointer to the Adequacy tab, which reads the same failed report.
+  expect(line.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+    'No unserved energy in this solve. Whether a reliability target was applied could not be read. Try again in a moment.',
+  )
   expect(screen.queryByText('Not modelled')).toBeNull()
 })

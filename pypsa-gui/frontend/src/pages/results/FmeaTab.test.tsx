@@ -413,3 +413,11 @@ it('a saved worksheet edit reads the bound view again', async () => {
   await waitFor(() => expect(resultsApi.putWorksheet).toHaveBeenCalled())
   await waitFor(() => expect(vi.mocked(resultsApi.getWorksheet).mock.calls.length).toBeGreaterThan(before))
 })
+
+it('a view that fails says the failure modes could not be read, never "no failure modes" (GK B S1)', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockReset().mockRejectedValue(new Error('500'))
+  renderTab()
+  expect((await screen.findByTestId('fmea-unreadable')).textContent?.replace(/\s+/g, ' ').trim())
+    .toBe('The failure modes could not be read. Try again in a moment.')
+  expect(screen.queryByText(/No failure modes yet/)).toBeNull()
+})

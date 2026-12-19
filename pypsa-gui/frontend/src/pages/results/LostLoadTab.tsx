@@ -237,7 +237,7 @@ export default function LostLoadTab() {
             // GK B S1: an unreadable report is neither "no target" nor "not modelled".
             <p data-testid="lostload-adequacy-unreadable">
               No unserved energy in this solve. Whether a reliability target was applied could not be
-              read: open the Adequacy tab, or try again in a moment.
+              read. Try again in a moment.
             </p>
           ) : (
             <ResultState

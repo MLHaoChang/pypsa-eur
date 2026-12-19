@@ -124,7 +124,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   // polls while a sweep runs so rows land when it finishes.
   // A5.2 S6a: the computed modes and the worksheet come from one bound view, so the root's
   // binding proves the merged rows shown (GK B S3: a worksheet edit moves the binding).
-  const { data: displayed, refetch: refetchModes } = useQuery({
+  const { data: displayed, refetch: refetchModes, isError: fmeaUnreadable } = useQuery({
     queryKey: fmeaViewKey(currentProject),
     queryFn: displayedResultsApi.fmea,
     // One extra read after the sweep leaves `running` (A5): the first
@@ -328,7 +328,12 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         </button>
       </div>
 
-      {rows.length === 0 ? (guided ? (
+      {rows.length === 0 ? (fmeaUnreadable ? (
+        // GK B S1: a failed view (modes or worksheet) is never "no failure modes".
+        <p data-testid="fmea-unreadable" className="text-[11px] text-muted">
+          The failure modes could not be read. Try again in a moment.
+        </p>
+      ) : guided ? (
         <p className="text-[11px] text-muted">
           Nothing to show yet. Rows appear once the site's equipment has outage
           data; you can add your own rows below.

@@ -58,6 +58,7 @@ vi.mock('../../components/gridReadiness/GridReadinessScorecard', async (orig) =>
 })
 
 import SummaryTab from './SummaryTab'
+import { displayedResultsApi } from '../../api/displayedResults'
 
 const COST = { capex: 9e6, capex_expansion: 3e6, opex: 1e6, total: 1e7, by_period: [] }
 const EMISSIONS = { total_tCO2: 2500, caps: [{ name: 'co2_cap', investment_period: null, scope: 'horizon',
@@ -264,6 +265,16 @@ describe('the Summary binds the figures it shows (A5.2 S6a)', () => {
     const card = await screen.findByTestId('summary-adequacy')
     expect(await within(card).findByText(/The reserve margin could not be read/)).toBeTruthy()
     expect(within(card).getByText(/The reliability target could not be read/)).toBeTruthy()
+  })
+
+  it('a view that fails whole says the summary could not be read, never "No results yet"', async () => {
+    const spy = vi.spyOn(displayedResultsApi, 'summary').mockRejectedValue(new Error('409'))
+    try {
+      renderTab()
+      const line = await screen.findByTestId('summary-unreadable')
+      expect(line.textContent).toBe('The summary could not be read. Try again in a moment.')
+      expect(screen.queryByTestId('summary-empty')).toBeNull()
+    } finally { spy.mockRestore() }
   })
 
   it('with every gate unreadable the cards say so, never "No results yet"', async () => {
