@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../../store/uiStore'
 import { marketPricesApi, type ProjectMarketPrices } from '../../../api/marketPrices'
@@ -67,13 +67,13 @@ describe('CaisoOasisPrices', () => {
 
   it('a refused file shows the refusal message', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { data: { detail:
-      { kind: 'caiso_bad_file', message: 'The file has no NODE column.' } } } })
+      { kind: 'caiso_bad_row', message: 'Line 2 is node OTHER, not N1; one node per file.' } } } })
     show()
     await screen.findByTestId('caiso-prices')
     fill()
     fireEvent.click(screen.getByTestId('caiso-add'))
     expect((await screen.findByTestId('caiso-refusal')).textContent)
-      .toBe('File: The file has no NODE column. Download the file again from OASIS and add it.')
+      .toBe('File: Line 2 is node OTHER, not N1; one node per file. Download the file again from OASIS and add it.')
     expect(screen.queryByTestId('caiso-landed')).toBeNull()
   })
 
@@ -96,14 +96,38 @@ describe('CaisoOasisPrices', () => {
 
   it('a missing-column refusal is put in plain words, with no spec, hash or caveat', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
-      { kind: 'caiso_missing_column', message: 'The file has no NODE column. pinned from the spec (sha256 b68b557b) and unverified' } } } })
+      { kind: 'caiso_missing_column', message: 'The file has no NODE column. Expected the layout, pinned from the spec (sha256 b68b557b) and unverified' } } } })
     show()
     await screen.findByTestId('caiso-prices')
     fill()
     fireEvent.click(screen.getByTestId('caiso-add'))
     expect((await screen.findByTestId('caiso-refusal')).textContent).toBe(
-      'File: it does not have the price columns of an OASIS LMP file. '
+      'File: it is missing the NODE column of an OASIS LMP file. '
       + 'Download PRC_LMP (day-ahead) or PRC_INTVL_LMP (real-time) from OASIS and add it.')
+  })
+
+  it('a too-large upload shows the server text without "download again"', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 413, data: { detail:
+      { kind: 'caiso_body_too_large', message: 'The upload is larger than 16 MB.' } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent).toBe('File: The upload is larger than 16 MB.')
+  })
+
+  it('a project switch empties the panel: no node, no result, Add disabled', async () => {
+    api.uploadCaisoOasis.mockResolvedValue(RESULT)
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    await screen.findByTestId('caiso-landed')
+    act(() => { useUIStore.setState({ currentProject: 'Other' }) })
+    await screen.findByTestId('caiso-prices')
+    expect((screen.getByTestId('caiso-node') as HTMLInputElement).value).toBe('')
+    expect(screen.queryByTestId('caiso-landed')).toBeNull()
+    expect((screen.getByTestId('caiso-add') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('shows a string detail (project lock) and never an object or a status', async () => {
@@ -122,7 +146,7 @@ describe('CaisoOasisPrices', () => {
     fill()
     fireEvent.click(screen.getByTestId('caiso-add'))
     expect((await screen.findByTestId('caiso-refusal')).textContent).not.toContain('[object')
-    expect(screen.getByTestId('caiso-refusal').textContent).toMatch(/^File: /)
+    expect(screen.getByTestId('caiso-refusal').textContent).toBe('File: the file could not be added. Try again in a moment.')
   })
 
   it('the button is disabled while the request is in flight, so a double click sends once', async () => {

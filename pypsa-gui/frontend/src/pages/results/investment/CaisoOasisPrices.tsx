@@ -24,12 +24,14 @@ function refusalText(e: unknown): string {
   }
   msg = msg.trim()
   if (kind === 'caiso_missing_column') {
-    return 'File: it does not have the price columns of an OASIS LMP file. '
+    const cols = /has no (.+?) column/i.exec(msg)?.[1]
+    return `File: it is missing ${cols ? `the ${cols} column${/,| and /.test(cols) ? 's' : ''}` : 'columns'} of an OASIS LMP file. `
       + 'Download PRC_LMP (day-ahead) or PRC_INTVL_LMP (real-time) from OASIS and add it.'
   }
-  if (!msg) return 'File: the file could not be added. Download it again from OASIS and try again.'
+  if (!msg) return 'File: the file could not be added. Try again in a moment.'
   if (/^fetched\b/i.test(msg)) return `Download date: ${msg} Enter the day you downloaded the file.`
   if (kind === 'caiso_bad_request') return `OASIS node or market: ${msg}`
+  if (kind === 'caiso_body_too_large') return `File: ${msg}`
   if (kind.startsWith('caiso_')) return `File: ${msg} Download the file again from OASIS and add it.`
   return msg
 }
@@ -58,7 +60,14 @@ function today(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+/** One panel per project: a switch remounts it, so a file, node or late answer of the old project
+ *  can never reach the new one. */
 export function CaisoOasisPrices() {
+  const project = useUIStore(s => s.currentProject)
+  return <CaisoOasisForm key={project ?? ''} />
+}
+
+function CaisoOasisForm() {
   const project = useUIStore(s => s.currentProject)
   const readOnly = useUIStore(s => s.readOnly)
   const readOnlyReason = useUIStore(s => s.readOnlyReason)

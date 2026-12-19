@@ -164,7 +164,7 @@ EXTRA_SOURCES = [
                 "file": "pypsa-gui/backend/services/caiso_oasis.py",
                 "symbol": "def parse_lmp(",
                 "tests": ["pypsa-gui/backend/tests/test_caiso_oasis.py"],
-                "note": "User-scoped (LG11-CAISO-CLEAR): the user downloads their own OASIS LMP file and adds it from the Library browser (CAISO OASIS prices panel, Results > Investment > Library) through POST .../market-prices/caiso-oasis; the app makes no CAISO request, no CAISO value ships, fixtures are synthetic. The column layout is pinned from OASIS spec v5.1.2 and unverified against a real file. DAM binds as day_ahead, RTM as other.",
+                "note": "User-scoped (LG11-CAISO-CLEAR): the user downloads their own OASIS LMP file and adds it from the Library browser (the CAISO OASIS prices panel on the workspace Library page) through POST .../market-prices/caiso-oasis; the app makes no CAISO request, no CAISO value ships, fixtures are synthetic. The column layout is pinned from OASIS spec v5.1.2 and unverified against a real file. DAM binds as day_ahead, RTM as other.",
             }
         ],
     },
