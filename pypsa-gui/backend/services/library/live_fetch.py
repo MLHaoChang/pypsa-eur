@@ -694,16 +694,16 @@ class Fetcher:
                 out += event.data
             else:
                 data = bytes(event.data)
-                while data:
-                    if decoder.eof:  # a second member is a stacked encoding
-                        raise Refused(ENCODING, "stacked gzip", decision="cut")
+                while data:  # only input max_length held back; ends on every path
                     try:
                         out += decoder.decompress(data, cap - len(out) + 1)
                     except zlib.error:
                         raise Refused(ENCODING, "bad gzip", decision="cut") from None
                     if len(out) > cap:
                         break
-                    data = decoder.unconsumed_tail or decoder.unused_data
+                    data = decoder.unconsumed_tail
+                if decoder.unused_data:  # bytes after the first member: stacked
+                    raise Refused(ENCODING, "stacked gzip", decision="cut")
             if len(out) > cap:
                 raise Refused(TOO_LARGE, "body over the cap", decision="cut")
         if decoder is not None and (not decoder.eof or decoder.unused_data):

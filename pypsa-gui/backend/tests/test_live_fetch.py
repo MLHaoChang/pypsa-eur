@@ -18,6 +18,7 @@ import tracemalloc
 import zlib
 
 import certifi
+import h11
 import pytest
 
 from services.library import live_fetch as lf
@@ -669,7 +670,19 @@ def test_size_08_concatenated_gzip_members_refused(live, net, server):
             headers=("Content-Encoding: gzip",),
         ),
     )
-    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.ENCODING)
+    f, out = fetcher(live, net), []
+
+    def run():
+        try:
+            f.fetch_page(*PAGE)
+        except Refused as refusal:
+            out.append(refusal)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(10)  # a decode loop that spins fails here, not at the job timeout
+    assert not worker.is_alive(), "decode loop did not stop on a second member"
+    assert [(r.reason, r.detail) for r in out] == [(lf.ENCODING, "stacked gzip")]
 
 
 @pytest.mark.parametrize(
@@ -1480,3 +1493,22 @@ def test_concurrency_setting_must_be_a_positive_whole_number(live, net, raw):
 def test_concurrency_default_and_resolver_cap_pinned_by_literals():
     assert lf.concurrency({}) == 4 and lf.concurrency({lf.CONCURRENCY_ENV: "2"}) == 2
     assert lf._RESOLVERS._initial_value == 8
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [(b"Transfer-Encoding", b"gzip, chunked")],
+        [(b"Transfer-Encoding", b"identity")],
+        [(b"Transfer-Encoding", b"chunked"), (b"Transfer-Encoding", b"chunked")],
+    ],
+)
+def test_f_pinned_h11_refuses_other_transfer_codings(headers):
+    """Why `_response`'s own Transfer-Encoding check is defence in depth (h11 0.16)."""
+    conn = h11.Connection(h11.CLIENT)
+    conn.send(h11.Request(method="GET", target="/", headers=[("Host", "a.test")]))
+    conn.send(h11.EndOfMessage())
+    head = b"".join(k + b": " + v + b"\r\n" for k, v in headers)
+    conn.receive_data(b"HTTP/1.1 200 OK\r\n" + head + b"\r\n")
+    with pytest.raises(h11.RemoteProtocolError):
+        conn.next_event()
