@@ -80,19 +80,24 @@ class ReferenceDetail(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     scope: Literal["common"]
-    reference: R.EuropeanTechnologyReference
-    pack: PackChoice
-    comparison: list[R.ReferenceComparison]
+    # `reference`, `pack` and `comparison` are None only for a battery selector (LG-06): that
+    # reference has no pack row to compare with and is display only.
+    reference: R.EuropeanTechnologyReference | None
+    pack: PackChoice | None
+    comparison: list[R.ReferenceComparison] | None
     # LG-07, display only. Electrolysers carry the DEA lifecycle boundary here; every other
     # reference omits both keys, so its output is byte-equal to before. The comparison above
     # never reads this.
     lifecycle: R.ElectrolyserLifecycleBoundary | None = None
     lifecycle_unavailable: str | None = None
+    # LG-06, display only: the DEA utility Li-ion battery reference, in place of the three above.
+    battery: R.BatteryReference | None = None
+    battery_unavailable: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unused_lifecycle(self, handler):
         out = handler(self)
-        for key in ("lifecycle", "lifecycle_unavailable"):
+        for key in ("lifecycle", "lifecycle_unavailable", "battery", "battery_unavailable"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
@@ -168,6 +173,17 @@ def reference_detail(technology: str, projection_year: int,
                      provenance: dict[str, dict] | None = None) -> ReferenceDetail:
     """One reference beside the pack value it would otherwise be; raises `DefaultsPackError`
     for a selector the reader does not hold."""
+    if technology in R.BATTERY_TECHNOLOGIES:      # before the europe load: no pack row exists
+        R.check_battery_selector(technology, projection_year)   # year first: a missing file hides nothing
+        battery, battery_unavailable = None, None
+        try:
+            battery = R.load_battery_lifecycle_reference(technology, projection_year)
+        except R.BatteryReferenceRefusal:
+            raise                                  # an unlisted year is a refusal, not "unavailable"
+        except DefaultsPackError as e:             # a wrong or missing file only loses this section
+            battery_unavailable = str(e)
+        return ReferenceDetail(scope=SCOPE, reference=None, pack=None, comparison=None,
+                               battery=battery, battery_unavailable=battery_unavailable)
     ref = R.load_europe_technology_reference(technology, projection_year)
     pack, choice = pack_for_asset(provenance)
     lifecycle, unavailable = None, None

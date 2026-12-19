@@ -2055,8 +2055,30 @@ def get_library_reference(technology: str, projection_year: int, component: str 
         from routers.network import get_asset_provenance as _p
         fields = _route(_p, component, asset)["fields"]
         pack_source = (fields.get("overnight_cost") or {}).get("source")
-    return _library_call(_h, technology, projection_year,
-                         pack_source=pack_source).model_dump(mode="json")
+    out = _library_call(_h, technology, projection_year,
+                        pack_source=pack_source).model_dump(mode="json")
+    if isinstance(out.get("battery"), dict):
+        out["battery"] = _battery_chat_view(out["battery"])
+    return out
+
+
+# The full battery section is ~8.6k characters and `_truncate_result` cuts a result at 4000, which
+# would drop the fields that keep the data honest. The chat view keeps those first, the cells with
+# their source cell and unit (labels are the keys), and the three notes the guards rest on.
+_BATTERY_CHAT_NOTES = ("N_fixed_om", "O_variable_om", "S_cycle_life")
+
+
+def _battery_chat_view(b: dict) -> dict:
+    head = ("technology", "projection_year", "currency", "currency_year", "price_basis", "money_note",
+            "aggregate_investment_scope", "cycle_life_status", "not_stated", "licence",
+            "attribution", "source_release", "source_url", "source_hash", "reference_id")
+    view = {k: b[k] for k in head if k in b}
+    view["cells"] = {k: {"cell": v["cell"], "value": v["value"], "unit": v["unit"]}
+                     for k, v in b["cells"].items()}
+    notes = b.get("source_notes") or {}
+    view["source_notes"] = {k: notes[k] for k in _BATTERY_CHAT_NOTES if k in notes}
+    view["source_notes_not_shown"] = [v["cell"] for k, v in notes.items() if k not in _BATTERY_CHAT_NOTES]
+    return view
 
 
 def apply_library_reference(component_class: str, name: str, technology: str, projection_year: int,
