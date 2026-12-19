@@ -56,6 +56,7 @@ REDIRECTS = (301, 302, 303, 307, 308)
 _CHUNK = 65536
 _CONTENT_LENGTH = re.compile(rb"^content-length[ \t]*:", re.IGNORECASE | re.MULTILINE)
 _PROXY_STATUS = re.compile(rb"HTTP/1\.[01] 2\d\d(?: |\r\n|\Z)")
+_HEAD_END = re.compile(rb"\r?\n\r?\n")  # h11 accepts bare-LF lines too
 _CHARSET = re.compile(rb"^[A-Za-z0-9._:-]{1,40}\Z")
 
 
@@ -196,6 +197,17 @@ def _proxy_target(proxy: str) -> tuple[str, int] | None:
     return parts.hostname, port
 
 
+def _wire_refusal(exc: Exception) -> Refused:
+    """A socket error past the dial (a reset, a broken pipe) as a typed refusal."""
+    if isinstance(exc, TimeoutError):
+        return Refused(TIMEOUT, "socket timed out")
+    if isinstance(exc, ssl.SSLError):
+        return Refused(TLS_FAILED, "TLS error after the handshake")
+    if isinstance(exc, OSError):
+        return Refused(UPSTREAM, "connection reset or closed")
+    return Refused(UPSTREAM, "unexpected error", decision="aborted")
+
+
 def _redact_logs(key: bytes) -> None:
     """Every log line of the fetcher and h11 goes through `?q=<HMAC>` redaction (§8)."""
     for name in (__name__, "h11"):
@@ -242,7 +254,13 @@ class Fetcher:
 
     def _check(self, point: str, hop: int = 0, url: str | None = None) -> None:
         """K1–K6: every key read fresh; an off key refuses with a row naming it."""
-        sw = ledger.read_switches(self.ctx.org_id, self.sessions)
+        try:
+            sw = ledger.read_switches(self.ctx.org_id, self.sessions)
+            why = f"off at {point}"
+        except Exception:  # an unreadable switch is off (GK B (105))
+            logger.warning("live fetch switches unreadable at %s", point, exc_info=True)
+            sw = ledger.Switches(suspended=True, org_enabled=False)
+            why = f"switches unreadable at {point}"
         if point == "K1":
             self.key = ledger.audit_key(self.env)
             key = policy.k1_refusal(
@@ -266,8 +284,8 @@ class Fetcher:
             )
         if key is not None:
             if point == "K4":  # mid-stream: `_hop` writes the row under the attempt id
-                raise Refused(policy.DISABLED, "off at K4", key=key, decision="aborted")
-            self._refuse(Refused(policy.DISABLED, f"off at {point}", key=key), hop, url)
+                raise Refused(policy.DISABLED, why, key=key, decision="aborted")
+            self._refuse(Refused(policy.DISABLED, why, key=key), hop, url)
 
     def _refuse(
         self, refusal: Refused, hop: int, url: str | None, attempt_id=None, **fields
@@ -312,7 +330,8 @@ class Fetcher:
 
     def fetch_page(self, host_id: str, template_id: str, params: Mapping) -> Document:
         self._check("K1")
-        self._deadline = self.clock() + self.limits.fetch_wall
+        if self._deadline is None:  # one wall clock per Fetcher, never reset
+            self._deadline = self.clock() + self.limits.fetch_wall
         self.enabled = ledger.load_org_hosts(
             self.ctx, self.allow, self.key, self.sessions
         )
@@ -373,7 +392,14 @@ class Fetcher:
                     hop,
                     None,
                 )
-            url = urljoin(valid.url, result.location)
+            try:
+                url = urljoin(valid.url, result.location)
+            except ValueError:  # e.g. "https://[abc/": not a URL at all
+                self._refuse(
+                    Refused(REDIRECT, f"{policy.URL_REFUSED}: Location is not a URL"),
+                    hop,
+                    None,
+                )
             if hop > self.limits.redirects:
                 self._refuse(
                     Refused(REDIRECT, f"more than {self.limits.redirects} redirects"),
@@ -454,6 +480,8 @@ class Fetcher:
                 _SLOTS.release()
         except Refused as refusal:
             self._refuse(refusal, hop, valid.url, attempt_id=attempt, **base)
+        except Exception as exc:  # every attempt gets its outcome row (§8, B5)
+            self._refuse(_wire_refusal(exc), hop, valid.url, attempt_id=attempt, **base)
         ms = int((self.clock() - started) * 1000)
         try:
             if isinstance(result, _Redirect):
@@ -622,7 +650,7 @@ class Fetcher:
             sock.sendall(conn.send(request) + conn.send(h11.EndOfMessage()))
             self._head = bytearray()
             response = self._event(conn, sock, deadline)
-            head, self._head = bytes(self._head).partition(b"\r\n\r\n")[0], None
+            head, self._head = _HEAD_END.split(bytes(self._head), 1)[0], None
             if not isinstance(response, h11.Response) or response.status_code == 101:
                 raise Refused(UPSTREAM, "informational or upgrade response")
             # h11 folds repeated equal Content-Length lines into one; the raw

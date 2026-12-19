@@ -11,6 +11,7 @@ from __future__ import annotations
 import gzip
 import logging
 import random
+import socket
 import ssl
 import threading
 import time
@@ -1512,3 +1513,127 @@ def test_f_pinned_h11_refuses_other_transfer_codings(headers):
     conn.receive_data(b"HTTP/1.1 200 OK\r\n" + head + b"\r\n")
     with pytest.raises(h11.RemoteProtocolError):
         conn.next_event()
+
+
+# --- GK B (105) NOT OK @8248723c: every attempt keeps its outcome row ---------
+
+
+class _ResetOnSend(ssl.SSLSocket):
+    def sendall(self, data, flags=0):
+        raise ConnectionResetError("reset after the handshake")
+
+
+def test_gk105_1_reset_after_the_handshake_writes_the_outcome_row(
+    live, net, server, monkeypatch
+):
+    _page(server)
+    made = lf.Fetcher._tls_context
+
+    def context(self):
+        ctx = made(self)
+        ctx.sslsocket_class = _ResetOnSend
+        return ctx
+
+    monkeypatch.setattr(lf.Fetcher, "_tls_context", context)
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    assert refusal.detail == "connection reset or closed"
+    (attempt,) = rows(live, decision="attempt")
+    assert rows(live, decision="refused", attempt_id=attempt.attempt_id)
+
+
+def test_gk105_1_proxy_closed_on_accept_writes_the_outcome_row(
+    live, net, server, monkeypatch
+):
+    _page(server)
+
+    def closed(address, port, timeout):
+        mine, theirs = socket.socketpair()
+        theirs.close()  # the proxy hangs up as it accepts: CONNECT gets EPIPE
+        return mine
+
+    monkeypatch.setattr(net, "dial", closed)
+    env = {**live["env"], lf.PROXY_ENV: "http://proxy.internal:3128"}
+    refusal = _refused(
+        lambda: fetcher(live, net, env=env).fetch_page(*PAGE),
+        lf.UPSTREAM,
+    )
+    assert refusal.detail == "connection reset or closed"
+    (attempt,) = rows(live, decision="attempt")
+    (row,) = rows(live, decision="refused", attempt_id=attempt.attempt_id)
+    assert row.egress_mode == "proxy"
+
+
+@pytest.mark.parametrize(
+    "exc,reason,decision",
+    [
+        (TimeoutError(), lf.TIMEOUT, "refused"),
+        (ssl.SSLError(), lf.TLS_FAILED, "refused"),
+        (BrokenPipeError(), lf.UPSTREAM, "refused"),
+        (RuntimeError("bug"), lf.UPSTREAM, "aborted"),
+    ],
+)
+def test_gk105_1_any_error_in_the_exchange_is_a_refusal_with_a_row(
+    live, net, server, monkeypatch, exc, reason, decision
+):
+    _page(server)
+
+    def boom(*a, **k):
+        raise exc
+
+    monkeypatch.setattr(lf.Fetcher, "_exchange", boom)
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), reason)
+    assert refusal.decision == decision
+    (attempt,) = rows(live, decision="attempt")
+    assert rows(live, decision=decision, attempt_id=attempt.attempt_id)
+
+
+def test_gk105_2_malformed_location_refused_at_that_hop(live, net, server):
+    _page(server, redirect("https://[abc/"))
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert refusal.detail == f"{policy.URL_REFUSED}: Location is not a URL"
+    assert rows(live, hop=1, reason=lf.REDIRECT, decision="refused")
+    assert len(server.requests) == 1 and len(net.dialled) == 1
+
+
+def test_gk105_3_unreadable_switch_mid_stream_refuses_with_the_key(
+    live, net, server, monkeypatch
+):
+    read = ledger.read_switches
+
+    def broken():
+        def fail(*a, **k):
+            raise OSError("database unavailable")
+
+        monkeypatch.setattr(ledger, "read_switches", fail)
+
+    _page(server, _two_chunks(live, broken))
+    try:
+        refusal = _refused(
+            lambda: fetcher(live, net).fetch_page(*PAGE),
+            policy.DISABLED,
+            policy.KEY_SUSPENDED,
+        )
+    finally:
+        monkeypatch.setattr(ledger, "read_switches", read)
+    assert (
+        refusal.decision == "aborted" and refusal.detail == "switches unreadable at K4"
+    )
+    (row,) = rows(live, decision="aborted", switch_key=policy.KEY_SUSPENDED)
+    assert row.body_sha256 is None
+
+
+def test_gk105_4_second_fetch_page_keeps_the_fetch_wall_clock(live, net, server):
+    _page(server)
+    offset = [0.0]
+    f = fetcher(live, net, clock=lambda: time.monotonic() + offset[0])
+    f.fetch_page(*PAGE)
+    offset[0] = 7.0  # past the 6 s fetch wall
+    _refused(lambda: f.fetch_page(*PAGE), lf.TIMEOUT)
+    assert len(net.dialled) == 1
+
+
+def test_gk105_lf_only_head_cut_at_its_own_end(live, net, server):
+    body = b"%PDF-1.7\nContent-Length: 9\n\n"  # body text that looks like a header
+    head = f"HTTP/1.1 200 OK\nContent-Type: application/pdf\nContent-Length: {len(body)}\n\n"
+    _page(server, head.encode() + body)
+    assert fetcher(live, net).fetch_page(*PAGE).body == body
