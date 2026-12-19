@@ -38,6 +38,8 @@ STUDY_RAM_RBD = "study_ram_rbd"
 STUDY_RAM_FMECA = "study_ram_fmeca"
 STUDY_RAM_SPOFS = "study_ram_spofs"
 RAM_CHAPTERS = (STUDY_RAM_RBD, STUDY_RAM_FMECA, STUDY_RAM_SPOFS)
+STUDY_RAM_BASIS = "study_ram_basis"
+STUDY_RECOMMENDATIONS = "study_recommendations"
 
 TITLES = {
     STUDY_METHOD: "Method and stage pipeline",
@@ -48,6 +50,8 @@ TITLES = {
     STUDY_RAM_RBD: "Reliability block diagram",
     STUDY_RAM_FMECA: "Failure modes and criticality (FMECA)",
     STUDY_RAM_SPOFS: "Single points of failure",
+    STUDY_RAM_BASIS: "Appendix: basis of the reliability work",
+    STUDY_RECOMMENDATIONS: "Findings and recommendations",
     INVESTMENT: "Investment case",
     ISLAND: "Islanding and control",
     GRID_READINESS: "Grid readiness (screening)",
@@ -1500,3 +1504,134 @@ def _ram_sweep_words(payload: dict) -> str:
     if state == "current":
         words += f" (finished {F.fmt_text(payload.get('sweep_finished_at'))})"
     return words
+
+
+# ── RAM-basis appendix and recommendations (DC chain 51) ─────────────────────────────────────
+
+NO_STUDY_RAM_BASIS = ("the study chain's assumptions could not be read for this project: the inputs of the "
+                      "reliability work are not established")
+NO_STUDY_RECOMMENDATIONS = ("no study-chain record for this project: findings and recommendations are not "
+                            "established")
+
+#: The basis of the reliability work in words: method, workflow, interfaces and assumptions. Prose only, no
+#: code, no formulas and no figure (the deliverable-safe check refuses both; the number audit sees none).
+RAM_BASIS_TEXT: tuple[tuple[str, str], ...] = (
+    ("Method", "Reliability is assessed on a reliability block diagram of the supply path from the grid "
+               "connection to the critical bus. Failure modes are ranked by criticality (FMECA), single "
+               "points of failure follow from the lowest cut order of each mode, and the achieved availability "
+               "is compared with the project's availability target."),
+    ("Workflow", "The inputs are read from the project's open network and its saved reliability settings; the "
+                 "diagram, the failure-mode worksheet and the single-point list are read from the worksheet "
+                 "view; an optional contingency sweep is shown beside the worksheet as a cross-check; the "
+                 "study chain records the stage and its freshness."),
+    ("Interfaces", "The report reads the worksheet view, the saved common-cause and maintenance settings, the "
+                   "study-chain stage record and the study-chain assumptions summary. It starts no run and "
+                   "recomputes nothing."),
+    ("Assumptions", "Failure rates and repair times come from the library unless the user entered them; "
+                    "common-cause and maintenance treatment are as saved; the table below lists each input "
+                    "the reliability stage used and its source."),
+)
+
+
+def study_ram_basis_payload(source: dict | None) -> dict | None:
+    """The reliability stage's inputs, from ``GET /study-chain/assumptions`` as returned: the rows whose
+    stage is ``ram``. None when the summary could not be read."""
+    rows = study_inputs_payload(source)
+    if rows is None:
+        return None
+    return {"rows": [r for r in rows["rows"] if r.get("stage") == "ram"]}
+
+
+def study_ram_basis_table(payload: dict, source_path: str):
+    from services.reports.evidence import EvidenceTable
+
+    rows = []
+    for r in payload["rows"]:
+        shown = "Not readable" if r.get("unreadable") else F.fmt_text(r.get("shown"))
+        prov = _PROVENANCE_WORDS.get(r.get("provenance"), F.fmt_text(r.get("provenance")))
+        rows.append([F.fmt_text(r.get("label")), shown, prov, F.fmt_text(r.get("source"))])
+    return EvidenceTable(table_id=STUDY_RAM_BASIS, columns=["Input", "Value", "Provenance", "Source"], rows=rows,
+                         caption="Every input of the reliability stage and its source, as the Study chain lists it",
+                         source_path=source_path)
+
+
+def study_ram_basis_disclosures(payload: dict) -> list[str]:
+    out = [f"{head}: {text}" for head, text in RAM_BASIS_TEXT]
+    if not payload["rows"]:
+        out.append("The assumptions summary lists no reliability input row for this project: the inputs of the "
+                   "reliability work are not established.")
+    if any(r.get("unreadable") for r in payload["rows"]):
+        out.append("A source that could not be read is listed as not readable, so this list may be incomplete.")
+    out.append("Rows are as the assumptions summary lists them when this report was made; they are not covered "
+               "by the report's staleness check.")
+    return out
+
+
+_ACTION_RANK = {"failed": 0, "out_of_date": 1, "not_run": 2, "running": 3, "skipped": 4}
+_ACTION_WORDS = {"failed": "Fix and re-run", "out_of_date": "Re-run", "not_run": "Run", "running": "Wait for",
+                 "skipped": "Decide whether to run"}
+
+
+def study_recommendations_payload(stages: dict | None, limits: dict | None, ram_missing: list[str],
+                                  facts: list | None = None) -> dict | None:
+    """Findings, ranked actions and open items from the stage rows and the limitations, in words. A line
+    carrying a number is kept only when the number audit verifies it against ``facts``; otherwise it is left
+    out and ``left_out`` says so. None when the chain could not be read."""
+    from services.reports import number_audit
+
+    if stages is None or limits is None:
+        return None
+    findings: list[str] = []
+    done = [st["label"] for st in stages["stages"] if st["status"] == "done"]
+    if done:
+        findings.append("Recorded as done: " + ", ".join(done) + ".")
+    for st in stages["stages"]:
+        if st["status"] != "done":
+            findings.append(f"{st['label']}: {STAGE_STATUS_WORDS.get(st['status'], 'not available for this run')}"
+                            + (f" ({st['note']})" if st.get("note") else "") + ".")
+    ranked = sorted((st for st in stages["stages"] if st["status"] != "done"),
+                    key=lambda st: _ACTION_RANK.get(st["status"], len(_ACTION_RANK)))
+    actions = [f"{_ACTION_WORDS.get(st['status'], 'Check')} {st['label']}." for st in ranked]
+    actions += [f"Replace the assumed value of {F.fmt_text(a.get('item'))} ({a['stage']}) with a measured or "
+                "entered one." for a in limits["assumed"] if a.get("moves_result")]
+    open_items = [f"{g['stage']}: {g['note'] or 'not established'}." for g in limits["gaps"]]
+    open_items += [f"{n}: not established." for n in ram_missing]
+    if limits.get("uncompared"):
+        open_items.append("Freshness could not be compared for: " + ", ".join(limits["uncompared"]) + ".")
+    if limits.get("problems"):
+        open_items.append("The Study chain reported a problem; this list may be incomplete.")
+    left_out = 0
+
+    def audited(lines: list[str]) -> list[str]:
+        nonlocal left_out
+        kept = []
+        for line in lines:
+            if number_audit.audit([line], facts or []).unverified:
+                left_out += 1
+            else:
+                kept.append(line)
+        return kept
+
+    findings, actions, open_items = audited(findings), audited(actions), audited(open_items)
+    return {"findings": findings, "actions": actions, "open_items": open_items, "left_out": left_out}
+
+
+def study_recommendations_table(payload: dict, source_path: str):
+    from services.reports.evidence import EvidenceTable
+
+    rows = [[str(i), a] for i, a in enumerate(payload["actions"], 1)]
+    return EvidenceTable(table_id=STUDY_RECOMMENDATIONS, columns=["Rank", "Action"], rows=rows,
+                         caption="Actions in the order the Study chain's state calls for them",
+                         source_path=source_path)
+
+
+def study_recommendations_disclosures(payload: dict) -> list[str]:
+    out = ["Findings: " + (" ".join(payload["findings"]) or "none recorded.")]
+    out.append("Open items: " + (" ".join(payload["open_items"]) or "none recorded."))
+    if not payload["actions"]:
+        out.append("No action is called for by the recorded stage state.")
+    if payload.get("left_out"):
+        out.append("A line holding a figure that the number audit could not verify was left out.")
+    out.append("Stated from the Study chain's stage state when this report was made; not covered by the "
+               "report's staleness check.")
+    return out

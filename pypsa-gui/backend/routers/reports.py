@@ -957,6 +957,16 @@ def export_report(report_id: str, body: ExportReportBody,
                            f"(version {meta.latest_version}). Export the latest version, or "
                            "map the template again.",
             })
+    if body.format == "pdf":
+        # DC 51: no source code or detailed formulation reaches a delivered PDF.
+        from services.reports import deliverable_check
+
+        if findings := deliverable_check.check(doc):
+            raise HTTPException(422, {
+                "error_kind": "report_not_deliverable_safe",
+                "message": deliverable_check.refusal_text(findings),
+                "sections": sorted({f.section_id for f in findings}),
+            })
     try:
         data, _mode = templates.render_with_template(
             doc, template, figure_bytes=figure_bytes, plan=plan)
