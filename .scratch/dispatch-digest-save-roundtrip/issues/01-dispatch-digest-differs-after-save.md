@@ -19,3 +19,7 @@ The investment case's key includes `dispatch`, so a reopened project (dispatch r
 ## Constraint (GK B)
 
 A fix must keep existing records' digest bytes. Stored IC reports and other records carry today's digest, so a new rule must still match them (cf. FP-OLD-1's recipe list for the input fingerprint). It needs its own plan to GK B before building. `ic_sensitivity.same_dispatch` already compares value for value (#2493), so the sensitivities are not affected.
+
+## Comments
+
+2026-12-19, SCU 15d (real app, rig `.scratch/site-commercial-ux/shots/k5-scenarios-rig`): the reopen path is confirmed. Solve, run the investment case, save, reload: `GET /results/investment_case` gives `report.stale=true`, `changed=['dispatch']` (live right after the run: `stale=false`). Removing the template's idle storage units (and their stored owners) did not cure it, so something besides the all-zero columns differs too. The workbook Scenarios sheet and the party view's "Across scenarios" read the same staleness, so a saved scenario shows "Out of date" there instead of a figure.
