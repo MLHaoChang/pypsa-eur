@@ -308,13 +308,41 @@ def test_a_partial_hour_window_refuses():
     assert kind(late, "RTM") == "caiso_partial_hours"
 
 
-@pytest.mark.parametrize("bad", ["", "nan", "inf", "-Infinity", "1,5", "abc"])
-def test_a_value_that_is_not_a_finite_number_refuses(bad):
-    raw = dam(HOURLY[:3] + [bad] + HOURLY[4:]).replace(b",1,\n", b",1,\n")
-    # a comma in a value must be quoted to stay one field; the others stand alone
-    if bad == "1,5":
-        raw = raw.replace(b",1,5,1", b',"1,5",1')
-    assert kind(raw) in ("caiso_bad_value", "caiso_bad_row")
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "nan",
+        "inf",
+        "-Infinity",
+        "abc",
+        '"1,5"',
+        "1E+400",
+        "-1E+400",
+        "1E+999999999999",
+    ],
+)
+def test_a_value_that_is_not_a_finite_number_refuses_as_bad_value(bad):
+    assert kind(dam(HOURLY[:3] + [bad] + HOURLY[4:])) == "caiso_bad_value"
+
+
+def test_a_huge_but_finite_component_sum_is_a_refusal_not_a_crash():
+    big = "1.7E+308"
+    n = 24
+    raw = csv_of(
+        rows("DAM", [big] * n, minutes=60),
+        rows("DAM", [big] * n, minutes=60, typ="MCE"),
+        rows("DAM", [big] * n, minutes=60, typ="MCC"),
+        rows("DAM", [big] * n, minutes=60, typ="MCL"),
+    )
+    assert kind(raw) == "caiso_components_disagree"
+
+
+def test_a_repeated_header_column_refuses_by_name():
+    raw = dam().replace(b",MW,GROUP", b",MW,MW,GROUP", 1)
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(raw)
+    assert e.value.kind == "caiso_bad_row" and "MW" in e.value.message
 
 
 def test_a_ragged_row_and_an_empty_or_header_only_file_refuse():
@@ -332,12 +360,22 @@ def test_only_utf8_with_an_optional_bom_is_read():
     assert kind(dam().replace(b"DAM", b"D\x00M", 1)) == "caiso_bad_encoding"
 
 
-def test_the_row_and_line_caps_apply(monkeypatch):
-    monkeypatch.setattr(C, "MAX_ROWS", 10)
+def test_the_row_cap_is_exact_at_cap_and_cap_plus_one(monkeypatch):
+    monkeypatch.setattr(C, "MAX_ROWS", 24)  # 24 data rows plus the header
+    assert len(parse(dam()).series) == 24
+    monkeypatch.setattr(C, "MAX_ROWS", 23)
     assert kind(dam()) == "caiso_too_large"
-    monkeypatch.setattr(C, "MAX_ROWS", 1000)
-    monkeypatch.setattr(C, "MAX_LINE", 60)
+
+
+def test_the_line_cap_is_exact_at_cap_and_cap_plus_one(monkeypatch):
+    longest = max(len(x) for x in dam().decode().splitlines())
+    monkeypatch.setattr(C, "MAX_LINE", longest)
+    assert len(parse(dam()).series) == 24
+    monkeypatch.setattr(C, "MAX_LINE", longest - 1)
     assert kind(dam()) == "caiso_bad_row"
+    crlf = dam().replace(b"\n", b"\r\n")  # the terminator is not part of the line
+    monkeypatch.setattr(C, "MAX_LINE", longest)
+    assert len(parse(crlf).series) == 24
 
 
 def test_the_csv_field_limit_is_left_alone():
@@ -389,11 +427,6 @@ def test_a_member_whose_declared_size_lies_never_yields_the_extra_bytes(monkeypa
         at = raw.index(sig)
         raw[at + off : at + off + 4] = (10).to_bytes(4, "little")
     assert kind(bytes(raw)) == "caiso_bad_archive"
-
-
-def test_a_plain_csv_over_the_decompressed_cap_refuses(monkeypatch):
-    monkeypatch.setattr(C, "MAX_CSV", 100)
-    assert kind(dam()) == "caiso_too_large"
 
 
 # ── semantics and the consumer ─────────────────────────────────────────────
@@ -636,10 +669,291 @@ def test_the_http_route_refusal_shape_is_status_kind_and_message(
     assert set(detail) == {"kind", "message"}
 
 
-def test_the_decompressed_cap_is_exact_for_a_zip_member_and_a_plain_csv(monkeypatch):
-    n = len(dam())
-    monkeypatch.setattr(C, "MAX_CSV", n)
-    assert len(parse(dam()).series) == 24
+def test_the_decompressed_cap_is_exact_for_a_zip_member(monkeypatch):
+    monkeypatch.setattr(C, "MAX_CSV", len(dam()))
     assert len(parse(zipped([("a.csv", dam())])).series) == 24
-    assert kind(dam() + b"\n") == "caiso_too_large"
     assert kind(zipped([("a.csv", dam() + b"\n")])) == "caiso_too_large"
+
+
+# ── the route's guards (ask 5, 7, 8) ───────────────────────────────────────
+
+
+def _chunks(raw, size=40):
+    def gen():
+        for i in range(0, len(raw), size):
+            yield raw[i : i + size]
+
+    return gen()
+
+
+def test_a_chunked_upload_is_capped_while_it_streams(client, api_project, monkeypatch):
+    name = api_project("caiso3")
+    url = f"/api/projects/{name}/market-prices/caiso-oasis"
+    params = {"market": "DAM", "node": NODE}
+    raw = dam()
+    monkeypatch.setattr(C, "MAX_BODY", len(raw))
+    ok = client.post(url, params=params, content=_chunks(raw))  # no Content-Length
+    assert ok.status_code == 200, ok.text
+    over = client.post(url, params=params, content=_chunks(raw + b"x"))
+    assert over.status_code == 413
+    assert over.json()["detail"] == {
+        "kind": "caiso_body_too_large",
+        "message": over.json()["detail"]["message"],
+    }
+
+
+@pytest.fixture()
+def guarded(db, seeded_identity, tmp_path, monkeypatch):
+    """The route called with a project whose uuid is real (so its lock check runs)
+    and every guard recorded in order."""
+    import uuid
+
+    import routers.market_prices as R
+    import routers.projects as P
+    from routers.deps import AuthorizedProject
+    from services import project_write_gate
+
+    calls: list[str] = []
+    refuse = {"lock": None, "org": None, "gate": False}
+    project = AuthorizedProject(
+        name="Demo",
+        directory=tmp_path,
+        uuid=str(uuid.uuid4()),
+        org_id=str(seeded_identity["org_id"]),
+        registry_key="k",
+    )
+    real_parse = C.parse_lmp
+    real_org = R._library_org
+
+    def lock(db_, target, user):
+        calls.append("lock")
+        if refuse["lock"] == calls.count("lock"):
+            raise R.HTTPException(409, "locked")
+
+    def org(db_, user, project_):
+        calls.append("org")
+        if refuse["org"] == calls.count("org"):
+            raise R.HTTPException(403, "org")
+        return real_org(db_, user, project_)
+
+    def parse_(*a, **k):
+        calls.append("parse")
+        return real_parse(*a, **k)
+
+    def gate(user_id, project_uuid):
+        calls.append("gate")
+        if refuse["gate"]:
+            raise project_write_gate.RequesterViewOnly()
+
+    monkeypatch.setattr(P, "_check_project_lock", lock)
+    monkeypatch.setattr(R, "_library_org", org)
+    monkeypatch.setattr(R, "_require_project_writer", lambda *a, **k: None)
+    monkeypatch.setattr(C, "parse_lmp", parse_)
+    monkeypatch.setattr(project_write_gate, "check_requester", gate)
+    stored = []
+
+    def store_(*a, **k):
+        from models.commercial import PriceSeriesRef
+
+        stored.append(1)
+        return PriceSeriesRef(id="x", version=1, hash="0" * 64, source="s")
+
+    monkeypatch.setattr(C, "store", store_)
+
+    def call():
+        from tests.test_market_prices_routes import _user
+
+        return R.post_caiso_oasis(
+            market="DAM",
+            node=NODE,
+            fetched="2026-12-19",
+            project=project,
+            body=dam(),
+            db=db,
+            user=_user(db, seeded_identity),
+        )
+
+    return call, calls, refuse, stored
+
+
+def test_the_first_lock_check_refuses_before_the_file_is_parsed(guarded):
+    from fastapi import HTTPException
+
+    call, calls, refuse, stored = guarded
+    refuse["lock"] = 1
+    with pytest.raises(HTTPException) as e:
+        call()
+    assert e.value.status_code == 409
+    assert calls == ["lock"] and not stored
+
+
+def test_the_first_org_check_refuses_before_the_file_is_parsed(guarded):
+    from fastapi import HTTPException
+
+    call, calls, refuse, stored = guarded
+    refuse["org"] = 1
+    with pytest.raises(HTTPException) as e:
+        call()
+    assert e.value.status_code == 403
+    assert calls == ["lock", "org"] and not stored
+
+
+def test_a_lock_taken_while_the_file_is_read_stops_the_write(guarded):
+    from fastapi import HTTPException
+
+    call, calls, refuse, stored = guarded
+    refuse["lock"] = 2
+    with pytest.raises(HTTPException) as e:
+        call()
+    assert e.value.status_code == 409
+    assert calls == ["lock", "org", "parse", "org", "lock"] and not stored
+
+
+def test_a_role_lost_while_the_file_is_read_stops_the_write(guarded):
+    from fastapi import HTTPException
+
+    call, calls, refuse, stored = guarded
+    refuse["gate"] = True
+    with pytest.raises(HTTPException) as e:
+        call()
+    assert e.value.status_code == 403
+    assert calls == ["lock", "org", "parse", "org", "lock", "gate"] and not stored
+
+
+def test_a_clean_call_runs_every_guard_in_order_and_stores(guarded):
+    call, calls, refuse, stored = guarded
+    call()
+    assert calls == ["lock", "org", "parse", "org", "lock", "gate"] and stored
+
+
+def _b(raw):
+    return lambda: (raw, {})
+
+
+def _lines_of(raw, drop=None, swap=None):
+    text = raw.decode()
+    if swap:
+        text = text.replace(*swap, 1)
+    return text.encode()
+
+
+FAMILIES = [
+    ("caiso_bad_archive", 422, lambda: (zipped([]), {})),
+    ("caiso_bad_encoding", 422, lambda: (dam().decode().encode("utf-16"), {})),
+    ("caiso_missing_column", 422, lambda: (dam().replace(b"MW", b"XX", 1), {})),
+    ("caiso_bad_row", 422, lambda: (dam() + b"1,2,3\n", {})),
+    ("caiso_bad_request", 400, lambda: (dam(), {"node": "bad node"})),
+    ("caiso_market_mismatch", 422, lambda: (dam(), {"market": "RTM"})),
+    ("caiso_node_mismatch", 422, lambda: (dam(), {"node": "OTHER"})),
+    (
+        "caiso_unknown_item",
+        422,
+        lambda: (dam().replace(b",LMP,LMP_PRC,", b",MGHG,LMP_GHG_PRC,", 1), {}),
+    ),
+    ("caiso_bad_value", 422, lambda: (dam(HOURLY[:3] + ["1E+400"] + HOURLY[4:]), {})),
+    (
+        "caiso_bad_interval",
+        422,
+        lambda: (csv_of(rows("DAM", ["1"] * 48, minutes=30)), {}),
+    ),
+    (
+        "caiso_duplicate_interval",
+        422,
+        lambda: (
+            csv_of(rows("DAM", HOURLY, minutes=60), rows("DAM", ["9"], minutes=60)),
+            {},
+        ),
+    ),
+    (
+        "caiso_gap",
+        422,
+        lambda: (
+            (
+                "\n".join(
+                    dam().decode().splitlines()[:6] + dam().decode().splitlines()[7:]
+                )
+                + "\n"
+            ).encode(),
+            {},
+        ),
+    ),
+    (
+        "caiso_partial_hours",
+        422,
+        lambda: (csv_of(rows("RTM", ["1"] * 13, minutes=5)), {"market": "RTM"}),
+    ),
+    ("caiso_local_time_mismatch", 422, lambda: (dam(hr_shift=1), {})),
+    (
+        "caiso_components_only",
+        422,
+        lambda: (
+            csv_of(
+                *(
+                    rows("DAM", ["1"] * 24, minutes=60, typ=t)
+                    for t in ("MCE", "MCC", "MCL")
+                )
+            ),
+            {},
+        ),
+    ),
+    (
+        "caiso_components_incomplete",
+        422,
+        lambda: (
+            csv_of(
+                rows("DAM", HOURLY, minutes=60),
+                rows("DAM", ["1"] * 24, minutes=60, typ="MCE"),
+            ),
+            {},
+        ),
+    ),
+    (
+        "caiso_components_disagree",
+        422,
+        lambda: (_with_components("35", "20", "5", "5"), {}),
+    ),
+    ("caiso_no_data", 422, lambda: ((COLS + "\n").encode(), {})),
+]
+
+
+@pytest.mark.parametrize("want, status, build", FAMILIES, ids=[f[0] for f in FAMILIES])
+def test_the_http_route_answers_each_refusal_with_its_status_and_kind(
+    client, api_project, want, status, build
+):
+    name = api_project("caiso4")
+    raw, over = build()
+    r = client.post(
+        f"/api/projects/{name}/market-prices/caiso-oasis",
+        params={"market": "DAM", "node": NODE, **over},
+        content=raw,
+    )
+    assert r.status_code == status, r.text
+    detail = r.json()["detail"]
+    assert detail["kind"] == want and set(detail) == {"kind", "message"}
+
+
+@pytest.mark.parametrize(
+    "want, patch",
+    [
+        ("caiso_too_large", {"MAX_ROWS": 5}),
+        ("caiso_too_large", {"MAX_CSV": 10}),
+    ],
+)
+def test_the_http_route_answers_the_size_caps(
+    client, api_project, monkeypatch, want, patch
+):
+    for k, v in patch.items():
+        monkeypatch.setattr(C, k, v)
+    name = api_project("caiso5")
+    raw = zipped([("a.csv", dam())]) if "MAX_CSV" in patch else dam()
+    r = client.post(
+        f"/api/projects/{name}/market-prices/caiso-oasis",
+        params={"market": "DAM", "node": NODE},
+        content=raw,
+    )
+    assert (r.status_code, r.json()["detail"]["kind"]) == (422, want)
+
+
+def test_every_declared_kind_has_an_http_test():
+    covered = {f[0] for f in FAMILIES} | {"caiso_too_large", "caiso_body_too_large"}
+    assert covered == set(C.KINDS)

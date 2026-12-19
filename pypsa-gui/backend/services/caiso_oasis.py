@@ -26,6 +26,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import re
 import zipfile
 import zlib
@@ -129,9 +130,7 @@ def _member_bytes(raw: bytes) -> bytes:
     """The CSV bytes: `raw` itself, or the one `.csv` member of a zip. The
     decompressed size is capped while reading, never trusted from the header."""
     if not raw.startswith((b"PK\x03\x04", b"PK\x05\x06")):
-        if len(raw) > MAX_CSV:
-            raise _refuse("caiso_too_large", "The file is larger than this app reads.")
-        return raw
+        return raw  # a plain CSV is bounded by MAX_BODY, checked in `_text`
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             infos = zf.infolist()
@@ -198,7 +197,7 @@ def _lines(text: str):
         n += 1
         if n > MAX_ROWS + 1:
             raise _refuse("caiso_too_large", f"The file has more than {MAX_ROWS} rows.")
-        if len(line) > MAX_LINE:
+        if len(line.rstrip("\r\n")) > MAX_LINE:
             raise _refuse(
                 "caiso_bad_row", f"Line {n} is longer than {MAX_LINE} characters."
             )
@@ -226,9 +225,10 @@ def _gmt(text: str, what: str, line: int) -> datetime:
 def _value(text: str, line: int) -> Decimal:
     try:
         v = Decimal(text.strip())
-    except InvalidOperation:
-        v = None
-    if v is None or not v.is_finite():
+        ok = v.is_finite() and math.isfinite(float(v))
+    except (InvalidOperation, OverflowError, ValueError):
+        ok = False
+    if not ok:
         raise _refuse("caiso_bad_value", f"Line {line}: MW is not a finite number.")
     return v
 
@@ -280,6 +280,12 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
             "caiso_missing_column",
             f"The file has no {', '.join(missing)} column. Expected the "
             f"{_QUERY[market]} CSV layout: {LAYOUT}.",
+        )
+    twice = sorted({c for c in header if header.count(c) > 1})
+    if twice:
+        raise _refuse(
+            "caiso_bad_row",
+            f"The header names {', '.join(twice)} more than once; each column once.",
         )
     ix = {c: header.index(c) for c in REQUIRED}
 
