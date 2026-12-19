@@ -15,6 +15,11 @@ class Organization(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(128), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # L4 live fetch org key (security plan §2): off until an org admin turns
+    # it on; turning it off is the org's kill switch.
+    live_fetch_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
 
 class User(Base):
@@ -466,3 +471,69 @@ class MemoryDreamSettings(Base):
         DateTime(timezone=True), nullable=True
     )
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiveFetchSettings(Base):
+    """The deployment kill switch for L4 live fetch (security plan §2).
+
+    One row (id 1) at most; no row means not suspended. A super-admin runtime
+    setting, re-read at every check point, so it stops every org at once.
+    """
+
+    __tablename__ = "live_fetch_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiveFetchOrgHost(Base):
+    """A shipped allowlist host an org has enabled (security plan §3)."""
+
+    __tablename__ = "live_fetch_org_hosts"
+
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    host_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class LiveFetchAudit(Base):
+    """Append-only audit of every live-fetch decision (security plan §8).
+
+    No foreign keys, so a row outlives the org, user or chat it names. URLs
+    are stored with the query replaced by `?q=<HMAC>`; no body, no header
+    value other than type and length, no credential.
+    """
+
+    __tablename__ = "live_fetch_audit"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    attempt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    org_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    chat_session_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    turn_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tool_call_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hop: Mapped[int] = mapped_column(Integer, default=0)
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    template_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    params_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    egress_mode: Mapped[str] = mapped_column(String(8))
+    resolved_ips: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pinned_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    proxy: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    allowlist_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    bytes_read: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    body_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decision: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    switch_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(200), nullable=True)

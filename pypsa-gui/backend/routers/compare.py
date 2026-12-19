@@ -744,7 +744,12 @@ def _used_values(resolved: dict, inputs: dict) -> dict:
     resolved and the X/R as `project_inputs` set it. DC chain 25 (GK A U3): the inner rounds' unit commitment is a
     recorded input, so a rerun in the other mode never reads as this one."""
     held = ("link", "ramp_mw_per_min", "envelope", "pq")
-    return {k: resolved.get(k) for k in held} | {"xr": inputs["xr"], "uc_inner": inputs.get("uc_inner", "project")}
+    used = {k: resolved.get(k) for k in held} | {"xr": inputs["xr"], "uc_inner": inputs.get("uc_inner", "project")}
+    # DC 20 follow-up (c): RAM rows raise the solves' firm-power k, so a run with them never reads as one without.
+    # Only when given, so a digest without RAM rows keeps its bytes.
+    if inputs.get("ram_rows"):
+        used["ram_rows"] = list(inputs["ram_rows"])
+    return used
 
 
 def _fingerprint_request(request: dict, used_values: dict) -> dict:
@@ -778,6 +783,11 @@ def post_intent_comparison(
     try:
         # Walkthrough bugs 05/06: the link, ramp, envelope and PoC values the request leaves out come from the
         # project (`intent_inputs.resolve`, the ladder GET .../defaults shows); the PoC values tag this copy only.
+        if "ram_rows" in body.inputs:
+            # DC 20 follow-up (c), issue 17 R3: RAM rows apply only from a fresh RAM record, which the comparison
+            # does not read yet; rows sent with the request would skip that check.
+            raise HTTPException(422, "RAM rows: the comparison does not take them from the request; they come "
+                                     "from the study's RAM record only")
         resolved, sources = _intent_inputs(row, project, network, config, body.inputs, grid_code=body.grid_code)
         sizing = intent_inputs.apply_pq(network, resolved)
         # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
