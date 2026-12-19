@@ -14,20 +14,20 @@ describe('firmPowerLine', () => {
   })
   it('gives k and the margin of a single period', () => {
     expect(firmPowerLine({ ram: null, periods: { ALL: per(1, 10) } }))
-      .toBe('Firm power: units lost (k) 1 · margin after trip 10.0 MW')
+      .toBe('Firm power: 1 unit lost (k) · margin after trip 10.0 MW')
   })
   it('gives the worst period of several', () => {
     expect(firmPowerLine({ ram: null, periods: { 2030: per(1, 10), 2040: per(2, 3.25) } }))
-      .toBe('Firm power: units lost (k) 2 · margin after trip 3.3 MW (worst period)')
+      .toBe('Firm power: 2 units lost (k) · margin after trip 3.3 MW (worst period)')
   })
   it('says when the reliability study raised k, without its run id', () => {
     expect(firmPowerLine({ ram: ram(false), periods: { ALL: per(2, 10) } }))
-      .toBe('Firm power: units lost (k) 2 · margin after trip 10.0 MW · k from the reliability study')
+      .toBe('Firm power: 2 units lost (k) · margin after trip 10.0 MW · k from the reliability study')
     expect(firmPowerLine({ ram: ram(false), periods: null }))
-      .toBe('Firm power: units lost (k) 2 · k from the reliability study')
+      .toBe('Firm power: 2 units lost (k) · k from the reliability study')
   })
   it('says nothing of the study when the project k was kept', () => {
     expect(firmPowerLine({ ram: ram(true, 3), periods: { ALL: per(3, 10) } }))
-      .toBe('Firm power: units lost (k) 3 · margin after trip 10.0 MW')
+      .toBe('Firm power: 3 units lost (k) · margin after trip 10.0 MW')
   })
 })

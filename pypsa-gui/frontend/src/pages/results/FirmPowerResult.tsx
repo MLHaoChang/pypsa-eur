@@ -22,6 +22,7 @@ import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 import ResultState from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
+import { carrierDisplayLabel } from './CarrierFilter'
 
 export const TITLE = 'Firm power after a unit trip'
 export const OFF = 'Firm-power rule is off for this run.'
@@ -189,7 +190,7 @@ function CostTable({ split }: { split: CostSplit }) {
         <tbody>
           {carriers.map(([carrier, c]) => (
             <tr key={carrier} data-testid={`firm-power-cost-${carrier}`}>
-              <td className="py-0.5 pr-2 text-text">{carrier || 'No technology set'}</td>
+              <td className="py-0.5 pr-2 text-text">{carrierDisplayLabel(carrier)}</td>
               <td className={num}>{signedMoney(c.capex_eur, EUR)}</td>
               <td className={num}>{signedMoney(c.opex_eur, EUR)}</td>
               <td className={num}>{signedMoney(c.total_eur, EUR)}</td>
@@ -222,7 +223,7 @@ function CostTable({ split }: { split: CostSplit }) {
             {split.rows.map(r => (
               <tr key={`${r.component}:${r.name}`}>
                 <td className="py-0.5 pr-2 text-text break-words">{r.name}</td>
-                <td className="py-0.5 pl-2 text-text">{r.carrier || 'No technology set'}</td>
+                <td className="py-0.5 pl-2 text-text">{carrierDisplayLabel(r.carrier)}</td>
                 <td className={num}>{signedMoney(r.capex_eur, EUR)}</td>
                 <td className={num}>{signedMoney(r.opex_eur, EUR)}</td>
                 <td className={num}>{signedMoney(r.total_eur, EUR)}</td>

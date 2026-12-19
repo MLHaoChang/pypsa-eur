@@ -77,7 +77,7 @@ describe('Firm power after a unit trip card', () => {
     expect(screen.queryByTestId('firm-power-loss')).toBeNull()
     fireEvent.click(screen.getByTestId('firm-power-loss-fold'))
     expect(cells(screen.getByTestId('firm-power-loss'))).toBe('Whole run 25.0 20.0 5.0')
-    expect(cells(screen.getByTestId('firm-power-cost-gas'))).toBe('gas € 685 € 3.2 k € 3.88 k')
+    expect(cells(screen.getByTestId('firm-power-cost-gas'))).toBe('Gas € 685 € 3.2 k € 3.88 k')
     expect(text(screen.getByTestId('firm-power-closure'))).toBe(
       "Total of the rows: € 3.88 k · cost of existing capacity (not in the model's cost): -€ 12.5 · "
       + "other terms in the model's cost: € 0 · sums to the model's total cost: € 3.87 k")

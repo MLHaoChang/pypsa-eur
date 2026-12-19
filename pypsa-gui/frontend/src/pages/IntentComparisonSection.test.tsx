@@ -171,7 +171,7 @@ describe('IntentComparisonSection', () => {
     api.get.mockResolvedValue(job([row('A', { firm_power: fp }), row('B')]))
     renderIt()
     expect((await screen.findByTestId('intent-firm-power-A')).textContent)
-      .toBe('Firm power: units lost (k) 1 · margin after trip 10.0 MW')
+      .toBe('Firm power: 1 unit lost (k) · margin after trip 10.0 MW')
     expect(screen.queryByTestId('intent-firm-power-B')).toBeNull()
   })
 
