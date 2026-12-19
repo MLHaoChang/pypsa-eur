@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
@@ -165,6 +165,9 @@ class DayAheadIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     zone: str
     year: StrictInt
+    # LG-11: keep the published resolution (15 min since SDAC go-live) and bind
+    # the semantic manifest; the default stays the hourly-mean landing.
+    native: StrictBool = False
 
 
 class DayAheadOut(BaseModel):
@@ -173,6 +176,10 @@ class DayAheadOut(BaseModel):
     year: int
     fetched: str
     source: str = market_prices.SOURCE
+    # LG-11: only for a native landing: the stored step (ISO-8601) and whether
+    # coarser source prices were held per step. None / False otherwise.
+    resolution: str | None = None
+    held: bool = False
 
 
 def _lock_target(project: AuthorizedProject) -> SimpleNamespace | None:
@@ -229,21 +236,29 @@ def post_day_ahead(
     try:
         market_prices.check_request(body.zone, body.year)
         # A sync route: FastAPI runs it in the threadpool, so the fetch blocks no loop.
-        series, notes, fetched = market_prices.day_ahead(body.zone, body.year)
+        if body.native:
+            day, fetched = market_prices.day_ahead_native(body.zone, body.year)
+        else:
+            series, notes, fetched = market_prices.day_ahead(body.zone, body.year)
     except market_prices.MarketPriceError as exc:
         raise _refusal(exc) from exc
     # The fetch can take a minute: a role or lock may have changed meanwhile, so
     # access is checked again right before each write (the fetched year stays
     # cached either way; it is public data and carries no token).
     org = _library_org(db, user, project)
-    ref = series_store.put_series(
-        db,
-        org,
-        market_prices.series_name(body.zone, body.year),
-        series,
-        market_prices.series_meta(body.zone, body.year, notes, fetched),
-        created_by=user.id,
-    )
+    if body.native:
+        ref = market_prices.store_native(
+            db, org, body.zone, body.year, day, fetched, created_by=user.id
+        )
+    else:
+        ref = series_store.put_series(
+            db,
+            org,
+            market_prices.series_name(body.zone, body.year),
+            series,
+            market_prices.series_meta(body.zone, body.year, notes, fetched),
+            created_by=user.id,
+        )
     if lock is not None:
         _check_project_lock(db, lock, user)
     # Fresh from the database, failing closed: a viewer, a removed member, a
@@ -253,4 +268,11 @@ def post_day_ahead(
     except project_write_gate.RequesterViewOnly:
         raise project_write_gate.refusal() from None
     market_prices.store_zone(project.directory, body.zone)
-    return DayAheadOut(ref=ref, zone=body.zone, year=body.year, fetched=fetched)
+    return DayAheadOut(
+        ref=ref,
+        zone=body.zone,
+        year=body.year,
+        fetched=fetched,
+        resolution=day.resolution if body.native else None,
+        held=day.held if body.native else False,
+    )

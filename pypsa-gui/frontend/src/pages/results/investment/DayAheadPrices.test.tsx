@@ -72,7 +72,38 @@ describe('DayAheadPrices', () => {
              zone: 'DE-LU', year: 2024, fetched: '2026-11-21', source: 'ENTSO-E day-ahead' })
     const landed = await screen.findByTestId('da-landed')
     expect(landed.textContent).toContain('ENTSO-E day-ahead · DE-LU · 2024 · fetched 2026-11-21')
-    expect(api.fetchDayAhead).toHaveBeenCalledWith('Demo', 'DE-LU', 2024)
+    expect(api.fetchDayAhead).toHaveBeenCalledWith('Demo', 'DE-LU', 2024, false)
+  })
+
+  it('keeps the market resolution only when the box is checked, and says which it got', async () => {
+    api.fetchDayAhead.mockResolvedValue({
+      ref: { id: 'entsoe_da_DE-LU_2025_native', version: 1, hash: 'h', source: 'ENTSO-E day-ahead' },
+      zone: 'DE-LU', year: 2025, fetched: '2026-11-21', source: 'ENTSO-E day-ahead',
+      resolution: 'PT15M', held: true } as never)
+    show()
+    fireEvent.change(await screen.findByLabelText('Year'), { target: { value: '2025' } })
+    const box = screen.getByTestId('da-native') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(screen.getByTestId('da-native-hint').textContent).toBe('Off: prices are averaged to one per hour.')
+    fireEvent.click(box)
+    expect(screen.getByTestId('da-native-hint').textContent).toContain('nothing is averaged')
+    fireEvent.click(screen.getByTestId('da-fetch'))
+    const landed = await screen.findByTestId('da-landed')
+    expect(api.fetchDayAhead).toHaveBeenCalledWith('Demo', 'DE-LU', 2025, true)
+    expect(landed.textContent).toContain('· 15 min (where the market was still hourly')
+  })
+
+  it('says a year before the change was hourly, and a default landing names no resolution', async () => {
+    api.fetchDayAhead.mockResolvedValue({
+      ref: { id: 'entsoe_da_DE-LU_2024', version: 1, hash: 'h', source: 'ENTSO-E day-ahead' },
+      zone: 'DE-LU', year: 2024, fetched: '2026-11-21', source: 'ENTSO-E day-ahead' } as never)
+    show()
+    fireEvent.change(await screen.findByLabelText('Year'), { target: { value: '2024' } })
+    fireEvent.click(screen.getByTestId('da-native'))
+    expect(screen.getByTestId('da-native-hint').textContent).toBe('The market was hourly in 2024, so this keeps hourly prices.')
+    fireEvent.click(screen.getByTestId('da-native'))
+    fireEvent.click(screen.getByTestId('da-fetch'))
+    expect((await screen.findByTestId('da-landed')).textContent).not.toMatch(/min|hourly/)
   })
 
   it('says a refusal once, in the server\'s plain words', async () => {
