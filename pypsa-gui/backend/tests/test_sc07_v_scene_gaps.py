@@ -397,3 +397,13 @@ def test_v98_an_unmapped_action_keeps_the_bare_refusal(client, site):
     with pytest.raises(HTTPException) as exc:
         chat_tools.site_scene_prepare("campus", "no_such_action", revision(client), {})
     assert "not_via_chat" not in exc.value.detail
+
+
+@pytest.mark.parametrize("action", [["export"], {"a": 1}])
+def test_v98_a_non_string_action_still_gets_invalid_input_without_a_pointer(
+    client, site, action
+):
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.site_scene_prepare("campus", action, revision(client), {})
+    assert exc.value.detail["error_kind"] == "invalid_input"
+    assert "not_via_chat" not in exc.value.detail

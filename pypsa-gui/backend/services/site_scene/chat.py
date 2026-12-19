@@ -857,7 +857,7 @@ def _model_summary(
 def _native_editor_entry(action: str) -> dict[str, Any] | None:
     from services.not_via_chat import NOT_VIA_CHAT
 
-    wanted = NATIVE_EDITOR_ENTRY.get(action)
+    wanted = NATIVE_EDITOR_ENTRY.get(action) if isinstance(action, str) else None
     return next((e for e in NOT_VIA_CHAT if e["id"] == wanted), None)
 
 
