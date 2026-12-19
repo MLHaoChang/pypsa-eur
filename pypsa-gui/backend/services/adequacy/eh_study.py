@@ -1056,23 +1056,34 @@ def _stage_fmea_top(st: _Study) -> None:
 
     top_n = int(getattr(st.pack, "fmea_top_n", FMEA_TOP_N) or FMEA_TOP_N)
 
-    def _not_established(reason: str, status: str = "skipped") -> None:
+    def _not_established(reason: str, status: str = "skipped",
+                         named: dict | None = None) -> None:
         note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; {reason}"
         st.mark("fmea_top", status, note=note)
         st.sections["fmea_top"] = (
             "not_established",
-            {"rows": [], "top_n": top_n, "class_a": _class_a_block(
-                st, [], top_n)}, note)
+            {"rows": [], "top_n": top_n, **(named or {}),
+             "class_a": _class_a_block(st, [], top_n)}, note)
 
     fcopy = _private_copy(st.network)
     closed = _closed_import_links(fcopy, st.pack)
     if closed:
         fcopy.remove("Link", closed)
     try:
-        k = len(sw.class_b_contingencies(fcopy))
+        contingencies, refused = sw.class_b_scan(fcopy)
     except sw.SweepBudgetError as exc:
         return _not_established(str(exc))
+    k = len(contingencies)
+    # LG-13c (GK A (63) C1): a Link with a refused outage basis is named, never
+    # read as "no outage data"; the key and the note only when there is one.
+    named = {"basis_refused": refused} if refused else {}
+    refused_note = ("; not evaluated (outage-rate basis is not FOR or EFORd): "
+                    + ", ".join(f"{r['name']} (basis '{r['basis']}')"
+                                for r in refused)) if refused else ""
     if k == 0:
+        if refused:
+            return _not_established(
+                f"no Class-B Link evaluated{refused_note}", named=named)
         return _not_established(
             "no Class-B-eligible Links (no Link carries occurrence data)")
     cost = fmea_solve_cost(k)          # frozen base + K; restore skipped
@@ -1149,8 +1160,9 @@ def _stage_fmea_top(st: _Study) -> None:
         "basis": "pack_applied_ens_plan",
         "solves_charged": charged,
         "class_a": _class_a_block(st, class_b_rows, top_n),
+        **named,
     }
-    note = "; ".join(notes)
+    note = "; ".join(notes) + refused_note
     status = "ok" if ranked else "not_established"
     if not ranked:
         note += "; no contingency re-solve came back optimal"

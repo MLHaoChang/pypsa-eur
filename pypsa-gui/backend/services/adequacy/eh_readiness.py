@@ -126,9 +126,13 @@ def _outage_units(net, import_links) -> dict[str, Any]:
     ``by_class["StorageUnit"]`` counts storage in either layout: a split
     storage (AS-11: Store + charger/discharger Links) counts there through
     its Store, and the payload's ``storage_units`` counts both layouts too."""
-    by_class, missing = outage_scan(net, import_links)
+    by_class, missing, refused = outage_scan(net, import_links)
+    # LG-13c: a refused basis is named on its own list, the key only when
+    # there is one (GK A (38)), capped like ``missing``.
     return {"count": sum(by_class.values()), "by_class": by_class,
-            "missing": missing[:_OUTAGE_MISSING_CAP]}
+            "missing": missing[:_OUTAGE_MISSING_CAP],
+            **({"basis_refused": refused[:_OUTAGE_MISSING_CAP]}
+               if refused else {})}
 
 
 def _bess_roles(net) -> dict[str, Any] | None:
@@ -167,16 +171,24 @@ def _is_open_tie(net, name) -> bool:
     return True
 
 
-def outage_scan(net, import_links) -> tuple[dict[str, int], list[dict[str, str]]]:
-    """Units with usable outage data per class, and EVERY thermal-like unit
-    without it (uncapped; ``suggest_eh_setup`` shares this rule, P25).
+def outage_scan(net, import_links) -> tuple[
+        dict[str, int], list[dict[str, str]], list[dict[str, str]]]:
+    """Units with usable outage data per class, EVERY thermal-like unit
+    without it (uncapped; ``suggest_eh_setup`` shares this rule, P25), and
+    every unit whose outage-rate basis is refused.
     "Usable" is what the occurrence resolver yields (``resolve_outage_params``:
-    asset value, else carrier default) — a finite rate AND a finite MTTR.
-    Thermal-like := Generators whose carrier ``_gen_category`` calls
-    ``conventional`` (minus modelling devices), plus the import Links."""
+    asset value, else carrier default) — a finite rate AND a finite MTTR, on a
+    basis ``occurrence.basis_refusal`` accepts. Thermal-like := Generators
+    whose carrier ``_gen_category`` calls ``conventional`` (minus modelling
+    devices), plus the import Links.
+
+    LG-13c (GK A (63) C4): a refused basis (EAF/EUOF-type) is not usable and
+    not "missing" — "enter a rate" is the wrong fix when the basis is the
+    problem — so it goes on the third list, ``{class, name, basis}``, for any
+    unit, since every engine refuses it whatever the unit is."""
     import math
 
-    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
     from services.profile_shapes import _gen_category
 
     def finite(v) -> bool:
@@ -184,6 +196,15 @@ def outage_scan(net, import_links) -> tuple[dict[str, int], list[dict[str, str]]
             return math.isfinite(float(v))
         except (TypeError, ValueError):
             return False
+
+    refused: list[dict[str, str]] = []
+
+    def basis_ok(cls, params, name) -> bool:
+        if basis_refusal(params.loc[name]) is None:
+            return True
+        refused.append({"class": cls, "name": str(name),
+                        "basis": str(params.at[name, "basis"])})
+        return False
 
     by_class: dict[str, int] = {}
     missing: list[dict[str, str]] = []
@@ -193,6 +214,8 @@ def outage_scan(net, import_links) -> tuple[dict[str, int], list[dict[str, str]]
         df = getattr(net, attr)
         count = 0
         for name in params.index:
+            if not basis_ok(cls, params, name):
+                continue
             ok = (finite(params.at[name, "rate"])
                   and finite(params.at[name, "mttr_hours"]))
             count += int(ok)
@@ -221,9 +244,11 @@ def outage_scan(net, import_links) -> tuple[dict[str, int], list[dict[str, str]]
     if split:
         params = resolve_outage_params(net, "stores")
         by_class["StorageUnit"] = by_class.get("StorageUnit", 0) + sum(
-            int(finite(params.at[s, "rate"]) and finite(params.at[s, "mttr_hours"]))
+            int(basis_ok("StorageUnit", params, s)
+                and finite(params.at[s, "rate"])
+                and finite(params.at[s, "mttr_hours"]))
             for s in split if s in params.index)
-    return by_class, missing
+    return by_class, missing, refused
 
 
 def _finite_or_none(v) -> float | None:

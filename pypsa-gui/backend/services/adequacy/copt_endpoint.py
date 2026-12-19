@@ -247,7 +247,12 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
                 # full-horizon ΔEUE out of the column (`mark_legacy_delta_eue`).
                 per_mode.append(mark_legacy_delta_eue(
                     {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
-    if not per_mode:
+    # LG-13c: the Links the sweep did not evaluate (a refused outage basis)
+    # ride with the worksheet, the key only when there is one; a sweep whose
+    # every Link was refused still says so instead of reading as no sweep.
+    refused = ((sweep or {}).get("basis_refused")
+               if sweep and sweep.get("status") in ("done", "aborted") else None)
+    if not per_mode and not refused:
         return None
     # Phase 12e (shipped-code review, finding 11): `(-criticality, mode_id)`,
     # which is what the spec claimed and the code did not do. Sorting on
@@ -288,7 +293,8 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_base_restored": (sweep or {}).get("base_restored"),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
-            "edited_since_sweep": _edited_since_sweep(sweep)}
+            "edited_since_sweep": _edited_since_sweep(sweep),
+            **({"sweep_basis_refused": refused} if refused else {})}
 
 
 def _edited_since_sweep(sweep: dict | None) -> bool | None:
@@ -309,7 +315,8 @@ def _sweep_fields(sweep: dict | None) -> dict:
             "sweep_base_restored": (sweep or {}).get("base_restored"),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
-            "edited_since_sweep": _edited_since_sweep(sweep)}
+            "edited_since_sweep": _edited_since_sweep(sweep),
+            **({"sweep_basis_refused": refused} if refused else {})}
 
 
 def _study_fmea_modes(

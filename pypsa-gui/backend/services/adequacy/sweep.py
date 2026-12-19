@@ -553,6 +553,23 @@ MAX_CLASS_B_LINKS = 20
 
 
 def class_b_contingencies(n) -> list[dict]:
+    """The class-B contingencies of ``n`` (see ``class_b_scan``); a Link
+    whose outage-rate basis is refused builds none."""
+    return class_b_scan(n)[0]
+
+
+def basis_refused_entry(name, row) -> dict:
+    """LG-13c: a Link the class-B sweep does not evaluate because
+    ``occurrence.basis_refusal`` refuses its resolved ``row``'s basis, named
+    with the occurrence module's hint — never as "no outage data"."""
+    from services.adequacy.occurrence import BASIS_REFUSAL_HINT, VALID_BASES
+
+    return {"name": str(name), "basis": str(row["basis"]),
+            "reason": f"not evaluated: outage-rate basis '{row['basis']}' is "
+                      f"not {' or '.join(VALID_BASES)}. {BASIS_REFUSAL_HINT}"}
+
+
+def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     """
     One contingency per Link with resolvable occurrence data (asset value or
     carrier default) and positive capacity. Lines/Transformers stay with the
@@ -563,17 +580,26 @@ def class_b_contingencies(n) -> list[dict]:
     time-varying alike, capacity intact — preflight rightly rejects a fixed
     link with p_nom = 0, and a bidirectional link needs its negative bound
     zeroed too. The mutation's undo re-fetches frames (see freeze note).
+
+    LG-13c (GK A (63) C1): a Link whose resolved basis is refused
+    (``occurrence.basis_refusal``) builds no contingency, is not counted
+    toward ``MAX_CLASS_B_LINKS`` and is never solved; it is returned on the
+    second list, ``basis_refused_entry`` each.
     """
-    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
     links = getattr(n, "links", None)
     if links is None or links.empty:
-        return []
+        return [], []
     params = resolve_outage_params(n, "links")
     out: list[dict] = []
+    refused: list[dict] = []
     for name in links.index:
         row = params.loc[name]
         if row["source"] == "missing":
+            continue
+        if basis_refusal(row) is not None:
+            refused.append(basis_refused_entry(name, row))
             continue
         try:
             cap = float(links.at[name, "p_nom"])
@@ -627,7 +653,7 @@ def class_b_contingencies(n) -> list[dict]:
             f"of {MAX_CLASS_B_LINKS} — clear outage data on minor links or "
             "run per region"
         )
-    return out
+    return out, refused
 
 
 def _process_loss_rows(network, rows, *, restored) -> None:
@@ -668,7 +694,10 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     A contingency whose re-solve is not optimal is returned with its status
     and NO failure_mode — a distinct outcome, not a zero.
     """
-    contingencies = class_b_contingencies(network)
+    contingencies, refused = class_b_scan(network)
+    # LG-13c: the Links refused by basis ride out on the second return, the
+    # key only when there is one (GK A (38): master's bytes otherwise).
+    named = {"basis_refused": refused} if refused else {}
     if not contingencies:
         # The 2-tuple on EVERY path. This early return kept the bare list when
         # the rest of the function moved to `(rows, restore)`, and the caller
@@ -679,7 +708,7 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
         # network is untouched and the flags say so rather than claiming a
         # re-solve that never happened.
         return [], {"base_restored": None, "base_restore_status": None,
-                    "aborted": False}
+                    "aborted": False, **named}
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
     from services.adequacy.metrics import (
         criticality_scale,
@@ -773,4 +802,4 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     # record as `failed`. The caller puts it on the wire.
     return rows, {"base_restored": swept.get("base_restored"),
                   "base_restore_status": swept.get("base_restore_status"),
-                  "aborted": bool(swept.get("aborted"))}
+                  "aborted": bool(swept.get("aborted")), **named}

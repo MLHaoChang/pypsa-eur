@@ -1,0 +1,461 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""LG-13c: three readers no longer take a refused outage basis as data.
+
+LG-13b made every adequacy engine refuse an outage-rate basis outside
+FOR / EFORd through ``occurrence.basis_refusal``. Three readers still read
+such a rate as a forced-outage ``q`` or as usable data:
+
+- the class-B sweep built a forced-outage contingency for the Link;
+- the grid-risk island and N-1 lines priced the Link's rate as ``q``;
+- the readiness scan counted the asset as having outage data.
+
+GK A (63) triage: per-case refusal by name. The Link builds no contingency
+and no figure, and each reader names the Link and the basis on its own list,
+never as "no outage data". FOR, EFORd and unset read exactly as on master.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import types
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.adequacy import sweep as S
+from services.adequacy.occurrence import BASIS_REFUSAL_HINT
+
+REFUSED = ["EAF", "EUOF", "EFOR"]
+USABLE = ["FOR", "EFORd", None]  # None: the basis left unset
+Q, MTTR = 0.03, 48.0
+VOLL = 3000.0
+# Distinct held ΔEUE per Link, so a swapped row changes the literal.
+HELD = {"good": 7.0, "bad": 11.0}
+
+
+def _reason(basis: str) -> str:
+    return (f"not evaluated: outage-rate basis '{basis}' is not FOR or EFORd. "
+            + BASIS_REFUSAL_HINT)
+
+
+def _digest(obj) -> str:
+    return hashlib.sha256(
+        json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
+
+
+# ── the class-B sweep ────────────────────────────────────────────────────
+
+
+def _sweep_net(bases: dict[str, object]) -> pypsa.Network:
+    """One generator feeding a load through one Link per ``bases`` entry
+    (name → basis, None leaves it unset)."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Carrier", "gas")
+    n.add("Bus", "bus_gen", carrier="AC")
+    n.add("Bus", "bus_load", carrier="AC")
+    n.add("Load", "l", bus="bus_load", p_set=7.0)
+    n.add("Generator", "g", bus="bus_gen", carrier="gas", p_nom=20.0,
+          marginal_cost=10.0)
+    for name, basis in bases.items():
+        kw = {} if basis is None else {"outage_rate_basis": basis}
+        n.add("Link", name, bus0="bus_gen", bus1="bus_load", p_nom=20.0,
+              efficiency=1.0, outage_rate_value=Q, mttr_hours=MTTR, **kw)
+    return n
+
+
+@pytest.fixture
+def solved(monkeypatch):
+    """The contingency solve replaced by a fixed held ΔEUE per Link, and the
+    ids it was asked to solve."""
+    seen: list[str] = []
+
+    def fake(network, lock, cfg, contingencies, **_kw):
+        seen.extend(c["id"] for c in contingencies)
+        return {"contingencies": {
+                    c["id"]: {"status": "optimal",
+                              "delta_eue_mwh": HELD.get(c["meta"]["name"], 5.0)}
+                    for c in contingencies},
+                "base_restored": None, "base_restore_status": None,
+                "aborted": False}
+
+    monkeypatch.setattr(S, "run_contingency_sweep", fake)
+    return seen
+
+
+def _sweep(n):
+    return S.run_class_b_sweep(n, None, types.SimpleNamespace(voll=VOLL))
+
+
+# Master's row for the FOR Link "good" (computed on c7f1842d, GK A (63) C6).
+GOOD_ROW_MASTER = {
+    "id": "link:good:forced_outage", "status": "optimal",
+    "delta_eue_mwh": 919.8, "full_outage_eue_mwh": 30660.0,
+    "failure_mode": {
+        "mode_id": "link:good:forced_outage", "component_class": "Link",
+        "name": "good", "failure_class": "B",
+        "occurrence_per_year": 5.4750000000000005, "occurrence_basis": "FOR",
+        "severity_eur": 503999.99999999994,
+        "criticality_eur_per_year": 2759400.0,
+        "criticality_basis": "annualised",
+        "delta_eue_basis": "expected_per_year",
+        "full_outage_eue_mwh": 30660.0,
+        "horizon_years": 0.00022831050228310502, "in_metric_scope": True,
+        "engine": "lp_proxy", "fidelity": "deterministic_scenario",
+        "zero_reason": None},
+    "meta": {"name": "good", "q": 0.03, "basis": "FOR", "mttr_hours": 48.0,
+             "in_metric_scope": True},
+}
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_a_refused_link_builds_no_contingency_and_is_named(basis, solved):
+    n = _sweep_net({"good": "FOR", "bad": basis})
+    assert [c["meta"]["name"] for c in S.class_b_contingencies(n)] == ["good"]
+    rows, restore = _sweep(n)
+    assert solved == ["link:good:forced_outage"]  # never solved
+    assert [r["meta"]["name"] for r in rows] == ["good"]  # no q, no row
+    assert restore["basis_refused"] == [
+        {"name": "bad", "basis": basis, "reason": _reason(basis)}]
+    assert "no outage data" not in json.dumps(restore)
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_a_sweep_whose_only_link_is_refused_still_names_it(basis, solved):
+    rows, restore = _sweep(_sweep_net({"bad": basis}))
+    assert rows == [] and solved == []
+    assert restore == {"base_restored": None, "base_restore_status": None,
+                       "aborted": False,
+                       "basis_refused": [{"name": "bad", "basis": basis,
+                                          "reason": _reason(basis)}]}
+
+
+def test_a_refused_link_is_not_counted_toward_the_budget(solved):
+    bases = {f"ok{i:02d}": "FOR" for i in range(S.MAX_CLASS_B_LINKS)}
+    bases["bad"] = "EAF"
+    n = _sweep_net(bases)
+    assert len(S.class_b_contingencies(n)) == S.MAX_CLASS_B_LINKS
+    _rows, restore = _sweep(n)
+    assert [r["name"] for r in restore["basis_refused"]] == ["bad"]
+
+
+def test_the_mixed_network_sweeps_the_for_link_with_masters_row(solved):
+    rows, _restore = _sweep(_sweep_net({"good": "FOR", "bad": "EAF"}))
+    good = [r for r in rows if r["meta"]["name"] == "good"]
+    assert good == [GOOD_ROW_MASTER]
+
+
+@pytest.mark.parametrize("basis", USABLE)
+def test_a_usable_basis_sweeps_as_on_master(basis, solved):
+    out = _sweep(_sweep_net({"good": basis, "other": basis}))
+    assert "basis_refused" not in out[1]  # GK A (38): the key only when non-empty
+    assert _digest(out) == SWEEP_MASTER[str(basis)]
+
+
+# sha256 of (rows, restore) on master c7f1842d (GK A (63) C2/C6).
+SWEEP_MASTER = {
+    "FOR": "6355bef175411bc8503c7febca02752bd4b8a190db1b6cb5724978d912bb9cbc",
+    "EFORd": "6c1ff639641c421cf3eca5cd3721bb21cb78371b57e82c71b94f4c5c295c7d79",
+    "None": "6355bef175411bc8503c7febca02752bd4b8a190db1b6cb5724978d912bb9cbc",
+}
+
+
+# ── the grid-risk island and N-1 lines ───────────────────────────────────
+
+
+def _risk_net(*, poc=None, trafo=None):
+    from tests.test_grid_risk_production import _network
+
+    n = _network()
+    for link, basis in (("grid_import", poc), ("site_trafo", trafo)):
+        if basis is not None:
+            n.links.at[link, "outage_rate_basis"] = basis
+    return n
+
+
+def _risk(n, tmp_path):
+    from services.results import grid_risk_production as G
+    from tests.test_grid_risk_production import _write_campus
+
+    return G.grid_risk_production(n, campus=_write_campus(tmp_path / "run"))
+
+
+def _risk_line(out, key):
+    return next(ln for ln in out["lines"] if ln["key"] == key)
+
+
+def _refused_need(link: str, basis: str) -> str:
+    return (f"outage-rate basis '{basis}' of {link} is not FOR or EFORd: "
+            "not evaluated. " + BASIS_REFUSAL_HINT)
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_island_with_a_refused_poc_basis_is_not_evaluated(basis, tmp_path):
+    isl = _risk_line(_risk(_risk_net(poc=basis), tmp_path), "island")
+    assert isl["status"] == "missing" and isl["by_period"] == {}
+    assert isl["rows"] == []
+    assert isl["missing"] == [_refused_need("grid_import", basis)]
+    assert isl["missing_inputs"] == [{
+        "word": "outage_rate_basis",
+        "target": {"section": "assets", "panel": None, "component": "Link",
+                   "entity": "grid_import", "field": "outage_rate_basis"}}]
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_n_1_with_a_refused_transformer_basis_is_not_evaluated(basis, tmp_path):
+    n1 = _risk_line(_risk(_risk_net(trafo=basis), tmp_path), "n_1")
+    assert n1["status"] == "missing" and n1["by_period"] == {}
+    assert n1["rows"] == []
+    assert n1["missing"] == [_refused_need("site_trafo", basis)]
+    assert n1["missing_inputs"] == [{
+        "word": "outage_rate_basis",
+        "target": {"section": "assets", "panel": None, "component": "Link",
+                   "entity": "site_trafo", "field": "outage_rate_basis"}}]
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_a_refused_basis_never_reads_as_a_missing_rate(basis, tmp_path):
+    out = _risk(_risk_net(poc=basis, trafo=basis), tmp_path)
+    for key in ("island", "n_1"):
+        words = [m["word"] for m in _risk_line(out, key)["missing_inputs"]]
+        assert "outage_rate_value" not in words and "mttr_hours" not in words
+
+
+@pytest.mark.parametrize("basis", USABLE)
+def test_grid_risk_with_a_usable_basis_reads_as_on_master(basis, tmp_path):
+    out = _risk(_risk_net(poc=basis, trafo=basis), tmp_path)
+    lines = {ln["key"]: ln for ln in out["lines"]}
+    assert _digest([lines["island"], lines["n_1"]]) == RISK_MASTER
+
+
+# sha256 of the island and N-1 lines on master c7f1842d: one figure for
+# FOR, EFORd and unset alike.
+RISK_MASTER = "d552b1cfe88ca3738ec40a383cea8cb63a6145c4cd0b821f7c70a716f381fee1"
+
+
+# ── the readiness scan, its card and the setup suggestions ───────────────
+
+
+def _ready_net(basis) -> pypsa.Network:
+    """A thermal generator, an import Link and a non-thermal generator, each
+    with a rate and an MTTR, every basis set to ``basis``."""
+    n = pypsa.Network()
+    n.add("Bus", "site", carrier="AC")
+    n.add("Bus", "mainland", carrier="AC")
+    kw = {} if basis is None else {"outage_rate_basis": basis}
+    n.add("Generator", "gas_unit", bus="site", carrier="gas", p_nom=50.0,
+          outage_rate_value=0.05, mttr_hours=24.0, **kw)
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=10.0,
+          outage_rate_value=0.01, mttr_hours=12.0, **kw)
+    n.add("Link", "tie", bus0="mainland", bus1="site", p_nom=100.0,
+          outage_rate_value=0.002, mttr_hours=8.0, **kw)
+    return n
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_readiness_never_counts_a_refused_basis_as_usable(basis):
+    from services.adequacy.eh_readiness import outage_scan
+
+    by_class, missing, refused = outage_scan(_ready_net(basis), ["tie"])
+    assert by_class == {"Generator": 0, "Link": 0, "StorageUnit": 0}
+    assert missing == []  # "enter a rate" is the wrong fix
+    assert refused == [
+        {"class": "Generator", "name": "gas_unit", "basis": basis},
+        {"class": "Generator", "name": "pv", "basis": basis},
+        {"class": "Link", "name": "tie", "basis": basis},
+    ]
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_the_readiness_card_names_the_refused_basis(basis):
+    from services.adequacy.eh_readiness import _outage_units
+
+    card = _outage_units(_ready_net(basis), ["tie"])
+    assert card["count"] == 0 and card["missing"] == []
+    assert [(r["name"], r["basis"]) for r in card["basis_refused"]] == [
+        ("gas_unit", basis), ("pv", basis), ("tie", basis)]
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_the_setup_chat_suggestion_names_the_basis_not_missing_data(basis):
+    from services.adequacy.eh_setup import suggest_eh_setup
+
+    out = suggest_eh_setup(_ready_net(basis))
+    sugg = [s for s in out["suggestions"]
+            if s["kind"] in ("outage_data", "outage_basis")]
+    assert {s["kind"] for s in sugg} == {"outage_basis"}
+    named = {s["name"] for s in sugg}
+    assert "gas_unit" in named
+    for s in sugg:
+        assert f"basis '{basis}'" in s["reason"] and s["name"] in s["reason"]
+        assert s["action"] is None and s["proposed"] is None
+    text = json.dumps(out)
+    assert "no usable outage data" not in text and "no outage data" not in text
+
+
+@pytest.mark.parametrize("basis", USABLE)
+def test_readiness_with_a_usable_basis_reads_as_on_master(basis):
+    from services.adequacy.eh_readiness import _outage_units, outage_scan
+    from services.adequacy.eh_setup import suggest_eh_setup
+
+    n = _ready_net(basis)
+    by_class, missing, refused = outage_scan(n, ["tie"])
+    assert refused == []
+    card = _outage_units(n, ["tie"])
+    assert "basis_refused" not in card  # GK A (38): only when non-empty
+    assert _digest([by_class, missing, card, suggest_eh_setup(n)]) == \
+        READY_MASTER[str(basis)]
+
+
+# sha256 of the scan, the card and the setup suggestions on master c7f1842d
+# (the scan's first two members: master's 2-tuple).
+READY_MASTER = dict.fromkeys(
+    ("FOR", "EFORd", "None"),
+    "90266df52b0818f353001cbb4263d69da5ff6821963b334a9aaefc80e02cbec0")
+
+
+# ── the sweep's consumers: the FMEA record, the worksheet, the EH report ──
+
+
+def test_the_fmea_sweep_record_names_the_refused_link(solved, monkeypatch):
+    import routers.results as R
+    from routers.simulation import _state
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    PyPSAService.set_network(_sweep_net({"good": "FOR", "bad": "EUOF"}))
+    _state.pop("fmea_sweep", None)
+    _state["solver_config"] = SolverConfig(voll=VOLL)
+    _state["status"] = "idle"
+    try:
+        assert R.post_fmea_sweep(body=R.FmeaSweepRequest())["status"] == "running"
+        _state["fmea_sweep"]["thread"].join(timeout=60)
+        wire = R.get_fmea_sweep()
+        assert wire["status"] == "done"
+        assert [r["meta"]["name"] for r in wire["rows"]] == ["good"]
+        assert wire["basis_refused"] == [
+            {"name": "bad", "basis": "EUOF", "reason": _reason("EUOF")}]
+    finally:
+        _state.pop("fmea_sweep", None)
+
+
+def test_a_sweep_record_without_a_refused_link_has_no_key(solved):
+    import routers.results as R
+    from routers.simulation import _state
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    PyPSAService.set_network(_sweep_net({"good": "FOR"}))
+    _state.pop("fmea_sweep", None)
+    _state["solver_config"] = SolverConfig(voll=VOLL)
+    _state["status"] = "idle"
+    try:
+        R.post_fmea_sweep(body=R.FmeaSweepRequest())
+        _state["fmea_sweep"]["thread"].join(timeout=60)
+        assert "basis_refused" not in R.get_fmea_sweep()
+    finally:
+        _state.pop("fmea_sweep", None)
+
+
+def _record(**extra):
+    return {"status": "done", "rows": [], "error": None,
+            "base_restored": True, "base_restore_status": "not_needed", **extra}
+
+
+def test_the_worksheet_carries_the_refused_links(monkeypatch):
+    import threading
+
+    from services.adequacy import copt_endpoint as CE
+    from services.solver_service import SolverConfig
+
+    lock = threading.RLock()
+    refused = [{"name": "bad", "basis": "EFOR", "reason": _reason("EFOR")}]
+    n = _sweep_net({"bad": "EFOR"})
+    cfg = SolverConfig(voll=VOLL)
+    out = CE._live_fmea_modes(n, cfg, _record(basis_refused=refused), lambda: lock)
+    assert out["sweep_basis_refused"] == refused
+    assert "sweep_basis_refused" not in CE._live_fmea_modes(
+        n, cfg, _record(), lambda: lock)
+    # No class-A row and no sweep row: the refusal is still served.
+    monkeypatch.setattr(CE, "build_copt_payload", lambda *_a, **_k: None)
+    out = CE._live_fmea_modes(n, cfg, _record(basis_refused=refused), lambda: lock)
+    assert out["per_mode"] == [] and out["sweep_basis_refused"] == refused
+    assert CE._live_fmea_modes(n, cfg, _record(), lambda: lock) is None
+
+
+class _FakeStudy:
+    """The members ``_stage_fmea_top`` reads."""
+
+    def __init__(self, n):
+        import queue
+        import threading
+
+        self.network, self.cfg, self.lock = n, types.SimpleNamespace(voll=VOLL,
+                                                                     commercial=None), None
+        self.pack = types.SimpleNamespace(fmea_top_n=5)
+        self.log_queue, self.stop_event = queue.Queue(), threading.Event()
+        self.solves, self.aborted, self.sections, self.marks = 0, False, {}, []
+
+    def remaining(self):
+        return 100
+
+    def mark(self, stage, status, *, note=None, solves_charged=0):
+        self.marks.append((stage, status, note))
+
+
+@pytest.fixture
+def stage(monkeypatch, solved):
+    from services.adequacy import eh_study as E
+
+    monkeypatch.setattr(E, "_class_a_block", lambda *_a: {})
+    monkeypatch.setattr(E, "_closed_import_links", lambda *_a: [])
+    return E
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_the_eh_report_names_the_refused_link(stage, basis):
+    st = _FakeStudy(_sweep_net({"good": "FOR", "bad": basis}))
+    stage._stage_fmea_top(st)
+    status, payload, note = st.sections["fmea_top"]
+    assert status == "ok" and payload["k_links"] == 1
+    assert [r["name"] for r in payload["rows"]] == ["good"]
+    assert payload["basis_refused"] == [
+        {"name": "bad", "basis": basis, "reason": _reason(basis)}]
+    assert f"bad (basis '{basis}')" in note
+
+
+def test_an_eh_report_whose_only_link_is_refused_names_it(stage):
+    st = _FakeStudy(_sweep_net({"bad": "EAF"}))
+    stage._stage_fmea_top(st)
+    status, payload, note = st.sections["fmea_top"]
+    assert status == "not_established" and payload["rows"] == []
+    assert [r["name"] for r in payload["basis_refused"]] == ["bad"]
+    assert "bad (basis 'EAF')" in note and "no Link carries occurrence data" not in note
+
+
+def test_an_eh_report_without_a_refused_link_has_no_key(stage):
+    st = _FakeStudy(_sweep_net({"good": "FOR"}))
+    stage._stage_fmea_top(st)
+    _status, payload, note = st.sections["fmea_top"]
+    assert "basis_refused" not in payload and "not evaluated" not in note
+
+
+# ── the readiness checklist ──────────────────────────────────────────────
+
+
+def test_the_readiness_checklist_names_the_refused_basis():
+    from services.flow_service import OUTAGE_BASIS_CODE, _readiness_items
+
+    r = {"archetype": "off_grid", "critical_buses": ["site"],
+         "outage_units": {"count": 0, "by_class": {}, "missing": [],
+                          "basis_refused": [
+                              {"class": "Generator", "name": "gas_unit",
+                               "basis": "EAF"}]}}
+    items = [i for i in _readiness_items(r, voll_noted=False)
+             if i["code"] in (OUTAGE_BASIS_CODE, "eh_outage_data_missing")]
+    assert [i["code"] for i in items] == [OUTAGE_BASIS_CODE]
+    assert "gas_unit (basis 'EAF')" in items[0]["message"]
+    assert "no outage data" not in items[0]["message"]

@@ -419,7 +419,7 @@ def test_criticality_is_master_s_to_the_last_bit(monkeypatch):
         "in_metric_scope": True,
     }
     monkeypatch.setattr(
-        S, "class_b_contingencies", lambda n: [{"id": cid, "meta": meta}]
+        S, "class_b_scan", lambda n: ([{"id": cid, "meta": meta}], [])
     )
     monkeypatch.setattr(
         S,
