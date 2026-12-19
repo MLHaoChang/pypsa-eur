@@ -18,6 +18,7 @@ values are literals worked by hand from the fixture's invented numbers:
   demand (hourly): on-peak hour mean (500+3x100)/4 = 200 kW x 40 + 100 x 10 = 9 000.00
   fixed: 2.00 USD/day x 30 = 60.00
 """
+
 from __future__ import annotations
 
 import copy
@@ -32,8 +33,12 @@ from services.commercial.binding import tariff_currency_mismatch
 from services.commercial.tariff_engine import rate
 from services.library import urdb as U
 
-FIXTURE = (pathlib.Path(__file__).parent / "fixtures" / "library"
-           / "lipa_284_secondary_2026_synthetic.json")
+FIXTURE = (
+    pathlib.Path(__file__).parent
+    / "fixtures"
+    / "library"
+    / "lipa_284_secondary_2026_synthetic.json"
+)
 CENT = 0.005
 
 
@@ -63,9 +68,14 @@ def test_lg09_02_a_short_spike_bills_on_the_15_minute_peak():
 
 def test_lg09_02_the_same_spike_bills_lower_on_an_hourly_interval():
     tariff, _, _ = U.urdb_to_tariff(_record(), name="syn")
-    hourly = tariff.model_copy(update={"items": [
-        it.model_copy(update={"settlement": "h"}) if it.kind == "demand" else it
-        for it in tariff.items]})
+    hourly = tariff.model_copy(
+        update={
+            "items": [
+                it.model_copy(update={"settlement": "h"}) if it.kind == "demand" else it
+                for it in tariff.items
+            ]
+        }
+    )
     assert _bill(hourly).per_item["demand"] == pytest.approx(9000.00, abs=CENT)
 
 
@@ -84,26 +94,38 @@ def test_lg09_01_a_folded_rider_is_disclosed_not_silent():
 def _recipe():
     import importlib.util
 
-    path = (pathlib.Path(__file__).resolve().parents[3] / ".scratch"
-            / "library-gap-implementation" / "research" / "lg09_recipe.py")
+    path = (
+        pathlib.Path(__file__).resolve().parents[3]
+        / ".scratch"
+        / "library-gap-implementation"
+        / "research"
+        / "lg09_recipe.py"
+    )
     spec = importlib.util.spec_from_file_location("lg09_recipe", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-@pytest.mark.parametrize("kind,period,base,delta,matches", [
-    ("energy", 1, 0.05, 5.0e-5, True), ("energy", 1, 0.05, 4.9e-5, True),
-    ("energy", 1, 0.05, 5.1e-5, False),
-    ("demand", 1, 40.0, 5.0e-3, True), ("demand", 1, 40.0, 4.9e-3, True),
-    ("demand", 1, 40.0, 5.1e-3, False)])
+@pytest.mark.parametrize(
+    "kind,period,base,delta,matches",
+    [
+        ("energy", 1, 0.05, 5.0e-5, True),
+        ("energy", 1, 0.05, 4.9e-5, True),
+        ("energy", 1, 0.05, 5.1e-5, False),
+        ("demand", 1, 40.0, 5.0e-3, True),
+        ("demand", 1, 40.0, 4.9e-3, True),
+        ("demand", 1, 40.0, 5.1e-3, False),
+    ],
+)
 def test_lg09_01_recipe_tolerance_is_a_literal(kind, period, base, delta, matches):
     mod = _recipe()
     assert mod.ENERGY_TOL == 5e-5 and mod.DEMAND_TOL == 5e-3
     official = {"energy": [0.01, 0.05, 0.03], "demand": [0.0, 40.0, 10.0]}
     official[kind][period] = base + delta
     assert mod.compare_to_official(_record(), official) == (
-        [] if matches else [f"{kind}.{period}"])
+        [] if matches else [f"{kind}.{period}"]
+    )
 
 
 def test_lg09_03_unsupported_minimum_and_a_folded_rider_together_give_no_total():
@@ -115,7 +137,7 @@ def test_lg09_03_unsupported_minimum_and_a_folded_rider_together_give_no_total()
     tariff, refusals, notes = U.urdb_to_tariff(rec, name="syn", accept_partial=True)
     assert tariff.unsupported_fields == ["mincharge"]
     assert "rider_adj_folded_into_rate:energyratestructure" in notes
-    res = _bill(tariff)           # the consumer that shows the bill total
+    res = _bill(tariff)  # the consumer that shows the bill total
     assert res.total is None and not res.complete
     assert res.flags.get("tariff_incomplete") or any(res.flags.values())
 
@@ -124,7 +146,9 @@ def test_lg09_04_a_usd_tariff_is_refused_for_a_cad_or_eur_project_without_conver
     tariff, _, _ = U.urdb_to_tariff(_record(), name="syn")
     for cur in ("CAD", "EUR"):
         msg = tariff_currency_mismatch(tariff, cur)
-        assert msg is not None and "priced in USD" in msg and "Nothing is converted" in msg
+        assert (
+            msg is not None and "priced in USD" in msg and "Nothing is converted" in msg
+        )
     assert tariff_currency_mismatch(tariff, "USD") is None
 
 
@@ -132,8 +156,9 @@ def test_a_tier_with_only_an_adj_bills_the_adj():
     rec = _record()
     rec["energyratestructure"][1] = [{"adj": 0.07, "unit": "kWh"}]
     tariff, _, _ = U.urdb_to_tariff(rec, name="syn")
-    assert 0.07 in {round(p.rate, 6) for it in tariff.items if it.id == "energy"
-                    for p in it.periods}
+    assert 0.07 in {
+        round(p.rate, 6) for it in tariff.items if it.id == "energy" for p in it.periods
+    }
 
 
 def test_a_no_adj_import_stores_the_same_item_bytes_as_master():
@@ -146,23 +171,36 @@ def test_a_no_adj_import_stores_the_same_item_bytes_as_master():
         for t in per:
             t.pop("adj")
     tariff, _, notes = U.urdb_to_tariff(rec, name="syn")
-    meta = {"source": "urdb", "provider": "OpenEI URDB", "notes": notes, "description": None}
-    digest = I.prepare_item("tariff", "syn", tariff.model_dump(mode="json"), meta).digest
+    meta = {
+        "source": "urdb",
+        "provider": "OpenEI URDB",
+        "notes": notes,
+        "description": None,
+    }
+    digest = I.prepare_item(
+        "tariff", "syn", tariff.model_dump(mode="json"), meta
+    ).digest
     assert digest == "bbacbb5fdc953e5a5f9b5c2fbcea03abc91591c841cef42685d78de2debe0564"
 
 
 def test_lg09_01_the_rider_note_reaches_the_chat_import_and_read_back(
-        client, install_network, tmp_projects_dir):
+    client, install_network, tmp_projects_dir
+):
     from services import chat_tools, upload_service
     from tests.fixtures.investment_case.edge_15min import build_edge_15min
 
     install_network(build_edge_15min(), name="P")
     (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
     (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
-    up = upload_service.add_upload("P", json.dumps({"items": [_record()]}).encode(),
-                                   "rate.json", "application/json")
-    out = chat_tools.DISPATCHERS["import_urdb_tariff"](file_id=up.file_id, name="syn_nam",
-                                                       valid_from="2026-01-01")
+    up = upload_service.add_upload(
+        "P",
+        json.dumps({"items": [_record()]}).encode(),
+        "rate.json",
+        "application/json",
+    )
+    out = chat_tools.DISPATCHERS["import_urdb_tariff"](
+        file_id=up.file_id, name="syn_nam", valid_from="2026-01-01"
+    )
     assert "rider_adj_folded_into_rate:energyratestructure" in out["notes"]
     assert all(len(n) < 80 for n in out["notes"])
     got = chat_tools.DISPATCHERS["get_library_item"](kind="tariff", name="syn_nam")
@@ -173,15 +211,23 @@ def test_the_import_changes_no_stored_tariff_bytes():
     """Default behaviour is unchanged: the same record gives the same tariff dump as
     on master (rate + adj), so a saved project and its sidecars keep their bytes."""
     tariff, _, _ = U.urdb_to_tariff(_record(), name="syn")
-    rates = {it.id: sorted({round(p.rate, 6) for p in it.periods}) for it in tariff.items}
+    rates = {
+        it.id: sorted({round(p.rate, 6) for p in it.periods}) for it in tariff.items
+    }
     assert rates["energy"] == [0.02, 0.04, 0.06]
     assert rates["demand"] == [0.0, 10.0, 40.0]
     assert "notes" not in tariff.model_dump(mode="json")
 
 
-def test_lg09_05_import_save_reload_in_own_org_and_refuse_another(client, other_org_client):
-    body = {"urdb_response": _record(), "name": "syn_nam", "valid_from": "2026-01-01",
-            "jurisdiction": "US"}
+def test_lg09_05_import_save_reload_in_own_org_and_refuse_another(
+    client, other_org_client
+):
+    body = {
+        "urdb_response": _record(),
+        "name": "syn_nam",
+        "valid_from": "2026-01-01",
+        "jurisdiction": "US",
+    }
     r = client.post("/api/library/items/tariff/import_urdb", json=body)
     assert r.status_code == 200, r.text
     assert "rider_adj_folded_into_rate:energyratestructure" in r.json()["notes"]
@@ -193,6 +239,10 @@ def test_lg09_05_import_save_reload_in_own_org_and_refuse_another(client, other_
     assert other_org_client.get("/api/library/items/tariff/syn_nam").status_code == 404
     org = got["ref"].get("org_id") if isinstance(got["ref"], dict) else None
     if org:
-        assert other_org_client.get("/api/library/items/tariff/syn_nam",
-                                    params={"org_id": org}).status_code == 403
+        assert (
+            other_org_client.get(
+                "/api/library/items/tariff/syn_nam", params={"org_id": org}
+            ).status_code
+            == 403
+        )
     assert copy.deepcopy(got["payload"]) == got["payload"]
