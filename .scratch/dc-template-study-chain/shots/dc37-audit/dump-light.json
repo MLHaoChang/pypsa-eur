@@ -1,0 +1,123 @@
+{
+ "guided": [
+  {
+   "stage": "inputs",
+   "text": "1 Inputs and assumptions Done Assumed · 11 Project inputs ›",
+   "items": [],
+   "buttons": [
+    "Project inputs ›"
+   ]
+  },
+  {
+   "stage": "load",
+   "text": "2 Load and load-side BESS Skipped Power quality ›",
+   "items": [],
+   "buttons": [
+    "Power quality ›"
+   ]
+  },
+  {
+   "stage": "time_base",
+   "text": "3 Time base Skipped Time base › The study runs on a set of representative days instead of all 365 days of the year.",
+   "items": [],
+   "buttons": [
+    "Time base ›"
+   ]
+  },
+  {
+   "stage": "ram",
+   "text": "4 Reliability (RAM) Done Assumed · 3 Ran 2026-12-19. Its result is not in this project's Results. It shows how often the site keeps its power on against the goal, and which single parts it depends on most.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "planning",
+   "text": "5 Capacity planning Done Assumed · 2 Ran 2026-12-19. Its result is not in this project's Results.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "dispatch",
+   "text": "6 Resilient dispatch Not run yet Next It runs the plant hour by hour on an ordinary day and on a day when something trips.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "dynamics",
+   "text": "7 Dynamics Not run yet Download the case, run it in your own tool, then upload the results for a verdict.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "report",
+   "text": "8 Report Not run yet",
+   "items": [],
+   "buttons": []
+  }
+ ],
+ "expert": [
+  {
+   "stage": "inputs",
+   "text": "1 Inputs and assumptions Done Assumed · 11 Settings Project inputs › 1 to check Grid strength not confirmed: the short-circuit ratio with the inverters as sized is 5.68 at Grid, but the inverter capacity behind it is incomplete: at Grid, BESS new, BESS smoothing new are not sized yet. This fills in after the run. (Connection & grid › Bus › Fault level at the connection point) Open › Downloads Download request list",
+   "items": [
+    "Grid strength not confirmed: the short-circuit ratio with the inverters as sized is 5.68 at Grid, but the inverter capacity behind it is incomplete: at Grid, BESS new, BESS smoothing new are not sized yet. This fills in after the run. (Connection & grid › Bus › Fault level at the connection point) Open ›"
+   ],
+   "buttons": [
+    "Project inputs ›",
+    "Open ›",
+    "Download request list"
+   ]
+  },
+  {
+   "stage": "load",
+   "text": "2 Load and load-side BESS Skipped Settings Power quality ›",
+   "items": [],
+   "buttons": [
+    "Power quality ›"
+   ]
+  },
+  {
+   "stage": "time_base",
+   "text": "3 Time base Skipped The study runs on a set of representative days instead of all 365 days of the year. Settings Time base ›",
+   "items": [],
+   "buttons": [
+    "Time base ›"
+   ]
+  },
+  {
+   "stage": "ram",
+   "text": "4 Reliability (RAM) Done Assumed · 3 Ran 2026-12-19. Its result is not in this project's Results. It shows how often the site keeps its power on against the goal, and which single parts it depends on most. Downloads Download FMECA (.xlsx)",
+   "items": [],
+   "buttons": [
+    "Download FMECA (.xlsx)"
+   ]
+  },
+  {
+   "stage": "planning",
+   "text": "5 Capacity planning Done Assumed · 2 Ran 2026-12-19. Its result is not in this project's Results.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "dispatch",
+   "text": "6 Resilient dispatch Not run yet Next It runs the plant hour by hour on an ordinary day and on a day when something trips.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "dynamics",
+   "text": "7 Dynamics Not run yet Download the case, run it in your own tool, then upload the results for a verdict.",
+   "items": [],
+   "buttons": []
+  },
+  {
+   "stage": "report",
+   "text": "8 Report Not run yet",
+   "items": [],
+   "buttons": []
+  }
+ ],
+ "expertRunStudyButtonsOnPage": [
+  "Run study"
+ ]
+}
