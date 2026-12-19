@@ -515,6 +515,27 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
         return {"ram": {"state": "unreadable", "message": ""}}
 
 
+def _study_record_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
+    """The two stored records the study chapters print as stored (DC chain 33): the latest intent comparison's
+    BESS requirement table (one locked read of the in-memory record, keyed on this project; nothing is started or
+    recomputed) and the study-chain RAM stage record file. No file is no source; one that cannot be read is
+    ``{"record": None}``, which the chapter says in words."""
+    import json
+
+    from services.compare import intent_jobs
+
+    out: dict[str, Any] = {"bess_record": intent_jobs.bess_requirements(project.uuid)}
+    path = d / "scenario_bundle_ram.json"
+    if path.is_file():
+        try:
+            record = json.loads(path.read_bytes().decode("utf-8"))
+        except (OSError, ValueError, RecursionError):   # UnicodeDecodeError is a ValueError; deep nesting recurses
+            logger.warning("reports: RAM stage record not read", exc_info=True)
+            record = None
+        out["ram_record"] = {"record": record if isinstance(record, dict) else None}
+    return out
+
+
 def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
     """The inputs chapter's rows (the route's own payload) and the high-resolution load chapter's stored
     smoothing run (DC chain 33). A read that fails is an empty source, which each chapter states as not
@@ -649,6 +670,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
         out.update(_study_ram_source(project))
+        out.update(_study_record_sources(project, d))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib
