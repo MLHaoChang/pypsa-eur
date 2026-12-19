@@ -1179,7 +1179,8 @@ def _split_recharges(vf, item_id: str, site: str) -> list[tuple[str, float]]:
     sp = P._split_for(vf, P._Source("bill", item_id, "", []))
     if sp is None:
         return []
-    return [(q, v) for q, v in sorted(sp.shares.items(), key=lambda x: x[0].strip().casefold())
+    return [(P.canonical_party(q, vf), v)
+            for q, v in sorted(sp.shares.items(), key=lambda x: x[0].strip().casefold())
             if not same_party(q, site) and v != 0]
 
 

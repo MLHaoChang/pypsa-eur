@@ -549,8 +549,11 @@ def test_the_hook_changes_nothing_else_in_the_loop_result(monkeypatch):
         and off["bess_requirement"] is None
     )
     assert _strip(on) == _strip(off)
-    # The split stores of the campus are in the table (no role set: generation-side).
-    assert _g(on["bess_requirement"], "generation_side")["units"]
+    # The split stores of the campus are in the table: no role set, flagged smoothing_tier, so load side
+    # (DC chain 73, `bess_roles.store_role`), and the notes name them.
+    assert _g(on["bess_requirement"], "load_side")["units"]
+    assert not _g(on["bess_requirement"], "generation_side")["units"]
+    assert any("smoothing_tier" in x for x in on["bess_requirement"]["notes"])
 
 
 def test_a_refusal_inside_the_hook_leaves_the_loop_result_whole(monkeypatch):

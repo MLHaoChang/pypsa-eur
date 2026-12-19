@@ -216,7 +216,10 @@ def value_flows_problems(vf: ValueFlowConfig, commercial: CommercialConfig, n) -
             problems.append(f"stream {sp.stream} is split twice")
         split_seen.append(sp.stream)
         _, _, item = sp.stream.partition(":")
-        if item and item_ids is not None and item not in item_ids:
+        if item and item_ids is None:
+            problems.append(f"split names bill item {item}, but the project has no "
+                            "import tariff")
+        elif item and item not in item_ids:
             problems.append(f"split names bill item {item}, which the import tariff does "
                             f"not have (items: {item_ids})")
         named: list[str] = []
@@ -853,8 +856,9 @@ def _split_sources(shared: list[_Source], inputs: LedgerInputs,
         for q in sorted(sp.shares, key=lambda x: x.strip().casefold()):
             if same_party(q, site) or sp.shares[q] == 0:
                 continue
-            leg = (q, site, None if amount is None else amount * sp.shares[q])
-            out.append(_Source("split", f"{src.source}:{src.source_id}:{q}", src.stream,
+            cq = canonical_party(q, vf)       # one spelling: the participant's id
+            leg = (cq, site, None if amount is None else amount * sp.shares[q])
+            out.append(_Source("split", f"{src.source}:{src.source_id}:{cq}", src.stream,
                                legs=[leg], basis=src.basis,
                                meta=dict(src.meta),
                                flags=list(flags)))

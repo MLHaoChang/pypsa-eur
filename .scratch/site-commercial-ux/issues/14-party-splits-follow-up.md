@@ -3,7 +3,7 @@
 
 # 14 Party splits: name normalisation, item checks and the missing oracles (K4 follow-up)
 
-Status: ready-for-agent
+Status: done (PR open)
 Blocked by: 04 (K4 backend, #2746, merged e91b9482)
 Source: GK B review of #2746 (non-blocking notes) and the K4 mutant run.
 Model: sonnet. Review: GK B (finance).
@@ -21,7 +21,7 @@ Model: sonnet. Review: GK B (finance).
 
 ## Acceptance criteria
 
-- [ ] `"LANDLORD "` and `landlord` give one counterparty and one set of legs.
-- [ ] A `bill:<id>` split with no import tariff is refused 422 `value_flows_invalid`.
-- [ ] The four oracle tests exist, and each fails when its guard is broken (`scripts/coord/mutants.py` on the touched lines).
-- [ ] The 7e payee rows read bill-item words (`Energy bill: network energy charge`), not ids.
+- [x] `"LANDLORD "` and `landlord` give one counterparty and one set of legs.
+- [x] A `bill:<id>` split with no import tariff is refused 422 `value_flows_invalid`.
+- [x] The four oracle tests exist, and each fails when its guard is broken (`scripts/coord/mutants.py` on the touched lines).
+- [x] The 7e payee rows read bill-item words (`Energy bill: network energy charge`), not ids.

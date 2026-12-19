@@ -30,6 +30,11 @@ describe('splitsModel (K4)', () => {
       .toBe('Energy bill: one item: The import tariff has no such item.')
   })
 
+  it('words a bill-item split with no import tariff (UX 56)', () => {
+    expect(splitProblemWords('split names bill item peak, but the project has no import tariff'))
+      .toBe('A split names a bill item, but the project has no import tariff. Remove that split.')
+  })
+
   it('words every server split refusal with the stream label and board names, no keys or raw numbers (UX 50)', () => {
     const ctx = { tariff_items: [{ id: 'energy', kind: 'energy', default_payee: 'retailer',
                                    stream: 'energy_import' }] }

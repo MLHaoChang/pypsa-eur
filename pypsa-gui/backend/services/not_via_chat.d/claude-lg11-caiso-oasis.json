@@ -1,0 +1,26 @@
+{
+ "entries": [
+  {
+   "id": "caiso_oasis_lmp_upload",
+   "title": "CAISO OASIS LMP upload",
+   "disposition": "manual",
+   "reason": "Landing a CAISO OASIS LMP file needs the user's own downloaded file as the request body, which chat cannot carry. A UI control is a follow-up (LG-11).",
+   "page": "Results, Investment, Library",
+   "panel": "library",
+   "keywords": [
+    "caiso",
+    "oasis",
+    "lmp",
+    "dam",
+    "rtm",
+    "node"
+   ],
+   "routes": [
+    [
+     "POST",
+     "/api/projects/{name}/market-prices/caiso-oasis"
+    ]
+   ]
+  }
+ ]
+}

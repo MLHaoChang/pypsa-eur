@@ -57,6 +57,36 @@ def role_of(frame: pd.DataFrame, name: str) -> str:
     return v
 
 
+#: Where `store_role` found a Store's role.
+EXPLICIT, DERIVED, UNSET = "explicit", "smoothing_tier", "unset"
+
+
+def store_role_source(stores: pd.DataFrame, name: str) -> tuple[str, str]:
+    """``(role, source)`` of split Store ``name`` (DC chain 73, the one reader of a Store's battery role for the
+    four-stage table and the sizing loop's BESS floor rows). An explicit ``eh_bess_role`` wins (``EXPLICIT``).
+    Unset, a Store flagged ``smoothing_tier`` (`envelope_floors.tag_store`) is load side (``DERIVED``): its
+    headroom and SOC band carry the smoothing slice. Otherwise unset (``UNSET``, reserve and shifting). An explicit
+    role without smoothing on a ``smoothing_tier`` Store is a contradiction and refused (ValueError) by name. The
+    adequacy Monte Carlo still reads `role_of` (issue 73b)."""
+    from services.solver.envelope_floors import _flagged
+
+    role = role_of(stores, name)
+    tier = str(name) in _flagged(stores, "smoothing_tier")
+    if role:
+        if tier and SMOOTHING not in constraint_sets(role):
+            raise ValueError(
+                f"Store {name}: {COLUMN} = '{role}' takes no smoothing, but the Store is flagged "
+                "smoothing_tier; set one of the two"
+            )
+        return role, EXPLICIT
+    return ("load_side", DERIVED) if tier else ("", UNSET)
+
+
+def store_role(stores: pd.DataFrame, name: str) -> str:
+    """The battery role of split Store ``name`` (`store_role_source`)."""
+    return store_role_source(stores, name)[0]
+
+
 def constraint_sets(role: str) -> frozenset[str]:
     """The constraint sets a role takes: a subset of {smoothing, reserve, shifting}."""
     return _SETS[role]
