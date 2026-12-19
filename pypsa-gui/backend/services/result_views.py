@@ -510,8 +510,10 @@ def list_result_views(exclude_shown: bool = False, card: str | None = None) -> d
             row["read"] = [r.call() for r in v.reads]
             if data == "available" and v.tab not in shown:
                 row["shows"] = v.shows
-            # With the reads: what an opened tab can prove it showed (A5.2).
-            if v.verification == "displayed_data":
+            # With a card's reads: what an opened tab can prove it showed (A5.2). Never in
+            # the plain listing, not even for a view of no card (Summary, A5.2 S6a), so its
+            # reader cannot take a partial claim for a full one.
+            if card is not None and v.verification == "displayed_data":
                 row["verification"] = v.verification
         if reason:
             row["reason"] = reason
