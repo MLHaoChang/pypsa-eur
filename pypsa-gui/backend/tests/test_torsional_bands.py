@@ -718,12 +718,21 @@ def test_an_unread_resonance_reads_its_reason():
     assert L.band_gate(dict(BAND, emt=True, note=None), sizes) == ("emt", "")
 
 
-@pytest.mark.parametrize("start", [0.0, 5.0, 115.0])
-def test_a_burst_reads_its_amplitude_wherever_it_sits(start):
+@pytest.mark.parametrize(
+    "start,seconds",
+    [
+        (0.0, 5.0),
+        (5.0, 5.0),
+        (115.0, 5.0),
+        (1.0, 2.0),  # G6: one segment T long, seen only with the T/4 step
+    ],
+)
+def test_a_burst_reads_its_amplitude_wherever_it_sits(start, seconds):
     """GK A (64) B1: a 5 s burst of 4 MW at 7 Hz in a 120 s window reads 4 MW, at the window's start, inside it
-    and flush with its end; a whole-window measure would dilute it to about 0.8 MW."""
+    and flush with its end; a whole-window measure would dilute it to about 0.8 MW. A burst exactly T = 2 s long
+    off the T grid reads 4 MW only because segments step by T/4 (a step of T reads about 2.6 MW)."""
     t = _t()
-    on = (t >= start) & (t < start + 5.0)
+    on = (t >= start) & (t < start + seconds)
     x = 50.0 + np.where(on, 4.0 * np.sin(2 * np.pi * 7.0 * t), 0.0)
     assert L.band_amplitude(x, DT, 6.2, 8.2, 1.0) == pytest.approx(4.0, rel=0.05)
 
