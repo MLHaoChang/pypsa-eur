@@ -458,6 +458,7 @@ def test_every_missing_word_has_the_forms_word_in_the_frontend(net, tmp_path):
         "run",
         "ride_through_curve",
         "outage_rate_value",
+        "outage_rate_basis",  # LG-13c: a refused basis names its own field
         "mttr_hours",
         "lost_production_value",
         "mwh_per_t",

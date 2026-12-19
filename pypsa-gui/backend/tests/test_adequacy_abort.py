@@ -265,7 +265,7 @@ def test_F1b3_the_row_assemblers_skip_what_a_partial_sweep_never_measured(monkey
                                       "q": 0.1, "basis": "FOR",
                                       "mttr_hours": 24.0}}
              for i in range(3)]
-    monkeypatch.setattr(SW, "class_b_contingencies", lambda n: conts)
+    monkeypatch.setattr(SW, "class_b_scan", lambda n: (conts, []))
     monkeypatch.setattr(
         SW, "run_contingency_sweep",
         lambda *a, **k: {"base": {"eue_mwh": 0.0, "status": "ok"},

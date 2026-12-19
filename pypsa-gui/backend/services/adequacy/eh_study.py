@@ -1056,23 +1056,34 @@ def _stage_fmea_top(st: _Study) -> None:
 
     top_n = int(getattr(st.pack, "fmea_top_n", FMEA_TOP_N) or FMEA_TOP_N)
 
-    def _not_established(reason: str, status: str = "skipped") -> None:
+    def _not_established(reason: str, status: str = "skipped",
+                         named: dict | None = None) -> None:
         note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; {reason}"
         st.mark("fmea_top", status, note=note)
         st.sections["fmea_top"] = (
             "not_established",
-            {"rows": [], "top_n": top_n, "class_a": _class_a_block(
-                st, [], top_n)}, note)
+            {"rows": [], "top_n": top_n, **(named or {}),
+             "class_a": _class_a_block(st, [], top_n)}, note)
 
     fcopy = _private_copy(st.network)
     closed = _closed_import_links(fcopy, st.pack)
     if closed:
         fcopy.remove("Link", closed)
     try:
-        k = len(sw.class_b_contingencies(fcopy))
+        contingencies, refused = sw.class_b_scan(fcopy)
     except sw.SweepBudgetError as exc:
         return _not_established(str(exc))
+    k = len(contingencies)
+    # LG-13c (GK A (63) C1): a Link with a refused outage basis is named, never
+    # read as "no outage data"; the key and the note only when there is one.
+    named = {"basis_refused": refused} if refused else {}
+    from services.adequacy.occurrence import refused_list_text
+
+    refused_note = f"; {refused_list_text(refused)}" if refused else ""
     if k == 0:
+        if refused:
+            return _not_established(
+                f"no Class-B Link evaluated{refused_note}", named=named)
         return _not_established(
             "no Class-B-eligible Links (no Link carries occurrence data)")
     cost = fmea_solve_cost(k)          # frozen base + K; restore skipped
@@ -1097,13 +1108,13 @@ def _stage_fmea_top(st: _Study) -> None:
         # A failed frozen base solve is a real LP solve; charge it.
         charged = 1 if "base operational solve failed" in str(exc) else 0
         st.solves += charged
-        note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; sweep failed: {exc}"
+        note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; sweep failed: {exc}{refused_note}"
         st.mark("fmea_top", "failed", note=note, solves_charged=charged)
         # The zero-solve class-A screening does not depend on the sweep
         # (merge review N2): keep it.
         st.sections["fmea_top"] = (
             "not_established",
-            {"rows": [], "top_n": top_n,
+            {"rows": [], "top_n": top_n, **named,
              "class_a": _class_a_block(st, [], top_n)}, note)
         return
     charged = 1 + len(rows)
@@ -1149,8 +1160,9 @@ def _stage_fmea_top(st: _Study) -> None:
         "basis": "pack_applied_ens_plan",
         "solves_charged": charged,
         "class_a": _class_a_block(st, class_b_rows, top_n),
+        **named,
     }
-    note = "; ".join(notes)
+    note = "; ".join(notes) + refused_note
     status = "ok" if ranked else "not_established"
     if not ranked:
         note += "; no contingency re-solve came back optimal"
