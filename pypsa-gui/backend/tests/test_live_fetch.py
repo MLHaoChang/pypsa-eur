@@ -898,7 +898,9 @@ def test_aud_04_signed_query_hashed_in_rows_and_logs(live, net, server, caplog):
     assert all("?q=" in r.url for r in found if r.decision != "refused")
     assert doc.url.startswith(f"https://{TSO}/files/a.pdf?q=") and secret not in doc.url
     assert secret not in caplog.text and "?q=" in caplog.text
-    assert '"q": "all"' in (found[0].params_json or "")  # server-made typed params, plan §8
+    assert '"q": "all"' in (
+        found[0].params_json or ""
+    )  # server-made typed params, plan §8
 
 
 def test_aud_05_no_body_header_value_or_credential_in_any_row(live, net, server):

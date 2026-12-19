@@ -45,7 +45,14 @@ class LinkStore:
         self._links: dict[str, Link] = {}
 
     def issue(
-        self, scope: Scope, *, url: str, host_id: str, host: str, operator: str, path: str
+        self,
+        scope: Scope,
+        *,
+        url: str,
+        host_id: str,
+        host: str,
+        operator: str,
+        path: str,
     ) -> str:
         if not all(scope):
             raise ValueError("a link id needs a chat, a user and an org")

@@ -814,7 +814,11 @@ def test_typed_params_refuse_the_wrong_python_type(params):
 def test_no_free_text_type_reaches_a_url_or_params():
     """SCU05-TEXT: a template built around load_allowlist still refuses text."""
     host = policy.Host(
-        "t", "t.fixture.test", "DE", "T", ("/d/",),
+        "t",
+        "t.fixture.test",
+        "DE",
+        "T",
+        ("/d/",),
         {"x": policy.Template("x", "/d/a", ("s",), {"s": {"type": "text"}})},
     )
     assert "text" not in policy._PARAM_TYPES

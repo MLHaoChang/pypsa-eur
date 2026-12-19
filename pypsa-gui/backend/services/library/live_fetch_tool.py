@@ -206,9 +206,7 @@ def context() -> ledger.Context:
         user_id=user_id,
         project_id=project,
         chat_session_id=getattr(session, "session_id", None),
-        turn_id=(
-            f"{session.session_id}:{session.turns_started}" if session else None
-        ),
+        turn_id=(f"{session.session_id}:{session.turns_started}" if session else None),
         tool_call_id=chat_tools.tool_call_id(),
     )
     if session is None or user_id is None:
@@ -216,7 +214,10 @@ def context() -> ledger.Context:
     if org is None:
         _refuse(ctx, Refused(policy.DISABLED, "no org (local mode)", KEY_NO_ORG))
     if not _member(user_id, org):
-        _refuse(ctx, Refused(policy.DISABLED, "user not in the project's org", KEY_NOT_MEMBER))
+        _refuse(
+            ctx,
+            Refused(policy.DISABLED, "user not in the project's org", KEY_NOT_MEMBER),
+        )
     return ctx
 
 
@@ -303,14 +304,23 @@ def _target(ctx: ledger.Context, args: Mapping) -> dict:
     key = ledger.audit_key(_env())
     extra = sorted(set(args) - {"host_id", "template_id", "params", "link_id"})
     link_id = args.get("link_id")
-    by_template = any(args.get(k) is not None for k in ("host_id", "template_id", "params"))
+    by_template = any(
+        args.get(k) is not None for k in ("host_id", "template_id", "params")
+    )
     if extra or (link_id is not None) == by_template:
         _refuse(ctx, Refused(policy.URL_REFUSED, "give host_id+template_id or link_id"))
     if link_id is not None:
         link = links.STORE.peek(link_id, _scope(ctx))
         if link is None:
-            _refuse(ctx, Refused(LINK_REFUSED, "unknown, used, expired or out of scope"))
-        host, url, template_id, params = allow.hosts.get(link.host_id), link.url, None, None
+            _refuse(
+                ctx, Refused(LINK_REFUSED, "unknown, used, expired or out of scope")
+            )
+        host, url, template_id, params = (
+            allow.hosts.get(link.host_id),
+            link.url,
+            None,
+            None,
+        )
         if host is None:
             _refuse(ctx, Refused(policy.HOST_NOT_ALLOWED, "link host left the list"))
     else:

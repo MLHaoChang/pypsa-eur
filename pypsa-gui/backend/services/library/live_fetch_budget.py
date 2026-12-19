@@ -366,7 +366,9 @@ class Budget:
                 max_requests = min(
                     self.caps.org_requests, lowered_requests or self.caps.org_requests
                 )
-                max_bytes = min(self.caps.org_bytes, lowered_bytes or self.caps.org_bytes)
+                max_bytes = min(
+                    self.caps.org_bytes, lowered_bytes or self.caps.org_bytes
+                )
                 now = self.clock().astimezone(UTC)
                 since = now - WINDOW
                 turn = len(self._reserved(conn, org, TURN, ctx.turn_id, None))
