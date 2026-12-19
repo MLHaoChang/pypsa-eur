@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The report's load chapter now prints the stored four-stage BESS requirement rows (schema 1 only; no record in this server session reads so), and the reliability block diagram chapter prints the study-chain RAM stage record, both as stored and outside the staleness check.
