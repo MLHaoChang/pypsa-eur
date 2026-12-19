@@ -14,7 +14,7 @@ An issue is on the frontier when its Status starts with ``ready-for-agent``,
 every issue it is blocked by (same effort folder) is done, no live session works
 on it and no open PR touches its file. One line per package: path, model tier,
 gated, title, and the open PRs that change a file the issue names: ``overlap``
-for code, ``soft`` for docs and catalogue files (``waivers.conf``; premerge waives them).
+for code, ``soft`` for docs, catalogue and register files (``waivers.conf``; premerge waives them).
 
 Inputs, both optional and plain text:
 
@@ -60,12 +60,13 @@ def load_waivers(path=WAIVERS):
 
 
 def is_soft(path, waivers=None):
-    """True for an overlap premerge waives: docs-only, or the catalogue file."""
+    """True for an overlap premerge waives: docs-only, the catalogue file, or the
+    library-gap register files."""
     w = load_waivers() if waivers is None else waivers
     return any(
         r.search(path)
         for k, r in w.items()
-        if k in ("docs_only_re", "inventory_overlap_re")
+        if k in ("docs_only_re", "inventory_overlap_re", "register_overlap_re")
     )
 
 

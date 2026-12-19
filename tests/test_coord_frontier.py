@@ -112,7 +112,17 @@ def test_soft_and_hard_overlap_lines(tmp_path):
 
 def test_waivers_conf_matches_premerge_regexes():
     w = frontier.load_waivers()
-    assert set(w) == {"docs_only_re", "catalogue_re", "inventory_overlap_re"}
+    assert set(w) == {
+        "docs_only_re",
+        "catalogue_re",
+        "inventory_overlap_re",
+        "register_overlap_re",
+    }
+    lg = ".scratch/library-gap-implementation/"
+    assert frontier.is_soft(lg + "register/build_register.py", w)
+    assert frontier.is_soft(lg + "register/source-consumer-register.json", w)
+    assert frontier.is_soft(lg + "baseline/native-inventory.json", w)
+    assert not frontier.is_soft(lg + "baseline/native-inventory-aba252d2.json", w)
     assert frontier.is_soft("doc/release-notes.d/a.md", w)
     assert not frontier.is_soft("pypsa-gui/backend/harness/catalogue_x.py", w)
     assert not frontier.is_soft("pypsa-gui/backend/services/a.py", w)
