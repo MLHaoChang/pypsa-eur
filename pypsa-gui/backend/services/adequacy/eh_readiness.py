@@ -137,8 +137,8 @@ def _outage_units(net, import_links) -> dict[str, Any]:
     # there is one (GK A (38)), capped like ``missing``.
     return {"count": sum(by_class.values()), "by_class": by_class,
             "missing": missing[:_OUTAGE_MISSING_CAP],
-            **({"basis_refused": refused[:_OUTAGE_MISSING_CAP]}
-               if refused else {})}
+            **({"basis_refused": refused[:_OUTAGE_MISSING_CAP],
+                "basis_refused_total": len(refused)} if refused else {})}
 
 
 def _bess_roles(net) -> dict[str, Any] | None:

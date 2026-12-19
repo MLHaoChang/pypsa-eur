@@ -1087,10 +1087,13 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
     if refused:
         from services.adequacy.occurrence import BASIS_REFUSAL_HINT, refused_list_text
 
-        more = f"; and {len(refused) - 5} more" if len(refused) > 5 else ""
+        # The card caps the list; the total counts past the cap (GK A (63) N1).
+        total = int((r.get("outage_units") or {}).get("basis_refused_total")
+                    or len(refused))
+        more = f"; and {total - 5} more" if total > 5 else ""
         out.append(_item(OUTAGE_BASIS_CODE, "warning",
-                         f"{_count(len(refused), 'unit')} "
-                         f"{'has' if len(refused) == 1 else 'have'} an outage-rate "
+                         f"{_count(total, 'unit')} "
+                         f"{'has' if total == 1 else 'have'} an outage-rate "
                          f"basis no study reads ({refused_list_text(refused[:5])}"
                          f"{more}). {BASIS_REFUSAL_HINT}",
                          "eh_readiness", "assets", fld="outage_rate_basis"))

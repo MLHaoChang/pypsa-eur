@@ -893,3 +893,52 @@ def test_the_checklist_item_counts_and_caps_the_named_units(count, head, tail):
 )
 def test_a_readiness_payload_without_the_list_has_no_basis_item(units):
     assert _checklist(units) == []
+
+
+# ── GK A (63) F1: a split storage whose Store carries a refused basis ────
+
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_a_split_storage_with_a_refused_store_basis_is_named_not_counted(basis):
+    from services.adequacy.eh_readiness import outage_scan
+    from services.adequacy.eh_setup import suggest_eh_setup
+    from tests.test_split_storage_readers import SU, _pair
+
+    _legacy, split = _pair(**SU)
+    assert outage_scan(split, [])[0]["StorageUnit"] == 1  # usable as given
+    split.stores.at["bess", "outage_rate_value"] = 0.02
+    split.stores.at["bess", "mttr_hours"] = 24.0
+    split.stores.at["bess", "outage_rate_basis"] = basis
+    by_class, _missing, refused = outage_scan(split, [])
+    assert by_class["StorageUnit"] == 0
+    assert {"class": "StorageUnit", "name": "bess", "basis": basis} in refused
+    sugg = [
+        s
+        for s in suggest_eh_setup(split)["suggestions"]
+        if s["kind"] == "outage_basis" and s["name"] == "bess"
+    ]
+    assert len(sugg) == 1 and f"basis '{basis}'" in sugg[0]["reason"]
+
+
+def test_the_checklist_counts_past_the_cards_cap():
+    """GK A (63) N1: the card keeps 20 names; the item counts every one."""
+    from services.adequacy.eh_readiness import _OUTAGE_MISSING_CAP, _outage_units
+
+    n = _ready_net("EAF")
+    for i in range(_OUTAGE_MISSING_CAP + 3):
+        n.add(
+            "Generator",
+            f"extra{i:02d}",
+            bus="site",
+            carrier="gas",
+            p_nom=1.0,
+            outage_rate_value=0.05,
+            mttr_hours=24.0,
+            outage_rate_basis="EAF",
+        )
+    card = _outage_units(n, ["tie"])
+    total = _OUTAGE_MISSING_CAP + 6  # gas_unit, pv, tie and the extras
+    assert len(card["basis_refused"]) == _OUTAGE_MISSING_CAP
+    assert card["basis_refused_total"] == total
+    (msg,) = _checklist(card)
+    assert msg.startswith(f"{total} units have ") and f"; and {total - 5} more)" in msg
