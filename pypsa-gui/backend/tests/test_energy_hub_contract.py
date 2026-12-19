@@ -4,6 +4,7 @@ Energy Hub reference-design contract stub (Phase 0).
 Design: docs/superpowers/specs/2026-09-14-eh-reference-design.md
 Models + fixtures only — no solver / orchestrator behaviour.
 """
+
 from __future__ import annotations
 
 import json
@@ -41,7 +42,8 @@ def test_default_pipeline_budget_clamped():
     # an opt-in stage has no row unless a study asks for it (DC 01 F4)
     assert EH.EH_OPT_IN_STAGES == ("front",)
     assert [s.stage for s in p.stages] == [
-        s for s in EH.EH_PIPELINE_STAGES if s not in EH.EH_OPT_IN_STAGES]
+        s for s in EH.EH_PIPELINE_STAGES if s not in EH.EH_OPT_IN_STAGES
+    ]
     with pytest.raises(pydantic.ValidationError):
         EH.EHStudyPipeline(budget_solves=0)
     with pytest.raises(pydantic.ValidationError):
@@ -54,8 +56,9 @@ def test_availability_target_requires_a_metric():
 
 
 def test_availability_target_precedence_fields():
-    t = EH.AvailabilityTarget(ens_cap_permyriad=10.0, target_lole_h=3.0,
-                              certification_metric="mc_lole")
+    t = EH.AvailabilityTarget(
+        ens_cap_permyriad=10.0, target_lole_h=3.0, certification_metric="mc_lole"
+    )
     assert t.planning_metric == "ens"
     assert t.certification_metric == "mc_lole"
 
@@ -108,19 +111,23 @@ def test_mvp_a_skeleton_allows_not_established_sections():
     assert r.cost_at_target_eur is None
 
 
-@pytest.mark.parametrize("name,factory", [
-    ("strong_grid_pack.json", EH.default_strong_grid_pack),
-    ("weak_flexible_pack.json", EH.default_weak_flexible_pack),
-    ("off_grid_pack.json", EH.default_off_grid_pack),
-])
+@pytest.mark.parametrize(
+    "name,factory",
+    [
+        ("strong_grid_pack.json", EH.default_strong_grid_pack),
+        ("weak_flexible_pack.json", EH.default_weak_flexible_pack),
+        ("off_grid_pack.json", EH.default_off_grid_pack),
+    ],
+)
 def test_archetype_pack_fixtures_round_trip(name, factory):
     path = FIXTURES / name
     raw = json.loads(path.read_text())
     from_file = EH.ArchetypePack.model_validate(raw)
     expected = factory()
     assert from_file == expected
-    assert EH.ArchetypePack.model_validate_json(
-        from_file.model_dump_json()) == from_file
+    assert (
+        EH.ArchetypePack.model_validate_json(from_file.model_dump_json()) == from_file
+    )
 
 
 def test_mvp_a_report_fixture_round_trips():

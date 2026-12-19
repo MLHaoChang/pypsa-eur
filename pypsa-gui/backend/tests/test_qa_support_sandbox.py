@@ -40,6 +40,7 @@ runs on SQLite (`db/session.py::get_engine`, NullPool for a file URL).
 These tests pin both halves: the suite's default is unchanged, and the drivers'
 sandbox is file-backed.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -140,9 +141,14 @@ def test_the_driver_sandbox_is_file_backed():
         "print(type(e.pool).__name__, e.url.database)"
     )
     proc = subprocess.run(
-        [sys.executable, "-c", probe], cwd=_BACKEND, capture_output=True, text=True,
+        [sys.executable, "-c", probe],
+        cwd=_BACKEND,
+        capture_output=True,
+        text=True,
     )
-    assert proc.returncode == 0, f"the probe failed:\n{proc.stdout}\n{proc.stderr[-2000:]}"
+    assert proc.returncode == 0, (
+        f"the probe failed:\n{proc.stdout}\n{proc.stderr[-2000:]}"
+    )
     pool, database = proc.stdout.strip().splitlines()[-1].split(None, 1)
     assert pool != "StaticPool", (
         "tests/qa_support.py is back on a single shared connection; "

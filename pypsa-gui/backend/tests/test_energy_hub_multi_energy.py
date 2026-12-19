@@ -4,6 +4,7 @@ P6(a) — dedicated-bus multi-energy ENS.
 Plan: docs/superpowers/plans/2026-09-14-eh-reference-design-gaps.md Phase 6
 Spike: docs/superpowers/findings/2026-09-19-eh-p6-multi-energy-spike.md
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -28,11 +29,23 @@ def _sector_coupled_network(*, starve_h2: bool = True) -> pypsa.Network:
     n.add("Bus", "h2", carrier="H2")
     n.add("Load", "l_elec", bus="elec", carrier="AC", p_set=50.0)
     n.add("Load", "l_h2", bus="h2", carrier="H2", p_set=40.0)
-    n.add("Generator", "gas_elec", bus="elec", carrier="gas",
-          p_nom=80.0, marginal_cost=20.0)
+    n.add(
+        "Generator",
+        "gas_elec",
+        bus="elec",
+        carrier="gas",
+        p_nom=80.0,
+        marginal_cost=20.0,
+    )
     if not starve_h2:
-        n.add("Generator", "h2_src", bus="h2", carrier="H2",
-              p_nom=80.0, marginal_cost=10.0)
+        n.add(
+            "Generator",
+            "h2_src",
+            bus="h2",
+            carrier="H2",
+            p_nom=80.0,
+            marginal_cost=10.0,
+        )
     return n
 
 
@@ -111,13 +124,17 @@ def test_eh_study_fills_multi_energy_when_h2_starved():
     from services.solver_service import SolverConfig
 
     n = _sector_coupled_network(starve_h2=True)
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=500.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=500.0),
+        }
+    )
     cfg = SolverConfig(voll=500.0, ens_cap_permyriad=500.0)
     PyPSAService.set_network(n)
     report = study.run_eh_study(
-        n, pack, cfg,
+        n,
+        pack,
+        cfg,
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -130,12 +147,10 @@ def test_eh_study_fills_multi_energy_when_h2_starved():
     assert by.get("hydrogen", 0.0) > 0.0
     # P6(b): live solves always emit per-Load capture → per_load_slack honesty.
     honesty = payload.get("honesty") or []
-    assert (
-        "per_load_slack" in honesty
-        or "dedicated_bus_by_carrier" in honesty
-    )
+    assert "per_load_slack" in honesty or "dedicated_bus_by_carrier" in honesty
     assert payload.get("attribution") in (
-        "per_load_slack", "dedicated_bus_by_carrier",
+        "per_load_slack",
+        "dedicated_bus_by_carrier",
     )
     assert report.completeness.get("target") == "ok"
 
@@ -157,13 +172,17 @@ def test_electrical_default_unchanged_without_h2():
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", carrier="AC", p_set=30.0)
     n.add("Generator", "g", bus="b", carrier="gas", p_nom=50.0, marginal_cost=10.0)
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=100.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=100.0),
+        }
+    )
     cfg = SolverConfig(voll=500.0, ens_cap_permyriad=100.0)
     PyPSAService.set_network(n)
     report = study.run_eh_study(
-        n, pack, cfg,
+        n,
+        pack,
+        cfg,
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),

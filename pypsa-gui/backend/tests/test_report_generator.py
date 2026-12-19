@@ -6,6 +6,7 @@ per section as text, validated with pydantic, ONE repair turn, else a
 `SectionFailure` that names the reason. No provider name in the module; the
 request carries no tools and the stable system block.
 """
+
 from __future__ import annotations
 
 import json
@@ -21,38 +22,60 @@ from services.reports.generator import (
     generate_section,
 )
 
-_SLICE = {"section_id": "fmea_top", "title": "Residual failure modes",
-          "status": "ok", "payload": {"top": [{"rank": 1, "name": "g"}]},
-          "required_disclosures": [], "table_ids": ["fmea_top"]}
-_BASE = {"model": "test-model", "max_tokens": 1024,
-         "system_blocks": prompts.system_blocks()}
+_SLICE = {
+    "section_id": "fmea_top",
+    "title": "Residual failure modes",
+    "status": "ok",
+    "payload": {"top": [{"rank": 1, "name": "g"}]},
+    "required_disclosures": [],
+    "table_ids": ["fmea_top"],
+}
+_BASE = {
+    "model": "test-model",
+    "max_tokens": 1024,
+    "system_blocks": prompts.system_blocks(),
+}
 
 
 def _turn(text: str, *, chunks: int = 1) -> dict:
     step = max(1, len(text) // chunks)
-    pieces = [text[i:i + step] for i in range(0, len(text), step)] or [""]
-    return {"events": [LLMEvent(type="text_delta", text=p) for p in pieces],
-            "blocks": [{"type": "text", "text": text}]}
+    pieces = [text[i : i + step] for i in range(0, len(text), step)] or [""]
+    return {
+        "events": [LLMEvent(type="text_delta", text=p) for p in pieces],
+        "blocks": [{"type": "text", "text": text}],
+    }
 
 
 def _valid(section_id: str = "fmea_top") -> str:
-    return json.dumps({"section_id": section_id,
-                       "paragraphs": ["One residual mode dominates."],
-                       "bullets": ["Generator g: rank 1."]})
+    return json.dumps(
+        {
+            "section_id": section_id,
+            "paragraphs": ["One residual mode dominates."],
+            "bullets": ["Generator g: rank 1."],
+        }
+    )
 
 
 def _run(provider, **kw):
-    return generate_section(provider, base_request=_BASE, section_id="fmea_top",
-                            title="Residual failure modes", slice=_SLICE,
-                            language="en", **kw)
+    return generate_section(
+        provider,
+        base_request=_BASE,
+        section_id="fmea_top",
+        title="Residual failure modes",
+        slice=_SLICE,
+        language="en",
+        **kw,
+    )
 
 
 # ── extract_json_object ─────────────────────────────────────────────────────
 
+
 def test_extract_json_object_finds_the_first_balanced_object():
     assert extract_json_object('{"a": 1}') == {"a": 1}
-    assert extract_json_object('Sure! Here it is:\n```json\n{"a": {"b": [1, 2]}}\n```\nDone.') \
-        == {"a": {"b": [1, 2]}}
+    assert extract_json_object(
+        'Sure! Here it is:\n```json\n{"a": {"b": [1, 2]}}\n```\nDone.'
+    ) == {"a": {"b": [1, 2]}}
     assert extract_json_object('text {"a": "}"} tail {"b": 2}') == {"a": "}"}
     assert extract_json_object("no json here") is None
     assert extract_json_object('{"a": 1') is None
@@ -60,6 +83,7 @@ def test_extract_json_object_finds_the_first_balanced_object():
 
 
 # ── generate_section ────────────────────────────────────────────────────────
+
 
 def test_valid_json_first_try_is_a_draft_with_no_repairs():
     provider = FakeProvider([_turn(_valid(), chunks=5)])
@@ -73,10 +97,12 @@ def test_valid_json_first_try_is_a_draft_with_no_repairs():
 
 
 def test_prose_then_valid_json_on_repair_counts_one_repair():
-    provider = FakeProvider([
-        _turn("Here is the section. The top mode is the generator."),
-        _turn("```json\n" + _valid() + "\n```"),
-    ])
+    provider = FakeProvider(
+        [
+            _turn("Here is the section. The top mode is the generator."),
+            _turn("```json\n" + _valid() + "\n```"),
+        ]
+    )
     out = _run(provider)
     assert isinstance(out, SectionDraft), out
     assert out.repairs == 1
@@ -96,7 +122,9 @@ def test_garbage_twice_is_a_failure_with_the_raw_head():
     out = _run(provider)
     assert isinstance(out, SectionFailure), out
     assert out.reason
-    assert out.raw_head.startswith("still nonsense") or out.raw_head.startswith("nonsense")
+    assert out.raw_head.startswith("still nonsense") or out.raw_head.startswith(
+        "nonsense"
+    )
     assert len(out.raw_head) <= 400
     assert out.repairs == 1
 
@@ -149,8 +177,9 @@ def test_request_carries_no_tools_and_the_stable_system_block():
     assert req.tools_stable is True
     assert req.history_stable_anchor is None
     assert req.model == "test-model" and req.max_tokens == 1024
-    assert req.system_blocks == [{"type": "text", "text": prompts.SYSTEM_BLOCK,
-                                  "stable": True}]
+    assert req.system_blocks == [
+        {"type": "text", "text": prompts.SYSTEM_BLOCK, "stable": True}
+    ]
     assert req.messages[0]["role"] == "user"
     body = req.messages[0]["content"]
     text = body if isinstance(body, str) else body[0]["text"]
@@ -164,7 +193,9 @@ def test_the_requested_section_id_wins_over_the_models():
 
 
 def test_text_only_in_message_done_blocks_is_still_read():
-    provider = FakeProvider([{"events": [], "blocks": [{"type": "text", "text": _valid()}]}])
+    provider = FakeProvider(
+        [{"events": [], "blocks": [{"type": "text", "text": _valid()}]}]
+    )
     out = _run(provider)
     assert isinstance(out, SectionDraft)
 
@@ -173,5 +204,6 @@ def test_no_provider_name_in_the_generator_module():
     import pathlib
 
     from services.reports import generator
+
     src = pathlib.Path(generator.__file__).read_text(encoding="utf-8").lower()
     assert "anthropic" not in src and "openai" not in src

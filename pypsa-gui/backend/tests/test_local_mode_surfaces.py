@@ -18,6 +18,7 @@ include_router would register the router permanently and no fixture could
 un-register it — these tests could never pass. That is the no-reload rule
 colliding with the B6 requirement; runtime guards satisfy both.
 """
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -77,7 +78,9 @@ def test_login_throttle_is_disabled(monkeypatch):
     try:
         for _ in range(50):
             security.record_failed_login("127.0.0.1", local_mode.LOCAL_USER_EMAIL)
-        assert security.login_retry_after("127.0.0.1", local_mode.LOCAL_USER_EMAIL) is None
+        assert (
+            security.login_retry_after("127.0.0.1", local_mode.LOCAL_USER_EMAIL) is None
+        )
     finally:
         security.reset_login_throttle_for_tests()
 
@@ -88,6 +91,8 @@ def test_throttle_still_active_in_web_mode(monkeypatch):
     try:
         for _ in range(50):
             security.record_failed_login("127.0.0.1", "someone@example.com")
-        assert security.login_retry_after("127.0.0.1", "someone@example.com") is not None
+        assert (
+            security.login_retry_after("127.0.0.1", "someone@example.com") is not None
+        )
     finally:
         security.reset_login_throttle_for_tests()

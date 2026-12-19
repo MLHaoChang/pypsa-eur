@@ -8,6 +8,7 @@ is both a source and a target) and the conservation checks. 204 before a solve
 or without a commercial config; 200 `not_established` without a value-flows
 config; 200 `value_flows_invalid` for a stored value that does not validate.
 """
+
 from __future__ import annotations
 
 import time
@@ -34,8 +35,10 @@ def _assert_dag(sankey):
     ids = {x["id"] for x in sankey["nodes"]}
     assert sources | targets <= ids
     assert all(l["value"] > 0 for l in sankey["links"])
-    assert all(x["side"] == ("payer" if x["id"].startswith("p:") else "payee")
-               for x in sankey["nodes"])
+    assert all(
+        x["side"] == ("payer" if x["id"].startswith("p:") else "payee")
+        for x in sankey["nodes"]
+    )
 
 
 @pytest.mark.live_solve
@@ -57,7 +60,9 @@ def test_v1_value_flows_payload(reset_backend, multi):
     for per in out["periods"].values():
         assert per["conservation"]["ok"] is True
         _assert_dag(per["sankey"])
-        assert per["lines"] and all("payer" in ln and "amount" in ln for ln in per["lines"])
+        assert per["lines"] and all(
+            "payer" in ln and "amount" in ln for ln in per["lines"]
+        )
         site = per["by_participant"]["site"]
         assert site["net"] == pytest.approx(site["received"] - site["paid"])
         # The Sankey carries every known line's money.
@@ -99,7 +104,9 @@ def test_a_party_the_config_no_longer_lists_is_unknown_not_true(reset_backend):
     per = out["periods"]["_"]
     assert out["conservation_ok"] is None
     lease = [ln for ln in per["lines"] if ln["contract_id"] == "lease1"]
-    assert lease and all("party_not_established:Leasing GmbH" in ln["flags"] for ln in lease)
+    assert lease and all(
+        "party_not_established:Leasing GmbH" in ln["flags"] for ln in lease
+    )
     _assert_dag(per["sankey"])
 
 
@@ -121,12 +128,20 @@ def test_the_sankey_is_bipartite_even_when_parties_pay_each_other():
     from services.commercial import participants as P
     from services.results.value_flows import _sankey
 
-    vf = ValueFlowConfig.model_validate({"participants": [
-        {"id": "a", "name": "A", "role": "site_owner"}, {"id": "b", "name": "B", "role": "other"}]})
-    lines = [P.ValueFlowLine("_", "a", "b", "lease", "contract", "x", 10.0),
-             P.ValueFlowLine("_", "B", "a", "eaas_fee", "contract", "y", 4.0),
-             P.ValueFlowLine("_", "a", "retailer", "energy_import", "bill", "e", 0.0),
-             P.ValueFlowLine("_", "a", "dso", "demand_charge", "bill", "d", None)]
+    vf = ValueFlowConfig.model_validate(
+        {
+            "participants": [
+                {"id": "a", "name": "A", "role": "site_owner"},
+                {"id": "b", "name": "B", "role": "other"},
+            ]
+        }
+    )
+    lines = [
+        P.ValueFlowLine("_", "a", "b", "lease", "contract", "x", 10.0),
+        P.ValueFlowLine("_", "B", "a", "eaas_fee", "contract", "y", 4.0),
+        P.ValueFlowLine("_", "a", "retailer", "energy_import", "bill", "e", 0.0),
+        P.ValueFlowLine("_", "a", "dso", "demand_charge", "bill", "d", None),
+    ]
     sankey, dropped = _sankey(lines, vf)
     _assert_dag(sankey)
     assert {x["id"] for x in sankey["nodes"]} == {"p:a", "p:b", "r:a", "r:b"}

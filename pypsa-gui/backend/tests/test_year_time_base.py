@@ -3,6 +3,7 @@
 `eh_site.stage_network(time_base="year")` and the inventory-cadence validator rule, on a small two-period network
 with a 21-day delivery cycle, plus the week-assuming code paths the issue's audit names, each run on the year base.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -19,8 +20,8 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_site as S  # noqa: E402
 
 YEARS = [2030, 2035]
-CYCLE_H = 504                       # one vessel every 21 days
-SHIP_H = 24                         # the load-out lasts a day, at the cycle's end
+CYCLE_H = 504  # one vessel every 21 days
+SHIP_H = 24  # the load-out lasts a day, at the cycle's end
 MILL_MW = 10.0
 SHIPMENT = MILL_MW * CYCLE_H * 0.9  # 90 % of what the mill can make in a cycle
 
@@ -30,8 +31,10 @@ def _flat(snapshots, delivery, interval_h: float | None = CYCLE_H) -> pypsa.Netw
     n.set_snapshots(snapshots)
     n.add("Bus", "elec", carrier="AC")
     n.add("Bus", "conc", carrier="concentrate")
-    n.buses["eh_poc"] = n.buses.index == "elec"     # the PCC, for the campus study
-    n.add("Generator", "grid", bus="elec", carrier="grid", p_nom=50.0, marginal_cost=50.0)
+    n.buses["eh_poc"] = n.buses.index == "elec"  # the PCC, for the campus study
+    n.add(
+        "Generator", "grid", bus="elec", carrier="grid", p_nom=50.0, marginal_cost=50.0
+    )
     n.add("Link", "mill", bus0="elec", bus1="conc", p_nom=MILL_MW, efficiency=1.0)
     n.add("Load", "shipments", bus="conc", p_set=pd.Series(delivery, index=n.snapshots))
     n.add("Store", "shed", bus="conc", e_nom_extendable=True, capital_cost=1.0)
@@ -41,20 +44,34 @@ def _flat(snapshots, delivery, interval_h: float | None = CYCLE_H) -> pypsa.Netw
 
 
 def _stage(n, time_base):
-    return S.stage_network(n, YEARS, load_scale={y: {"shipments": 1.0} for y in YEARS}, energization={},
-                           weights={2030: 5, 2035: 5}, existing=(), candidates=lambda net, y: None,
-                           time_base=time_base)
+    return S.stage_network(
+        n,
+        YEARS,
+        load_scale={y: {"shipments": 1.0} for y in YEARS},
+        energization={},
+        weights={2030: 5, 2035: 5},
+        existing=(),
+        candidates=lambda net, y: None,
+        time_base=time_base,
+    )
 
 
 def _shipping_year(interval_h=CYCLE_H) -> pypsa.Network:
     delivery = np.zeros(8760)
     for start in range(CYCLE_H - SHIP_H, 8760 - SHIP_H + 1, CYCLE_H):
-        delivery[start:start + SHIP_H] = SHIPMENT / SHIP_H
-    return _stage(_flat(pd.date_range("2030-01-01", periods=8760, freq="h"), delivery, interval_h), "year")
+        delivery[start : start + SHIP_H] = SHIPMENT / SHIP_H
+    return _stage(
+        _flat(
+            pd.date_range("2030-01-01", periods=8760, freq="h"), delivery, interval_h
+        ),
+        "year",
+    )
 
 
 def _week(interval_h=CYCLE_H) -> pypsa.Network:
-    return _stage(_flat(S.SNAPSHOTS, np.full(S.HOURS, SHIPMENT / CYCLE_H), interval_h), "week")
+    return _stage(
+        _flat(S.SNAPSHOTS, np.full(S.HOURS, SHIPMENT / CYCLE_H), interval_h), "week"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -64,14 +81,21 @@ def year():
 
 # ── stage_network on the year base ──────────────────────────────────────────
 
+
 def test_the_year_base_is_8760_hours_per_period_every_weighting_one(year):
     assert len(year.snapshots) == 2 * 8760
     for y in YEARS:
         assert len(year.snapshots[year.snapshots.get_level_values(0) == y]) == 8760
-    assert (year.snapshot_weightings[["objective", "generators", "stores"]] == 1.0).all().all()
+    assert (
+        (year.snapshot_weightings[["objective", "generators", "stores"]] == 1.0)
+        .all()
+        .all()
+    )
     assert year.investment_period_weightings["years"].tolist() == [5.0, 5.0]
     assert year.investment_period_weightings["objective"].tolist() == [5.0, 5.0]
-    assert bool(year.stores.at["shed", "e_cyclic_per_period"]) and bool(year.stores.at["shed", "e_cyclic"])
+    assert bool(year.stores.at["shed", "e_cyclic_per_period"]) and bool(
+        year.stores.at["shed", "e_cyclic"]
+    )
     assert float(year.nyears.loc[2030]) == pytest.approx(1.0)
 
 
@@ -82,12 +106,24 @@ def test_the_week_base_is_unchanged_by_default():
     assert (n.snapshot_weightings["stores"] == 1.0).all()
 
 
-@pytest.mark.parametrize(("snaps", "match"), [
-    (pd.date_range("2028-01-01", periods=8784, freq="h"), "the year 2028 has 8,784 hourly snapshots"),
-    (pd.date_range("2030-01-01", periods=8760, freq="30min"), "consecutive hourly snapshots"),
-    (pd.date_range("2027-07-01", periods=8760, freq="h"), "include 29 February"),
-    (pd.date_range("2030-01-01", periods=168, freq="h"), "needs 8,760 hourly snapshots, the network has 168"),
-])
+@pytest.mark.parametrize(
+    ("snaps", "match"),
+    [
+        (
+            pd.date_range("2028-01-01", periods=8784, freq="h"),
+            "the year 2028 has 8,784 hourly snapshots",
+        ),
+        (
+            pd.date_range("2030-01-01", periods=8760, freq="30min"),
+            "consecutive hourly snapshots",
+        ),
+        (pd.date_range("2027-07-01", periods=8760, freq="h"), "include 29 February"),
+        (
+            pd.date_range("2030-01-01", periods=168, freq="h"),
+            "needs 8,760 hourly snapshots, the network has 168",
+        ),
+    ],
+)
 def test_the_year_base_refuses_a_leap_year_and_any_step_but_an_hour(snaps, match):
     with pytest.raises(ValueError, match=match):
         _stage(_flat(snaps, np.zeros(len(snaps))), "year")
@@ -100,10 +136,11 @@ def test_an_unknown_time_base_is_refused():
 
 # ── Acceptance: the 21-day shed carries across shipments ─────────────────────
 
+
 @pytest.fixture(scope="module")
 def solved(year):
     n = year.copy()
-    n.snapshots.name = "snapshot"   # as the app's solve path (PyPSA's MultiIndex level names clash otherwise)
+    n.snapshots.name = "snapshot"  # as the app's solve path (PyPSA's MultiIndex level names clash otherwise)
     status, cond = n.optimize(solver_name="highs", multi_investment_periods=True)
     assert (status, cond) == ("ok", "optimal")
     return n
@@ -118,7 +155,10 @@ def test_a_21_day_store_fills_between_shipments_and_drains_at_each(solved):
         for start in ships:
             # before each vessel the shed holds what the load-out day's milling cannot cover
             assert e[start - 1] >= SHIPMENT - MILL_MW * SHIP_H - 1e-6
-            assert e[start + SHIP_H - 1] <= e[start - 1] - (SHIPMENT - MILL_MW * SHIP_H) + 1e-6
+            assert (
+                e[start + SHIP_H - 1]
+                <= e[start - 1] - (SHIPMENT - MILL_MW * SHIP_H) + 1e-6
+            )
         for a, b in zip(list(ships)[:-1], list(ships)[1:]):
             # the level carries from one shipment to the next: it rebuilds over the 20 days between
             assert e[b - 1] - e[a + SHIP_H - 1] >= SHIPMENT - MILL_MW * SHIP_H - 1e-6
@@ -131,10 +171,13 @@ def test_the_year_mass_balance_closes_per_period(solved):
     for y in YEARS:
         made = float(n.links_t.p0["mill"].loc[y].sum())
         shipped = float(n.loads_t.p["shipments"].loc[y].sum())
-        assert made - shipped == pytest.approx(0.0, abs=1e-6)   # cyclic over the year: Δ shed = 0
+        assert made - shipped == pytest.approx(
+            0.0, abs=1e-6
+        )  # cyclic over the year: Δ shed = 0
 
 
 # ── Acceptance: the validator refuses the same store on the week base ────────
+
 
 def _cadence(n):
     from services.validation_service import _check_inventory_cadence
@@ -147,12 +190,19 @@ def test_the_week_base_refuses_a_21_day_store_and_names_it():
     from services.validation_service import validate_for_run
 
     (issue,) = _cadence(_week())
-    assert (issue.code, issue.component_class, issue.name) == ("inventory_cadence_needs_year", "Store", "shed")
+    assert (issue.code, issue.component_class, issue.name) == (
+        "inventory_cadence_needs_year",
+        "Store",
+        "shed",
+    )
     assert "Inventory shed" in issue.message
     assert "504 h" in issue.message and "168 hours in a row" in issue.message
     assert "chronological year time base" in issue.message
     assert issue.severity == "error"
-    codes = [(i.code, i.name) for i in validate_for_run(_week(), SolverConfig(multi_investment_periods=True))]
+    codes = [
+        (i.code, i.name)
+        for i in validate_for_run(_week(), SolverConfig(multi_investment_periods=True))
+    ]
     assert ("inventory_cadence_needs_year", "shed") in codes
 
 
@@ -166,7 +216,11 @@ def test_the_year_base_never_fires(year):
 
 
 def test_a_network_weighted_one_per_hour_never_fires():
-    n = _flat(pd.date_range("2030-01-01", periods=24, freq="h"), np.zeros(24), interval_h=CYCLE_H)
+    n = _flat(
+        pd.date_range("2030-01-01", periods=24, freq="h"),
+        np.zeros(24),
+        interval_h=CYCLE_H,
+    )
     assert _cadence(n) == []
 
 
@@ -191,7 +245,10 @@ def test_the_column_survives_the_save_normalisation():
     n = _week()
     n.stores["delivery_interval_h"] = "504"
     normalise_eh_columns(n)
-    assert n.stores["delivery_interval_h"].dtype == float and n.stores.at["shed", "delivery_interval_h"] == 504.0
+    assert (
+        n.stores["delivery_interval_h"].dtype == float
+        and n.stores.at["shed", "delivery_interval_h"] == 504.0
+    )
     m = _week(None)
     ensure_eh_column(m, "Store", "delivery_interval_h")
     assert np.isnan(m.stores.at["shed", "delivery_interval_h"]) and _cadence(m) == []
@@ -199,9 +256,18 @@ def test_the_column_survives_the_save_normalisation():
 
 # ── The audit (issue item 3): each week-assuming path on the year base ───────
 
+
 def _lf_cfg(**kw):
-    return SimpleNamespace(**{"lf_aggregate_future": True, "lf_k_periods": 8, "lf_period_length_h": 168,
-                              "lf_cluster_method": "hierarchical", "lf_include_extreme": True, **kw})
+    return SimpleNamespace(
+        **{
+            "lf_aggregate_future": True,
+            "lf_k_periods": 8,
+            "lf_period_length_h": 168,
+            "lf_cluster_method": "hierarchical",
+            "lf_include_extreme": True,
+            **kw,
+        }
+    )
 
 
 def test_rolling_is_refused_under_the_year_plan(year):
@@ -209,7 +275,9 @@ def test_rolling_is_refused_under_the_year_plan(year):
     from services.validation_service import _check_rolling_horizon
 
     cfg = SolverConfig(multi_investment_periods=True, solve_strategy="rolling")
-    assert "rolling_with_multi_period" in [i.code for i in _check_rolling_horizon(year, cfg)]
+    assert "rolling_with_multi_period" in [
+        i.code for i in _check_rolling_horizon(year, cfg)
+    ]
 
 
 def test_the_nyears_check_passes_on_the_year_base(year):
@@ -244,14 +312,20 @@ def test_profile_shapes_template_spans_the_year(year):
     assert len(idx) == 8760 and pd.Timestamp(idx[0]) == pd.Timestamp("2030-01-01")
 
 
-def test_a_new_period_on_the_year_axis_keeps_its_hours_and_weights(client, install_network, session_ctx):
+def test_a_new_period_on_the_year_axis_keeps_its_hours_and_weights(
+    client, install_network, session_ctx
+):
     install_network(_shipping_year())
     r = client.post("/api/network/investment_periods", json={"periods": [*YEARS, 2040]})
     assert r.status_code == 200, r.text
     n = session_ctx(client).network
     assert list(n.investment_periods) == [*YEARS, 2040]
     assert (n.snapshots.get_level_values(0) == 2040).sum() == 8760
-    assert (n.snapshot_weightings[["objective", "generators", "stores"]] == 1.0).all().all()
+    assert (
+        (n.snapshot_weightings[["objective", "generators", "stores"]] == 1.0)
+        .all()
+        .all()
+    )
     snaps = client.get("/api/network/snapshots").json()
     assert snaps["freq"] == "h"
 

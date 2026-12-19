@@ -8,6 +8,7 @@ Covers:
   * reconstruct_network_from_image vision tool (mocked SDK)
   * Signature endpoint shape + 5-min TTL
 """
+
 from __future__ import annotations
 
 import base64
@@ -57,6 +58,7 @@ _TINY_PNG = (
 def _make_pdf(n_pages: int) -> bytes:
     """Create an in-memory PDF with `n_pages` blank pages."""
     from pypdf import PdfWriter
+
     writer = PdfWriter()
     for _ in range(n_pages):
         writer.add_blank_page(width=72, height=72)
@@ -85,7 +87,10 @@ class TestPdfPageCount:
     def test_small_pdf_records_page_count(self, demo_project):
         pdf = _make_pdf(3)
         meta = upload_service.add_upload(
-            demo_project, pdf, "small.pdf", "application/pdf",
+            demo_project,
+            pdf,
+            "small.pdf",
+            "application/pdf",
         )
         assert meta.page_count == 3
         assert meta.truncated_to_100_pages is False
@@ -95,14 +100,20 @@ class TestPdfPageCount:
     def test_large_pdf_flags_truncated(self, demo_project):
         pdf = _make_pdf(120)  # > PDF_PAGE_CAP=100
         meta = upload_service.add_upload(
-            demo_project, pdf, "big.pdf", "application/pdf",
+            demo_project,
+            pdf,
+            "big.pdf",
+            "application/pdf",
         )
         assert meta.page_count == 120
         assert meta.truncated_to_100_pages is True
 
     def test_non_pdf_skips_probe(self, demo_project):
         meta = upload_service.add_upload(
-            demo_project, _TINY_PNG, "x.png", "image/png",
+            demo_project,
+            _TINY_PNG,
+            "x.png",
+            "image/png",
         )
         assert meta.page_count is None
         assert meta.truncated_to_100_pages is None
@@ -113,25 +124,34 @@ class TestPdfTruncation:
     def test_truncated_bytes_smaller_than_original(self, demo_project):
         pdf = _make_pdf(150)
         meta = upload_service.add_upload(
-            demo_project, pdf, "big.pdf", "application/pdf",
+            demo_project,
+            pdf,
+            "big.pdf",
+            "application/pdf",
         )
         trunc, was_truncated = upload_service.get_upload_bytes_truncated_pdf(
-            demo_project, meta.file_id,
+            demo_project,
+            meta.file_id,
         )
         assert was_truncated is True
         assert len(trunc) < len(pdf)
         # Verify the truncated PDF really has 100 pages
         from pypdf import PdfReader
+
         reader = PdfReader(io.BytesIO(trunc), strict=False)
         assert len(reader.pages) == 100
 
     def test_small_pdf_returned_unchanged(self, demo_project):
         pdf = _make_pdf(5)
         meta = upload_service.add_upload(
-            demo_project, pdf, "small.pdf", "application/pdf",
+            demo_project,
+            pdf,
+            "small.pdf",
+            "application/pdf",
         )
         out, was_truncated = upload_service.get_upload_bytes_truncated_pdf(
-            demo_project, meta.file_id,
+            demo_project,
+            meta.file_id,
         )
         assert was_truncated is False
         assert out == pdf
@@ -148,10 +168,14 @@ class TestBuildMultimodalContentBlocks:
 
     def test_single_image_block(self, demo_project):
         meta = upload_service.add_upload(
-            demo_project, _TINY_PNG, "x.png", "image/png",
+            demo_project,
+            _TINY_PNG,
+            "x.png",
+            "image/png",
         )
         blocks = upload_service.build_multimodal_content_blocks(
-            demo_project, [meta.file_id],
+            demo_project,
+            [meta.file_id],
         )
         assert len(blocks) == 1
         assert blocks[0]["type"] == "image"
@@ -163,10 +187,14 @@ class TestBuildMultimodalContentBlocks:
     def test_single_pdf_block(self, demo_project):
         pdf = _make_pdf(2)
         meta = upload_service.add_upload(
-            demo_project, pdf, "x.pdf", "application/pdf",
+            demo_project,
+            pdf,
+            "x.pdf",
+            "application/pdf",
         )
         blocks = upload_service.build_multimodal_content_blocks(
-            demo_project, [meta.file_id],
+            demo_project,
+            [meta.file_id],
         )
         assert len(blocks) == 1
         assert blocks[0]["type"] == "document"
@@ -174,25 +202,35 @@ class TestBuildMultimodalContentBlocks:
 
     def test_order_preserved_pdf_then_image(self, demo_project):
         m1 = upload_service.add_upload(
-            demo_project, _make_pdf(1), "a.pdf", "application/pdf",
+            demo_project,
+            _make_pdf(1),
+            "a.pdf",
+            "application/pdf",
         )
         m2 = upload_service.add_upload(
-            demo_project, _TINY_PNG, "b.png", "image/png",
+            demo_project,
+            _TINY_PNG,
+            "b.png",
+            "image/png",
         )
         blocks = upload_service.build_multimodal_content_blocks(
-            demo_project, [m1.file_id, m2.file_id],
+            demo_project,
+            [m1.file_id, m2.file_id],
         )
         assert blocks[0]["type"] == "document"
         assert blocks[1]["type"] == "image"
 
     def test_xlsx_raises_415(self, demo_project):
         meta = upload_service.add_upload(
-            demo_project, _make_xlsx(), "x.xlsx",
+            demo_project,
+            _make_xlsx(),
+            "x.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         with pytest.raises(HTTPException) as ei:
             upload_service.build_multimodal_content_blocks(
-                demo_project, [meta.file_id],
+                demo_project,
+                [meta.file_id],
             )
         assert ei.value.status_code == 415
         assert ei.value.detail["error_kind"] == "mime_not_allowlisted_for_multimodal"
@@ -207,7 +245,8 @@ class TestBuildMultimodalContentBlocks:
     def test_missing_file_id_raises_404(self, demo_project):
         with pytest.raises(HTTPException) as ei:
             upload_service.build_multimodal_content_blocks(
-                demo_project, ["deadbeef00000000"],
+                demo_project,
+                ["deadbeef00000000"],
             )
         assert ei.value.status_code == 404
         assert ei.value.detail["error_kind"] == "upload_not_found"
@@ -216,11 +255,15 @@ class TestBuildMultimodalContentBlocks:
         # Cap to 10 bytes so the tiny PNG (~67 bytes) overflows
         monkeypatch.setattr(upload_service, "MAX_MULTIMODAL_IMAGE_BYTES", 10)
         meta = upload_service.add_upload(
-            demo_project, _TINY_PNG, "x.png", "image/png",
+            demo_project,
+            _TINY_PNG,
+            "x.png",
+            "image/png",
         )
         with pytest.raises(HTTPException) as ei:
             upload_service.build_multimodal_content_blocks(
-                demo_project, [meta.file_id],
+                demo_project,
+                [meta.file_id],
             )
         assert ei.value.status_code == 413
         assert ei.value.detail["error_kind"] == "image_too_large"
@@ -229,13 +272,18 @@ class TestBuildMultimodalContentBlocks:
         """A 120-page PDF passed to the multimodal builder ships only 100 pages."""
         pdf = _make_pdf(120)
         meta = upload_service.add_upload(
-            demo_project, pdf, "big.pdf", "application/pdf",
+            demo_project,
+            pdf,
+            "big.pdf",
+            "application/pdf",
         )
         blocks = upload_service.build_multimodal_content_blocks(
-            demo_project, [meta.file_id],
+            demo_project,
+            [meta.file_id],
         )
         decoded = base64.b64decode(blocks[0]["source"]["data"])
         from pypdf import PdfReader
+
         reader = PdfReader(io.BytesIO(decoded), strict=False)
         assert len(reader.pages) == 100
 
@@ -331,8 +379,13 @@ class _FakeFinalMessage:
 
 
 class _FakeUsage:
-    def __init__(self, input_tokens=10, output_tokens=20,
-                 cache_read_input_tokens=0, cache_creation_input_tokens=0):
+    def __init__(
+        self,
+        input_tokens=10,
+        output_tokens=20,
+        cache_read_input_tokens=0,
+        cache_creation_input_tokens=0,
+    ):
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.cache_read_input_tokens = cache_read_input_tokens
@@ -353,10 +406,12 @@ class _RecordingStream:
 
     def __iter__(self):
         # Yield a single text event then a stop
-        yield _FakeStreamEvent("content_block_delta",
-                                delta=_FakeBlock("text_delta", text="ack"))
-        yield _FakeStreamEvent("message_delta",
-                                delta=_FakeBlock("delta", stop_reason="end_turn"))
+        yield _FakeStreamEvent(
+            "content_block_delta", delta=_FakeBlock("text_delta", text="ack")
+        )
+        yield _FakeStreamEvent(
+            "message_delta", delta=_FakeBlock("delta", stop_reason="end_turn")
+        )
 
     def get_final_message(self):
         return _FakeFinalMessage(
@@ -381,13 +436,16 @@ class _RecordingClient:
 
 class TestRunTurnMultimodal:
     def test_image_attachment_prepended_to_user_content(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         """
         When attachment_file_ids is set, the SDK receives a multimodal
         content list with the image block BEFORE the user's text block.
         """
         from tests.conftest import build_network
+
         n = build_network()
         install_network(n, name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
@@ -397,11 +455,14 @@ class TestRunTurnMultimodal:
 
         client = _RecordingClient()
         session = chat_service.ChatSession()
-        events = list(chat_service.run_turn(
-            session, "what do you see?",
-            client=client,
-            attachment_file_ids=[meta.file_id],
-        ))
+        events = list(
+            chat_service.run_turn(
+                session,
+                "what do you see?",
+                client=client,
+                attachment_file_ids=[meta.file_id],
+            )
+        )
         # We should have at least one stream call captured
         assert client.messages.captured, "messages.stream was never called"
         msgs = client.messages.captured[0]["messages"]
@@ -415,10 +476,13 @@ class TestRunTurnMultimodal:
         assert content[-1]["text"] == "what do you see?"
 
     def test_no_attachments_uses_string_content(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         """Without attachments, the user message is a plain string (Phase 3 shape)."""
         from tests.conftest import build_network
+
         install_network(build_network(), name="P")
 
         client = _RecordingClient()
@@ -429,7 +493,9 @@ class TestRunTurnMultimodal:
         assert user_msg["content"] == "hello"
 
     def test_xlsx_attachment_becomes_tool_accessible_prefix(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         """
         Xlsx files attached via the chip strip used to 415 because the
@@ -441,22 +507,28 @@ class TestRunTurnMultimodal:
         text-only content block carrying the attachment hint).
         """
         from tests.conftest import build_network
+
         install_network(build_network(), name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
         (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
 
         meta = upload_service.add_upload(
-            "P", _make_xlsx(), "demand.xlsx",
+            "P",
+            _make_xlsx(),
+            "demand.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
         client = _RecordingClient()
         session = chat_service.ChatSession()
-        events = list(chat_service.run_turn(
-            session, "use this for the H2 demand on bus 5",
-            client=client,
-            attachment_file_ids=[meta.file_id],
-        ))
+        events = list(
+            chat_service.run_turn(
+                session,
+                "use this for the H2 demand on bus 5",
+                client=client,
+                attachment_file_ids=[meta.file_id],
+            )
+        )
         # No error frame — the xlsx is gracefully promoted to a text prefix.
         kinds = [p.get("error_kind") for ev, p in events if ev == "error"]
         assert "mime_not_allowlisted_for_multimodal" not in kinds
@@ -481,7 +553,9 @@ class TestRunTurnMultimodal:
         assert "use this for the H2 demand on bus 5" in text
 
     def test_mixed_image_and_xlsx_attachment(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         """
         Image + xlsx attached together: the image goes through the
@@ -489,25 +563,34 @@ class TestRunTurnMultimodal:
         text-block prefix. Both surfaces work without conflict.
         """
         from tests.conftest import build_network
+
         install_network(build_network(), name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
         (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
 
         img_meta = upload_service.add_upload(
-            "P", _TINY_PNG, "topology.png", "image/png",
+            "P",
+            _TINY_PNG,
+            "topology.png",
+            "image/png",
         )
         xlsx_meta = upload_service.add_upload(
-            "P", _make_xlsx(), "demand.xlsx",
+            "P",
+            _make_xlsx(),
+            "demand.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
         client = _RecordingClient()
         session = chat_service.ChatSession()
-        list(chat_service.run_turn(
-            session, "build a network from this diagram and use the xlsx for demand",
-            client=client,
-            attachment_file_ids=[img_meta.file_id, xlsx_meta.file_id],
-        ))
+        list(
+            chat_service.run_turn(
+                session,
+                "build a network from this diagram and use the xlsx for demand",
+                client=client,
+                attachment_file_ids=[img_meta.file_id, xlsx_meta.file_id],
+            )
+        )
         assert client.messages.captured
         user_msg = next(
             m for m in client.messages.captured[0]["messages"] if m["role"] == "user"
@@ -565,9 +648,12 @@ class _VisionClient:
 
 class TestReconstructNetworkFromImage:
     def test_happy_path_creates_buses_and_lines(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         from tests.conftest import build_network
+
         n = build_network()
         install_network(n, name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
@@ -581,11 +667,12 @@ class TestReconstructNetworkFromImage:
             '{"name": "B_NEW2", "px": 200, "py": 80}'
             '], "lines": ['
             '{"name": "L_NEW1", "bus0": "B_NEW1", "bus1": "B_NEW2"}'
-            ']}'
+            "]}"
         )
         client = _VisionClient(payload)
         result = chat_tools.reconstruct_network_from_image(
-            file_id=meta.file_id, client=client,
+            file_id=meta.file_id,
+            client=client,
         )
         assert result["ok"] is True
         assert "B_NEW1" in result["buses_created"]
@@ -598,9 +685,12 @@ class TestReconstructNetworkFromImage:
         assert "L_NEW1" in n.lines.index
 
     def test_markdown_fenced_json_still_parses(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         from tests.conftest import build_network
+
         n = build_network()
         install_network(n, name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
@@ -613,14 +703,18 @@ class TestReconstructNetworkFromImage:
             "```"
         )
         result = chat_tools.reconstruct_network_from_image(
-            file_id=meta.file_id, client=_VisionClient(payload),
+            file_id=meta.file_id,
+            client=_VisionClient(payload),
         )
         assert "X_FENCE" in result["buses_created"]
 
     def test_invalid_json_returns_502(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         from tests.conftest import build_network
+
         install_network(build_network(), name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
         (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
@@ -628,35 +722,45 @@ class TestReconstructNetworkFromImage:
         meta = upload_service.add_upload("P", _TINY_PNG, "x.png", "image/png")
         with pytest.raises(HTTPException) as ei:
             chat_tools.reconstruct_network_from_image(
-                file_id=meta.file_id, client=_VisionClient("not json at all"),
+                file_id=meta.file_id,
+                client=_VisionClient("not json at all"),
             )
         assert ei.value.status_code == 502
         assert ei.value.detail["error_kind"] == "vision_invalid_json"
 
     def test_non_image_returns_415(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         from tests.conftest import build_network
+
         install_network(build_network(), name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
         (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
 
         meta = upload_service.add_upload(
-            "P", _make_xlsx(), "x.xlsx",
+            "P",
+            _make_xlsx(),
+            "x.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         with pytest.raises(HTTPException) as ei:
             chat_tools.reconstruct_network_from_image(
-                file_id=meta.file_id, client=_VisionClient("{}"),
+                file_id=meta.file_id,
+                client=_VisionClient("{}"),
             )
         # Either 415 from build_multimodal or 415 from the explicit check
         assert ei.value.status_code == 415
 
     def test_coordinate_transform_applied(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         """User-supplied origin + scale → bus x/y matches the formula."""
         from tests.conftest import build_network
+
         n = build_network()
         install_network(n, name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
@@ -666,8 +770,10 @@ class TestReconstructNetworkFromImage:
         payload = '{"buses": [{"name": "B_T1", "px": 100, "py": 50}], "lines": []}'
         chat_tools.reconstruct_network_from_image(
             file_id=meta.file_id,
-            origin_x=50.0, origin_y=200.0,
-            scale_x=0.5, scale_y=0.25,
+            origin_x=50.0,
+            origin_y=200.0,
+            scale_x=0.5,
+            scale_y=0.25,
             client=_VisionClient(payload),
         )
         # gx = (100 - 50) * 0.5 = 25.0
@@ -724,10 +830,19 @@ def _bound_turn_profile(monkeypatch):
 
     def _bind(**overrides):
         from services import llm_config
+
         fields = dict(
-            id="p", label="My Profile", preset="custom", wire="anthropic",
-            base_url=None, model="claude-sonnet-5", tools=True, vision=True,
-            auth="none", fallback_model=None, max_output_tokens=None,
+            id="p",
+            label="My Profile",
+            preset="custom",
+            wire="anthropic",
+            base_url=None,
+            model="claude-sonnet-5",
+            tools=True,
+            vision=True,
+            auth="none",
+            fallback_model=None,
+            max_output_tokens=None,
         )
         fields.update(overrides)
         profile = llm_config.LLMProfile(**fields)
@@ -741,15 +856,18 @@ def _bound_turn_profile(monkeypatch):
 class TestReconstructRespectsTheTurnProfile:
     def _upload(self, tmp_projects_dir, install_network):
         from tests.conftest import build_network
+
         n = build_network()
         install_network(n, name="P")
         (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
         (tmp_projects_dir / "P" / "network.nc").write_bytes(b"")
-        return upload_service.add_upload(
-            "P", _TINY_PNG, "topology.png", "image/png")
+        return upload_service.add_upload("P", _TINY_PNG, "topology.png", "image/png")
 
     def test_refuses_when_the_turn_profile_is_not_anthropic_wire(
-        self, tmp_projects_dir, install_network, _bound_turn_profile,
+        self,
+        tmp_projects_dir,
+        install_network,
+        _bound_turn_profile,
     ):
         """An Ollama/LM Studio turn must not silently reach Anthropic."""
         meta = self._upload(tmp_projects_dir, install_network)
@@ -764,7 +882,10 @@ class TestReconstructRespectsTheTurnProfile:
         assert "Ollama (local)" in detail["message"]
 
     def test_refuses_when_the_turn_profile_has_vision_disabled(
-        self, tmp_projects_dir, install_network, _bound_turn_profile,
+        self,
+        tmp_projects_dir,
+        install_network,
+        _bound_turn_profile,
     ):
         meta = self._upload(tmp_projects_dir, install_network)
         _bound_turn_profile(vision=False, label="No Vision")
@@ -774,7 +895,10 @@ class TestReconstructRespectsTheTurnProfile:
         assert exc.value.detail["error_kind"] == "capability_unsupported"
 
     def test_uses_the_turn_profiles_model_not_a_hardcoded_default(
-        self, tmp_projects_dir, install_network, _bound_turn_profile,
+        self,
+        tmp_projects_dir,
+        install_network,
+        _bound_turn_profile,
     ):
         """
         DISCRIMINATION — a vision-capable Anthropic profile still works, and
@@ -785,7 +909,8 @@ class TestReconstructRespectsTheTurnProfile:
 
         client = _ModelRecordingVisionClient(_EMPTY_VISION_PAYLOAD)
         result = chat_tools.reconstruct_network_from_image(
-            file_id=meta.file_id, client=client,
+            file_id=meta.file_id,
+            client=client,
         )
         assert result["ok"] is True
         assert client.messages.model_used == "claude-opus-5", (
@@ -794,7 +919,9 @@ class TestReconstructRespectsTheTurnProfile:
         )
 
     def test_no_bound_profile_keeps_the_pre_existing_behaviour(
-        self, tmp_projects_dir, install_network,
+        self,
+        tmp_projects_dir,
+        install_network,
     ):
         """
         SIBLING PATH — called outside a turn (direct invocation, and every
@@ -804,13 +931,18 @@ class TestReconstructRespectsTheTurnProfile:
         meta = self._upload(tmp_projects_dir, install_network)
         client = _ModelRecordingVisionClient(_EMPTY_VISION_PAYLOAD)
         result = chat_tools.reconstruct_network_from_image(
-            file_id=meta.file_id, client=client,
+            file_id=meta.file_id,
+            client=client,
         )
         assert result["ok"] is True
         assert client.messages.model_used == chat_service.DEFAULT_MODEL
 
     def test_a_finished_turn_does_not_leave_its_profile_bound(
-        self, tmp_projects_dir, install_network, tmp_path, monkeypatch,
+        self,
+        tmp_projects_dir,
+        install_network,
+        tmp_path,
+        monkeypatch,
     ):
         """
         The turn profile must not outlive the turn. Otherwise a tool called
@@ -825,18 +957,31 @@ class TestReconstructRespectsTheTurnProfile:
         from services.llm_provider import LLMEvent
 
         profile = llm_config.LLMProfile(
-            id="leaky", label="Leaky", preset="custom", wire="anthropic",
-            base_url=None, model="claude-opus-5", tools=False, vision=True,
-            auth="none", fallback_model=None, max_output_tokens=None)
+            id="leaky",
+            label="Leaky",
+            preset="custom",
+            wire="anthropic",
+            base_url=None,
+            model="claude-opus-5",
+            tools=False,
+            vision=True,
+            auth="none",
+            fallback_model=None,
+            max_output_tokens=None,
+        )
         llm_config.save_profiles([profile], "anthropic-sonnet")
 
         session = chat_service.ChatSession(model="claude-opus-5")
         session.profile_id = "leaky"
-        fake = FakeProvider([{
-            "events": [LLMEvent(type="text_delta", text="hi")],
-            "blocks": [{"type": "text", "text": "hi"}],
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        }])
+        fake = FakeProvider(
+            [
+                {
+                    "events": [LLMEvent(type="text_delta", text="hi")],
+                    "blocks": [{"type": "text", "text": "hi"}],
+                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                }
+            ]
+        )
         list(chat_service.run_turn(session, "hello", provider=fake))
 
         assert _ct.turn_profile() is None, (
@@ -844,7 +989,10 @@ class TestReconstructRespectsTheTurnProfile:
         )
 
     def test_the_vision_client_uses_the_profiles_OWN_key_slot(
-        self, tmp_projects_dir, install_network, _bound_turn_profile,
+        self,
+        tmp_projects_dir,
+        install_network,
+        _bound_turn_profile,
         monkeypatch,
     ):
         """
@@ -867,11 +1015,17 @@ class TestReconstructRespectsTheTurnProfile:
 
         meta = self._upload(tmp_projects_dir, install_network)
         profile = _bound_turn_profile(
-            id="vision-slot", preset="custom", auth="bearer",
-            label="Private Slot", model="claude-opus-5")
+            id="vision-slot",
+            preset="custom",
+            auth="bearer",
+            label="Private Slot",
+            model="claude-opus-5",
+        )
         assert profile.key_env == "PYPSA_GUI_LLM_KEY__VISION_SLOT"
 
-        monkeypatch.setenv("PYPSA_GUI_LLM_KEY__VISION_SLOT", "sk-ant-profile-slot-value")
+        monkeypatch.setenv(
+            "PYPSA_GUI_LLM_KEY__VISION_SLOT", "sk-ant-profile-slot-value"
+        )
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-ambient-instance-wide")
 
         seen_keys: list = []
@@ -888,7 +1042,8 @@ class TestReconstructRespectsTheTurnProfile:
         # The ambient path must not be what answers this.
         built_ambient: list = []
         monkeypatch.setattr(
-            harness_wiring, "_build_anthropic_client",
+            harness_wiring,
+            "_build_anthropic_client",
             lambda: (built_ambient.append(True), (None, "missing_api_key"))[1],
         )
 

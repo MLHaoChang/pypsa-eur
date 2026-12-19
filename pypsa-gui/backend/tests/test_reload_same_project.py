@@ -13,6 +13,7 @@ edit (x = 1): the next save overwrote the edit, a restart brought it back.
 Both halves are checked: memory right after the reload, and disk after the
 resident copy is dropped and the project is re-activated cold.
 """
+
 from __future__ import annotations
 
 from services.pypsa_service import PyPSAService
@@ -42,14 +43,16 @@ def _reload_discards_the_edit(c, name):
 
 
 def test_reload_of_the_open_project_does_not_write_the_discarded_edit(
-        client, api_project):
+    client, api_project
+):
     name = api_project("reload-same")
     assert client.post(f"/api/projects/{name}/activate").status_code == 200
     _reload_discards_the_edit(client, name)
 
 
 def test_local_mode_reload_of_the_open_project_does_not_write_the_discarded_edit(
-        local_client):
+    local_client,
+):
     c = local_client
     r = c.post("/api/projects/from_template/eh_h2_hub", params={"name": "RL"})
     assert r.status_code == 200, r.text
@@ -64,12 +67,16 @@ def test_a_displacing_register_still_writes_back(client, api_project, monkeypatc
 
     name = api_project("reload-wb")
     assert client.post(f"/api/projects/{name}/activate").status_code == 200
-    key = next(k for k, cc in PyPSAService._contexts.items() if cc.loaded_project == name)
+    key = next(
+        k for k, cc in PyPSAService._contexts.items() if cc.loaded_project == name
+    )
     prior = PyPSAService._contexts[key]
     saved = []
-    monkeypatch.setattr(PyPSAService, "_save_evicted_ctx",
-                        staticmethod(lambda k, cc: saved.append(cc)))
+    monkeypatch.setattr(
+        PyPSAService, "_save_evicted_ctx", staticmethod(lambda k, cc: saved.append(cc))
+    )
     import pypsa
+
     PyPSAService.register(key, ProjectContext(network=pypsa.Network()))
     assert saved == [prior]
 

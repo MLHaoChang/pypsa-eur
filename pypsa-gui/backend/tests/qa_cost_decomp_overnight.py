@@ -19,6 +19,7 @@ Test plan:
       explicit value is used (no double-counting against overnight_cost).
   [3] Asset-level discount_rate/lifetime overrides the global cfg values.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -118,7 +119,7 @@ def _build_overnight_cost_network(use_capital_cost: bool = False) -> pypsa.Netwo
 
     n.add("Bus", "B1")
     n.add("Carrier", "solar", co2_emissions=0.0)
-    n.add("Carrier", "gas",   co2_emissions=0.2)
+    n.add("Carrier", "gas", co2_emissions=0.2)
 
     # Existing solar — fixed 100 MW, build_year=2025 (pre-horizon).
     # Vintages are added by vintage_service from n.meta["vintage_bounds"]
@@ -128,12 +129,20 @@ def _build_overnight_cost_network(use_capital_cost: bool = False) -> pypsa.Netwo
     else:
         cc, oc = 0.0, 1_000_000.0  # 1M EUR/MW upfront → ~85.8k/MW/yr annuity
     n.add(
-        "Generator", "Solar", bus="B1", carrier="solar",
-        p_nom=100.0, p_nom_extendable=True,
-        p_nom_min=100.0, p_nom_max=2_000.0,
-        marginal_cost=1.0, efficiency=1.0,
-        capital_cost=cc, overnight_cost=oc,
-        discount_rate=0.07, lifetime=25.0,
+        "Generator",
+        "Solar",
+        bus="B1",
+        carrier="solar",
+        p_nom=100.0,
+        p_nom_extendable=True,
+        p_nom_min=100.0,
+        p_nom_max=2_000.0,
+        marginal_cost=1.0,
+        efficiency=1.0,
+        capital_cost=cc,
+        overnight_cost=oc,
+        discount_rate=0.07,
+        lifetime=25.0,
         build_year=2025,
     )
     # Per-period vintage bounds — vintage_service will expand the parent
@@ -155,10 +164,18 @@ def _build_overnight_cost_network(use_capital_cost: bool = False) -> pypsa.Netwo
 
     # Backup gas — expensive marginal cost so solar pays back through
     # gas displacement. capital_cost=0 because it's existing (non-extendable).
-    n.add("Generator", "Gas", bus="B1", carrier="gas",
-          p_nom=500.0, p_nom_extendable=False,
-          marginal_cost=80.0, efficiency=1.0,
-          build_year=2025, lifetime=30)
+    n.add(
+        "Generator",
+        "Gas",
+        bus="B1",
+        carrier="gas",
+        p_nom=500.0,
+        p_nom_extendable=False,
+        marginal_cost=80.0,
+        efficiency=1.0,
+        build_year=2025,
+        lifetime=30,
+    )
 
     # Constant load — peak 300 MW. Gas alone could cover it (gas=500 MW),
     # but solar at €1/MWh marginal beats gas at €80/MWh, so the LP builds
@@ -190,8 +207,11 @@ def test_overnight_cost_path_reports_nonzero_capex() -> None:
         default_lifetime=25.0,
     )
     status, condition, lines = _run_and_capture(n, cfg)
-    _step("solve completed", status in ("ok", "optimal"),
-          f"status={status} condition={condition}")
+    _step(
+        "solve completed",
+        status in ("ok", "optimal"),
+        f"status={status} condition={condition}",
+    )
     if status not in ("ok", "optimal"):
         for ln in lines[-20:]:
             print(f"      LOG: {ln}")
@@ -200,9 +220,11 @@ def test_overnight_cost_path_reports_nonzero_capex() -> None:
     capex_by_period = _parse_capex_by_period(lines)
     print(f"    parsed CAPEX by period: {capex_by_period}")
     _step("[COST-DECOMP] 2026 reported", "2026" in capex_by_period)
-    _step("[COST-DECOMP] 2026 new_CAPEX > 0 (annuitised overnight_cost picked up)",
-          capex_by_period.get("2026", 0.0) > 0.0,
-          f"got {capex_by_period.get('2026', 0.0):.2f}M€ — should be ~85.8k/MW × built MW")
+    _step(
+        "[COST-DECOMP] 2026 new_CAPEX > 0 (annuitised overnight_cost picked up)",
+        capex_by_period.get("2026", 0.0) > 0.0,
+        f"got {capex_by_period.get('2026', 0.0):.2f}M€ — should be ~85.8k/MW × built MW",
+    )
 
     # The LP should build to cover gas displacement; with 50% CF and 300 MW
     # load, building solar up to p_nom_max=500 (parent + vintage bound) is
@@ -215,9 +237,11 @@ def test_overnight_cost_path_reports_nonzero_capex() -> None:
     # We don't know exactly how many MW were built without parsing CAP-SUM,
     # but for 500 MW (the cap) it'd be ~42.9 M€, for 100 MW ~8.58 M€.
     # Accept anything in [4 M€, 100 M€] as "the right ballpark".
-    _step("[COST-DECOMP] 2026 magnitude reasonable (4–100 M€)",
-          4.0 < capex_26 < 100.0,
-          f"got {capex_26:.2f}M€, per-MW annuity ≈ {expected_per_mw*1e3:.1f}k€/MW/yr")
+    _step(
+        "[COST-DECOMP] 2026 magnitude reasonable (4–100 M€)",
+        4.0 < capex_26 < 100.0,
+        f"got {capex_26:.2f}M€, per-MW annuity ≈ {expected_per_mw * 1e3:.1f}k€/MW/yr",
+    )
 
 
 def test_capital_cost_path_unchanged() -> None:
@@ -231,8 +255,11 @@ def test_capital_cost_path_unchanged() -> None:
         default_lifetime=25.0,
     )
     status, condition, lines = _run_and_capture(n, cfg)
-    _step("solve completed", status in ("ok", "optimal"),
-          f"status={status} condition={condition}")
+    _step(
+        "solve completed",
+        status in ("ok", "optimal"),
+        f"status={status} condition={condition}",
+    )
     if status not in ("ok", "optimal"):
         for ln in lines[-20:]:
             print(f"      LOG: {ln}")
@@ -241,15 +268,20 @@ def test_capital_cost_path_unchanged() -> None:
     capex_by_period = _parse_capex_by_period(lines)
     print(f"    parsed CAPEX by period: {capex_by_period}")
     capex_26 = capex_by_period.get("2026", 0.0)
-    _step("[COST-DECOMP] 2026 new_CAPEX > 0 (capital_cost path)",
-          capex_26 > 0.0, f"got {capex_26:.2f}M€")
+    _step(
+        "[COST-DECOMP] 2026 new_CAPEX > 0 (capital_cost path)",
+        capex_26 > 0.0,
+        f"got {capex_26:.2f}M€",
+    )
     # With capital_cost=80_000 €/MW/yr and (likely) 500 MW built, expect
     # ~40 M€. Accept [4, 100] same range as test 1 — the two paths should
     # produce nearly identical results because 1M€ × annuity(7%,25y) ≈ 85.8k
     # is very close to the explicit 80k.
-    _step("[COST-DECOMP] 2026 magnitude reasonable (4–100 M€)",
-          4.0 < capex_26 < 100.0,
-          f"got {capex_26:.2f}M€")
+    _step(
+        "[COST-DECOMP] 2026 magnitude reasonable (4–100 M€)",
+        4.0 < capex_26 < 100.0,
+        f"got {capex_26:.2f}M€",
+    )
 
 
 def test_annuity_helper_matches_pypsa_formula() -> None:
@@ -261,12 +293,13 @@ def test_annuity_helper_matches_pypsa_formula() -> None:
     print("\n[3] _annuity helper formula sanity")
     # r × (1+r)^L / ((1+r)^L − 1) at r=7%, L=25y → ~0.0858
     af = _annuity(0.07, 25.0)
-    _step("annuity(0.07, 25) ≈ 0.0858",
-          abs(af - 0.085810) < 1e-4, f"got {af:.6f}")
+    _step("annuity(0.07, 25) ≈ 0.0858", abs(af - 0.085810) < 1e-4, f"got {af:.6f}")
     # rate=0 → straight-line 1/L
-    _step("annuity(0.0, 25) == 0.04 (straight-line)",
-          abs(_annuity(0.0, 25.0) - 0.04) < 1e-9,
-          f"got {_annuity(0.0, 25.0):.6f}")
+    _step(
+        "annuity(0.0, 25) == 0.04 (straight-line)",
+        abs(_annuity(0.0, 25.0) - 0.04) < 1e-9,
+        f"got {_annuity(0.0, 25.0):.6f}",
+    )
     # lifetime≤0 → 0 (no annualisation)
     _step("annuity(0.07, 0) == 0", _annuity(0.07, 0.0) == 0.0)
 

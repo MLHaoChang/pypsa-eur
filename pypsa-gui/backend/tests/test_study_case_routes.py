@@ -7,6 +7,7 @@ The run is the S4 runner with the fake solver of `tests/test_study_runner.py`
 written), so the case is built from a real fork's saved network and the
 run record's bills and asset economics.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -54,7 +55,9 @@ def _run(client, name, sid):
 def test_a_study_never_run_has_no_case(client, api_project, studies_on):
     sid = _setup(client, api_project, "case-unrun")
     for suffix in ("case", "case.xlsx"):
-        r = client.get(f"/api/projects/case-unrun/studies/{sid}/options/bess_2h/{suffix}")
+        r = client.get(
+            f"/api/projects/case-unrun/studies/{sid}/options/bess_2h/{suffix}"
+        )
         assert r.status_code == 404, r.text
         assert r.json()["detail"]["error_kind"] == "study_never_run"
 
@@ -76,25 +79,31 @@ def test_the_case_and_its_workbook_after_a_run(client, api_project, studies_on, 
     # The fake run sized the battery at 0.3 MW: CAPEX is the ledger upfront.
     ledger = client.get(f"/api/projects/case-run/studies/{sid}/ledger").json()["ledger"]
     v = {row["key"]: row["value"] for row in ledger["rows"]}
-    upfront = (v["battery_inverter_eur_per_kw"] + 2 * v["battery_storage_eur_per_kwh"]) * 1000.0
+    upfront = (
+        v["battery_inverter_eur_per_kw"] + 2 * v["battery_storage_eur_per_kwh"]
+    ) * 1000.0
     assert case["kpis"]["capex_total"] == pytest.approx(upfront * 0.3, rel=1e-9)
 
     r = client.get(f"/api/projects/case-run/studies/{sid}/options/bess_2h/case.xlsx")
     assert r.status_code == 200, r.text
     assert r.headers["content-type"].startswith(
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
     study = client.get(f"/api/projects/case-run/studies/{sid}").json()
     assert r.headers["content-disposition"] == content_disposition(
-        f"{study['name']} - bess_2h - investment case.xlsx")
+        f"{study['name']} - bess_2h - investment case.xlsx"
+    )
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
     kpis = wb["KPIs"]
     row = next(c.row for c in kpis["A"] if c.value == "npv")
     assert FormulaEvaluator(wb).value("KPIs", f"B{row}") == pytest.approx(
-        case["kpis"]["npv"], abs=1.0)
+        case["kpis"]["npv"], abs=1.0
+    )
 
 
 def test_an_unknown_option_the_baseline_and_a_non_member_are_refused(
-        client, other_org_client, api_project, studies_on, fake):
+    client, other_org_client, api_project, studies_on, fake
+):
     sid = _setup(client, api_project, "case-404")
     _run(client, "case-404", sid)
     base = f"/api/projects/case-404/studies/{sid}/options"
@@ -103,18 +112,29 @@ def test_an_unknown_option_the_baseline_and_a_non_member_are_refused(
     r = client.get(f"{base}/bess_9h/case.xlsx")
     assert r.status_code == 404
     r = client.get(f"{base}/none/case")
-    assert r.status_code == 422 and r.json()["detail"]["error_kind"] == "baseline_has_no_case"
-    assert client.get(f"/api/projects/case-404/studies/{'0' * 32}/options/bess_2h/case").status_code == 404
+    assert (
+        r.status_code == 422
+        and r.json()["detail"]["error_kind"] == "baseline_has_no_case"
+    )
+    assert (
+        client.get(
+            f"/api/projects/case-404/studies/{'0' * 32}/options/bess_2h/case"
+        ).status_code
+        == 404
+    )
     for suffix in ("case", "case.xlsx"):
         assert other_org_client.get(f"{base}/bess_2h/{suffix}").status_code == 404
 
 
 def test_a_ledger_edited_after_the_run_is_refused_not_mixed(
-        client, api_project, studies_on, fake):
+    client, api_project, studies_on, fake
+):
     sid = _setup(client, api_project, "case-stale")
     _run(client, "case-stale", sid)
-    r = client.put(f"/api/projects/case-stale/studies/{sid}/ledger", json={"rows": [
-        {"key": "discount_rate", "value": 0.05, "unit": "per unit"}]})
+    r = client.put(
+        f"/api/projects/case-stale/studies/{sid}/ledger",
+        json={"rows": [{"key": "discount_rate", "value": 0.05, "unit": "per unit"}]},
+    )
     assert r.status_code == 200, r.text
     r = client.get(f"/api/projects/case-stale/studies/{sid}/options/bess_2h/case")
     assert r.status_code == 409, r.text
@@ -149,12 +169,14 @@ def test_a_case_handler_called_as_a_plain_function_refuses_in_auth_mode(monkeypa
 
 # ── gate S5 BC-S5-1: the case is built from the fork the run solved ──────
 
+
 def _fork_nc(project_storage_dir, name, option):
     return project_storage_dir(f"{name}-opt-{option}") / "network.nc"
 
 
 def test_a_fork_edited_after_the_run_is_refused_not_mixed(
-        client, api_project, studies_on, fake, project_storage_dir):
+    client, api_project, studies_on, fake, project_storage_dir
+):
     """
     The run record's bills and hashes belong to the network the run solved.
     A fork edited afterwards (the Expert view opens it) must not be priced
@@ -169,13 +191,16 @@ def test_a_fork_edited_after_the_run_is_refused_not_mixed(
     n.storage_units.loc["battery", "p_nom_opt"] *= 5
     n.export_to_netcdf(str(path))
     for suffix in ("case", "case.xlsx"):
-        r = client.get(f"/api/projects/case-edit/studies/{sid}/options/bess_2h/{suffix}")
+        r = client.get(
+            f"/api/projects/case-edit/studies/{sid}/options/bess_2h/{suffix}"
+        )
         assert r.status_code == 409, (suffix, r.status_code, r.text[:300])
         assert r.json()["detail"]["error_kind"] == "fork_changed_since_run"
 
 
 def test_building_a_case_never_reads_or_touches_a_resident_fork(
-        client, api_project, studies_on, fake, project_storage_dir, registry_key_for):
+    client, api_project, studies_on, fake, project_storage_dir, registry_key_for
+):
     """A resident fork context is neither read nor mutated (no fill, no revert)."""
     import pypsa
 
@@ -185,8 +210,10 @@ def test_building_a_case_never_reads_or_touches_a_resident_fork(
     _run(client, "case-res", sid)
     resident = pypsa.Network(str(_fork_nc(project_storage_dir, "case-res", "bess_2h")))
     resident.storage_units.loc["battery", "p_nom_opt"] = 99.0
-    before = {attr: getattr(resident, attr).copy(deep=True)
-              for attr in ("storage_units", "generators", "links")}
+    before = {
+        attr: getattr(resident, attr).copy(deep=True)
+        for attr in ("storage_units", "generators", "links")
+    }
     key = registry_key_for("case-res-opt-bess_2h")
     ctx = PyPSAService.build_context()
     ctx.network = resident
@@ -195,9 +222,13 @@ def test_building_a_case_never_reads_or_touches_a_resident_fork(
     try:
         r = client.get(f"/api/projects/case-res/studies/{sid}/options/bess_2h/case")
         assert r.status_code == 200, r.text
-        ledger = client.get(f"/api/projects/case-res/studies/{sid}/ledger").json()["ledger"]
+        ledger = client.get(f"/api/projects/case-res/studies/{sid}/ledger").json()[
+            "ledger"
+        ]
         v = {row["key"]: row["value"] for row in ledger["rows"]}
-        upfront = (v["battery_inverter_eur_per_kw"] + 2 * v["battery_storage_eur_per_kwh"]) * 1000.0
+        upfront = (
+            v["battery_inverter_eur_per_kw"] + 2 * v["battery_storage_eur_per_kwh"]
+        ) * 1000.0
         # The disk fork's 0.3 MW, not the resident's 99 MW.
         assert r.json()["kpis"]["capex_total"] == pytest.approx(upfront * 0.3, rel=1e-9)
         assert PyPSAService.get_context(key) is ctx and ctx.network is resident
@@ -216,7 +247,8 @@ def test_the_run_records_the_bills_fidelity(client, api_project, studies_on, fak
 
 
 def test_a_run_record_without_the_forks_hash_is_refused_not_trusted(
-        client, api_project, studies_on, fake, project_storage_dir):
+    client, api_project, studies_on, fake, project_storage_dir
+):
     """
     Gate S5 carry G11: `run_hashes.fork_matches(None, current)` is False, so
     a run record that never recorded the option fork's hash (an older record,
@@ -231,13 +263,17 @@ def test_a_run_record_without_the_forks_hash_is_refused_not_trusted(
     _run(client, "case-nohash", sid)
     base = project_storage_dir("case-nohash")
     findings = store.load_aux(base, sid, "findings")
-    ref = next(o["project_ref"] for o in findings["options"] if o["option_id"] == "bess_2h")
+    ref = next(
+        o["project_ref"] for o in findings["options"] if o["option_id"] == "bess_2h"
+    )
     hashes = findings["hashes"]["option_network_hashes"]
     assert ref in hashes and len(hashes) == 5
     del hashes[ref]
     store.save_aux(base, sid, "findings", findings)
     for suffix in ("case", "case.xlsx"):
-        r = client.get(f"/api/projects/case-nohash/studies/{sid}/options/bess_2h/{suffix}")
+        r = client.get(
+            f"/api/projects/case-nohash/studies/{sid}/options/bess_2h/{suffix}"
+        )
         assert r.status_code == 409, (suffix, r.status_code, r.text[:300])
         assert r.json()["detail"]["error_kind"] == "fork_changed_since_run"
     other = client.get(f"/api/projects/case-nohash/studies/{sid}/options/bess_1h/case")
@@ -245,6 +281,7 @@ def test_a_run_record_without_the_forks_hash_is_refused_not_trusted(
 
 
 # ── gate U2-WP7 X3: which engine values the case ───────────────────────────
+
 
 @pytest.fixture
 def engine_solves(monkeypatch):
@@ -263,8 +300,11 @@ def engine_solves(monkeypatch):
     def solve(config, n, *args, **kwargs):
         option = (n.meta.get(packs.PACK_META_KEY) or {}).get("option_id")
         if option == "bess_4h":
-            parts = [c for c in n.storage_units.columns
-                     if c.startswith(("inv_power_", "inv_energy_"))]
+            parts = [
+                c
+                for c in n.storage_units.columns
+                if c.startswith(("inv_power_", "inv_energy_"))
+            ]
             assert parts, "the pack writes the battery's parts (C1)"
             n.storage_units[parts] = float("nan")
         if option in ("bess_2h", "bess_4h"):
@@ -276,7 +316,8 @@ def engine_solves(monkeypatch):
 
 @pytest.mark.live_solve
 def test_the_case_route_takes_the_engine_only_for_an_engine_ready_fork_of_a_wp6_run(
-        client, api_project, studies_on, engine_solves, project_storage_dir):
+    client, api_project, studies_on, engine_solves, project_storage_dir
+):
     """
     Gate U2-WP7 X3 (mutations G3: the route never takes the engine; G9:
     `engine_ready` ignores the battery's parts). The route values a case on
@@ -305,8 +346,11 @@ def test_the_case_route_takes_the_engine_only_for_an_engine_ready_fork_of_a_wp6_
         return r.json()
 
     ready = case("bess_2h")
-    assert (ready["engine"], ready["status"]) == ("finance_engine", "ok"), ready["honesty_notes"]
+    assert (ready["engine"], ready["status"]) == ("finance_engine", "ok"), ready[
+        "honesty_notes"
+    ]
     assert "basis_real_pre_tax_no_subsidy" in ready["honesty_notes"]
+
     def refused(option, says):
         r = client.get(f"{base}/{option}/case")
         assert r.status_code == 409, r.text
@@ -317,7 +361,9 @@ def test_the_case_route_takes_the_engine_only_for_an_engine_ready_fork_of_a_wp6_
     # U2 WP10 (gate WP8a N7): this run recorded its engine inputs, so the
     # fork is told its network lacks the engine's solve record, not that an
     # earlier version ran it.
-    refused("bess_4h", "carries no record of being solved on the investment-case engine")
+    refused(
+        "bess_4h", "carries no record of being solved on the investment-case engine"
+    )
 
     project_dir = project_storage_dir("case-eng")
     record = store.load_aux(project_dir, sid, "run")

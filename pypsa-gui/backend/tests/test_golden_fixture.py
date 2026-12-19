@@ -3,6 +3,7 @@ The golden network must contain every shape that has actually produced a wrong
 number, and must solve. If this file fails, every other golden test is
 meaningless — so it asserts the fixture's composition, not just that it runs.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -27,7 +28,9 @@ def test_it_is_multi_period_with_different_year_weightings(solved):
     assert list(solved.investment_periods) == list(gf.GOLDEN_PERIODS)
     years = solved.investment_period_weightings["years"].tolist()
     assert years == list(gf.GOLDEN_YEARS)
-    assert len(set(years)) == 2, "equal year weights would hide the bug this exists to catch"
+    assert len(set(years)) == 2, (
+        "equal year weights would hide the bug this exists to catch"
+    )
 
 
 def test_the_overnight_shape_is_present_and_has_no_raw_capital_cost(solved):
@@ -65,7 +68,9 @@ def test_a_genuinely_zero_cost_asset_is_present(solved):
     assert pd.isna(solved.storage_units.at["bess", "overnight_cost"])
 
 
-def test_electricity_price_is_not_flat_zero_and_the_link_actually_pays_for_input(solved):
+def test_electricity_price_is_not_flat_zero_and_the_link_actually_pays_for_input(
+    solved,
+):
     # The composition tests above all passed while the fixture was
     # economically degenerate: solar's original p_nom (200) alone covered
     # every MW of electrical demand at zero marginal cost, so `gas` never

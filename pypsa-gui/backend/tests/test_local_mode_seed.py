@@ -16,6 +16,7 @@ Constraints the seed has to satisfy, all verified in db/models.py:
                                see-everything short-circuit in project_acl
   OrgMembership:33             UniqueConstraint("user_id") — one org per user
 """
+
 import uuid
 
 import pytest
@@ -38,8 +39,15 @@ def db(tmp_path):
 @pytest.mark.parametrize(
     "value,expected",
     [
-        ("1", True), ("true", True), ("TRUE", True), ("yes", True), ("on", True),
-        ("0", False), ("false", False), ("", False), ("  ", False),
+        ("1", True),
+        ("true", True),
+        ("TRUE", True),
+        ("yes", True),
+        ("on", True),
+        ("0", False),
+        ("false", False),
+        ("", False),
+        ("  ", False),
     ],
 )
 def test_is_local_mode_reads_env(monkeypatch, value, expected):

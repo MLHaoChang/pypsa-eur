@@ -1,4 +1,5 @@
 """Shared fixtures and helpers for the S4 decision-study tests."""
+
 from __future__ import annotations
 
 import hashlib
@@ -11,8 +12,11 @@ from routers import studies as studies_router
 INTAKE = {
     "site": {"zone": "DE", "connection_mw": 2.0},
     "tariff": {"tariff_id": "de_industrial_illustrative"},
-    "load": {"source": "sector_profile", "profile": "commercial_office",
-             "annual_mwh": 4000.0},
+    "load": {
+        "source": "sector_profile",
+        "profile": "commercial_office",
+        "annual_mwh": 4000.0,
+    },
     "pv": {"enabled": True, "kind": "rooftop"},
 }
 OPTIONS = ["none", "bess_1h", "bess_2h", "bess_4h", "bess_pv_2h"]
@@ -22,7 +26,9 @@ def enable_studies(monkeypatch):
     """Generator body of each test module's `studies_on` fixture."""
     dep = studies_router.require_decision_studies_enabled
     main.app.dependency_overrides[dep] = lambda: None
-    monkeypatch.setattr(studies_router, "require_decision_studies_enabled", lambda: None)
+    monkeypatch.setattr(
+        studies_router, "require_decision_studies_enabled", lambda: None
+    )
     try:
         yield
     finally:
@@ -45,15 +51,24 @@ def all_project_dirs(session_local) -> dict[str, pathlib.Path]:
     from services import project_registry
 
     with session_local() as db:
-        return {str(p.id): project_registry.project_dir(p)
-                for p in db.scalars(select(Project)).all()}
+        return {
+            str(p.id): project_registry.project_dir(p)
+            for p in db.scalars(select(Project)).all()
+        }
 
 
-def create_pack_study(client, path_project: str, base: str, intake=None,
-                      name="Site battery"):
-    r = client.post(f"/api/projects/{path_project}/studies/", json={
-        "question_id": "bess_at_site", "name": name, "project_name": base,
-        "intake": INTAKE if intake is None else intake})
+def create_pack_study(
+    client, path_project: str, base: str, intake=None, name="Site battery"
+):
+    r = client.post(
+        f"/api/projects/{path_project}/studies/",
+        json={
+            "question_id": "bess_at_site",
+            "name": name,
+            "project_name": base,
+            "intake": INTAKE if intake is None else intake,
+        },
+    )
     return r
 
 

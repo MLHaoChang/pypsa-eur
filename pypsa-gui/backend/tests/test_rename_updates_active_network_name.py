@@ -21,6 +21,7 @@ context and `db_session` is a different database from the signed-in client's, so
 this file pins the one thing the driver cannot: the ORDERING, which is what
 broke and what a future edit could quietly undo again.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -40,8 +41,7 @@ def _code_only() -> str:
     prose describing it.
     """
     return "\n".join(
-        line for line in _source().splitlines()
-        if not line.lstrip().startswith("#")
+        line for line in _source().splitlines() if not line.lstrip().startswith("#")
     )
 
 
@@ -67,7 +67,7 @@ def test_the_network_name_update_is_gated_on_that_capture():
         "capture; re-reading the live binding here is the regression"
     )
     gate = src.index("if was_active:")
-    assert "n.name = new_name" in src[gate:gate + 400], (
+    assert "n.name = new_name" in src[gate : gate + 400], (
         "the n.name update no longer sits under the was_active gate"
     )
 

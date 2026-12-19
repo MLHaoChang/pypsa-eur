@@ -14,6 +14,7 @@ smallest p_nom the rows allow.
 - (b) the UPS bridge: η·e_ups(t−1) ≥ P_it(t)·bridge_s/3600;
 - (c) fuel: a fuel Store's e_nom ≥ L_c,peak·fuel_autonomy_h/η_genset.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -44,30 +45,75 @@ def _a(v):
     return {"value": v, "source": "assumed"}
 
 
-_LIMITS = {"rocof_hz_per_s": _a(1.0), "f_min_hz": _a(47.5), "f_max_hz": _a(51.5),
-           "qss_band_hz": _a(1.0)}
-_BESS = {"kind": "bess", "control": "gfm_droop", "pf_rated": _a(0.95), "droop_pct": _a(4.0),
-         "q_droop_pct": _a(4.0), "tau_f_s": _a(0.1), "i_max_pu": _a(1.2), "k_gfm_min": _a(1.0)}
+_LIMITS = {
+    "rocof_hz_per_s": _a(1.0),
+    "f_min_hz": _a(47.5),
+    "f_max_hz": _a(51.5),
+    "qss_band_hz": _a(1.0),
+}
+_BESS = {
+    "kind": "bess",
+    "control": "gfm_droop",
+    "pf_rated": _a(0.95),
+    "droop_pct": _a(4.0),
+    "q_droop_pct": _a(4.0),
+    "tau_f_s": _a(0.1),
+    "i_max_pu": _a(1.2),
+    "k_gfm_min": _a(1.0),
+}
 
 
 def _genset(start_s=10.0, sync_s=5.0, **extra):
-    return {"kind": "genset", "governor": "droop", "droop_pct": _a(4.0), "q_droop_pct": _a(4.0),
-            "H_s": _a(1.5), "T_g_s": _a(0.5), "ramp_pu_per_s": _a(0.2), "start_s": _a(start_s),
-            "sync_s": _a(sync_s), "load_step_max_pct": _a(50.0), "cos_phi_r": _a(0.8),
-            "xd_sat": _a(2.0), "excitation": "avr_pmg", "neutral_earthing": "solid", **extra}
+    return {
+        "kind": "genset",
+        "governor": "droop",
+        "droop_pct": _a(4.0),
+        "q_droop_pct": _a(4.0),
+        "H_s": _a(1.5),
+        "T_g_s": _a(0.5),
+        "ramp_pu_per_s": _a(0.2),
+        "start_s": _a(start_s),
+        "sync_s": _a(sync_s),
+        "load_step_max_pct": _a(50.0),
+        "cos_phi_r": _a(0.8),
+        "xd_sat": _a(2.0),
+        "excitation": "avr_pmg",
+        "neutral_earthing": "solid",
+        **extra,
+    }
 
 
-def _island(*, units=None, sustained_h=4.0, k=None, scenarios=("planned",), rt=None,
-            bridge_s=600.0, fuel_h=None, rocof=1.0, qss=1.0, margin=0.0, blocks=None):
+def _island(
+    *,
+    units=None,
+    sustained_h=4.0,
+    k=None,
+    scenarios=("planned",),
+    rt=None,
+    bridge_s=600.0,
+    fuel_h=None,
+    rocof=1.0,
+    qss=1.0,
+    margin=0.0,
+    blocks=None,
+):
     """The I2b limits default slack enough that the I2a cases are sized by
     the I2a rows alone: the steady-island MVA row (all scenarios) at a 0
     margin is below every I2a answer."""
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True}} \
-        if units is None else units
+    units = (
+        {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True}}
+        if units is None
+        else units
+    )
     limits = dict(_LIMITS, rocof_hz_per_s=_a(rocof), qss_band_hz=_a(qss))
-    req = {"bridge_s": _a(bridge_s), "sustained_h": _a(sustained_h),
-           "rocof_window_ms": _a(500.0), "gfm_margin": _a(margin), "scenarios": list(scenarios),
-           "frequency_limits": {"transition": dict(limits), "steady_island": dict(limits)}}
+    req = {
+        "bridge_s": _a(bridge_s),
+        "sustained_h": _a(sustained_h),
+        "rocof_window_ms": _a(500.0),
+        "gfm_margin": _a(margin),
+        "scenarios": list(scenarios),
+        "frequency_limits": {"transition": dict(limits), "steady_island": dict(limits)},
+    }
     if blocks is not None:
         req["pickup_blocks"] = _a(list(blocks))
     if k is not None:
@@ -79,8 +125,20 @@ def _island(*, units=None, sustained_h=4.0, k=None, scenarios=("planned",), rt=N
     return validate_island_config({"units": units, "requirements": req})
 
 
-def _net(*, crit=10.0, hours=24, freq="1h", weight=None, gensets=(), max_hours=2.0,
-         eta=1.0, cyclic=True, soc_init=0.0, bess=True, grid_out=()):
+def _net(
+    *,
+    crit=10.0,
+    hours=24,
+    freq="1h",
+    weight=None,
+    gensets=(),
+    max_hours=2.0,
+    eta=1.0,
+    cyclic=True,
+    soc_init=0.0,
+    bess=True,
+    grid_out=(),
+):
     """One bus: a cheap grid supply, the critical load ``crit`` (MW, scalar
     or per snapshot), fixed gensets [(name, MW)] that never run in normal
     operation, and an extendable BESS ``bess``."""
@@ -92,23 +150,45 @@ def _net(*, crit=10.0, hours=24, freq="1h", weight=None, gensets=(), max_hours=2
     n.snapshot_weightings["generators"] = weight if weight is not None else step_h
     n.snapshot_weightings["stores"] = step_h
     n.add("Bus", "site")
-    n.add("Load", "crit", bus="site",
-          p_set=pd.Series(np.broadcast_to(crit, hours).astype(float), index=sns))
+    n.add(
+        "Load",
+        "crit",
+        bus="site",
+        p_set=pd.Series(np.broadcast_to(crit, hours).astype(float), index=sns),
+    )
     p_max = pd.Series(1.0, index=sns)
     p_max.iloc[list(grid_out)] = 0.0
-    n.add("Generator", "grid", bus="site", p_nom=1000.0, marginal_cost=10.0, p_max_pu=p_max)
+    n.add(
+        "Generator",
+        "grid",
+        bus="site",
+        p_nom=1000.0,
+        marginal_cost=10.0,
+        p_max_pu=p_max,
+    )
     for name, mw in gensets:
         n.add("Generator", name, bus="site", p_nom=mw, marginal_cost=1000.0)
     if bess:
-        n.add("StorageUnit", "bess", bus="site", p_nom_extendable=True, capital_cost=100.0,
-              max_hours=max_hours, efficiency_dispatch=eta, efficiency_store=1.0,
-              cyclic_state_of_charge=cyclic, state_of_charge_initial=soc_init)
+        n.add(
+            "StorageUnit",
+            "bess",
+            bus="site",
+            p_nom_extendable=True,
+            capital_cost=100.0,
+            max_hours=max_hours,
+            efficiency_dispatch=eta,
+            efficiency_store=1.0,
+            cyclic_state_of_charge=cyclic,
+            state_of_charge_initial=soc_init,
+        )
     return n
 
 
 def _solve(n, island, **kw):
-    status, cond = n.optimize(solver_name="highs",
-                              extra_functionality=island_extra_functionality(island, **kw))
+    status, cond = n.optimize(
+        solver_name="highs",
+        extra_functionality=island_extra_functionality(island, **kw),
+    )
     assert (status, cond) == ("ok", "optimal")
     return n
 
@@ -122,16 +202,24 @@ def _p_nom(n, name="bess"):
 
 def test_energy_row_binds():
     """10 MW for D = 4 h is 40 MWh; at 2 h of storage that is 20 MW."""
-    assert _p_nom(_solve(_net(max_hours=2.0), _island())) == pytest.approx(20.0, abs=TOL)
+    assert _p_nom(_solve(_net(max_hours=2.0), _island())) == pytest.approx(
+        20.0, abs=TOL
+    )
 
 
 def test_power_row_binds():
     """At 8 h of storage the energy needs only 5 MW; the 10 MW deficit needs 10."""
-    assert _p_nom(_solve(_net(max_hours=8.0), _island())) == pytest.approx(10.0, abs=TOL)
+    assert _p_nom(_solve(_net(max_hours=8.0), _island())) == pytest.approx(
+        10.0, abs=TOL
+    )
 
 
 def test_n_plus_0_genset_leaves_a_4_mw_deficit():
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True}, "g": _genset()}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g": _genset(),
+    }
     n = _solve(_net(gensets=[("g", 6.0)]), _island(units=units, k=0))
     assert _p_nom(n) == pytest.approx(8.0, abs=TOL)
     assert n.storage_units_t.state_of_charge["bess"].min() >= 16.0 - TOL
@@ -139,8 +227,12 @@ def test_n_plus_0_genset_leaves_a_4_mw_deficit():
 
 def test_n_plus_1_takes_out_the_largest_unit():
     """2 × 3 MW at N+1: G = 6 − 3 = 3, so the deficit is 7 MW and 28 MWh."""
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g1": _genset(), "g2": _genset()}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g1": _genset(),
+        "g2": _genset(),
+    }
     n = _solve(_net(gensets=[("g1", 3.0), ("g2", 3.0)]), _island(units=units, k=1))
     assert _p_nom(n) == pytest.approx(14.0, abs=TOL)
     assert n._island_facts["n_plus_k"] == 1
@@ -148,15 +240,28 @@ def test_n_plus_1_takes_out_the_largest_unit():
 
 def test_n_plus_1_takes_out_the_largest_of_unequal_units():
     """4 + 2 MW at N+1: G = 6 − 4 = 2, so 8 MW and 32 MWh (not 6 − 2)."""
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g1": _genset(), "g2": _genset()}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g1": _genset(),
+        "g2": _genset(),
+    }
     n = _solve(_net(gensets=[("g1", 4.0), ("g2", 2.0)]), _island(units=units, k=1))
     assert _p_nom(n) == pytest.approx(16.0, abs=TOL)
 
 
 def _extendable_genset(n, name, *, p_nom_max, p_nom_min=0.0, p_max_pu=1.0):
-    n.add("Generator", name, bus="site", p_nom_extendable=True, p_nom_min=p_nom_min,
-          p_nom_max=p_nom_max, capital_cost=1.0, marginal_cost=1000.0, p_max_pu=p_max_pu)
+    n.add(
+        "Generator",
+        name,
+        bus="site",
+        p_nom_extendable=True,
+        p_nom_min=p_nom_min,
+        p_nom_max=p_nom_max,
+        capital_cost=1.0,
+        marginal_cost=1000.0,
+        p_max_pu=p_max_pu,
+    )
 
 
 def test_an_extendable_genset_counts_as_its_unit_mw_in_n_plus_k():
@@ -164,27 +269,40 @@ def test_an_extendable_genset_counts_as_its_unit_mw_in_n_plus_k():
     U_max = 12, G = 10 − 12 = −2, so the deficit is 12 MW → 24 MW of BESS."""
     n = _net(gensets=[("g1", 10.0)])
     _extendable_genset(n, "gx", p_nom_max=0.0)
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g1": _genset(), "gx": _genset(unit_mw=_a(12.0))}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g1": _genset(),
+        "gx": _genset(unit_mw=_a(12.0)),
+    }
     assert _p_nom(_solve(n, _island(units=units, k=1))) == pytest.approx(24.0, abs=TOL)
 
 
 def test_an_extendable_genset_without_unit_mw_is_refused():
     n = _net(gensets=[("g1", 10.0)])
     _extendable_genset(n, "gx", p_nom_max=10.0)
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g1": _genset(), "gx": _genset()}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g1": _genset(),
+        "gx": _genset(),
+    }
     with pytest.raises(IslandRefusal, match="unit_mw"):
-        n.optimize(solver_name="highs",
-                   extra_functionality=island_extra_functionality(_island(units=units, k=1)))
+        n.optimize(
+            solver_name="highs",
+            extra_functionality=island_extra_functionality(_island(units=units, k=1)),
+        )
 
 
 def test_genset_availability_scales_its_capacity():
     """A built 6 MW genset at p_max_pu 0.5 carries 3 MW: deficit 7 → 14 MW."""
     n = _net()
     _extendable_genset(n, "gx", p_nom_min=6.0, p_nom_max=6.0, p_max_pu=0.5)
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "gx": _genset(unit_mw=_a(6.0))}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "gx": _genset(unit_mw=_a(6.0)),
+    }
     assert _p_nom(_solve(n, _island(units=units, k=0))) == pytest.approx(14.0, abs=TOL)
 
 
@@ -253,18 +371,37 @@ def test_each_investment_period_has_its_own_rows():
 def _ups_case(eta):
     n = _net(bess=False, gensets=[("g", 30.0)], crit=0.0)
     n.add("Load", "it", bus="site", p_set=20.0)
-    n.add("StorageUnit", "ups", bus="site", p_nom_extendable=True, capital_cost=100.0,
-          max_hours=1.0, efficiency_dispatch=eta, efficiency_store=1.0,
-          cyclic_state_of_charge=True)
-    units = {"ups": {"kind": "ups", "it_load": ["it"], "walk_in_s": _a(15.0),
-                     "f_window_hz": _a(2.0)},
-             "it": {"kind": "load", "critical": True}, "g": _genset()}
+    n.add(
+        "StorageUnit",
+        "ups",
+        bus="site",
+        p_nom_extendable=True,
+        capital_cost=100.0,
+        max_hours=1.0,
+        efficiency_dispatch=eta,
+        efficiency_store=1.0,
+        cyclic_state_of_charge=True,
+    )
+    units = {
+        "ups": {
+            "kind": "ups",
+            "it_load": ["it"],
+            "walk_in_s": _a(15.0),
+            "f_window_hz": _a(2.0),
+        },
+        "it": {"kind": "load", "critical": True},
+        "g": _genset(),
+    }
     # ups_bridged, so the UPS bridge applies (I2b's matrix); one 1 MW block
     # leaves the 30 MW genset's pickup, RoCoF and droop rows slack.
-    return _solve(n, _island(units=units, k=0, scenarios=("ups_bridged",), blocks=[1.0]))
+    return _solve(
+        n, _island(units=units, k=0, scenarios=("ups_bridged",), blocks=[1.0])
+    )
 
 
-@pytest.mark.parametrize("eta,need", [(1.0, 20.0 * 600 / 3600), (0.95, 20.0 * 600 / 3600 / 0.95)])
+@pytest.mark.parametrize(
+    "eta,need", [(1.0, 20.0 * 600 / 3600), (0.95, 20.0 * 600 / 3600 / 0.95)]
+)
 def test_ups_holds_the_bridge_energy_at_every_hour(eta, need):
     """20 MW of IT for 600 s: 3.33 MWh at η 1, 3.51 MWh at η 0.95."""
     n = _ups_case(eta)
@@ -276,17 +413,25 @@ def test_seamless_gfm_bridge_adds_to_the_window_in_one_row():
     """A 10 MW step with start + sync of 15 s: B = 10·15/3600 = 0.0417 MWh,
     on top of the 40 MWh window in the same row (separate rows would give
     max(40, 0.0417) = 40)."""
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g": _genset(start_s=10.0, sync_s=5.0)}
-    n = _solve(_net(gensets=[("g", 0.0)]),
-               _island(units=units, k=0, scenarios=("seamless",), rocof=1e6, qss=1e6),
-               delta_p_plus=10.0)
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g": _genset(start_s=10.0, sync_s=5.0),
+    }
+    n = _solve(
+        _net(gensets=[("g", 0.0)]),
+        _island(units=units, k=0, scenarios=("seamless",), rocof=1e6, qss=1e6),
+        delta_p_plus=10.0,
+    )
     assert _p_nom(n) == pytest.approx((40.0 + 10.0 * 15.0 / 3600.0) / 2.0, abs=TOL)
 
 
 def test_planned_islanding_holds_no_gfm_bridge():
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g": _genset(start_s=10.0, sync_s=5.0)}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g": _genset(start_s=10.0, sync_s=5.0),
+    }
     n = _solve(_net(gensets=[("g", 0.0)]), _island(units=units, k=0), delta_p_plus=10.0)
     assert _p_nom(n) == pytest.approx(20.0, abs=TOL)
 
@@ -299,8 +444,23 @@ def test_fuel_store_holds_the_autonomy_at_the_critical_peak():
     24 h is 240 MWh of electricity, 600 MWh of fuel."""
     n = _net(bess=False)
     n.add("Bus", "fuel")
-    n.add("Link", "g", bus0="fuel", bus1="site", p_nom=25.0, efficiency=0.4, marginal_cost=1000.0)
-    n.add("Store", "tank", bus="fuel", e_nom_extendable=True, capital_cost=1.0, e_cyclic=True)
+    n.add(
+        "Link",
+        "g",
+        bus0="fuel",
+        bus1="site",
+        p_nom=25.0,
+        efficiency=0.4,
+        marginal_cost=1000.0,
+    )
+    n.add(
+        "Store",
+        "tank",
+        bus="fuel",
+        e_nom_extendable=True,
+        capital_cost=1.0,
+        e_cyclic=True,
+    )
     units = {"crit": {"kind": "load", "critical": True}, "g": _genset()}
     n = _solve(n, _island(units=units, k=0, fuel_h=24.0))
     assert float(n.stores.at["tank", "e_nom_opt"]) == pytest.approx(600.0, abs=TOL)
@@ -317,15 +477,17 @@ def test_template_fuel_is_not_checked_and_the_template_still_solves():
     assert n._island_facts["n_plus_k"] == 1
     it = n.loads_t.p_set["it_load"]
     soc_before = n.storage_units_t.state_of_charge["ups_battery"].shift(
-        1, fill_value=n.storage_units_t.state_of_charge["ups_battery"].iloc[-1])
+        1, fill_value=n.storage_units_t.state_of_charge["ups_battery"].iloc[-1]
+    )
     assert (soc_before * 0.95 >= it * 600.0 / 3600.0 - TOL).all()
 
 
 # ── where the rows run ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("strategy,sclopf", [("rolling", False), ("full", True),
-                                             ("myopic", False)])
+@pytest.mark.parametrize(
+    "strategy,sclopf", [("rolling", False), ("full", True), ("myopic", False)]
+)
 def test_rolling_scopf_and_myopic_are_refused_with_a_reason(strategy, sclopf):
     reason = strategy_refusal(solve_strategy=strategy, sclopf=sclopf)
     assert reason and "island" in reason
@@ -338,8 +500,10 @@ def test_the_plain_solve_is_allowed():
 def test_constraints_off_leave_the_lp_untouched():
     """Q5: the rows are opt-in. Off, the wrapper hands back the same
     callback, so every template solves exactly as before."""
+
     def user_fn(n, sns):
         pass
+
     for tid in sorted(T.BUILDERS):
         n = T.BUILDERS[tid]()
         assert _wrap_with_island(n, user_fn, SolverConfig()) is user_fn
@@ -367,8 +531,13 @@ def _run(n, cfg, monkeypatch, island):
     PyPSAService.set_network(n)
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     status, condition = solver_service.run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(), log_q,
-        state_update=lambda **kw: None)
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        log_q,
+        state_update=lambda **kw: None,
+    )
     lines = []
     while not log_q.empty():
         lines.append(str(log_q.get()))
@@ -385,8 +554,12 @@ def test_run_simulation_refuses_a_rolling_solve_with_the_reason(monkeypatch):
 
 def test_run_simulation_builds_the_rows_on_the_plain_solve(monkeypatch):
     n = _net(max_hours=2.0)
-    n.storage_units.at["bess", "p_nom_max"] = 100.0   # the app's preflight wants a finite bound
-    status, condition, _ = _run(n, SolverConfig(island_constraints=True), monkeypatch, _island())
+    n.storage_units.at["bess", "p_nom_max"] = (
+        100.0  # the app's preflight wants a finite bound
+    )
+    status, condition, _ = _run(
+        n, SolverConfig(island_constraints=True), monkeypatch, _island()
+    )
     assert status in ("ok", "optimal"), condition
     assert _p_nom(n) == pytest.approx(20.0, abs=TOL)
 
@@ -406,7 +579,10 @@ def test_a_solve_with_nothing_extendable_skips_the_rows():
     """The rows are a sizing standard: with nothing to buy, they would only
     make an as-built dispatch infeasible."""
     n = _solve(_fixed_too_small(), _island())
-    assert n._island_facts["skipped"] == "dispatch-only: nothing the rows can size is extendable"
+    assert (
+        n._island_facts["skipped"]
+        == "dispatch-only: nothing the rows can size is extendable"
+    )
     assert not any(c.startswith("Island-") for c in n.model.constraints)
 
 
@@ -432,22 +608,44 @@ def test_extendable_assets_the_rows_cannot_buy_do_not_make_a_sizing_solve():
     """An extendable PV (not a genset, not ride-through storage) cannot hold
     the reserve, so the solve is still dispatch-only for the rows."""
     n = _fixed_too_small()
-    n.add("Generator", "pv", bus="site", p_nom_extendable=True, capital_cost=1.0,
-          p_nom_max=10.0, marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "pv",
+        bus="site",
+        p_nom_extendable=True,
+        capital_cost=1.0,
+        p_nom_max=10.0,
+        marginal_cost=0.0,
+    )
     n = _solve(n, _island())
-    assert n._island_facts["skipped"] == "dispatch-only: nothing the rows can size is extendable"
+    assert (
+        n._island_facts["skipped"]
+        == "dispatch-only: nothing the rows can size is extendable"
+    )
 
 
 def test_a_genset_built_later_does_not_count_in_an_earlier_period():
     """A 10 MW genset built for 2040 is no help in 2030: the 2030 deficit is
     the whole 10 MW, so 40 MWh → 20 MW of BESS (0 if it were counted)."""
     n = _net()
-    n.add("Generator", "gx", bus="site", p_nom_extendable=True, p_nom_min=10.0,
-          p_nom_max=10.0, capital_cost=1.0, marginal_cost=1000.0, build_year=2040,
-          lifetime=100)
+    n.add(
+        "Generator",
+        "gx",
+        bus="site",
+        p_nom_extendable=True,
+        p_nom_min=10.0,
+        p_nom_max=10.0,
+        capital_cost=1.0,
+        marginal_cost=1000.0,
+        build_year=2040,
+        lifetime=100,
+    )
     n.set_investment_periods([2030, 2040])
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "gx": _genset(unit_mw=_a(10.0))}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "gx": _genset(unit_mw=_a(10.0)),
+    }
     n = _solve(n, _island(units=units, k=0))
     assert _p_nom(n) == pytest.approx(20.0, abs=TOL)
 
@@ -470,28 +668,44 @@ def test_non_cyclic_soc_carries_into_the_next_period():
 def test_a_fixed_genset_counts_its_unit_mw_in_n_plus_k():
     """A fixed 40 MW Generator standing for 4 × 10 MW: N+1 takes out 10 MW,
     not 40. Deficit 50 − 30 = 20 MW → 80 MWh → 40 MW of BESS."""
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "fleet": _genset(unit_mw=_a(10.0)), "spare": _genset()}
-    n = _solve(_net(crit=50.0, gensets=[("fleet", 40.0), ("spare", 0.0)]),
-               _island(units=units, k=1))
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "fleet": _genset(unit_mw=_a(10.0)),
+        "spare": _genset(),
+    }
+    n = _solve(
+        _net(crit=50.0, gensets=[("fleet", 40.0), ("spare", 0.0)]),
+        _island(units=units, k=1),
+    )
     assert _p_nom(n) == pytest.approx(40.0, abs=TOL)
 
 
 def test_names_the_network_lacks_are_recorded_and_warned():
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g": _genset(), "g9": _genset()}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g": _genset(),
+        "g9": _genset(),
+    }
     said = []
     n = _net(gensets=[("g", 6.0)])
-    status, _ = n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(
-        _island(units=units, k=0), emit=said.append))
+    status, _ = n.optimize(
+        solver_name="highs",
+        extra_functionality=island_extra_functionality(
+            _island(units=units, k=0), emit=said.append
+        ),
+    )
     assert n._island_facts["missing"] == {"genset": ["g9"]}
     assert any("g9" in s for s in said)
 
 
 def test_a_period_shorter_than_the_window_is_a_refusal_not_a_crash():
     with pytest.raises(IslandRefusal, match="sustained_h"):
-        _net().optimize(solver_name="highs",
-                        extra_functionality=island_extra_functionality(_island(sustained_h=48.0)))
+        _net().optimize(
+            solver_name="highs",
+            extra_functionality=island_extra_functionality(_island(sustained_h=48.0)),
+        )
 
 
 def test_one_snapshot_cannot_define_the_ride_through_step():
@@ -501,7 +715,8 @@ def test_one_snapshot_cannot_define_the_ride_through_step():
     with pytest.raises(IslandRefusal, match="at least two snapshots"):
         _net(hours=1).optimize(
             solver_name="highs",
-            extra_functionality=island_extra_functionality(_island(sustained_h=1.0)))
+            extra_functionality=island_extra_functionality(_island(sustained_h=1.0)),
+        )
 
 
 def test_uneven_snapshot_spacing_is_refused():
@@ -509,11 +724,14 @@ def test_uneven_snapshot_spacing_is_refused():
     is d·Δ over D = sustained_h/Δ snapshots; the wrong Δ mis-sizes the
     reserve."""
     n = _net(hours=3)
-    n.set_snapshots(pd.to_datetime([
-        "2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"]))
+    n.set_snapshots(
+        pd.to_datetime(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"])
+    )
     with pytest.raises(IslandRefusal, match="evenly spaced"):
-        n.optimize(solver_name="highs",
-                   extra_functionality=island_extra_functionality(_island(sustained_h=1.0)))
+        n.optimize(
+            solver_name="highs",
+            extra_functionality=island_extra_functionality(_island(sustained_h=1.0)),
+        )
 
 
 def test_a_window_that_is_not_a_whole_number_of_snapshots_is_refused():
@@ -522,20 +740,30 @@ def test_a_window_that_is_not_a_whole_number_of_snapshots_is_refused():
     with pytest.raises(IslandRefusal, match="whole number"):
         _net(hours=4).optimize(
             solver_name="highs",
-            extra_functionality=island_extra_functionality(_island(sustained_h=1.5)))
+            extra_functionality=island_extra_functionality(_island(sustained_h=1.5)),
+        )
 
 
 def test_pf_runs_and_scopf_without_branches_are_not_refused():
     """A power flow never builds the LP, and SCOPF with no branch selected
     falls back to the plain solve."""
+
     def fn(n, sns):
         pass
+
     island = _island()
-    assert _wrap_with_island(_net(), fn, SolverConfig(island_constraints=True, mode="pf",
-                                                       solve_strategy="rolling"),
-                             island=island) is fn
-    wrapped = _wrap_with_island(_net(), fn, SolverConfig(island_constraints=True, sclopf=True),
-                                island=island)
+    assert (
+        _wrap_with_island(
+            _net(),
+            fn,
+            SolverConfig(island_constraints=True, mode="pf", solve_strategy="rolling"),
+            island=island,
+        )
+        is fn
+    )
+    wrapped = _wrap_with_island(
+        _net(), fn, SolverConfig(island_constraints=True, sclopf=True), island=island
+    )
     assert wrapped is not fn
 
 
@@ -544,6 +772,7 @@ def test_an_operational_re_solve_does_not_read_the_sidecar(monkeypatch):
 
     def boom():
         raise AssertionError("the sidecar was read")
+
     monkeypatch.setattr(island_mod, "load_project_island", boom)
     n = _net()
     n._ic_operational = True
@@ -552,13 +781,19 @@ def test_an_operational_re_solve_does_not_read_the_sidecar(monkeypatch):
 
 def test_a_flat_delta_p_plus_series_lines_up_with_investment_periods():
     """ΔP⁺ given on plain timestamps still reaches both periods' bridge."""
-    units = {"bess": dict(_BESS), "crit": {"kind": "load", "critical": True},
-             "g": _genset(start_s=10.0, sync_s=5.0)}
+    units = {
+        "bess": dict(_BESS),
+        "crit": {"kind": "load", "critical": True},
+        "g": _genset(start_s=10.0, sync_s=5.0),
+    }
     n = _net(gensets=[("g", 0.0)])
     step = pd.Series(10.0, index=n.snapshots)
     n.set_investment_periods([2030, 2040])
-    n = _solve(n, _island(units=units, k=0, scenarios=("seamless",), rocof=1e6, qss=1e6),
-               delta_p_plus=step)
+    n = _solve(
+        n,
+        _island(units=units, k=0, scenarios=("seamless",), rocof=1e6, qss=1e6),
+        delta_p_plus=step,
+    )
     assert _p_nom(n) == pytest.approx((40.0 + 10.0 * 15.0 / 3600.0) / 2.0, abs=TOL)
     assert n._island_facts["seamless_bridge"] == "held"
 
@@ -588,20 +823,52 @@ def test_the_initial_soc_is_credited_once_at_the_start_of_the_horizon():
 # at 1e6, a 0 MVA margin, no critical load), so one row sizes the BESS.
 
 SLACK = {"rocof": 1e6, "qss": 1e6}
-_VSM = {"kind": "bess", "control": "gfm_vsm", "pf_rated": _a(1.0), "droop_pct": _a(4.0),
-        "q_droop_pct": _a(4.0), "H_v_s": _a(4.0), "i_max_pu": _a(1.2), "k_gfm_min": _a(1.0)}
-_FW_PV = {"kind": "pv", "control": "gfl_fw", "pf_rated": _a(0.95), "fw_k_mw_per_hz": _a(10.0),
-          "fw_deadband_hz": _a(0.2), "fw_delay_s": _a(0.5), "fw_ramp_mw_per_s": _a(2.0),
-          "fw_p_limit_mw": _a(4.0)}
+_VSM = {
+    "kind": "bess",
+    "control": "gfm_vsm",
+    "pf_rated": _a(1.0),
+    "droop_pct": _a(4.0),
+    "q_droop_pct": _a(4.0),
+    "H_v_s": _a(4.0),
+    "i_max_pu": _a(1.2),
+    "k_gfm_min": _a(1.0),
+}
+_FW_PV = {
+    "kind": "pv",
+    "control": "gfl_fw",
+    "pf_rated": _a(0.95),
+    "fw_k_mw_per_hz": _a(10.0),
+    "fw_deadband_hz": _a(0.2),
+    "fw_delay_s": _a(0.5),
+    "fw_ramp_mw_per_s": _a(2.0),
+    "fw_p_limit_mw": _a(4.0),
+}
 
 
 def _ups(walk_in_s=20.0, transfers=True):
-    return {"kind": "ups", "it_load": ["it"], "walk_in_s": _a(walk_in_s), "f_window_hz": _a(2.0),
-            "transfers_on_islanding": transfers}
+    return {
+        "kind": "ups",
+        "it_load": ["it"],
+        "walk_in_s": _a(walk_in_s),
+        "f_window_hz": _a(2.0),
+        "transfers_on_islanding": transfers,
+    }
 
 
-def _hub(*, load=0.0, crit=0.0, it=0.0, pv=0.0, hours=4, export=False, gensets=(),
-         bess_hours=4.0, ups_mw=None, ups_extendable=False, extra_storage=()):
+def _hub(
+    *,
+    load=0.0,
+    crit=0.0,
+    it=0.0,
+    pv=0.0,
+    hours=4,
+    export=False,
+    gensets=(),
+    bess_hours=4.0,
+    ups_mw=None,
+    ups_extendable=False,
+    extra_storage=(),
+):
     """``gensets``: [(name, MW)] fixed, never dispatched (marginal 1000);
     ``ups_mw`` adds a UPS StorageUnit of that rating (fixed, or pinned by
     p_nom_min = p_nom_max when ``ups_extendable``)."""
@@ -609,7 +876,14 @@ def _hub(*, load=0.0, crit=0.0, it=0.0, pv=0.0, hours=4, export=False, gensets=(
     n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
     n.add("Bus", "grid")
     n.add("Bus", "site")
-    n.add("Generator", "supply", bus="grid", p_nom=1000.0, p_min_pu=-1.0, marginal_cost=10.0)
+    n.add(
+        "Generator",
+        "supply",
+        bus="grid",
+        p_nom=1000.0,
+        p_min_pu=-1.0,
+        marginal_cost=10.0,
+    )
     n.add("Link", "imp", bus0="grid", bus1="site", p_nom=1000.0, efficiency=1.0)
     n.links["eh_role"] = ""
     n.links.at["imp", "eh_role"] = "grid_import"
@@ -623,15 +897,38 @@ def _hub(*, load=0.0, crit=0.0, it=0.0, pv=0.0, hours=4, export=False, gensets=(
         n.add("Generator", "pv", bus="site", p_nom=pv, p_min_pu=1.0, p_max_pu=1.0)
     for name, mw in gensets:
         n.add("Generator", name, bus="site", p_nom=mw, marginal_cost=1000.0)
-    n.add("StorageUnit", "bess", bus="site", p_nom_extendable=True, capital_cost=100.0,
-          max_hours=bess_hours, cyclic_state_of_charge=True)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        p_nom_extendable=True,
+        capital_cost=100.0,
+        max_hours=bess_hours,
+        cyclic_state_of_charge=True,
+    )
     if ups_mw is not None:
-        kw = (dict(p_nom_extendable=True, p_nom_min=ups_mw, p_nom_max=ups_mw)
-              if ups_extendable else dict(p_nom=ups_mw))
-        n.add("StorageUnit", "ups", bus="site", max_hours=1.0, cyclic_state_of_charge=True, **kw)
+        kw = (
+            dict(p_nom_extendable=True, p_nom_min=ups_mw, p_nom_max=ups_mw)
+            if ups_extendable
+            else dict(p_nom=ups_mw)
+        )
+        n.add(
+            "StorageUnit",
+            "ups",
+            bus="site",
+            max_hours=1.0,
+            cyclic_state_of_charge=True,
+            **kw,
+        )
     for name, mw, hours_ in extra_storage:
-        n.add("StorageUnit", name, bus="site", p_nom=mw, max_hours=hours_,
-              cyclic_state_of_charge=True)
+        n.add(
+            "StorageUnit",
+            name,
+            bus="site",
+            p_nom=mw,
+            max_hours=hours_,
+            cyclic_state_of_charge=True,
+        )
     return n
 
 
@@ -651,8 +948,12 @@ def _units(*, bess=_BESS, ups=None, gensets=None, pv=None, extra=None):
 
 def _seamless(units, **kw):
     kw = {**SLACK, "sustained_h": 1.0, "bridge_s": 1.0, **kw}
-    return _island(units=units, k=kw.pop("k", 0), scenarios=kw.pop("scenarios", ("seamless",)),
-                   **kw)
+    return _island(
+        units=units,
+        k=kw.pop("k", 0),
+        scenarios=kw.pop("scenarios", ("seamless",)),
+        **kw,
+    )
 
 
 # ── (b↑) upward headroom at t = 0⁺ ─────────────────────────────────────────
@@ -671,7 +972,11 @@ def test_a_late_walk_in_transfer_relieves_the_step():
     (20 s ≥ 10 + 5 s): ΔP⁺ = 10 − 6 = 4 MW. With the event rows the 6 MW IT
     load, the largest load, is E2's step: 6 MW."""
     island = _seamless(_units(ups=_ups(walk_in_s=20.0), gensets={"g": _genset()}))
-    n = _solve(_hub(load=4.0, it=6.0, ups_mw=10.0, gensets=[("g", 0.0)]), island, event_rows=False)
+    n = _solve(
+        _hub(load=4.0, it=6.0, ups_mw=10.0, gensets=[("g", 0.0)]),
+        island,
+        event_rows=False,
+    )
     assert _p_nom(n) == pytest.approx(4.0, abs=TOL)
     n = _solve(_hub(load=4.0, it=6.0, ups_mw=10.0, gensets=[("g", 0.0)]), island)
     assert _p_nom(n) == pytest.approx(6.0, abs=TOL)
@@ -680,7 +985,11 @@ def test_a_late_walk_in_transfer_relieves_the_step():
 def test_a_walk_in_exactly_at_the_join_counts_as_late():
     """ΔP⁺ = 4 MW as above; the event rows' E2 (the 6 MW IT load) makes it 6."""
     island = _seamless(_units(ups=_ups(walk_in_s=15.0), gensets={"g": _genset()}))
-    n = _solve(_hub(load=4.0, it=6.0, ups_mw=10.0, gensets=[("g", 0.0)]), island, event_rows=False)
+    n = _solve(
+        _hub(load=4.0, it=6.0, ups_mw=10.0, gensets=[("g", 0.0)]),
+        island,
+        event_rows=False,
+    )
     assert _p_nom(n) == pytest.approx(4.0, abs=TOL)
     n = _solve(_hub(load=4.0, it=6.0, ups_mw=10.0, gensets=[("g", 0.0)]), island)
     assert _p_nom(n) == pytest.approx(6.0, abs=TOL)
@@ -695,13 +1004,17 @@ def test_an_early_walk_in_gives_no_relief():
 
 
 @pytest.mark.parametrize("ups_mw,headroom", [(4.0, 6.0), (8.0, 4.0)])
-def test_extendable_ups_relief_is_the_smaller_of_its_load_and_its_rating(ups_mw, headroom):
+def test_extendable_ups_relief_is_the_smaller_of_its_load_and_its_rating(
+    ups_mw, headroom
+):
     """L_it 6 MW. An extendable UPS of 4 MW relieves X = 4 (headroom 6);
     one of 8 MW relieves X = L_it = 6 (headroom 4). With the event rows E2's
     step, the 6 MW IT load, holds the BESS at 6 MW in both."""
     island = _seamless(_units(ups=_ups(walk_in_s=20.0), gensets={"g": _genset()}))
     for event_rows, want in ((False, headroom), (True, 6.0)):
-        n = _hub(load=4.0, it=6.0, ups_mw=ups_mw, ups_extendable=True, gensets=[("g", 0.0)])
+        n = _hub(
+            load=4.0, it=6.0, ups_mw=ups_mw, ups_extendable=True, gensets=[("g", 0.0)]
+        )
         n = _solve(n, island, event_rows=event_rows)
         assert _p_nom(n) == pytest.approx(want, abs=TOL)
         assert _p_nom(n, "ups") == pytest.approx(ups_mw, abs=TOL)
@@ -717,14 +1030,18 @@ def test_a_spinning_genset_adds_headroom_and_burns_its_minimum_load():
     event rows the 10 MW load is also E2's step: 10 − 3 = 7 MW. Cold, the
     BESS needs 10 MW and the genset never runs."""
     units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
-    n = _solve(_hub(load=10.0, gensets=[("g", 6.0)]), _seamless(units), event_rows=False)
+    n = _solve(
+        _hub(load=10.0, gensets=[("g", 6.0)]), _seamless(units), event_rows=False
+    )
     assert _p_nom(n) == pytest.approx(5.2, abs=TOL)
     assert (n.generators_t.p["g"] >= 1.8 - TOL).all()
     n = _solve(_hub(load=10.0, gensets=[("g", 6.0)]), _seamless(units))
     assert _p_nom(n) == pytest.approx(7.0, abs=TOL)
     assert (n.generators_t.p["g"] >= 1.8 - TOL).all()
-    cold = _solve(_hub(load=10.0, gensets=[("g", 6.0)]),
-                  _seamless(_units(gensets={"g": _genset()})))
+    cold = _solve(
+        _hub(load=10.0, gensets=[("g", 6.0)]),
+        _seamless(_units(gensets={"g": _genset()})),
+    )
     assert _p_nom(cold) == pytest.approx(10.0, abs=TOL)
     assert cold.generators_t.p["g"].abs().max() <= TOL
 
@@ -732,15 +1049,19 @@ def test_a_spinning_genset_adds_headroom_and_burns_its_minimum_load():
 def test_the_minimum_load_row_holds_in_every_scenario():
     """Spinning without seamless still burns the minimum load (planned)."""
     units = _units(gensets={"g": _genset(spinning=True, p_min_pu=_a(0.3))})
-    n = _solve(_hub(load=10.0, gensets=[("g", 6.0)]), _seamless(units, scenarios=("planned",)))
+    n = _solve(
+        _hub(load=10.0, gensets=[("g", 6.0)]), _seamless(units, scenarios=("planned",))
+    )
     assert (n.generators_t.p["g"] >= 1.8 - TOL).all()
 
 
 def test_ups_bridged_has_no_headroom_row():
     """Under ups_bridged the bus goes dead: no BESS headroom is bought."""
     units = _units(gensets={"g": _genset()})
-    n = _solve(_hub(load=10.0, gensets=[("g", 20.0)]),
-               _seamless(units, scenarios=("ups_bridged",), blocks=[1.0]))
+    n = _solve(
+        _hub(load=10.0, gensets=[("g", 20.0)]),
+        _seamless(units, scenarios=("ups_bridged",), blocks=[1.0]),
+    )
     assert _p_nom(n) == pytest.approx(0.0, abs=TOL)
 
 
@@ -775,8 +1096,10 @@ def test_the_qss_export_step_counts_only_late_transfers():
     qss export step is 4 MW, not 10. Band 0.5 Hz, R 4 %: p/2·0.5 ≥ 4 → 16
     (counting the early UPS would give 40; the 0⁺ power row gives 10)."""
     n = _hub(pv=10.0, it=6.0, export=True, ups_mw=10.0, gensets=[("g", 0.0)])
-    n = _solve(n, _seamless(_units(ups=_ups(walk_in_s=10.0), gensets={"g": _genset()}),
-                            qss=0.5))
+    n = _solve(
+        n,
+        _seamless(_units(ups=_ups(walk_in_s=10.0), gensets={"g": _genset()}), qss=0.5),
+    )
     assert _p_nom(n) == pytest.approx(16.0, abs=TOL)
 
 
@@ -828,8 +1151,12 @@ def test_pickup_blocks_too_large_for_fixed_gensets_are_refused():
     n = _hub(gensets=[("g1", 4.0), ("g2", 4.0)])
     units = _units(gensets={"g1": _genset(), "g2": _genset()})
     with pytest.raises(IslandRefusal, match="pickup"):
-        n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(
-            _seamless(units, scenarios=("ups_bridged",), blocks=[3.0], k=1)))
+        n.optimize(
+            solver_name="highs",
+            extra_functionality=island_extra_functionality(
+                _seamless(units, scenarios=("ups_bridged",), blocks=[3.0], k=1)
+            ),
+        )
 
 
 # ── (c) grid-forming MVA ────────────────────────────────────────────────────
@@ -848,7 +1175,9 @@ def test_gfm_mva_in_the_steady_island_counts_every_genset():
     11 − 5 = 6 MVA to the BESS: 5.7 MW. A separate, fixed ride-through
     store carries (a)."""
     rt = {"kind": "bess", "control": "gfl_pq", "pf_rated": _a(0.95)}
-    n = _hub(crit=10.0, pv=10.0, gensets=[("g", 4.0)], extra_storage=[("rt", 100.0, 10.0)])
+    n = _hub(
+        crit=10.0, pv=10.0, gensets=[("g", 4.0)], extra_storage=[("rt", 100.0, 10.0)]
+    )
     units = _units(gensets={"g": _genset()}, extra={"rt": rt})
     n = _solve(n, _seamless(units, scenarios=("planned",), margin=0.1, rt=["rt"]))
     assert _p_nom(n) == pytest.approx(6.0 * 0.95, abs=TOL)
@@ -862,8 +1191,12 @@ def test_seamless_with_no_former_at_the_instant_is_refused():
     _extendable_genset(n, "gx", p_nom_max=10.0)
     units = _units(bess=None, gensets={"g": _genset(), "gx": _genset(unit_mw=_a(10.0))})
     with pytest.raises(IslandRefusal, match="grid-forming"):
-        n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(
-            _seamless(units, margin=0.1)))
+        n.optimize(
+            solver_name="highs",
+            extra_functionality=island_extra_functionality(
+                _seamless(units, margin=0.1)
+            ),
+        )
 
 
 # ── (d) RoCoF ───────────────────────────────────────────────────────────────
@@ -912,8 +1245,12 @@ def test_rocof_under_ups_bridged_takes_the_largest_block_at_n_plus_1():
     2·(1.875·(10 + p) − 1.875·10) ≥ 150 → p = 40."""
     n = _hub(gensets=[("g1", 10.0)])
     _extendable_genset(n, "gx", p_nom_max=100.0)
-    units = _units(bess=None, gensets={"g1": _genset(), "gx": _genset(unit_mw=_a(10.0))})
-    n = _solve(n, _seamless(units, scenarios=("ups_bridged",), blocks=[3.0], k=1, rocof=1.0))
+    units = _units(
+        bess=None, gensets={"g1": _genset(), "gx": _genset(unit_mw=_a(10.0))}
+    )
+    n = _solve(
+        n, _seamless(units, scenarios=("ups_bridged",), blocks=[3.0], k=1, rocof=1.0)
+    )
     assert float(n.generators.at["gx", "p_nom_opt"]) == pytest.approx(40.0, abs=TOL)
 
 
@@ -944,7 +1281,9 @@ def test_qss_under_ups_bridged_takes_the_largest_block():
     n = _hub(gensets=[("g1", 2.0)])
     _extendable_genset(n, "gx", p_nom_max=100.0)
     units = _units(bess=None, gensets={"g1": _genset(), "gx": _genset(unit_mw=_a(2.0))})
-    n = _solve(n, _seamless(units, scenarios=("ups_bridged",), blocks=[4.0], k=1, qss=0.5))
+    n = _solve(
+        n, _seamless(units, scenarios=("ups_bridged",), blocks=[4.0], k=1, qss=0.5)
+    )
     assert float(n.generators.at["gx", "p_nom_opt"]) == pytest.approx(16.0, abs=TOL)
 
 
@@ -966,8 +1305,12 @@ def test_a_gfm_store_outside_ride_through_holds_the_bridge_in_its_own_row():
     it holds B = ΔP⁺·15 s = 10·15/3600 MWh in a row of its own. At 0.001 h
     of storage that is 41.67 MW (headroom alone gives 10)."""
     rt = {"kind": "bess", "control": "gfl_pq", "pf_rated": _a(0.95)}
-    n = _hub(load=10.0, gensets=[("g", 0.0)], bess_hours=0.001,
-             extra_storage=[("rt", 100.0, 10.0)])
+    n = _hub(
+        load=10.0,
+        gensets=[("g", 0.0)],
+        bess_hours=0.001,
+        extra_storage=[("rt", 100.0, 10.0)],
+    )
     units = _units(gensets={"g": _genset()}, extra={"rt": rt})
     n = _solve(n, _seamless(units, rt=["rt"]))
     assert _p_nom(n) == pytest.approx(10.0 * 15.0 / 3600.0 / 0.001, abs=1e-3)
@@ -986,7 +1329,9 @@ def test_planned_islanding_holds_no_ups_bridge():
 
 def test_planned_islanding_has_no_instant_rows():
     """planned: no headroom, RoCoF or qss row, so a 10 MW import buys no BESS."""
-    n = _solve(_hub(load=10.0), _seamless(_units(), scenarios=("planned",), rocof=1.0, qss=0.5))
+    n = _solve(
+        _hub(load=10.0), _seamless(_units(), scenarios=("planned",), rocof=1.0, qss=0.5)
+    )
     assert _p_nom(n) == pytest.approx(0.0, abs=TOL)
 
 
@@ -994,8 +1339,10 @@ def test_seamless_without_a_tagged_import_link_is_refused():
     n = _hub(load=10.0)
     n.links.at["imp", "eh_role"] = ""
     with pytest.raises(IslandRefusal, match="grid_import"):
-        n.optimize(solver_name="highs",
-                   extra_functionality=island_extra_functionality(_seamless(_units())))
+        n.optimize(
+            solver_name="highs",
+            extra_functionality=island_extra_functionality(_seamless(_units())),
+        )
 
 
 def test_import_efficiency_scales_the_step():
@@ -1028,9 +1375,13 @@ def test_template_islands_ups_bridged_in_5_mw_blocks():
     cfg = T.ISLAND_CONFIG["eh_datacenter"]["requirements"]
     assert cfg["scenarios"] == ["ups_bridged"]
     assert cfg["pickup_blocks"]["value"] == [5.0] * 11
-    n = _solve(T.build_eh_datacenter(), validate_island_config(T.ISLAND_CONFIG["eh_datacenter"]))
+    n = _solve(
+        T.build_eh_datacenter(),
+        validate_island_config(T.ISLAND_CONFIG["eh_datacenter"]),
+    )
     assert float(n.generators.at["genset_new", "p_nom_opt"]) == pytest.approx(
-        250.0 / 3.75 - 30.0, abs=1e-3)
+        250.0 / 3.75 - 30.0, abs=1e-3
+    )
     assert "Island-rocof-block" in n.model.constraints
 
 
@@ -1041,7 +1392,7 @@ def test_template_islands_ups_bridged_in_5_mw_blocks():
 # them. The toys pin each one: a second, fixed GFM battery ``b2`` beside the
 # extendable ``bess``, PV that must run, and no export.
 
-_EVENTS = {"blocks": [0.1]}      # a 0.1 MW pickup block keeps E2 out of the way
+_EVENTS = {"blocks": [0.1]}  # a 0.1 MW pickup block keeps E2 out of the way
 
 
 def _two_gfm_hub(*, pv, load, b2_mw):
@@ -1051,9 +1402,15 @@ def _two_gfm_hub(*, pv, load, b2_mw):
 
 
 def _two_gfm_units():
-    return _units(pv={"kind": "pv", "control": "gfl_qu", "pf_rated": _a(0.95),
-                      "qu_points": _a([[0.9, 0.33], [1.1, -0.33]])},
-                  extra={"b2": dict(_BESS)})
+    return _units(
+        pv={
+            "kind": "pv",
+            "control": "gfl_qu",
+            "pf_rated": _a(0.95),
+            "qu_points": _a([[0.9, 0.33], [1.1, -0.33]]),
+        },
+        extra={"b2": dict(_BESS)},
+    )
 
 
 def test_a_charging_batterys_trip_needs_the_other_former_to_absorb_it():
@@ -1063,13 +1420,22 @@ def test_a_charging_batterys_trip_needs_the_other_former_to_absorb_it():
     c_b2 = 6, so bess ≥ 6 MW. Without the event rows the fixed 6 MW b2 takes
     it all and no BESS is bought."""
     island = _seamless(_two_gfm_units(), **_EVENTS)
-    n = _solve(_two_gfm_hub(pv=6.0, load=[0.0, 0.0, 12.0, 12.0], b2_mw=6.0), island, event_rows=False)
+    n = _solve(
+        _two_gfm_hub(pv=6.0, load=[0.0, 0.0, 12.0, 12.0], b2_mw=6.0),
+        island,
+        event_rows=False,
+    )
     assert _p_nom(n) == pytest.approx(0.0, abs=TOL)
     n = _solve(_two_gfm_hub(pv=6.0, load=[0.0, 0.0, 12.0, 12.0], b2_mw=6.0), island)
     assert _p_nom(n) == pytest.approx(6.0, abs=TOL)
     rows = n._island_facts["instant"]["rows"]
-    assert {"Island-n1-down-b2", "Island-n1-down-bess", "Island-n1-up-b2", "Island-e2-up",
-            "Island-e5-up"} <= set(rows)
+    assert {
+        "Island-n1-down-b2",
+        "Island-n1-down-bess",
+        "Island-n1-up-b2",
+        "Island-e2-up",
+        "Island-e5-up",
+    } <= set(rows)
     assert n._island_facts["n1_no_former"] == []
 
 
@@ -1078,7 +1444,9 @@ def test_the_pv_lost_or_tripped_needs_up_headroom():
     and E3 (the PV tripping) both need 6 MW up. The fixed b2 gives 4, so the
     BESS gives 2. Without the event rows there is no import to lose: none."""
     island = _seamless(_two_gfm_units(), **_EVENTS)
-    n = _solve(_two_gfm_hub(pv=6.0, load=[6.0] * 4, b2_mw=4.0), island, event_rows=False)
+    n = _solve(
+        _two_gfm_hub(pv=6.0, load=[6.0] * 4, b2_mw=4.0), island, event_rows=False
+    )
     assert _p_nom(n) == pytest.approx(0.0, abs=TOL)
     n = _solve(_two_gfm_hub(pv=6.0, load=[6.0] * 4, b2_mw=4.0), island)
     assert _p_nom(n) == pytest.approx(2.0, abs=TOL)
@@ -1089,15 +1457,25 @@ def test_the_trip_of_the_only_former_gets_no_row_and_says_so():
     survives that, so it gets no N-1 row (the check judges it); the facts say
     so. The PV lost (E5, which covers the PV's own trip) still needs the
     BESS's up headroom."""
-    units = _units(pv={"kind": "pv", "control": "gfl_qu", "pf_rated": _a(0.95),
-                       "qu_points": _a([[0.9, 0.33], [1.1, -0.33]])})
+    units = _units(
+        pv={
+            "kind": "pv",
+            "control": "gfl_qu",
+            "pf_rated": _a(0.95),
+            "qu_points": _a([[0.9, 0.33], [1.1, -0.33]]),
+        }
+    )
     n = _hub(pv=6.0, hours=4)
     n.loads_t.p_set["load"] = pd.Series(6.0, index=n.snapshots)
     n = _solve(n, _seamless(units, **_EVENTS))
     rows = set(n._island_facts["instant"]["rows"])
     assert not any(r.startswith("Island-n1-") and r.endswith("-bess") for r in rows)
-    assert "Island-e5-up" in rows and "Island-n1-up-pv" not in rows    # E5 implies the PV's own trip
-    assert n._island_facts["n1_no_former"] == ["E3 of bess leaves no grid former: not sized"]
+    assert (
+        "Island-e5-up" in rows and "Island-n1-up-pv" not in rows
+    )  # E5 implies the PV's own trip
+    assert n._island_facts["n1_no_former"] == [
+        "E3 of bess leaves no grid former: not sized"
+    ]
     assert _p_nom(n) == pytest.approx(6.0, abs=TOL)
 
 
@@ -1116,15 +1494,22 @@ def test_an_event_the_site_cannot_hold_is_infeasible_and_the_diagnosis_names_the
         n = _two_gfm_hub(pv=3.0, load=[0.0, 0.0, 6.0, 6.0], b2_mw=2.0)
         n.storage_units.at["bess", "p_nom_max"] = 2.0
         return n
+
     island = _seamless(_two_gfm_units(), **_EVENTS)
     assert _solve(net(), island, event_rows=False) is not None
     n = net()
-    status, cond = n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(island))
+    status, cond = n.optimize(
+        solver_name="highs", extra_functionality=island_extra_functionality(island)
+    )
     assert status != "ok" and "infeasible" in str(cond).lower()
     log = queue.SimpleQueue()
     _diagnose_infeasibility(n, None, log)
     text = " ".join(log.get() for _ in range(log.qsize()))
-    assert "island rows are on" in text and "Island-n1-down-b2" in text and "Island-e2-up" in text
+    assert (
+        "island rows are on" in text
+        and "Island-n1-down-b2" in text
+        and "Island-e2-up" in text
+    )
 
 
 # ── E2 and the pickup order by criticality tier (grid-to-process ticket 08) ──
@@ -1140,7 +1525,10 @@ def _process_hub():
     n.add("Link", "outside", bus0="grid", bus1="prod", p_nom=1.0, efficiency=0.5)
     n.links["eh_process"] = n.links.index.isin(["unit", "flex", "outside"])
     n.links["criticality_tier"] = ""
-    n.links.loc[["unit", "flex"], "criticality_tier"] = ["process_critical", "process_flexible"]
+    n.links.loc[["unit", "flex"], "criticality_tier"] = [
+        "process_critical",
+        "process_flexible",
+    ]
     return n
 
 
@@ -1149,9 +1537,16 @@ def test_without_pickup_blocks_each_island_process_unit_is_a_load_step():
     battery's; a unit fed from the grid side is not picked up by the island, and explicit blocks replace them."""
     n = _solve(_process_hub(), _seamless(_units()))
     rows = set(n._island_facts["instant"]["rows"])
-    assert {"Island-e2-up-unit", "Island-e2-up-flex"} <= rows and "Island-e2-up-outside" not in rows
+    assert {
+        "Island-e2-up-unit",
+        "Island-e2-up-flex",
+    } <= rows and "Island-e2-up-outside" not in rows
     n = _solve(_process_hub(), _seamless(_units(), blocks=[0.1]))
-    assert not {r for r in n._island_facts["instant"]["rows"] if r.startswith("Island-e2-up-unit")}
+    assert not {
+        r
+        for r in n._island_facts["instant"]["rows"]
+        if r.startswith("Island-e2-up-unit")
+    }
 
 
 def test_the_pickup_sequence_runs_by_tier_then_size_then_name_from_the_solved_draw():
@@ -1159,27 +1554,40 @@ def test_the_pickup_sequence_runs_by_tier_then_size_then_name_from_the_solved_dr
 
     n = _process_hub()
     before = pickup_sequence(n)
-    assert [b["name"] for b in before][:3] == ["unit", "flex", "prod_load"]    # tiers, then Loads by size
+    assert [b["name"] for b in before][:3] == [
+        "unit",
+        "flex",
+        "prod_load",
+    ]  # tiers, then Loads by size
     assert [b["kind"] for b in before[2:]] == ["load"] * (len(before) - 2)
     assert {b["basis"] for b in before if b["kind"] == "process_unit"} == {"not_solved"}
     assert all(b["block_mw"] is None for b in before if b["kind"] == "process_unit")
-    n.links_t.p0 = pd.DataFrame({"unit": [3.0, 5.0, 1.0, 0.0], "flex": [12.0, 0.0, 0.0, 0.0]},
-                                index=n.snapshots)
+    n.links_t.p0 = pd.DataFrame(
+        {"unit": [3.0, 5.0, 1.0, 0.0], "flex": [12.0, 0.0, 0.0, 0.0]}, index=n.snapshots
+    )
     seq = pickup_sequence(n)
     assert [(b["name"], b["block_mw"], b["basis"]) for b in seq[:2]] == [
-        ("unit", 5.0, "solved_p0_max"), ("flex", 12.0, "solved_p0_max")]     # a tier outranks a size
+        ("unit", 5.0, "solved_p0_max"),
+        ("flex", 12.0, "solved_p0_max"),
+    ]  # a tier outranks a size
     assert "outside" not in {b["name"] for b in seq}
     n.links.loc["flex", "criticality_tier"] = "process_critical"
-    assert [b["name"] for b in pickup_sequence(n)[:2]] == ["flex", "unit"]        # same tier: largest first
+    assert [b["name"] for b in pickup_sequence(n)[:2]] == [
+        "flex",
+        "unit",
+    ]  # same tier: largest first
 
 
 def test_an_untiered_process_unit_is_picked_up_as_process_critical_and_flagged():
     from services.solver.island import pickup_sequence
 
     n = _process_hub()
-    n.links.loc["unit", "criticality_tier"] = "critcal"              # a typo is no tier
+    n.links.loc["unit", "criticality_tier"] = "critcal"  # a typo is no tier
     seq = pickup_sequence(n)
     (unit,) = [b for b in seq if b["name"] == "unit"]
     assert unit["flag"] == "tier_unset" and unit["tier"] == "critcal"
-    assert [b["name"] for b in seq][:2] == ["unit", "flex"]          # with process_critical, before flexible
+    assert [b["name"] for b in seq][:2] == [
+        "unit",
+        "flex",
+    ]  # with process_critical, before flexible
     assert all("flag" not in b for b in seq if b["name"] != "unit")

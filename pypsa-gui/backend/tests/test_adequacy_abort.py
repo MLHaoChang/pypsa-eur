@@ -24,6 +24,7 @@ plumbed":
 * **A stopped study's work survives** (F1g): the rows it measured reach the
   worksheet, and the assemblers do not `KeyError` on a partial result dict.
 """
+
 from __future__ import annotations
 
 import threading
@@ -40,15 +41,24 @@ from services.adequacy import sweep as SW
 
 # ── fixtures ────────────────────────────────────────────────────────────
 
+
 def _inputs(n_units=4, H=48, q=0.2):
-    units = tuple(M.__dict__["CoptUnit"](f"g{i}", 60.0, q, mttr_hours=24.0)
-                  if False else __import__(
-                      "services.adequacy.copt", fromlist=["CoptUnit"]).CoptUnit(
-                          f"g{i}", 60.0, q, mttr_hours=24.0)
-                  for i in range(n_units))
+    units = tuple(
+        M.__dict__["CoptUnit"](f"g{i}", 60.0, q, mttr_hours=24.0)
+        if False
+        else __import__("services.adequacy.copt", fromlist=["CoptUnit"]).CoptUnit(
+            f"g{i}", 60.0, q, mttr_hours=24.0
+        )
+        for i in range(n_units)
+    )
     res = np.full(H, 60.0 * n_units * 0.75)
-    return M.MCInputs(units=units, residual=res, weights=np.ones(H),
-                      periods=(("ALL", 0, H),), nyears=H / 8760.0)
+    return M.MCInputs(
+        units=units,
+        residual=res,
+        weights=np.ones(H),
+        periods=(("ALL", 0, H),),
+        nyears=H / 8760.0,
+    )
 
 
 class _CountingEvent:
@@ -66,6 +76,7 @@ class _CountingEvent:
 
 
 # ── F1f: the CRN contract ───────────────────────────────────────────────
+
 
 def test_F1f_the_flag_never_truncates_a_replay_evaluation(monkeypatch):
     """★ F1f. Every ELCC evaluation runs at the baseline's `n_samples`, even
@@ -114,9 +125,17 @@ def test_F1f_the_flag_never_truncates_a_replay_evaluation(monkeypatch):
     monkeypatch.setattr(M, "mc_adequacy", spy)
     monkeypatch.setattr(E, "mc_adequacy", spy)
 
-    row = E.elcc_of_removal(inp, nameplate_mw=60.0, seed=0, draws=8,
-                            exclude=frozenset({0}), cov_target=1e-9,
-                            max_draws=64, batch=8, stop_event=ev)
+    row = E.elcc_of_removal(
+        inp,
+        nameplate_mw=60.0,
+        seed=0,
+        draws=8,
+        exclude=frozenset({0}),
+        cov_target=1e-9,
+        max_draws=64,
+        batch=8,
+        stop_event=ev,
+    )
     assert len(seen) >= 3, seen
     assert row["status"] == "aborted", row
     assert row["elcc_mw"] is None
@@ -131,13 +150,26 @@ def test_F1f2_a_stopped_bisection_never_reports_a_credit():
     `ok`."""
     inp = _inputs()
     ev = _CountingEvent(after=0)
-    row = E.elcc_of_removal(inp, nameplate_mw=60.0, seed=0, draws=8,
-                            exclude=frozenset({0}), cov_target=1.0,
-                            stop_event=ev)
+    row = E.elcc_of_removal(
+        inp,
+        nameplate_mw=60.0,
+        seed=0,
+        draws=8,
+        exclude=frozenset({0}),
+        cov_target=1.0,
+        stop_event=ev,
+    )
     assert row["status"] == "aborted"
     assert row["elcc_mw"] is None and row["elcc_share"] is None
-    assert set(row) == {"nameplate_mw", "elcc_mw", "elcc_share", "status",
-                        "reason", "baseline_lole_h", "baseline_lole_ci"}, sorted(row)
+    assert set(row) == {
+        "nameplate_mw",
+        "elcc_mw",
+        "elcc_share",
+        "status",
+        "reason",
+        "baseline_lole_h",
+        "baseline_lole_ci",
+    }, sorted(row)
 
 
 def test_F1f3_the_baseline_batch_loop_honours_the_flag_and_stays_honest():
@@ -149,8 +181,9 @@ def test_F1f3_the_baseline_batch_loop_honours_the_flag_and_stays_honest():
     `np.concatenate` would raise."""
     inp = _inputs()
     ev = _CountingEvent(after=1)
-    out = M.mc_adequacy(inp, draws=8, seed=0, cov_target=-1.0, batch=8,
-                        max_draws=400, stop_event=ev)
+    out = M.mc_adequacy(
+        inp, draws=8, seed=0, cov_target=-1.0, batch=8, max_draws=400, stop_event=ev
+    )
     # The check is at the BOTTOM of the loop, so the batch in flight when the
     # flag fires still lands — that is the point: at the top the per-period
     # lists would be empty and `np.concatenate` would raise.
@@ -167,22 +200,29 @@ def test_F1f4_the_portfolio_stops_between_periods_and_says_it_was_truncated():
     carries refusals (`margin_unavailable`) that coexist with real rows."""
     H = 24
     from services.adequacy.copt import CoptUnit
+
     units = tuple(CoptUnit(f"g{i}", 60.0, 0.2, mttr_hours=24.0) for i in range(3))
     idx = 2 * H
     prof = np.zeros(idx)
     prof[:H] = 40.0
-    inp = M.MCInputs(units=units, residual=np.full(idx, 150.0) - prof,
-                     weights=np.ones(idx),
-                     periods=(("2030", 0, H), ("2035", H, idx)),
-                     nyears=idx / 8760.0, vre_profiles={"farm": prof})
+    inp = M.MCInputs(
+        units=units,
+        residual=np.full(idx, 150.0) - prof,
+        weights=np.ones(idx),
+        periods=(("2030", 0, H), ("2035", H, idx)),
+        nyears=idx / 8760.0,
+        vre_profiles={"farm": prof},
+    )
     members = [P.Member("vre", "farm", 100.0, (("2030", 100.0), ("2035", 100.0)))]
     ev = _CountingEvent(after=1)
-    rows = P.elcc_of_portfolio(inp, members, seed=0, draws=8, cov_target=1.0,
-                               stop_event=ev)
+    rows = P.elcc_of_portfolio(
+        inp, members, seed=0, draws=8, cov_target=1.0, stop_event=ev
+    )
     assert len(rows) < 2, rows
 
 
 # ── F1b / F1b2: the sweep's restore ─────────────────────────────────────
+
 
 def test_F1b_the_sweep_breaks_rather_than_raising_so_the_restore_runs(monkeypatch):
     """★ F1b. The abort is a `break`. `run_contingency_sweep`'s closing base
@@ -209,14 +249,16 @@ def test_F1b_the_sweep_breaks_rather_than_raising_so_the_restore_runs(monkeypatc
     monkeypatch.setattr(SW, "_solve_once", fake_solve_once)
     monkeypatch.setattr(SW, "_restore_base_guarded", fake_restore)
     # P27a: freeze_capacities(n, lock=None) — the runner passes its lock.
-    monkeypatch.setattr(SW, "freeze_capacities", lambda n, lock=None: (lambda: None))
+    monkeypatch.setattr(SW, "freeze_capacities", lambda n, lock=None: lambda: None)
     monkeypatch.setattr(SW, "_electrical_eue_mwh", lambda *a, **k: 0.0)
 
-    conts = [{"id": f"c{i}", "mutate": lambda n: (lambda: None), "meta": {}}
-             for i in range(4)]
+    conts = [
+        {"id": f"c{i}", "mutate": lambda n: lambda: None, "meta": {}} for i in range(4)
+    ]
     ev = _CountingEvent(after=2)
-    out = SW.run_contingency_sweep(_FakeNetwork(), object(), _cfg(), conts,
-                                   stop_event=ev)
+    out = SW.run_contingency_sweep(
+        _FakeNetwork(), object(), _cfg(), conts, stop_event=ev
+    )
     assert out["aborted"] is True
     assert len(out["contingencies"]) == 2, out["contingencies"]
     assert calls["restore"] == 1, "the closing re-solve must run on the abort path"
@@ -231,6 +273,7 @@ def test_F1b2_a_failing_restore_does_not_destroy_the_partial_rows(monkeypatch):
 
     Bite (verified): drop the try/except in `_restore_base_guarded`.
     """
+
     def fake_solve_once(cfg, n, lock, log_queue, sink):
         sink["_status"] = "ok"
         sink["last_lost_load"] = None
@@ -240,12 +283,13 @@ def test_F1b2_a_failing_restore_does_not_destroy_the_partial_rows(monkeypatch):
 
     monkeypatch.setattr(SW, "_solve_once", fake_solve_once)
     # P27a: freeze_capacities(n, lock=None) — the runner passes its lock.
-    monkeypatch.setattr(SW, "freeze_capacities", lambda n, lock=None: (lambda: None))
+    monkeypatch.setattr(SW, "freeze_capacities", lambda n, lock=None: lambda: None)
     monkeypatch.setattr(SW, "_electrical_eue_mwh", lambda *a, **k: 0.0)
     import services.solver_service as _ss
+
     monkeypatch.setattr(_ss, "run_simulation", boom)
 
-    conts = [{"id": "c0", "mutate": lambda n: (lambda: None), "meta": {}}]
+    conts = [{"id": "c0", "mutate": lambda n: lambda: None, "meta": {}}]
     out = SW.run_contingency_sweep(_FakeNetwork(), object(), _cfg(), conts)
     assert out["contingencies"], "the measured rows must survive the failed restore"
     assert out["base_restored"] is False
@@ -261,17 +305,37 @@ def test_F1b3_the_row_assemblers_skip_what_a_partial_sweep_never_measured(monkey
     contingencies it reached; the class-B assembler used to index every id and
     raised `KeyError`, which the route reported as an opaque `failed` — losing
     every row. Bite (verified): index instead of `.get`."""
-    conts = [{"id": f"c{i}", "meta": {"name": f"c{i}", "component": "Link",
-                                      "q": 0.1, "basis": "FOR",
-                                      "mttr_hours": 24.0}}
-             for i in range(3)]
+    conts = [
+        {
+            "id": f"c{i}",
+            "meta": {
+                "name": f"c{i}",
+                "component": "Link",
+                "q": 0.1,
+                "basis": "FOR",
+                "mttr_hours": 24.0,
+            },
+        }
+        for i in range(3)
+    ]
     monkeypatch.setattr(SW, "class_b_scan", lambda n: (conts, []))
     monkeypatch.setattr(
-        SW, "run_contingency_sweep",
-        lambda *a, **k: {"base": {"eue_mwh": 0.0, "status": "ok"},
-                         "contingencies": {"c0": {"status": "ok", "eue_mwh": 1.0,
-                                                  "delta_eue_mwh": 1.0, "meta": conts[0]["meta"]}},
-                         "aborted": True, "base_restored": True})
+        SW,
+        "run_contingency_sweep",
+        lambda *a, **k: {
+            "base": {"eue_mwh": 0.0, "status": "ok"},
+            "contingencies": {
+                "c0": {
+                    "status": "ok",
+                    "eue_mwh": 1.0,
+                    "delta_eue_mwh": 1.0,
+                    "meta": conts[0]["meta"],
+                }
+            },
+            "aborted": True,
+            "base_restored": True,
+        },
+    )
     rows, _restore = SW.run_class_b_sweep(object(), object(), _cfg())
     assert [r["id"] for r in rows] == ["c0"], rows
 
@@ -283,10 +347,12 @@ class _FakeNetwork:
 
 def _cfg():
     from services.solver_service import SolverConfig
+
     return SolverConfig(voll=3000.0)
 
 
 # ── F1: the frontier stops between points and keeps them ────────────────
+
 
 def test_F1_the_frontier_stops_between_points_and_keeps_what_it_swept(monkeypatch):
     """★ F1. The flag is checked between ε points; the points already swept
@@ -300,10 +366,18 @@ def test_F1_the_frontier_stops_between_points_and_keeps_what_it_swept(monkeypatc
     def fake_solve_once(cfg, n, lock, log_queue, sink):
         sink["_status"] = "ok"
         sink["adequacy_report"] = {
-            "target": {"system": {"cap_mwh": 1.0, "achieved_ens_mwh": 0.5,
-                                  "achieved_shed_hours": 2.0}, "binding": "cap"},
+            "target": {
+                "system": {
+                    "cap_mwh": 1.0,
+                    "achieved_ens_mwh": 0.5,
+                    "achieved_shed_hours": 2.0,
+                },
+                "binding": "cap",
+            },
             "cost": {"total_system_cost_eur": 100.0, "period_basis": "horizon"},
-            "engine": "lp_proxy", "fidelity": "deterministic_scenario"}
+            "engine": "lp_proxy",
+            "fidelity": "deterministic_scenario",
+        }
 
     def fake_restore(*a, **k):
         calls["restore"] += 1
@@ -314,14 +388,16 @@ def test_F1_the_frontier_stops_between_points_and_keeps_what_it_swept(monkeypatc
     monkeypatch.setattr(SW, "_solve_once", fake_solve_once)
     monkeypatch.setattr(FR, "_restore_base", fake_restore)
     ev = _CountingEvent(after=2)
-    out = FR.run_frontier_sweep(object(), object(), _cfg(), [1.0, 2.0, 3.0, 4.0],
-                                stop_event=ev)
+    out = FR.run_frontier_sweep(
+        object(), object(), _cfg(), [1.0, 2.0, 3.0, 4.0], stop_event=ev
+    )
     assert out["aborted"] is True
     assert len(out["points"]) == 2, out["points"]
     assert calls["restore"] == 1
 
 
 # ── the routes: F1c (idempotence), F1e (live GETs), F1g (the worksheet) ──
+
 
 class _LiveStudy:
     """A REAL live daemon thread under a study key, in a GIVEN state dict —
@@ -337,14 +413,19 @@ class _LiveStudy:
         self.extra = extra or {}
         self._release = threading.Event()
         self._thread = threading.Thread(
-            target=self._release.wait, daemon=True, name=f"fake-{key}")
+            target=self._release.wait, daemon=True, name=f"fake-{key}"
+        )
 
     def __enter__(self):
         self._thread.start()
         self.state[self.key] = {
-            "status": "running", "result": None, "error": None,
-            "started_at": 1.0, "finished_at": None,
-            "thread": self._thread, "stop_event": threading.Event(),
+            "status": "running",
+            "result": None,
+            "error": None,
+            "started_at": 1.0,
+            "finished_at": None,
+            "thread": self._thread,
+            "stop_event": threading.Event(),
             **self.extra,
         }
         return self
@@ -356,14 +437,17 @@ class _LiveStudy:
         return False
 
 
-ABORT_ROUTES = [("mc", "/api/results/mc/abort"),
-                ("frontier", "/api/results/frontier/abort"),
-                ("fmea_sweep", "/api/results/fmea_sweep/abort")]
+ABORT_ROUTES = [
+    ("mc", "/api/results/mc/abort"),
+    ("frontier", "/api/results/frontier/abort"),
+    ("fmea_sweep", "/api/results/fmea_sweep/abort"),
+]
 
 
 @pytest.mark.parametrize("key,url", ABORT_ROUTES)
 def test_F1c_the_abort_route_is_idempotent_and_404s_only_with_no_record(
-        client, session_state, key, url):
+    client, session_state, key, url
+):
     """★ F1c. The shipped loop routes' contract, verbatim: 404 only when no
     run was ever recorded; 200 while one runs, with `aborting` true; 200
     again on a second press and on a finished run, with `aborting` false —
@@ -383,21 +467,23 @@ def test_F1c_the_abort_route_is_idempotent_and_404s_only_with_no_record(
         r2 = client.post(url)
         assert r2.status_code == 200 and r2.json()["aborting"] is True
 
-    state[key] = {"status": "aborted", "thread": None,
-                  "stop_event": threading.Event()}
+    state[key] = {"status": "aborted", "thread": None, "stop_event": threading.Event()}
     r = client.post(url)
     assert r.status_code == 200, r.text
     assert r.json() == {"status": "aborted", "aborting": False}
 
 
-GET_ROUTES = [("mc", "/api/results/mc"),
-              ("frontier", "/api/results/frontier"),
-              ("fmea_sweep", "/api/results/fmea_sweep")]
+GET_ROUTES = [
+    ("mc", "/api/results/mc"),
+    ("frontier", "/api/results/frontier"),
+    ("fmea_sweep", "/api/results/fmea_sweep"),
+]
 
 
 @pytest.mark.parametrize("key,url", GET_ROUTES)
 def test_F1e_the_status_GETs_stay_serialisable_while_a_run_is_live(
-        client, session_state, key, url):
+    client, session_state, key, url
+):
     """★ F1e. The record now carries a `threading.Event`, and the GET has to
     drop it: the loops' GETs filter `("thread", "stop_event")` while these
     three filtered only `"thread"`, so shipping the event without widening
@@ -417,7 +503,8 @@ def test_F1e_the_status_GETs_stay_serialisable_while_a_run_is_live(
 
 
 def test_F1g_an_aborted_sweeps_rows_still_reach_the_worksheet(
-        client, session_state, install_network):
+    client, session_state, install_network
+):
     """★ F1g. `/results/fmea_modes` gated on `status == "done"`, so an
     aborted sweep's rows — real contingencies, each paid for with a solve —
     were silently dropped from the merged failure-mode list the FMEA tab
@@ -430,21 +517,44 @@ def test_F1g_an_aborted_sweeps_rows_still_reach_the_worksheet(
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=50.0)
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=100.0,
-          outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="FOR",
+        mttr_hours=24.0,
+    )
     install_network(n)
 
     state = session_state(client)
-    row = {"id": "link:L1:outage", "status": "ok", "delta_eue_mwh": 12.0,
-           "failure_mode": {"mode_id": "link:L1:outage",
-                            "component_class": "Link", "name": "L1",
-                            "failure_class": "B", "occurrence_per_year": 3.0,
-                            "occurrence_basis": "FOR", "severity_eur": 4.0,
-                            "criticality_eur_per_year": 12.0,
-                            "in_metric_scope": True, "engine": "lp_proxy",
-                            "fidelity": "deterministic_scenario"}}
-    state["fmea_sweep"] = {"status": "aborted", "rows": [row], "error": None,
-                           "thread": None, "stop_event": threading.Event()}
+    row = {
+        "id": "link:L1:outage",
+        "status": "ok",
+        "delta_eue_mwh": 12.0,
+        "failure_mode": {
+            "mode_id": "link:L1:outage",
+            "component_class": "Link",
+            "name": "L1",
+            "failure_class": "B",
+            "occurrence_per_year": 3.0,
+            "occurrence_basis": "FOR",
+            "severity_eur": 4.0,
+            "criticality_eur_per_year": 12.0,
+            "in_metric_scope": True,
+            "engine": "lp_proxy",
+            "fidelity": "deterministic_scenario",
+        },
+    }
+    state["fmea_sweep"] = {
+        "status": "aborted",
+        "rows": [row],
+        "error": None,
+        "thread": None,
+        "stop_event": threading.Event(),
+    }
     r = client.get("/api/results/fmea_modes")
     assert r.status_code == 200, r.text
     ids = [m["mode_id"] for m in r.json()["per_mode"]]
@@ -452,6 +562,7 @@ def test_F1g_an_aborted_sweeps_rows_still_reach_the_worksheet(
 
 
 # ── the gaps the shipped-code review found: behaviours no test could see ──
+
 
 def test_F1h_class_C_does_not_run_after_class_B_was_aborted(monkeypatch):
     """★ F1h (shipped-code review, finding 5). The `/fmea_sweep` worker runs
@@ -473,14 +584,16 @@ def test_F1h_class_C_does_not_run_after_class_B_was_aborted(monkeypatch):
         calls["b"] += 1
         ev = k.get("stop_event")
         if ev is not None:
-            ev.set()                      # the user pressed abort during B
-        return [], {"base_restored": True, "base_restore_status": "ok",
-                    "aborted": True}
+            ev.set()  # the user pressed abort during B
+        return [], {"base_restored": True, "base_restore_status": "ok", "aborted": True}
 
     def fake_c(*a, **k):
         calls["c"] += 1
-        return [], {"base_restored": True, "base_restore_status": "ok",
-                    "aborted": False}
+        return [], {
+            "base_restored": True,
+            "base_restore_status": "ok",
+            "aborted": False,
+        }
 
     # The route imports both assemblers INSIDE the function body, so the
     # names live in their defining modules, not in `routers.results`.
@@ -490,18 +603,25 @@ def test_F1h_class_C_does_not_run_after_class_B_was_aborted(monkeypatch):
     n = pypsa.Network()
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=10.0)
-    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=50.0,
-          carrier="gas")
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=50.0, carrier="gas")
     PyPSAService.set_network(n)
     _state.pop("fmea_sweep", None)
     _state["solver_config"] = _cfg()
     _state["status"] = "idle"
 
     out = R.post_fmea_sweep(
-        body=R.FmeaSweepRequest(scenarios=[{
-            "id": "s", "name": "s", "kind": "parametric",
-            "frequency_per_year": 1.0,
-            "electrical_load_multiplier": 1.2}]))
+        body=R.FmeaSweepRequest(
+            scenarios=[
+                {
+                    "id": "s",
+                    "name": "s",
+                    "kind": "parametric",
+                    "frequency_per_year": 1.0,
+                    "electrical_load_multiplier": 1.2,
+                }
+            ]
+        )
+    )
     assert out["status"] == "running"
     _state["fmea_sweep"]["thread"].join(timeout=60)
 
@@ -518,21 +638,27 @@ def test_F1d_an_abort_before_the_portfolio_buys_no_evaluation():
     periods. Bite (verified): move the check back below the probe."""
     H = 24
     from services.adequacy.copt import CoptUnit
+
     units = tuple(CoptUnit(f"g{i}", 60.0, 0.2, mttr_hours=24.0) for i in range(3))
     idx = 2 * H
     prof = np.zeros(idx)
     prof[:H] = 40.0
-    inp = M.MCInputs(units=units, residual=np.full(idx, 150.0) - prof,
-                     weights=np.ones(idx),
-                     periods=(("2030", 0, H), ("2035", H, idx)),
-                     nyears=idx / 8760.0, vre_profiles={"farm": prof})
+    inp = M.MCInputs(
+        units=units,
+        residual=np.full(idx, 150.0) - prof,
+        weights=np.ones(idx),
+        periods=(("2030", 0, H), ("2035", H, idx)),
+        nyears=idx / 8760.0,
+        vre_profiles={"farm": prof},
+    )
     members = [P.Member("vre", "farm", 100.0, (("2030", 100.0), ("2035", 100.0)))]
 
     baseline = M.mc_adequacy(inp, draws=8, seed=0, cov_target=1.0)
-    key = E.baseline_key(inp, draws=8, seed=0, cov_target=1.0,
-                         max_draws=M.MAX_DRAWS, batch=250)
+    key = E.baseline_key(
+        inp, draws=8, seed=0, cov_target=1.0, max_draws=M.MAX_DRAWS, batch=250
+    )
     ev = threading.Event()
-    ev.set()                                   # stopped before it even starts
+    ev.set()  # stopped before it even starts
     sims = {"n": 0}
     real_sb = M._simulate_blocks
 
@@ -542,13 +668,22 @@ def test_F1d_an_abort_before_the_portfolio_buys_no_evaluation():
 
     M._simulate_blocks = counting
     try:
-        rows = P.elcc_of_portfolio(inp, members, seed=0, draws=8,
-                                   cov_target=1.0, baseline=baseline,
-                                   baseline_key=key, stop_event=ev)
+        rows = P.elcc_of_portfolio(
+            inp,
+            members,
+            seed=0,
+            draws=8,
+            cov_target=1.0,
+            baseline=baseline,
+            baseline_key=key,
+            stop_event=ev,
+        )
     finally:
         M._simulate_blocks = real_sb
     assert rows == []
-    assert sims["n"] == 0, f"an already-stopped run still simulated {sims['n']} block(s)"
+    assert sims["n"] == 0, (
+        f"an already-stopped run still simulated {sims['n']} block(s)"
+    )
 
 
 def test_F1d2_a_truncated_portfolio_block_says_so(monkeypatch):
@@ -558,34 +693,59 @@ def test_F1d2_a_truncated_portfolio_block_says_so(monkeypatch):
     fewer rows. Bite (verified): hardcode `truncated=False`."""
     H = 24
     from services.adequacy.copt import CoptUnit
+
     units = tuple(CoptUnit(f"g{i}", 60.0, 0.2, mttr_hours=24.0) for i in range(3))
     idx = 2 * H
     prof = np.zeros(idx)
     prof[:H] = 40.0
-    inp = M.MCInputs(units=units, residual=np.full(idx, 150.0) - prof,
-                     weights=np.ones(idx),
-                     periods=(("2030", 0, H), ("2035", H, idx)),
-                     nyears=idx / 8760.0, vre_profiles={"farm": prof})
-    pop = {"members": [P.Member("vre", "farm", 100.0,
-                                (("2030", 100.0), ("2035", 100.0)))],
-           "unbuilt": [], "snapshot_names": {"farm"}}
+    inp = M.MCInputs(
+        units=units,
+        residual=np.full(idx, 150.0) - prof,
+        weights=np.ones(idx),
+        periods=(("2030", 0, H), ("2035", H, idx)),
+        nyears=idx / 8760.0,
+        vre_profiles={"farm": prof},
+    )
+    pop = {
+        "members": [P.Member("vre", "farm", 100.0, (("2030", 100.0), ("2035", 100.0)))],
+        "unbuilt": [],
+        "snapshot_names": {"farm"},
+    }
     ev = threading.Event()
     ev.set()
-    block = P.portfolio_block(inp, pop, margin_payload=None,
-                              snapshot_fingerprint="x", seed=0, draws=8,
-                              cov_target=1.0, baseline=None, baseline_key=None,
-                              stop_event=ev)
+    block = P.portfolio_block(
+        inp,
+        pop,
+        margin_payload=None,
+        snapshot_fingerprint="x",
+        seed=0,
+        draws=8,
+        cov_target=1.0,
+        baseline=None,
+        baseline_key=None,
+        stop_event=ev,
+    )
     assert block["truncated"] is True, block
     assert block["periods"] == []
     # …and a run that priced every period is NOT truncated
-    block2 = P.portfolio_block(inp, pop, margin_payload=None,
-                               snapshot_fingerprint="x", seed=0, draws=8,
-                               cov_target=1.0, baseline=None, baseline_key=None)
+    block2 = P.portfolio_block(
+        inp,
+        pop,
+        margin_payload=None,
+        snapshot_fingerprint="x",
+        seed=0,
+        draws=8,
+        cov_target=1.0,
+        baseline=None,
+        baseline_key=None,
+    )
     assert block2["truncated"] is False
     assert len(block2["periods"]) == 2
 
 
-def test_F1b4_the_class_C_assembler_skips_what_a_partial_sweep_never_measured(monkeypatch):
+def test_F1b4_the_class_C_assembler_skips_what_a_partial_sweep_never_measured(
+    monkeypatch,
+):
     """★ (shipped-code review, finding 5) — the class-C twin of F1b3. An
     aborted sweep's dict carries only what it reached; indexing every id
     raised `KeyError` and lost every row. Bite (verified): index instead of
@@ -593,21 +753,36 @@ def test_F1b4_the_class_C_assembler_skips_what_a_partial_sweep_never_measured(mo
     from services.adequacy import stress as ST
     from services.adequacy import sweep as SW
 
-    scen = [{"id": f"s{i}", "name": f"s{i}", "kind": "parametric",
-             "electrical_load_multiplier": 1.2,
-             "frequency_per_year": 1.0} for i in range(3)]
+    scen = [
+        {
+            "id": f"s{i}",
+            "name": f"s{i}",
+            "kind": "parametric",
+            "electrical_load_multiplier": 1.2,
+            "frequency_per_year": 1.0,
+        }
+        for i in range(3)
+    ]
     # `run_class_c_sweep` imports the driver from `sweep` inside its own body,
     # so the patch has to land on the defining module.
     monkeypatch.setattr(
-        SW, "run_contingency_sweep",
-        lambda *a, **k: {"base": {"eue_mwh": 0.0, "status": "ok"},
-                         "contingencies": {
-                             "scenario:s0": {"status": "ok", "eue_mwh": 1.0,
-                                             "delta_eue_mwh": 1.0,
-                                             "meta": {"name": "s0",
-                                                      "frequency_per_year": 1.0}}},
-                         "aborted": True, "base_restored": True,
-                         "base_restore_status": "ok"})
+        SW,
+        "run_contingency_sweep",
+        lambda *a, **k: {
+            "base": {"eue_mwh": 0.0, "status": "ok"},
+            "contingencies": {
+                "scenario:s0": {
+                    "status": "ok",
+                    "eue_mwh": 1.0,
+                    "delta_eue_mwh": 1.0,
+                    "meta": {"name": "s0", "frequency_per_year": 1.0},
+                }
+            },
+            "aborted": True,
+            "base_restored": True,
+            "base_restore_status": "ok",
+        },
+    )
     rows, restore = ST.run_class_c_sweep(object(), object(), _cfg(), scen)
     assert [r["id"] for r in rows] == ["scenario:s0"], rows
     assert restore["aborted"] is True
@@ -669,17 +844,21 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
                         line = src.splitlines()[child.lineno - 1].strip()
                         offenders.append(f"{where}: no stop_event — {line}")
                     else:
-                        val = next(k.value for k in child.keywords
-                                   if k.arg == "stop_event")
-                        is_none = (isinstance(val, ast.Constant)
-                                   and val.value is None)
+                        val = next(
+                            k.value for k in child.keywords if k.arg == "stop_event"
+                        )
+                        is_none = isinstance(val, ast.Constant) and val.value is None
                         if not is_none and not any(a in chain for a in allowed):
                             offenders.append(f"{where}: forwards a live flag")
             scan(rel, src, child, chain)
 
-    for rel in ("services/adequacy/elcc.py", "services/adequacy/portfolio.py",
-                "routers/results.py", "services/adequacy/mc_loop_runner.py",
-                "services/adequacy/eh_study.py"):
+    for rel in (
+        "services/adequacy/elcc.py",
+        "services/adequacy/portfolio.py",
+        "routers/results.py",
+        "services/adequacy/mc_loop_runner.py",
+        "services/adequacy/eh_study.py",
+    ):
         src = pathlib.Path(rel).read_text()
         scan(rel, src, ast.parse(src), ())
     # Each exemption must still match a function that CALLS mc_adequacy, or a
@@ -687,22 +866,27 @@ def test_F1j_no_replay_call_site_can_forward_the_stop_flag():
     for rel, names in ALLOWED_BY_FILE.items():
         tree = ast.parse(pathlib.Path(rel).read_text())
         seen = {
-            node.name for node in ast.walk(tree)
+            node.name
+            for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name in names
-            and any(isinstance(c, ast.Call)
-                    and (getattr(c.func, "id", None)
-                         or getattr(c.func, "attr", None)) == "mc_adequacy"
-                    for c in ast.walk(node))
+            and any(
+                isinstance(c, ast.Call)
+                and (getattr(c.func, "id", None) or getattr(c.func, "attr", None))
+                == "mc_adequacy"
+                for c in ast.walk(node)
+            )
         }
         assert seen == set(names), (
             f"the exempted function(s) {names} no longer call mc_adequacy in "
-            f"{rel} — this test is asserting nothing about them")
+            f"{rel} — this test is asserting nothing about them"
+        )
 
     assert not offenders, (
         "every mc_adequacy call outside the /mc worker's baseline must pass "
         "stop_event=None — a replay truncated by an abort breaks CRN:\n  "
-        + "\n  ".join(offenders))
+        + "\n  ".join(offenders)
+    )
 
 
 def test_F1k_the_worksheet_ranking_is_deterministic_when_every_row_ties():
@@ -729,27 +913,30 @@ def test_F1k_the_worksheet_ranking_is_deterministic_when_every_row_ties():
     n = pypsa.Network()
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=10.0)
-    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=50.0,
-          carrier="gas")
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=50.0, carrier="gas")
     PyPSAService.set_network(n)
 
     def _row(mode_id):
-        return {"delta_eue_mwh": 0.0,
-                "failure_mode": {"mode_id": mode_id, "name": mode_id,
-                                 "component_class": "Network",
-                                 "failure_class": "B",
-                                 "occurrence_per_year": 1.0,
-                                 "occurrence_basis": "FOR",
-                                 "severity_eur": 0.0,
-                                 # every row ties, as a VoLL-less project does
-                                 "criticality_eur_per_year": 0.0,
-                                 "in_metric_scope": True,
-                                 "engine": "lp_proxy",
-                                 "fidelity": "deterministic_scenario"}}
+        return {
+            "delta_eue_mwh": 0.0,
+            "failure_mode": {
+                "mode_id": mode_id,
+                "name": mode_id,
+                "component_class": "Network",
+                "failure_class": "B",
+                "occurrence_per_year": 1.0,
+                "occurrence_basis": "FOR",
+                "severity_eur": 0.0,
+                # every row ties, as a VoLL-less project does
+                "criticality_eur_per_year": 0.0,
+                "in_metric_scope": True,
+                "engine": "lp_proxy",
+                "fidelity": "deterministic_scenario",
+            },
+        }
 
     ids = ["zulu", "alpha", "mike", "bravo"]
-    _state["fmea_sweep"] = {"status": "done",
-                            "rows": [_row(i) for i in ids]}
+    _state["fmea_sweep"] = {"status": "done", "rows": [_row(i) for i in ids]}
     try:
         out = R.get_fmea_modes()
         got = [r["mode_id"] for r in out["per_mode"]]
@@ -759,9 +946,9 @@ def test_F1k_the_worksheet_ranking_is_deterministic_when_every_row_ties():
     assert set(ids) <= set(got), got
     # Without a VoLL the € figures are not priced (None, template-e2e 08):
     # they tie all the same.
-    assert all((r.get("criticality_eur_per_year") or 0.0) == 0.0
-               for r in out["per_mode"]), \
-        "fixture must tie every row, or the tie-break is not what is tested"
+    assert all(
+        (r.get("criticality_eur_per_year") or 0.0) == 0.0 for r in out["per_mode"]
+    ), "fixture must tie every row, or the tie-break is not what is tested"
     assert got == sorted(got), got
 
 
@@ -792,8 +979,7 @@ def test_F1m_a_sweep_on_a_network_with_no_link_still_runs_class_C():
     n = pypsa.Network()
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=10.0)
-    n.add("Generator", "g", bus="b", p_nom=200.0, marginal_cost=10.0,
-          carrier="gas")
+    n.add("Generator", "g", bus="b", p_nom=200.0, marginal_cost=10.0, carrier="gas")
     n.add("Carrier", "gas")
     n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
     assert class_b_contingencies(n) == [], "fixture must have no class-B work"
@@ -803,9 +989,19 @@ def test_F1m_a_sweep_on_a_network_with_no_link_still_runs_class_C():
     _state["solver_config"] = _cfg()
     _state["status"] = "idle"
 
-    R.post_fmea_sweep(body=R.FmeaSweepRequest(scenarios=[{
-        "id": "s", "name": "s", "kind": "parametric",
-        "frequency_per_year": 1.0, "electrical_load_multiplier": 1.2}]))
+    R.post_fmea_sweep(
+        body=R.FmeaSweepRequest(
+            scenarios=[
+                {
+                    "id": "s",
+                    "name": "s",
+                    "kind": "parametric",
+                    "frequency_per_year": 1.0,
+                    "electrical_load_multiplier": 1.2,
+                }
+            ]
+        )
+    )
     _state["fmea_sweep"]["thread"].join(timeout=600)
     rec = _state["fmea_sweep"]
 
@@ -827,22 +1023,29 @@ def test_F1m2_the_class_C_assembler_returns_the_pair_when_nothing_is_runnable():
     """
     from services.adequacy import stress as ST
 
-    scen = [{"id": f"s{i}", "name": f"s{i}", "kind": "profiles",
-             "frequency_per_year": 1.0} for i in range(2)]
+    scen = [
+        {"id": f"s{i}", "name": f"s{i}", "kind": "profiles", "frequency_per_year": 1.0}
+        for i in range(2)
+    ]
     rows, restore = ST.run_class_c_sweep(object(), object(), _cfg(), scen)
 
     assert [r["id"] for r in rows] == ["scenario:s0", "scenario:s1"]
     assert all(r["status"] == "profiles_incomplete" for r in rows)
     # No sweep ran, so nothing was restored — and the flags say exactly that
     # rather than claiming a re-solve that never happened.
-    assert restore == {"base_restored": None, "base_restore_status": None,
-                       "aborted": False}
+    assert restore == {
+        "base_restored": None,
+        "base_restore_status": None,
+        "aborted": False,
+    }
 
 
-@pytest.mark.parametrize("returned", [("ok", "time_limit"), ("ok", "suboptimal"),
-                                      ("warning", "infeasible")])
-def test_F1n_neither_loop_calls_a_time_limited_re_solve_a_restore(monkeypatch,
-                                                                  returned):
+@pytest.mark.parametrize(
+    "returned", [("ok", "time_limit"), ("ok", "suboptimal"), ("warning", "infeasible")]
+)
+def test_F1n_neither_loop_calls_a_time_limited_re_solve_a_restore(
+    monkeypatch, returned
+):
     """★ F1n (12e shipped-code review, S1 — the same defect in two more
     places). Both loops' `_restore_closing` read `status in ("ok", "optimal")`
     and threw the termination condition away. linopy's `SolverStatus.ok` also
@@ -895,17 +1098,18 @@ def test_F1n2_the_loops_read_the_condition_and_not_the_status():
     # Comments are stripped before scanning: the fix's own comment QUOTES the
     # expression it replaced, and a check that trips on prose about a defect
     # rather than the defect is not a check.
-    src = "\n".join(ln for ln in raw.splitlines()
-                    if not ln.lstrip().startswith("#"))
+    src = "\n".join(ln for ln in raw.splitlines() if not ln.lstrip().startswith("#"))
     assert 'status in ("ok", "optimal")' not in src, (
         "a closing re-solve is judging on the solver STATUS — `SolverStatus.ok`"
         " also covers time_limit, iteration_limit, terminated_by_limit,"
         " suboptimal and imprecise; read the CONDITION through"
-        " services.adequacy.sweep.restore_is_clean")
+        " services.adequacy.sweep.restore_is_clean"
+    )
     # both loops, not just one (two call sites each)
     assert raw.count("restore_is_clean(word)") >= 4, (
         "both `_restore_closing` bodies must route through the shared"
-        " predicate — found fewer uses than the two loops need")
+        " predicate — found fewer uses than the two loops need"
+    )
 
 
 def test_F1p_every_studys_GET_actually_serves_the_restore_word():
@@ -934,11 +1138,13 @@ def test_F1p_every_studys_GET_actually_serves_the_restore_word():
     try:
         for key, getter in cases:
             _state[key] = {
-                "status": "done", "error": None,
+                "status": "done",
+                "error": None,
                 "base_restored": False,
                 "base_restore_status": "time_limit",
                 # the two the filter DOES exist to drop
-                "thread": object(), "stop_event": threading.Event(),
+                "thread": object(),
+                "stop_event": threading.Event(),
             }
             out = getter()
             assert isinstance(out, dict), (key, out)

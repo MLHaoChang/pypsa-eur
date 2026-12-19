@@ -17,6 +17,7 @@ downstream sum and surfaces as `NaN` costs with nothing to point at.
 The handlers are called directly rather than over HTTP: JSON cannot carry
 `inf` or `nan`, and those are two of the values under test.
 """
+
 from __future__ import annotations
 
 import math
@@ -56,13 +57,16 @@ def multi(install_network):
 
 # ── QA-N3: weights follow their period, not their position ────────────────
 
+
 def test_weights_land_on_the_period_they_were_submitted_with(flat):
     # Descending on purpose — ascending input cannot distinguish the two.
-    set_investment_periods(InvestmentPeriods(
-        periods=[2040, 2030],
-        objective_weightings=[0.5, 1.0],
-        years_weightings=[15.0, 5.0],
-    ))
+    set_investment_periods(
+        InvestmentPeriods(
+            periods=[2040, 2030],
+            objective_weightings=[0.5, 1.0],
+            years_weightings=[15.0, 5.0],
+        )
+    )
     ipw = flat.investment_period_weightings
     assert ipw.at[2040, "objective"] == pytest.approx(0.5)
     assert ipw.at[2030, "objective"] == pytest.approx(1.0)
@@ -72,11 +76,13 @@ def test_weights_land_on_the_period_they_were_submitted_with(flat):
 
 def test_ascending_submission_is_unchanged(flat):
     # The control: the common case must keep behaving exactly as before.
-    set_investment_periods(InvestmentPeriods(
-        periods=[2030, 2040],
-        objective_weightings=[1.0, 0.5],
-        years_weightings=[5.0, 15.0],
-    ))
+    set_investment_periods(
+        InvestmentPeriods(
+            periods=[2030, 2040],
+            objective_weightings=[1.0, 0.5],
+            years_weightings=[5.0, 15.0],
+        )
+    )
     ipw = flat.investment_period_weightings
     assert ipw.at[2030, "objective"] == pytest.approx(1.0)
     assert ipw.at[2040, "objective"] == pytest.approx(0.5)
@@ -84,9 +90,12 @@ def test_ascending_submission_is_unchanged(flat):
 
 def test_weightings_length_mismatch_is_refused(flat):
     with pytest.raises(HTTPException) as exc:
-        set_investment_periods(InvestmentPeriods(
-            periods=[2030, 2040, 2050], objective_weightings=[1.0, 0.5],
-        ))
+        set_investment_periods(
+            InvestmentPeriods(
+                periods=[2030, 2040, 2050],
+                objective_weightings=[1.0, 0.5],
+            )
+        )
     assert exc.value.status_code == 400
     # The message names both counts — otherwise the caller has to guess which
     # of the two lists it got wrong.
@@ -95,9 +104,12 @@ def test_weightings_length_mismatch_is_refused(flat):
 
 def test_a_refused_weighting_list_does_not_half_apply(flat):
     with pytest.raises(HTTPException):
-        set_investment_periods(InvestmentPeriods(
-            periods=[2030, 2040], objective_weightings=[1.0, float("nan")],
-        ))
+        set_investment_periods(
+            InvestmentPeriods(
+                periods=[2030, 2040],
+                objective_weightings=[1.0, float("nan")],
+            )
+        )
     # The periods themselves must not have been rebuilt either: a refusal is
     # a refusal, not a partial apply the user has to undo.
     assert flat.investment_periods.empty
@@ -105,6 +117,7 @@ def test_a_refused_weighting_list_does_not_half_apply(flat):
 
 
 # ── QA-N6: a weighting is a finite, non-negative multiplier ────────────────
+
 
 @pytest.mark.parametrize("bad", [-5.0, float("inf"), float("nan")])
 def test_period_weighting_rejects_bad_values_per_period(multi, bad):

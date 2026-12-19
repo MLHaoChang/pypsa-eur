@@ -6,6 +6,7 @@ These tests pin it to the product: every tour step anchors to a test id a
 component really renders, every EH tag / pack override has help text, and a
 frozen build ships the file at the path the loader reads.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -39,28 +40,43 @@ def test_route_serves_the_catalogue(client):
 def test_every_tour_target_is_a_rendered_test_id():
     ids = _fe_test_ids()
     guide = G.load_guide("eh_fmea")
-    missing = [(t, s["target"]) for t, tour in guide["tours"].items()
-               for s in tour["steps"] if s["target"] not in ids]
-    reveals = [(t, s["reveal"]) for t, tour in guide["tours"].items()
-               for s in tour["steps"] if s.get("reveal") and s["reveal"] not in ids]
+    missing = [
+        (t, s["target"])
+        for t, tour in guide["tours"].items()
+        for s in tour["steps"]
+        if s["target"] not in ids
+    ]
+    reveals = [
+        (t, s["reveal"])
+        for t, tour in guide["tours"].items()
+        for s in tour["steps"]
+        if s.get("reveal") and s["reveal"] not in ids
+    ]
     assert not missing and not reveals, (missing, reveals)
 
 
 def test_every_eh_tag_and_override_has_help_text():
     from models.energy_hub import EH_CUSTOM_COLUMNS
     from services.adequacy.eh_study_runner import PackOverrides
+
     fields = G.load_guide("eh_fmea")["fields"]
     for cols in EH_CUSTOM_COLUMNS.values():
         for col in cols:
             assert fields.get(col), col
-    for key in ("ens_cap_permyriad", "target_lole_h", "import_p_nom_mw",
-                "import_energy_mwh_per_year", "levers"):
+    for key in (
+        "ens_cap_permyriad",
+        "target_lole_h",
+        "import_p_nom_mw",
+        "import_energy_mwh_per_year",
+        "levers",
+    ):
         assert key in PackOverrides.model_fields and fields.get(key), key
 
 
 def test_a_malformed_catalogue_is_refused(tmp_path, monkeypatch):
     (tmp_path / "eh_fmea_guide.json").write_text(
-        '{"tours": {"t": {"steps": [{"target": "x", "title": ""}]}}, "fields": {}}')
+        '{"tours": {"t": {"steps": [{"target": "x", "title": ""}]}}, "fields": {}}'
+    )
     monkeypatch.setattr(G, "GUIDE_DIR", tmp_path)
     G.load_guide.cache_clear()
     try:
@@ -72,6 +88,7 @@ def test_a_malformed_catalogue_is_refused(tmp_path, monkeypatch):
 
 def test_the_build_ships_the_guide_where_the_loader_reads_it():
     import sys
+
     spec = (BACKEND.parent / "pypsa-gui.spec").read_text(encoding="utf-8")
     assert '(str(BACKEND / "data" / "guides"), "data/guides")' in spec
     rel = G.GUIDE_DIR.relative_to(pathlib.Path(G.__file__).resolve().parents[1])
@@ -90,8 +107,14 @@ def test_every_panel_hover_key_is_in_the_catalogue():
     src = (FE_SRC / "pages" / "results" / "EhReferenceDesignPanel.tsx").read_text()
     keys = set(re.findall(r"fieldTip\('([a-z_]+)'\)", src))
     keys |= set(re.findall(r"'eh-pack-[a-z-]+', [^\]]*?, '([a-z_]+)'\]", src))
-    assert {"mc_seed", "dsr_buses", "dtc_attribution", "levers", "stages",
-            "archetype"} <= keys
+    assert {
+        "mc_seed",
+        "dsr_buses",
+        "dtc_attribution",
+        "levers",
+        "stages",
+        "archetype",
+    } <= keys
     # W3b-R: the LOLE and ENS targets and the draws are the one reliability
     # goal's, edited in Solver settings / the Goal card, never pack inputs.
     assert not {"ens_cap_permyriad", "target_lole_h", "mc_draws"} & keys
@@ -111,20 +134,43 @@ def test_every_goal_hover_key_is_in_the_catalogue():
     assert {"ens_cap_permyriad", "target_lole_h"} <= editor_keys
     assert "archetype" in site_keys
     fields = G.load_guide("eh_fmea")["fields"]
-    assert (editor_keys | site_keys) <= set(fields), (editor_keys | site_keys) - set(fields)
+    assert (editor_keys | site_keys) <= set(fields), (editor_keys | site_keys) - set(
+        fields
+    )
 
 
 # ── P24: plain-language terms for the hub-design step cards ────────────────
 
 HUB_FIELDS = (
-    "hub_start", "hub_site", "hub_goal", "hub_results", "hub_improve",
-    "site_type", "grid_connection", "critical_load", "grid_strength",
-    "outage_data", "shortfall_hours", "energy_strictness", "verdict",
-    "cost_at_target", "top_risks", "not_established", "stress_scenario",
-    "fmea_check", "template_provenance", "voll_plain",
+    "hub_start",
+    "hub_site",
+    "hub_goal",
+    "hub_results",
+    "hub_improve",
+    "site_type",
+    "grid_connection",
+    "critical_load",
+    "grid_strength",
+    "outage_data",
+    "shortfall_hours",
+    "energy_strictness",
+    "verdict",
+    "cost_at_target",
+    "top_risks",
+    "not_established",
+    "stress_scenario",
+    "fmea_check",
+    "template_provenance",
+    "voll_plain",
     # P29 (B2): the Guided FMEA tab's hovers.
-    "fmea_class_a", "fmea_class_b", "fmea_class_c", "fmea_class_d",
-    "fmea_engine", "fmea_severity", "fmea_occurrence", "fmea_criticality",
+    "fmea_class_a",
+    "fmea_class_b",
+    "fmea_class_c",
+    "fmea_class_d",
+    "fmea_engine",
+    "fmea_severity",
+    "fmea_occurrence",
+    "fmea_criticality",
     # P30 (C12): the unit on the Goal card's price line.
     "mwh",
     # DC chain 16: the FMECA table's cut-set column.
@@ -199,8 +245,9 @@ _HUB_TOUR = [
 def test_hub_design_tour_matches_the_spec():
     tour = G.load_guide("eh_fmea")["tours"]["hub_design"]
     assert tour["title"] == "Design a hub, section by section"
-    got = [(s["target"], s.get("reveal"), bool(s.get("optional")))
-           for s in tour["steps"]]
+    got = [
+        (s["target"], s.get("reveal"), bool(s.get("optional"))) for s in tour["steps"]
+    ]
     assert got == _HUB_TOUR
     # Numbering follows the stepper's ten sections; each step opens its own.
     nums = [int(s["title"].split(" ")[0]) for s in tour["steps"]]

@@ -10,6 +10,7 @@ and tier, a dispatch through the real handler, and an error path; plus the
 gatekeeper conditions (F1 finance if-match/clear, F3 org scope), a large-input
 bound and a billing preview that writes nothing.
 """
+
 from __future__ import annotations
 
 import copy
@@ -52,9 +53,20 @@ ROUTES = {
     "abort_investment_case": ("POST", "/api/results/investment_case/abort"),
     "list_stress_profile_packs": ("GET", "/api/projects/{name}/stress_profile_packs"),
 }
-TARIFF = {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2029-01-01",
-          "items": [{"id": "energy", "kind": "energy", "unit": "per_kwh",
-                     "periods": [{"name": "all", "rate": 0.2}]}]}
+TARIFF = {
+    "id": "t",
+    "name": "t",
+    "jurisdiction": "DE",
+    "valid_from": "2029-01-01",
+    "items": [
+        {
+            "id": "energy",
+            "kind": "energy",
+            "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": 0.2}],
+        }
+    ],
+}
 
 
 def _tool(tool_name, /, **kw):
@@ -87,8 +99,9 @@ def _csv(n=96, start="2030-01-01 00:00", freq="15min", value=lambda i: 10.0 + i 
     import pandas as pd
 
     idx = pd.date_range(start, periods=n, freq=freq)
-    rows = ["timestamp,value"] + [f"{t.strftime('%Y-%m-%dT%H:%M:%S')},{value(i)}"
-                                  for i, t in enumerate(idx)]
+    rows = ["timestamp,value"] + [
+        f"{t.strftime('%Y-%m-%dT%H:%M:%S')},{value(i)}" for i, t in enumerate(idx)
+    ]
     return ("\n".join(rows) + "\n").encode()
 
 
@@ -96,9 +109,15 @@ def _put_series(client, name="prices", n=48):
     import pandas as pd
 
     idx = pd.date_range("2030-01-01", periods=n, freq="h", tz="UTC")
-    r = client.post("/api/library/series", json={
-        "name": name, "timestamps": [t.isoformat() for t in idx],
-        "values": [float(i % 24) for i in range(n)], "meta": {"source": "pytest"}})
+    r = client.post(
+        "/api/library/series",
+        json={
+            "name": name,
+            "timestamps": [t.isoformat() for t in idx],
+            "values": [float(i % 24) for i in range(n)],
+            "meta": {"source": "pytest"},
+        },
+    )
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -120,11 +139,19 @@ def test_set_finance_inputs_requires_if_match_in_its_schema():
     desc = next(t for t in TOOLS if t["name"] == "set_finance_inputs")["description"]
     assert "get_finance_inputs" in desc and "REMOVES EVERY finance input" in desc
     assert _schema("import_meter_data")["properties"]["unit"]["enum"] == [
-        "kW", "W", "kWh_per_interval"]
+        "kW",
+        "W",
+        "kWh_per_interval",
+    ]
     assert "unit" in _schema("import_meter_data")["required"]
     # No tool exposes another org: the acting user's org decides (F3).
-    for name in ("list_library_series", "get_library_series", "import_library_series",
-                 "import_meter_data", "put_library_item"):
+    for name in (
+        "list_library_series",
+        "get_library_series",
+        "import_library_series",
+        "import_meter_data",
+        "put_library_item",
+    ):
         assert "org_id" not in _schema(name)["properties"], name
 
 
@@ -146,7 +173,9 @@ def test_list_and_get_series_read_the_callers_org(client):
     assert page["total_count"] == len(page["items"]) and not page["has_more"]
     got = _tool("get_library_series", name="prices")
     assert got["ref"] == ref and got["points"] == 48 and got["timezone"] == "UTC"
-    assert got["min"] == 0.0 and got["max"] == 23.0 and got["meta"]["source"] == "pytest"
+    assert (
+        got["min"] == 0.0 and got["max"] == 23.0 and got["meta"]["source"] == "pytest"
+    )
     assert got["first"].startswith("2030-01-01T00:00") and got["page"]["returned"] == 48
     nxt = _tool("get_library_series", name="prices", offset=40, limit=5)
     assert nxt["page"]["returned"] == 5 and nxt["page"]["has_more"] is True
@@ -173,8 +202,14 @@ def test_a_year_at_15_min_is_paged_never_returned_whole(client):
     try:
         user = db.get(User, uuid.UUID(chat_tools.acting_user_id()))
         org = library_acl.org_of(db, user)
-        S.put_series(db, org, "year", pd.Series([float(i) for i in range(n)], index=idx),
-                     {"source": "pytest"}, created_by=user.id)
+        S.put_series(
+            db,
+            org,
+            "year",
+            pd.Series([float(i) for i in range(n)], index=idx),
+            {"source": "pytest"},
+            created_by=user.id,
+        )
     finally:
         db.close()
     for limit in (None, 500, 10_000):
@@ -189,8 +224,10 @@ def test_series_tools_refuse_a_user_without_an_org(client, monkeypatch):
     from services import library_acl
 
     monkeypatch.setattr(library_acl, "org_of", lambda db, user: None)
-    for call in (lambda: _tool("list_library_series"),
-                 lambda: _tool("get_library_series", name="prices")):
+    for call in (
+        lambda: _tool("list_library_series"),
+        lambda: _tool("get_library_series", name="prices"),
+    ):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.status_code == 403
@@ -207,26 +244,33 @@ def test_another_orgs_series_is_invisible(client, other_org_client):
 # ── import_library_series ────────────────────────────────────────────────────
 
 
-def test_import_series_stores_an_uploaded_csv(client, install_network, tmp_projects_dir):
+def test_import_series_stores_an_uploaded_csv(
+    client, install_network, tmp_projects_dir
+):
     _project(install_network, tmp_projects_dir)
     fid = _upload("P", _csv(n=24, freq="h"))
     out = _tool("import_library_series", file_id=fid, name="spot")
     assert out["ref"]["id"] == "spot" and out["ref"]["source"] == "upload"
     got = _tool("get_library_series", name="spot")
-    assert got["points"] == 24 and got["timezone"] is None      # naive wall clock, stored naive
+    assert (
+        got["points"] == 24 and got["timezone"] is None
+    )  # naive wall clock, stored naive
     # The route's own rule: a zone beside naive timestamps is ambiguous (422).
     with pytest.raises(HTTPException) as exc:
-        _tool("import_library_series", file_id=fid, name="spot", timezone="Europe/Berlin")
+        _tool(
+            "import_library_series", file_id=fid, name="spot", timezone="Europe/Berlin"
+        )
     assert exc.value.status_code == 422
 
 
-def test_import_series_refusals_are_the_routes(client, install_network, tmp_projects_dir,
-                                               monkeypatch):
+def test_import_series_refusals_are_the_routes(
+    client, install_network, tmp_projects_dir, monkeypatch
+):
     import routers.library as L
 
     _project(install_network, tmp_projects_dir)
     bad = _upload("P", b"when,price\n2030-01-01,1\n")
-    with pytest.raises(HTTPException) as exc:                       # the parser's 422
+    with pytest.raises(HTTPException) as exc:  # the parser's 422
         _tool("import_library_series", file_id=bad, name="x")
     assert exc.value.status_code == 422 and "timestamp,value" in str(exc.value.detail)
     # The route's size cap (413) applies to the uploaded bytes unchanged.
@@ -238,26 +282,33 @@ def test_import_series_refusals_are_the_routes(client, install_network, tmp_proj
     assert exc.value.status_code == 413
 
 
-def test_an_upload_of_another_project_is_refused(client, install_network, tmp_projects_dir):
+def test_an_upload_of_another_project_is_refused(
+    client, install_network, tmp_projects_dir
+):
     _project(install_network, tmp_projects_dir, name="Q")
     other = _upload("Q", _csv(n=24, freq="h"))
     _project(install_network, tmp_projects_dir, name="P")
-    for call in (lambda: _tool("import_library_series", file_id=other, name="x"),
-                 lambda: _tool("import_meter_data", file_id=other, name="x", unit="kW")):
+    for call in (
+        lambda: _tool("import_library_series", file_id=other, name="x"),
+        lambda: _tool("import_meter_data", file_id=other, name="x", unit="kW"),
+    ):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.status_code == 404
 
 
 def test_import_series_refuses_a_user_without_library_write(
-        client, install_network, tmp_projects_dir, monkeypatch):
+    client, install_network, tmp_projects_dir, monkeypatch
+):
     from services import library_acl
 
     _project(install_network, tmp_projects_dir)
     fid = _upload("P", _csv(n=24, freq="h"))
     monkeypatch.setattr(library_acl, "can_write", lambda db, user, org: False)
-    for call in (lambda: _tool("import_library_series", file_id=fid, name="x"),
-                 lambda: _tool("import_meter_data", file_id=fid, name="x", unit="kW")):
+    for call in (
+        lambda: _tool("import_library_series", file_id=fid, name="x"),
+        lambda: _tool("import_meter_data", file_id=fid, name="x", unit="kW"),
+    ):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.status_code == 403
@@ -267,21 +318,31 @@ def test_import_series_refuses_a_user_without_library_write(
 
 
 def test_meter_data_stores_kw_and_returns_the_monthly_history(
-        client, install_network, tmp_projects_dir):
+    client, install_network, tmp_projects_dir
+):
     _project(install_network, tmp_projects_dir)
     # January 2030 at 15 min, as kWh per interval: 2.5 kWh = 10 kW.
     fid = _upload("P", _csv(n=31 * 96, value=lambda i: 2.5))
-    out = _tool("import_meter_data", file_id=fid, name="meter", unit="kWh_per_interval",
-                timezone="Europe/Berlin")
+    out = _tool(
+        "import_meter_data",
+        file_id=fid,
+        name="meter",
+        unit="kWh_per_interval",
+        timezone="Europe/Berlin",
+    )
     assert out["ref"]["id"] == "meter" and out["settlement"] == "15min"
     assert out["meter_history_peaks_kw"]
     assert all(v == pytest.approx(10.0) for v in out["meter_history_peaks_kw"].values())
     assert out["notes_total"] >= len(out["notes"]) and _size(out) < _CAP
     got = _tool("get_library_series", name="meter")
-    assert got["meta"]["source_unit"] == "kWh_per_interval" and got["max"] == pytest.approx(10.0)
+    assert got["meta"]["source_unit"] == "kWh_per_interval" and got[
+        "max"
+    ] == pytest.approx(10.0)
 
 
-def test_meter_data_refuses_what_the_route_refuses(client, install_network, tmp_projects_dir):
+def test_meter_data_refuses_what_the_route_refuses(
+    client, install_network, tmp_projects_dir
+):
     _project(install_network, tmp_projects_dir)
     fid = _upload("P", _csv(n=96))
     with pytest.raises(HTTPException) as exc:
@@ -296,13 +357,22 @@ def test_meter_data_refuses_what_the_route_refuses(client, install_network, tmp_
 
 
 def test_put_library_item_saves_through_the_route(client):
-    ref = _tool("put_library_item", kind="tariff", name="draft", payload=TARIFF,
-                meta={"source": "chat"})
+    ref = _tool(
+        "put_library_item",
+        kind="tariff",
+        name="draft",
+        payload=TARIFF,
+        meta={"source": "chat"},
+    )
     assert ref["kind"] == "tariff" and ref["id"] == "draft" and ref["version"] == 1
     got = _tool("get_library_item", kind="tariff", name="draft", detail="full")
     assert got["payload"]["id"] == "t" and got["meta"]["source"] == "chat"
-    ref2 = _tool("put_library_item", kind="tariff", name="draft",
-                 payload={**TARIFF, "name": "t2"})
+    ref2 = _tool(
+        "put_library_item",
+        kind="tariff",
+        name="draft",
+        payload={**TARIFF, "name": "t2"},
+    )
     assert ref2["version"] == 2
     with pytest.raises(HTTPException) as exc:
         _tool("put_library_item", kind="gadget", name="x", payload={})
@@ -312,15 +382,22 @@ def test_put_library_item_saves_through_the_route(client):
     assert exc.value.status_code == 422
 
 
-def test_put_library_item_writes_only_the_callers_own_org(client, other_org_client,
-                                                          monkeypatch):
+def test_put_library_item_writes_only_the_callers_own_org(
+    client, other_org_client, monkeypatch
+):
     """F3: another org's Library is never the target; without write it is a 403."""
-    r = other_org_client.put("/api/library/items/tariff/theirs",
-                             json={"payload": TARIFF, "meta": {"source": "them"}})
+    r = other_org_client.put(
+        "/api/library/items/tariff/theirs",
+        json={"payload": TARIFF, "meta": {"source": "them"}},
+    )
     assert r.status_code == 200, r.text
     theirs = r.json()
-    mine = _tool("put_library_item", kind="tariff", name="theirs",
-                 payload={**TARIFF, "name": "mine"})
+    mine = _tool(
+        "put_library_item",
+        kind="tariff",
+        name="theirs",
+        payload={**TARIFF, "name": "mine"},
+    )
     assert mine["version"] == 1 and mine["hash"] != theirs["hash"]
     still = other_org_client.get("/api/library/items/tariff/theirs").json()
     assert still["ref"] == theirs and still["payload"]["name"] == "t"
@@ -373,10 +450,10 @@ def test_finance_wildcard_and_implicit_clear_are_refused(finance_net):
             _tool("set_finance_inputs", finance=_finance(), if_match=tag)
         assert exc.value.status_code == 422
         assert exc.value.detail["error_kind"] == "finance_if_match_required"
-    with pytest.raises(HTTPException) as exc:                 # null without clear
+    with pytest.raises(HTTPException) as exc:  # null without clear
         _tool("set_finance_inputs", if_match=digest)
     assert exc.value.detail["error_kind"] == "finance_clear_invalid"
-    with pytest.raises(HTTPException) as exc:                 # clear with a finance object
+    with pytest.raises(HTTPException) as exc:  # clear with a finance object
         _tool("set_finance_inputs", finance=_finance(), clear=True, if_match=digest)
     assert exc.value.detail["error_kind"] == "finance_clear_invalid"
     assert _tool("get_finance_inputs")["status"] == "not_set"
@@ -388,7 +465,7 @@ def test_finance_validation_422_surfaces_unchanged(finance_net):
         _tool("set_finance_inputs", finance={"no_such_field": 1}, if_match=digest)
     assert exc.value.status_code == 422
     assert exc.value.detail["code"] == "finance_inputs_invalid"
-    assert exc.value.detail["errors"]                       # the field paths, as over HTTP
+    assert exc.value.detail["errors"]  # the field paths, as over HTTP
 
 
 def test_finance_stale_digest_is_412(finance_net):
@@ -396,7 +473,9 @@ def test_finance_stale_digest_is_412(finance_net):
     _tool("set_finance_inputs", finance=_finance(), if_match=stale)
     with pytest.raises(HTTPException) as exc:
         _tool("set_finance_inputs", clear=True, if_match=stale)
-    assert exc.value.status_code == 412 and exc.value.detail["code"] == "finance_changed"
+    assert (
+        exc.value.status_code == 412 and exc.value.detail["code"] == "finance_changed"
+    )
     assert _tool("get_finance_inputs")["status"] == "ok"
 
 
@@ -407,9 +486,9 @@ def test_finance_during_a_solve_is_409(finance_net, monkeypatch):
     monkeypatch.setattr(SIM, "_solver_in_flight_ctx", lambda ctx: True)
     with pytest.raises(HTTPException) as exc:
         _tool("set_finance_inputs", finance=_finance(), if_match=digest)
-    assert exc.value.status_code == 409 and exc.value.detail["code"] == "solver_in_flight"
-
-
+    assert (
+        exc.value.status_code == 409 and exc.value.detail["code"] == "solver_in_flight"
+    )
 
 
 # ── PoC state and value-flow designer ────────────────────────────────────────
@@ -420,8 +499,10 @@ def site(client, install_network):
     from tests.fixtures.investment_case.edge_15min import build_edge_15min
 
     install_network(build_edge_15min(), name="b2a_vf")
-    _tool("update_solver_config", partial={"commercial": {
-        "poc_link": "import", "import_tariff": TARIFF}})
+    _tool(
+        "update_solver_config",
+        partial={"commercial": {"poc_link": "import", "import_tariff": TARIFF}},
+    )
     return client
 
 
@@ -465,21 +546,42 @@ def test_designer_refuses_without_a_commercial_config(client, install_network):
     install_network(build_edge_15min(), name="b2a_none")
     with pytest.raises(HTTPException) as exc:
         _tool("get_value_flow_designer")
-    assert exc.value.status_code == 409 and exc.value.detail["code"] == "no_commercial_config"
+    assert (
+        exc.value.status_code == 409
+        and exc.value.detail["code"] == "no_commercial_config"
+    )
 
 
 def test_a_large_designer_is_paged_under_the_cap(site, monkeypatch):
     from services.commercial import participants as P
 
-    big = {"site_party": "site",
-           "assets": [{"component": "Generator", "name": f"pv_{i:04d}", "bus": "site",
-                       "side": "site", "ownable": True, "flags": [], "carrier": "solar"}
-                      for i in range(2000)],
-           "tariff_items": [{"id": f"item_{i}", "kind": "energy", "default_payee": "grid",
-                             "stream": "import"} for i in range(300)],
-           "contract_parties": [f"party_{i}" for i in range(300)],
-           "group_members": [f"m_{i}" for i in range(300)],
-           "default_externals": ["grid"]}
+    big = {
+        "site_party": "site",
+        "assets": [
+            {
+                "component": "Generator",
+                "name": f"pv_{i:04d}",
+                "bus": "site",
+                "side": "site",
+                "ownable": True,
+                "flags": [],
+                "carrier": "solar",
+            }
+            for i in range(2000)
+        ],
+        "tariff_items": [
+            {
+                "id": f"item_{i}",
+                "kind": "energy",
+                "default_payee": "grid",
+                "stream": "import",
+            }
+            for i in range(300)
+        ],
+        "contract_parties": [f"party_{i}" for i in range(300)],
+        "group_members": [f"m_{i}" for i in range(300)],
+        "default_externals": ["grid"],
+    }
     monkeypatch.setattr(P, "designer_context", lambda n, bound: copy.deepcopy(big))
     out = _tool("get_value_flow_designer")
     assert _size(out) < _CAP
@@ -492,9 +594,20 @@ def test_a_large_designer_is_paged_under_the_cap(site, monkeypatch):
 # ── preview_billing ──────────────────────────────────────────────────────────
 
 
-DRAFT = {"id": "draft", "name": "Draft", "jurisdiction": "DE", "valid_from": "2029-01-01",
-         "items": [{"id": "flat", "kind": "energy", "unit": "per_kwh",
-                    "periods": [{"name": "all", "rate": 0.10}]}]}
+DRAFT = {
+    "id": "draft",
+    "name": "Draft",
+    "jurisdiction": "DE",
+    "valid_from": "2029-01-01",
+    "items": [
+        {
+            "id": "flat",
+            "kind": "energy",
+            "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": 0.10}],
+        }
+    ],
+}
 
 
 @pytest.mark.live_solve
@@ -532,15 +645,21 @@ def test_preview_billing_without_a_commercial_config_is_409(client, install_netw
     install_network(build_edge_15min(), name="b2a_bill")
     with pytest.raises(HTTPException) as exc:
         _tool("preview_billing", tariff=DRAFT)
-    assert exc.value.status_code == 409 and exc.value.detail["code"] == "no_commercial_config"
+    assert (
+        exc.value.status_code == 409
+        and exc.value.detail["code"] == "no_commercial_config"
+    )
 
 
 def test_preview_billing_is_declared_non_mutating():
     from smoke.assistant_route_parity import load_declarations
 
     decl = load_declarations()
-    entry = [e for e in decl["non_mutating_routes"]
-             if (e["method"], e["path"]) == ("POST", "/api/results/billing/preview")]
+    entry = [
+        e
+        for e in decl["non_mutating_routes"]
+        if (e["method"], e["path"]) == ("POST", "/api/results/billing/preview")
+    ]
     assert len(entry) == 1 and entry[0]["reason"]
 
 
@@ -553,7 +672,7 @@ def test_abort_investment_case_matches_the_study_abort_contract(install_network)
 
     install_network(build_network(), name="b2a_abort")
     R._state["investment_case"] = None
-    with pytest.raises(HTTPException) as exc:                   # never ran: 404
+    with pytest.raises(HTTPException) as exc:  # never ran: 404
         _tool("abort_investment_case")
     assert exc.value.status_code == 404
     stop = threading.Event()
@@ -575,7 +694,9 @@ def test_stress_profile_packs_read_through_project_authorization(api_project):
 
     name = api_project("b2a-stress")
     out = _tool("list_stress_profile_packs", name=name)
-    assert out["items"] == list_profile_packs() and out["total_count"] == len(out["items"])
+    assert out["items"] == list_profile_packs() and out["total_count"] == len(
+        out["items"]
+    )
     with pytest.raises(HTTPException) as exc:
         _tool("list_stress_profile_packs", name="no-such-project")
     assert exc.value.status_code in (403, 404)
@@ -584,10 +705,18 @@ def test_stress_profile_packs_read_through_project_authorization(api_project):
 def test_many_stress_profile_packs_are_paged(api_project, monkeypatch):
     import routers.adequacy_worksheet as W
 
-    packs = [{"id": f"pack_{i:04d}", "name": f"Pack {i}", "frequency_per_year": 0.1,
-              "snapshots": 24, "loads": [f"l{j}" for j in range(20)],
-              "generators": [f"g{j}" for j in range(20)], "provenance": "x"}
-             for i in range(500)]
+    packs = [
+        {
+            "id": f"pack_{i:04d}",
+            "name": f"Pack {i}",
+            "frequency_per_year": 0.1,
+            "snapshots": 24,
+            "loads": [f"l{j}" for j in range(20)],
+            "generators": [f"g{j}" for j in range(20)],
+            "provenance": "x",
+        }
+        for i in range(500)
+    ]
     monkeypatch.setattr(W, "list_profile_packs", lambda: packs)
     name = api_project("b2a-stress-many")
     out = _tool("list_stress_profile_packs", name=name)

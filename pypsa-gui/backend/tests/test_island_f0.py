@@ -13,6 +13,7 @@ Oracles:
   drops the island study;
 * no line of ``island.py`` carries a 50 Hz value outside its stated default.
 """
+
 import json
 import pathlib
 import re
@@ -42,7 +43,7 @@ from tests.test_island_rows import (
     _units,
 )
 
-user_and_db, hub = _ces.user_and_db, _ces.hub          # the campus service's fixtures
+user_and_db, hub = _ces.user_and_db, _ces.hub  # the campus service's fixtures
 
 
 def _at(island, f0):
@@ -60,8 +61,12 @@ def _campus(project_dir, text):
 
 def test_the_rocof_row_needs_sixty_over_fifty_the_inertia_at_60_hz():
     """ΔP⁺ 4 MW, 1 Hz/s, H_v 4 s: 2·4·s ≥ f0·4 → 25 MVA at 50, 30 at 60."""
-    sizes = {f0: _p_nom(_solve(_hub(load=4.0), _at(_seamless(_units(bess=_VSM), rocof=1.0), f0)))
-             for f0 in (50.0, 60.0)}
+    sizes = {
+        f0: _p_nom(
+            _solve(_hub(load=4.0), _at(_seamless(_units(bess=_VSM), rocof=1.0), f0))
+        )
+        for f0 in (50.0, 60.0)
+    }
     assert sizes[50.0] == pytest.approx(25.0, abs=TOL)
     assert sizes[60.0] / sizes[50.0] == pytest.approx(60.0 / 50.0, rel=1e-6)
 
@@ -69,8 +74,13 @@ def test_the_rocof_row_needs_sixty_over_fifty_the_inertia_at_60_hz():
 def test_the_droop_gain_coefficient_is_fifty_over_sixty_at_60_hz():
     n = _hub(load=4.0)
     island = _seamless(_units())
-    coef = {f0: dict((name, c) for name, _, c in _cut_coefficients(n, _at(island, f0))["droop_gain"])
-            for f0 in (50.0, 60.0)}
+    coef = {
+        f0: dict(
+            (name, c)
+            for name, _, c in _cut_coefficients(n, _at(island, f0))["droop_gain"]
+        )
+        for f0 in (50.0, 60.0)
+    }
     assert coef[50.0]["bess"] == pytest.approx(1.0 / (0.04 * 50.0))
     assert coef[60.0]["bess"] / coef[50.0]["bess"] == pytest.approx(50.0 / 60.0)
 
@@ -99,35 +109,53 @@ def _per_unit_pair(build, island, *, rocof=None, qss=None, comp="bess"):
         if qss is not None:
             kw["qss"] = qss * f0 / 50.0
         n = _solve(build(), _at(island(**kw), f0))
-        out[f0] = (_p_nom(n) if comp == "bess" else float(n.generators.at[comp, "p_nom_opt"]))
+        out[f0] = (
+            _p_nom(n) if comp == "bess" else float(n.generators.at[comp, "p_nom_opt"])
+        )
     return out
 
 
 @pytest.mark.parametrize("bess", [_VSM, _BESS], ids=["vsm", "droop"])
 def test_the_rocof_rows_size_the_same_bess_per_unit(bess):
-    sizes = _per_unit_pair(lambda: _hub(load=4.0), lambda **kw: _seamless(_units(bess=bess), **kw),
-                           rocof=1.0)
+    sizes = _per_unit_pair(
+        lambda: _hub(load=4.0),
+        lambda **kw: _seamless(_units(bess=bess), **kw),
+        rocof=1.0,
+    )
     assert sizes[60.0] == pytest.approx(sizes[50.0], abs=TOL)
 
 
 def test_the_qss_rows_size_the_same_bess_per_unit():
     """test_island_rows' 15 MW case (band 0.5 Hz at 50) at 60 Hz with a 0.6 Hz band."""
     gensets = {"g1": _genset(), "g2": _genset()}
-    sizes = _per_unit_pair(lambda: _hub(load=4.0, gensets=[("g1", 2.0), ("g2", 1.0)]),
-                           lambda **kw: _seamless(_units(gensets=gensets), k=1, **kw), qss=0.5)
+    sizes = _per_unit_pair(
+        lambda: _hub(load=4.0, gensets=[("g1", 2.0), ("g2", 1.0)]),
+        lambda **kw: _seamless(_units(gensets=gensets), k=1, **kw),
+        qss=0.5,
+    )
     assert sizes[50.0] == pytest.approx(15.0, abs=TOL)
     assert sizes[60.0] == pytest.approx(15.0, abs=TOL)
 
 
 def test_the_rocof_block_row_sizes_the_same_gensets_per_unit():
     """test_island_rows' ups_bridged 40 MW case at 60 Hz with 1.2 Hz/s."""
+
     def build():
         n = _hub(gensets=[("g1", 10.0)])
         _extendable_genset(n, "gx", p_nom_max=100.0)
         return n
-    units = _units(bess=None, gensets={"g1": _genset(), "gx": _genset(unit_mw=_a(10.0))})
-    sizes = _per_unit_pair(build, lambda **kw: _seamless(units, scenarios=("ups_bridged",), blocks=[3.0],
-                                                         k=1, **kw), rocof=1.0, comp="gx")
+
+    units = _units(
+        bess=None, gensets={"g1": _genset(), "gx": _genset(unit_mw=_a(10.0))}
+    )
+    sizes = _per_unit_pair(
+        build,
+        lambda **kw: _seamless(
+            units, scenarios=("ups_bridged",), blocks=[3.0], k=1, **kw
+        ),
+        rocof=1.0,
+        comp="gx",
+    )
     assert sizes[50.0] == pytest.approx(40.0, abs=TOL)
     assert sizes[60.0] == pytest.approx(40.0, abs=TOL)
 
@@ -135,8 +163,12 @@ def test_the_rocof_block_row_sizes_the_same_gensets_per_unit():
 def test_the_hourly_droop_gain_is_the_same_per_unit():
     """island_hourly's ΣK·f0 is the same at 50 and 60 Hz."""
     n = _solve(_hub(load=4.0), _seamless(_units(), rocof=1.0))
-    k = {f0: island_mod.island_hourly(n, _at(_seamless(_units(), rocof=1.0), f0))[1]["k_mw_per_hz"]
-         for f0 in (50.0, 60.0)}
+    k = {
+        f0: island_mod.island_hourly(n, _at(_seamless(_units(), rocof=1.0), f0))[1][
+            "k_mw_per_hz"
+        ]
+        for f0 in (50.0, 60.0)
+    }
     assert (k[50.0] * 50.0).to_numpy() == pytest.approx((k[60.0] * 60.0).to_numpy())
 
 
@@ -157,11 +189,14 @@ def test_a_60_hz_campus_is_60_hz(tmp_path):
     assert campus_f_hz(tmp_path) == 60.0
 
 
-@pytest.mark.parametrize("text, match", [
-    ("campus:\n  f_hz: 55\n", "must be 50 or 60"),
-    ("campus: [unclosed", "not valid YAML"),
-    ("- a list\n", "no 'campus' mapping"),
-])
+@pytest.mark.parametrize(
+    "text, match",
+    [
+        ("campus:\n  f_hz: 55\n", "must be 50 or 60"),
+        ("campus: [unclosed", "not valid YAML"),
+        ("- a list\n", "no 'campus' mapping"),
+    ],
+)
 def test_a_campus_that_states_no_valid_f_hz_is_refused(tmp_path, text, match):
     _campus(tmp_path, text)
     with pytest.raises(IslandRefusal, match=match):
@@ -169,7 +204,8 @@ def test_a_campus_that_states_no_valid_f_hz_is_refused(tmp_path, text, match):
 
 
 def test_a_build_without_gridspine_refuses_a_campus_rather_than_assume_50_hz(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     import builtins
 
     real = builtins.__import__
@@ -190,8 +226,11 @@ def test_a_build_without_gridspine_refuses_a_campus_rather_than_assume_50_hz(
 def _bind(monkeypatch, storage):
     from services.pypsa_service import PyPSAService
 
-    monkeypatch.setattr(PyPSAService, "solve_target_context",
-                        classmethod(lambda cls: types.SimpleNamespace(storage_dir=str(storage))))
+    monkeypatch.setattr(
+        PyPSAService,
+        "solve_target_context",
+        classmethod(lambda cls: types.SimpleNamespace(storage_dir=str(storage))),
+    )
 
 
 def test_the_solve_path_carries_a_60_hz_campus(tmp_path, monkeypatch):
@@ -205,7 +244,10 @@ def test_the_solve_path_carries_a_60_hz_campus(tmp_path, monkeypatch):
     island = island_mod.load_project_island()
     assert island["f_hz"] == 60.0
     n = _hub(load=10.0, gensets=[("g", 20.0)])
-    n.optimize(solver_name="highs", extra_functionality=island_mod.island_extra_functionality(island))
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=island_mod.island_extra_functionality(island),
+    )
     assert n._island_facts["instant"]["f0_hz"] == 60.0
 
 
@@ -219,7 +261,9 @@ def test_the_baseline_key_changes_with_the_campus_f_hz(tmp_path):
     n = _hub(load=10.0)
 
     def key():
-        return baseline._key(n, SolverConfig(), plan, baseline._island_sidecar(tmp_path))
+        return baseline._key(
+            n, SolverConfig(), plan, baseline._island_sidecar(tmp_path)
+        )
 
     k50 = key()
     _campus(tmp_path, "campus:\n  f_hz: 60\n")
@@ -232,15 +276,15 @@ def test_a_campus_save_that_changes_f_hz_drops_the_island_study(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     study = ce._island_paths(hub)[1]
     study.write_text("{}")
-    ce.save_campus(hub, yaml.safe_dump(spec))                # f0 unchanged: the study stays
+    ce.save_campus(hub, yaml.safe_dump(spec))  # f0 unchanged: the study stays
     assert study.is_file()
     spec["campus"]["f_hz"] = 60
     ce.save_campus(hub, yaml.safe_dump(spec))
     assert not study.is_file()
     study.write_text("{}")
-    ce.draft(hub, overwrite=True)                            # the redraft keeps the file's 60 Hz
+    ce.draft(hub, overwrite=True)  # the redraft keeps the file's 60 Hz
     assert campus_f_hz(project_registry.project_dir(hub)) == 60.0
-    assert study.is_file()                                   # f0 unchanged: the study stays
+    assert study.is_file()  # f0 unchanged: the study stays
 
 
 # ── no 50 Hz value outside the stated default ───────────────────────────────
@@ -267,9 +311,12 @@ def _code_lines(path):
 def _fifty(path):
     """``[(line number, code)]`` of ``path`` carrying a 50 Hz value, or
     reading ``F0_HZ``, outside the allowed lines."""
-    return [(i, code) for i, code in _code_lines(path)
-            if (FIFTY.search(code) and code not in ALLOWED)
-            or ("F0_HZ" in code and code not in ALLOWED + F0_READERS)]
+    return [
+        (i, code)
+        for i, code in _code_lines(path)
+        if (FIFTY.search(code) and code not in ALLOWED)
+        or ("F0_HZ" in code and code not in ALLOWED + F0_READERS)
+    ]
 
 
 def test_island_py_carries_no_50_hz_outside_its_default():
@@ -277,11 +324,15 @@ def test_island_py_carries_no_50_hz_outside_its_default():
     hits = _fifty(path)
     assert not hits, "\n".join(f"island.py:{i}: {code}" for i, code in hits)
     code = [c for _, c in _code_lines(path)]
-    assert {line: code.count(line) for line in ALLOWED + F0_READERS} == dict.fromkeys(ALLOWED + F0_READERS, 1)
+    assert {line: code.count(line) for line in ALLOWED + F0_READERS} == dict.fromkeys(
+        ALLOWED + F0_READERS, 1
+    )
 
 
 def test_the_scan_catches_what_it_should(tmp_path):
     p = tmp_path / "m.py"
-    p.write_text('F0_HZ = 50.0\n"""at 50 Hz"""\nk = p / (r * 50)\nw = 2.0 * math.pi * 50  # 50 Hz\n'
-                 'x = dp.scaled(F0_HZ / rocof)\nreturn F0_HZ\ny = 500.0 + 1.50\n')
+    p.write_text(
+        'F0_HZ = 50.0\n"""at 50 Hz"""\nk = p / (r * 50)\nw = 2.0 * math.pi * 50  # 50 Hz\n'
+        "x = dp.scaled(F0_HZ / rocof)\nreturn F0_HZ\ny = 500.0 + 1.50\n"
+    )
     assert [i for i, _ in _fifty(p)] == [3, 4, 5]

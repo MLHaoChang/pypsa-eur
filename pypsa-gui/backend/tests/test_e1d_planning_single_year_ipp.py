@@ -21,6 +21,7 @@ horizon. The gatekeeper's E1d plan conditions (GK B) and owner E1D-IPP-1:
    them, and the pins resolve; the default create is unchanged (golden bytes);
 6. an invalid planning entry is a typed 422 on each template.
 """
+
 from __future__ import annotations
 
 import json
@@ -62,9 +63,11 @@ M = _ipp()
 
 
 def _canonical(n) -> dict:
-    out = {"snapshots": [str(s) for s in n.snapshots],
-           "periods": list(map(int, n.investment_periods)),
-           "sw": n.snapshot_weightings.to_dict()}
+    out = {
+        "snapshots": [str(s) for s in n.snapshots],
+        "periods": list(map(int, n.investment_periods)),
+        "sw": n.snapshot_weightings.to_dict(),
+    }
     for c in n.iterate_components():
         out[c.name] = c.static.sort_index(axis=0).sort_index(axis=1).to_json()
         for attr, df in c.dynamic.items():
@@ -74,6 +77,7 @@ def _canonical(n) -> dict:
 
 
 # ── 1 and 6. the planning entry ─────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("tid", IDS)
 def test_each_takes_one_period_at_the_entered_start_year(tid):
@@ -91,12 +95,15 @@ def test_a_cased_example_refuses_start_equal_to_end(tid):
     assert exc.value.field == "planning.end_year"
 
 
-@pytest.mark.parametrize("raw, field", [
-    ({"start_year": 2033, "end_year": 2051, "dates": [2040]}, "planning.dates"),
-    ({"start_year": 2033, "end_year": 2031}, "planning.end_year"),
-    ({"start_year": 2033}, "planning.end_year"),
-    ({"start_year": "2033", "end_year": 2051}, "planning.start_year"),
-])
+@pytest.mark.parametrize(
+    "raw, field",
+    [
+        ({"start_year": 2033, "end_year": 2051, "dates": [2040]}, "planning.dates"),
+        ({"start_year": 2033, "end_year": 2031}, "planning.end_year"),
+        ({"start_year": 2033}, "planning.end_year"),
+        ({"start_year": "2033", "end_year": 2051}, "planning.start_year"),
+    ],
+)
 @pytest.mark.parametrize("tid", IDS)
 def test_an_invalid_entry_is_refused_naming_its_field(tid, raw, field):
     with pytest.raises(T.PlanningError) as exc:
@@ -106,10 +113,12 @@ def test_an_invalid_entry_is_refused_naming_its_field(tid, raw, field):
 
 # ── 5. the default build is unchanged ───────────────────────────────────────
 
+
 @pytest.mark.parametrize("tid", IDS)
 def test_the_native_planning_builds_the_default_network(tid):
-    assert _canonical(T.BUILDERS[tid](planning=T.NATIVE_PLANNING[tid])) \
-        == _canonical(T.BUILDERS[tid]())
+    assert _canonical(T.BUILDERS[tid](planning=T.NATIVE_PLANNING[tid])) == _canonical(
+        T.BUILDERS[tid]()
+    )
 
 
 @pytest.mark.parametrize("native", [False, True], ids=["none", "native"])
@@ -124,6 +133,7 @@ def test_the_default_sidecars_are_the_shipped_bytes(tmp_path, tid, native):
 
 
 # ── the dated week and year ─────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("tid", (DC, H2, MG))
 def test_the_week_is_the_examples_week_in_the_start_year(tid):
@@ -143,12 +153,18 @@ def test_the_ipp_year_is_the_start_year_without_29_february(raw):
     # The example's values, re-dated by hour of year.
     n0 = T.BUILDERS[IPP]()
     for attr in ("p_max_pu",):
-        assert (n.generators_t[attr].to_numpy() == n0.generators_t[attr].to_numpy()).all()
-    assert (M.price_shape("base", raw["start_year"]).to_numpy()
-            == M.price_shape("base").to_numpy()).all()
+        assert (
+            n.generators_t[attr].to_numpy() == n0.generators_t[attr].to_numpy()
+        ).all()
+    assert (
+        M.price_shape("base", raw["start_year"]).to_numpy()
+        == M.price_shape("base").to_numpy()
+    ).all()
     for name in M.OBSERVED:
-        assert (M.observed_series(name, raw["start_year"]).to_numpy()
-                == M.observed_series(name).to_numpy()).all()
+        assert (
+            M.observed_series(name, raw["start_year"]).to_numpy()
+            == M.observed_series(name).to_numpy()
+        ).all()
 
 
 @pytest.mark.parametrize("raw", [SHIFTED, LEAP], ids=["2033", "leap-2032"])
@@ -160,12 +176,17 @@ def test_it_passes_the_template_rules_and_the_profile_qa(tid, raw):
     p = _plan(tid, raw)
     n = T.BUILDERS[tid](planning=p)
     assert refusals(n, T.solver_config(tid, p)) == []
-    assert Q.check_timeseries_quality(n) == Q.check_timeseries_quality(T.BUILDERS[tid]())
+    assert Q.check_timeseries_quality(n) == Q.check_timeseries_quality(
+        T.BUILDERS[tid]()
+    )
 
 
 # ── 4. close, COD and the case's years ──────────────────────────────────────
 
-@pytest.mark.parametrize("raw", [None, SHIFTED, LEAP], ids=["golden", "2033", "leap-2032"])
+
+@pytest.mark.parametrize(
+    "raw", [None, SHIFTED, LEAP], ids=["golden", "2033", "leap-2032"]
+)
 @pytest.mark.parametrize("tid, lead", [(MG, 1), (IPP, 2)])
 def test_close_cod_and_the_cases_years(tid, lead, raw):
     p = T.NATIVE_PLANNING[tid] if raw is None else _plan(tid, raw)
@@ -178,6 +199,7 @@ def test_close_cod_and_the_cases_years(tid, lead, raw):
 
 # ── 2 and 3. the IPP's money year and its re-dating ─────────────────────────
 
+
 @pytest.mark.parametrize("raw", [SHIFTED, LEAP], ids=["2033", "leap-2032"])
 def test_the_ipp_money_year_moves_with_every_series_note(raw):
     year = raw["start_year"]
@@ -189,8 +211,10 @@ def test_the_ipp_money_year_moves_with_every_series_note(raw):
     assert fin["solve_ppa"]["target_year"] == fin["analysis_years"]
     for s in M.series_meta(year)["series"]:
         assert f"currency_year:{year}" in s["notes"], s["name"]
-        assert not any(n.startswith("currency_year:") and n != f"currency_year:{year}"
-                       for n in s["notes"]), s["name"]
+        assert not any(
+            n.startswith("currency_year:") and n != f"currency_year:{year}"
+            for n in s["notes"]
+        ), s["name"]
     assert cfg["commercial"]["import_tariff"]["valid_from"] == f"{year}-01-01"
     assert {c["base_year"] for c in cfg["commercial"]["contracts"]} == {year}
 
@@ -221,7 +245,10 @@ def test_the_ipp_ledger_states_the_money_year_and_the_re_dating():
     assert "weekday and holiday alignment is 2030's" in illustrative["note"]
     observed = rows["observed prices re-dated from 2024 to 2033"]
     assert "alignment is 2024's" in observed["note"]
-    assert rows["tariff and PPA dates"]["value"] == "valid from 2033-01-01, PPA base year 2033"
+    assert (
+        rows["tariff and PPA dates"]["value"]
+        == "valid from 2033-01-01, PPA base year 2033"
+    )
     assert "18 years" in rows["finance"]["value"]
 
 
@@ -234,15 +261,20 @@ def test_the_single_year_ledger_states_the_entered_period(tid):
 
 # ── create from the template with ``planning`` ──────────────────────────────
 
+
 @pytest.mark.parametrize("tid", IDS)
 def test_create_builds_the_entered_year_and_writes_its_sidecars(
-        tid, client, tmp_projects_dir, bound_ctx):
+    tid, client, tmp_projects_dir, bound_ctx
+):
     import pypsa
 
     from services import network_lengths
 
-    r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"{tid}_e1d"},
-                    json={"planning": SHIFTED})
+    r = client.post(
+        f"/api/projects/from_template/{tid}",
+        params={"name": f"{tid}_e1d"},
+        json={"planning": SHIFTED},
+    )
     assert r.status_code == 200, r.text
     assert r.json().get("solver_config_issues", []) == []
     with bound_ctx(client):
@@ -250,22 +282,30 @@ def test_create_builds_the_entered_year_and_writes_its_sidecars(
     n = pypsa.Network(str(d / "network.nc"))
     assert set(n.snapshots.year) == {2033}
     p = _plan(tid, SHIFTED)
-    assert json.loads((d / T.META_FILE).read_text()) \
-        == json.loads(json.dumps(T.template_meta(tid, p)))
+    assert json.loads((d / T.META_FILE).read_text()) == json.loads(
+        json.dumps(T.template_meta(tid, p))
+    )
     cfg = json.loads((d / T.SOLVER_FILE).read_text())
     want = json.loads(json.dumps(T.solver_config(tid, p)))
     assert cfg.get("finance") == want.get("finance")
 
 
-@pytest.mark.parametrize("raw, field", [
-    ({"start_year": 2033, "end_year": 2051, "dates": [2040]}, "planning.dates"),
-    ({"start_year": 2033, "end_year": 2031}, "planning.end_year"),
-])
+@pytest.mark.parametrize(
+    "raw, field",
+    [
+        ({"start_year": 2033, "end_year": 2051, "dates": [2040]}, "planning.dates"),
+        ({"start_year": 2033, "end_year": 2031}, "planning.end_year"),
+    ],
+)
 @pytest.mark.parametrize("tid", IDS)
-def test_create_refuses_an_invalid_entry_with_nothing_created(tid, raw, field, client,
-                                                              tmp_projects_dir):
-    r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"{tid}_bad"},
-                    json={"planning": raw})
+def test_create_refuses_an_invalid_entry_with_nothing_created(
+    tid, raw, field, client, tmp_projects_dir
+):
+    r = client.post(
+        f"/api/projects/from_template/{tid}",
+        params={"name": f"{tid}_bad"},
+        json={"planning": raw},
+    )
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["code"] == detail["error_kind"] == "planning_invalid"
@@ -273,13 +313,19 @@ def test_create_refuses_an_invalid_entry_with_nothing_created(tid, raw, field, c
     assert client.get(f"/api/projects/{tid}_bad").status_code == 404
 
 
-@pytest.mark.parametrize("body", [None, {"dc_load": {}}, {"dc_load": {"architecture": "mv_ups"}}])
-def test_every_default_data_centre_create_still_succeeds(body, client, tmp_projects_dir):
+@pytest.mark.parametrize(
+    "body", [None, {"dc_load": {}}, {"dc_load": {"architecture": "mv_ups"}}]
+)
+def test_every_default_data_centre_create_still_succeeds(
+    body, client, tmp_projects_dir
+):
     """GK B2 sweep item 2: the data centre refuses start == end now, so no
     default create may send it. The gallery and the Guided DC form send no
     planning (their body is empty or dc_load only); the native years apply."""
     kw = {} if body is None else {"json": body}
-    r = client.post(f"/api/projects/from_template/{DC}", params={"name": "dc_default"}, **kw)
+    r = client.post(
+        f"/api/projects/from_template/{DC}", params={"name": "dc_default"}, **kw
+    )
     assert r.status_code == 200, r.text
     cfg = client.get("/api/simulation/solver_config").json()
     native = T.NATIVE_PLANNING[DC]
@@ -304,28 +350,41 @@ def test_the_start_equal_to_end_refusal_says_what_to_change():
 
 
 @pytest.mark.parametrize("tid", CASED)
-def test_create_refuses_start_equal_to_end_on_a_cased_example(tid, client, tmp_projects_dir):
-    r = client.post(f"/api/projects/from_template/{tid}", params={"name": f"{tid}_one"},
-                    json={"planning": {"start_year": 2033, "end_year": 2033}})
+def test_create_refuses_start_equal_to_end_on_a_cased_example(
+    tid, client, tmp_projects_dir
+):
+    r = client.post(
+        f"/api/projects/from_template/{tid}",
+        params={"name": f"{tid}_one"},
+        json={"planning": {"start_year": 2033, "end_year": 2033}},
+    )
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
-    assert detail["code"] == "planning_invalid" and detail["field"] == "planning.end_year"
+    assert (
+        detail["code"] == "planning_invalid" and detail["field"] == "planning.end_year"
+    )
 
 
 def _series_ref(client) -> dict:
-    return client.get("/api/simulation/solver_config").json()["commercial"]["export_price_ref"]
+    return client.get("/api/simulation/solver_config").json()["commercial"][
+        "export_price_ref"
+    ]
 
 
-def test_the_ipp_create_mints_and_pins_the_entered_years_series(client, tmp_projects_dir,
-                                                                 bound_ctx):
+def test_the_ipp_create_mints_and_pins_the_entered_years_series(
+    client, tmp_projects_dir, bound_ctx
+):
     from services import network_lengths
     from services.library import bundle_pins
 
     r = client.post(f"/api/projects/from_template/{IPP}", params={"name": "ipp_native"})
     assert r.status_code == 200, r.text
     native_ref = _series_ref(client)
-    r = client.post(f"/api/projects/from_template/{IPP}", params={"name": "ipp_e1d"},
-                    json={"planning": LEAP})
+    r = client.post(
+        f"/api/projects/from_template/{IPP}",
+        params={"name": "ipp_e1d"},
+        json={"planning": LEAP},
+    )
     assert r.status_code == 200, r.text
     assert r.json().get("solver_config_issues", []) == []
     com = client.get("/api/simulation/solver_config").json()["commercial"]
@@ -342,13 +401,16 @@ def test_the_ipp_create_mints_and_pins_the_entered_years_series(client, tmp_proj
     cfg = json.loads((d / T.SOLVER_FILE).read_text())
     assert issues == [] and pins and pins == bundle_pins.collect_pins(cfg)
     flow = client.get("/api/projects/ipp_e1d/flow").json()
-    assert "library_ref_stale" not in {i["code"] for s in flow["sections"] for i in s["items"]}
+    assert "library_ref_stale" not in {
+        i["code"] for s in flow["sections"] for i in s["items"]
+    }
     # The pinned series resolve on the entered year's snapshots: the export is priced.
     pre = client.post("/api/simulation/preflight").json()
     assert pre["ok"] is True, pre["issues"]
 
 
 # ── the IPP solves and its case builds at an entered year ───────────────────
+
 
 @pytest.fixture
 def _backend():
@@ -377,13 +439,24 @@ def _solve_ipp(planning):
     assert LP.write_export_price(n, "grid_export", da) == 0
     assert LP.write_import_price(n, ["grid_import"], da) == 0
     SI.write_reference_series(
-        n, {SI.contract_column(c["id"]): (da.to_numpy(), c["reference_price"])
-            for c in cfg_dict["commercial"]["contracts"]}, frame=SI.REF_PRICE_ATTR)
+        n,
+        {
+            SI.contract_column(c["id"]): (da.to_numpy(), c["reference_price"])
+            for c in cfg_dict["commercial"]["contracts"]
+        },
+        frame=SI.REF_PRICE_ATTR,
+    )
     cfg = _solver_config_from_dict(cfg_dict)
     sim_router._state["solver_config"] = cfg
     state: dict = {}
-    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
-                                  queue.SimpleQueue(), state_update=lambda **k: state.update(k))
+    status, cond = run_simulation(
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **k: state.update(k),
+    )
     assert status in ("ok", "optimal"), (status, cond)
     return n, cfg, state
 
@@ -395,16 +468,27 @@ def _run_case(n, cfg, state):
     from services.finance.packs.base import load_pack
     from services.results.finance_case import build_finance_case
 
-    case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance),
-                              result_df=R._result_df, lost_load=state.get("last_lost_load"))
-    pack = (load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
-            if case.inputs.tax_pack_id else None)
+    case = build_finance_case(
+        n,
+        cfg,
+        FinanceInputs.model_validate(cfg.finance),
+        result_df=R._result_df,
+        lost_load=state.get("last_lost_load"),
+    )
+    pack = (
+        load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
+        if case.inputs.tax_pack_id
+        else None
+    )
     return case, run_case(case, pack)
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("raw", [LEAP, {"start_year": 2033, "end_year": 2038}],
-                         ids=["leap-2032", "shorter-than-the-ppa"])
+@pytest.mark.parametrize(
+    "raw",
+    [LEAP, {"start_year": 2033, "end_year": 2038}],
+    ids=["leap-2032", "shorter-than-the-ppa"],
+)
 def test_the_ipp_solves_and_its_case_runs_at_an_entered_year(_backend, raw):
     """A leap start year (29 Feb dropped), and a case shorter than the PPA's tenor."""
     p = _plan(IPP, raw)

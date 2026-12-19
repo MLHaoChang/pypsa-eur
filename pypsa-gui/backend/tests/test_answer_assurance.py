@@ -34,7 +34,9 @@ def test_checked_record_store_isolated_between_cases(baseline, checked, case):
     directory = assurance_records._path(
         assurance_records.actor_id(), "00000000-0000-0000-0000-000000000000"
     ).parent
-    assert not list(directory.glob("*.json")), "An earlier test left owned records behind"
+    assert not list(directory.glob("*.json")), (
+        "An earlier test left owned records behind"
+    )
     frames = checked.load_fact()
     assert approval(frames)["verdict"] == "passed"
     assert len(list(directory.glob("*.json"))) >= 2
@@ -328,11 +330,18 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(
 
     from services import assurance_records as records
 
-    fixture = pathlib.Path(__file__).parent / "fixtures" / "aa53" / "derived-observed-master.json"
+    fixture = (
+        pathlib.Path(__file__).parent
+        / "fixtures"
+        / "aa53"
+        / "derived-observed-master.json"
+    )
     captured = json.loads(fixture.read_text())[name]
     project_id = baseline[0].project_uuid
-    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
-        captured["project_id"], project_id
+    raw = (
+        json.dumps(captured["records"])
+        .replace(captured["owner_id"], records.actor_id())
+        .replace(captured["project_id"], project_id)
     )
     for record_id, record in json.loads(raw).items():
         record["expires_at"] = time.time() + 3600
@@ -343,4 +352,7 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(
     assert response.status_code == 200, response.text
     answer = response.json()
     assert answer["text"] == old_text
-    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()
+    assert (
+        answer["receipt"]["content_sha256"]
+        == hashlib.sha256(old_text.encode()).hexdigest()
+    )

@@ -9,6 +9,7 @@ LP cannot reach still covered the hub's deficits and the verdict came back
 side of the identified import Link(s), with the import counted as firm up to
 its planning cap (0 MW when islanded) and disclosed as ``fleet_scope``.
 """
+
 from __future__ import annotations
 
 import queue
@@ -40,7 +41,9 @@ def _run(n, pack, *, stages, cfg=None):
 
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n, pack, cfg or SolverConfig(voll=VOLL),
+        n,
+        pack,
+        cfg or SolverConfig(voll=VOLL),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -55,31 +58,46 @@ def _islanded_hub_with_grid_behind_poc() -> pypsa.Network:
     copper-plate MC would count it and certify a hub that sheds.
     """
     n = islanded_certify_network()
-    n.add("Generator", "grid_supply", bus="grid", carrier="gas", p_nom=200.0,
-          marginal_cost=5.0, outage_rate_value=0.02,
-          outage_rate_basis="EFORd", mttr_hours=100.0)
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=5.0,
+        outage_rate_value=0.02,
+        outage_rate_basis="EFORd",
+        mttr_hours=100.0,
+    )
     return n
 
 
 def _off_grid_pack(target_lole_h: float = 3.0):
     base = default_off_grid_pack()
-    return base.model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=2000.0, target_lole_h=target_lole_h,
-            certification_metric="mc_lole"),
-        "levers": base.levers.model_copy(update={"storage_duration": False}),
-        "mc_draws": 100,
-    })
+    return base.model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=2000.0,
+                target_lole_h=target_lole_h,
+                certification_metric="mc_lole",
+            ),
+            "levers": base.levers.model_copy(update={"storage_duration": False}),
+            "mc_draws": 100,
+        }
+    )
 
 
 @pytest.mark.live_solve
 def test_off_grid_certification_ignores_generation_behind_the_islanded_poc():
-    report = _run(_islanded_hub_with_grid_behind_poc(), _off_grid_pack(),
-                  stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
+    report = _run(
+        _islanded_hub_with_grid_behind_poc(),
+        _off_grid_pack(),
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+    )
     sec = report.sections["certification"]
     # The bug: with grid_supply in the copper plate the LOLE is ~0 and the
     # verdict reads "certified" for a hub that cannot reach it.
-    assert sec.payload["verdict"] == "fail", sec.note   # P11 vocabulary
+    assert sec.payload["verdict"] == "fail", sec.note  # P11 vocabulary
     assert report.mc_lole_h is not None and report.mc_lole_h > 3.0
     scope = sec.payload["fleet_scope"]
     assert scope["mode"] == "hub_side"
@@ -95,14 +113,21 @@ def test_off_grid_certification_ignores_generation_behind_the_islanded_poc():
 @pytest.mark.live_solve
 def test_weak_flexible_counts_import_as_firm_up_to_its_planning_cap_only():
     n = certifiable_weak_network()
-    pack = default_weak_flexible_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=10.0, target_lole_h=3.0,
-            certification_metric="mc_lole"),
-        "mc_draws": 50,
-    })
-    report = _run(n, pack, stages=(
-        "apply_pack", "ens_solve", "mc_certify", "fmea_top", "assemble"))
+    pack = default_weak_flexible_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=10.0,
+                target_lole_h=3.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_draws": 50,
+        }
+    )
+    report = _run(
+        n,
+        pack,
+        stages=("apply_pack", "ens_solve", "mc_certify", "fmea_top", "assemble"),
+    )
     scope = report.sections["certification"].payload["fleet_scope"]
     assert scope["mode"] == "hub_side"
     assert "grid_supply" in scope["excluded_units"]
@@ -132,19 +157,34 @@ def _two_bus(*, tag: bool, extra_line: bool = False) -> pypsa.Network:
     n.add("Bus", "grid", carrier="AC")
     n.add("Bus", "hub", carrier="AC")
     n.add("Load", "l", bus="hub", p_set=50.0)
-    n.add("Generator", "local", bus="hub", carrier="gas", p_nom=60.0,
-          marginal_cost=10.0, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=50.0)
-    n.add("Generator", "far", bus="grid", carrier="gas", p_nom=100.0,
-          marginal_cost=5.0, outage_rate_value=0.02,
-          outage_rate_basis="EFORd", mttr_hours=50.0)
+    n.add(
+        "Generator",
+        "local",
+        bus="hub",
+        carrier="gas",
+        p_nom=60.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=50.0,
+    )
+    n.add(
+        "Generator",
+        "far",
+        bus="grid",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=5.0,
+        outage_rate_value=0.02,
+        outage_rate_basis="EFORd",
+        mttr_hours=50.0,
+    )
     n.add("Link", "tie", bus0="grid", bus1="hub", p_nom=30.0, carrier="AC")
     if tag:
         n.links["eh_role"] = ""
         n.links.at["tie", "eh_role"] = "grid_import"
     if extra_line:
-        n.add("Line", "parallel", bus0="grid", bus1="hub", x=0.1, r=0.01,
-              s_nom=50.0)
+        n.add("Line", "parallel", bus0="grid", bus1="hub", x=0.1, r=0.01, s_nom=50.0)
     return n
 
 

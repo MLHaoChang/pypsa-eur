@@ -10,6 +10,7 @@ dicts — never atlite library names that could trigger a runtime download.
 Run with the pixi env python:
     pixi run python -m pytest pypsa-gui/backend/tests/test_profile_gen_presets.py
 """
+
 from __future__ import annotations
 
 import textwrap
@@ -55,7 +56,9 @@ def test_shipped_atlite_presets_exist_and_are_offline_dicts():
 def test_every_params_field_has_provenance():
     for p in list_presets():
         for key in p.params:
-            assert key in p.provenance, f"{p.name}/{p.technology}: '{key}' lacks provenance"
+            assert key in p.provenance, (
+                f"{p.name}/{p.technology}: '{key}' lacks provenance"
+            )
 
 
 # --- load-time validation -----------------------------------------------------
@@ -69,63 +72,80 @@ def _write(tmp_path, body):
 
 def test_missing_provenance_field_refused_at_load(tmp_path):
     # Mutation target: silently filling provenance turns this test red.
-    f = _write(tmp_path, """
+    f = _write(
+        tmp_path,
+        """
         - name: bad
           technology: wind
           source_type: synthetic
           params: {seed: 1}
           provenance: {}   # seed has no provenance -> must refuse
-    """)
+    """,
+    )
     with pytest.raises(InvalidPresetError, match="provenance"):
         load_presets(f)
 
 
 def test_missing_required_key_refused_at_load(tmp_path):
-    f = _write(tmp_path, """
+    f = _write(
+        tmp_path,
+        """
         - name: bad
           technology: wind
           source_type: synthetic
           params: {}
-    """)
+    """,
+    )
     with pytest.raises(InvalidPresetError, match="provenance"):
         load_presets(f)
 
 
 def test_unknown_technology_and_source_type_refused(tmp_path):
-    f = _write(tmp_path, """
+    f = _write(
+        tmp_path,
+        """
         - name: bad
           technology: hydro
           source_type: synthetic
           params: {}
           provenance: {}
-    """)
+    """,
+    )
     with pytest.raises(InvalidPresetError, match="technology"):
         load_presets(f)
-    f2 = _write(tmp_path, """
+    f2 = _write(
+        tmp_path,
+        """
         - name: bad
           technology: wind
           source_type: magic
           params: {}
           provenance: {}
-    """)
+    """,
+    )
     with pytest.raises(InvalidPresetError, match="source_type"):
         load_presets(f2)
 
 
 def test_atlite_preset_without_embedded_config_refused(tmp_path):
-    f = _write(tmp_path, """
+    f = _write(
+        tmp_path,
+        """
         - name: bad
           technology: wind
           source_type: atlite
           params: {turbine: "Vestas_V90_3MW"}   # a NAME, not a dict -> refuse
           provenance: {turbine: "x"}
-    """)
+    """,
+    )
     with pytest.raises(InvalidPresetError, match="embedded"):
         load_presets(f)
 
 
 def test_duplicate_name_technology_pair_refused(tmp_path):
-    f = _write(tmp_path, """
+    f = _write(
+        tmp_path,
+        """
         - name: dup
           technology: wind
           source_type: synthetic
@@ -136,7 +156,8 @@ def test_duplicate_name_technology_pair_refused(tmp_path):
           source_type: synthetic
           params: {}
           provenance: {}
-    """)
+    """,
+    )
     with pytest.raises(InvalidPresetError, match="duplicate"):
         load_presets(f)
 
@@ -166,8 +187,13 @@ def test_resolve_params_applies_overrides_without_mutating_preset():
 
 def test_default_preset_feeds_the_engine():
     params = resolve_params("default", "solar")
-    res = generate_profile(points=[("a", 13.4, 52.5)], technology="solar",
-                           params=params, source="synthetic", year=2023,
-                           now="2026-10-18T00:00:00+00:00")
+    res = generate_profile(
+        points=[("a", 13.4, 52.5)],
+        technology="solar",
+        params=params,
+        source="synthetic",
+        year=2023,
+        now="2026-10-18T00:00:00+00:00",
+    )
     assert len(res.series) == 8760
     assert res.meta["preset"] == "default"

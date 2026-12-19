@@ -23,6 +23,7 @@ names over 256 characters. PyPSA-Eur's own names carry spaces, `/`, `:`, `->`,
 Every refusal test sends the SAME request with a good name first, so a red
 result can only mean the name was the problem.
 """
+
 from __future__ import annotations
 
 import io
@@ -36,18 +37,45 @@ import pytest
 
 # What real networks name things. None of these may be refused.
 GOOD_NAMES = [
-    "Bus 0", "DE0 0 urban central water tanks charger-2050", "EU gas",
-    "H2 pipeline A -> B", "gas pipeline new DE1 0 <-> DE1 1", "way/123456:a-220",
-    "relation/42-380", "merged_17+3", "gas@2030", "campus:TR_132_33_63#1",
-    "Bus 5 (Heat)", "L1-2", "auto:3", "Grüße", "北京", "__voll_B1", "x" * 256,
-    'ev"il', "../esc",
+    "Bus 0",
+    "DE0 0 urban central water tanks charger-2050",
+    "EU gas",
+    "H2 pipeline A -> B",
+    "gas pipeline new DE1 0 <-> DE1 1",
+    "way/123456:a-220",
+    "relation/42-380",
+    "merged_17+3",
+    "gas@2030",
+    "campus:TR_132_33_63#1",
+    "Bus 5 (Heat)",
+    "L1-2",
+    "auto:3",
+    "Grüße",
+    "北京",
+    "__voll_B1",
+    "x" * 256,
+    'ev"il',
+    "../esc",
 ]
 
 # Each defeats a sink or hides from a reader.
 BAD_NAMES = [
-    "a\nb", "a\rb", "tab\there", "nul\x00", "del\x7f", "c1\x85", "ls x",
-    "ps x", "rlo‮exe.gnp", "lri⁦x", "zw​sp", "bom﻿",
-    "lone\ud800", "", "   ", "x" * 257,
+    "a\nb",
+    "a\rb",
+    "tab\there",
+    "nul\x00",
+    "del\x7f",
+    "c1\x85",
+    "ls x",
+    "ps x",
+    "rlo‮exe.gnp",
+    "lri⁦x",
+    "zw​sp",
+    "bom﻿",
+    "lone\ud800",
+    "",
+    "   ",
+    "x" * 257,
 ]
 # A handful of BAD_NAMES for the (slower) route-level tests.
 BAD_SAMPLE = ["a\nb", "rlo‮exe.gnp", "x" * 257]
@@ -61,12 +89,19 @@ def _two_bus_network() -> pypsa.Network:
     n.add("Bus", "B3", v_nom=20.0)
     n.add("Carrier", "AC")
     n.add("Generator", "G1", bus="B1", p_nom=10.0)
-    n.add("GlobalConstraint", "GC1", type="primary_energy", sense="<=",
-          constant=1e6, carrier_attribute="co2_emissions")
+    n.add(
+        "GlobalConstraint",
+        "GC1",
+        type="primary_energy",
+        sense="<=",
+        constant=1e6,
+        carrier_attribute="co2_emissions",
+    )
     return n
 
 
 # ── the rule itself ─────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("name", GOOD_NAMES)
 def test_a_real_network_name_is_accepted(name):
@@ -101,15 +136,20 @@ CREATE_BODIES = {
     "stores": {"bus": "B1", "e_nom": 10.0},
     "transformers": {"bus0": "B1", "bus1": "B3", "s_nom": 10.0, "x": 0.1},
     "shunt_impedances": {"bus": "B1"},
-    "global_constraints": {"type": "primary_energy", "sense": "<=",
-                           "constant": 1e6, "carrier_attribute": "co2_emissions"},
+    "global_constraints": {
+        "type": "primary_energy",
+        "sense": "<=",
+        "constant": 1e6,
+        "carrier_attribute": "co2_emissions",
+    },
 }
 
 
 @pytest.mark.parametrize("attr", sorted(CREATE_BODIES))
 @pytest.mark.parametrize("bad", BAD_SAMPLE)
 def test_every_create_route_refuses_a_bad_name_and_adds_nothing(
-        client, install_network, session_ctx, attr, bad):
+    client, install_network, session_ctx, attr, bad
+):
     install_network(_two_bus_network())
     body = CREATE_BODIES[attr]
     good = client.post(f"/api/network/{attr}", json={"name": "Good One", **body})
@@ -122,16 +162,21 @@ def test_every_create_route_refuses_a_bad_name_and_adds_nothing(
 
 
 def test_a_bad_carrier_in_a_carrier_field_is_refused_and_nothing_is_added(
-        client, install_network, session_ctx):
+    client, install_network, session_ctx
+):
     install_network(_two_bus_network())
-    ok = client.post("/api/network/generators",
-                     json={"name": "G2", "bus": "B1", "carrier": "wind onshore"})
+    ok = client.post(
+        "/api/network/generators",
+        json={"name": "G2", "bus": "B1", "carrier": "wind onshore"},
+    )
     assert ok.status_code == 201, ok.text
 
     n = session_ctx(client).network
     carriers, gens = list(n.carriers.index), list(n.generators.index)
-    r = client.post("/api/network/generators",
-                    json={"name": "G3", "bus": "B1", "carrier": "gas\nturbine"})
+    r = client.post(
+        "/api/network/generators",
+        json={"name": "G3", "bus": "B1", "carrier": "gas\nturbine"},
+    )
     assert r.status_code == 422, r.text
     n = session_ctx(client).network
     assert list(n.carriers.index) == carriers
@@ -139,12 +184,19 @@ def test_a_bad_carrier_in_a_carrier_field_is_refused_and_nothing_is_added(
 
 
 def test_a_bulk_update_that_would_create_a_bad_carrier_changes_nothing(
-        client, install_network, session_ctx):
+    client, install_network, session_ctx
+):
     n = _two_bus_network()
     n.add("Generator", "G2", bus="B1", p_nom=5.0)
     install_network(n)
-    ok = client.patch("/api/network/_bulk", json={
-        "component_class": "Generator", "names": ["G1"], "updates": {"carrier": "biomass"}})
+    ok = client.patch(
+        "/api/network/_bulk",
+        json={
+            "component_class": "Generator",
+            "names": ["G1"],
+            "updates": {"carrier": "biomass"},
+        },
+    )
     assert ok.status_code == 200, ok.text
 
     n = session_ctx(client).network
@@ -152,11 +204,16 @@ def test_a_bulk_update_that_would_create_a_bad_carrier_changes_nothing(
     before = n.generators["carrier"].to_dict()
     # Row form is one batch per row. The first row is good and would CREATE a
     # carrier; the second is bad. Nothing may land, not even the first row.
-    r = client.patch("/api/network/_bulk", json={
-        "component_class": "Generator", "rows": [
-            {"name": "G1", "updates": {"carrier": "geothermal"}},
-            {"name": "G2", "updates": {"carrier": "bio‮mass"}},
-        ]})
+    r = client.patch(
+        "/api/network/_bulk",
+        json={
+            "component_class": "Generator",
+            "rows": [
+                {"name": "G1", "updates": {"carrier": "geothermal"}},
+                {"name": "G2", "updates": {"carrier": "bio‮mass"}},
+            ],
+        },
+    )
     assert r.status_code == 422, r.text
     n = session_ctx(client).network
     assert list(n.carriers.index) == carriers
@@ -164,26 +221,36 @@ def test_a_bulk_update_that_would_create_a_bad_carrier_changes_nothing(
 
 
 def test_an_existing_odd_carrier_can_still_be_referenced(
-        client, install_network, session_ctx):
+    client, install_network, session_ctx
+):
     """Permissive for what is already there: a carrier that came with a saved
     network is referenced, not created, so it is not re-checked."""
     n = _two_bus_network()
     n.add("Carrier", "old\tcarrier")
     install_network(n)
-    r = client.post("/api/network/generators",
-                    json={"name": "G2", "bus": "B1", "carrier": "old\tcarrier"})
+    r = client.post(
+        "/api/network/generators",
+        json={"name": "G2", "bus": "B1", "carrier": "old\tcarrier"},
+    )
     assert r.status_code == 201, r.text
 
 
 # ── HTTP renames: every path ────────────────────────────────────────────────
 
-@pytest.mark.parametrize("attr,old,body", [
-    ("buses", "B1", {}), ("generators", "G1", {"bus": "B1"}), ("carriers", "AC", {}),
-    ("global_constraints", "GC1", {}),
-])
+
+@pytest.mark.parametrize(
+    "attr,old,body",
+    [
+        ("buses", "B1", {}),
+        ("generators", "G1", {"bus": "B1"}),
+        ("carriers", "AC", {}),
+        ("global_constraints", "GC1", {}),
+    ],
+)
 @pytest.mark.parametrize("bad", BAD_SAMPLE)
 def test_every_put_rename_refuses_a_bad_name_and_renames_nothing(
-        client, install_network, session_ctx, attr, old, body, bad):
+    client, install_network, session_ctx, attr, old, body, bad
+):
     install_network(_two_bus_network())
     good = client.put(f"/api/network/{attr}/{old}", json={"name": "Renamed", **body})
     assert good.status_code == 200, (attr, good.text)
@@ -194,13 +261,16 @@ def test_every_put_rename_refuses_a_bad_name_and_renames_nothing(
 
 
 def test_a_refused_rename_does_not_leave_its_new_carrier_behind(
-        client, install_network, session_ctx):
+    client, install_network, session_ctx
+):
     """The name is checked before `ensure_carrier`, which would add the
     carrier: a refused PUT must leave the network exactly as it was."""
     install_network(_two_bus_network())
     carriers = list(session_ctx(client).network.carriers.index)
-    r = client.put("/api/network/generators/G1",
-                   json={"name": "G\n1", "bus": "B1", "carrier": "geothermal"})
+    r = client.put(
+        "/api/network/generators/G1",
+        json={"name": "G\n1", "bus": "B1", "carrier": "geothermal"},
+    )
     assert r.status_code == 422, r.text
     n = session_ctx(client).network
     assert list(n.carriers.index) == carriers
@@ -209,7 +279,8 @@ def test_a_refused_rename_does_not_leave_its_new_carrier_behind(
 
 @pytest.mark.parametrize("bad", BAD_SAMPLE)
 def test_the_bus_rename_route_refuses_a_bad_name(
-        client, install_network, session_ctx, bad):
+    client, install_network, session_ctx, bad
+):
     install_network(_two_bus_network())
     good = client.post("/api/network/buses/B1/rename", json={"new_name": "B1x"})
     assert good.status_code == 200, good.text
@@ -221,10 +292,12 @@ def test_the_bus_rename_route_refuses_a_bad_name(
 
 # ── chat tools ──────────────────────────────────────────────────────────────
 
+
 def test_the_create_component_tool_refuses_a_bad_name(install_network):
     from fastapi import HTTPException
 
     from services import chat_tools
+
     n = install_network(_two_bus_network())
     chat_tools.create_component("Bus", "Chat Bus", {"v_nom": 110.0})
     assert "Chat Bus" in n.buses.index
@@ -240,6 +313,7 @@ def test_a_batch_with_one_bad_name_creates_nothing(install_network):
     from fastapi import HTTPException
 
     from services import chat_tools
+
     n = install_network(_two_bus_network())
     ok = chat_tools.batch_create_components("Bus", [{"name": "A1"}, {"name": "A2"}])
     assert set(ok["created"]) == {"A1", "A2"}
@@ -247,7 +321,8 @@ def test_a_batch_with_one_bad_name_creates_nothing(install_network):
     before = list(n.buses.index)
     with pytest.raises(HTTPException) as exc:
         chat_tools.batch_create_components(
-            "Bus", [{"name": "A3"}, {"name": "A\n4"}, {"name": "A5"}])
+            "Bus", [{"name": "A3"}, {"name": "A\n4"}, {"name": "A5"}]
+        )
     assert exc.value.status_code == 422
     assert list(n.buses.index) == before
 
@@ -256,6 +331,7 @@ def test_the_update_component_tool_refuses_a_bad_rename(install_network):
     from fastapi import HTTPException
 
     from services import chat_tools
+
     n = install_network(_two_bus_network())
     chat_tools.update_component("Generator", "G1", new_name="G1x")
     assert "G1x" in n.generators.index
@@ -267,7 +343,8 @@ def test_the_update_component_tool_refuses_a_bad_rename(install_network):
 
 
 def test_the_vision_tool_skips_a_bad_name_and_keeps_the_good_ones(
-        tmp_projects_dir, install_network):
+    tmp_projects_dir, install_network
+):
     from services import chat_tools, upload_service
     from tests.test_chat_multimodal import _TINY_PNG, _VisionClient
 
@@ -284,7 +361,8 @@ def test_the_vision_tool_skips_a_bad_name_and_keeps_the_good_ones(
         ' {"name": "VL2", "bus0": "V1", "bus1": "V3"}]}'
     )
     result = chat_tools.reconstruct_network_from_image(
-        file_id=meta.file_id, client=_VisionClient(payload))
+        file_id=meta.file_id, client=_VisionClient(payload)
+    )
     assert set(result["buses_created"]) == {"V1", "V3"}
     assert result["lines_created"] == ["VL2"]
     assert "V\n2" not in n.buses.index
@@ -292,6 +370,7 @@ def test_the_vision_tool_skips_a_bad_name_and_keeps_the_good_ones(
 
 
 # ── new imports ─────────────────────────────────────────────────────────────
+
 
 def _netcdf_bytes(n: pypsa.Network, tmp_path) -> bytes:
     path = tmp_path / "net.nc"
@@ -306,15 +385,31 @@ def _with_a_bad_generator() -> pypsa.Network:
 
 
 def test_a_netcdf_import_with_a_bad_name_is_refused(
-        client, install_network, session_ctx, tmp_path):
+    client, install_network, session_ctx, tmp_path
+):
     install_network(_two_bus_network())
-    ok = client.post("/api/io/import/netcdf", files={
-        "file": ("ok.nc", _netcdf_bytes(_two_bus_network(), tmp_path), "application/x-netcdf")})
+    ok = client.post(
+        "/api/io/import/netcdf",
+        files={
+            "file": (
+                "ok.nc",
+                _netcdf_bytes(_two_bus_network(), tmp_path),
+                "application/x-netcdf",
+            )
+        },
+    )
     assert ok.status_code == 200, ok.text
 
-    r = client.post("/api/io/import/netcdf", files={
-        "file": ("bad.nc", _netcdf_bytes(_with_a_bad_generator(), tmp_path),
-                 "application/x-netcdf")})
+    r = client.post(
+        "/api/io/import/netcdf",
+        files={
+            "file": (
+                "bad.nc",
+                _netcdf_bytes(_with_a_bad_generator(), tmp_path),
+                "application/x-netcdf",
+            )
+        },
+    )
     assert r.status_code == 422, r.text
     assert "evil‮gnp" not in session_ctx(client).network.generators.index
 
@@ -331,15 +426,31 @@ def _csv_zip(n: pypsa.Network, tmp_path) -> bytes:
 
 
 def test_a_csv_import_with_a_bad_name_is_refused(
-        client, install_network, session_ctx, tmp_path):
+    client, install_network, session_ctx, tmp_path
+):
     install_network(_two_bus_network())
-    ok = client.post("/api/io/import/csv", files={
-        "file": ("ok.zip", _csv_zip(_two_bus_network(), tmp_path / "a"), "application/zip")})
+    ok = client.post(
+        "/api/io/import/csv",
+        files={
+            "file": (
+                "ok.zip",
+                _csv_zip(_two_bus_network(), tmp_path / "a"),
+                "application/zip",
+            )
+        },
+    )
     assert ok.status_code == 200, ok.text
 
-    r = client.post("/api/io/import/csv", files={
-        "file": ("bad.zip", _csv_zip(_with_a_bad_generator(), tmp_path / "b"),
-                 "application/zip")})
+    r = client.post(
+        "/api/io/import/csv",
+        files={
+            "file": (
+                "bad.zip",
+                _csv_zip(_with_a_bad_generator(), tmp_path / "b"),
+                "application/zip",
+            )
+        },
+    )
     assert r.status_code == 422, r.text
     assert "evil‮gnp" not in session_ctx(client).network.generators.index
 
@@ -359,48 +470,86 @@ def _legacy_workbook(bus_names: list[str]) -> bytes:
 
 
 def test_an_excel_import_with_a_bad_name_is_refused(
-        client, install_network, session_ctx):
+    client, install_network, session_ctx
+):
     install_network(_two_bus_network())
-    ok = client.post("/api/io/import/excel", files={
-        "file": ("ok.xlsx", _legacy_workbook(["X1", "X2"]), "application/octet-stream")})
+    ok = client.post(
+        "/api/io/import/excel",
+        files={
+            "file": (
+                "ok.xlsx",
+                _legacy_workbook(["X1", "X2"]),
+                "application/octet-stream",
+            )
+        },
+    )
     assert ok.status_code == 200, ok.text
 
-    r = client.post("/api/io/import/excel", files={
-        "file": ("bad.xlsx", _legacy_workbook(["X1", "X‮2"]), "application/octet-stream")})
+    r = client.post(
+        "/api/io/import/excel",
+        files={
+            "file": (
+                "bad.xlsx",
+                _legacy_workbook(["X1", "X‮2"]),
+                "application/octet-stream",
+            )
+        },
+    )
     assert r.status_code == 422, r.text
     assert "X‮2" not in session_ctx(client).network.buses.index
 
 
 def _bundle_with(client, name: str, network: pypsa.Network, tmp_path) -> bytes:
-    src = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{name}/bundle").content))
+    src = zipfile.ZipFile(
+        io.BytesIO(client.get(f"/api/projects/{name}/bundle").content)
+    )
     nc = _netcdf_bytes(network, tmp_path)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for m in src.namelist():
             zf.writestr(m, nc if m == "network.nc" else src.read(m))
-    return refresh_manifest(buf.getvalue())  # the edit changes members, so the manifest is rebuilt (project-io 02)
+    return refresh_manifest(
+        buf.getvalue()
+    )  # the edit changes members, so the manifest is rebuilt (project-io 02)
 
 
 def test_a_bundle_with_a_bad_name_is_refused_before_the_swap(
-        client, api_project, session_ctx, tmp_path):
+    client, api_project, session_ctx, tmp_path
+):
     name = api_project("clean")
-    ok = client.post("/api/projects/import_bundle?name=good_in", files={
-        "file": ("g.zip", _bundle_with(client, name, _two_bus_network(), tmp_path),
-                 "application/zip")})
+    ok = client.post(
+        "/api/projects/import_bundle?name=good_in",
+        files={
+            "file": (
+                "g.zip",
+                _bundle_with(client, name, _two_bus_network(), tmp_path),
+                "application/zip",
+            )
+        },
+    )
     assert ok.status_code in (200, 201), ok.text
 
     before = list(session_ctx(client).network.buses.index)
-    r = client.post("/api/projects/import_bundle?name=bad_in", files={
-        "file": ("b.zip", _bundle_with(client, name, _with_a_bad_generator(), tmp_path),
-                 "application/zip")})
+    r = client.post(
+        "/api/projects/import_bundle?name=bad_in",
+        files={
+            "file": (
+                "b.zip",
+                _bundle_with(client, name, _with_a_bad_generator(), tmp_path),
+                "application/zip",
+            )
+        },
+    )
     assert r.status_code == 422, r.text
     assert list(session_ctx(client).network.buses.index) == before
 
 
 # ── existing projects stay openable ─────────────────────────────────────────
 
+
 def test_a_saved_project_with_an_odd_name_still_opens(
-        client, api_project, project_storage_dir, session_ctx):
+    client, api_project, project_storage_dir, session_ctx
+):
     """Activating a project that is on disk only goes through the same load
     (`import_network_from_netcdf`) as undo and snapshot restore. It must not
     refuse what an earlier version saved."""
@@ -419,5 +568,7 @@ def test_a_saved_project_with_an_odd_name_still_opens(
     assert "old\nload" in session_ctx(client).network.loads.index
 
     fresh = pypsa.Network()
-    PyPSAService.import_network_from_netcdf(fresh, project_storage_dir(name) / "network.nc")
+    PyPSAService.import_network_from_netcdf(
+        fresh, project_storage_dir(name) / "network.nc"
+    )
     assert "old\nload" in fresh.loads.index

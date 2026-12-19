@@ -33,6 +33,7 @@ this file asserted on exactly that and "caught" a vulnerability that was
 httpx's URL joiner. The routes are covered by the two round-trip cases; the
 containment property is tested where it actually lives.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -60,14 +61,16 @@ def _make_snapshot(client, name: str) -> str:
 
 # ── the routes still work ───────────────────────────────────────────────────
 
+
 def test_a_real_snapshot_id_still_restores(client, install_network, tmp_projects_dir):
     """The lookup must still FIND things; a guard that refused everything would
     make every case below vacuously green."""
     _save(client, "SnapHost", install_network)
     sid = _make_snapshot(client, "SnapHost")
-    assert client.post(
-        f"/api/projects/SnapHost/snapshots/{sid}/restore"
-    ).status_code == 200
+    assert (
+        client.post(f"/api/projects/SnapHost/snapshots/{sid}/restore").status_code
+        == 200
+    )
 
 
 def test_a_real_snapshot_id_still_deletes(client, install_network, tmp_projects_dir):
@@ -78,17 +81,21 @@ def test_a_real_snapshot_id_still_deletes(client, install_network, tmp_projects_
 
 # ── the id never becomes a path ─────────────────────────────────────────────
 
-@pytest.mark.parametrize("hostile", [
-    "..",                       # passes the regex — `.` is allowed — and would
-    "../..",                    # resolve to the project dir if it were joined
-    "....",
-    "/etc/passwd",
-    "a/b",
-    "..\\..\\windows",
-    "a" * 129,                  # over the regex's length cap
-    "has space",
-    "",
-])
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "..",  # passes the regex — `.` is allowed — and would
+        "../..",  # resolve to the project dir if it were joined
+        "....",
+        "/etc/passwd",
+        "a/b",
+        "..\\..\\windows",
+        "a" * 129,  # over the regex's length cap
+        "has space",
+        "",
+    ],
+)
 def test_a_hostile_id_never_yields_a_path(tmp_path, hostile):
     """
     Every one of these must raise rather than return. The assertion is on the
@@ -103,10 +110,18 @@ def test_a_hostile_id_never_yields_a_path(tmp_path, hostile):
     assert exc.value.status_code in (400, 404)
 
 
-@pytest.mark.parametrize("malformed", [
-    "../..", "/etc/passwd", "a/b", "..\\..\\windows",
-    "a" * 129, "has space", "",
-])
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "../..",
+        "/etc/passwd",
+        "a/b",
+        "..\\..\\windows",
+        "a" * 129,
+        "has space",
+        "",
+    ],
+)
 def test_the_regex_guard_specifically_still_answers_400(tmp_path, malformed):
     """
     Pins the REGEX, which the case above does not: that one accepts 400 or 404,
@@ -165,7 +180,9 @@ def test_what_it_returns_is_always_a_real_child_of_snapshots(tmp_path):
     (snaps / "2026-01-01T00-00-00-real").mkdir(parents=True)
 
     got = snap._existing_snapshot_dir(
-        project_dir, "2026-01-01T00-00-00-real", "nope",
+        project_dir,
+        "2026-01-01T00-00-00-real",
+        "nope",
     )
     assert got.parent == snaps.resolve()
     assert got.is_dir()
@@ -200,6 +217,7 @@ def test_a_missing_snapshots_directory_is_a_miss_not_a_crash(tmp_path):
 # `iterdir()` establishes that the NAME is real. It says nothing about where the
 # entry leads. These are the cases the rewrite silently stopped refusing.
 
+
 def test_a_symlink_out_of_the_tree_is_refused(tmp_path):
     """
     `snapshots/<valid-id>` -> somewhere else entirely. The name matches, the
@@ -213,12 +231,15 @@ def test_a_symlink_out_of_the_tree_is_refused(tmp_path):
     outside.mkdir()
 
     (project_dir / "snapshots" / "2026-01-01T00-00-00-evil").symlink_to(
-        outside, target_is_directory=True,
+        outside,
+        target_is_directory=True,
     )
 
     with pytest.raises(HTTPException) as exc:
         snap._existing_snapshot_dir(
-            project_dir, "2026-01-01T00-00-00-evil", "nope",
+            project_dir,
+            "2026-01-01T00-00-00-evil",
+            "nope",
         )
     # 404, not 400: the id is well formed. It just is not a snapshot of this
     # project, and that is all the caller is entitled to hear.
@@ -242,7 +263,8 @@ def test_the_symlink_would_otherwise_have_leaked_another_project(tmp_path):
     (victim / "chat.jsonl").write_text('{"user": "victim secrets"}\n')
 
     (mine / "snapshots" / "2026-01-01T00-00-00-leak").symlink_to(
-        victim, target_is_directory=True,
+        victim,
+        target_is_directory=True,
     )
 
     with pytest.raises(HTTPException):
@@ -260,7 +282,9 @@ def test_a_symlink_within_the_tree_is_still_allowed(tmp_path):
     (snaps / "2026-01-01T00-00-00-alias").symlink_to(real, target_is_directory=True)
 
     got = snap._existing_snapshot_dir(
-        project_dir, "2026-01-01T00-00-00-alias", "nope",
+        project_dir,
+        "2026-01-01T00-00-00-alias",
+        "nope",
     )
     assert got == real.resolve()
 
@@ -272,7 +296,8 @@ def test_a_dangling_symlink_is_a_miss_not_a_crash(tmp_path):
     project_dir = tmp_path / "Proj"
     (project_dir / "snapshots").mkdir(parents=True)
     (project_dir / "snapshots" / "2026-01-01T00-00-00-dead").symlink_to(
-        tmp_path / "never-existed", target_is_directory=True,
+        tmp_path / "never-existed",
+        target_is_directory=True,
     )
 
     with pytest.raises(HTTPException) as exc:
@@ -302,6 +327,7 @@ def test_a_project_reached_through_a_symlinked_root_still_works(tmp_path):
 # feeds `list_snapshots` AND `_prune_oldest`, which runs on every create once
 # the cap is hit — and `_force_rmtree` on a link does not refuse.
 
+
 def test_the_listing_drops_an_entry_that_escapes_the_tree(tmp_path):
     project_dir = tmp_path / "Proj"
     snaps = project_dir / "snapshots"
@@ -309,7 +335,8 @@ def test_the_listing_drops_an_entry_that_escapes_the_tree(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (snaps / "1990-01-01T00-00-00-escape").symlink_to(
-        outside, target_is_directory=True,
+        outside,
+        target_is_directory=True,
     )
 
     listed = [d.name for d in snap._list_snapshot_dirs(project_dir)]
@@ -330,7 +357,8 @@ def test_the_prune_candidate_list_cannot_contain_an_escaping_entry(tmp_path):
     victim = tmp_path / "victim"
     victim.mkdir()
     (snaps / "1990-01-01T00-00-00-oldest").symlink_to(
-        victim, target_is_directory=True,
+        victim,
+        target_is_directory=True,
     )
 
     dirs = snap._list_snapshot_dirs(project_dir)

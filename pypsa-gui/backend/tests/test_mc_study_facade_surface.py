@@ -9,6 +9,7 @@ Pins three contracts the lift must not silently undo:
 3. The POST handler stays thin — mesh refuse + runner call — so the FMEA
    controller cannot quietly grow back into the results router.
 """
+
 from __future__ import annotations
 
 import ast
@@ -55,9 +56,7 @@ def _handler_loc(name: str) -> int:
 
 def test_post_mc_stays_thin():
     loc = _handler_loc("post_mc")
-    assert loc <= _MAX_HANDLER_LOC, (
-        f"post_mc is {loc} lines (cap {_MAX_HANDLER_LOC})"
-    )
+    assert loc <= _MAX_HANDLER_LOC, f"post_mc is {loc} lines (cap {_MAX_HANDLER_LOC})"
 
 
 def test_runner_exports_start_mc():

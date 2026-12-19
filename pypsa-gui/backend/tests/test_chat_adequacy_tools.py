@@ -16,6 +16,7 @@ cannot see:
   * the fidelity caveats in the system prompt, which are the difference
     between reporting a screening proxy and reporting a standard.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -49,8 +50,15 @@ ADEQUACY_TOOLS = (
 # the network instead and may legitimately return rows here, so they are
 # exercised by the serialisability test below rather than pinned to no_data.
 STATE_BACKED_KINDS = (
-    "fmea_sweep", "frontier", "mc", "coupling_loop", "margin_loop",
-    "adequacy", "reserve_margin", "eh_study", "eh_reference_design",
+    "fmea_sweep",
+    "frontier",
+    "mc",
+    "coupling_loop",
+    "margin_loop",
+    "adequacy",
+    "reserve_margin",
+    "eh_study",
+    "eh_reference_design",
 )
 
 
@@ -77,9 +85,11 @@ def test_schema_optional_fields_all_have_python_defaults():
             if field in sch["required"]:
                 continue
             assert field in sig.parameters, (
-                f"{name}: schema field {field!r} is not a parameter")
+                f"{name}: schema field {field!r} is not a parameter"
+            )
             assert sig.parameters[field].default is not inspect.Parameter.empty, (
-                f"{name}: optional field {field!r} has no Python default")
+                f"{name}: optional field {field!r} has no Python default"
+            )
 
 
 def test_schema_required_fields_have_no_python_default():
@@ -88,7 +98,8 @@ def test_schema_required_fields_have_no_python_default():
         sig = inspect.signature(T.DISPATCHERS[name])
         for field in _schema(name)["input_schema"]["required"]:
             assert sig.parameters[field].default is inspect.Parameter.empty, (
-                f"{name}: required field {field!r} has a Python default")
+                f"{name}: required field {field!r} has a Python default"
+            )
 
 
 @pytest.mark.parametrize(
@@ -112,9 +123,15 @@ def test_safety_tiers(name, expected):
 
 def test_every_study_starter_is_confirmation_gated():
     """Each starter is minutes of solves — none may skip the card."""
-    for name in ("run_fmea_sweep", "run_frontier_study", "run_mc_study",
-                 "run_coupling_loop", "run_margin_loop", "run_eh_study",
-                 "abort_adequacy_study"):
+    for name in (
+        "run_fmea_sweep",
+        "run_frontier_study",
+        "run_mc_study",
+        "run_coupling_loop",
+        "run_margin_loop",
+        "run_eh_study",
+        "abort_adequacy_study",
+    ):
         assert chat_service._safety_tier_for(name) in chat_service.DESTRUCTIVE_TIERS
 
 
@@ -122,8 +139,14 @@ def test_abort_enum_covers_exactly_the_threaded_studies():
     """A read-only surface has no worker thread and must not be abortable."""
     assert set(S.ADEQUACY_STUDY_ENUM) == set(T._ADEQUACY_ABORT_HANDLER_NAMES)
     assert set(S.ADEQUACY_STUDY_ENUM) <= set(S.ADEQUACY_KIND_ENUM)
-    for read_only in ("copt", "fmea_modes", "adequacy", "reserve_margin",
-                      "mc_elcc_candidates", "eh_reference_design"):
+    for read_only in (
+        "copt",
+        "fmea_modes",
+        "adequacy",
+        "reserve_margin",
+        "mc_elcc_candidates",
+        "eh_reference_design",
+    ):
         assert read_only not in S.ADEQUACY_STUDY_ENUM
 
 
@@ -140,8 +163,7 @@ def test_every_kind_handler_takes_no_arguments():
     for kind in S.ADEQUACY_KIND_ENUM:
         sig = inspect.signature(T._resolve_adequacy_handler(kind))
         assert not [
-            p for p in sig.parameters.values()
-            if p.default is inspect.Parameter.empty
+            p for p in sig.parameters.values() if p.default is inspect.Parameter.empty
         ], f"{kind}: handler now takes a required argument"
 
 
@@ -157,11 +179,18 @@ def test_no_adequacy_handler_declares_an_unresolved_dependency():
 
     handlers = (
         [T._resolve_adequacy_handler(k) for k in S.ADEQUACY_KIND_ENUM]
-        + [T._resolve_adequacy_handler(s, T._ADEQUACY_ABORT_HANDLER_NAMES)
-           for s in S.ADEQUACY_STUDY_ENUM]
-        + [results_router.post_fmea_sweep, results_router.post_frontier,
-           results_router.post_mc, results_router.post_coupling_loop,
-           results_router.post_margin_loop, results_router.post_eh_study]
+        + [
+            T._resolve_adequacy_handler(s, T._ADEQUACY_ABORT_HANDLER_NAMES)
+            for s in S.ADEQUACY_STUDY_ENUM
+        ]
+        + [
+            results_router.post_fmea_sweep,
+            results_router.post_frontier,
+            results_router.post_mc,
+            results_router.post_coupling_loop,
+            results_router.post_margin_loop,
+            results_router.post_eh_study,
+        ]
     )
     for handler in handlers:
         for pname, param in inspect.signature(handler).parameters.items():
@@ -172,8 +201,10 @@ def test_no_adequacy_handler_declares_an_unresolved_dependency():
 
     # The two sidecar reads DO take a `Depends`, and resolve it explicitly
     # through `_authorized_project` — assert that is still the shape.
-    for handler in (adequacy_worksheet.get_worksheet,
-                    adequacy_worksheet.get_stress_scenarios):
+    for handler in (
+        adequacy_worksheet.get_worksheet,
+        adequacy_worksheet.get_stress_scenarios,
+    ):
         assert isinstance(
             inspect.signature(handler).parameters["project"].default,
             fastapi_params.Depends,
@@ -182,7 +213,8 @@ def test_no_adequacy_handler_declares_an_unresolved_dependency():
 
 def test_path_lookup_handles_the_mc_elcc_outlier():
     assert T.adequacy_path_for("mc_elcc_candidates") == (
-        "/api/results/mc/elcc_candidates")
+        "/api/results/mc/elcc_candidates"
+    )
     for kind in S.ADEQUACY_KIND_ENUM:
         if kind == "mc_elcc_candidates":
             continue
@@ -246,10 +278,13 @@ def _assert_idle(kind: str) -> None:
     assert out.get("status") == "no_data", f"{kind} published a study record"
 
 
-@pytest.mark.parametrize("tool,kind", [
-    (T.run_fmea_sweep, "fmea_sweep"),
-    (T.run_frontier_study, "frontier"),
-])
+@pytest.mark.parametrize(
+    "tool,kind",
+    [
+        (T.run_fmea_sweep, "fmea_sweep"),
+        (T.run_frontier_study, "frontier"),
+    ],
+)
 def test_solving_studies_refuse_without_voll(tool, kind, install_network):
     install_network(build_network())
     with pytest.raises(HTTPException) as exc:
@@ -259,10 +294,13 @@ def test_solving_studies_refuse_without_voll(tool, kind, install_network):
     _assert_idle(kind)
 
 
-@pytest.mark.parametrize("tool,kind", [
-    (T.run_coupling_loop, "coupling_loop"),
-    (T.run_margin_loop, "margin_loop"),
-])
+@pytest.mark.parametrize(
+    "tool,kind",
+    [
+        (T.run_coupling_loop, "coupling_loop"),
+        (T.run_margin_loop, "margin_loop"),
+    ],
+)
 def test_loops_refuse_a_non_positive_target(tool, kind, install_network):
     install_network(build_network())
     with pytest.raises(HTTPException) as exc:
@@ -297,8 +335,10 @@ def test_eh_study_refuses_an_unknown_archetype(install_network):
     with pytest.raises(HTTPException) as exc:
         T.run_eh_study(archetype="not_a_pack")
     assert exc.value.status_code == 422
-    assert "archetype" in str(exc.value.detail).lower() \
+    assert (
+        "archetype" in str(exc.value.detail).lower()
         or "unknown" in str(exc.value.detail).lower()
+    )
     _assert_idle("eh_study")
     _assert_idle("eh_reference_design")
 
@@ -313,10 +353,13 @@ def test_eh_study_refuses_empty_stages(install_network):
     _assert_idle("eh_study")
 
 
-@pytest.mark.parametrize("stages", [
-    ["apply_pack", "ens_solve", "not_a_stage"],
-    ["ens_solve", "assemble"],          # drops apply_pack
-])
+@pytest.mark.parametrize(
+    "stages",
+    [
+        ["apply_pack", "ens_solve", "not_a_stage"],
+        ["ens_solve", "assemble"],  # drops apply_pack
+    ],
+)
 def test_eh_study_refuses_invalid_stage_lists(install_network, stages):
     """Guard path: unknown stages / a dropped required stage never start."""
     install_network(build_network())
@@ -329,6 +372,7 @@ def test_eh_study_refuses_invalid_stage_lists(install_network, stages):
 
 def test_eh_stage_enum_matches_the_pipeline():
     from models.energy_hub import EH_PIPELINE_STAGES
+
     assert S.EH_STAGE_ENUM == list(EH_PIPELINE_STAGES)
 
 
@@ -343,7 +387,9 @@ def test_eh_study_refuses_an_out_of_range_budget(install_network):
 
 def test_eh_archetype_enum_matches_the_packs():
     assert S.EH_ARCHETYPE_ENUM == [
-        "strong_grid", "weak_flexible", "off_grid",
+        "strong_grid",
+        "weak_flexible",
+        "off_grid",
     ]
 
 
@@ -389,8 +435,12 @@ def test_system_prompt_carries_the_fidelity_caveats():
     prompt = chat_service._build_system_prompt(chat_service.ChatSession())
     assert "MET MARGIN IS NOT A MET RELIABILITY TARGET" in prompt
     lowered = prompt.lower()
-    for fragment in ("lp_proxy", "screening", "horizon-basis hours",
-                     "get_adequacy_results"):
+    for fragment in (
+        "lp_proxy",
+        "screening",
+        "horizon-basis hours",
+        "get_adequacy_results",
+    ):
         assert fragment.lower() in lowered, f"missing prompt guidance: {fragment}"
 
 
@@ -398,7 +448,8 @@ def test_system_prompt_carries_the_fidelity_caveats():
 
 
 def test_a_cost_that_was_not_established_reaches_chat_as_null_with_its_reason(
-        install_network):
+    install_network,
+):
     """The report of a solve with no finite objective, through the chat tool:
     the cost is null with its reason (never 0), and the result is wire-safe
     JSON (`allow_nan=False`: a NaN must never reach a provider, only None)."""
@@ -410,7 +461,8 @@ def test_a_cost_that_was_not_established_reaches_chat_as_null_with_its_reason(
     install_network(n)
     n._objective = float("nan")
     PyPSAService.get_solver_state()["adequacy_report"] = build_adequacy_report(
-        n, SolverConfig(), {}, {})
+        n, SolverConfig(), {}, {}
+    )
     out = T.get_adequacy_results("adequacy")
     assert out["cost"]["total_system_cost_eur"] is None
     assert out["cost"]["total_system_cost_reason"] == "objective_not_finite"

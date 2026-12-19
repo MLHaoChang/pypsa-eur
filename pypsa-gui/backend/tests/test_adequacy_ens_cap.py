@@ -16,6 +16,7 @@ voll=150 €/MWh is CHEAPER than the expensive backup at 200 €/MWh, so the
 un-capped LP sheds the whole 40 MW gap; only the cap forces the expensive
 unit on.
 """
+
 from __future__ import annotations
 
 import queue
@@ -33,7 +34,7 @@ WEIGHT = 3.0
 N_SNAPSHOTS = 4
 LOAD_MW = 100.0
 CHEAP_MW = 60.0
-VOLL = 150.0            # deliberately BELOW the backup's 200 €/MWh
+VOLL = 150.0  # deliberately BELOW the backup's 200 €/MWh
 BACKUP_MC = 200.0
 
 # Weighted electrical demand D = 100 × 4 × 3 = 1200 MWh.
@@ -52,10 +53,17 @@ def _network(h2_side: bool = False) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
-    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW,
-          marginal_cost=10.0)
-    n.add("Generator", "backup", bus="b", carrier="gas",
-          p_nom=LOAD_MW - CHEAP_MW, marginal_cost=BACKUP_MC)
+    n.add(
+        "Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW, marginal_cost=10.0
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="b",
+        carrier="gas",
+        p_nom=LOAD_MW - CHEAP_MW,
+        marginal_cost=BACKUP_MC,
+    )
     if h2_side:
         # An H2 bus with unserved demand and NO generator: its slack sheds
         # 50 MW every snapshot no matter what. It must neither consume the
@@ -70,8 +78,12 @@ def _solve(n: pypsa.Network, **cfg_kw) -> tuple[dict, pypsa.Network]:
     sink: dict = {}
     cfg = SolverConfig(voll=VOLL, **cfg_kw)
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(),
-        queue.SimpleQueue(), state_update=lambda **kw: sink.update(kw),
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: sink.update(kw),
     )
     assert status in ("ok", "optimal"), (status, condition)
     return sink, n
@@ -94,7 +106,7 @@ def test_cap_binds():
 
 
 def test_cap_loose_means_voll_is_the_standard():
-    sink, _ = _solve(_network(), ens_cap_permyriad=9000.0)   # 90 % — never binds
+    sink, _ = _solve(_network(), ens_cap_permyriad=9000.0)  # 90 % — never binds
     cap = sink["last_lost_load"]
     assert cap["lost_load_total_mwh"] == pytest.approx(UNCAPPED_SHED_MWH, rel=1e-3)
 
@@ -112,7 +124,8 @@ def test_cap_scopes_to_electrical_buses_only():
     cap = sink["last_lost_load"]
     assert _weighted_shed(cap, columns=["l"]) == pytest.approx(CAP_MWH, rel=1e-3)
     assert _weighted_shed(cap, columns=["l_h2"]) == pytest.approx(
-        50.0 * N_SNAPSHOTS * WEIGHT, rel=1e-3)
+        50.0 * N_SNAPSHOTS * WEIGHT, rel=1e-3
+    )
 
 
 def test_cap_is_enforced_per_period():
@@ -121,8 +134,7 @@ def test_cap_is_enforced_per_period():
     period 1 shed 240; the per-period cap must hold it to 120."""
     n = pypsa.Network()
     base = pd.date_range("2030-01-01", periods=N_SNAPSHOTS, freq="h")
-    mi = pd.MultiIndex.from_product([[2030, 2035], base],
-                                    names=["period", "timestep"])
+    mi = pd.MultiIndex.from_product([[2030, 2035], base], names=["period", "timestep"])
     mi.name = "snapshot"
     n.snapshots = mi
     n.investment_periods = [2030, 2035]
@@ -132,20 +144,29 @@ def test_cap_is_enforced_per_period():
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
-    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW,
-          marginal_cost=10.0)
-    n.add("Generator", "backup", bus="b", carrier="gas",
-          p_nom=LOAD_MW - CHEAP_MW, marginal_cost=10.0)
+    n.add(
+        "Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW, marginal_cost=10.0
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="b",
+        carrier="gas",
+        p_nom=LOAD_MW - CHEAP_MW,
+        marginal_cost=10.0,
+    )
     # Time-varying backup cost: 200 in period 2030 (shed preferred), 120 in
     # 2035 (serving preferred).
     mc = pd.Series(120.0, index=mi)
     mc.loc[2030] = BACKUP_MC
     n.generators_t.marginal_cost = pd.DataFrame({"backup": mc})
 
-    sink, _ = _solve(n, ens_cap_permyriad=CAP_PERMYRIAD,
-                     multi_investment_periods=True)
+    sink, _ = _solve(n, ens_cap_permyriad=CAP_PERMYRIAD, multi_investment_periods=True)
     ll = sink["last_lost_load"]["lost_load_t"]
-    per_period = ll.clip(lower=0).groupby(ll.index.get_level_values(0)).sum().sum(axis=1) * WEIGHT
+    per_period = (
+        ll.clip(lower=0).groupby(ll.index.get_level_values(0)).sum().sum(axis=1)
+        * WEIGHT
+    )
     assert float(per_period.loc[2030]) == pytest.approx(CAP_MWH, rel=1e-3), (
         f"period 2030 shed {float(per_period.loc[2030])} — a horizon cap "
         f"would allow {2 * CAP_MWH}, the per-period cap must hold {CAP_MWH}"
@@ -155,20 +176,21 @@ def test_cap_is_enforced_per_period():
 
 # ── preflight coherence ───────────────────────────────────────────────────
 
+
 def _issues(n, **cfg_kw):
     return VS.validate_for_run(n, SolverConfig(**cfg_kw))
 
 
 def test_preflight_cap_without_voll_warns():
     issues = _issues(_network(), ens_cap_permyriad=CAP_PERMYRIAD, voll=0.0)
-    assert any(i.code == "ens_cap_without_voll" and i.severity == "warning"
-               for i in issues), [i.code for i in issues]
+    assert any(
+        i.code == "ens_cap_without_voll" and i.severity == "warning" for i in issues
+    ), [i.code for i in issues]
 
 
 def test_preflight_generous_cap_warns_the_99_percent_trap():
     issues = _issues(_network(), ens_cap_permyriad=150.0, voll=VOLL)
-    assert any(i.code == "ens_cap_generous" for i in issues), \
-        [i.code for i in issues]
+    assert any(i.code == "ens_cap_generous" for i in issues), [i.code for i in issues]
     # A realistic target must NOT warn.
     issues = _issues(_network(), ens_cap_permyriad=1.0, voll=VOLL)
     assert not any(i.code == "ens_cap_generous" for i in issues)
@@ -176,17 +198,22 @@ def test_preflight_generous_cap_warns_the_99_percent_trap():
 
 def test_preflight_blocks_rolling_and_myopic_with_cap():
     for strategy in ("rolling", "myopic"):
-        issues = _issues(_network(), ens_cap_permyriad=CAP_PERMYRIAD,
-                         voll=VOLL, solve_strategy=strategy)
-        assert any(i.code == "ens_cap_unsupported_strategy"
-                   and i.severity == "error" for i in issues), (strategy,
-                   [i.code for i in issues])
+        issues = _issues(
+            _network(),
+            ens_cap_permyriad=CAP_PERMYRIAD,
+            voll=VOLL,
+            solve_strategy=strategy,
+        )
+        assert any(
+            i.code == "ens_cap_unsupported_strategy" and i.severity == "error"
+            for i in issues
+        ), (strategy, [i.code for i in issues])
 
 
 # ── per-zone ceilings (Task 2) ────────────────────────────────────────────
 
-ZONE_CAP_PERMYRIAD = 5000.0    # 50 % system target — loose
-ZONE_MULTIPLE = 0.25           # ⇒ per-zone ceiling = 12.5 % of the zone's demand
+ZONE_CAP_PERMYRIAD = 5000.0  # 50 % system target — loose
+ZONE_MULTIPLE = 0.25  # ⇒ per-zone ceiling = 12.5 % of the zone's demand
 
 
 def _two_zone_network(countries: tuple[str, str] = ("AA", "BB")) -> pypsa.Network:
@@ -197,10 +224,22 @@ def _two_zone_network(countries: tuple[str, str] = ("AA", "BB")) -> pypsa.Networ
     for tag, country in zip(("a", "b"), countries):
         n.add("Bus", f"bus_{tag}", carrier="AC", country=country)
         n.add("Load", f"load_{tag}", bus=f"bus_{tag}", p_set=LOAD_MW)
-        n.add("Generator", f"cheap_{tag}", bus=f"bus_{tag}", carrier="gas",
-              p_nom=CHEAP_MW, marginal_cost=10.0)
-        n.add("Generator", f"backup_{tag}", bus=f"bus_{tag}", carrier="gas",
-              p_nom=LOAD_MW - CHEAP_MW, marginal_cost=BACKUP_MC)
+        n.add(
+            "Generator",
+            f"cheap_{tag}",
+            bus=f"bus_{tag}",
+            carrier="gas",
+            p_nom=CHEAP_MW,
+            marginal_cost=10.0,
+        )
+        n.add(
+            "Generator",
+            f"backup_{tag}",
+            bus=f"bus_{tag}",
+            carrier="gas",
+            p_nom=LOAD_MW - CHEAP_MW,
+            marginal_cost=BACKUP_MC,
+        )
     return n
 
 
@@ -210,7 +249,11 @@ def _solve_logged(n: pypsa.Network, **cfg_kw) -> tuple[dict, list[str]]:
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     cfg = SolverConfig(voll=VOLL, **cfg_kw)
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(), log_q,
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        log_q,
         state_update=lambda **kw: sink.update(kw),
     )
     assert status in ("ok", "optimal"), (status, condition)
@@ -245,7 +288,8 @@ def test_zone_ceiling_binds_below_the_loose_system_cap():
 
 def test_without_zone_multiple_only_the_system_cap_exists():
     sink, _ = _solve_logged(
-        _two_zone_network(), ens_cap_permyriad=ZONE_CAP_PERMYRIAD,
+        _two_zone_network(),
+        ens_cap_permyriad=ZONE_CAP_PERMYRIAD,
     )
     ll = sink["last_lost_load"]["lost_load_t"]
     total = float(ll.clip(lower=0).to_numpy().sum()) * WEIGHT
@@ -267,14 +311,17 @@ def test_empty_country_collapse_is_loud():
     ll = sink["last_lost_load"]["lost_load_t"]
     total = float(ll.clip(lower=0).to_numpy().sum()) * WEIGHT
     assert total == pytest.approx(
-        ZONE_MULTIPLE * ZONE_CAP_PERMYRIAD / 1e4 * 2 * DEMAND_MWH, rel=1e-3)
+        ZONE_MULTIPLE * ZONE_CAP_PERMYRIAD / 1e4 * 2 * DEMAND_MWH, rel=1e-3
+    )
 
 
 def test_preflight_zone_multiple_without_cap_warns():
-    issues = _issues(_two_zone_network(), voll=VOLL,
-                     ens_zone_cap_multiple=ZONE_MULTIPLE)
-    assert any(i.code == "ens_zone_multiple_without_cap" for i in issues), \
-        [i.code for i in issues]
+    issues = _issues(
+        _two_zone_network(), voll=VOLL, ens_zone_cap_multiple=ZONE_MULTIPLE
+    )
+    assert any(i.code == "ens_zone_multiple_without_cap" for i in issues), [
+        i.code for i in issues
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -379,8 +426,12 @@ def _solve_allowing_failure(n: pypsa.Network, **cfg_kw) -> tuple[dict, str, str]
     sink: dict = {}
     cfg = SolverConfig(**{"voll": VOLL, **cfg_kw})
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(),
-        queue.SimpleQueue(), state_update=lambda **kw: sink.update(kw),
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: sink.update(kw),
     )
     return sink, status, condition
 
@@ -404,19 +455,23 @@ def _infeasible_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
-    n.add("Generator", "small", bus="b", carrier="gas", p_nom=CHEAP_MW,
-          marginal_cost=10.0)
+    n.add(
+        "Generator", "small", bus="b", carrier="gas", p_nom=CHEAP_MW, marginal_cost=10.0
+    )
     return n
 
 
 def test_infeasible_solve_emits_no_adequacy_report():
     sink, status, condition = _solve_allowing_failure(
-        _infeasible_network(), ens_cap_permyriad=1e-4)
+        _infeasible_network(), ens_cap_permyriad=1e-4
+    )
     assert status not in ("ok", "optimal"), (
-        f"fixture is meant to be infeasible, got {status}/{condition}")
+        f"fixture is meant to be infeasible, got {status}/{condition}"
+    )
     assert sink.get("adequacy_report") is None, (
         "an infeasible solve produced an adequacy report; every number in it "
-        "reads as target-met because there is no dispatch to measure")
+        "reads as target-met because there is no dispatch to measure"
+    )
 
 
 def test_infeasible_solve_leaves_no_stale_target_marker():
@@ -462,24 +517,47 @@ def _two_period_network() -> pypsa.Network:
     """
     n = pypsa.Network()
     sns = pd.MultiIndex.from_product(
-        [[2030, 2040], pd.date_range("2030-01-01", periods=N_SNAPSHOTS, freq="h")])
+        [[2030, 2040], pd.date_range("2030-01-01", periods=N_SNAPSHOTS, freq="h")]
+    )
     n.set_snapshots(sns)
     n.investment_periods = [2030, 2040]
     n.snapshot_weightings.loc[:, :] = WEIGHT
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=250.0)
-    n.add("Generator", "g_base", bus="b", carrier="gas", p_nom=150.0,
-          marginal_cost=10.0, build_year=0)
-    n.add("Generator", "g_2040", bus="b", carrier="gas", p_nom=250.0,
-          marginal_cost=10.0, build_year=2040)
+    n.add(
+        "Generator",
+        "g_base",
+        bus="b",
+        carrier="gas",
+        p_nom=150.0,
+        marginal_cost=10.0,
+        build_year=0,
+    )
+    n.add(
+        "Generator",
+        "g_2040",
+        bus="b",
+        carrier="gas",
+        p_nom=250.0,
+        marginal_cost=10.0,
+        build_year=2040,
+    )
     # An expensive extendable escape hatch: without it a cap tighter than the
     # 2030 shortfall is simply infeasible and the report is (correctly) never
     # built, so the per-period rows could not be observed at all. Priced well
     # above VOLL so the LP still prefers to shed right up to the cap.
-    n.add("Generator", "peak", bus="b", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=300.0,
-          capital_cost=5_000_000.0, marginal_cost=300.0)
+    n.add(
+        "Generator",
+        "peak",
+        bus="b",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_max=300.0,
+        capital_cost=5_000_000.0,
+        marginal_cost=300.0,
+    )
     return n
 
 
@@ -488,8 +566,8 @@ def test_report_carries_per_period_rows_that_reveal_the_binding_period():
     # that, so a pooled cap would permit the full 2030 shortfall and this
     # assertion would see no binding period at all.
     sink, status, condition = _solve_allowing_failure(
-        _two_period_network(), ens_cap_permyriad=3000.0,
-        multi_investment_periods=True)
+        _two_period_network(), ens_cap_permyriad=3000.0, multi_investment_periods=True
+    )
     assert status in ("ok", "optimal"), (status, condition)
     report = sink.get("adequacy_report")
     assert report is not None
@@ -501,7 +579,8 @@ def test_report_carries_per_period_rows_that_reveal_the_binding_period():
     # 2030 carries the whole shortfall and sits exactly on its own cap.
     assert rows["2030"]["binding"] is True
     assert rows["2030"]["achieved_ens_mwh"] == pytest.approx(
-        rows["2030"]["cap_mwh"], rel=1e-6)
+        rows["2030"]["cap_mwh"], rel=1e-6
+    )
     # 2040 is fully served and nowhere near its cap.
     assert rows["2040"]["binding"] is False
     assert rows["2040"]["achieved_ens_mwh"] == pytest.approx(0.0)
@@ -509,9 +588,11 @@ def test_report_carries_per_period_rows_that_reveal_the_binding_period():
     # The summed headline is the thing that misleads: it reports half the
     # allowance unused while the binding period has none left.
     assert sysblk["cap_mwh"] == pytest.approx(
-        rows["2030"]["cap_mwh"] + rows["2040"]["cap_mwh"])
+        rows["2030"]["cap_mwh"] + rows["2040"]["cap_mwh"]
+    )
     assert sysblk["achieved_ens_mwh"] < sysblk["cap_mwh"], (
-        "fixture no longer demonstrates the sum-vs-period gap")
+        "fixture no longer demonstrates the sum-vs-period gap"
+    )
     assert report["target"]["binding"] == "system_cap"
 
 
@@ -522,4 +603,5 @@ def test_single_period_report_carries_exactly_one_row():
     rows = sink["adequacy_report"]["target"]["system"]["by_period"]
     assert len(rows) == 1, rows
     assert rows[0]["cap_mwh"] == pytest.approx(
-        sink["adequacy_report"]["target"]["system"]["cap_mwh"])
+        sink["adequacy_report"]["target"]["system"]["cap_mwh"]
+    )

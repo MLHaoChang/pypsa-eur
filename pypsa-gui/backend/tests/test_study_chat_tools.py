@@ -9,6 +9,7 @@ U3: the six decision-study chat tools (plan §5 U3 row; U2 plan "U3 outline").
   solver of `tests/test_study_runner.py` (as the route tests use it).
 * Refusals pass through typed: multi-user mode, a bad stage or format.
 """
+
 from __future__ import annotations
 
 import json
@@ -79,26 +80,40 @@ def _poll(project: str, sid: str, timeout: float = 90.0) -> dict:
     raise AssertionError("the study did not finish")
 
 
-def test_a_novice_goes_from_question_to_report_by_chat(client, api_project, studies_on,
-                                                       fake, monkeypatch):
+def test_a_novice_goes_from_question_to_report_by_chat(
+    client, api_project, studies_on, fake, monkeypatch
+):
     saved: list[tuple[str, str, int]] = []
-    monkeypatch.setattr(chat_tools, "_save_agent_export",
-                        lambda data, filename, mime, **_: saved.append(
-                            (filename, mime, len(data))) or {"file_id": "f1"})
+    monkeypatch.setattr(
+        chat_tools,
+        "_save_agent_export",
+        lambda data, filename, mime, **_: (
+            saved.append((filename, mime, len(data))) or {"file_id": "f1"}
+        ),
+    )
     path = api_project("chat-src")
 
-    started = chat_tools.start_decision_study(path, "bess_at_site", "Site battery", NO_PV_TOU,
-                                              base_project_name="chat-base")
+    started = chat_tools.start_decision_study(
+        path, "bess_at_site", "Site battery", NO_PV_TOU, base_project_name="chat-base"
+    )
     sid, base = started["study_id"], started["project"]
     assert base == "chat-base" and sid
 
-    edited = chat_tools.set_study_parameter(base, sid, "discount_rate", 0.06, "per unit",
-                                            source="the owner's hurdle rate")
+    edited = chat_tools.set_study_parameter(
+        base, sid, "discount_rate", 0.06, "per unit", source="the owner's hurdle rate"
+    )
     assert edited["row"]["value"] == pytest.approx(0.06)
-    assert edited["row"]["provenance"] == "user" and edited["row"]["status"] == "customised"
+    assert (
+        edited["row"]["provenance"] == "user"
+        and edited["row"]["status"] == "customised"
+    )
 
     run = chat_tools.run_decision_study(base, sid)
-    assert run["stage"] == "options" and run["run"]["status"] in ("queued", "running", "done")
+    assert run["stage"] == "options" and run["run"]["status"] in (
+        "queued",
+        "running",
+        "done",
+    )
     first = _poll(base, sid)
     assert first["verdict"]["status"] == "not_established"
     assert "stage='tornado'" in first["next_step"]
@@ -136,13 +151,18 @@ def test_in_multi_user_mode_the_tools_refuse_as_the_routes_do(client, api_projec
     assert exc.value.detail["code"] == "decision_studies_unavailable"
 
 
-def test_the_start_returns_the_key_parameters_with_their_defaults(client, api_project,
-                                                                   studies_on):
+def test_the_start_returns_the_key_parameters_with_their_defaults(
+    client, api_project, studies_on
+):
     path = api_project("chat-kp-src")
-    out = chat_tools.start_decision_study(path, "bess_at_site", "Site battery", NO_PV_TOU,
-                                          base_project_name="chat-kp")
+    out = chat_tools.start_decision_study(
+        path, "bess_at_site", "Site battery", NO_PV_TOU, base_project_name="chat-kp"
+    )
     keys = {p["key"] for p in out["key_parameters"]}
-    assert {"battery_storage_eur_per_kwh", "battery_inverter_eur_per_kw",
-            "discount_rate"} <= keys
+    assert {
+        "battery_storage_eur_per_kwh",
+        "battery_inverter_eur_per_kw",
+        "discount_rate",
+    } <= keys
     assert all(p.get("source") and p.get("unit") for p in out["key_parameters"])
     assert len(json.dumps(out)) < CAP

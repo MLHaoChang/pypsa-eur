@@ -14,6 +14,7 @@ verdict page must explain its disclosures before that.
 The TS side keeps each table as a JSON literal between marker comments, so
 this reads it with `json.loads`, not a TypeScript parser.
 """
+
 from __future__ import annotations
 
 import json
@@ -24,14 +25,22 @@ import pytest
 
 from services.study import report
 
-TS = (pathlib.Path(__file__).resolve().parents[2]
-      / "frontend" / "src" / "utils" / "decisionVocabulary.ts")
+TS = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "src"
+    / "utils"
+    / "decisionVocabulary.ts"
+)
 
 
 def _block(name: str):
     text = TS.read_text(encoding="utf-8")
-    m = re.search(rf"// BEGIN {name}\n.*?=\s*(\{{.*?\}}|\[.*?\])\s*(?:as const)?\s*\n// END {name}",
-                  text, re.S)
+    m = re.search(
+        rf"// BEGIN {name}\n.*?=\s*(\{{.*?\}}|\[.*?\])\s*(?:as const)?\s*\n// END {name}",
+        text,
+        re.S,
+    )
     assert m, f"{name} block not found in {TS}"
     return json.loads(m.group(1))
 
@@ -40,7 +49,8 @@ def test_the_help_mirror_equals_the_backend_table():
     mirror = _block("HELP MIRROR")
     assert set(mirror) == set(report.HELP), (
         f"missing in TS: {sorted(set(report.HELP) - set(mirror))}; "
-        f"extra in TS: {sorted(set(mirror) - set(report.HELP))}")
+        f"extra in TS: {sorted(set(mirror) - set(report.HELP))}"
+    )
     for code, text in report.HELP.items():
         assert mirror[code] == text, code
 
@@ -56,8 +66,12 @@ def test_the_fallback_sentence_is_the_same():
 
 # ── U2 WP8 part B, gate C7: the engine's bill notes reach the user ───────
 
-ENGINE_SRC = (pathlib.Path(__file__).resolve().parents[1]
-              / "services" / "commercial" / "tariff_engine.py")
+ENGINE_SRC = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "services"
+    / "commercial"
+    / "tariff_engine.py"
+)
 # Gate U2-WP8b Z1, U2-WP9 V1: the rating's notes are read with `ast`, and
 # EVERY use of the notes — the `notes` dict, `.notes` on any object, and every
 # alias made of them (assignment, `:=`, a `for` over `.values()` / `.items()`,
@@ -73,7 +87,9 @@ ENGINE_SRC = (pathlib.Path(__file__).resolve().parents[1]
 # be read.
 _NOTE_ROOTS = frozenset({"notes"})
 _NOTE_SINKS = frozenset({("RatingResult", "notes")})
-_BUILTIN_READERS = frozenset({"any", "all", "len", "sorted", "list", "set", "tuple", "bool"})
+_BUILTIN_READERS = frozenset(
+    {"any", "all", "len", "sorted", "list", "set", "tuple", "bool"}
+)
 
 
 def _note_head(node) -> str | None:
@@ -82,10 +98,14 @@ def _note_head(node) -> str | None:
 
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
-    if isinstance(node, ast.JoinedStr) and node.values \
-            and isinstance(node.values[0], ast.Constant) and isinstance(node.values[0].value, str):
+    if (
+        isinstance(node, ast.JoinedStr)
+        and node.values
+        and isinstance(node.values[0], ast.Constant)
+        and isinstance(node.values[0].value, str)
+    ):
         head = node.values[0].value
-        if ":" in head:                    # a prefix code: the head up to its ':'
+        if ":" in head:  # a prefix code: the head up to its ':'
             return head[: head.index(":") + 1]
     return None
 
@@ -131,9 +151,16 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
             return parent[binder]
         if isinstance(binder, ast.For):
             return binder
-        return next((a for a in ancestors(target)
-                     if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda,
-                                       ast.Module))), tree)
+        return next(
+            (
+                a
+                for a in ancestors(target)
+                if isinstance(
+                    a, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.Module)
+                )
+            ),
+            tree,
+        )
 
     def fail(node, why: str) -> None:
         bad.append(f"line {getattr(node, 'lineno', '?')}: {why}: {ast.unparse(node)}")
@@ -149,7 +176,7 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
     def read_dict(d) -> None:
         """A dict literal given as the notes: each value is a list of codes."""
         for k, v in zip(d.keys, d.values, strict=True):
-            if k is None:                  # `**other`: that mapping is a use of its own
+            if k is None:  # `**other`: that mapping is a use of its own
                 if not is_use(v):
                     fail(v, "notes unpacked from something the scan does not track")
                 continue
@@ -179,12 +206,20 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
     def iterated(call) -> None:
         """`.values()` / `.items()`: a `for` over them binds each list as an alias."""
         p = parent.get(call)
-        loop = p if isinstance(p, (ast.For, ast.comprehension)) and p.iter is call else None
+        loop = (
+            p
+            if isinstance(p, (ast.For, ast.comprehension)) and p.iter is call
+            else None
+        )
         if loop is None:
             classify(call, collection=True)
             return
         tgt = loop.target
-        if call.func.attr == "items" and isinstance(tgt, ast.Tuple) and len(tgt.elts) == 2:
+        if (
+            call.func.attr == "items"
+            and isinstance(tgt, ast.Tuple)
+            and len(tgt.elts) == 2
+        ):
             tgt = tgt.elts[1]
         bind(tgt, call, loop)
 
@@ -226,15 +261,25 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
                 classify(p)
             return
         if isinstance(p, ast.Compare):
-            return                         # `"x" in note`, a membership read
+            return  # `"x" in note`, a membership read
         if isinstance(p, ast.IfExp) and p.test is not e or isinstance(p, ast.BoolOp):
-            classify(p)                    # the expression's value may BE the notes
+            classify(p)  # the expression's value may BE the notes
             return
-        if isinstance(p, (ast.If, ast.While, ast.UnaryOp, ast.IfExp, ast.Assert,
-                          ast.FormattedValue, ast.Expr)):
-            return                         # truthiness, a format, a discarded value: a read
+        if isinstance(
+            p,
+            (
+                ast.If,
+                ast.While,
+                ast.UnaryOp,
+                ast.IfExp,
+                ast.Assert,
+                ast.FormattedValue,
+                ast.Expr,
+            ),
+        ):
+            return  # truthiness, a format, a discarded value: a read
         if isinstance(p, (ast.For, ast.comprehension)) and p.iter is e:
-            return                         # iterating codes or keys: a read
+            return  # iterating codes or keys: a read
         if isinstance(p, ast.Call) and e in p.args:
             name = p.func.id if isinstance(p.func, ast.Name) else None
             if name in _BUILTIN_READERS and not collection:
@@ -251,8 +296,11 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
             return
         if isinstance(p, ast.keyword):
             call = parent.get(p)
-            name = call.func.id if isinstance(call.func, ast.Name) else (
-                call.func.attr if isinstance(call.func, ast.Attribute) else None)
+            name = (
+                call.func.id
+                if isinstance(call.func, ast.Name)
+                else (call.func.attr if isinstance(call.func, ast.Attribute) else None)
+            )
             if (name, p.arg) not in _NOTE_SINKS:
                 fail(call, f"the notes handed to {ast.unparse(call.func)} as {p.arg}=")
             return
@@ -263,12 +311,16 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
         if isinstance(p, ast.NamedExpr) and p.value is e:
             bind(p.target, p)
             return
-        if isinstance(p, ast.Dict) and e in p.values and p.keys[p.values.index(e)] is None:
-            return                         # `{**notes, ...}`: read by its own dict
+        if (
+            isinstance(p, ast.Dict)
+            and e in p.values
+            and p.keys[p.values.index(e)] is None
+        ):
+            return  # `{**notes, ...}`: read by its own dict
         fail(p if p is not None else e, "a use of the notes the scan cannot classify")
 
     changed: list[str] = []
-    for _ in range(10):                    # until no new alias appears
+    for _ in range(10):  # until no new alias appears
         codes.clear()
         bad.clear()
         changed.clear()
@@ -276,21 +328,37 @@ def scan_note_writes(source: str) -> tuple[set[str], list[str]]:
             # The notes defined or replaced: a dict literal is read, a
             # dataclass field's factory is a declaration, anything else fails.
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                if any((isinstance(t, ast.Name) and t.id in _NOTE_ROOTS)
-                       or (isinstance(t, ast.Attribute) and t.attr in _NOTE_ROOTS)
-                       for t in targets) and node.value is not None:
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                if (
+                    any(
+                        (isinstance(t, ast.Name) and t.id in _NOTE_ROOTS)
+                        or (isinstance(t, ast.Attribute) and t.attr in _NOTE_ROOTS)
+                        for t in targets
+                    )
+                    and node.value is not None
+                ):
                     v = node.value
                     if isinstance(v, ast.Dict):
                         read_dict(v)
-                    elif not (isinstance(v, ast.Call) and isinstance(v.func, ast.Name)
-                              and v.func.id == "field") and not is_use(v):
+                    elif not (
+                        isinstance(v, ast.Call)
+                        and isinstance(v.func, ast.Name)
+                        and v.func.id == "field"
+                    ) and not is_use(v):
                         fail(node, "the notes replaced by a value the scan cannot read")
-            if isinstance(node, ast.keyword) and node.arg in _NOTE_ROOTS \
-                    and isinstance(node.value, ast.Dict):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg in _NOTE_ROOTS
+                and isinstance(node.value, ast.Dict)
+            ):
                 read_dict(node.value)
-            if isinstance(node, (ast.Name, ast.Attribute)) and is_use(node) \
-                    and isinstance(getattr(node, "ctx", None), ast.Load):
+            if (
+                isinstance(node, (ast.Name, ast.Attribute))
+                and is_use(node)
+                and isinstance(getattr(node, "ctx", None), ast.Load)
+            ):
                 classify(node)
         if not changed:
             break
@@ -318,54 +386,60 @@ def test_every_note_write_in_the_tariff_engine_is_read():
     assert bad == []
 
 
-@pytest.mark.parametrize("snippet, read", [
-    ('notes.setdefault(i, []).append("x_y")', {"x_y"}),
-    ("notes.setdefault(i, []).append('x_y')", {"x_y"}),
-    ('note = notes.setdefault(i, [])\nnote.append(f"x_y:{m}")', {"x_y:"}),
-    ('notes[i] = ["x_y"]', {"x_y"}),
-    ('notes.setdefault(i, []).extend(f"x_y:{m}" for m in ms)', {"x_y:"}),
-    ('notes.setdefault(i, ["x_y"])', {"x_y"}),
-    # Gate U2-WP9 V1: a dict literal is read entry by entry; the reads the
-    # real rating makes are classified, not ignored.
-    ('notes = {i: ["x_y"]}', {"x_y"}),
-    ('r = RatingResult(total=1, notes={i: ["x_y"]})', {"x_y"}),
-    ('notes: dict = {}\nok = any("x_y" in v for v in notes.values())', set()),
-    ('r = RatingResult(notes=notes)', set()),
-    ('notes = {}\nfor lst in notes.values():\n    lst.append("x_y")', {"x_y"}),
-    ('if (lst := notes.setdefault(i, [])):\n    lst.append("x_y")', {"x_y"}),
-    ('n2 = dict(notes)\nn2.setdefault(i, []).append("x_y")', {"x_y"}),
-    ('r.notes.setdefault(i, []).append("x_y")', {"x_y"}),
-])
+@pytest.mark.parametrize(
+    "snippet, read",
+    [
+        ('notes.setdefault(i, []).append("x_y")', {"x_y"}),
+        ("notes.setdefault(i, []).append('x_y')", {"x_y"}),
+        ('note = notes.setdefault(i, [])\nnote.append(f"x_y:{m}")', {"x_y:"}),
+        ('notes[i] = ["x_y"]', {"x_y"}),
+        ('notes.setdefault(i, []).extend(f"x_y:{m}" for m in ms)', {"x_y:"}),
+        ('notes.setdefault(i, ["x_y"])', {"x_y"}),
+        # Gate U2-WP9 V1: a dict literal is read entry by entry; the reads the
+        # real rating makes are classified, not ignored.
+        ('notes = {i: ["x_y"]}', {"x_y"}),
+        ('r = RatingResult(total=1, notes={i: ["x_y"]})', {"x_y"}),
+        ('notes: dict = {}\nok = any("x_y" in v for v in notes.values())', set()),
+        ("r = RatingResult(notes=notes)", set()),
+        ('notes = {}\nfor lst in notes.values():\n    lst.append("x_y")', {"x_y"}),
+        ('if (lst := notes.setdefault(i, [])):\n    lst.append("x_y")', {"x_y"}),
+        ('n2 = dict(notes)\nn2.setdefault(i, []).append("x_y")', {"x_y"}),
+        ('r.notes.setdefault(i, []).append("x_y")', {"x_y"}),
+    ],
+)
 def test_the_scan_reads_each_literal_way_of_writing_a_note(snippet, read):
     assert scan_note_writes(snippet) == (read, [])
 
 
-@pytest.mark.parametrize("snippet", [
-    'code = "x_y"\nnotes.setdefault(i, []).append(code)',      # gate O4a
-    'notes.setdefault(i, []).append("x_" + "y")',               # gate O4d
-    'note = notes.setdefault(i, [])\nnote.append(CODE)',
-    'notes.setdefault(i, []).extend(CODES)',
-    'notes[i] = codes',
-    'notes.setdefault(i, []).append(f"{x}_y")',
-    '_add_note(notes, i, "x_y")',
-    'notes.update(extra)',
-    # Gate U2-WP9 V1 (G4a, G4b, G4c and the probe's other forms):
-    '_add_note(notes=notes, item=i)',                           # G4a: a keyword hand-off
-    'r = RatingResult(notes={**extra, i: ["x_y"]})',           # unpacked from an untracked map
-    'notes.setdefault(i, []).append(f"energy_on_partial_coverage{SUFFIX}")',   # G4c
-    'notes.setdefault(i, []).append(f"sneaky_{kind}_code")',
-    'for lst in notes.values():\n    lst.append(CODE)',
-    'if (lst := notes.setdefault(i, [])):\n    lst.append(CODE)',
-    'n2 = dict(notes)\nn2.setdefault(i, []).append(CODE)',
-    'r.notes.setdefault(i, []).append(CODE)',
-    'getattr(notes.setdefault(i, []), "append")("x_y")',
-    'list.append(notes.setdefault(i, []), "x_y")',
-    'notes = build_notes()',
-    'f = notes.setdefault',
-    'return notes',
-    '(a if c else notes.setdefault(i, [])).append(CODE)',       # a ternary
-    '(notes.get(i) or fresh).append(CODE)',
-])
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        'code = "x_y"\nnotes.setdefault(i, []).append(code)',  # gate O4a
+        'notes.setdefault(i, []).append("x_" + "y")',  # gate O4d
+        "note = notes.setdefault(i, [])\nnote.append(CODE)",
+        "notes.setdefault(i, []).extend(CODES)",
+        "notes[i] = codes",
+        'notes.setdefault(i, []).append(f"{x}_y")',
+        '_add_note(notes, i, "x_y")',
+        "notes.update(extra)",
+        # Gate U2-WP9 V1 (G4a, G4b, G4c and the probe's other forms):
+        "_add_note(notes=notes, item=i)",  # G4a: a keyword hand-off
+        'r = RatingResult(notes={**extra, i: ["x_y"]})',  # unpacked from an untracked map
+        'notes.setdefault(i, []).append(f"energy_on_partial_coverage{SUFFIX}")',  # G4c
+        'notes.setdefault(i, []).append(f"sneaky_{kind}_code")',
+        "for lst in notes.values():\n    lst.append(CODE)",
+        "if (lst := notes.setdefault(i, [])):\n    lst.append(CODE)",
+        "n2 = dict(notes)\nn2.setdefault(i, []).append(CODE)",
+        "r.notes.setdefault(i, []).append(CODE)",
+        'getattr(notes.setdefault(i, []), "append")("x_y")',
+        'list.append(notes.setdefault(i, []), "x_y")',
+        "notes = build_notes()",
+        "f = notes.setdefault",
+        "return notes",
+        "(a if c else notes.setdefault(i, [])).append(CODE)",  # a ternary
+        "(notes.get(i) or fresh).append(CODE)",
+    ],
+)
 def test_the_scan_refuses_a_write_it_cannot_read(snippet):
     _codes, bad = scan_note_writes(snippet)
     assert bad, snippet
@@ -374,9 +448,15 @@ def test_the_scan_refuses_a_write_it_cannot_read(snippet):
 def test_the_engine_bill_notes_are_found():
     """The guard on the scan: the notes gate C7 names are among them."""
     codes = _engine_note_codes()
-    assert {"bill_resolution_differs_from_settlement", "fixed_charge_prorated_on_partial_period",
-            "demand_on_partial_month", "capacity_charge_prorated_by_hours"} <= codes
-    assert not {c for c in codes if ":" in c or not re.fullmatch(r"[a-z]+(_[a-z]+)*", c)}
+    assert {
+        "bill_resolution_differs_from_settlement",
+        "fixed_charge_prorated_on_partial_period",
+        "demand_on_partial_month",
+        "capacity_charge_prorated_by_hours",
+    } <= codes
+    assert not {
+        c for c in codes if ":" in c or not re.fullmatch(r"[a-z]+(_[a-z]+)*", c)
+    }
 
 
 def test_every_engine_bill_note_has_the_studys_own_sentence():
@@ -385,11 +465,14 @@ def test_every_engine_bill_note_has_the_studys_own_sentence():
     case's notes, the report, the bill preview), so the study explains it in
     plain words — never the fallback.
     """
-    missing = sorted(c for c in _engine_note_codes() if report.help_for(c)[1] != "study")
+    missing = sorted(
+        c for c in _engine_note_codes() if report.help_for(c)[1] != "study"
+    )
     assert missing == []
 
 
 # ── Q3-CARDS-1: the intake and settings words the chat edit card uses ────
+
 
 def test_the_intake_words_mirror_equals_the_backend_table():
     from services.study.intake_words import INTAKE_WORDS

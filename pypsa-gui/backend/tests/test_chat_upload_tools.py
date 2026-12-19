@@ -4,6 +4,7 @@ Phase B — chat tools that consume + produce uploads.
 Covers each tool's happy path + the structured `error_kind` cases for
 apply_demand_from_excel + the export tools' sanitation/cap guards.
 """
+
 from __future__ import annotations
 
 import base64
@@ -41,8 +42,9 @@ def install_with_uploads(tmp_projects_dir, install_network):
     return tmp_projects_dir / "P"
 
 
-def _make_xlsx(rows: list[list], headers: list[str] | None = None,
-               sheet: str = "Sheet1") -> bytes:
+def _make_xlsx(
+    rows: list[list], headers: list[str] | None = None, sheet: str = "Sheet1"
+) -> bytes:
     """Return the bytes of a tiny xlsx workbook with `rows`."""
     wb = Workbook()
     ws = wb.active
@@ -70,8 +72,13 @@ class TestListUploads:
         items = chat_tools.list_uploads()
         assert len(items) == 1
         assert set(items[0].keys()) == {
-            "file_id", "filename", "mime", "kind", "size_kb",
-            "uploaded_at", "page_count",
+            "file_id",
+            "filename",
+            "mime",
+            "kind",
+            "size_kb",
+            "uploaded_at",
+            "page_count",
         }
         assert items[0]["filename"] == "test.csv"
         assert items[0]["kind"] == "user_upload"
@@ -110,7 +117,10 @@ class TestDeleteUpload:
 class TestReadExcelSheet:
     def test_csv_returns_shape(self, install_with_uploads):
         meta = upload_service.add_upload(
-            "P", b"col1,col2\n1,2\n3,4\n5,6\n", "data.csv", "text/csv",
+            "P",
+            b"col1,col2\n1,2\n3,4\n5,6\n",
+            "data.csv",
+            "text/csv",
         )
         out = chat_tools.read_excel_sheet(meta.file_id)
         assert out["columns"] == ["col1", "col2"]
@@ -135,7 +145,8 @@ class TestReadExcelSheet:
         assert out["total_rows"] == 2
 
     def test_read_excel_returns_real_sheet_name_not_placeholder(
-        self, install_with_uploads,
+        self,
+        install_with_uploads,
     ):
         """
         Regression for the 2026-06-08 incident: `read_excel_sheet` used to
@@ -154,7 +165,8 @@ class TestReadExcelSheet:
         assert out["available_sheets"] == ["Sheet1"]
         # Round-trip: feeding the returned name back must work
         out2 = chat_tools.read_excel_sheet(
-            meta.file_id, sheet_name=out["sheet_name"],
+            meta.file_id,
+            sheet_name=out["sheet_name"],
         )
         assert out2["sheet_name"] == "Sheet1"
 
@@ -166,6 +178,7 @@ class TestReadExcelSheet:
         upload.
         """
         from openpyxl import Workbook
+
         wb = Workbook()
         wb.active.title = "Demand"
         wb.active.append(["t", "v"])
@@ -176,7 +189,10 @@ class TestReadExcelSheet:
         buf = io.BytesIO()
         wb.save(buf)
         meta = upload_service.add_upload(
-            "P", buf.getvalue(), "multi.xlsx", _XLSX_MIME,
+            "P",
+            buf.getvalue(),
+            "multi.xlsx",
+            _XLSX_MIME,
         )
         out = chat_tools.read_excel_sheet(meta.file_id)
         # First sheet is the active one — "Demand"
@@ -217,10 +233,14 @@ class TestApplyDemandFromExcel:
         n = PyPSAService.get_network()
         # build_network creates a 4-snapshot network with one Load 'L1'
         payload = self._make_aligned_csv(
-            n.snapshots, [10.0, 20.0, 30.0, 40.0],
+            n.snapshots,
+            [10.0, 20.0, 30.0, 40.0],
         )
         meta = upload_service.add_upload(
-            "P", payload, "demand.csv", "text/csv",
+            "P",
+            payload,
+            "demand.csv",
+            "text/csv",
         )
         result = chat_tools.apply_demand_from_excel(
             file_id=meta.file_id,
@@ -240,31 +260,46 @@ class TestApplyDemandFromExcel:
         meta = upload_service.add_upload("P", b"a,b\n1,2\n", "x.csv", "text/csv")
         with pytest.raises(HTTPException) as ei:
             chat_tools.apply_demand_from_excel(
-                file_id=meta.file_id, sheet_name=None,
-                time_col="a", value_col="b", load_name="DOES_NOT_EXIST",
+                file_id=meta.file_id,
+                sheet_name=None,
+                time_col="a",
+                value_col="b",
+                load_name="DOES_NOT_EXIST",
             )
         assert ei.value.status_code == 400
         assert ei.value.detail["error_kind"] == "load_not_found"
 
     def test_missing_time_column_raises(self, install_with_uploads):
         meta = upload_service.add_upload(
-            "P", b"x,y\n1,2\n", "x.csv", "text/csv",
+            "P",
+            b"x,y\n1,2\n",
+            "x.csv",
+            "text/csv",
         )
         with pytest.raises(HTTPException) as ei:
             chat_tools.apply_demand_from_excel(
-                file_id=meta.file_id, sheet_name=None,
-                time_col="NOT_A_COLUMN", value_col="y", load_name="L1",
+                file_id=meta.file_id,
+                sheet_name=None,
+                time_col="NOT_A_COLUMN",
+                value_col="y",
+                load_name="L1",
             )
         assert ei.value.detail["error_kind"] == "time_column_parse_error"
 
     def test_missing_value_column_raises(self, install_with_uploads):
         meta = upload_service.add_upload(
-            "P", b"time,y\n2025-01-01,2\n", "x.csv", "text/csv",
+            "P",
+            b"time,y\n2025-01-01,2\n",
+            "x.csv",
+            "text/csv",
         )
         with pytest.raises(HTTPException) as ei:
             chat_tools.apply_demand_from_excel(
-                file_id=meta.file_id, sheet_name=None,
-                time_col="time", value_col="NOT_A_COLUMN", load_name="L1",
+                file_id=meta.file_id,
+                sheet_name=None,
+                time_col="time",
+                value_col="NOT_A_COLUMN",
+                load_name="L1",
             )
         assert ei.value.detail["error_kind"] == "value_column_parse_error"
 
@@ -273,12 +308,18 @@ class TestApplyDemandFromExcel:
         ts = [str(s) for s in n.snapshots]
         rows = "\n".join(f"{ts[i]},text_{i}" for i in range(len(ts)))
         meta = upload_service.add_upload(
-            "P", f"time,val\n{rows}\n".encode(), "x.csv", "text/csv",
+            "P",
+            f"time,val\n{rows}\n".encode(),
+            "x.csv",
+            "text/csv",
         )
         with pytest.raises(HTTPException) as ei:
             chat_tools.apply_demand_from_excel(
-                file_id=meta.file_id, sheet_name=None,
-                time_col="time", value_col="val", load_name="L1",
+                file_id=meta.file_id,
+                sheet_name=None,
+                time_col="time",
+                value_col="val",
+                load_name="L1",
             )
         assert ei.value.detail["error_kind"] == "value_column_parse_error"
 
@@ -289,13 +330,17 @@ class TestApplyDemandFromExcel:
         meta = upload_service.add_upload("P", payload, "x.csv", "text/csv")
         with pytest.raises(HTTPException) as ei:
             chat_tools.apply_demand_from_excel(
-                file_id=meta.file_id, sheet_name=None,
-                time_col="time", value_col="demand", load_name="L1",
+                file_id=meta.file_id,
+                sheet_name=None,
+                time_col="time",
+                value_col="demand",
+                load_name="L1",
             )
         assert ei.value.detail["error_kind"] == "snapshot_count_mismatch"
 
     def test_apply_demand_works_when_sheet_name_omitted(
-        self, install_with_uploads,
+        self,
+        install_with_uploads,
     ):
         """
         Regression for the 2026-06-08 incident: the agent called
@@ -316,7 +361,8 @@ class TestApplyDemandFromExcel:
         # Use a CSV here so the test stays focused on the kwarg-default
         # bug rather than xlsx parsing.
         payload = self._make_aligned_csv(
-            n.snapshots, [10.0, 20.0, 30.0, 40.0],
+            n.snapshots,
+            [10.0, 20.0, 30.0, 40.0],
         )
         meta = upload_service.add_upload("P", payload, "demand.csv", "text/csv")
 
@@ -362,7 +408,8 @@ class TestApplyDemandFromExcel:
         n_mp = pypsa.Network()
         op = pd.date_range("2025-01-01", periods=4, freq="h")
         mi = pd.MultiIndex.from_product(
-            [[2026, 2027, 2028], op], names=["period", "timestep"],
+            [[2026, 2027, 2028], op],
+            names=["period", "timestep"],
         )
         mi.name = "snapshot"
         n_mp.set_snapshots(mi)
@@ -384,8 +431,11 @@ class TestApplyDemandFromExcel:
         meta = upload_service.add_upload("P", payload, "year.csv", "text/csv")
 
         result = chat_tools.apply_demand_from_excel(
-            file_id=meta.file_id, sheet_name=None,
-            time_col="time", value_col="demand", load_name="L1",
+            file_id=meta.file_id,
+            sheet_name=None,
+            time_col="time",
+            value_col="demand",
+            load_name="L1",
         )
         assert result["applied"] is True
         assert result["rows"] == 12  # tiled to full snapshot count
@@ -409,7 +459,8 @@ class TestApplyDemandFromExcel:
         n_mp = pypsa.Network()
         op = pd.date_range("2025-01-01", periods=4, freq="h")
         mi = pd.MultiIndex.from_product(
-            [[2026, 2027, 2028], op], names=["period", "timestep"],
+            [[2026, 2027, 2028], op],
+            names=["period", "timestep"],
         )
         mi.name = "snapshot"
         n_mp.set_snapshots(mi)
@@ -430,16 +481,18 @@ class TestApplyDemandFromExcel:
 
         with pytest.raises(HTTPException) as ei:
             chat_tools.apply_demand_from_excel(
-                file_id=meta.file_id, sheet_name=None,
-                time_col="time", value_col="demand", load_name="L1",
+                file_id=meta.file_id,
+                sheet_name=None,
+                time_col="time",
+                value_col="demand",
+                load_name="L1",
             )
         assert ei.value.detail["error_kind"] == "snapshot_count_mismatch"
         # Error message must explain BOTH valid row counts so the agent
         # can guide the user.
         msg = ei.value.detail["message"]
         assert "12" in msg  # full coverage
-        assert "4" in msg   # per-period
-
+        assert "4" in msg  # per-period
 
     def test_multi_period_positional_alignment(self, install_with_uploads):
         """
@@ -460,7 +513,9 @@ class TestApplyDemandFromExcel:
         # Build a tiny multi-period network: 2 periods × 3 operational hours
         n_mp = pypsa.Network()
         op = pd.date_range("2025-01-01", periods=3, freq="h")
-        mi = pd.MultiIndex.from_product([[2026, 2027], op], names=["period", "timestep"])
+        mi = pd.MultiIndex.from_product(
+            [[2026, 2027], op], names=["period", "timestep"]
+        )
         mi.name = "snapshot"
         n_mp.set_snapshots(mi)
         n_mp.investment_periods = [2026, 2027]
@@ -484,8 +539,11 @@ class TestApplyDemandFromExcel:
         meta = upload_service.add_upload("P", payload, "mp.csv", "text/csv")
 
         result = chat_tools.apply_demand_from_excel(
-            file_id=meta.file_id, sheet_name=None,
-            time_col="time", value_col="demand", load_name="L1",
+            file_id=meta.file_id,
+            sheet_name=None,
+            time_col="time",
+            value_col="demand",
+            load_name="L1",
         )
         assert result["applied"] is True
         assert result["rows"] == 6
@@ -554,7 +612,9 @@ class TestExportToCsv:
 
     def test_filename_sanitised(self, install_with_uploads):
         meta = chat_tools.export_to_csv(
-            rows=[[1]], columns=["x"], filename="con.csv",
+            rows=[[1]],
+            columns=["x"],
+            filename="con.csv",
         )
         # CON is reserved on Windows — should get the underscore prefix
         assert meta["filename"].startswith("_")
@@ -591,7 +651,8 @@ class TestExportPreviewPng:
     def test_invalid_base64_rejected(self, install_with_uploads):
         with pytest.raises(HTTPException) as ei:
             chat_tools.export_preview_png(
-                filename="x.png", png_bytes_b64="not!valid!base64!!!",
+                filename="x.png",
+                png_bytes_b64="not!valid!base64!!!",
             )
         assert ei.value.detail["error_kind"] == "invalid_base64"
 
@@ -626,6 +687,7 @@ class TestExportChatSummary:
 def test_phase_b_tool_count():
     from services.chat_tools_schema import TOOLS
     from services.chat_tools import DISPATCHERS
+
     assert len(TOOLS) == len(DISPATCHERS)
     # The hardcoded `assert len(TOOLS) == 111` that used to sit here went
     # stale the moment get_aggregate_load was added (112), and nobody noticed
@@ -642,12 +704,18 @@ def test_phase_b_tool_count():
 
 def test_phase_b_tools_have_callable_dispatchers():
     from services.chat_tools import DISPATCHERS
+
     NEW = [
-        "list_uploads", "read_upload_meta", "read_excel_sheet",
-        "apply_demand_from_excel", "delete_upload",
+        "list_uploads",
+        "read_upload_meta",
+        "read_excel_sheet",
+        "apply_demand_from_excel",
+        "delete_upload",
         "reconstruct_network_from_image",
-        "export_to_excel", "export_to_csv",
-        "export_preview_png", "export_chat_summary",
+        "export_to_excel",
+        "export_to_csv",
+        "export_preview_png",
+        "export_chat_summary",
     ]
     for name in NEW:
         assert name in DISPATCHERS, f"{name} missing from DISPATCHERS"

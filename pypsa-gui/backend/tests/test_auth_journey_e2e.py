@@ -8,6 +8,7 @@ Walks the same path a browser reviewer follows:
 Marked ``auth_smoke`` so it runs with:
   pixi run python -m pytest -m auth_smoke
 """
+
 from __future__ import annotations
 
 import re
@@ -44,7 +45,9 @@ def auth_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def auth_session_local(db_engine, monkeypatch, auth_env):
-    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
+    testing_session_local = sessionmaker(
+        autocommit=False, autoflush=False, bind=db_engine
+    )
     monkeypatch.setattr(db_session_module, "SessionLocal", testing_session_local)
     return testing_session_local
 

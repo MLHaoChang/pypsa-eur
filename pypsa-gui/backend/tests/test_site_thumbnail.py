@@ -6,6 +6,7 @@ through `site_service.site_dir`), the 404s, and the service helpers the
 report reads through. The lock test is in test_project_locks.py, beside
 the other site routes' (a foreign lock cannot be produced over HTTP).
 """
+
 from __future__ import annotations
 
 import copy
@@ -34,15 +35,21 @@ def stub_dist(tmp_path, monkeypatch):
     finally:
         settings_module.get_settings.cache_clear()
 
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 DOC = {
     "version": 1,
-    "sites": [{
-        "id": "site_a", "name": "Campus", "buses": ["B1"],
-        "boundary": [[6.83, 53.44], [6.84, 53.44], [6.84, 53.43], [6.83, 53.43]],
-        "origin": {"lng": 6.835, "lat": 53.435}, "placements": {},
-    }],
+    "sites": [
+        {
+            "id": "site_a",
+            "name": "Campus",
+            "buses": ["B1"],
+            "boundary": [[6.83, 53.44], [6.84, 53.44], [6.84, 53.43], [6.83, 53.43]],
+            "origin": {"lng": 6.835, "lat": 53.435},
+            "placements": {},
+        }
+    ],
 }
 
 
@@ -51,7 +58,9 @@ def _url(name, sid="site_a"):
 
 
 def _put(client, name, data=PNG, sid="site_a", content_type="image/png"):
-    return client.put(_url(name, sid), content=data, headers={"Content-Type": content_type})
+    return client.put(
+        _url(name, sid), content=data, headers={"Content-Type": content_type}
+    )
 
 
 @pytest.fixture
@@ -63,6 +72,7 @@ def site_project(client, api_project):
 
 # ── round trip ──────────────────────────────────────────────────────────────
 
+
 def test_get_404_before_any_capture(client, site_project):
     r = client.get(_url(site_project))
     assert r.status_code == 404, r.text
@@ -72,7 +82,9 @@ def test_put_then_get_round_trip(client, site_project, project_storage_dir):
     r = _put(client, site_project)
     assert r.status_code == 200, r.text
     assert r.json() == {"saved": site_project, "site": "site_a", "bytes": len(PNG)}
-    assert (project_storage_dir(site_project) / ss.SITES_DIR / "site_a" / ss.THUMB_FILE).read_bytes() == PNG
+    assert (
+        project_storage_dir(site_project) / ss.SITES_DIR / "site_a" / ss.THUMB_FILE
+    ).read_bytes() == PNG
     r = client.get(_url(site_project))
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("image/png")
@@ -89,14 +101,21 @@ def test_put_replaces_the_previous_capture(client, site_project):
 
 # ── validation ──────────────────────────────────────────────────────────────
 
+
 def test_put_wrong_content_type_415_writes_nothing(client, site_project):
     assert _put(client, site_project, content_type="image/jpeg").status_code == 415
-    assert _put(client, site_project, content_type="application/octet-stream").status_code == 415
+    assert (
+        _put(client, site_project, content_type="application/octet-stream").status_code
+        == 415
+    )
     assert client.get(_url(site_project)).status_code == 404
 
 
 def test_put_content_type_with_parameters_is_accepted(client, site_project):
-    assert _put(client, site_project, content_type="image/png; charset=binary").status_code == 200
+    assert (
+        _put(client, site_project, content_type="image/png; charset=binary").status_code
+        == 200
+    )
 
 
 def test_put_over_limit_413(client, site_project):
@@ -114,13 +133,18 @@ def test_put_not_a_png_422(client, site_project):
 
 # ── the site must exist; the id is contained ────────────────────────────────
 
+
 def test_unknown_site_404_both_ways(client, site_project):
     assert client.get(_url(site_project, "nope")).status_code == 404
     assert _put(client, site_project, sid="nope").status_code == 404
 
 
-@pytest.mark.parametrize("sid", ["%2E%2E", "..%2F..%2Fetc", "a%2Fb", "x" * 65, "sp%20ace", "a.b"])
-def test_traversal_shaped_ids_are_404_and_write_nothing(client, stub_dist, site_project, project_storage_dir, sid):
+@pytest.mark.parametrize(
+    "sid", ["%2E%2E", "..%2F..%2Fetc", "a%2Fb", "x" * 65, "sp%20ace", "a.b"]
+)
+def test_traversal_shaped_ids_are_404_and_write_nothing(
+    client, stub_dist, site_project, project_storage_dir, sid
+):
     """
     As test_sites_routes::test_context_route_rejects_traversal_id: an id whose
     decoded form carries a slash never reaches the handler (404/405 from the
@@ -142,25 +166,41 @@ def test_unknown_project_404(client):
 def test_other_org_cannot_read_or_write(client, other_org_client, site_project):
     assert _put(client, site_project).status_code == 200
     assert other_org_client.get(_url(site_project)).status_code == 404
-    assert other_org_client.put(_url(site_project), content=PNG, headers={"Content-Type": "image/png"}).status_code == 404
+    assert (
+        other_org_client.put(
+            _url(site_project), content=PNG, headers={"Content-Type": "image/png"}
+        ).status_code
+        == 404
+    )
 
 
-def test_put_sites_dropping_the_site_removes_its_thumbnail(client, site_project, project_storage_dir):
+def test_put_sites_dropping_the_site_removes_its_thumbnail(
+    client, site_project, project_storage_dir
+):
     """The thumbnail lives in the site dir, so the orphan prune takes it with the context cache."""
     assert _put(client, site_project).status_code == 200
-    assert client.put(f"/api/projects/{site_project}/sites", json={"version": 1, "sites": []}).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{site_project}/sites", json={"version": 1, "sites": []}
+        ).status_code
+        == 200
+    )
     assert not (project_storage_dir(site_project) / ss.SITES_DIR / "site_a").exists()
 
 
 def test_thumbnail_travels_with_a_scenario(client, site_project, project_storage_dir):
     assert _put(client, site_project).status_code == 200
-    r = client.post(f"/api/projects/{site_project}/scenarios", json={"name": "thumb_child", "description": "x"})
+    r = client.post(
+        f"/api/projects/{site_project}/scenarios",
+        json={"name": "thumb_child", "description": "x"},
+    )
     assert r.status_code in (200, 201), r.text
     child = r.json().get("name") or "thumb_child"
     assert client.get(_url(child)).content == PNG
 
 
 # ── service helpers ─────────────────────────────────────────────────────────
+
 
 def test_validate_thumbnail_rules():
     ss.validate_thumbnail(PNG)
@@ -184,6 +224,8 @@ def test_first_thumbnail_takes_document_order_and_skips_sites_without_one(tmp_pa
 def test_first_thumbnail_ignores_a_bad_id_and_a_missing_document(tmp_path):
     assert ss.first_thumbnail(tmp_path) is None
     doc = copy.deepcopy(DOC)
-    doc["sites"][0]["id"] = "../x"   # never written by the route; the reader must still not join it
+    doc["sites"][0]["id"] = (
+        "../x"  # never written by the route; the reader must still not join it
+    )
     (tmp_path / ss.SITES_FILE).write_text(ss.serialise(doc))
     assert ss.first_thumbnail(tmp_path) is None

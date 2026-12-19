@@ -14,6 +14,7 @@ real limit's headroom is asserted against the cap separately, and the
 existing ``test_a_draft_load_larger_than_an_upload_is_refused`` (a body just
 above 25 MB, refused 422 by the handler) proves it end to end.
 """
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,9 @@ def small_limit(monkeypatch):
 
 
 def _big_body(n: int) -> bytes:
-    return json.dumps({"intake": {"load": {"source": "upload", "csv_text": "x" * n}}}).encode()
+    return json.dumps(
+        {"intake": {"load": {"source": "upload", "csv_text": "x" * n}}}
+    ).encode()
 
 
 def test_the_limit_leaves_headroom_above_the_csv_text_cap():
@@ -50,35 +53,48 @@ def test_the_limit_leaves_headroom_above_the_csv_text_cap():
 
 
 def test_a_body_over_the_limit_by_content_length_is_refused_413_typed(
-        client, api_project, studies_on, small_limit):
+    client, api_project, studies_on, small_limit
+):
     name = api_project("f1-b2-cl")
     body = _big_body(small_limit + 10)
-    r = client.post(f"/api/projects/{name}/studies/preview", content=body,
-                    headers={"content-type": "application/json"})
+    r = client.post(
+        f"/api/projects/{name}/studies/preview",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
     assert r.status_code == 413, r.text
     assert r.json()["detail"]["error_kind"] == _KIND
 
 
-def test_the_refusal_comes_before_json_parsing(client, api_project, studies_on, small_limit):
+def test_the_refusal_comes_before_json_parsing(
+    client, api_project, studies_on, small_limit
+):
     # Not JSON at all: a parser that ran first would answer 422.
     name = api_project("f1-b2-notjson")
-    r = client.post(f"/api/projects/{name}/studies/preview", content=b"{" * (small_limit + 1),
-                    headers={"content-type": "application/json"})
+    r = client.post(
+        f"/api/projects/{name}/studies/preview",
+        content=b"{" * (small_limit + 1),
+        headers={"content-type": "application/json"},
+    )
     assert r.status_code == 413, r.text
     assert r.json()["detail"]["error_kind"] == _KIND
 
 
 def test_a_streamed_body_without_content_length_is_counted(
-        client, api_project, studies_on, small_limit):
+    client, api_project, studies_on, small_limit
+):
     name = api_project("f1-b2-stream")
     body = _big_body(small_limit * 3)
 
     def chunks():
         for i in range(0, len(body), 1000):
-            yield body[i:i + 1000]
+            yield body[i : i + 1000]
 
-    r = client.post(f"/api/projects/{name}/studies/preview", content=chunks(),
-                    headers={"content-type": "application/json"})
+    r = client.post(
+        f"/api/projects/{name}/studies/preview",
+        content=chunks(),
+        headers={"content-type": "application/json"},
+    )
     assert r.status_code == 413, r.text
     assert r.json()["detail"]["error_kind"] == _KIND
 
@@ -94,8 +110,10 @@ def test_a_lying_content_length_is_still_counted(studies_on, small_limit):
 
     mw = body_limit.StudyBodyLimitMiddleware(app)
     body = b"x" * (small_limit * 2)
-    msgs = [{"type": "http.request", "body": body[:small_limit], "more_body": True},
-            {"type": "http.request", "body": body[small_limit:], "more_body": False}]
+    msgs = [
+        {"type": "http.request", "body": body[:small_limit], "more_body": True},
+        {"type": "http.request", "body": body[small_limit:], "more_body": False},
+    ]
     sent: list[dict] = []
 
     async def receive():
@@ -104,13 +122,19 @@ def test_a_lying_content_length_is_still_counted(studies_on, small_limit):
     async def send(msg):
         sent.append(msg)
 
-    scope = {"type": "http", "method": "POST", "path": "/api/projects/p/studies/preview",
-             "headers": [(b"content-length", b"10")]}
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/projects/p/studies/preview",
+        "headers": [(b"content-length", b"10")],
+    }
     asyncio.run(mw(scope, receive, send))
     assert sent[0]["status"] == 413 and not seen
 
 
-def test_a_declared_length_over_the_limit_is_refused_before_reading(studies_on, small_limit):
+def test_a_declared_length_over_the_limit_is_refused_before_reading(
+    studies_on, small_limit
+):
     """An 80 MB body announced by Content-Length is never read at all."""
     import asyncio
 
@@ -128,17 +152,25 @@ def test_a_declared_length_over_the_limit_is_refused_before_reading(studies_on, 
     async def send(msg):
         sent.append(msg)
 
-    scope = {"type": "http", "method": "POST", "path": "/api/projects/p/studies/preview",
-             "headers": [(b"content-length", str(80 * 1024 * 1024).encode())]}
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/projects/p/studies/preview",
+        "headers": [(b"content-length", str(80 * 1024 * 1024).encode())],
+    }
     asyncio.run(body_limit.StudyBodyLimitMiddleware(app)(scope, receive, send))
     assert sent[0]["status"] == 413 and reads == []
     assert json.loads(sent[1]["body"])["detail"]["error_kind"] == _KIND
 
 
-def test_a_body_under_the_limit_reaches_the_handler(client, api_project, studies_on, small_limit):
+def test_a_body_under_the_limit_reaches_the_handler(
+    client, api_project, studies_on, small_limit
+):
     name = api_project("f1-b2-small")
-    r = client.post(f"/api/projects/{name}/studies/preview",
-                    json={"intake": {"load": {"source": "upload", "csv_text": "x" * 100}}})
+    r = client.post(
+        f"/api/projects/{name}/studies/preview",
+        json={"intake": {"load": {"source": "upload", "csv_text": "x" * 100}}},
+    )
     assert r.status_code != 413, r.text
 
 
@@ -146,5 +178,7 @@ def test_other_routes_are_not_limited(client, api_project, studies_on, small_lim
     name = api_project("f1-b2-other")
     body = _big_body(small_limit + 10)
     for path in (f"/api/projects/{name}/studiesX", f"/api/projects/{name}/uploads"):
-        r = client.post(path, content=body, headers={"content-type": "application/json"})
+        r = client.post(
+            path, content=body, headers={"content-type": "application/json"}
+        )
         assert r.status_code != 413, (path, r.status_code, r.text)

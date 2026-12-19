@@ -28,10 +28,26 @@ def fleet(ctx, load, wind):
     n.remove("Generator", "G1")
     n.snapshot_weightings.loc[:, :] = 3.0
     n.add("Carrier", ["gas", "wind"])
-    n.add("Generator", "thermal1", bus="B1", carrier="gas", p_nom=60, outage_rate_value=0.1,
-          outage_rate_basis="EFORd", mttr_hours=50.0)
-    n.add("Generator", "thermal2", bus="B1", carrier="gas", p_nom=40, outage_rate_value=0.2,
-          outage_rate_basis="EFORd", mttr_hours=40.0)
+    n.add(
+        "Generator",
+        "thermal1",
+        bus="B1",
+        carrier="gas",
+        p_nom=60,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=50.0,
+    )
+    n.add(
+        "Generator",
+        "thermal2",
+        bus="B1",
+        carrier="gas",
+        p_nom=40,
+        outage_rate_value=0.2,
+        outage_rate_basis="EFORd",
+        mttr_hours=40.0,
+    )
     n.add("Generator", "windfarm", bus="B1", carrier="wind", p_nom=50)
     n.generators_t.p_max_pu = pd.DataFrame({"windfarm": wind}, index=n.snapshots)
     n.loads_t.p_set = pd.DataFrame({"L1": load}, index=n.snapshots)
@@ -51,9 +67,16 @@ def on_the_grid(baseline):
 
 
 def ask(checked, ctx, values):
-    scope = {"version": 1, "profile": PROFILE, "project_id": ctx.project_uuid,
-             "entity_id": "network", "retain": False}
-    return checked.run(NumericalProvider(values), message="Check the COPT.", checked_scope=scope)
+    scope = {
+        "version": 1,
+        "profile": PROFILE,
+        "project_id": ctx.project_uuid,
+        "entity_id": "network",
+        "retain": False,
+    }
+    return checked.run(
+        NumericalProvider(values), message="Check the COPT.", checked_scope=scope
+    )
 
 
 def answered(checked, frames):
@@ -64,15 +87,20 @@ def answered(checked, frames):
 
 
 def reasons(frames):
-    return {s["metric"]: s["reason"] for s in approval(frames)["receipt"]["result_slots"]
-            if s["disposition"] != "answered"}
+    return {
+        s["metric"]: s["reason"]
+        for s in approval(frames)["receipt"]["result_slots"]
+        if s["disposition"] != "answered"
+    }
 
 
 def published(ctx, expected):
     from harness import calculations
 
     scope = {"version": 1, "profile": PROFILE, "entity_id": "network"}
-    facts, _ = calculations.scoped_calculate(calculations.scoped_source(ctx, scope), scope)
+    facts, _ = calculations.scoped_calculate(
+        calculations.scoped_source(ctx, scope), scope
+    )
     values = {f["metric"]: f["value"] for f in facts}
     assert values == pytest.approx(expected, rel=1e-12, abs=1e-12)
     return values
@@ -87,20 +115,35 @@ def engine():
 def test_the_classical_fleet_by_hand_and_as_the_tab_has_it(classical, checked):
     # LOLP(70) = P[< 70] = 0.18 + 0.08 + 0.02 = 0.28; LOLP(100) = 1 - 0.72 = 0.28; LOLE = 3 x 0.56.
     # EUE(70) = 10 x 0.18 + 30 x 0.08 + 70 x 0.02 = 5.6; EUE(100) = 40 x 0.18 + 60 x 0.08 + 100 x 0.02 = 14.
-    values = published(classical, {"screening_lole": 1.68, "screening_eue": 58.8, "screening_lolp_max": 0.28})
+    values = published(
+        classical,
+        {"screening_lole": 1.68, "screening_eue": 58.8, "screening_lolp_max": 0.28},
+    )
     tab = engine()
-    assert (tab["lole_hours"], tab["eue_mwh"], tab["lolp_max"]) == pytest.approx((1.68, 58.8, 0.28))
+    assert (tab["lole_hours"], tab["eue_mwh"], tab["lolp_max"]) == pytest.approx(
+        (1.68, 58.8, 0.28)
+    )
     frames = ask(checked, classical, values)
     assert answered(checked, frames) == values
     assert answered(checked, frames) == pytest.approx(
-        {"screening_lole": 1.68, "screening_eue": 58.8, "screening_lolp_max": 0.28}, rel=REL_TOLERANCE)
+        {"screening_lole": 1.68, "screening_eue": 58.8, "screening_lolp_max": 0.28},
+        rel=REL_TOLERANCE,
+    )
     text = public_text(frames)
-    assert "not a statutory standard" in text and "equals the residual load is not a loss" in text
+    assert (
+        "not a statutory standard" in text
+        and "equals the residual load is not a loss" in text
+    )
 
 
-def test_capacity_equal_to_the_load_is_not_a_loss_and_the_snap_holds(on_the_grid, checked):
+def test_capacity_equal_to_the_load_is_not_a_loss_and_the_snap_holds(
+    on_the_grid, checked
+):
     # P[< 60] = 0.08 + 0.02 = 0.1 in both hours; EUE(60) = 20 x 0.08 + 60 x 0.02 = 2.8 (+ ~1e-13).
-    values = published(on_the_grid, {"screening_lole": 0.6, "screening_eue": 16.8, "screening_lolp_max": 0.1})
+    values = published(
+        on_the_grid,
+        {"screening_lole": 0.6, "screening_eue": 16.8, "screening_lolp_max": 0.1},
+    )
     assert answered(checked, ask(checked, on_the_grid, values)) == values
 
 
@@ -157,13 +200,20 @@ def detail(frames):
     return scope.get("refusal_detail")
 
 
-def test_the_chat_payload_carries_the_code_and_the_asset_and_basis_as_fields(classical, checked):
+def test_the_chat_payload_carries_the_code_and_the_asset_and_basis_as_fields(
+    classical, checked
+):
     classical.network.generators.at["thermal1", "outage_rate_basis"] = "EAF"
     frames = ask(checked, classical, {})
     assert set(reasons(frames).values()) == {"unusable_outage_basis"}
-    assert detail(frames) == {"assets": [{"asset": "thermal1", "basis": "EAF"}], "more": 0}
+    assert detail(frames) == {
+        "assets": [{"asset": "thermal1", "basis": "EAF"}],
+        "more": 0,
+    }
     # The data is never worded into prose the model reads.
-    receipt = str(approval(frames)["receipt"]["result_slots"]) + str(approval(frames)["receipt"].get("limitations", ""))
+    receipt = str(approval(frames)["receipt"]["result_slots"]) + str(
+        approval(frames)["receipt"].get("limitations", "")
+    )
     assert "EAF" not in receipt and "thermal1" not in receipt
 
 
@@ -175,14 +225,23 @@ def test_a_rate_refusal_carries_no_basis_detail(classical, checked):
 def test_the_forwarded_assets_are_capped_and_the_rest_counted(classical, checked):
     n = classical.network
     for i in range(23):
-        n.add("Generator", f"g{i}" + "x" * 100, bus="B1", carrier="gas", p_nom=1, outage_rate_value=0.1,
-              outage_rate_basis="EAF" + "y" * 100)
+        n.add(
+            "Generator",
+            f"g{i}" + "x" * 100,
+            bus="B1",
+            carrier="gas",
+            p_nom=1,
+            outage_rate_value=0.1,
+            outage_rate_basis="EAF" + "y" * 100,
+        )
     got = detail(ask(checked, classical, {}))
     assert len(got["assets"]) == 20 and got["more"] == 3
     assert all(len(e["asset"]) <= 64 and len(e["basis"]) <= 64 for e in got["assets"])
 
 
-def test_a_plain_value_error_from_the_fleet_walk_is_not_labelled_a_rate(classical, checked, monkeypatch):
+def test_a_plain_value_error_from_the_fleet_walk_is_not_labelled_a_rate(
+    classical, checked, monkeypatch
+):
     # No malformed network makes the walk raise a plain ValueError (the data readers catch their own), so a
     # real helper inside the real fleet_and_residual raises one: the handlers and the walk are the real ones.
     from services.adequacy import copt
@@ -201,27 +260,46 @@ def test_every_ledger_refusals_list_matches_the_harness_refusals():
 
     from harness.copt_calculations import REFUSALS
 
-    rows = [row for f in sorted(Path(__file__).parent.glob("assurance_acceptance/metric_ledger.d/copt-screening-*.json"))
-            for rows in json.loads(f.read_text())["profiles"].values() for row in rows]
+    rows = [
+        row
+        for f in sorted(
+            Path(__file__).parent.glob(
+                "assurance_acceptance/metric_ledger.d/copt-screening-*.json"
+            )
+        )
+        for rows in json.loads(f.read_text())["profiles"].values()
+        for row in rows
+    ]
     assert rows
     for row in rows:
-        listed = set(re.search(r"Refusals: (.*)$", row["validity"]).group(1).split(", "))
+        listed = set(
+            re.search(r"Refusals: (.*)$", row["validity"]).group(1).split(", ")
+        )
         assert listed == REFUSALS, (row["metric"], listed ^ REFUSALS)
 
 
-def test_a_residual_that_does_not_reproduce_gives_no_figure(classical, checked, monkeypatch):
+def test_a_residual_that_does_not_reproduce_gives_no_figure(
+    classical, checked, monkeypatch
+):
     from harness import copt_calculations
 
     real = copt_calculations._residual
-    monkeypatch.setattr(copt_calculations, "_residual", lambda n, cfg: real(n, cfg) + 1.0)
+    monkeypatch.setattr(
+        copt_calculations, "_residual", lambda n, cfg: real(n, cfg) + 1.0
+    )
     assert refused(checked, classical) == {"residual_mismatch"}
 
 
 def test_a_residual_beyond_the_fleet_is_a_probability_of_one(baseline, checked):
     ctx = fleet(baseline[0], load=[1000.0, 100.0], wind=[0.0, 0.0])
-    values = published(ctx, {"screening_lole": 3 * 1 + 3 * 0.28, "screening_eue": 3 * (1000 - 0.72 * 100 - 0.18 * 60
-                                                                                       - 0.08 * 40) + 3 * 14,
-                             "screening_lolp_max": 1.0})
+    values = published(
+        ctx,
+        {
+            "screening_lole": 3 * 1 + 3 * 0.28,
+            "screening_eue": 3 * (1000 - 0.72 * 100 - 0.18 * 60 - 0.08 * 40) + 3 * 14,
+            "screening_lolp_max": 1.0,
+        },
+    )
     assert values["screening_lolp_max"] == 1.0
 
 
@@ -265,9 +343,18 @@ def test_a_20_gw_fleet_over_a_year_is_checked_well_inside_the_tool_timeout():
 
     units = [{"name": f"u{i}", "capacity_mw": 100, "q": 0.05} for i in range(200)]
     residual = [float(v) for v in np.linspace(15000.0, 20500.0, 8760)]
-    raw = {"version": 1, "profile": PROFILE, "entity_id": "network", "index": [str(i) for i in range(8760)],
-           "units": units, "weights": [1.0] * 8760, "engine_weights": [1.0] * 8760, "residual": residual,
-           "engine_residual": residual, "engine": dict.fromkeys(copt_calculations.METRICS)}
+    raw = {
+        "version": 1,
+        "profile": PROFILE,
+        "entity_id": "network",
+        "index": [str(i) for i in range(8760)],
+        "units": units,
+        "weights": [1.0] * 8760,
+        "engine_weights": [1.0] * 8760,
+        "residual": residual,
+        "engine_residual": residual,
+        "engine": dict.fromkeys(copt_calculations.METRICS),
+    }
     scope = {"version": 1, "profile": PROFILE, "entity_id": "network"}
     start = time.perf_counter()
     copt_calculations.calculate(raw, scope)
@@ -281,8 +368,13 @@ def test_prefix_sums_match_the_direct_sum_hour_by_hour():
 
     from harness import copt_calculations
 
-    p = copt_calculations.distribution([{"capacity_mw": 60, "q": 0.1}, {"capacity_mw": 40, "q": 0.2},
-                                        {"capacity_mw": 7, "q": 0.3}])
+    p = copt_calculations.distribution(
+        [
+            {"capacity_mw": 60, "q": 0.1},
+            {"capacity_mw": 40, "q": 0.2},
+            {"capacity_mw": 7, "q": 0.3},
+        ]
+    )
     residual = [-5.0, 0.0, 0.5, 1.0, 40.0, 60.0, 60.0000000000001, 66.6, 107.0, 250.0]
     for r, (lolp, eue) in zip(residual, copt_calculations.hourly(p, residual)):
         k0 = min(int(math.ceil(r - 1e-12)), len(p)) if r > 0 else 0
@@ -291,7 +383,9 @@ def test_prefix_sums_match_the_direct_sum_hour_by_hour():
         assert eue == pytest.approx(math.fsum(p[:k0] * (r - k)), rel=1e-12, abs=1e-12)
 
 
-def test_a_table_over_the_work_budget_is_refused_by_name(classical, checked, monkeypatch):
+def test_a_table_over_the_work_budget_is_refused_by_name(
+    classical, checked, monkeypatch
+):
     from harness import copt_calculations
 
     # The hand table has 101 points and 2 units: 202 > 200.
@@ -301,17 +395,35 @@ def test_a_table_over_the_work_budget_is_refused_by_name(classical, checked, mon
 
 def test_the_v2_card_writes_the_figures_and_units_out(classical, checked):
     """AA 28, UX (32): copt-screening/2 prints the ruled names and no raw unit word."""
-    values = published(classical, {"screening_lole": 1.68, "screening_eue": 58.8, "screening_lolp_max": 0.28})
-    scope = {"version": 1, "profile": "copt-screening/2", "project_id": classical.project_uuid,
-             "entity_id": "network", "retain": False}
-    frames = checked.run(NumericalProvider(values), message="Check the COPT.", checked_scope=scope)
+    values = published(
+        classical,
+        {"screening_lole": 1.68, "screening_eue": 58.8, "screening_lolp_max": 0.28},
+    )
+    scope = {
+        "version": 1,
+        "profile": "copt-screening/2",
+        "project_id": classical.project_uuid,
+        "entity_id": "network",
+        "retain": False,
+    }
+    frames = checked.run(
+        NumericalProvider(values), message="Check the COPT.", checked_scope=scope
+    )
     assert answered(checked, frames) == values
     lines = public_text(frames).splitlines()
 
     def printed(label, unit):
-        return any(line.startswith(label + ": ") and line.endswith(f" {unit}.") for line in lines)
+        return any(
+            line.startswith(label + ": ") and line.endswith(f" {unit}.")
+            for line in lines
+        )
 
     assert printed("Screening expected shortfall over the modelled horizon (COPT)", "h")
-    assert printed("Screening expected unserved energy over the modelled horizon (COPT)", "MWh")
+    assert printed(
+        "Screening expected unserved energy over the modelled horizon (COPT)", "MWh"
+    )
     assert printed("Highest hourly loss-of-load probability (COPT)", "(scale 0 to 1)")
-    assert not any(line.startswith("Screening EUE") or line.endswith(" probability.") for line in lines)
+    assert not any(
+        line.startswith("Screening EUE") or line.endswith(" probability.")
+        for line in lines
+    )

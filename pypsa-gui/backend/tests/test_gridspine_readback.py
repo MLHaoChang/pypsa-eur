@@ -8,6 +8,7 @@ three reads answer from those files. Refusals carry the driver's reason as
 422; an hour with no bundle is 404; a capacity-expansion project is 409 like
 every other action.
 """
+
 import json
 import uuid
 
@@ -29,11 +30,23 @@ BRANCH_OK = b"from_bus,to_bus,ckt,p_from_mw,q_from_mvar,loading_percent\nBUS_01,
 def make_bundle(run_dir, hour=HOUR):
     b = run_dir / f"bundle_h{hour}"
     b.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"vm_pu": [1.030, 0.985], "va_degree": [0.0, -5.2]},
-                 index=pd.Index(["BUS_01", "BUS_02"], name="bus")).to_csv(b / "lf_bus.csv", index_label="bus")
-    pd.DataFrame({"from_bus": ["BUS_01"], "to_bus": ["BUS_02"], "ckt": ["1"],
-                  "p_from_mw": [120.0], "q_from_mvar": [10.0], "loading_percent": [40.0]}).to_csv(b / "lf_branch_flow.csv", index=False)
-    (b / "manifest.json").write_text(json.dumps({"case": "case39", "hour": hour, "converged": True, "files": []}))
+    pd.DataFrame(
+        {"vm_pu": [1.030, 0.985], "va_degree": [0.0, -5.2]},
+        index=pd.Index(["BUS_01", "BUS_02"], name="bus"),
+    ).to_csv(b / "lf_bus.csv", index_label="bus")
+    pd.DataFrame(
+        {
+            "from_bus": ["BUS_01"],
+            "to_bus": ["BUS_02"],
+            "ckt": ["1"],
+            "p_from_mw": [120.0],
+            "q_from_mvar": [10.0],
+            "loading_percent": [40.0],
+        }
+    ).to_csv(b / "lf_branch_flow.csv", index=False)
+    (b / "manifest.json").write_text(
+        json.dumps({"case": "case39", "hour": hour, "converged": True, "files": []})
+    )
     return b
 
 
@@ -47,13 +60,18 @@ def user_and_db(_auth_db, seeded_identity):
 @pytest.fixture
 def study(user_and_db):
     db, user = user_and_db
-    row = db.get(Project, uuid.UUID(gs.create_study(db, user, "Readback Study", config=CONFIG)["id"]))
+    row = db.get(
+        Project,
+        uuid.UUID(gs.create_study(db, user, "Readback Study", config=CONFIG)["id"]),
+    )
     make_bundle(gs.run_dir(row))
     return row
 
 
 def test_an_upload_is_kept_under_the_study_compared_and_recorded(study):
-    summary = gs.upload_readback(study, HOUR, BUS_OK, "case39_h19.csv", BRANCH_OK, "case39_h19_branches.csv")
+    summary = gs.upload_readback(
+        study, HOUR, BUS_OK, "case39_h19.csv", BRANCH_OK, "case39_h19_branches.csv"
+    )
     assert summary["pass"] is True and summary["hour"] == HOUR
     assert summary["sources"]["bus_csv"]["filename"] == "case39_h19.csv"
     assert summary["sources"]["branch_csv"]["filename"] == "case39_h19_branches.csv"
@@ -67,11 +85,17 @@ def test_an_upload_is_kept_under_the_study_compared_and_recorded(study):
 def test_a_client_filename_cannot_escape_the_uploads_directory(study):
     kept = gs.gridspine_dir(study) / "uploads" / "h19"
     gs.upload_readback(study, HOUR, BUS_OK, "../../../etc/evil.csv", None, None)
-    assert sorted(p.name for p in kept.iterdir()) == ["evil.csv"]       # the basename, inside the uploads dir
+    assert sorted(p.name for p in kept.iterdir()) == [
+        "evil.csv"
+    ]  # the basename, inside the uploads dir
     gs.upload_readback(study, HOUR, BUS_OK, "../../../etc/passwd", None, None)
-    assert "pf_bus.csv" in {p.name for p in kept.iterdir()}             # nothing usable → the fallback name
+    assert "pf_bus.csv" in {
+        p.name for p in kept.iterdir()
+    }  # nothing usable → the fallback name
     projects_root = gs.gridspine_dir(study).parent.parent
-    assert not list(projects_root.rglob("passwd")) and not list(projects_root.parent.glob("etc"))
+    assert not list(projects_root.rglob("passwd")) and not list(
+        projects_root.parent.glob("etc")
+    )
 
 
 def test_a_failing_export_is_recorded_as_a_failure_not_refused(study):
@@ -80,11 +104,14 @@ def test_a_failing_export_is_recorded_as_a_failure_not_refused(study):
     assert summary["branches"] is None
 
 
-@pytest.mark.parametrize("hour, bus, status, detail", [
-    (7, BUS_OK, 422, "no handoff bundle for hour 7"),
-    (HOUR, b"bus_name,vm_pu\nBUS_01,1.0\n", 422, "missing required columns"),
-    (HOUR, b"bus_name,vm_pu,va_degree\nBUS_01,1.0,0.0\n", 422, "bus set mismatch"),
-])
+@pytest.mark.parametrize(
+    "hour, bus, status, detail",
+    [
+        (7, BUS_OK, 422, "no handoff bundle for hour 7"),
+        (HOUR, b"bus_name,vm_pu\nBUS_01,1.0\n", 422, "missing required columns"),
+        (HOUR, b"bus_name,vm_pu,va_degree\nBUS_01,1.0,0.0\n", 422, "bus set mismatch"),
+    ],
+)
 def test_the_drivers_refusals_are_422_with_its_reason(study, hour, bus, status, detail):
     with pytest.raises(HTTPException) as exc:
         gs.upload_readback(study, hour, bus, "b.csv")
@@ -96,8 +123,13 @@ def test_figures_answer_per_hour_and_name(study):
     assert gs.fetch_result_figure(study, "vm", HOUR)["available"] is False
     gs.upload_readback(study, HOUR, BUS_OK, "b.csv")
     fig = gs.fetch_result_figure(study, "vm", HOUR)
-    assert fig["available"] is True and [r["element"] for r in fig["rows"]] == ["BUS_01", "BUS_02"]
-    assert gs.fetch_result_figure(study, "branch_p", HOUR)["available"] is False      # no branch export
+    assert fig["available"] is True and [r["element"] for r in fig["rows"]] == [
+        "BUS_01",
+        "BUS_02",
+    ]
+    assert (
+        gs.fetch_result_figure(study, "branch_p", HOUR)["available"] is False
+    )  # no branch export
     with pytest.raises(HTTPException) as exc:
         gs.fetch_result_figure(study, "nope", HOUR)
     assert exc.value.status_code == 422
@@ -119,31 +151,55 @@ def test_every_read_back_action_refuses_a_capacity_expansion_project(user_and_db
         assert exc.value.status_code == 409
 
 
-def test_the_router_uploads_and_reads_back_end_to_end(client, _auth_db, seeded_identity):
-    resp = client.post("/api/gridspine/projects", json={"name": "Router Readback", "config": CONFIG})
+def test_the_router_uploads_and_reads_back_end_to_end(
+    client, _auth_db, seeded_identity
+):
+    resp = client.post(
+        "/api/gridspine/projects", json={"name": "Router Readback", "config": CONFIG}
+    )
     assert resp.status_code == 200, resp.text
     _engine, session_local = _auth_db
     with session_local() as db:
         make_bundle(gs.run_dir(db.get(Project, uuid.UUID(resp.json()["id"]))))
-    resp = client.post("/api/gridspine/Router Readback/readback/19",
-                       files={"bus": ("case39_h19.csv", BUS_OK, "text/csv")})
+    resp = client.post(
+        "/api/gridspine/Router Readback/readback/19",
+        files={"bus": ("case39_h19.csv", BUS_OK, "text/csv")},
+    )
     assert resp.status_code == 200, resp.text
     assert resp.json()["pass"] is True
-    assert client.get("/api/gridspine/Router Readback/readback").json()["19"]["bus"]["n_ok"] == 2
-    assert client.get("/api/gridspine/Router Readback/figures/19/va").json()["available"] is True
-    bad = client.post("/api/gridspine/Router Readback/readback/19",
-                      files={"bus": ("x.csv", b"bus_name,vm_pu\nBUS_01,1\n", "text/csv")})
+    assert (
+        client.get("/api/gridspine/Router Readback/readback").json()["19"]["bus"][
+            "n_ok"
+        ]
+        == 2
+    )
+    assert (
+        client.get("/api/gridspine/Router Readback/figures/19/va").json()["available"]
+        is True
+    )
+    bad = client.post(
+        "/api/gridspine/Router Readback/readback/19",
+        files={"bus": ("x.csv", b"bus_name,vm_pu\nBUS_01,1\n", "text/csv")},
+    )
     assert bad.status_code == 422 and "missing required columns" in bad.json()["detail"]
 
 
-def test_the_read_back_route_caps_its_two_files_together(client, _auth_db, seeded_identity, monkeypatch):
+def test_the_read_back_route_caps_its_two_files_together(
+    client, _auth_db, seeded_identity, monkeypatch
+):
     """Each CSV fits the cap alone; together they do not. One request, one cap."""
     import services.upload_guard as ug
 
-    resp = client.post("/api/gridspine/projects", json={"name": "Budget Readback", "config": CONFIG})
+    resp = client.post(
+        "/api/gridspine/projects", json={"name": "Budget Readback", "config": CONFIG}
+    )
     assert resp.status_code == 200, resp.text
     monkeypatch.setattr(ug, "_DEFAULT_MAX_UPLOAD_BYTES", len(BUS_OK) + 10)
-    resp = client.post("/api/gridspine/Budget Readback/readback/19",
-                       files={"bus": ("b.csv", BUS_OK, "text/csv"),
-                              "branches": ("br.csv", b"x" * 20, "text/csv")})
+    resp = client.post(
+        "/api/gridspine/Budget Readback/readback/19",
+        files={
+            "bus": ("b.csv", BUS_OK, "text/csv"),
+            "branches": ("br.csv", b"x" * 20, "text/csv"),
+        },
+    )
     assert resp.status_code == 413, resp.text

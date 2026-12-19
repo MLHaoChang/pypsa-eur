@@ -31,6 +31,7 @@ Reproduced 2026-09-30 against `a9a1f5b`:
 Server only: `_check_project_lock` early-returns in local mode, so the desktop
 build is unaffected.
 """
+
 import uuid as _uuid
 from datetime import datetime, timezone
 
@@ -78,8 +79,14 @@ def same_org_other_user(_auth_db, seeded_identity):
         )
         db.add(u)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id,
-                             org_id=seeded_identity["org_id"], role="admin"))
+        db.add(
+            OrgMembership(
+                id=_uuid.uuid4(),
+                user_id=u.id,
+                org_id=seeded_identity["org_id"],
+                role="admin",
+            )
+        )
         db.commit()
         uid = u.id
     with TestClient(main.app) as c:
@@ -93,8 +100,7 @@ def _is_lock_refusal(r) -> bool:
     return isinstance(detail, dict) and detail.get("error_kind") == "project_locked"
 
 
-def test_the_control_really_is_lock_checked(client, api_project,
-                                            same_org_other_user):
+def test_the_control_really_is_lock_checked(client, api_project, same_org_other_user):
     """
     Guard on the guard, the same shape `test_worksheet_foreign_lock.py` uses.
 
@@ -105,15 +111,15 @@ def test_the_control_really_is_lock_checked(client, api_project,
     name = api_project("ahlock-control")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
-    ws = same_org_other_user.put(f"/api/projects/{name}/worksheet",
-                                 json={"manual_rows": [], "overlays": {}})
-    assert _is_lock_refusal(ws), (
-        f"sibling control: {ws.status_code} {ws.text[:160]}"
+    ws = same_org_other_user.put(
+        f"/api/projects/{name}/worksheet", json={"manual_rows": [], "overlays": {}}
     )
+    assert _is_lock_refusal(ws), f"sibling control: {ws.status_code} {ws.text[:160]}"
 
 
-def test_asset_health_put_is_refused_under_a_foreign_lock(client, api_project,
-                                                          same_org_other_user):
+def test_asset_health_put_is_refused_under_a_foreign_lock(
+    client, api_project, same_org_other_user
+):
     """
     The property, not the status code: the holder's ledger SURVIVES.
 
@@ -124,14 +130,16 @@ def test_asset_health_put_is_refused_under_a_foreign_lock(client, api_project,
     name = api_project("ahlock-subject")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
-    seeded = client.put(f"/api/projects/{name}/asset_health",
-                        json={"entries": [_ENTRY]})
+    seeded = client.put(
+        f"/api/projects/{name}/asset_health", json={"entries": [_ENTRY]}
+    )
     assert seeded.status_code == 200, f"holder could not seed: {seeded.text[:200]}"
     before = client.get(f"/api/projects/{name}/asset_health").json()
     assert before["entries"], "fixture seeded nothing, so nothing could be lost"
 
-    r = same_org_other_user.put(f"/api/projects/{name}/asset_health",
-                                json={"entries": []})
+    r = same_org_other_user.put(
+        f"/api/projects/{name}/asset_health", json={"entries": []}
+    )
 
     after = client.get(f"/api/projects/{name}/asset_health").json()
     assert after["entries"] == before["entries"], (
@@ -153,14 +161,14 @@ def test_the_holder_can_still_write(client, api_project):
     name = api_project("ahlock-holder")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
-    r = client.put(f"/api/projects/{name}/asset_health",
-                   json={"entries": [_ENTRY]})
+    r = client.put(f"/api/projects/{name}/asset_health", json={"entries": [_ENTRY]})
     assert r.status_code == 200, f"holder refused on asset_health: {r.text[:200]}"
     assert r.json()["entries"], r.text[:200]
 
 
-def test_an_unlocked_project_is_writable_and_stays_unlocked(client, api_project,
-                                                            same_org_other_user):
+def test_an_unlocked_project_is_writable_and_stays_unlocked(
+    client, api_project, same_org_other_user
+):
     """
     Check-only, not acquire: writing a sidecar on a FREE project must not claim
     the lock, or a passive write would leave a 120s claim behind that outlives
@@ -173,8 +181,9 @@ def test_an_unlocked_project_is_writable_and_stays_unlocked(client, api_project,
     # its own wrong premise rather than on a defect.
     assert client.delete(f"/api/projects/{name}/lock").status_code in (200, 204)
 
-    r = same_org_other_user.put(f"/api/projects/{name}/asset_health",
-                                json={"entries": [_ENTRY]})
+    r = same_org_other_user.put(
+        f"/api/projects/{name}/asset_health", json={"entries": [_ENTRY]}
+    )
     assert r.status_code == 200, f"free project refused: {r.text[:200]}"
     assert client.post(f"/api/projects/{name}/lock").status_code == 200, (
         "the sidecar write acquired the lock instead of only checking it"

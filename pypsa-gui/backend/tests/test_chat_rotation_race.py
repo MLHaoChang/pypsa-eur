@@ -13,6 +13,7 @@ thread arrives AFTER the rename and either appends to a fresh file (no
 second rotation needed) OR observes the freshly-rotated state and does NOT
 re-rotate (rotation is sized to free space after the rename).
 """
+
 from __future__ import annotations
 
 import json
@@ -46,7 +47,8 @@ def _make_bound_ctx(name: str, projects_dir: pathlib.Path) -> ProjectContext:
 
 
 def test_two_threads_rotation_race_exactly_one_backup(
-    tmp_projects_dir, monkeypatch,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """
     Two threads each write 60 turns of ~9 KB. The threshold is monkeypatched
@@ -58,6 +60,7 @@ def test_two_threads_rotation_race_exactly_one_backup(
     """
     # Patch PROJECTS_DIR so the test writes inside the temp dir.
     from routers import projects as projects_router
+
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     # 120 turns × ~9 KB per line ≈ 1.08 MB total. Set the threshold so the
     # combined writes cross it EXACTLY ONCE, mid-stream:
@@ -115,9 +118,7 @@ def test_two_threads_rotation_race_exactly_one_backup(
             try:
                 parsed.append(json.loads(line))
             except json.JSONDecodeError as e:
-                raise AssertionError(
-                    f"torn line in {src.name}: {line[:80]!r} — {e}"
-                )
+                raise AssertionError(f"torn line in {src.name}: {line[:80]!r} — {e}")
 
     # All 120 turns must be present somewhere in the union of backup + current.
     # (Earlier turns rotated into chat.jsonl.1; later turns are in chat.jsonl.)
@@ -145,6 +146,7 @@ def test_rotation_under_same_lock_as_append(tmp_projects_dir, monkeypatch):
     call BETWEEN the `with` opener and the file `.open("a", …)` call.
     """
     import inspect
+
     src = inspect.getsource(chat_service.append_turn)
     # Crude but resilient: split on the two anchor lines and assert the
     # rotation call sits between them.
@@ -167,6 +169,7 @@ def test_read_all_turns_holds_chat_state_lock():
     read into the wrapper.
     """
     import inspect
+
     src = inspect.getsource(chat_service.read_all_turns_with_gap)
     assert "with ctx.chat_state.lock:" in src
     lock_idx = src.find("with ctx.chat_state.lock:")
@@ -185,13 +188,15 @@ def test_read_all_turns_holds_chat_state_lock():
 
 
 def test_concurrent_read_during_rotation_never_empty_spuriously(
-    tmp_projects_dir, monkeypatch,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """
     A5 — while writers rotate, readers via read_all_turns must not observe an
     empty union once at least one turn has been persisted.
     """
     from routers import projects as projects_router
+
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
     monkeypatch.setattr(harness_history, "ROTATE_BYTES", 8 * 1024)
 
@@ -236,7 +241,8 @@ def test_concurrent_read_during_rotation_never_empty_spuriously(
 
 
 def test_append_turn_fsyncs_the_chat_jsonl_descriptor(
-    tmp_projects_dir, monkeypatch,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """
     QA #9 — `append_turn` must fsync, not merely close.
@@ -253,6 +259,7 @@ def test_append_turn_fsyncs_the_chat_jsonl_descriptor(
     import os as _os
 
     from routers import projects as projects_router
+
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("fsync_proj", tmp_projects_dir)

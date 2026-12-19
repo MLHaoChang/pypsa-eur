@@ -14,6 +14,7 @@ save-as, save-a-copy, scenario copy, snapshot create + restore and bundle
 export + import — the seven transitions `docs/CHATBOT_UPLOADS_WORKFLOW.md`
 lists for `uploads/`.
 """
+
 from __future__ import annotations
 
 import io
@@ -34,17 +35,36 @@ _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
 def _doc(report_id: str, title: str = "Report") -> ReportDocument:
     return ReportDocument(
-        report_id=report_id, version=1, title=title,
-        created_at="2026-09-28T10:00:00+00:00", evidence_hash="a" * 64,
-        profile_id=None, model=None, mode="evidence_only",
-        sections=[Section(section_id="s", heading="S", source="code", status="ok",
-                          blocks=[Paragraph(md="v1 text")])],
-        tables={}, figures={"fig": {"figure_id": "fig", "png_file": "fig.png"}},
+        report_id=report_id,
+        version=1,
+        title=title,
+        created_at="2026-09-28T10:00:00+00:00",
+        evidence_hash="a" * 64,
+        profile_id=None,
+        model=None,
+        mode="evidence_only",
+        sections=[
+            Section(
+                section_id="s",
+                heading="S",
+                source="code",
+                status="ok",
+                blocks=[Paragraph(md="v1 text")],
+            )
+        ],
+        tables={},
+        figures={"fig": {"figure_id": "fig", "png_file": "fig.png"}},
     )
 
 
-def _seed(project_dir, report_id: str = "0123456789abcdef", *, title="Report",
-          versions: int = 1, figure: bool = True) -> str:
+def _seed(
+    project_dir,
+    report_id: str = "0123456789abcdef",
+    *,
+    title="Report",
+    versions: int = 1,
+    figure: bool = True,
+) -> str:
     store.create_report(project_dir, _doc(report_id, title))
     for _ in range(versions - 1):
         store.save_version(project_dir, _doc(report_id, title))
@@ -74,8 +94,14 @@ def same_org_other_user(_auth_db, seeded_identity):
         )
         db.add(u)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id,
-                             org_id=seeded_identity["org_id"], role="admin"))
+        db.add(
+            OrgMembership(
+                id=_uuid.uuid4(),
+                user_id=u.id,
+                org_id=seeded_identity["org_id"],
+                role="admin",
+            )
+        )
         db.commit()
         uid = u.id
     with TestClient(main.app) as c:
@@ -84,6 +110,7 @@ def same_org_other_user(_auth_db, seeded_identity):
 
 # ── reads ───────────────────────────────────────────────────────────────────
 
+
 def test_list_is_empty_for_a_project_without_reports(client, api_project):
     name = api_project("rep-empty")
     r = client.get(f"/api/projects/{name}/reports")
@@ -91,7 +118,9 @@ def test_list_is_empty_for_a_project_without_reports(client, api_project):
     assert r.json() == []
 
 
-def test_list_get_latest_and_a_specific_version(client, api_project, project_storage_dir):
+def test_list_get_latest_and_a_specific_version(
+    client, api_project, project_storage_dir
+):
     name = api_project("rep-read")
     rid = _seed(project_storage_dir(name), versions=2)
 
@@ -103,7 +132,10 @@ def test_list_get_latest_and_a_specific_version(client, api_project, project_sto
     latest = client.get(f"/api/projects/{name}/reports/{rid}")
     assert latest.status_code == 200, latest.text
     assert latest.json()["version"] == 2
-    assert latest.json()["sections"][0]["blocks"][0] == {"type": "paragraph", "md": "v1 text"}
+    assert latest.json()["sections"][0]["blocks"][0] == {
+        "type": "paragraph",
+        "md": "v1 text",
+    }
 
     v1 = client.get(f"/api/projects/{name}/reports/{rid}", params={"version": 1})
     assert v1.status_code == 200, v1.text
@@ -130,9 +162,16 @@ def test_an_unknown_report_is_404_report_not_found(client, api_project):
 # the path parameter — which is what an attacker's raw socket sends. A slash
 # cannot reach the handler at all (the converter is `[^/]+`); the store test
 # covers that shape directly, since the chat path has no converter.
-@pytest.mark.parametrize("bad", [
-    "%2e%2e", "0123456789abcde", "0123456789abcdef0", "0123456789ABCDEF", "not-an-id",
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "%2e%2e",
+        "0123456789abcde",
+        "0123456789abcdef0",
+        "0123456789ABCDEF",
+        "not-an-id",
+    ],
+)
 def test_a_malformed_id_is_400_invalid_report_id(client, api_project, bad):
     name = api_project("rep-badid")
     for url in (
@@ -147,8 +186,9 @@ def test_a_malformed_id_is_400_invalid_report_id(client, api_project, bad):
     assert r.json()["detail"]["error_kind"] == "invalid_report_id"
 
 
-def test_another_orgs_project_is_404_never_403(client, other_org_client, api_project,
-                                               project_storage_dir):
+def test_another_orgs_project_is_404_never_403(
+    client, other_org_client, api_project, project_storage_dir
+):
     name = api_project("rep-tenant")
     rid = _seed(project_storage_dir(name))
     probes = [
@@ -160,7 +200,12 @@ def test_another_orgs_project_is_404_never_403(client, other_org_client, api_pro
     for method, template in probes:
         hit = other_org_client.request(method, template.format(p=name))
         missing = other_org_client.request(method, template.format(p="NoSuchProject"))
-        assert hit.status_code == 404, (method, template, hit.status_code, hit.text[:200])
+        assert hit.status_code == 404, (
+            method,
+            template,
+            hit.status_code,
+            hit.text[:200],
+        )
         assert missing.status_code == 404
         assert hit.content == missing.content, "the 404 body must not leak existence"
     # The owner still sees everything; the intruder's DELETE did nothing.
@@ -168,6 +213,7 @@ def test_another_orgs_project_is_404_never_403(client, other_org_client, api_pro
 
 
 # ── figures ─────────────────────────────────────────────────────────────────
+
 
 def test_figure_route_serves_png_inline(client, api_project, project_storage_dir):
     name = api_project("rep-fig")
@@ -181,7 +227,8 @@ def test_figure_route_serves_png_inline(client, api_project, project_storage_dir
 
 @pytest.mark.parametrize("figure_id", ["nope", "%2e%2e", "fig.png", "a%20b"])
 def test_figure_route_404s_on_an_unknown_or_malformed_figure_id(
-        client, api_project, project_storage_dir, figure_id):
+    client, api_project, project_storage_dir, figure_id
+):
     name = api_project("rep-fig-404")
     rid = _seed(project_storage_dir(name))
     r = client.get(f"/api/projects/{name}/reports/{rid}/figures/{figure_id}")
@@ -191,27 +238,36 @@ def test_figure_route_404s_on_an_unknown_or_malformed_figure_id(
 
 # ── delete + edit lock ──────────────────────────────────────────────────────
 
+
 def test_delete_is_refused_under_a_foreign_lock_the_way_the_worksheet_is(
-        client, api_project, project_storage_dir, same_org_other_user):
+    client, api_project, project_storage_dir, same_org_other_user
+):
     name = api_project("rep-lock")
     rid = _seed(project_storage_dir(name))
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
     # Control: the worksheet PUT is refused for the same intruder.
-    ws = same_org_other_user.put(f"/api/projects/{name}/worksheet",
-                                 json={"manual_rows": [], "overlays": {}})
-    assert ws.status_code == 409 and ws.json()["detail"]["error_kind"] == "project_locked"
+    ws = same_org_other_user.put(
+        f"/api/projects/{name}/worksheet", json={"manual_rows": [], "overlays": {}}
+    )
+    assert (
+        ws.status_code == 409 and ws.json()["detail"]["error_kind"] == "project_locked"
+    )
 
     r = same_org_other_user.delete(f"/api/projects/{name}/reports/{rid}")
     assert r.status_code == 409, r.text[:200]
     assert r.json()["detail"]["error_kind"] == "project_locked"
     assert (project_storage_dir(name) / "reports" / rid / "v1.json").exists()
     # Reads are not writes: the intruder may still list and fetch.
-    assert same_org_other_user.get(f"/api/projects/{name}/reports/{rid}").status_code == 200
+    assert (
+        same_org_other_user.get(f"/api/projects/{name}/reports/{rid}").status_code
+        == 200
+    )
 
 
 def test_the_holder_can_delete_and_a_free_project_stays_free(
-        client, api_project, project_storage_dir, same_org_other_user):
+    client, api_project, project_storage_dir, same_org_other_user
+):
     name = api_project("rep-del")
     d = project_storage_dir(name)
     rid_a = _seed(d, "aaaaaaaaaaaaaaaa")
@@ -235,28 +291,40 @@ def test_the_holder_can_delete_and_a_free_project_stays_free(
 
 # ── bundle transitions ──────────────────────────────────────────────────────
 
+
 def test_reports_is_a_bundle_dir_like_uploads():
     from routers.projects import _BUNDLE_DIRS
+
     assert "uploads" in _BUNDLE_DIRS and "reports" in _BUNDLE_DIRS
 
 
 def test_save_as_carries_reports(client, install_network, project_storage_dir):
     install_network(build_network(), name="RepA")
-    assert client.post("/api/projects/RepA", params={"force": True, "rebind": True}
-                       ).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/RepA", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     rid = _seed(project_storage_dir("RepA"))
 
     r = client.post("/api/projects/RepB", params={"rebind": "true"})
     assert r.status_code == 200, r.text[:200]
     assert (project_storage_dir("RepB") / "reports" / rid / "v1.json").exists()
-    assert (project_storage_dir("RepB") / "reports" / rid / "figures" / "fig.png").exists()
+    assert (
+        project_storage_dir("RepB") / "reports" / rid / "figures" / "fig.png"
+    ).exists()
     assert client.get(f"/api/projects/RepB/reports/{rid}").status_code == 200
 
 
 def test_save_a_copy_carries_reports(client, install_network, project_storage_dir):
     install_network(build_network(), name="CopyA")
-    assert client.post("/api/projects/CopyA", params={"force": True, "rebind": True}
-                       ).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/CopyA", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     rid = _seed(project_storage_dir("CopyA"))
 
     r = client.post("/api/projects/CopyOfCopyA")
@@ -269,8 +337,10 @@ def test_save_a_copy_carries_reports(client, install_network, project_storage_di
 def test_a_scenario_fork_inherits_reports(client, api_project, project_storage_dir):
     name = api_project("rep-parent")
     rid = _seed(project_storage_dir(name))
-    r = client.post(f"/api/projects/{name}/scenarios",
-                    json={"name": "rep-child", "description": "x"})
+    r = client.post(
+        f"/api/projects/{name}/scenarios",
+        json={"name": "rep-child", "description": "x"},
+    )
     assert r.status_code in (200, 201), r.text[:200]
     child = r.json().get("name") or "rep-child"
     assert (project_storage_dir(child) / "reports" / rid / "v1.json").exists()
@@ -278,7 +348,8 @@ def test_a_scenario_fork_inherits_reports(client, api_project, project_storage_d
 
 
 def test_snapshot_carries_reports_and_restore_replaces_them(
-        client, api_project, project_storage_dir):
+    client, api_project, project_storage_dir
+):
     name = api_project("rep-snap")
     d = project_storage_dir(name)
     rid_old = _seed(d, "aaaaaaaaaaaaaaaa", title="in the snapshot")
@@ -287,14 +358,16 @@ def test_snapshot_carries_reports_and_restore_replaces_them(
     assert r.status_code in (200, 201), r.text[:200]
     snap_id = r.json()["id"]
     snap_dirs = [p for p in (d / "snapshots").iterdir() if p.is_dir()]
-    assert any((p / "reports" / rid_old / "v1.json").exists() for p in snap_dirs), \
+    assert any((p / "reports" / rid_old / "v1.json").exists() for p in snap_dirs), (
         sorted(p.name for p in snap_dirs)
+    )
 
     # Diverge after the snapshot: drop the old report, add a new one.
     assert client.delete(f"/api/projects/{name}/reports/{rid_old}").status_code == 200
     rid_new = _seed(d, "bbbbbbbbbbbbbbbb", title="after the snapshot")
-    assert [m["report_id"] for m in client.get(f"/api/projects/{name}/reports").json()] \
-        == [rid_new]
+    assert [
+        m["report_id"] for m in client.get(f"/api/projects/{name}/reports").json()
+    ] == [rid_new]
 
     r = client.post(f"/api/projects/{name}/snapshots/{snap_id}/restore")
     assert r.status_code == 200, r.text[:200]
@@ -305,18 +378,25 @@ def test_snapshot_carries_reports_and_restore_replaces_them(
 
 
 def test_bundle_export_carries_reports_and_import_restores_them(
-        client, api_project, project_storage_dir):
+    client, api_project, project_storage_dir
+):
     name = api_project("rep-bundle")
     rid = _seed(project_storage_dir(name), versions=2)
 
     r = client.get(f"/api/projects/{name}/bundle")
     assert r.status_code == 200
     names = set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
-    assert {f"reports/{rid}/meta.json", f"reports/{rid}/v1.json",
-            f"reports/{rid}/v2.json", f"reports/{rid}/figures/fig.png"} <= names, names
+    assert {
+        f"reports/{rid}/meta.json",
+        f"reports/{rid}/v1.json",
+        f"reports/{rid}/v2.json",
+        f"reports/{rid}/figures/fig.png",
+    } <= names, names
 
-    r = client.post("/api/projects/import_bundle?name=rep_bundle_imported",
-                    files={"file": ("rep.pypsaproj.zip", r.content, "application/zip")})
+    r = client.post(
+        "/api/projects/import_bundle?name=rep_bundle_imported",
+        files={"file": ("rep.pypsaproj.zip", r.content, "application/zip")},
+    )
     assert r.status_code in (200, 201), r.text[:200]
     imported = r.json().get("imported") or r.json().get("name") or "rep_bundle_imported"
     got = client.get(f"/api/projects/{imported}/reports/{rid}")
@@ -343,29 +423,49 @@ from services.reports.docx_writer import DOCX_MIME  # noqa: E402
 def _store_eh_report(state: dict) -> None:
     """The same hand-built report `test_chat_report_export_tools._store_report` uses."""
     sections = empty_section_map(default="skipped")
-    sections["fmea_top"] = SectionState(status="ok", payload={
-        "top": [{"rank": 1, "mode_id": "gen:g:forced_outage",
-                 "component_class": "Generator", "name": "g",
-                 "failure_class": "A", "occurrence_per_year": 1.0,
-                 "occurrence_basis": "FOR", "severity_eur": 10.0,
-                 "criticality_eur_per_year": 10.0, "delta_eue_mwh": 0.5,
-                 "engine": "copt", "fidelity": "analytic_convolution"}],
-        "classes_included": ["A"], "note": "Link-primary residual risk",
-    })
+    sections["fmea_top"] = SectionState(
+        status="ok",
+        payload={
+            "top": [
+                {
+                    "rank": 1,
+                    "mode_id": "gen:g:forced_outage",
+                    "component_class": "Generator",
+                    "name": "g",
+                    "failure_class": "A",
+                    "occurrence_per_year": 1.0,
+                    "occurrence_basis": "FOR",
+                    "severity_eur": 10.0,
+                    "criticality_eur_per_year": 10.0,
+                    "delta_eue_mwh": 0.5,
+                    "engine": "copt",
+                    "fidelity": "analytic_convolution",
+                }
+            ],
+            "classes_included": ["A"],
+            "note": "Link-primary residual risk",
+        },
+    )
     report = ReferenceDesignReport(
-        archetype="strong_grid", pack_hash="p", assumptions_hash="a",
-        sections=sections, ens_cap_permyriad=10.0,
+        archetype="strong_grid",
+        pack_hash="p",
+        assumptions_hash="a",
+        sections=sections,
+        ens_cap_permyriad=10.0,
     )
     R.store_eh_report(state, report)
 
 
 def test_post_evidence_only_builds_v1_and_the_figure_files(
-        client, api_project, project_storage_dir, session_state):
+    client, api_project, project_storage_dir, session_state
+):
     name = api_project("rep-post")
     _store_eh_report(session_state(client))
 
-    r = client.post(f"/api/projects/{name}/reports",
-                    json={"mode": "evidence_only", "title": "Client report"})
+    r = client.post(
+        f"/api/projects/{name}/reports",
+        json={"mode": "evidence_only", "title": "Client report"},
+    )
     assert r.status_code == 200, r.text[:400]
     body = r.json()
     rid = body["report_id"]
@@ -381,16 +481,23 @@ def test_post_evidence_only_builds_v1_and_the_figure_files(
         assert section in by_id, section
     fmea = by_id["fmea_top"]
     assert fmea["status"] == "ok"
-    assert any(b["type"] == "table_ref" and b["table_id"] == "fmea_top"
-               for b in fmea["blocks"])
-    assert any(b["type"] == "figure_ref" and b["figure_id"] == "fmea_pareto"
-               for b in fmea["blocks"])
+    assert any(
+        b["type"] == "table_ref" and b["table_id"] == "fmea_top" for b in fmea["blocks"]
+    )
+    assert any(
+        b["type"] == "figure_ref" and b["figure_id"] == "fmea_pareto"
+        for b in fmea["blocks"]
+    )
     assert by_id["certification"]["status"] == "skipped"
-    assert any(b["type"] == "callout" and b["kind"] == "not_established"
-               for b in by_id["certification"]["blocks"])
+    assert any(
+        b["type"] == "callout" and b["kind"] == "not_established"
+        for b in by_id["certification"]["blocks"]
+    )
     # ADR-0001 through the wire: the headline expected shortfall (MC LOLE) is null → not established.
     headline = doc["tables"]["headline"]
-    lole = next(row for row in headline["rows"] if row[0] == "Expected shortfall (h/yr)")
+    lole = next(
+        row for row in headline["rows"] if row[0] == "Expected shortfall (h/yr)"
+    )
     assert lole[1] == "not established"
 
     d = project_storage_dir(name)
@@ -406,16 +513,26 @@ def test_post_evidence_only_builds_v1_and_the_figure_files(
 
 
 def test_post_evidence_only_carries_the_site_thumbnail_as_a_figure(
-        client, api_project, project_storage_dir):
+    client, api_project, project_storage_dir
+):
     """Visual-layers plan 3 S5: a site with a capture → `site_3d` in the summary; none → no figure."""
     from services import site_service as ss
 
     name = api_project("rep-site")
     d = project_storage_dir(name)
-    doc = {"version": 1, "sites": [{
-        "id": "site_a", "name": "Campus", "buses": [],
-        "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
-        "origin": {"lng": 0.005, "lat": 0.003}, "placements": {}}]}
+    doc = {
+        "version": 1,
+        "sites": [
+            {
+                "id": "site_a",
+                "name": "Campus",
+                "buses": [],
+                "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
+                "origin": {"lng": 0.005, "lat": 0.003},
+                "placements": {},
+            }
+        ],
+    }
     assert client.put(f"/api/projects/{name}/sites", json=doc).status_code == 200
     # No capture yet: no figure.
     r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only"})
@@ -423,8 +540,14 @@ def test_post_evidence_only_carries_the_site_thumbnail_as_a_figure(
     assert "site_3d" not in r.json()["document"]["figures"]
 
     png = b"\x89PNG\r\n\x1a\n" + b"site" * 8
-    assert client.put(f"/api/projects/{name}/sites/site_a/thumbnail", content=png,
-                      headers={"Content-Type": "image/png"}).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{name}/sites/site_a/thumbnail",
+            content=png,
+            headers={"Content-Type": "image/png"},
+        ).status_code
+        == 200
+    )
     r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only"})
     assert r.status_code == 200, r.text[:400]
     body = r.json()
@@ -433,16 +556,18 @@ def test_post_evidence_only_carries_the_site_thumbnail_as_a_figure(
     assert document["figures"]["site_3d"]["png_file"] == "figures/site_3d.png"
     summary = document["sections"][0]
     assert summary["section_id"] == "executive_summary"
-    assert summary["blocks"][-1] == {"type": "figure_ref", "figure_id": "site_3d",
-                                     "caption": document["figures"]["site_3d"]["caption"]}
+    assert summary["blocks"][-1] == {
+        "type": "figure_ref",
+        "figure_id": "site_3d",
+        "caption": document["figures"]["site_3d"]["caption"],
+    }
     assert (d / "reports" / rid / "figures" / "site_3d.png").read_bytes() == png
     fig = client.get(f"/api/projects/{name}/reports/{rid}/figures/site_3d")
     assert fig.status_code == 200 and fig.content == png
     assert ss.first_thumbnail(d) == png
 
 
-def test_post_evidence_only_without_any_study_states_every_section(
-        client, api_project):
+def test_post_evidence_only_without_any_study_states_every_section(client, api_project):
     name = api_project("rep-post-empty")
     r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only"})
     assert r.status_code == 200, r.text[:400]
@@ -450,8 +575,10 @@ def test_post_evidence_only_without_any_study_states_every_section(
     by_id = {s["section_id"]: s for s in doc["sections"]}
     for section in REPORT_SECTIONS:
         assert by_id[section]["status"] == "not_established"
-        assert any(b["type"] == "callout" and b["kind"] == "not_established"
-                   for b in by_id[section]["blocks"])
+        assert any(
+            b["type"] == "callout" and b["kind"] == "not_established"
+            for b in by_id[section]["blocks"]
+        )
     assert doc["figures"] == {}
     assert r.json()["title"], "a default title is given when none is sent"
 
@@ -465,26 +592,29 @@ def test_post_with_another_mode_is_400_report_mode_not_supported(client, api_pro
     assert client.get(f"/api/projects/{name}/reports").json() == []
 
 
-def test_post_is_refused_under_a_foreign_lock(
-        client, api_project, same_org_other_user):
+def test_post_is_refused_under_a_foreign_lock(client, api_project, same_org_other_user):
     name = api_project("rep-post-lock")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
-    r = same_org_other_user.post(f"/api/projects/{name}/reports",
-                                 json={"mode": "evidence_only"})
+    r = same_org_other_user.post(
+        f"/api/projects/{name}/reports", json={"mode": "evidence_only"}
+    )
     assert r.status_code == 409, r.text[:200]
     assert r.json()["detail"]["error_kind"] == "project_locked"
     assert client.get(f"/api/projects/{name}/reports").json() == []
 
 
 def test_export_saves_an_agent_export_chip_the_blob_route_serves(
-        client, api_project, project_storage_dir, session_state):
+    client, api_project, project_storage_dir, session_state
+):
     name = api_project("rep-export")
     _store_eh_report(session_state(client))
-    rid = client.post(f"/api/projects/{name}/reports",
-                      json={"mode": "evidence_only"}).json()["report_id"]
+    rid = client.post(
+        f"/api/projects/{name}/reports", json={"mode": "evidence_only"}
+    ).json()["report_id"]
 
-    r = client.post(f"/api/projects/{name}/reports/{rid}/export",
-                    json={"filename": "client-report"})
+    r = client.post(
+        f"/api/projects/{name}/reports/{rid}/export", json={"filename": "client-report"}
+    )
     assert r.status_code == 200, r.text[:400]
     meta = r.json()
     assert meta["kind"] == "agent_export"
@@ -496,6 +626,7 @@ def test_export_saves_an_agent_export_chip_the_blob_route_serves(
     assert blob.status_code == 200
     assert blob.headers["content-type"].startswith(DOCX_MIME)
     from docx import Document
+
     doc = Document(io.BytesIO(blob.content))
     text = "\n".join(p.text for p in doc.paragraphs)
     cells = [c.text for t in doc.tables for row in t.rows for c in row.cells]
@@ -504,14 +635,19 @@ def test_export_saves_an_agent_export_chip_the_blob_route_serves(
     assert "g" in cells and "not established" in cells
     assert len(doc.inline_shapes) == 1
     from docx.oxml.ns import qn
-    marks = [el.get(qn("w:name")) for el in doc.element.body.iter(qn("w:bookmarkStart"))]
+
+    marks = [
+        el.get(qn("w:name")) for el in doc.element.body.iter(qn("w:bookmarkStart"))
+    ]
     assert "sec:fmea_top" in marks
     # A default filename is derived when none is given, and it is a .docx.
     r2 = client.post(f"/api/projects/{name}/reports/{rid}/export", json={})
     assert r2.status_code == 200, r2.text[:200]
     assert r2.json()["filename"].endswith(".docx")
-    kinds = {u["file_id"]: u["kind"]
-             for u in client.get(f"/api/projects/{name}/uploads").json()}
+    kinds = {
+        u["file_id"]: u["kind"]
+        for u in client.get(f"/api/projects/{name}/uploads").json()
+    }
     assert kinds.get(meta["file_id"]) == "agent_export"
 
 
@@ -520,8 +656,9 @@ def test_export_of_an_unknown_report_or_version_is_404(client, api_project):
     r = client.post(f"/api/projects/{name}/reports/ffffffffffffffff/export", json={})
     assert r.status_code == 404, r.text[:200]
     assert r.json()["detail"]["error_kind"] == "report_not_found"
-    rid = client.post(f"/api/projects/{name}/reports",
-                      json={"mode": "evidence_only"}).json()["report_id"]
+    rid = client.post(
+        f"/api/projects/{name}/reports", json={"mode": "evidence_only"}
+    ).json()["report_id"]
     r = client.post(f"/api/projects/{name}/reports/{rid}/export", json={"version": 9})
     assert r.status_code == 404
     assert r.json()["detail"]["error_kind"] == "report_not_found"
@@ -559,15 +696,17 @@ def test_evidence_hash_route_never_204s_and_is_not_a_report_id(client, api_proje
 
 
 def test_evidence_hash_equals_what_the_evidence_only_post_stores(
-        client, api_project, session_state):
+    client, api_project, session_state
+):
     name = api_project("rep-ehash-post")
     _store_eh_report(session_state(client))
     before = client.get(f"/api/projects/{name}/reports/evidence_hash").json()
     assert before["sections_ok"] >= 1
     assert before["sections_total"] >= before["sections_ok"]
 
-    created = client.post(f"/api/projects/{name}/reports",
-                          json={"mode": "evidence_only"}).json()
+    created = client.post(
+        f"/api/projects/{name}/reports", json={"mode": "evidence_only"}
+    ).json()
     assert created["evidence_hash"] == before["evidence_hash"]
     assert created["document"]["evidence_hash"] == before["evidence_hash"]
     # Storing a report does not change the session evidence.
@@ -576,7 +715,8 @@ def test_evidence_hash_equals_what_the_evidence_only_post_stores(
 
 
 def test_evidence_hash_changes_when_the_session_eh_report_changes(
-        client, api_project, session_state):
+    client, api_project, session_state
+):
     name = api_project("rep-ehash-change")
     empty = client.get(f"/api/projects/{name}/reports/evidence_hash").json()
     _store_eh_report(session_state(client))
@@ -586,26 +726,47 @@ def test_evidence_hash_changes_when_the_session_eh_report_changes(
 
     # One number moves → the hash moves with it (the collector's canonical form).
     sections = empty_section_map(default="skipped")
-    sections["fmea_top"] = SectionState(status="ok", payload={
-        "top": [{"rank": 1, "mode_id": "gen:g:forced_outage",
-                 "component_class": "Generator", "name": "g",
-                 "failure_class": "A", "occurrence_per_year": 2.0,
-                 "occurrence_basis": "FOR", "severity_eur": 10.0,
-                 "criticality_eur_per_year": 20.0, "delta_eue_mwh": 0.5,
-                 "engine": "copt", "fidelity": "analytic_convolution"}],
-        "classes_included": ["A"], "note": "Link-primary residual risk",
-    })
-    R.store_eh_report(session_state(client), ReferenceDesignReport(
-        archetype="strong_grid", pack_hash="p", assumptions_hash="a",
-        sections=sections, ens_cap_permyriad=10.0,
-    ))
+    sections["fmea_top"] = SectionState(
+        status="ok",
+        payload={
+            "top": [
+                {
+                    "rank": 1,
+                    "mode_id": "gen:g:forced_outage",
+                    "component_class": "Generator",
+                    "name": "g",
+                    "failure_class": "A",
+                    "occurrence_per_year": 2.0,
+                    "occurrence_basis": "FOR",
+                    "severity_eur": 10.0,
+                    "criticality_eur_per_year": 20.0,
+                    "delta_eue_mwh": 0.5,
+                    "engine": "copt",
+                    "fidelity": "analytic_convolution",
+                }
+            ],
+            "classes_included": ["A"],
+            "note": "Link-primary residual risk",
+        },
+    )
+    R.store_eh_report(
+        session_state(client),
+        ReferenceDesignReport(
+            archetype="strong_grid",
+            pack_hash="p",
+            assumptions_hash="a",
+            sections=sections,
+            ens_cap_permyriad=10.0,
+        ),
+    )
     moved = client.get(f"/api/projects/{name}/reports/evidence_hash").json()
     assert moved["evidence_hash"] != seeded["evidence_hash"]
     assert moved["sections_ok"] == seeded["sections_ok"]
 
 
 def test_evidence_hash_is_project_scoped_404_for_another_org(
-        client, other_org_client, api_project):
+    client, other_org_client, api_project
+):
     name = api_project("rep-ehash-tenant")
     assert client.get(f"/api/projects/{name}/reports/evidence_hash").status_code == 200
     hit = other_org_client.get(f"/api/projects/{name}/reports/evidence_hash")

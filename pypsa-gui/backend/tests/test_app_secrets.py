@@ -17,6 +17,7 @@ These tests pin the three properties that make it safe to ship:
   * the VALUE never comes back out — `status()` returns a four-character hint
     and nothing more.
 """
+
 from __future__ import annotations
 
 import os
@@ -118,7 +119,9 @@ def test_clear_secret_forgets_it_from_both_places():
 
 
 # ── the allowlist is a security boundary ────────────────────────────────────
-@pytest.mark.parametrize("name", ["SECRET_KEY", "PYPSAGUI_APP_DATA_DIR", "DATABASE_URL"])
+@pytest.mark.parametrize(
+    "name", ["SECRET_KEY", "PYPSAGUI_APP_DATA_DIR", "DATABASE_URL"]
+)
 def test_unmanaged_names_are_refused(name):
     with pytest.raises(app_secrets.SecretValueError):
         app_secrets.set_secret(name, "anything")
@@ -292,6 +295,7 @@ def test_hand_written_quotes_are_stripped():
 
 def test_is_managed_key_rule():
     from services import app_secrets as s
+
     assert s.is_managed_key("OPENAI_API_KEY")
     assert s.is_managed_key("PYPSA_GUI_LLM_KEY__OLLAMA_LOCAL")
     assert not s.is_managed_key("SECRET_KEY")
@@ -307,6 +311,7 @@ def test_is_managed_key_rule():
 def test_saving_key_a_does_not_erase_key_b(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
     from services import app_secrets as s
+
     s.set_secret("PYPSA_GUI_LLM_KEY__A1", "value-aaaa-1234")
     s.set_secret("OPENAI_API_KEY", "value-bbbb-5678")
     assert s.get_stored("PYPSA_GUI_LLM_KEY__A1") == "value-aaaa-1234"
@@ -317,9 +322,10 @@ def test_live_secret_values_covers_shell_only_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENAI_API_KEY", "shell-only-value-99")
     from services import app_secrets as s
+
     s.set_secret("PYPSA_GUI_LLM_KEY__F1", "file-value-1234")
     vals = s.live_secret_values()
-    assert "shell-only-value-99" in vals      # env-only, never in user.env
+    assert "shell-only-value-99" in vals  # env-only, never in user.env
     assert "file-value-1234" in vals
 
 
@@ -353,7 +359,7 @@ def test_a_failed_write_does_not_destroy_the_existing_keys(monkeypatch):
         original_write = handle.write
 
         def _boom(_data):
-            original_write("")          # keep the fd consistent
+            original_write("")  # keep the fd consistent
             raise OSError(28, "No space left on device")
 
         handle.write = _boom
@@ -425,7 +431,7 @@ def test_bootstrap_is_idempotent_so_clearing_a_key_really_clears_it(monkeypatch)
     app_secrets.set_secret("ANTHROPIC_API_KEY", "fromfile12345")
 
     app_secrets.bootstrap_environment()
-    app_secrets.bootstrap_environment()   # a second call must change nothing
+    app_secrets.bootstrap_environment()  # a second call must change nothing
 
     assert app_secrets.status("ANTHROPIC_API_KEY")["source"] == "settings", (
         "a stored key was misreported as shell-supplied after a re-bootstrap"

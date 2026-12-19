@@ -23,6 +23,7 @@ to 35.5 MW: 319,500 € a month, × 12 = 3,834,000 €.
 The network is the probe's (`edge_hourly_year` cut to hourly weeks, the SOC
 weighted by the 1 h step — the representative-period convention).
 """
+
 from __future__ import annotations
 
 import copy
@@ -36,8 +37,8 @@ from tests.test_finance_case_adapter import OWNED, _case, _fin
 from tests.test_value_flow_reconciliation import DEMAND, FIXED, REF, TOU, _solve
 
 WEEK = 8760.0 / 168
-CF_YEAR = 45_000.0 * 9.0 * 12                  # 4,860,000
-ACT_YEAR = 35_500.0 * 9.0 * 12                 # 3,834,000
+CF_YEAR = 45_000.0 * 9.0 * 12  # 4,860,000
+ACT_YEAR = 35_500.0 * 9.0 * 12  # 3,834,000
 
 
 def _m12_index():
@@ -55,8 +56,12 @@ def _build(start: str):
     n = pypsa.Network()
     if start == "M12":
         idx = _m12_index()
-        weight = np.array([pd.Period(f"2030-{m:02d}", freq="M").days_in_month * 24.0 / 168
-                           for m in idx.month])
+        weight = np.array(
+            [
+                pd.Period(f"2030-{m:02d}", freq="M").days_in_month * 24.0 / 168
+                for m in idx.month
+            ]
+        )
     else:
         idx = pd.date_range(start, periods=168, freq="h")
         weight = WEEK
@@ -68,31 +73,101 @@ def _build(start: str):
         n.add("Bus", b, carrier="AC")
     for c in ("AC", "grid", "solar", "battery"):
         n.add("Carrier", c)
-    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=200.0, marginal_cost=60.0)
-    n.add("Generator", "grid_sink", bus="grid", carrier="grid", p_nom=200.0, p_max_pu=0.0,
-          p_min_pu=-1.0, marginal_cost=0.0)
-    n.add("Link", "import", bus0="grid", bus1="poc", p_nom=80.0, eh_role="grid_import",
-          carrier="AC")
-    n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC", marginal_cost=0.0)
-    n.add("Link", "poc_site", bus0="poc", bus1="site", p_nom=200.0, p_min_pu=-1.0, carrier="AC")
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="grid",
+        p_nom=200.0,
+        marginal_cost=60.0,
+    )
+    n.add(
+        "Generator",
+        "grid_sink",
+        bus="grid",
+        carrier="grid",
+        p_nom=200.0,
+        p_max_pu=0.0,
+        p_min_pu=-1.0,
+        marginal_cost=0.0,
+    )
+    n.add(
+        "Link",
+        "import",
+        bus0="grid",
+        bus1="poc",
+        p_nom=80.0,
+        eh_role="grid_import",
+        carrier="AC",
+    )
+    n.add(
+        "Link",
+        "export",
+        bus0="poc",
+        bus1="grid",
+        p_nom=80.0,
+        carrier="AC",
+        marginal_cost=0.0,
+    )
+    n.add(
+        "Link",
+        "poc_site",
+        bus0="poc",
+        bus1="site",
+        p_nom=200.0,
+        p_min_pu=-1.0,
+        carrier="AC",
+    )
     pv, load = EY._profiles(idx)
-    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=40.0, p_max_pu=pv,
-          marginal_cost=0.0, overnight_cost=EY.PV_OVERNIGHT_PER_MW,
-          discount_rate=EY.DISCOUNT_RATE, lifetime=EY.PV_LIFETIME)
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=10.0, max_hours=4.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95, cyclic_state_of_charge=True,
-          marginal_cost=0.5, overnight_cost=EY.BESS_OVERNIGHT_PER_MW,
-          discount_rate=EY.DISCOUNT_RATE, lifetime=EY.BESS_LIFETIME)
+    n.add(
+        "Generator",
+        "pv",
+        bus="site",
+        carrier="solar",
+        p_nom=40.0,
+        p_max_pu=pv,
+        marginal_cost=0.0,
+        overnight_cost=EY.PV_OVERNIGHT_PER_MW,
+        discount_rate=EY.DISCOUNT_RATE,
+        lifetime=EY.PV_LIFETIME,
+    )
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=10.0,
+        max_hours=4.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+        marginal_cost=0.5,
+        overnight_cost=EY.BESS_OVERNIGHT_PER_MW,
+        discount_rate=EY.DISCOUNT_RATE,
+        lifetime=EY.BESS_LIFETIME,
+    )
     n.add("Load", "site_load", bus="site", p_set=load)
-    n.links_t["ic_export_price"] = pd.DataFrame({"export": np.full(len(idx), 30.0)}, index=idx)
+    n.links_t["ic_export_price"] = pd.DataFrame(
+        {"export": np.full(len(idx), 30.0)}, index=idx
+    )
     return n
 
 
 def _commercial(items=(TOU, DEMAND, FIXED)) -> dict:
-    return {"poc_link": "import", "export_link": "export", "export_price_ref": REF,
-            "import_tariff": {"id": "t", "name": "t", "jurisdiction": "US",
-                              "valid_from": "2029-01-01", "items": copy.deepcopy(list(items))},
-            "contracts": [], "value_flows": copy.deepcopy(OWNED)}
+    return {
+        "poc_link": "import",
+        "export_link": "export",
+        "export_price_ref": REF,
+        "import_tariff": {
+            "id": "t",
+            "name": "t",
+            "jurisdiction": "US",
+            "valid_from": "2029-01-01",
+            "items": copy.deepcopy(list(items)),
+        },
+        "contracts": [],
+        "value_flows": copy.deepcopy(OWNED),
+    }
 
 
 def _lines(t) -> dict:
@@ -104,7 +179,9 @@ def _solved(start, items=(TOU, DEMAND, FIXED)):
 
 
 @pytest.mark.live_solve
-def test_a_weighted_january_week_makes_the_demand_line_none_with_the_flag(reset_backend):
+def test_a_weighted_january_week_makes_the_demand_line_none_with_the_flag(
+    reset_backend,
+):
     from services.finance.engine import run_case
 
     n, cfg = _solved("2030-01-07 00:00")
@@ -153,8 +230,11 @@ def test_a_week_straddling_two_months_with_annualise_scales_by_six(reset_backend
 
 @pytest.mark.live_solve
 def test_a_month_restricted_item_stays_none_with_annualise(reset_backend):
-    winter = {**DEMAND, "id": "winter", "periods": [{"name": "w", "rate": 9.0,
-                                                     "months": [1, 2, 12]}]}
+    winter = {
+        **DEMAND,
+        "id": "winter",
+        "periods": [{"name": "w", "rate": 9.0, "months": [1, 2, 12]}],
+    }
     n, cfg = _solved("2030-01-07 00:00", items=(TOU, winter, FIXED))
     case = _case(n, cfg, _fin(annualise=True))
     assert _lines(case.templates[0])["bill:winter"].amount is None
@@ -170,5 +250,7 @@ def test_twelve_weighted_weeks_one_per_month_change_nothing(reset_backend):
         (t,), (cf,) = case.templates, case.counterfactual
         assert _lines(cf)["bill:demand"].amount == pytest.approx(-CF_YEAR, abs=0.01)
         assert _lines(t)["bill:demand"].amount is not None
-        assert not any(f.startswith(("monthly_item_months_missing", "template_annualised"))
-                       for f in case.flags)
+        assert not any(
+            f.startswith(("monthly_item_months_missing", "template_annualised"))
+            for f in case.flags
+        )

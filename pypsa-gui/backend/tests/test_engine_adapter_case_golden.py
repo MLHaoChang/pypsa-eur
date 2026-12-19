@@ -23,6 +23,7 @@ not typed (gate C5: IC's D11 skips them); the view reads §5.4's
 `remaining_life_annuity`, which IS the PV of the remaining annuities, not a
 `fixed` value); the bills travel on the `CaseBundle`.
 """
+
 from __future__ import annotations
 
 import json
@@ -47,7 +48,9 @@ def _ledger(defaults=None):
     from services.study import questions as Q
 
     # The WP0 pack the site case is built on (`sf.site_library`, money-year 01 rider 3).
-    return L.seed_ledger(Q.BESS_AT_SITE, sf.site_intake(), defaults or sf.site_library())
+    return L.seed_ledger(
+        Q.BESS_AT_SITE, sf.site_intake(), defaults or sf.site_library()
+    )
 
 
 def _solved_ic(option):
@@ -64,8 +67,16 @@ def _bundle(option, **kw):
     """The option's `CaseBundle` (view, FinanceCase, FinanceResult)."""
     n, cfg, compiled, ledger = _solved_ic(option)
     ledger = kw.pop("ledger", None) or ledger
-    return _A().option_case(n, cfg, ledger, compiled=compiled, option_id=option,
-                            study_id=sf.SITE_STUDY_ID, fidelity="full_study", **kw)
+    return _A().option_case(
+        n,
+        cfg,
+        ledger,
+        compiled=compiled,
+        option_id=option,
+        study_id=sf.SITE_STUDY_ID,
+        fidelity="full_study",
+        **kw,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -80,8 +91,13 @@ def _gold(option):
 def test_the_fixture_sizes_a_battery_and_pv_at_an_interior_optimum():
     for o in OPTIONS:
         n = _solved_ic(o)[0]
-        assert abs(float(n.storage_units.at["battery", "p_nom_opt"])
-                   - _gold(o)["battery_p_nom_mw"]) <= 1e-4
+        assert (
+            abs(
+                float(n.storage_units.at["battery", "p_nom_opt"])
+                - _gold(o)["battery_p_nom_mw"]
+            )
+            <= 1e-4
+        )
 
 
 @pytest.mark.parametrize("option", OPTIONS)
@@ -111,7 +127,9 @@ def test_the_battery_capex_is_not_the_single_lifetime_back_calculation(bundles):
 
 def test_inverter_replacements_land_at_its_lifetime_inside_the_horizon(bundles):
     for o in OPTIONS:
-        reps = {str(y.year): y.replacements for y in bundles[o].view.years if y.replacements}
+        reps = {
+            str(y.year): y.replacements for y in bundles[o].view.years if y.replacements
+        }
         assert reps.keys() == _gold(o)["replacements"].keys()
         for k, v in reps.items():
             assert close(v, _gold(o)["replacements"][k])
@@ -125,9 +143,13 @@ def test_fixed_om_reconciles_to_asset_economics_and_cost_breakdown(bundles, opti
     `fom_rounded_by_pypsa_statistics`).
     """
     assert bundles[option].view.years[1].opex_fixed == pytest.approx(
-        _gold(option)["fom_annual"], rel=1e-12)
-    rows = [r for r in json.loads((FIXTURES / "u2_deltas.json").read_text())["deltas"]
-            if r.get("figure") == f"golden_s5.{option}.fom_annual"]
+        _gold(option)["fom_annual"], rel=1e-12
+    )
+    rows = [
+        r
+        for r in json.loads((FIXTURES / "u2_deltas.json").read_text())["deltas"]
+        if r.get("figure") == f"golden_s5.{option}.fom_annual"
+    ]
     assert rows == []
 
 
@@ -152,15 +174,18 @@ def test_npv_irr_and_payback_equal_the_oracle_on_the_same_vector(bundles, option
     assert close(v.kpis.npv, _gold(option)["npv"])
     assert close(v.kpis.irr, _gold(option)["irr"], rel=0.0)
     assert close(v.kpis.payback_simple, _gold(option)["payback_simple"], rel=0.0)
-    assert close(v.kpis.payback_discounted, _gold(option)["payback_discounted"], rel=0.0)
+    assert close(
+        v.kpis.payback_discounted, _gold(option)["payback_discounted"], rel=0.0
+    )
     assert close(v.kpis.npv, oracle.npv(v.discount_rate, cf), rel=1e-9)
 
 
 def test_npv_is_the_lp_saving_annuitised_by_construction(bundles):
     """§4.6 identity on the engine's NPV (C1 + C2 + C4)."""
     for o in OPTIONS:
-        want = (WP0["golden_s5"]["none"]["objective"] - _gold(o)["objective"]) \
-            * oracle.annuity_pv_factor(0.07, 25)
+        want = (
+            WP0["golden_s5"]["none"]["objective"] - _gold(o)["objective"]
+        ) * oracle.annuity_pv_factor(0.07, 25)
         assert abs(bundles[o].view.kpis.npv - want) <= 1e-6 * abs(want)
 
 
@@ -185,7 +210,9 @@ def _import_price(idx, form):
             m &= np.isin(idx.hour, a.hours)
         price[m & np.isnan(price)] = float(band.price_per_mwh)
     assert not np.isnan(price).any()
-    return price + sum(float(nc.price) for nc in form.network_charges if nc.basis == "per_mwh")
+    return price + sum(
+        float(nc.price) for nc in form.network_charges if nc.basis == "per_mwh"
+    )
 
 
 def _charging_per_mwh_discharged(option):
@@ -203,20 +230,33 @@ def _charging_per_mwh_discharged(option):
     from services.study import packs
 
     n, _cfg, _compiled, ledger = _solved_ic(option)
-    tariff = packs.effective_tariff(sf.site_intake(), ledger, sf.site_library(), n.snapshots)
+    tariff = packs.effective_tariff(
+        sf.site_intake(), ledger, sf.site_library(), n.snapshots
+    )
     su = n.storage_units_t
     p = su.p["battery"].to_numpy()
-    charge = su.p_store["battery"].to_numpy() if "battery" in su.p_store else np.clip(-p, 0, None)
-    out = su.p_dispatch["battery"].to_numpy() if "battery" in su.p_dispatch \
+    charge = (
+        su.p_store["battery"].to_numpy()
+        if "battery" in su.p_store
+        else np.clip(-p, 0, None)
+    )
+    out = (
+        su.p_dispatch["battery"].to_numpy()
+        if "battery" in su.p_dispatch
         else np.clip(p, 0, None)
+    )
     w = n.snapshot_weightings.objective.to_numpy()
-    from_grid = np.minimum(charge, np.clip(n.links_t.p0["grid_import"].to_numpy(), 0, None))
+    from_grid = np.minimum(
+        charge, np.clip(n.links_t.p0["grid_import"].to_numpy(), 0, None)
+    )
     from_pv = charge - from_grid
     idx = n.snapshots
     import_price = _import_price(idx, tariff)
     export_price = float(tariff.export.price_per_mwh or 0.0)
     cost = float(np.sum(w * (from_grid * import_price + from_pv * export_price)))
-    return cost / float(np.sum(w * out)), float(np.sum(w * from_pv) / np.sum(w * charge))
+    return cost / float(np.sum(w * out)), float(
+        np.sum(w * from_pv) / np.sum(w * charge)
+    )
 
 
 def test_lcos_is_on_discounted_energy(bundles):
@@ -242,12 +282,17 @@ def test_lcos_is_on_discounted_energy(bundles):
         pf_lcos = _gold(o)["lcos_excl_charging"]
         charging, pv_share = _charging_per_mwh_discharged(o)
         assert b.view.kpis.levelised_cost is not None
-        assert abs(pf_lcos + charging - b.view.kpis.levelised_cost) <= 1e-9 * b.view.kpis.levelised_cost, \
-            (o, pf_lcos, charging, b.view.kpis.levelised_cost)
+        assert (
+            abs(pf_lcos + charging - b.view.kpis.levelised_cost)
+            <= 1e-9 * b.view.kpis.levelised_cost
+        ), (o, pf_lcos, charging, b.view.kpis.levelised_cost)
         assert (pv_share == 0.0) if o == "bess_2h" else (pv_share > 0.5), (o, pv_share)
         assert "lcos_includes_charging_energy_cost" in b.view.honesty_notes
-        rows = [r for r in json.loads((FIXTURES / "u2_deltas.json").read_text())["deltas"]
-                if r.get("figure") == f"golden_s5.{o}.lcos"]
+        rows = [
+            r
+            for r in json.loads((FIXTURES / "u2_deltas.json").read_text())["deltas"]
+            if r.get("figure") == f"golden_s5.{o}.lcos"
+        ]
         assert rows and rows[0]["cause"] == "lcos_is_the_engines_storage_metric"
         assert close(rows[0]["pre"], pf_lcos, rel=1e-9)
         assert close(rows[0]["post"], b.view.kpis.levelised_cost, rel=1e-9)
@@ -290,7 +335,9 @@ def test_an_uncomputed_salvage_is_flagged_never_a_zero():
         n.generators.at["pv", "lifetime"] = saved
     assert v.status == "not_established" and v.kpis is None
     assert "salvage_not_computed" in v.honesty_notes
-    assert any(c.startswith("engine_reason:terminal_part_unknown") for c in v.honesty_notes)
+    assert any(
+        c.startswith("engine_reason:terminal_part_unknown") for c in v.honesty_notes
+    )
 
 
 def test_a_salvage_without_a_basis_or_a_null_without_a_flag_is_refused(bundles):
@@ -305,8 +352,15 @@ def test_value_streams_cover_the_bill_and_sum_to_the_savings(bundles):
     for o in OPTIONS:
         v = bundles[o].view
         streams = {s.key: s.annual_value for s in v.value_streams}
-        assert set(streams) == {"energy", "demand", "capacity", "fixed", "network",
-                                "export_credit", "taxes_levies"}
+        assert set(streams) == {
+            "energy",
+            "demand",
+            "capacity",
+            "fixed",
+            "network",
+            "export_credit",
+            "taxes_levies",
+        }
         assert sum(streams.values()) == pytest.approx(v.years[1].savings, rel=1e-12)
         for k, want in _gold(o)["value_streams"].items():
             assert close(streams[k], want)
@@ -322,18 +376,29 @@ def test_a_second_currency_year_is_refused_typed():
     import dataclasses
 
     led = _ledger()
-    rows = [r.model_copy(update={"currency_year": 2023})
-            if r.key == "battery_storage_eur_per_kwh" else r for r in led.rows]
+    rows = [
+        r.model_copy(update={"currency_year": 2023})
+        if r.key == "battery_storage_eur_per_kwh"
+        else r
+        for r in led.rows
+    ]
     with pytest.raises(_A().EngineRefused) as exc:
         _bundle("bess_2h", ledger=led.model_copy(update={"rows": rows}))
     assert exc.value.code == "currency_year_mixed"
 
     n, cfg, compiled, ledger = _solved_ic("bess_2h")
-    other = dataclasses.replace(compiled, tariff_meta={**compiled.tariff_meta,
-                                                       "currency_year": 2026})
+    other = dataclasses.replace(
+        compiled, tariff_meta={**compiled.tariff_meta, "currency_year": 2026}
+    )
     with pytest.raises(_A().EngineRefused) as exc:
-        _A().option_case(n, cfg, ledger, compiled=other, option_id="bess_2h",
-                         study_id=sf.SITE_STUDY_ID)
+        _A().option_case(
+            n,
+            cfg,
+            ledger,
+            compiled=other,
+            option_id="bess_2h",
+            study_id=sf.SITE_STUDY_ID,
+        )
     assert exc.value.code == "currency_year_mixed"
 
     with pytest.raises(_A().EngineRefused) as exc:
@@ -364,7 +429,9 @@ def test_the_case_is_ok_with_provenance(bundles):
 def test_the_kpi_helpers_equal_the_oracle(cf):
     irr, _flags = _A().irr(cf)
     want = oracle.irr(cf)
-    assert (irr is None) == (want is None) and (want is None or close(irr, want, rel=1e-9))
+    assert (irr is None) == (want is None) and (
+        want is None or close(irr, want, rel=1e-9)
+    )
 
 
 def test_irr_and_payback_are_null_without_a_sign_change():
@@ -376,8 +443,9 @@ def test_irr_and_payback_are_null_without_a_sign_change():
 def test_a_lifetime_that_is_not_whole_years_is_refused_not_rounded():
     from services.study import ledger as LG
 
-    led = LG.apply_user_row(_ledger(), "battery_storage_lifetime_years", 24.5, unit="years",
-                            changed_by="u")
+    led = LG.apply_user_row(
+        _ledger(), "battery_storage_lifetime_years", 24.5, unit="years", changed_by="u"
+    )
     with pytest.raises(_A().EngineRefused) as exc:
         _bundle("bess_2h", ledger=led)
     assert exc.value.code == "lifetime_not_whole_years"
@@ -398,8 +466,10 @@ def test_the_baseline_has_no_case():
 
 
 def test_the_tariffs_notes_reach_the_case_as_codes(bundles):
-    assert {"tariff_illustrative", "tariff_demand_charge_monthly_peak_not_annual"} <= set(
-        bundles["bess_2h"].view.honesty_notes)
+    assert {
+        "tariff_illustrative",
+        "tariff_demand_charge_monthly_peak_not_annual",
+    } <= set(bundles["bess_2h"].view.honesty_notes)
 
 
 def test_a_supplied_tariffs_prose_note_is_flagged_never_dropped():
@@ -410,11 +480,26 @@ def test_a_supplied_tariffs_prose_note_is_flagged_never_dropped():
     import dataclasses
 
     n, cfg, compiled, ledger = _solved_ic("bess_2h")
-    meta = {**compiled.tariff_meta,
-            "honesty_notes": [*compiled.tariff_meta["honesty_notes"], "tariff_has_uncoded_notes"]}
-    view = _A().option_case(n, cfg, ledger, compiled=dataclasses.replace(compiled, tariff_meta=meta),
-                            option_id="bess_2h", study_id=sf.SITE_STUDY_ID,
-                            fidelity="full_study").view
+    meta = {
+        **compiled.tariff_meta,
+        "honesty_notes": [
+            *compiled.tariff_meta["honesty_notes"],
+            "tariff_has_uncoded_notes",
+        ],
+    }
+    view = (
+        _A()
+        .option_case(
+            n,
+            cfg,
+            ledger,
+            compiled=dataclasses.replace(compiled, tariff_meta=meta),
+            option_id="bess_2h",
+            study_id=sf.SITE_STUDY_ID,
+            fidelity="full_study",
+        )
+        .view
+    )
     assert "tariff_has_uncoded_notes" in view.honesty_notes
 
 
@@ -422,11 +507,16 @@ def test_bill_lives_in_the_models_with_a_fidelity(bundles):
     from models.study import Bill
 
     b = bundles["bess_2h"]
-    assert isinstance(b.bills["option"], Bill) and b.bills["option"].fidelity == "full_study"
+    assert (
+        isinstance(b.bills["option"], Bill)
+        and b.bills["option"].fidelity == "full_study"
+    )
     assert b.bills["option"].engine == "tariff_engine"
 
 
-def test_the_study_case_is_degradation_free_while_the_default_curve_would_report(monkeypatch):
+def test_the_study_case_is_degradation_free_while_the_default_curve_would_report(
+    monkeypatch,
+):
     """
     DC chain 45 (GK A ruling on #2341): the decision study's basis is
     degradation-free (`mvp_basis_no_degradation`, ledger rows 14-15

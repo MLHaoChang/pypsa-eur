@@ -22,6 +22,7 @@ These are static checks — reading the runner's exclusion map, `pixi.toml` and
 the workflow file. They do not RUN the drivers; that takes ~2 minutes and is
 the CI step's job.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -160,4 +161,7 @@ def test_the_drivers_get_a_secret_key_when_none_is_set():
     assert env["PATH"] == "/bin"
     assert not secret_key.is_public(env["SECRET_KEY"])
     assert driver_env({})["SECRET_KEY"] != env["SECRET_KEY"]
-    assert driver_env({"SECRET_KEY": "dev-only-change-me"})["SECRET_KEY"] == "dev-only-change-me"
+    assert (
+        driver_env({"SECRET_KEY": "dev-only-change-me"})["SECRET_KEY"]
+        == "dev-only-change-me"
+    )

@@ -15,6 +15,7 @@ solve, and they reach `cost_breakdown` as `demand_charge` rows (gap 0) and
 `last_commercial_terms`. A month inside the horizon with no snapshots gets no
 variable and is reported as not established.
 """
+
 from __future__ import annotations
 
 import queue
@@ -34,14 +35,26 @@ RATE = 15.0  # €/kW-month
 
 
 def _tariff(*items) -> Tariff:
-    return Tariff.model_validate({"id": "t", "name": "t", "jurisdiction": "US",
-                                  "valid_from": "2030-01-01", "items": list(items)})
+    return Tariff.model_validate(
+        {
+            "id": "t",
+            "name": "t",
+            "jurisdiction": "US",
+            "valid_from": "2030-01-01",
+            "items": list(items),
+        }
+    )
 
 
 def _demand(item_id="demand", rate=RATE, **kw):
-    return {"id": item_id, "kind": "demand", "unit": "per_kw_month",
-            "periods": kw.pop("periods", [{"name": "all", "rate": rate}]),
-            "measured_on": "import", **kw}
+    return {
+        "id": item_id,
+        "kind": "demand",
+        "unit": "per_kw_month",
+        "periods": kw.pop("periods", [{"name": "all", "rate": rate}]),
+        "measured_on": "import",
+        **kw,
+    }
 
 
 def _commercial(tariff):
@@ -84,7 +97,9 @@ def test_a_month_without_snapshots_is_not_established():
     applied = L.materialise_poc_prices(n, _commercial(_tariff(_demand())))
     assert applied.facts["demand_not_established_months"] == ["2030-02"]
     assert sorted(k["month"] for k in getattr(n, L.DEMAND_SPEC_ATTR)["keys"]) == [
-        "2030-01", "2030-03"]
+        "2030-01",
+        "2030-03",
+    ]
 
 
 def test_a_ratcheted_item_is_a_demand_item_since_wp1_5b():
@@ -99,7 +114,9 @@ def test_a_ratcheted_item_is_a_demand_item_since_wp1_5b():
 def test_demand_with_windowed_dispatch_is_refused():
     n = _site()
     with pytest.raises(L.CommercialBindingError, match="rolling"):
-        L.materialise_poc_prices(n, _commercial(_tariff(_demand())), solve_strategy="rolling")
+        L.materialise_poc_prices(
+            n, _commercial(_tariff(_demand())), solve_strategy="rolling"
+        )
 
 
 # ── through run_simulation ─────────────────────────────────────────────────
@@ -112,9 +129,14 @@ def _solve(n, commercial):
     PyPSAService.set_network(n)
     sink: dict = {}
     cfg = SolverConfig(commercial=commercial)
-    status, condition = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
-                                       queue.SimpleQueue(),
-                                       state_update=lambda **kw: sink.update(kw))
+    status, condition = run_simulation(
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: sink.update(kw),
+    )
     assert status in ("ok", "optimal"), (status, condition)
     return sink, cfg
 
@@ -140,8 +162,10 @@ def test_lp_demand_cost_equals_the_engine_on_the_same_dispatch():
     _solve(n, _commercial(_tariff(_demand())))
     peaks = n.meta[L.META_DEMAND]
     lp_cost = sum(v["eur_per_mw"] * v["peak_mw"] for v in peaks.values())
-    dispatch = pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
-                            index=n.snapshots)
+    dispatch = pd.DataFrame(
+        {"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
+        index=n.snapshots,
+    )
     billed = engine_rate(dispatch, _tariff(_demand()), step_hours=0.25, timezone=None)
     assert billed.per_item["demand"] == pytest.approx(lp_cost, rel=1e-6)
 
@@ -168,7 +192,8 @@ def test_gap_is_zero_and_the_demand_rows_are_reported():
     assert abs(compute_objective_decomposition(n, cb)["gap_pct"]) < 1e-6
     peaks = n.meta[L.META_DEMAND]
     assert cb["commercial"]["demand_charge"] == pytest.approx(
-        sum(v["eur_per_mw"] * v["peak_mw"] for v in peaks.values()), rel=1e-9)
+        sum(v["eur_per_mw"] * v["peak_mw"] for v in peaks.values()), rel=1e-9
+    )
     assert sink["last_commercial_terms"]["demand_peaks"] == peaks
 
 
@@ -192,7 +217,9 @@ def test_demand_rows_survive_a_netcdf_round_trip(tmp_path):
     before = compute_cost_breakdown(n, cfg)["commercial"]["demand_charge"]
     path = tmp_path / "n.nc"
     n.export_to_netcdf(path)
-    after = compute_cost_breakdown(pypsa.Network(path), cfg)["commercial"]["demand_charge"]
+    after = compute_cost_breakdown(pypsa.Network(path), cfg)["commercial"][
+        "demand_charge"
+    ]
     assert after == pytest.approx(before, rel=1e-12)
 
 
@@ -202,7 +229,10 @@ def test_demand_rows_survive_a_netcdf_round_trip(tmp_path):
 def _rep_weeks():
     """Four representative weeks (Jan, Apr, Jul, Oct) weighted to a full year."""
     n = _site()
-    parts = [pd.date_range(f"2030-{m:02d}-07", periods=96 * 7, freq="15min") for m in (1, 4, 7, 10)]
+    parts = [
+        pd.date_range(f"2030-{m:02d}-07", periods=96 * 7, freq="15min")
+        for m in (1, 4, 7, 10)
+    ]
     idx = parts[0].append(parts[1:])
     n.set_snapshots(idx)
     n.snapshot_weightings.loc[:, :] = 8760.0 / len(idx)
@@ -215,13 +245,22 @@ def test_a_year_represented_by_weeks_lists_every_unsampled_month():
     """#2: the span is the represented calendar year, not first..last snapshot."""
     applied = L.materialise_poc_prices(_rep_weeks(), _commercial(_tariff(_demand())))
     assert applied.facts["demand_not_established_months"] == [
-        "2030-02", "2030-03", "2030-05", "2030-06", "2030-08", "2030-09", "2030-11", "2030-12"]
+        "2030-02",
+        "2030-03",
+        "2030-05",
+        "2030-06",
+        "2030-08",
+        "2030-09",
+        "2030-11",
+        "2030-12",
+    ]
 
 
 def test_partial_months_are_disclosed():
     """#4: a full monthly charge against part of a month's energy is disclosed."""
-    applied = L.materialise_poc_prices(_site(start="2030-01-28 00:00"),
-                                       _commercial(_tariff(_demand())))
+    applied = L.materialise_poc_prices(
+        _site(start="2030-01-28 00:00"), _commercial(_tariff(_demand()))
+    )
     assert applied.facts["demand_partial_months"] == ["2030-01", "2030-02"]
 
 
@@ -236,13 +275,32 @@ def test_demand_rows_flag_config_drift_and_missing_commits():
     assert terms["block"]["demand_charge"] is None
     assert "demand_charge_not_established" in terms["flags"]
     # Peaks committed for a demand item the config no longer names.
-    n.meta[L.META_DEMAND] = {"demand|0||2030-01": {
-        "item": "demand", "period": "all", "month": "2030-01", "inv_period": None,
-        "eur_per_mw": 15000.0, "peak_mw": 10.0, "billed_mw": 10.0}}
-    n.meta[L.META_DEMAND_INFO] = {"items": ["demand"], "not_established": ["2030-02"],
-                                  "partial_months": ["2030-01"]}
-    energy_only = _commercial(_tariff({"id": "e", "kind": "energy", "unit": "per_kwh",
-                                       "periods": [{"name": "all", "rate": 0.1}]}))
+    n.meta[L.META_DEMAND] = {
+        "demand|0||2030-01": {
+            "item": "demand",
+            "period": "all",
+            "month": "2030-01",
+            "inv_period": None,
+            "eur_per_mw": 15000.0,
+            "peak_mw": 10.0,
+            "billed_mw": 10.0,
+        }
+    }
+    n.meta[L.META_DEMAND_INFO] = {
+        "items": ["demand"],
+        "not_established": ["2030-02"],
+        "partial_months": ["2030-01"],
+    }
+    energy_only = _commercial(
+        _tariff(
+            {
+                "id": "e",
+                "kind": "energy",
+                "unit": "per_kwh",
+                "periods": [{"name": "all", "rate": 0.1}],
+            }
+        )
+    )
     terms = commercial_cost_terms(n, energy_only)
     assert "config_changed_since_solve" in terms["flags"]
     terms = commercial_cost_terms(n, commercial)
@@ -262,9 +320,14 @@ def test_terms_are_published_only_after_a_successful_solve():
 
     n.loads_t.p_set["site_load"] = 10_000.0  # infeasible without slack
     sink2: dict = {"last_commercial_terms": good}
-    status, _ = run_simulation(SolverConfig(commercial=_commercial(_tariff(_demand()))), n,
-                               PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
-                               state_update=lambda **kw: sink2.update(kw))
+    status, _ = run_simulation(
+        SolverConfig(commercial=_commercial(_tariff(_demand()))),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: sink2.update(kw),
+    )
     assert status not in ("ok", "optimal")
     assert sink2["last_commercial_terms"] is good
 
@@ -274,7 +337,9 @@ def test_rolling_is_refused_only_when_it_would_run():
     n = _site()
     L.materialise_poc_prices(n, _commercial(_tariff(_demand())), solve_strategy="full")
     with pytest.raises(L.CommercialBindingError):
-        L.materialise_poc_prices(n, _commercial(_tariff(_demand())), solve_strategy="rolling")
+        L.materialise_poc_prices(
+            n, _commercial(_tariff(_demand())), solve_strategy="rolling"
+        )
 
 
 @pytest.mark.live_solve
@@ -285,8 +350,10 @@ def test_an_hourly_demand_interval_is_bounded_on_hourly_means_and_matches_the_bi
     _solve(n, _commercial(_tariff(item)))
     peaks = n.meta[L.META_DEMAND]
     lp = sum(v["eur_per_mw"] * v["billed_mw"] for v in peaks.values())
-    dispatch = pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
-                            index=n.snapshots)
+    dispatch = pd.DataFrame(
+        {"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
+        index=n.snapshots,
+    )
     billed = engine_rate(dispatch, _tariff(item), step_hours=0.25, timezone=None)
     assert billed.per_item["demand"] == pytest.approx(lp, rel=1e-6)
 
@@ -308,16 +375,21 @@ def _utc_year(freq="h"):
 def test_a_full_year_across_the_fall_back_hour_binds(tz):
     """#1: an hourly-settlement demand item on a full UTC year in a DST zone."""
     n = _utc_year()
-    applied = L.materialise_poc_prices(n, {**_commercial(_tariff(_demand(settlement="h"))),
-                                           "timezone": tz})
+    applied = L.materialise_poc_prices(
+        n, {**_commercial(_tariff(_demand(settlement="h"))), "timezone": tz}
+    )
     assert applied.facts["demand_items"] == ["demand"]
 
 
-@pytest.mark.parametrize("tz,edge", [("America/Bogota", "2029-12"), ("Asia/Tokyo", "2031-01")])
+@pytest.mark.parametrize(
+    "tz,edge", [("America/Bogota", "2029-12"), ("Asia/Tokyo", "2031-01")]
+)
 def test_a_full_utc_year_in_another_zone_bills_its_edges_as_partial(tz, edge):
     """#2: no bogus not-established months; the edge month is disclosed partial."""
     n = _utc_year()
-    applied = L.materialise_poc_prices(n, {**_commercial(_tariff(_demand())), "timezone": tz})
+    applied = L.materialise_poc_prices(
+        n, {**_commercial(_tariff(_demand())), "timezone": tz}
+    )
     assert applied.facts["demand_not_established_months"] == []
     assert edge in applied.facts["demand_partial_months"]
 
@@ -327,8 +399,10 @@ def test_meter_history_seeds_only_the_first_investment_period():
     n = _site()
     n.set_investment_periods([2030, 2040])
     item = _demand(ratchet={"lookback_months": 11, "share": 0.9})
-    applied = L.materialise_poc_prices(n, {**_commercial(_tariff(item)),
-                                           "meter_history_peaks_kw": {"2029-12": 60_000.0}})
+    applied = L.materialise_poc_prices(
+        n,
+        {**_commercial(_tariff(item)), "meter_history_peaks_kw": {"2029-12": 60_000.0}},
+    )
     spec = getattr(n, L.DEMAND_SPEC_ATTR)
     seeded = {r["key"].split("|")[2] for r in spec["ratchets"] if "floor_mw" in r}
     assert seeded == {"2030"}
@@ -342,9 +416,17 @@ def test_the_ratchet_seed_gap_reaches_the_rows():
     n = _site()
     item = _demand(ratchet={"lookback_months": 11, "share": 0.9})
     commercial = _commercial(_tariff(item))
-    n.meta[L.META_DEMAND] = {"k": {"item": "demand", "period": "all", "month": "2030-01",
-                                   "inv_period": None, "eur_per_mw": 15000.0, "peak_mw": 1.0,
-                                   "billed_mw": 1.0}}
+    n.meta[L.META_DEMAND] = {
+        "k": {
+            "item": "demand",
+            "period": "all",
+            "month": "2030-01",
+            "inv_period": None,
+            "eur_per_mw": 15000.0,
+            "peak_mw": 1.0,
+            "billed_mw": 1.0,
+        }
+    }
     applied = L.materialise_poc_prices(n, commercial)
     n.meta[L.META_DEMAND_INFO] = getattr(n, L.DEMAND_SPEC_ATTR)["info"]
     applied.undo()
@@ -357,15 +439,27 @@ def test_a_rate_change_after_the_solve_is_config_drift():
 
     n = _site()
     applied = L.materialise_poc_prices(n, _commercial(_tariff(_demand())))
-    n.meta[L.META_DEMAND] = {"k": {"item": "demand", "period": "all", "month": "2030-01",
-                                   "inv_period": None, "eur_per_mw": 15000.0, "peak_mw": 1.0,
-                                   "billed_mw": 1.0}}
+    n.meta[L.META_DEMAND] = {
+        "k": {
+            "item": "demand",
+            "period": "all",
+            "month": "2030-01",
+            "inv_period": None,
+            "eur_per_mw": 15000.0,
+            "peak_mw": 1.0,
+            "billed_mw": 1.0,
+        }
+    }
     n.meta[L.META_DEMAND_INFO] = getattr(n, L.DEMAND_SPEC_ATTR)["info"]
     applied.undo()
-    assert "config_changed_since_solve" not in commercial_cost_terms(
-        n, _commercial(_tariff(_demand())))["flags"]
-    assert "config_changed_since_solve" in commercial_cost_terms(
-        n, _commercial(_tariff(_demand(rate=40.0))))["flags"]
+    assert (
+        "config_changed_since_solve"
+        not in commercial_cost_terms(n, _commercial(_tariff(_demand())))["flags"]
+    )
+    assert (
+        "config_changed_since_solve"
+        in commercial_cost_terms(n, _commercial(_tariff(_demand(rate=40.0))))["flags"]
+    )
 
 
 # ── WP1.5a review round 3 ──────────────────────────────────────────────────
@@ -375,8 +469,10 @@ def test_engine_nets_within_the_interval_before_clipping():
     """#1: a net interval meter reads the interval's net energy, so an export
     quarter offsets the importing quarters of the same hour."""
     idx = pd.date_range("2030-01-07 18:00", periods=4, freq="15min")
-    df = pd.DataFrame({"import_mw": [20.0, 20.0, 20.0, 0.0],
-                       "export_mw": [0.0, 0.0, 0.0, 20.0]}, index=idx)
+    df = pd.DataFrame(
+        {"import_mw": [20.0, 20.0, 20.0, 0.0], "export_mw": [0.0, 0.0, 0.0, 20.0]},
+        index=idx,
+    )
     t = _tariff({**_demand(measured_on="net"), "settlement": "h"})
     res = engine_rate(df, t, step_hours=0.25, timezone=None)
     assert res.per_item["demand"] == pytest.approx(RATE * 10_000.0)  # mean net 10 MW
@@ -387,23 +483,40 @@ def test_net_demand_on_hourly_settlement_matches_the_engine():
     """#1 end to end: 15-min steps, hourly net settlement, an export Link."""
     n = _site()
     n.generators.loc["pv", "p_nom"] = 90.0
-    n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC", marginal_cost=0.5)
+    n.add(
+        "Link",
+        "export",
+        bus0="poc",
+        bus1="grid",
+        p_nom=80.0,
+        carrier="AC",
+        marginal_cost=0.5,
+    )
     n.generators.loc["grid_supply", "p_min_pu"] = -1.0
     item = {**_demand(measured_on="net"), "settlement": "h"}
     commercial = {**_commercial(_tariff(item)), "export_link": "export"}
     _solve(n, commercial)
     lp = sum(v["eur_per_mw"] * v["billed_mw"] for v in n.meta[L.META_DEMAND].values())
-    dispatch = pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy(),
-                             "export_mw": n.links_t.p0["export"].to_numpy()}, index=n.snapshots)
+    dispatch = pd.DataFrame(
+        {
+            "import_mw": n.links_t.p0["import"].to_numpy(),
+            "export_mw": n.links_t.p0["export"].to_numpy(),
+        },
+        index=n.snapshots,
+    )
     billed = engine_rate(dispatch, _tariff(item), step_hours=0.25, timezone=None)
     assert lp == pytest.approx(billed.per_item["demand"], rel=1e-6)
 
 
 def _seasonal():
     """June priced, a free catch-all window; a May-June axis."""
-    return _demand(periods=[{"name": "summer", "rate": 10.0, "months": [6]},
-                            {"name": "off", "rate": 0.0}],
-                   ratchet={"lookback_months": 1, "share": 0.9})
+    return _demand(
+        periods=[
+            {"name": "summer", "rate": 10.0, "months": [6]},
+            {"name": "off", "rate": 0.0},
+        ],
+        ratchet={"lookback_months": 1, "share": 0.9},
+    )
 
 
 def test_a_month_in_the_dispatch_is_modelled_whatever_its_window_rates():
@@ -411,14 +524,22 @@ def test_a_month_in_the_dispatch_is_modelled_whatever_its_window_rates():
     lookback does NOT reach for May's meter history, in the LP and the engine."""
     n = _site(start="2030-05-28 00:00")
     history = {"2030-05": 60_000.0, "2030-04": 60_000.0}
-    applied = L.materialise_poc_prices(n, {**_commercial(_tariff(_seasonal())),
-                                           "meter_history_peaks_kw": history})
+    applied = L.materialise_poc_prices(
+        n, {**_commercial(_tariff(_seasonal())), "meter_history_peaks_kw": history}
+    )
     assert getattr(n, L.DEMAND_SPEC_ATTR)["ratchets"] == []
     assert "ratchet_seed_missing" not in applied.facts["notes"]
-    dispatch = pd.DataFrame({"import_mw": np.full(len(n.snapshots), 30.0), "export_mw": 0.0},
-                            index=n.snapshots)
-    res = engine_rate(dispatch, _tariff(_seasonal()), step_hours=0.25, timezone=None,
-                      meter_history=history)
+    dispatch = pd.DataFrame(
+        {"import_mw": np.full(len(n.snapshots), 30.0), "export_mw": 0.0},
+        index=n.snapshots,
+    )
+    res = engine_rate(
+        dispatch,
+        _tariff(_seasonal()),
+        step_hours=0.25,
+        timezone=None,
+        meter_history=history,
+    )
     june = res.demand_lines[res.demand_lines["month"] == "2030-06"]
     assert (june["billed_kw"] == june["peak_kw"]).all()
     assert "ratchet_seed_missing" not in (res.notes.get("demand") or [])
@@ -427,8 +548,10 @@ def test_a_month_in_the_dispatch_is_modelled_whatever_its_window_rates():
 def test_a_free_window_needs_no_ratchet_seed_in_the_engine():
     """#2: a zero-rate window bills nothing, so its unknown lookback is no gap."""
     n = _site(start="2030-05-28 00:00")
-    dispatch = pd.DataFrame({"import_mw": np.full(len(n.snapshots), 30.0), "export_mw": 0.0},
-                            index=n.snapshots)
+    dispatch = pd.DataFrame(
+        {"import_mw": np.full(len(n.snapshots), 30.0), "export_mw": 0.0},
+        index=n.snapshots,
+    )
     res = engine_rate(dispatch, _tariff(_seasonal()), step_hours=0.25, timezone=None)
     assert "ratchet_seed_missing" not in (res.notes.get("demand") or [])
 
@@ -439,15 +562,26 @@ def test_the_reported_peak_is_the_actual_peak_when_a_ratchet_binds():
     the ratchet binds; the report reads the dispatch, not the free variable."""
     n = _site()
     item = _demand(ratchet={"lookback_months": 1, "share": 1.0})
-    _solve(n, {**_commercial(_tariff(item)), "meter_history_peaks_kw": {"2029-12": 200_000.0}})
+    _solve(
+        n,
+        {
+            **_commercial(_tariff(item)),
+            "meter_history_peaks_kw": {"2029-12": 200_000.0},
+        },
+    )
     (v,) = n.meta[L.META_DEMAND].values()
     assert v["billed_mw"] == pytest.approx(200.0)
     assert v["peak_mw"] == pytest.approx(float(n.links_t.p0["import"].max()), abs=1e-6)
 
 
-@pytest.mark.parametrize("change", [{"timezone": "Europe/Berlin"},
-                                    {"meter_history_peaks_kw": {"2029-12": 1.0}},
-                                    {"initial_peak_lower_bound": {"2030-01": 5.0}}])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"timezone": "Europe/Berlin"},
+        {"meter_history_peaks_kw": {"2029-12": 1.0}},
+        {"initial_peak_lower_bound": {"2030-01": 5.0}},
+    ],
+)
 def test_a_metering_change_after_the_solve_is_config_drift(change):
     """#4: timezone, meter history and peak floors change what is billed."""
     from services.commercial.cost_rows import commercial_cost_terms
@@ -455,13 +589,24 @@ def test_a_metering_change_after_the_solve_is_config_drift(change):
     n = _site()
     base = _commercial(_tariff(_demand()))
     applied = L.materialise_poc_prices(n, base)
-    n.meta[L.META_DEMAND] = {"k": {"item": "demand", "period": "all", "month": "2030-01",
-                                   "inv_period": None, "eur_per_mw": 15000.0, "peak_mw": 1.0,
-                                   "billed_mw": 1.0}}
+    n.meta[L.META_DEMAND] = {
+        "k": {
+            "item": "demand",
+            "period": "all",
+            "month": "2030-01",
+            "inv_period": None,
+            "eur_per_mw": 15000.0,
+            "peak_mw": 1.0,
+            "billed_mw": 1.0,
+        }
+    }
     n.meta[L.META_DEMAND_INFO] = getattr(n, L.DEMAND_SPEC_ATTR)["info"]
     applied.undo()
     assert "config_changed_since_solve" not in commercial_cost_terms(n, base)["flags"]
-    assert "config_changed_since_solve" in commercial_cost_terms(n, {**base, **change})["flags"]
+    assert (
+        "config_changed_since_solve"
+        in commercial_cost_terms(n, {**base, **change})["flags"]
+    )
 
 
 def test_a_negative_demand_rate_is_refused():
@@ -479,8 +624,14 @@ def test_a_non_finite_rate_is_refused_by_the_model(bad):
     with pytest.raises(ValidationError):
         _tariff(_demand(rate=bad))
     with pytest.raises(ValidationError):
-        _tariff({"id": "e", "kind": "energy", "unit": "per_kwh",
-                 "periods": [{"name": "all", "rate": bad}]})
+        _tariff(
+            {
+                "id": "e",
+                "kind": "energy",
+                "unit": "per_kwh",
+                "periods": [{"name": "all", "rate": bad}],
+            }
+        )
 
 
 @pytest.mark.live_solve
@@ -501,23 +652,32 @@ def test_a_zero_weight_snapshot_does_not_zero_the_reported_peak():
 # A URDB demand period becomes one TariffPeriod per [start, end) fragment; the
 # fragments of one name are ONE demand window, billed on one monthly peak.
 
+
 def _split_peak(rate=RATE, *, evening_rate=None):
-    return _demand(periods=[
-        {"name": "peak", "rate": rate, "start_hour": 12, "end_hour": 14},
-        {"name": "peak", "rate": rate if evening_rate is None else evening_rate,
-         "start_hour": 17, "end_hour": 19},
-        {"name": "off", "rate": 0.0}])
+    return _demand(
+        periods=[
+            {"name": "peak", "rate": rate, "start_hour": 12, "end_hour": 14},
+            {
+                "name": "peak",
+                "rate": rate if evening_rate is None else evening_rate,
+                "start_hour": 17,
+                "end_hour": 19,
+            },
+            {"name": "off", "rate": 0.0},
+        ]
+    )
 
 
 def test_engine_bills_one_peak_for_a_split_peak_window():
     idx = pd.date_range("2030-01-07", periods=24, freq="h")
     load = np.full(24, 5.0)
-    load[13], load[18] = 20.0, 30.0            # both fragments of "peak"
+    load[13], load[18] = 20.0, 30.0  # both fragments of "peak"
     df = pd.DataFrame({"import_mw": load, "export_mw": 0.0}, index=idx)
-    res = engine_rate(df, _tariff({**_split_peak(), "settlement": "h"}), step_hours=1.0,
-                      timezone=None)
+    res = engine_rate(
+        df, _tariff({**_split_peak(), "settlement": "h"}), step_hours=1.0, timezone=None
+    )
     lines = res.demand_lines[res.demand_lines["period"] == "peak"]
-    assert len(lines) == 1                     # one window, not one per fragment
+    assert len(lines) == 1  # one window, not one per fragment
     assert lines["peak_kw"].iloc[0] == pytest.approx(30_000.0)
     assert res.per_item["demand"] == pytest.approx(RATE * 30_000.0)
 
@@ -529,19 +689,36 @@ def test_same_name_fragments_with_different_rates_in_one_month_are_refused():
 
 def test_same_name_windows_in_disjoint_months_may_differ_in_rate():
     """A summer "peak" and a winter "peak" at different rates stay valid."""
-    item = _demand(periods=[
-        {"name": "peak", "rate": 20.0, "months": [6, 7, 8], "start_hour": 17, "end_hour": 21},
-        {"name": "peak", "rate": 12.0, "months": [1, 2, 12], "start_hour": 17, "end_hour": 21},
-        {"name": "off", "rate": 0.0}])
+    item = _demand(
+        periods=[
+            {
+                "name": "peak",
+                "rate": 20.0,
+                "months": [6, 7, 8],
+                "start_hour": 17,
+                "end_hour": 21,
+            },
+            {
+                "name": "peak",
+                "rate": 12.0,
+                "months": [1, 2, 12],
+                "start_hour": 17,
+                "end_hour": 21,
+            },
+            {"name": "off", "rate": 0.0},
+        ]
+    )
     _tariff(item)  # validates
 
 
 def test_lp_keys_one_window_per_name_and_uses_the_name():
     n = _site()
-    L.materialise_poc_prices(n, _commercial(_tariff({**_split_peak(), "settlement": "h"})))
+    L.materialise_poc_prices(
+        n, _commercial(_tariff({**_split_peak(), "settlement": "h"}))
+    )
     keys = [k for k in getattr(n, L.DEMAND_SPEC_ATTR)["keys"] if k["period"] == "peak"]
     months = {k["month"] for k in keys}
-    assert len(keys) == len(months)            # one key per month for the named window
+    assert len(keys) == len(months)  # one key per month for the named window
     assert all("|peak|" in k["key"] for k in keys)
 
 
@@ -551,20 +728,29 @@ def test_lp_split_peak_charge_equals_the_engine():
     tariff = _tariff({**_split_peak(), "settlement": "h"})
     _solve(n, _commercial(tariff))
     lp = sum(v["eur_per_mw"] * v["billed_mw"] for v in n.meta[L.META_DEMAND].values())
-    dispatch = pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
-                            index=n.snapshots)
-    assert lp == pytest.approx(engine_rate(dispatch, tariff, step_hours=0.25,
-                                           timezone=None).per_item["demand"], rel=1e-6)
+    dispatch = pd.DataFrame(
+        {"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": 0.0},
+        index=n.snapshots,
+    )
+    assert lp == pytest.approx(
+        engine_rate(dispatch, tariff, step_hours=0.25, timezone=None).per_item[
+            "demand"
+        ],
+        rel=1e-6,
+    )
 
 
 def test_renaming_a_fragment_is_demand_drift():
     """The windows follow the names, so the items hash covers them."""
     n = _site()
-    a = L.demand_hash(n, L._parse(_commercial(_tariff(_split_peak()))),
-                      _tariff(_split_peak()).items)
+    a = L.demand_hash(
+        n, L._parse(_commercial(_tariff(_split_peak()))), _tariff(_split_peak()).items
+    )
     renamed = _split_peak()
     renamed["periods"][1]["name"] = "evening"
-    b = L.demand_hash(n, L._parse(_commercial(_tariff(renamed))), _tariff(renamed).items)
+    b = L.demand_hash(
+        n, L._parse(_commercial(_tariff(renamed))), _tariff(renamed).items
+    )
     assert a != b
 
 
@@ -575,9 +761,17 @@ def test_p1_position_keyed_records_still_produce_rows():
     n = _site()
     commercial = _commercial(_tariff(_demand()))
     applied = L.materialise_poc_prices(n, commercial)
-    n.meta[L.META_DEMAND] = {"demand|0||2030-01": {
-        "item": "demand", "period": "all", "month": "2030-01", "inv_period": None,
-        "eur_per_mw": 15000.0, "peak_mw": 2.0, "billed_mw": 2.0}}
+    n.meta[L.META_DEMAND] = {
+        "demand|0||2030-01": {
+            "item": "demand",
+            "period": "all",
+            "month": "2030-01",
+            "inv_period": None,
+            "eur_per_mw": 15000.0,
+            "peak_mw": 2.0,
+            "billed_mw": 2.0,
+        }
+    }
     n.meta[L.META_DEMAND_INFO] = getattr(n, L.DEMAND_SPEC_ATTR)["info"]
     applied.undo()
     block = commercial_cost_terms(n, commercial)["block"]
@@ -586,43 +780,82 @@ def test_p1_position_keyed_records_still_produce_rows():
 
 # ── WP2.1a-0 review round 1: LP == engine on the named-window cases ────────
 
+
 def _summer_winter(ratchet=None):
-    return _demand(periods=[
-        {"name": "peak", "rate": 20.0, "months": [6, 7, 8], "start_hour": 17, "end_hour": 21},
-        {"name": "peak", "rate": 12.0, "start_hour": 17, "end_hour": 21},
-        {"name": "off", "rate": 0.0}], **({"ratchet": ratchet} if ratchet else {}))
+    return _demand(
+        periods=[
+            {
+                "name": "peak",
+                "rate": 20.0,
+                "months": [6, 7, 8],
+                "start_hour": 17,
+                "end_hour": 21,
+            },
+            {"name": "peak", "rate": 12.0, "start_hour": 17, "end_hour": 21},
+            {"name": "off", "rate": 0.0},
+        ],
+        **({"ratchet": ratchet} if ratchet else {}),
+    )
 
 
 def _free_winter(ratchet=None):
-    return _demand(periods=[
-        {"name": "peak", "rate": 15.0, "months": [6, 7, 8], "start_hour": 17, "end_hour": 21},
-        {"name": "peak", "rate": 0.0, "start_hour": 17, "end_hour": 21},
-        {"name": "off", "rate": 0.0}], **({"ratchet": ratchet} if ratchet else {}))
+    return _demand(
+        periods=[
+            {
+                "name": "peak",
+                "rate": 15.0,
+                "months": [6, 7, 8],
+                "start_hour": 17,
+                "end_hour": 21,
+            },
+            {"name": "peak", "rate": 0.0, "start_hour": 17, "end_hour": 21},
+            {"name": "off", "rate": 0.0},
+        ],
+        **({"ratchet": ratchet} if ratchet else {}),
+    )
 
 
 RATCHET_1 = {"lookback_months": 1, "share": 0.9}
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("case", ["split_ratchet", "summer_winter", "summer_winter_ratchet",
-                                  "free_winter_ratchet", "net_hourly", "two_periods"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "split_ratchet",
+        "summer_winter",
+        "summer_winter_ratchet",
+        "free_winter_ratchet",
+        "net_hourly",
+        "two_periods",
+    ],
+)
 def test_lp_equals_the_engine_on_named_windows(case):
     start = "2030-05-28 00:00" if "winter" in case else F.START
     n = _site(start=start)
-    item = {"split_ratchet": {**_split_peak(), "ratchet": RATCHET_1},
-            "summer_winter": _summer_winter(),
-            "summer_winter_ratchet": _summer_winter(RATCHET_1),
-            "free_winter_ratchet": _free_winter(RATCHET_1),
-            "net_hourly": {**_split_peak(), "measured_on": "net", "settlement": "h"},
-            "two_periods": _split_peak()}[case]
+    item = {
+        "split_ratchet": {**_split_peak(), "ratchet": RATCHET_1},
+        "summer_winter": _summer_winter(),
+        "summer_winter_ratchet": _summer_winter(RATCHET_1),
+        "free_winter_ratchet": _free_winter(RATCHET_1),
+        "net_hourly": {**_split_peak(), "measured_on": "net", "settlement": "h"},
+        "two_periods": _split_peak(),
+    }[case]
     commercial = _commercial(_tariff(item))
     history = {"2029-12": 0.0, "2030-04": 0.0, "2030-05": 0.0}
     if "ratchet" in case:
         commercial["meter_history_peaks_kw"] = history
     if case == "net_hourly":
         n.generators.loc["pv", "p_nom"] = 90.0
-        n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC",
-              marginal_cost=0.5)
+        n.add(
+            "Link",
+            "export",
+            bus0="poc",
+            bus1="grid",
+            p_nom=80.0,
+            carrier="AC",
+            marginal_cost=0.5,
+        )
         n.generators.loc["grid_supply", "p_min_pu"] = -1.0
         commercial["export_link"] = "export"
     if case == "two_periods":
@@ -631,9 +864,17 @@ def test_lp_equals_the_engine_on_named_windows(case):
     from services.solver_service import SolverConfig, run_simulation
 
     PyPSAService.set_network(n)
-    cfg = SolverConfig(commercial=commercial, multi_investment_periods=case == "two_periods")
-    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
-                                  queue.SimpleQueue(), state_update=lambda **kw: None)
+    cfg = SolverConfig(
+        commercial=commercial, multi_investment_periods=case == "two_periods"
+    )
+    status, cond = run_simulation(
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
     assert status in ("ok", "optimal"), (status, cond)
     peaks = n.meta[L.META_DEMAND]
     exp = n.links_t.p0["export"].to_numpy() if "export" in n.links_t.p0 else 0.0
@@ -643,12 +884,25 @@ def test_lp_equals_the_engine_on_named_windows(case):
     for p in periods:
         sel = slice(None) if p is None else (n.snapshots.get_level_values(0) == p)
         idx = pd.DatetimeIndex(ts[sel])
-        disp = pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy()[sel],
-                             "export_mw": (exp[sel] if not np.isscalar(exp) else exp)}, index=idx)
-        billed = engine_rate(disp, _tariff(item), step_hours=0.25, timezone=None,
-                             meter_history=history if "ratchet" in case else None)
-        lp = sum(v["eur_per_mw"] * v["billed_mw"] for v in peaks.values()
-                 if v.get("inv_period") == p)
+        disp = pd.DataFrame(
+            {
+                "import_mw": n.links_t.p0["import"].to_numpy()[sel],
+                "export_mw": (exp[sel] if not np.isscalar(exp) else exp),
+            },
+            index=idx,
+        )
+        billed = engine_rate(
+            disp,
+            _tariff(item),
+            step_hours=0.25,
+            timezone=None,
+            meter_history=history if "ratchet" in case else None,
+        )
+        lp = sum(
+            v["eur_per_mw"] * v["billed_mw"]
+            for v in peaks.values()
+            if v.get("inv_period") == p
+        )
         assert lp == pytest.approx(billed.per_item["demand"], rel=1e-6), (case, p)
         total += lp
     assert total > 0
@@ -662,13 +916,23 @@ def test_a_p1_split_peak_record_is_flagged_as_a_recipe_change():
     n = _site()
     commercial = _commercial(_tariff(_split_peak()))
     applied = L.materialise_poc_prices(n, commercial)
-    info = {k: v for k, v in getattr(n, L.DEMAND_SPEC_ATTR)["info"].items()
-            if k != "hash_version"}                       # as P1 wrote it
+    info = {
+        k: v
+        for k, v in getattr(n, L.DEMAND_SPEC_ATTR)["info"].items()
+        if k != "hash_version"
+    }  # as P1 wrote it
     applied.undo()
-    row = {"item": "demand", "period": "peak", "month": "2030-01", "inv_period": None,
-           "eur_per_mw": 15000.0}
-    n.meta[L.META_DEMAND] = {"demand|0||2030-01": {**row, "peak_mw": 30.0, "billed_mw": 30.0},
-                             "demand|1||2030-01": {**row, "peak_mw": 45.0, "billed_mw": 45.0}}
+    row = {
+        "item": "demand",
+        "period": "peak",
+        "month": "2030-01",
+        "inv_period": None,
+        "eur_per_mw": 15000.0,
+    }
+    n.meta[L.META_DEMAND] = {
+        "demand|0||2030-01": {**row, "peak_mw": 30.0, "billed_mw": 30.0},
+        "demand|1||2030-01": {**row, "peak_mw": 45.0, "billed_mw": 45.0},
+    }
     n.meta[L.META_DEMAND_INFO] = info
     assert "demand_recipe_changed" in commercial_cost_terms(n, commercial)["flags"]
 
@@ -679,14 +943,30 @@ def test_a_p1_unique_name_record_is_not_a_recipe_change():
     n = _site()
     commercial = _commercial(_tariff(_demand()))
     applied = L.materialise_poc_prices(n, commercial)
-    info = {k: v for k, v in getattr(n, L.DEMAND_SPEC_ATTR)["info"].items()
-            if k != "hash_version"}
+    info = {
+        k: v
+        for k, v in getattr(n, L.DEMAND_SPEC_ATTR)["info"].items()
+        if k != "hash_version"
+    }
     # As P1 wrote it: no version, the items hashed with recipe 1.
-    info["items_hash"] = L.demand_hash(n, L._parse(commercial), _tariff(_demand()).items, 1)
+    info["items_hash"] = L.demand_hash(
+        n, L._parse(commercial), _tariff(_demand()).items, 1
+    )
     applied.undo()
-    n.meta[L.META_DEMAND] = {"demand|0||2030-01": {
-        "item": "demand", "period": "all", "month": "2030-01", "inv_period": None,
-        "eur_per_mw": 15000.0, "peak_mw": 2.0, "billed_mw": 2.0}}
+    n.meta[L.META_DEMAND] = {
+        "demand|0||2030-01": {
+            "item": "demand",
+            "period": "all",
+            "month": "2030-01",
+            "inv_period": None,
+            "eur_per_mw": 15000.0,
+            "peak_mw": 2.0,
+            "billed_mw": 2.0,
+        }
+    }
     n.meta[L.META_DEMAND_INFO] = info
     flags = commercial_cost_terms(n, commercial)["flags"]
-    assert "demand_recipe_changed" not in flags and "config_changed_since_solve" not in flags
+    assert (
+        "demand_recipe_changed" not in flags
+        and "config_changed_since_solve" not in flags
+    )

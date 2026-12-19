@@ -7,6 +7,7 @@ writing that into ``stores`` put 52.14 h back into the state-of-charge
 balance. Each column gets count × its own step weight instead, which is the
 old behaviour exactly when the columns are equal.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -16,10 +17,14 @@ from services.solver.myopic import _column_weight_overrides
 
 
 def _sw(objective, stores, generators):
-    idx = pd.MultiIndex.from_product([[2030, 2040], [0, 1]],
-                                     names=["period", "timestep"])
-    return pd.DataFrame({"objective": objective, "stores": stores,
-                         "generators": generators}, index=idx, dtype=float)
+    idx = pd.MultiIndex.from_product(
+        [[2030, 2040], [0, 1]], names=["period", "timestep"]
+    )
+    return pd.DataFrame(
+        {"objective": objective, "stores": stores, "generators": generators},
+        index=idx,
+        dtype=float,
+    )
 
 
 def test_each_column_scales_its_own_step_weight():

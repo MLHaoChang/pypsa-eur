@@ -15,6 +15,7 @@ promise was false for the new prefix. Found by an independent QA review.
 
 A comment asking two constants to stay in step is not a mechanism. This is.
 """
+
 import main
 from services import chat_tools
 
@@ -30,7 +31,6 @@ def test_the_two_lock_gate_prefix_sets_agree():
         "A write reachable as a tool call must be gated the same way as the same "
         "write over HTTP; whichever set is missing an entry is the hole."
     )
-
 
 
 def _concrete(path: str) -> str:
@@ -88,7 +88,9 @@ def test_every_study_abort_is_exempt_over_http():
     from services.chat_tools_schema import TOOL_ROUTES
 
     aborts = {
-        path for routes in TOOL_ROUTES.values() for route in routes
+        path
+        for routes in TOOL_ROUTES.values()
+        for route in routes
         if isinstance(route, tuple)
         for path in [route[1]]
         if path.startswith("/api/results/") and path.endswith("/abort")

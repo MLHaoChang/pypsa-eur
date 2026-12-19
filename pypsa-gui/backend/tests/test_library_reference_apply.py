@@ -7,6 +7,7 @@ AC PV, a double-counted connection and a different money year each need an
 explicit confirmation; fixed O&M follows the pack's own Generator/Link
 convention; only the chosen asset's fields are named.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -40,10 +41,14 @@ def pd_index():
 
 
 def _apply(n, p):
-    frame = getattr(n, {"Generator": "generators", "Link": "links"}[p["component_class"]])
+    frame = getattr(
+        n, {"Generator": "generators", "Link": "links"}[p["component_class"]]
+    )
     for column, value in p["attrs"].items():
         frame.at[p["name"], column] = value
-    A.stamp(n, p, approved_by="tester@example.com", approved_at="2026-10-21T10:00:00+00:00")
+    A.stamp(
+        n, p, approved_by="tester@example.com", approved_at="2026-10-21T10:00:00+00:00"
+    )
 
 
 def _codes(exc) -> tuple[str, list]:
@@ -52,30 +57,52 @@ def _codes(exc) -> tuple[str, list]:
 
 # ── 1. the electrolyser on a Link is never scaled by efficiency ─────────────
 
+
 @pytest.mark.parametrize("efficiency", [0.4, 0.55, 0.8])
 def test_input_priced_electrolyser_overnight_is_written_unscaled(efficiency):
     n = _net()
     n.links.at["electrolyser", "efficiency"] = efficiency
     ref = R.load_europe_technology_reference("electrolysis-aec-100mw", 2030)
-    p = A.plan(n, {}, "Link", "electrolyser", "electrolysis-aec-100mw", 2030, confirm=())
-    assert p["attrs"]["overnight_cost"] == ref.cost_part.overnight.value  # exactly: no factor at all
+    p = A.plan(
+        n, {}, "Link", "electrolyser", "electrolysis-aec-100mw", 2030, confirm=()
+    )
+    assert (
+        p["attrs"]["overnight_cost"] == ref.cost_part.overnight.value
+    )  # exactly: no factor at all
     assert p["attrs"]["efficiency"] == ref.cost_part.efficiency.value
 
 
 def test_changing_efficiency_after_apply_does_not_move_the_cost():
     n = _net()
     # 2020 EUR beside the pack's 2025 EUR (MONEY-YEAR-1): confirmed, as the user would
-    p = A.plan(n, {}, "Link", "electrolyser", "electrolysis-aec-100mw", 2030, confirm=["money_year"])
+    p = A.plan(
+        n,
+        {},
+        "Link",
+        "electrolyser",
+        "electrolysis-aec-100mw",
+        2030,
+        confirm=["money_year"],
+    )
     A.require_confirmed(p)
     _apply(n, p)
     cost = n.links.at["electrolyser", "overnight_cost"]
     n.links.at["electrolyser", "efficiency"] = 0.7
     assert n.links.at["electrolyser", "overnight_cost"] == cost
-    again = A.plan(n, {}, "Link", "electrolyser", "electrolysis-aec-100mw", 2030, confirm=["money_year"])
+    again = A.plan(
+        n,
+        {},
+        "Link",
+        "electrolyser",
+        "electrolysis-aec-100mw",
+        2030,
+        confirm=["money_year"],
+    )
     assert again["attrs"]["overnight_cost"] == cost
 
 
 # ── fixed O&M: the pack's Generator/Link convention ────────────────────────
+
 
 def test_wind_fom_cost_is_overnight_times_share_and_capital_cost_is_untouched():
     n = _net()
@@ -91,6 +118,7 @@ def test_wind_fom_cost_is_overnight_times_share_and_capital_cost_is_untouched():
 
 # ── 2. the pack is unchanged; 7. only the chosen asset ────────────────────
 
+
 def test_pack_and_other_assets_are_unchanged():
     n = _net()
     before_pack = load_defaults_pack().model_dump_json()
@@ -104,15 +132,21 @@ def test_pack_and_other_assets_are_unchanged():
 
 # ── 3. a non-EUR pack refuses ──────────────────────────────────────────────
 
+
 def test_a_non_eur_pack_refuses_without_converting(monkeypatch):
     n = _net()
     real = A.C.reference_detail
 
     def gbp(technology, year, provenance=None):
         detail = real(technology, year, provenance)
-        rows = [row.model_copy(update={"pack": row.pack.model_copy(update={"currency": "GBP"})})
-                if row.pack is not None and row.parameter == "overnight" else row
-                for row in detail.comparison]
+        rows = [
+            row.model_copy(
+                update={"pack": row.pack.model_copy(update={"currency": "GBP"})}
+            )
+            if row.pack is not None and row.parameter == "overnight"
+            else row
+            for row in detail.comparison
+        ]
         return detail.model_copy(update={"comparison": rows})
 
     monkeypatch.setattr(A.C, "reference_detail", gbp)
@@ -122,6 +156,7 @@ def test_a_non_eur_pack_refuses_without_converting(monkeypatch):
 
 
 # ── 4. PV on AC needs the DC/AC confirmation ──────────────────────────────
+
 
 def test_ac_pv_on_an_undeclared_generator_needs_confirmation():
     n = _net()
@@ -139,6 +174,7 @@ def test_ac_pv_on_an_undeclared_generator_needs_confirmation():
 
 # ── 5. grid connection counted twice ──────────────────────────────────────
 
+
 def test_grid_connection_is_flagged_only_when_the_project_prices_its_connection():
     n = _net()
     commercial = {"poc_link": "poc"}
@@ -147,28 +183,47 @@ def test_grid_connection_is_flagged_only_when_the_project_prices_its_connection(
     n.links.at["poc", "overnight_cost"] = 200_000.0
     priced = A.plan(n, commercial, "Generator", "wind", "onwind", 2030)
     assert "grid_connection" in priced["missing"]
-    fee = A.plan(_net(), {"poc_link": "poc", "connection": {"capacity_fee": {"kind": "capacity"}}},
-                 "Generator", "wind", "onwind", 2030)
+    fee = A.plan(
+        _net(),
+        {"poc_link": "poc", "connection": {"capacity_fee": {"kind": "capacity"}}},
+        "Generator",
+        "wind",
+        "onwind",
+        2030,
+    )
     assert "grid_connection" in fee["missing"]
-    unknown = A.plan(n, commercial, "Link", "electrolyser", "electrolysis-aec-100mw", 2030)
-    assert "grid_connection" not in unknown["missing"]  # "unknown" is not flagged as double
+    unknown = A.plan(
+        n, commercial, "Link", "electrolyser", "electrolysis-aec-100mw", 2030
+    )
+    assert (
+        "grid_connection" not in unknown["missing"]
+    )  # "unknown" is not flagged as double
 
 
 # ── money year: copied as is, confirmed when it differs ───────────────────
 
+
 def test_a_different_money_year_needs_confirmation_and_is_never_adjusted():
     n = _net()
-    price_from_pack(n, "generators", "wind", "onwind", version=load_defaults_pack().version)
+    price_from_pack(
+        n, "generators", "wind", "onwind", version=load_defaults_pack().version
+    )
     p = A.plan(n, {}, "Generator", "wind", "onwind", 2030)
     assert p["missing"] == ["money_year"]
-    assert p["attrs"]["overnight_cost"] == R.load_europe_technology_reference(
-        "onwind", 2030).cost_part.overnight.value
+    assert (
+        p["attrs"]["overnight_cost"]
+        == R.load_europe_technology_reference("onwind", 2030).cost_part.overnight.value
+    )
     assert p["currency_year"] == 2020
     overnight = next(r for r in p["rows"] if r["field"] == "overnight_cost")
-    assert overnight["pack"]["currency_year"] == 2025 and overnight["reference"]["currency_year"] == 2020
+    assert (
+        overnight["pack"]["currency_year"] == 2025
+        and overnight["reference"]["currency_year"] == 2020
+    )
 
 
 # ── provenance per field, and the projection-year note ────────────────────
+
 
 def test_stamp_records_source_money_year_currency_and_approval_per_field():
     n = _net()
@@ -179,7 +234,11 @@ def test_stamp_records_source_money_year_currency_and_approval_per_field():
     assert set(stamps) == {"overnight_cost", "lifetime", "fom_cost", "efficiency"}
     over = stamps["overnight_cost"]
     assert over["source"].startswith(f"eu-dea-2026-08#{ref.reference_hash[:16]}")
-    assert (over["status"], over["currency"], over["currency_year"]) == ("customised", "EUR", 2020)
+    assert (over["status"], over["currency"], over["currency_year"]) == (
+        "customised",
+        "EUR",
+        2020,
+    )
     assert over["approved_by"] == "tester@example.com"
     assert stamps["lifetime"].get("currency") is None
     P.mark_customised(n, "Link", "electrolyser", ["overnight_cost"])
@@ -194,14 +253,20 @@ def test_projection_year_mismatch_is_a_note_not_a_refusal():
 
 # ── refusals ───────────────────────────────────────────────────────────────
 
+
 def test_wrong_class_unknown_asset_and_storage_are_refused():
     n = _net()
     n.add("StorageUnit", "bat", bus="el", p_nom=1.0)
-    for args, kind in [(("Link", "electrolyser", "onwind", 2030), "reference_target_unsupported"),
-                       (("Generator", "wind", "electrolysis-aec-100mw", 2030), "reference_target_unsupported"),
-                       (("StorageUnit", "bat", "onwind", 2030), "reference_target_unsupported"),
-                       (("Generator", "nope", "onwind", 2030), "component_not_found"),
-                       (("Generator", "wind", "onwind", 2035), "library_reference_unknown")]:
+    for args, kind in [
+        (("Link", "electrolyser", "onwind", 2030), "reference_target_unsupported"),
+        (
+            ("Generator", "wind", "electrolysis-aec-100mw", 2030),
+            "reference_target_unsupported",
+        ),
+        (("StorageUnit", "bat", "onwind", 2030), "reference_target_unsupported"),
+        (("Generator", "nope", "onwind", 2030), "component_not_found"),
+        (("Generator", "wind", "onwind", 2035), "library_reference_unknown"),
+    ]:
         with pytest.raises(HTTPException) as exc:
             A.plan(n, {}, *args)
         assert exc.value.detail["error_kind"] == kind, args
@@ -215,8 +280,13 @@ def test_wrong_class_unknown_asset_and_storage_are_refused():
 ROUTE = "/api/network/library_reference"
 PREVIEW = "/api/library_reference/preview"
 # The DEA electrolyser is 2020 EUR beside the pack's 2025 EUR (MONEY-YEAR-1): confirmed up front.
-AEC = {"component_class": "Link", "name": "electrolyser",
-       "technology": "electrolysis-aec-100mw", "projection_year": 2030, "confirm": ["money_year"]}
+AEC = {
+    "component_class": "Link",
+    "name": "electrolyser",
+    "technology": "electrolysis-aec-100mw",
+    "projection_year": 2030,
+    "confirm": ["money_year"],
+}
 
 
 def test_preview_card_then_apply_writes_and_stamps(client, install_network):
@@ -225,10 +295,14 @@ def test_preview_card_then_apply_writes_and_stamps(client, install_network):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["missing"] == [] and body["card"]["tool"] == "apply_library_reference"
-    typed = {row["field"]: row for row in body["card"]["rows"] if row["role"] == "typed"}
+    typed = {
+        row["field"]: row for row in body["card"]["rows"] if row["role"] == "typed"
+    }
     assert set(typed) == {"overnight_cost", "lifetime", "fom_cost", "efficiency"}
-    assert typed["overnight_cost"]["reference"]["cell"] and typed["efficiency"]["pack"]["key"] == \
-        "electrolysis.investment.efficiency"
+    assert (
+        typed["overnight_cost"]["reference"]["cell"]
+        and typed["efficiency"]["pack"]["key"] == "electrolysis.investment.efficiency"
+    )
     assert any(row["field"] == "licence" for row in body["card"]["rows"])
     r = client.post(f"{ROUTE}/apply", json={**AEC, "digest": body["card"]["digest"]})
     assert r.status_code == 200, r.text
@@ -239,37 +313,75 @@ def test_preview_card_then_apply_writes_and_stamps(client, install_network):
     assert P.get(n, "Link", "electrolyser")["overnight_cost"]["source"] == out["source"]
 
 
-def test_preview_without_a_needed_confirmation_returns_needs_and_no_card(client, install_network):
+def test_preview_without_a_needed_confirmation_returns_needs_and_no_card(
+    client, install_network
+):
     install_network(_net())
-    pv = {"component_class": "Generator", "name": "pv", "technology": "solar-utility", "projection_year": 2030}
+    pv = {
+        "component_class": "Generator",
+        "name": "pv",
+        "technology": "solar-utility",
+        "projection_year": 2030,
+    }
     body = client.post(PREVIEW, json=pv).json()
     # AC basis undeclared; 2025 EUR beside the generic pack's 2025 EUR needs no money year
     assert body["card"] is None and body["missing"] == ["dc_ac"]
     assert "AC output" in body["needs"][0]["text"]
     r = client.post(f"{ROUTE}/apply", json={**pv, "digest": "never-shown"})
-    assert r.status_code == 422 and r.json()["detail"]["error_kind"] == "reference_confirmation_needed"
-    wind = {"component_class": "Generator", "name": "wind", "technology": "onwind", "projection_year": 2030}
+    assert (
+        r.status_code == 422
+        and r.json()["detail"]["error_kind"] == "reference_confirmation_needed"
+    )
+    wind = {
+        "component_class": "Generator",
+        "name": "wind",
+        "technology": "onwind",
+        "projection_year": 2030,
+    }
     body = client.post(PREVIEW, json=wind).json()
     # 2020 EUR beside the generic pack's 2025 EUR
     assert body["card"] is None and body["missing"] == ["money_year"]
-    assert "2020 EUR price data, read as 2025 money: not adjusted" in body["needs"][0]["text"]
+    assert (
+        "2020 EUR price data, read as 2025 money: not adjusted"
+        in body["needs"][0]["text"]
+    )
     card = client.post(PREVIEW, json={**wind, "confirm": ["money_year"]}).json()["card"]
-    assert [row["field"] for row in card["rows"] if row.get("confirmed")] == ["money_year"]
+    assert [row["field"] for row in card["rows"] if row.get("confirmed")] == [
+        "money_year"
+    ]
     card = client.post(PREVIEW, json={**pv, "confirm": ["dc_ac"]}).json()["card"]
     confirmed = [row for row in card["rows"] if row.get("confirmed")]
     assert {row["field"] for row in confirmed} == {"dc_ac"}
-    assert all(row["note"].startswith("Confirmed: ") and "unticked" not in row["note"] for row in confirmed)
-    money = [row["note"] for row in card["rows"] if row["role"] == "note" and row["field"] == "overnight_cost"]
-    assert len(money) == 1 and "annualises this cost over the 40-year lifetime" in money[0]
-    assert "Price data: 2025 EUR" in money[0] and "×" not in money[0] and "fom_cost" not in money[0]
+    assert all(
+        row["note"].startswith("Confirmed: ") and "unticked" not in row["note"]
+        for row in confirmed
+    )
+    money = [
+        row["note"]
+        for row in card["rows"]
+        if row["role"] == "note" and row["field"] == "overnight_cost"
+    ]
+    assert (
+        len(money) == 1 and "annualises this cost over the 40-year lifetime" in money[0]
+    )
+    assert (
+        "Price data: 2025 EUR" in money[0]
+        and "×" not in money[0]
+        and "fom_cost" not in money[0]
+    )
 
 
 def test_a_stale_digest_refuses_and_writes_nothing(client, install_network):
     n = install_network(_net())
     card = client.post(PREVIEW, json=AEC).json()["card"]
-    n.links.at["electrolyser", "lifetime"] = 7.0  # the asset moved after the card was shown
+    n.links.at["electrolyser", "lifetime"] = (
+        7.0  # the asset moved after the card was shown
+    )
     r = client.post(f"{ROUTE}/apply", json={**AEC, "digest": card["digest"]})
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "edit_preview_stale"
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "edit_preview_stale"
+    )
     assert n.links.at["electrolyser", "lifetime"] == 7.0
 
 
@@ -279,7 +391,9 @@ def test_the_tool_is_a_network_edit_with_a_card(install_network):
     from services import chat_tools
 
     assert safety_tier_for("apply_library_reference") == "write"
-    assert tool_edits_network("apply_library_reference") and edit_card.is_edit("apply_library_reference")
+    assert tool_edits_network("apply_library_reference") and edit_card.is_edit(
+        "apply_library_reference"
+    )
     assert "apply_library_reference" in chat_tools.UNDO_CAPTURED_TOOLS
     install_network(_net())
     card = edit_card.preview("apply_library_reference", dict(AEC))
@@ -287,6 +401,7 @@ def test_the_tool_is_a_network_edit_with_a_card(install_network):
 
 
 # ── money year against the investment case's base year (gatekeeper, option 1) ──
+
 
 def test_onwind_2020_eur_on_a_case_with_base_year_2026_needs_money_year():
     from types import SimpleNamespace
@@ -301,12 +416,24 @@ def test_onwind_2020_eur_on_a_case_with_base_year_2026_needs_money_year():
     p = A.plan(n, {}, "Generator", "wind", "onwind", 2030, base_year=base)
     need = next(x for x in p["needs"] if x["confirmation"] == "money_year")
     assert (need["reference_year"], need["read_as_year"]) == (2020, 2026)
-    assert need["disclosure"] == "2020 EUR price data, read as 2026 money: not adjusted for inflation."
+    assert (
+        need["disclosure"]
+        == "2020 EUR price data, read as 2026 money: not adjusted for inflation."
+    )
     assert need["read_as_source"] == "the investment case's base year (2026)"
     with pytest.raises(HTTPException) as exc:
         A.require_confirmed(p)
     assert _codes(exc) == ("reference_confirmation_needed", ["money_year"])
-    ok = A.plan(n, {}, "Generator", "wind", "onwind", 2030, confirm=["money_year"], base_year=base)
+    ok = A.plan(
+        n,
+        {},
+        "Generator",
+        "wind",
+        "onwind",
+        2030,
+        confirm=["money_year"],
+        base_year=base,
+    )
     A.require_confirmed(ok)
     _apply(n, ok)
     assert P.get(n, "Generator", "wind")["overnight_cost"]["currency_year"] == 2020
@@ -316,14 +443,22 @@ def test_onwind_2020_eur_on_a_case_with_base_year_2026_needs_money_year():
     need = next(x for x in p["needs"] if x["confirmation"] == "money_year")
     assert (need["reference_year"], need["read_as_year"]) == (2020, 2025)
     assert need["read_as_source"] == "the default it replaces (2025 EUR)"
-    assert need["disclosure"] == "2020 EUR price data, read as 2025 money: not adjusted for inflation."
-    assert "money_year" not in A.plan(_net(), {}, "Generator", "pv", "solar-utility", 2030)["missing"]
+    assert (
+        need["disclosure"]
+        == "2020 EUR price data, read as 2025 money: not adjusted for inflation."
+    )
+    assert (
+        "money_year"
+        not in A.plan(_net(), {}, "Generator", "pv", "solar-utility", 2030)["missing"]
+    )
 
 
 def test_money_years_in_use_lists_each_recorded_cost_year():
     n = _net()
     assert A.money_years_in_use(n) == {}
-    price_from_pack(n, "generators", "wind", "onwind", version="2026-10-24")   # labels onwind 2020
+    price_from_pack(
+        n, "generators", "wind", "onwind", version="2026-10-24"
+    )  # labels onwind 2020
     p = A.plan(n, {}, "Generator", "pv", "solar-utility", 2030, confirm=["dc_ac"])
     _apply(n, p)
     years = A.money_years_in_use(n)
@@ -332,12 +467,17 @@ def test_money_years_in_use_lists_each_recorded_cost_year():
     assert ("Generator", "wind", "overnight_cost") in years[2020]
     # A cost typed over the applied reference is not that reference's year (B9).
     from services.asset_schema import provenance
+
     provenance.mark_customised(n, "Generator", "pv", ["overnight_cost"])
-    assert ("Generator", "pv", "overnight_cost") not in A.money_years_in_use(n).get(2025, [])
+    assert ("Generator", "pv", "overnight_cost") not in A.money_years_in_use(n).get(
+        2025, []
+    )
     assert A.hand_typed_cost_fields(n) == [("Generator", "pv", "overnight_cost")]
 
 
-def test_the_http_apply_needs_the_digest_of_a_card_the_user_saw(client, install_network):
+def test_the_http_apply_needs_the_digest_of_a_card_the_user_saw(
+    client, install_network
+):
     n = install_network(_net())
     r = client.post(f"{ROUTE}/apply", json=AEC)
     assert r.status_code == 422
@@ -353,10 +493,15 @@ def test_re_applying_compares_with_the_pack_the_asset_had_before_and_is_idempote
     first = A.plan(n, {}, "Generator", "wind", "onwind", 2030)
     _apply(n, first)
     again = A.plan(n, {}, "Generator", "wind", "onwind", 2030)
-    assert again["pack"]["chosen_by"] == "asset_provenance" and again["pack"]["version"] == version
+    assert (
+        again["pack"]["chosen_by"] == "asset_provenance"
+        and again["pack"]["version"] == version
+    )
     assert again["attrs"] == first["attrs"] and again["missing"] == first["missing"]
     _apply(n, again)
-    assert P.get(n, "Generator", "wind")["overnight_cost"]["replaces"].startswith(f"generic_defaults@{version}")
+    assert P.get(n, "Generator", "wind")["overnight_cost"]["replaces"].startswith(
+        f"generic_defaults@{version}"
+    )
 
 
 def test_no_default_and_no_case_is_a_note_not_a_silent_skip():
@@ -368,9 +513,17 @@ def test_no_default_and_no_case_is_a_note_not_a_silent_skip():
 def test_a_regionally_priced_asset_refuses_on_its_recorded_currency():
     """GK: a `<date>+<region>` pack this build may not load must not fall back to EUR and pass."""
     n = _net()
-    P.record(n, "Generator", "wind", "overnight_cost", status="default",
-             source="generic_defaults@2026-10-21+uk#0123456789abcdef", source_year=2025,
-             currency_year=2025, currency="GBP")
+    P.record(
+        n,
+        "Generator",
+        "wind",
+        "overnight_cost",
+        status="default",
+        source="generic_defaults@2026-10-21+uk#0123456789abcdef",
+        source_year=2025,
+        currency_year=2025,
+        currency="GBP",
+    )
     before = n.generators.copy()
     with pytest.raises(HTTPException) as exc:
         A.plan(n, {}, "Generator", "wind", "onwind", 2030)
@@ -379,8 +532,15 @@ def test_a_regionally_priced_asset_refuses_on_its_recorded_currency():
 
 
 def test_a_regional_version_this_build_cannot_load_is_named_not_silently_eur():
-    detail = A.C.reference_detail("onwind", 2030, {"overnight_cost": {
-        "source": "generic_defaults@2026-10-21+uk#0123456789abcdef"}})
+    detail = A.C.reference_detail(
+        "onwind",
+        2030,
+        {
+            "overnight_cost": {
+                "source": "generic_defaults@2026-10-21+uk#0123456789abcdef"
+            }
+        },
+    )
     assert detail.pack.chosen_by == "latest_generic"
     assert "not available" in detail.pack.note
 
@@ -393,11 +553,16 @@ def test_an_asset_priced_from_a_real_regional_pack_is_compared_with_it_and_refus
     if "uk" not in available_regions():
         pytest.skip("no UK regional pack in this build")
     n = _net()
-    price_from_pack(n, "generators", "wind", "onwind", version="2026-10-22", region="uk")
+    price_from_pack(
+        n, "generators", "wind", "onwind", version="2026-10-22", region="uk"
+    )
     stamps = P.get(n, "Generator", "wind")
     assert stamps["overnight_cost"]["currency"] == "GBP"
     detail = A.C.reference_detail("onwind", 2030, stamps)
-    assert detail.pack.chosen_by == "asset_provenance" and detail.pack.version == "2026-10-22+uk"
+    assert (
+        detail.pack.chosen_by == "asset_provenance"
+        and detail.pack.version == "2026-10-22+uk"
+    )
     before = n.generators.copy()
     with pytest.raises(HTTPException) as exc:
         A.plan(n, {}, "Generator", "wind", "onwind", 2030)
@@ -410,13 +575,21 @@ def _solved_net():
 
     n = _net()
     n.links.at["electrolyser", "overnight_cost"] = 123.0
-    n.generators_t.p = pd.DataFrame({"wind": [1.0, 1.0], "pv": [1.0, 1.0]}, index=n.snapshots)
-    n.links_t.p0 = pd.DataFrame({"electrolyser": [1.0, 1.0], "poc": [1.0, 1.0]}, index=n.snapshots)
+    n.generators_t.p = pd.DataFrame(
+        {"wind": [1.0, 1.0], "pv": [1.0, 1.0]}, index=n.snapshots
+    )
+    n.links_t.p0 = pd.DataFrame(
+        {"electrolyser": [1.0, 1.0], "poc": [1.0, 1.0]}, index=n.snapshots
+    )
     return n
 
 
 def test_the_preview_is_a_read_outside_the_network_prefixes(
-    client, anon_client, install_network, session_ctx, monkeypatch,
+    client,
+    anon_client,
+    install_network,
+    session_ctx,
+    monkeypatch,
 ):
     import pandas as pd
 
@@ -425,7 +598,11 @@ def test_the_preview_is_a_read_outside_the_network_prefixes(
     from services.dispatch_status import dispatch_status
 
     monkeypatch.setattr(undo_service, "claim_push_slot", lambda *a, **k: True)
-    for prefixes in (main._UNDO_PREFIXES, main._DISPATCH_INVALIDATE_PREFIXES, main._STUDY_EDIT_PREFIXES):
+    for prefixes in (
+        main._UNDO_PREFIXES,
+        main._DISPATCH_INVALIDATE_PREFIXES,
+        main._STUDY_EDIT_PREFIXES,
+    ):
         assert not any(PREVIEW.startswith(p) for p in prefixes)
     n = install_network(_solved_net())
     assert dispatch_status(n) == "fresh"
@@ -436,7 +613,12 @@ def test_the_preview_is_a_read_outside_the_network_prefixes(
     r = client.post(PREVIEW, json=AEC)
     assert r.status_code == 200, r.text
     assert r.json()["card"]["tool"] == "apply_library_reference"
-    pv = {"component_class": "Generator", "name": "pv", "technology": "solar-utility", "projection_year": 2030}
+    pv = {
+        "component_class": "Generator",
+        "name": "pv",
+        "technology": "solar-utility",
+        "projection_year": 2030,
+    }
     r = client.post(PREVIEW, json=pv)
     assert r.status_code == 200, r.text
     assert r.json()["needs"] and r.json()["card"] is None
@@ -450,7 +632,9 @@ def test_the_preview_is_a_read_outside_the_network_prefixes(
     assert client.post(f"{ROUTE}/preview", json=AEC).status_code in (404, 405)
 
 
-def test_the_apply_is_still_an_edit_that_clears_results(client, install_network, session_ctx, monkeypatch):
+def test_the_apply_is_still_an_edit_that_clears_results(
+    client, install_network, session_ctx, monkeypatch
+):
     from services import undo_service
     from services.dispatch_status import dispatch_status
 
@@ -461,7 +645,9 @@ def test_the_apply_is_still_an_edit_that_clears_results(client, install_network,
     revision = session_ctx(client).network_revision
     r = client.post(PREVIEW, json=AEC)
     assert r.status_code == 200, r.text
-    r = client.post(f"{ROUTE}/apply", json={**AEC, "digest": r.json()["card"]["digest"]})
+    r = client.post(
+        f"{ROUTE}/apply", json={**AEC, "digest": r.json()["card"]["digest"]}
+    )
     assert r.status_code == 200, r.text
     assert r.json()["receipt"]["outcome"] == "verified"
     assert client.get("/api/network/undo/info").json()["depth"] == depth + 1
@@ -470,6 +656,7 @@ def test_the_apply_is_still_an_edit_that_clears_results(client, install_network,
 
 
 # ── TC-02: a DC-rated PV reference prices onto p_nom (the AC rating) by the DC/AC ratio ─
+
 
 @pytest.fixture
 def dc_solar(monkeypatch):
@@ -481,6 +668,7 @@ def dc_solar(monkeypatch):
         if technology == "solar-utility":
             ref = ref.model_copy(update={"capacity_basis_code": "output_electric_dc"})
         return ref
+
     monkeypatch.setattr(R, "load_europe_technology_reference", load)
     return real("solar-utility", 2030)
 
@@ -489,28 +677,60 @@ def test_a_dc_reference_writes_overnight_times_the_ratio_and_fom_from_it(dc_sola
     n = _net()
     n.generators["dc_ac_ratio"] = float("nan")
     n.generators.at["pv", "dc_ac_ratio"] = 1.3
-    p = A.plan(n, {}, "Generator", "pv", "solar-utility", 2030, confirm=["money_year", "grid_connection"])
+    p = A.plan(
+        n,
+        {},
+        "Generator",
+        "pv",
+        "solar-utility",
+        2030,
+        confirm=["money_year", "grid_connection"],
+    )
     over = dc_solar.cost_part.overnight.value * 1.3
     assert p["attrs"]["overnight_cost"] == pytest.approx(over, rel=1e-12)
-    assert p["attrs"]["fom_cost"] == pytest.approx(over * dc_solar.cost_part.fom_share.value, rel=1e-12)
+    assert p["attrs"]["fom_cost"] == pytest.approx(
+        over * dc_solar.cost_part.fom_share.value, rel=1e-12
+    )
     assert "dc_ac" not in p["missing"], "the declared ratio makes a DC price exact"
     assert any("DC/AC ratio (1.3)" in note for note in p["notes"])
-    assert p["scaled_by"] == {"column": "dc_ac_ratio", "value": 1.3, "technology": "solar-utility",
-                              "capacity_basis": "output_electric_dc"}, "TCU-05: recorded on apply"
+    assert p["scaled_by"] == {
+        "column": "dc_ac_ratio",
+        "value": 1.3,
+        "technology": "solar-utility",
+        "capacity_basis": "output_electric_dc",
+    }, "TCU-05: recorded on apply"
     A.stamp(n, p, approved_by="a@b")
     n.generators.at["pv", "dc_ac_ratio"] = 1.1
-    from services import provenance_graph as G  # provenance-graph 02: staleness moved to the graph
-    assert G.stale_entries(n, "Generator", "pv")["overnight_cost"]["stale"]["current"] == 1.1
+    from services import (
+        provenance_graph as G,
+    )  # provenance-graph 02: staleness moved to the graph
+
+    assert (
+        G.stale_entries(n, "Generator", "pv")["overnight_cost"]["stale"]["current"]
+        == 1.1
+    )
 
 
 @pytest.mark.parametrize("ratio", ["absent", float("nan"), 4.0, "abc"])
-def test_a_dc_reference_without_a_valid_ratio_is_a_typed_refusal_and_writes_nothing(dc_solar, ratio):
+def test_a_dc_reference_without_a_valid_ratio_is_a_typed_refusal_and_writes_nothing(
+    dc_solar, ratio
+):
     n = _net()
     if ratio != "absent":
-        n.generators["dc_ac_ratio"] = pd.Series(ratio, index=n.generators.index, dtype=object)
+        n.generators["dc_ac_ratio"] = pd.Series(
+            ratio, index=n.generators.index, dtype=object
+        )
     before = n.generators.copy()
     with pytest.raises(HTTPException) as exc:
-        A.plan(n, {}, "Generator", "pv", "solar-utility", 2030, confirm=list(A.CONFIRMATIONS))
+        A.plan(
+            n,
+            {},
+            "Generator",
+            "pv",
+            "solar-utility",
+            2030,
+            confirm=list(A.CONFIRMATIONS),
+        )
     assert exc.value.status_code == 422
     assert exc.value.detail["error_kind"] == "dc_ac_ratio_missing"
     assert "DC/AC ratio" in exc.value.detail["message"]
@@ -528,22 +748,36 @@ def test_an_ac_reference_ignores_a_declared_ratio_and_still_asks_dc_ac():
 
 
 def test_the_routes_and_the_chat_card_refuse_a_dc_reference_without_a_ratio_typed(
-        client, install_network, dc_solar):
+    client, install_network, dc_solar
+):
     """Fail-closed at each catching site: the typed 422 reaches the route and the tool, nothing written."""
     from harness import edit_card
 
     n = install_network(_net())
     before = n.generators.copy()
-    pv = {"component_class": "Generator", "name": "pv", "technology": "solar-utility",
-          "projection_year": 2030, "confirm": list(A.CONFIRMATIONS)}
+    pv = {
+        "component_class": "Generator",
+        "name": "pv",
+        "technology": "solar-utility",
+        "projection_year": 2030,
+        "confirm": list(A.CONFIRMATIONS),
+    }
     with pytest.raises(HTTPException) as exc:
         edit_card.preview("apply_library_reference", dict(pv))
     assert exc.value.detail["error_kind"] == "dc_ac_ratio_missing"
     said = exc.value.detail["message"]
-    assert said == ("This cost is priced per MW of DC module rating, and Capacity is the AC rating: "
-                    "set the generator's DC/AC ratio first (not declared).")
-    for r in (client.post(PREVIEW, json=pv), client.post(f"{ROUTE}/apply", json={**pv, "digest": "x"})):
-        assert r.status_code == 422 and r.json()["detail"]["error_kind"] == "dc_ac_ratio_missing", r.text
+    assert said == (
+        "This cost is priced per MW of DC module rating, and Capacity is the AC rating: "
+        "set the generator's DC/AC ratio first (not declared)."
+    )
+    for r in (
+        client.post(PREVIEW, json=pv),
+        client.post(f"{ROUTE}/apply", json={**pv, "digest": "x"}),
+    ):
+        assert (
+            r.status_code == 422
+            and r.json()["detail"]["error_kind"] == "dc_ac_ratio_missing"
+        ), r.text
     assert n.generators.equals(before)
 
 

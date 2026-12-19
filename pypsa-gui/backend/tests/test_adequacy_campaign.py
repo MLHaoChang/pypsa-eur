@@ -10,6 +10,7 @@ The two properties that matter: the estimates are the ENGINES' own promises
 (a budget built on restated constants lies the moment one of them moves), and
 a study that fails to start does not burn budget.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -153,12 +154,12 @@ def test_a_study_that_would_overrun_is_refused_with_the_numbers():
 def test_a_study_that_exactly_fits_is_allowed():
     C.start("x", 10)
     C.record("frontier", 8)
-    C.check("margin_loop", 2)          # must not raise
+    C.check("margin_loop", 2)  # must not raise
 
 
 def test_the_gate_is_inert_with_no_campaign_running():
     """A single study asked for directly is not a campaign."""
-    C.check("frontier", 10_000)        # must not raise
+    C.check("frontier", 10_000)  # must not raise
     assert C.record("frontier", 12) is None
 
 
@@ -198,15 +199,15 @@ def test_the_frontier_costs_one_solve_per_target_plus_its_restore():
     route's own budget excludes, so the worst case is targets + 1.
     """
     n = _network()
-    assert C.estimate_solves(n, "frontier",
-                             targets_permyriad=[1.0, 2.0, 3.0]) == 4
+    assert C.estimate_solves(n, "frontier", targets_permyriad=[1.0, 2.0, 3.0]) == 4
 
 
 def test_the_frontier_default_matches_the_engine_not_a_restated_constant():
     from services.adequacy.frontier import DEFAULT_TARGETS_PERMYRIAD
 
-    assert C.estimate_solves(_network(), "frontier") == len(
-        DEFAULT_TARGETS_PERMYRIAD) + 1
+    assert (
+        C.estimate_solves(_network(), "frontier") == len(DEFAULT_TARGETS_PERMYRIAD) + 1
+    )
 
 
 def test_a_loop_costs_its_own_budget_plus_the_closing_restore():
@@ -229,8 +230,10 @@ def test_the_margin_loop_pays_for_its_probe_as_well():
     """
     n = _network()
     assert C.estimate_solves(n, "margin_loop", max_solves=3) == 5
-    assert (C.estimate_solves(n, "margin_loop", max_solves=3)
-            == C.estimate_solves(n, "coupling_loop", max_solves=3) + 1)
+    assert (
+        C.estimate_solves(n, "margin_loop", max_solves=3)
+        == C.estimate_solves(n, "coupling_loop", max_solves=3) + 1
+    )
 
 
 def _sweep_network():
@@ -239,15 +242,28 @@ def _sweep_network():
     n.add("Bus", "B2")
     n.add("Load", "L2", bus="B2", p_set=10.0)
     for i in range(3):
-        n.add("Link", f"link{i}", bus0="B1", bus1="B2", carrier="hydrogen",
-              p_nom=50.0, outage_rate_value=0.05, mttr_hours=40.0)
+        n.add(
+            "Link",
+            f"link{i}",
+            bus0="B1",
+            bus1="B2",
+            carrier="hydrogen",
+            p_nom=50.0,
+            outage_rate_value=0.05,
+            mttr_hours=40.0,
+        )
     return n
 
 
 _SCENARIOS = [
-    {"id": f"s{i}", "name": f"s{i}", "kind": "parametric",
-     "frequency_per_year": 0.1, "electrical_load_multiplier": 1.1,
-     "renewable_availability_multiplier": 1.0}
+    {
+        "id": f"s{i}",
+        "name": f"s{i}",
+        "kind": "parametric",
+        "frequency_per_year": 0.1,
+        "electrical_load_multiplier": 1.1,
+        "renewable_availability_multiplier": 1.0,
+    }
     for i in range(2)
 ]
 
@@ -264,20 +280,27 @@ def test_the_sweep_charges_each_sweeps_base_and_closing_re_solve():
     k = len(class_b_contingencies(n))
     assert k == 3
     assert C.estimate_solves(n, "fmea_sweep") == k + 2
-    assert C.estimate_solves(n, "fmea_sweep", scenarios=_SCENARIOS) == \
-        (k + 2) + (len(_SCENARIOS) + 2)
+    assert C.estimate_solves(n, "fmea_sweep", scenarios=_SCENARIOS) == (k + 2) + (
+        len(_SCENARIOS) + 2
+    )
     bare = _network()
     assert C.estimate_solves(bare, "fmea_sweep") == 0
-    assert C.estimate_solves(bare, "fmea_sweep", scenarios=_SCENARIOS) == \
-        len(_SCENARIOS) + 2
+    assert (
+        C.estimate_solves(bare, "fmea_sweep", scenarios=_SCENARIOS)
+        == len(_SCENARIOS) + 2
+    )
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("with_links,scenarios", [
-    (True, []), (True, _SCENARIOS), (False, _SCENARIOS),
-])
-def test_the_sweep_estimate_matches_a_counted_run(
-        monkeypatch, with_links, scenarios):
+@pytest.mark.parametrize(
+    "with_links,scenarios",
+    [
+        (True, []),
+        (True, _SCENARIOS),
+        (False, _SCENARIOS),
+    ],
+)
+def test_the_sweep_estimate_matches_a_counted_run(monkeypatch, with_links, scenarios):
     """The estimate is the engine's promise — pin it against real solves."""
     import queue
 

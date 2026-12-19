@@ -6,6 +6,7 @@
   each step (renewable and load families only), where they used to sample;
 * partial-year windows stay sliced by month-day-hour.
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -79,7 +80,9 @@ def test_non_leap_weather_onto_a_leap_target_is_still_refused():
 
 def test_a_run_with_a_different_step_is_refused_by_name():
     s = _year_series()
-    week = lambda start, freq: pd.date_range(start, periods=56 if freq == "3h" else 28, freq=freq)
+    week = lambda start, freq: pd.date_range(
+        start, periods=56 if freq == "3h" else 28, freq=freq
+    )
     snaps = week("2023-01-02", "3h").append(week("2023-07-03", "6h"))
     with pytest.raises(ap.StepIrregularError):
         ap._align_to_snapshots(s, snaps, family="renewable")
@@ -87,24 +90,47 @@ def test_a_run_with_a_different_step_is_refused_by_name():
 
 def test_a_lone_snapshot_between_equal_gaps_is_accepted():
     s = _year_series()
-    snaps = pd.DatetimeIndex(["2023-01-01 00:00", "2023-01-01 03:00", "2023-01-02 03:00",
-                              "2023-01-03 03:00", "2023-01-03 06:00"])
+    snaps = pd.DatetimeIndex(
+        [
+            "2023-01-01 00:00",
+            "2023-01-01 03:00",
+            "2023-01-02 03:00",
+            "2023-01-03 03:00",
+            "2023-01-03 06:00",
+        ]
+    )
     _, meta = ap._align_to_snapshots(s, snaps, family="renewable")
     assert meta["step_hours"] == 3
 
 
 def test_two_lone_snapshots_at_unequal_gaps_are_accepted():
     s = _year_series()
-    snaps = pd.DatetimeIndex(["2023-01-01 00:00", "2023-01-01 03:00", "2023-01-02 03:00",
-                              "2023-01-04 03:00", "2023-01-05 03:00", "2023-01-05 06:00"])
+    snaps = pd.DatetimeIndex(
+        [
+            "2023-01-01 00:00",
+            "2023-01-01 03:00",
+            "2023-01-02 03:00",
+            "2023-01-04 03:00",
+            "2023-01-05 03:00",
+            "2023-01-05 06:00",
+        ]
+    )
     _, meta = ap._align_to_snapshots(s, snaps, family="renewable")
     assert meta["step_hours"] == 3
 
 
 def test_four_snapshots_at_a_longer_step_are_still_refused():
     s = _year_series()
-    snaps = pd.DatetimeIndex(["2023-01-01 00:00", "2023-01-01 03:00", "2023-01-02 03:00",
-                              "2023-01-03 03:00", "2023-01-04 03:00", "2023-01-04 06:00"])
+    snaps = pd.DatetimeIndex(
+        [
+            "2023-01-01 00:00",
+            "2023-01-01 03:00",
+            "2023-01-02 03:00",
+            "2023-01-03 03:00",
+            "2023-01-04 03:00",
+            "2023-01-04 06:00",
+        ]
+    )
     with pytest.raises(ap.StepIrregularError):
         ap._align_to_snapshots(s, snaps, family="renewable")
 
@@ -112,18 +138,30 @@ def test_four_snapshots_at_a_longer_step_are_still_refused():
 def test_two_three_hourly_weeks_take_step_means_over_their_own_hours():
     s = _year_series()
     snaps = pd.date_range("2023-01-02", periods=56, freq="3h").append(
-        pd.date_range("2023-07-03", periods=56, freq="3h"))
+        pd.date_range("2023-07-03", periods=56, freq="3h")
+    )
     aligned, meta = ap._align_to_snapshots(s, snaps, family="renewable")
     assert meta["step_hours"] == 3 and meta["window"]["runs"] == 2
     for t in (snaps[0], snaps[60]):
-        assert aligned[t] == pytest.approx(float(s.loc[t:t + pd.Timedelta(hours=2)].mean()))
+        assert aligned[t] == pytest.approx(
+            float(s.loc[t : t + pd.Timedelta(hours=2)].mean())
+        )
 
 
-@pytest.mark.parametrize("nxt,ok", [("10:00", False), ("11:00", False), ("12:00", True)])
+@pytest.mark.parametrize(
+    "nxt,ok", [("10:00", False), ("11:00", False), ("12:00", True)]
+)
 def test_a_gap_between_runs_must_be_at_least_one_step(nxt, ok):
     s = _year_series()
-    snaps = pd.DatetimeIndex(["2023-01-01 00:00", "2023-01-01 03:00", "2023-01-01 06:00",
-                              f"2023-01-01 {nxt}", f"2023-01-01 {int(nxt[:2]) + 3}:00"])
+    snaps = pd.DatetimeIndex(
+        [
+            "2023-01-01 00:00",
+            "2023-01-01 03:00",
+            "2023-01-01 06:00",
+            f"2023-01-01 {nxt}",
+            f"2023-01-01 {int(nxt[:2]) + 3}:00",
+        ]
+    )
     if ok:
         _, meta = ap._align_to_snapshots(s, snaps, family="renewable")
         assert meta["step_hours"] == 3
@@ -134,11 +172,14 @@ def test_a_gap_between_runs_must_be_at_least_one_step(nxt, ok):
 
 def test_a_gap_of_exactly_one_step_is_one_run_and_hourly_runs_are_unchanged():
     s = _year_series()
-    snaps = pd.DatetimeIndex(["2023-01-01 00:00", "2023-01-01 03:00", "2023-01-01 09:00"])
+    snaps = pd.DatetimeIndex(
+        ["2023-01-01 00:00", "2023-01-01 03:00", "2023-01-01 09:00"]
+    )
     _, meta = ap._align_to_snapshots(s, snaps, family="renewable")
     assert meta["step_hours"] == 3
     hourly = pd.date_range("2023-01-02", periods=24, freq="h").append(
-        pd.date_range("2023-07-03", periods=24, freq="h"))
+        pd.date_range("2023-07-03", periods=24, freq="h")
+    )
     _, hmeta = ap._align_to_snapshots(s, hourly, family="renewable")
     assert "step_hours" not in hmeta and hmeta["window"]["runs"] == 2
 
@@ -159,7 +200,9 @@ def test_a_family_without_a_step_mean_is_refused_by_name():
 
 def test_a_step_across_the_spring_forward_hour_of_a_local_clock_is_refused():
     s = _year_series()
-    snaps = pd.date_range("2023-03-26 00:00", periods=8, freq="3h")  # 02:00 is skipped in Berlin
+    snaps = pd.date_range(
+        "2023-03-26 00:00", periods=8, freq="3h"
+    )  # 02:00 is skipped in Berlin
     with pytest.raises(ap.StepOverDstGapError):
         ap._align_to_snapshots(s, snaps, family="renewable", time_basis="Europe/Berlin")
 
@@ -171,13 +214,21 @@ def _project(client, install_network, stamp_year, steps="h", periods=8760):
     import pypsa
 
     n = pypsa.Network()
-    n.set_snapshots(pd.date_range(f"{stamp_year}-01-01", periods=periods, freq=steps, name="snapshot"))
+    n.set_snapshots(
+        pd.date_range(
+            f"{stamp_year}-01-01", periods=periods, freq=steps, name="snapshot"
+        )
+    )
     n.add("Bus", "B1", x=8.0, y=50.0)
     n.add("Carrier", "wind")
     n.add("Generator", "g_wind", bus="B1", carrier="wind", p_nom=10.0)
     install_network(n)
-    assert client.post("/api/projects/Horizon Farm",
-                       params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Horizon Farm", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     return "Horizon Farm"
 
 
@@ -187,8 +238,14 @@ def _generate(client, project, **extra):
 
     from services import solve_queue as sq
 
-    resp = client.post(f"/api/projects/{project}/profiles/generate", json={
-        "points": [{"id": "g_wind", "lon": 8.0, "lat": 50.0}], "technology": "wind", **extra})
+    resp = client.post(
+        f"/api/projects/{project}/profiles/generate",
+        json={
+            "points": [{"id": "g_wind", "lon": 8.0, "lat": 50.0}],
+            "technology": "wind",
+            **extra,
+        },
+    )
     assert resp.status_code in (200, 202), resp.text
     jid = resp.json()["id"]
     deadline = time.time() + 60
@@ -208,7 +265,9 @@ def test_generate_without_a_year_uses_the_snapshots_year(client, install_network
     assert (rec["weather_year"], rec["year_source"]) == (2023, "snapshots")
 
 
-def test_generate_with_future_snapshots_uses_the_last_completed_year(client, install_network):
+def test_generate_with_future_snapshots_uses_the_last_completed_year(
+    client, install_network
+):
     project = _project(client, install_network, 2041)
     rec = _generate(client, project)
     assert rec["year_source"] == "default"
@@ -221,11 +280,15 @@ def test_an_explicit_year_wins(client, install_network):
     assert (rec["weather_year"], rec["year_source"]) == (2019, "explicit")
 
 
-def test_applying_onto_three_hourly_snapshots_writes_the_step_means(client, install_network, session_ctx):
+def test_applying_onto_three_hourly_snapshots_writes_the_step_means(
+    client, install_network, session_ctx
+):
     project = _project(client, install_network, 2023, steps="3h", periods=2920)
     rec = _generate(client, project, year=2023)
-    resp = client.post(f"/api/projects/{project}/profiles/apply", json={
-        "job_id": rec["job_id"], "component": "g_wind", "time_basis": "UTC"})
+    resp = client.post(
+        f"/api/projects/{project}/profiles/apply",
+        json={"job_id": rec["job_id"], "component": "g_wind", "time_basis": "UTC"},
+    )
     assert resp.status_code == 200, resp.text
     stored = session_ctx(client).user_ts[("generators", "p_max_pu", "g_wind")]
     assert len(stored) == 2920
@@ -235,10 +298,16 @@ def test_applying_onto_three_hourly_snapshots_writes_the_step_means(client, inst
 def test_a_three_hourly_apply_is_not_reported_stale(client, install_network):
     project = _project(client, install_network, 2023, steps="3h", periods=2920)
     rec = _generate(client, project, year=2023)
-    resp = client.post(f"/api/projects/{project}/profiles/apply", json={
-        "job_id": rec["job_id"], "component": "g_wind", "time_basis": "UTC"})
+    resp = client.post(
+        f"/api/projects/{project}/profiles/apply",
+        json={"job_id": rec["job_id"], "component": "g_wind", "time_basis": "UTC"},
+    )
     assert resp.status_code == 200, resp.text
-    rows = {r["generator"]: r for r in client.get(
-        f"/api/projects/{project}/profiles/readiness").json()["generators"]}
+    rows = {
+        r["generator"]: r
+        for r in client.get(f"/api/projects/{project}/profiles/readiness").json()[
+            "generators"
+        ]
+    }
     assert rows["g_wind"]["profile"] == "generated"
     assert "stale_reason" not in rows["g_wind"]

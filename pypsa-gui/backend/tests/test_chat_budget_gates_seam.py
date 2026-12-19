@@ -29,6 +29,7 @@ The gate is checked against the P0-pinned `turn_ctx` — the project this turn
 would PERSIST to — not the live active context, so switching project mid-turn
 cannot move the turn onto another project's daily budget.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -43,6 +44,7 @@ from harness.providers import wiring as harness_wiring
 
 class _Ctx:
     """Stand-in for a ProjectContext; only its identity matters to the gate."""
+
     def __init__(self, name="P"):
         self.loaded_project = name
 
@@ -94,8 +96,9 @@ def test_the_daily_cap_is_off_at_zero(monkeypatch):
     """
     calls = []
     monkeypatch.setattr(harness_budget, "PYPSA_GUI_CHAT_DAILY_TOKEN_CAP", 0)
-    monkeypatch.setattr(harness_history, "_today_token_spend",
-                        lambda ctx: calls.append(ctx) or 10**9)
+    monkeypatch.setattr(
+        harness_history, "_today_token_spend", lambda ctx: calls.append(ctx) or 10**9
+    )
     assert _seam()(chat_service.ChatSession(), _Ctx()) is None
     assert calls == [], "the disabled cap still read the day's spend from disk"
 
@@ -137,8 +140,9 @@ def test_the_daily_cap_is_measured_against_the_context_it_was_given(monkeypatch)
     """
     seen = []
     monkeypatch.setattr(harness_budget, "PYPSA_GUI_CHAT_DAILY_TOKEN_CAP", 100)
-    monkeypatch.setattr(harness_history, "_today_token_spend",
-                        lambda ctx: (seen.append(ctx), 0)[1])
+    monkeypatch.setattr(
+        harness_history, "_today_token_spend", lambda ctx: (seen.append(ctx), 0)[1]
+    )
     pinned = _Ctx("the-pinned-one")
     _seam()(chat_service.ChatSession(), pinned)
     assert seen == [pinned]
@@ -152,8 +156,11 @@ def test_neither_cap_builds_an_sdk_client(monkeypatch, tmp_projects_dir):
     """
     chat_service._reset_sessions_for_tests()
     built = []
-    monkeypatch.setattr(harness_wiring, "_build_anthropic_client",
-                        lambda: (built.append(1), (None, "x"))[1])
+    monkeypatch.setattr(
+        harness_wiring,
+        "_build_anthropic_client",
+        lambda: (built.append(1), (None, "x"))[1],
+    )
     session = chat_service.ChatSession()
     session.usage_acc["output_tokens"] = chat_service.MAX_OUTPUT_TOKENS_PER_SESSION
     events = list(chat_service.run_turn(session, "hi", client=None))

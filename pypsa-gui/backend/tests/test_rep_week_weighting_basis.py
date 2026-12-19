@@ -26,6 +26,7 @@ columns, `_compute_loading_summary`'s choice of basis becomes load-bearing
 on real networks and must be re-examined. This test fails loudly at that
 moment instead of letting it pass unnoticed.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -51,8 +52,7 @@ def _annual_hourly_network() -> pypsa.Network:
     n.set_snapshots(idx)
     n.add("Bus", "B")
     n.add("Carrier", "gas")
-    n.add("Generator", "g", bus="B", carrier="gas", p_nom=100.0,
-          marginal_cost=10.0)
+    n.add("Generator", "g", bus="B", carrier="gas", p_nom=100.0, marginal_cost=10.0)
     n.add("Load", "L", bus="B", p_set=50.0)
     return n
 

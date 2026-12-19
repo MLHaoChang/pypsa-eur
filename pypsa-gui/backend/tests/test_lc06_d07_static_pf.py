@@ -23,6 +23,7 @@ resistance moves AB's loss by about 9 kW, and an NR stopped at x_tol 1e-3
 already fails both). The summary rounds to 2 decimals, so its values are
 compared at 0.005 + 1e-6.
 """
+
 import math
 import time
 
@@ -38,19 +39,25 @@ from tests.test_lc06_d05_foresight import seam  # noqa: F401
 from tests.test_loadflow_summary import SNAPSHOTS as LT07_SNAPSHOTS, _by_name, solved  # noqa: F401
 from tests.test_workflow_tools import helpers_state  # noqa: F401
 
-V_NOM = 110.0                       # kV, every bus
-S_BASE = 1.0                        # MVA, the per-unit base PyPSA's PF uses
-SLACK = 'A'
-LINES = {                           # name: (bus0, bus1, r ohm, x ohm, b siemens)
-    'AB': ('A', 'B', 2.0, 10.0, 0.0),
-    'BC': ('B', 'C', 3.0, 12.0, 0.0),
-    'AC': ('C', 'A', 4.0, 16.0, 1e-4),   # from the load end: terminal 1 (at A) carries the peak
+V_NOM = 110.0  # kV, every bus
+S_BASE = 1.0  # MVA, the per-unit base PyPSA's PF uses
+SLACK = "A"
+LINES = {  # name: (bus0, bus1, r ohm, x ohm, b siemens)
+    "AB": ("A", "B", 2.0, 10.0, 0.0),
+    "BC": ("B", "C", 3.0, 12.0, 0.0),
+    "AC": (
+        "C",
+        "A",
+        4.0,
+        16.0,
+        1e-4,
+    ),  # from the load end: terminal 1 (at A) carries the peak
 }
-LOADS = {                           # bus: (p MW per snapshot, q Mvar per snapshot)
-    'B': ([40.0, 20.0], [10.0, 5.0]),
-    'C': ([60.0, 30.0], [80.0, 40.0]),
+LOADS = {  # bus: (p MW per snapshot, q Mvar per snapshot)
+    "B": ([40.0, 20.0], [10.0, 5.0]),
+    "C": ([60.0, 30.0], [80.0, 40.0]),
 }
-BUSES = ['A', 'B', 'C']
+BUSES = ["A", "B", "C"]
 X_TOL = 1e-10
 V_TOL, FLOW_TOL = 1e-9, 1e-6
 SUMMARY_TOL = 0.005 + FLOW_TOL
@@ -58,25 +65,39 @@ SUMMARY_TOL = 0.005 + FLOW_TOL
 
 def network() -> pypsa.Network:
     n = pypsa.Network()
-    n.set_snapshots(pd.date_range('2030-01-01', periods=2, freq='h'))
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     for bus in BUSES:
-        n.add('Bus', bus, v_nom=V_NOM)
-    n.add('Carrier', 'grid')
-    n.add('Generator', 'Grid', bus=SLACK, carrier='grid', p_nom=500.0, marginal_cost=10.0, control='Slack')
+        n.add("Bus", bus, v_nom=V_NOM)
+    n.add("Carrier", "grid")
+    n.add(
+        "Generator",
+        "Grid",
+        bus=SLACK,
+        carrier="grid",
+        p_nom=500.0,
+        marginal_cost=10.0,
+        control="Slack",
+    )
     for name, (b0, b1, r, x, b) in LINES.items():
-        n.add('Line', name, bus0=b0, bus1=b1, r=r, x=x, b=b, s_nom=200.0)
+        n.add("Line", name, bus0=b0, bus1=b1, r=r, x=x, b=b, s_nom=200.0)
     for bus, (p, q) in LOADS.items():
-        n.add('Load', f'L{bus}', bus=bus, p_set=p, q_set=q)
+        n.add("Load", f"L{bus}", bus=bus, p_set=p, q_set=q)
     return n
 
 
 # ── the independent solve ────────────────────────────────────────────────
 
+
 def _admittances():
-    z_base = V_NOM ** 2 / S_BASE
+    z_base = V_NOM**2 / S_BASE
     out = {}
     for name, (b0, b1, r, x, b) in LINES.items():
-        out[name] = (BUSES.index(b0), BUSES.index(b1), 1.0 / complex(r / z_base, x / z_base), 1j * b * z_base)
+        out[name] = (
+            BUSES.index(b0),
+            BUSES.index(b1),
+            1.0 / complex(r / z_base, x / z_base),
+            1j * b * z_base,
+        )
     return out
 
 
@@ -89,7 +110,10 @@ def independent_pf(t: int) -> dict:
         Y[j, j] += y + ysh / 2
         Y[i, j] -= y
         Y[j, i] -= y
-    s_spec = np.array([0j] + [-complex(LOADS[bus][0][t], LOADS[bus][1][t]) / S_BASE for bus in BUSES[1:]])
+    s_spec = np.array(
+        [0j]
+        + [-complex(LOADS[bus][0][t], LOADS[bus][1][t]) / S_BASE for bus in BUSES[1:]]
+    )
 
     def voltages(z):
         th_b, th_c, v_b, v_c = z
@@ -102,7 +126,7 @@ def independent_pf(t: int) -> dict:
 
     # hybr may stop with "xtol too small" once it is at machine precision, so
     # the residual, not its success flag, is what certifies the solution.
-    sol = root(mismatch, [0.0, 0.0, 1.0, 1.0], method='hybr', tol=1e-14)
+    sol = root(mismatch, [0.0, 0.0, 1.0, 1.0], method="hybr", tol=1e-14)
     assert np.max(np.abs(mismatch(sol.x))) * S_BASE < 1e-9, sol.message
     V = voltages(sol.x)
     flows = {}
@@ -110,29 +134,43 @@ def independent_pf(t: int) -> dict:
         s0 = V[i] * np.conj((V[i] - V[j]) * y + V[i] * ysh / 2) * S_BASE
         s1 = V[j] * np.conj((V[j] - V[i]) * y + V[j] * ysh / 2) * S_BASE
         flows[name] = (s0, s1)
-    return {'v_mag': dict(zip(BUSES, np.abs(V))), 'flows': flows}
+    return {"v_mag": dict(zip(BUSES, np.abs(V))), "flows": flows}
 
 
 # ── the app's solve ──────────────────────────────────────────────────────
 
+
 def _frame(payload) -> pd.DataFrame:
-    return pd.DataFrame(payload['data'], index=payload['index'], columns=payload['columns'])
+    return pd.DataFrame(
+        payload["data"], index=payload["index"], columns=payload["columns"]
+    )
 
 
 def _run_ac_pf(session) -> dict:
-    frames = list(chat_service._dispatch_real_tool_call(
-        session, {'id': f'lc06-d07-{time.monotonic_ns()}', 'name': 'run_ac_pf_stage', 'input': {}}, []))
-    assert not [d for e, d in frames if e == 'tool_error'], frames
+    frames = list(
+        chat_service._dispatch_real_tool_call(
+            session,
+            {
+                "id": f"lc06-d07-{time.monotonic_ns()}",
+                "name": "run_ac_pf_stage",
+                "input": {},
+            },
+            [],
+        )
+    )
+    assert not [d for e, d in frames if e == "tool_error"], frames
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         state = chat_tools.get_simulation_status()
-        if not state.get('running') and str(state.get('condition', '')).startswith('ac_pf'):
+        if not state.get("running") and str(state.get("condition", "")).startswith(
+            "ac_pf"
+        ):
             return state
         time.sleep(0.2)
-    raise AssertionError(f'AC PF did not finish: {chat_tools.get_simulation_status()}')
+    raise AssertionError(f"AC PF did not finish: {chat_tools.get_simulation_status()}")
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(scope="module")
 def oracle():
     return [independent_pf(t) for t in range(2)]
 
@@ -141,18 +179,20 @@ def oracle():
 def pf(seam):
     solve = seam(network(), ac_pf_x_tol=X_TOL)
     lopf = solve()
-    assert lopf['status'] == 'completed' and lopf['condition'] == 'optimal'
+    assert lopf["status"] == "completed" and lopf["condition"] == "optimal"
     state = _run_ac_pf(chat_tools._CHAT_SESSION.get())
-    assert state['status'] == 'completed' and state['condition'] == 'ac_pf_ok', state
-    status = chat_tools.get_results('ac_pf_status', source='ac_pf')
-    assert status['converged_count'] == status['total_snapshots'] == 2
-    assert status['slack_bus_used'] == SLACK
-    return {'p0': _frame(chat_tools.get_results('lines', source='ac_pf')),
-            'q0': _frame(chat_tools.get_results('line_reactive', source='ac_pf')),
-            'v_mag': _frame(chat_tools.get_results('voltages', source='ac_pf')),
-            'slack': _frame(chat_tools.get_results('generators', source='ac_pf')),
-            'losses': chat_tools.get_results('losses', source='ac_pf'),
-            'summary': chat_tools.get_loadflow_summary(source='ac_pf', limit=25)}
+    assert state["status"] == "completed" and state["condition"] == "ac_pf_ok", state
+    status = chat_tools.get_results("ac_pf_status", source="ac_pf")
+    assert status["converged_count"] == status["total_snapshots"] == 2
+    assert status["slack_bus_used"] == SLACK
+    return {
+        "p0": _frame(chat_tools.get_results("lines", source="ac_pf")),
+        "q0": _frame(chat_tools.get_results("line_reactive", source="ac_pf")),
+        "v_mag": _frame(chat_tools.get_results("voltages", source="ac_pf")),
+        "slack": _frame(chat_tools.get_results("generators", source="ac_pf")),
+        "losses": chat_tools.get_results("losses", source="ac_pf"),
+        "summary": chat_tools.get_loadflow_summary(source="ac_pf", limit=25),
+    }
 
 
 def _end_at(bus: str, name: str) -> int:
@@ -164,23 +204,31 @@ def test_the_independent_solve_closes_kcl_and_meets_the_100_mva_load(oracle):
     """The oracle's own check: at the load bus C the lines deliver exactly the
     load, 60 MW + j80 Mvar = 100 MVA (snapshot 0) and 30 + j40 = 50 (snapshot 1)."""
     for t, sol in enumerate(oracle):
-        into_c = -sum(sol['flows'][name][_end_at('C', name)] for name in ('BC', 'AC'))
-        assert (into_c.real, into_c.imag) == pytest.approx((LOADS['C'][0][t], LOADS['C'][1][t]), abs=FLOW_TOL)
-    assert abs(-sum(oracle[0]['flows'][name][_end_at('C', name)] for name in ('BC', 'AC'))) == pytest.approx(100.0, abs=FLOW_TOL)
+        into_c = -sum(sol["flows"][name][_end_at("C", name)] for name in ("BC", "AC"))
+        assert (into_c.real, into_c.imag) == pytest.approx(
+            (LOADS["C"][0][t], LOADS["C"][1][t]), abs=FLOW_TOL
+        )
+    assert abs(
+        -sum(oracle[0]["flows"][name][_end_at("C", name)] for name in ("BC", "AC"))
+    ) == pytest.approx(100.0, abs=FLOW_TOL)
 
 
 def test_bus_voltages_equal_the_independent_solve(pf, oracle):
     for t, sol in enumerate(oracle):
         for bus in BUSES:
-            assert pf['v_mag'].iloc[t][bus] == pytest.approx(sol['v_mag'][bus], abs=V_TOL)
-    assert pf['v_mag']['C'].iloc[0] < 0.95       # a real voltage drop, not the flat 1.0 of an LP
+            assert pf["v_mag"].iloc[t][bus] == pytest.approx(
+                sol["v_mag"][bus], abs=V_TOL
+            )
+    assert (
+        pf["v_mag"]["C"].iloc[0] < 0.95
+    )  # a real voltage drop, not the flat 1.0 of an LP
 
 
 def test_line_flows_at_bus0_equal_the_independent_solve(pf, oracle):
     for t, sol in enumerate(oracle):
-        for name, (s0, _s1) in sol['flows'].items():
-            assert pf['p0'].iloc[t][name] == pytest.approx(s0.real, abs=FLOW_TOL)
-            assert pf['q0'].iloc[t][name] == pytest.approx(s0.imag, abs=FLOW_TOL)
+        for name, (s0, _s1) in sol["flows"].items():
+            assert pf["p0"].iloc[t][name] == pytest.approx(s0.real, abs=FLOW_TOL)
+            assert pf["q0"].iloc[t][name] == pytest.approx(s0.imag, abs=FLOW_TOL)
 
 
 def test_both_terminals_close_kcl_at_the_100_mva_load_bus(pf, oracle):
@@ -189,17 +237,18 @@ def test_both_terminals_close_kcl_at_the_100_mva_load_bus(pf, oracle):
     they equal the oracle, and the terminals at C (bus1 of BC, bus0 of AC) sum
     to the 100 MVA load."""
     from services.pypsa_service import PyPSAService
-    flow = PyPSAService.get_solver_state()['ac_pf_results']
+
+    flow = PyPSAService.get_solver_state()["ac_pf_results"]
 
     def line(attr):
-        return flow[f'lines_t.{attr}']
+        return flow[f"lines_t.{attr}"]
 
     for t, sol in enumerate(oracle):
-        for name, (_s0, s1) in sol['flows'].items():
-            assert line('p1')[name].iloc[t] == pytest.approx(s1.real, abs=FLOW_TOL)
-            assert line('q1')[name].iloc[t] == pytest.approx(s1.imag, abs=FLOW_TOL)
-    p_c = -sum(line(f'p{_end_at("C", name)}')[name].iloc[0] for name in ('BC', 'AC'))
-    q_c = -sum(line(f'q{_end_at("C", name)}')[name].iloc[0] for name in ('BC', 'AC'))
+        for name, (_s0, s1) in sol["flows"].items():
+            assert line("p1")[name].iloc[t] == pytest.approx(s1.real, abs=FLOW_TOL)
+            assert line("q1")[name].iloc[t] == pytest.approx(s1.imag, abs=FLOW_TOL)
+    p_c = -sum(line(f"p{_end_at('C', name)}")[name].iloc[0] for name in ("BC", "AC"))
+    q_c = -sum(line(f"q{_end_at('C', name)}")[name].iloc[0] for name in ("BC", "AC"))
     assert (p_c, q_c) == pytest.approx((60.0, 80.0), abs=FLOW_TOL)
     assert math.hypot(p_c, q_c) == pytest.approx(100.0, abs=FLOW_TOL)
 
@@ -207,52 +256,73 @@ def test_both_terminals_close_kcl_at_the_100_mva_load_bus(pf, oracle):
 def test_losses_and_the_slack_equal_the_independent_solve(pf, oracle):
     """Per-line loss p0 + p1 (MW x 1 h weights = MWh), and the slack generator
     supplies load plus losses in every snapshot."""
-    loss = {name: [(sol['flows'][name][0] + sol['flows'][name][1]).real for sol in oracle] for name in LINES}
-    by_branch = {r['name']: r for r in pf['losses']['by_branch']}
+    loss = {
+        name: [(sol["flows"][name][0] + sol["flows"][name][1]).real for sol in oracle]
+        for name in LINES
+    }
+    by_branch = {r["name"]: r for r in pf["losses"]["by_branch"]}
     for name, per_t in loss.items():
-        assert by_branch[name]['loss_mwh'] == pytest.approx(sum(per_t), abs=FLOW_TOL)
-        assert by_branch[name]['peak_mw'] == pytest.approx(max(per_t), abs=FLOW_TOL)
-    assert pf['losses']['total_mwh'] == pytest.approx(sum(map(sum, loss.values())), abs=FLOW_TOL)
+        assert by_branch[name]["loss_mwh"] == pytest.approx(sum(per_t), abs=FLOW_TOL)
+        assert by_branch[name]["peak_mw"] == pytest.approx(max(per_t), abs=FLOW_TOL)
+    assert pf["losses"]["total_mwh"] == pytest.approx(
+        sum(map(sum, loss.values())), abs=FLOW_TOL
+    )
     for t in range(2):
         demand = sum(p[t] for p, _q in LOADS.values())
-        assert pf['slack'].iloc[t]['Grid'] == pytest.approx(demand + sum(v[t] for v in loss.values()), abs=FLOW_TOL)
+        assert pf["slack"].iloc[t]["Grid"] == pytest.approx(
+            demand + sum(v[t] for v in loss.values()), abs=FLOW_TOL
+        )
 
 
 def test_the_summary_ranks_on_the_independent_apparent_power(pf, oracle):
-    out = pf['summary']
-    assert out['status'] == 'ok' and out['source'] == 'ac_pf'
-    assert out['claims']['full_ac_thermal_compliance'] is False
+    out = pf["summary"]
+    assert out["status"] == "ok" and out["source"] == "ac_pf"
+    assert out["claims"]["full_ac_thermal_compliance"] is False
     rows = _by_name(out)
     for name in LINES:
-        peak = max(max(abs(s0), abs(s1)) for s0, s1 in (sol['flows'][name] for sol in oracle))
-        assert rows[name]['basis'] == 'ac_apparent_power'
-        assert rows[name]['peak_flow'] == pytest.approx(peak, abs=SUMMARY_TOL)
-        assert rows[name]['util_pct'] == pytest.approx(100 * peak / 200.0, abs=SUMMARY_TOL)
+        peak = max(
+            max(abs(s0), abs(s1)) for s0, s1 in (sol["flows"][name] for sol in oracle)
+        )
+        assert rows[name]["basis"] == "ac_apparent_power"
+        assert rows[name]["peak_flow"] == pytest.approx(peak, abs=SUMMARY_TOL)
+        assert rows[name]["util_pct"] == pytest.approx(
+            100 * peak / 200.0, abs=SUMMARY_TOL
+        )
 
 
 # ── the exact arithmetic on the LC-T07 weighted fixture ──────────────────
+
 
 def test_p60_q80_at_both_terminals_is_exactly_100_mva(solved):
     """L_hot (100 MVA): snapshot 0 carries 60 MW + j80 Mvar at both terminals;
     the other snapshots keep their active-only flows (|p| <= 30)."""
     from services.pypsa_service import PyPSAService
-    n = solved['network']
-    n.lines_t.p0.loc[LT07_SNAPSHOTS[0], 'L_hot'] = 60.0
-    n.lines_t.p1.loc[LT07_SNAPSHOTS[0], 'L_hot'] = -60.0
+
+    n = solved["network"]
+    n.lines_t.p0.loc[LT07_SNAPSHOTS[0], "L_hot"] = 60.0
+    n.lines_t.p1.loc[LT07_SNAPSHOTS[0], "L_hot"] = -60.0
     q0 = pd.DataFrame(0.0, index=LT07_SNAPSHOTS, columns=n.lines.index)
-    q0.loc[LT07_SNAPSHOTS[0], 'L_hot'] = 80.0
+    q0.loc[LT07_SNAPSHOTS[0], "L_hot"] = 80.0
     q1 = -q0
     PyPSAService.get_solver_state().update(
-        ac_pf_results={'lines_t.p0': n.lines_t.p0.copy(), 'lines_t.p1': n.lines_t.p1.copy(),
-                       'lines_t.q0': q0, 'lines_t.q1': q1,
-                       'transformers_t.p0': n.transformers_t.p0.copy(),
-                       'transformers_t.p1': n.transformers_t.p1.copy()},
+        ac_pf_results={
+            "lines_t.p0": n.lines_t.p0.copy(),
+            "lines_t.p1": n.lines_t.p1.copy(),
+            "lines_t.q0": q0,
+            "lines_t.q1": q1,
+            "transformers_t.p0": n.transformers_t.p0.copy(),
+            "transformers_t.p1": n.transformers_t.p1.copy(),
+        },
         ac_pf_convergence={str(s): True for s in LT07_SNAPSHOTS},
-        ac_pf_convergence_list=[{'snapshot': str(s), 'ok': True} for s in LT07_SNAPSHOTS],
-        ac_pf_converged_count=4, ac_pf_total_snapshots=4)
-    row = _by_name(lf.get_loadflow_summary(source='ac_pf', limit=25))['L_hot']
-    assert row['basis'] == 'ac_apparent_power'
-    assert row['peak_flow'] == 100.0
-    assert row['util_pct'] == 100.0
-    assert row['peak_at'] == str(LT07_SNAPSHOTS[0])
-    assert (row['h_at_limit'], row['h_over_limit']) == (1.0, 0.0)
+        ac_pf_convergence_list=[
+            {"snapshot": str(s), "ok": True} for s in LT07_SNAPSHOTS
+        ],
+        ac_pf_converged_count=4,
+        ac_pf_total_snapshots=4,
+    )
+    row = _by_name(lf.get_loadflow_summary(source="ac_pf", limit=25))["L_hot"]
+    assert row["basis"] == "ac_apparent_power"
+    assert row["peak_flow"] == 100.0
+    assert row["util_pct"] == 100.0
+    assert row["peak_at"] == str(LT07_SNAPSHOTS[0])
+    assert (row["h_at_limit"], row["h_over_limit"]) == (1.0, 0.0)

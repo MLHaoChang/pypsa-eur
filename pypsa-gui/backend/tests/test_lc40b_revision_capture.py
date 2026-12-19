@@ -7,6 +7,7 @@ mutation lock when a worker passes it); `dirty_state.hold` is a loop's own
 them: a bare `record["network_revision"] =` write in `services/` fails it.
 The per-reader stale banners are in `test_lc40b_reader_stale.py`.
 """
+
 from __future__ import annotations
 
 import re
@@ -56,9 +57,10 @@ class Ctx:
 
 # ── capture ──────────────────────────────────────────────────────────────
 
+
 def test_capture_stores_the_counter_on_the_record_and_returns_it():
     record = {"status": "running", "network_revision": None}
-    assert study_state.edited_since(record, revision=7) is None    # running: Unavailable
+    assert study_state.edited_since(record, revision=7) is None  # running: Unavailable
     assert dirty_state.capture(record, SimpleNamespace(network_revision=7)) == 7
     assert record["network_revision"] == 7
 
@@ -76,7 +78,7 @@ def test_capture_with_a_lock_reads_the_counter_while_the_lock_is_held():
     record = {"network_revision": None}
     assert dirty_state.capture(record, ctx, lock=lock) == 4
     assert ctx.reads == [True]
-    assert lock.held is False                                     # released after
+    assert lock.held is False  # released after
 
 
 def test_capture_waits_for_a_held_lock():
@@ -84,18 +86,23 @@ def test_capture_waits_for_a_held_lock():
     ctx = SimpleNamespace(network_revision=1)
     record = {"network_revision": None}
     lock.acquire()
-    worker = threading.Thread(target=dirty_state.capture, args=(record, ctx),
-                              kwargs={"lock": lock}, daemon=True)
+    worker = threading.Thread(
+        target=dirty_state.capture,
+        args=(record, ctx),
+        kwargs={"lock": lock},
+        daemon=True,
+    )
     worker.start()
     worker.join(0.3)
     assert worker.is_alive() and record["network_revision"] is None
-    ctx.network_revision = 2                                      # an edit under the lock
+    ctx.network_revision = 2  # an edit under the lock
     lock.release()
     worker.join(5.0)
     assert record["network_revision"] == 2
 
 
 # ── hold ─────────────────────────────────────────────────────────────────
+
 
 def test_hold_bumps_once_and_re_captures_so_only_other_studies_read_stale():
     ctx = SimpleNamespace(network_revision=5)
@@ -114,36 +121,45 @@ def test_hold_bumps_once_and_re_captures_so_only_other_studies_read_stale():
 def test_hold_takes_no_lock():
     ctx = Ctx(0, RecordingLock())
     dirty_state.hold({"network_revision": None}, ctx)
-    assert ctx.reads and not any(ctx.reads)                       # read, lock untouched
+    assert ctx.reads and not any(ctx.reads)  # read, lock untouched
 
 
 # ── study/runner.py: captured before the thread starts ──────────────────
 
+
 def test_the_decision_study_record_holds_its_revision_before_the_thread_starts(
-        client, api_project, studies_on, fake, monkeypatch):
+    client, api_project, studies_on, fake, monkeypatch
+):
     seen = []
     real_start = threading.Thread.start
 
     def start(self):
         if self.name.startswith("decision-study-"):
             # The record reaches the worker through the target lambda's closure.
-            cells = dict(zip(self._target.__code__.co_freevars,
-                             (c.cell_contents for c in self._target.__closure__ or ())))
+            cells = dict(
+                zip(
+                    self._target.__code__.co_freevars,
+                    (c.cell_contents for c in self._target.__closure__ or ()),
+                )
+            )
             assert "worker_args" in cells, f"the study thread's target changed: {cells}"
             seen.append(cells["worker_args"]["record"]["network_revision"])
         return real_start(self)
 
     monkeypatch.setattr(threading.Thread, "start", start)
     sid = _setup(client, api_project, "lc40b-start")
-    r = client.post(f"/api/projects/lc40b-start/studies/{sid}/run",
-                    json={"fidelity": "quick_screen"})
+    r = client.post(
+        f"/api/projects/lc40b-start/studies/{sid}/run",
+        json={"fidelity": "quick_screen"},
+    )
     assert r.status_code == 202, r.text
     assert len(seen) == 1 and isinstance(seen[0], int), seen
     assert wait_run(client, "lc40b-start", sid)["status"] == "done"
 
 
 def test_the_decision_study_record_holds_its_revision_when_it_enters_the_registry(
-        client, api_project, studies_on, fake, monkeypatch):
+    client, api_project, studies_on, fake, monkeypatch
+):
     """A reader of the registry never sees `network_revision` None.
 
     The capture must come before the registry insert, not just before the
@@ -169,8 +185,10 @@ def test_the_decision_study_record_holds_its_revision_when_it_enters_the_registr
 
     monkeypatch.setattr(R, "base_context", base_context)
     sid = _setup(client, api_project, "lc40b-insert")
-    r = client.post(f"/api/projects/lc40b-insert/studies/{sid}/run",
-                    json={"fidelity": "quick_screen"})
+    r = client.post(
+        f"/api/projects/lc40b-insert/studies/{sid}/run",
+        json={"fidelity": "quick_screen"},
+    )
     assert r.status_code == 202, r.text
     assert wait_run(client, "lc40b-insert", sid)["status"] == "done"
     assert seen and isinstance(seen[0], int), seen
@@ -184,25 +202,32 @@ def test_the_decision_study_record_holds_its_revision_when_it_enters_the_registr
 CAPTURE_RE = re.compile(
     r'\["network_revision"\]\s*=(?!=)'
     r'|"network_revision":\s*dirty_state\.revision'
-    r'|\bnetwork_revision\s*=\s*dirty_state\.revision\(')
+    r"|\bnetwork_revision\s*=\s*dirty_state\.revision\("
+)
 
 # (path under services/, stripped line) -> why it stays. Every entry matches
 # CAPTURE_RE (checked below), so none is dead.
 ALLOWLIST = {
-    ("adequacy/mc_loop_runner.py", "network_revision = dirty_state.revision()"):
-        "no worker: it reads the active ctx inside PyPSAService.get_lock() while "
-        "snapshotting, into a local stored later, and calls revision() with no ctx",
-    ("network_undo.py", '"network_revision": dirty_state.revision(),'):
-        "the undo-status payload the hub polls, not a study record",
+    (
+        "adequacy/mc_loop_runner.py",
+        "network_revision = dirty_state.revision()",
+    ): "no worker: it reads the active ctx inside PyPSAService.get_lock() while "
+    "snapshotting, into a local stored later, and calls revision() with no ctx",
+    (
+        "network_undo.py",
+        '"network_revision": dirty_state.revision(),',
+    ): "the undo-status payload the hub polls, not a study record",
 }
 
 
 # Captures CAPTURE_RE cannot tell from a reader's `revision = dirty_state.revision()`,
 # kept out of the helper on purpose; each is checked to still read as listed.
 OUT_OF_SCOPE = {
-    ("chat_tools.py", "revision = dirty_state.revision()"):
-        "the chat entry's campaign read before start() (site 10): a second capture of "
-        "the study the record already captures; option C, out of scope (LC40B-SCOPE-1)",
+    (
+        "chat_tools.py",
+        "revision = dirty_state.revision()",
+    ): "the chat entry's campaign read before start() (site 10): a second capture of "
+    "the study the record already captures; option C, out of scope (LC40B-SCOPE-1)",
 }
 
 # Runners whose record captures no revision at all (path -> why, and what fixes it).
@@ -227,28 +252,37 @@ def test_no_runner_captures_the_revision_outside_the_helper():
 
 @pytest.mark.parametrize(("rel", "line"), list(ALLOWLIST))
 def test_each_allowlist_entry_is_a_guard_hit(rel, line):
-    assert CAPTURE_RE.search(line), f"{rel}: the guard never flags {line!r}; drop the entry"
+    assert CAPTURE_RE.search(line), (
+        f"{rel}: the guard never flags {line!r}; drop the entry"
+    )
 
 
 @pytest.mark.parametrize(("rel", "line"), [*ALLOWLIST, *OUT_OF_SCOPE])
 def test_each_allowlisted_read_is_still_there(rel, line):
     source = (SERVICES / rel).read_text(encoding="utf-8").splitlines()
-    assert line in [s.strip() for s in source], f"{rel}: drop or update its allowlist entry"
+    assert line in [s.strip() for s in source], (
+        f"{rel}: drop or update its allowlist entry"
+    )
 
 
 @pytest.mark.parametrize("rel", list(NO_CAPTURE))
 def test_each_runner_known_not_to_capture_still_does_not(rel):
     source = (SERVICES / rel).read_text(encoding="utf-8")
     captures = "dirty_state.capture(" in source or '"network_revision":' in source
-    assert not captures, f"{rel} captures now: drop its NO_CAPTURE entry ({NO_CAPTURE[rel]})"
+    assert not captures, (
+        f"{rel} captures now: drop its NO_CAPTURE entry ({NO_CAPTURE[rel]})"
+    )
 
 
-@pytest.mark.parametrize("planted", [
-    'record["network_revision"] = dirty_state.revision(study_ctx)',
-    'record["network_revision"] = dirty_state.bump_revision(study_ctx)',
-    '"network_revision": dirty_state.revision(ctx),',
-    'network_revision = dirty_state.revision(ctx)',
-])
+@pytest.mark.parametrize(
+    "planted",
+    [
+        'record["network_revision"] = dirty_state.revision(study_ctx)',
+        'record["network_revision"] = dirty_state.bump_revision(study_ctx)',
+        '"network_revision": dirty_state.revision(ctx),',
+        "network_revision = dirty_state.revision(ctx)",
+    ],
+)
 def test_a_planted_bare_capture_fails_the_guard(tmp_path, planted):
     runner = tmp_path / "adequacy" / "planted_runner.py"
     runner.parent.mkdir()

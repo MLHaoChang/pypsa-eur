@@ -10,6 +10,7 @@ billing, energy and value flows) lost the Link flows.
 Links are not PF branches: the grid bus, the site buses and any further port
 bus are separate sub-networks, each with its own slack generator.
 """
+
 import queue
 
 import numpy as np
@@ -23,8 +24,11 @@ from services.solver_service import SolverConfig
 LOAD = [4.0, 6.0, 5.0]
 
 
-def _hub(multi_period: bool = False, efficiency2: float | None = None,
-         user_p_set: float | None = None) -> pypsa.Network:
+def _hub(
+    multi_period: bool = False,
+    efficiency2: float | None = None,
+    user_p_set: float | None = None,
+) -> pypsa.Network:
     n = pypsa.Network()
     hours = pd.date_range("2030-01-01", periods=len(LOAD), freq="h")
     if multi_period:
@@ -36,9 +40,23 @@ def _hub(multi_period: bool = False, efficiency2: float | None = None,
         loads = LOAD
     for bus in ("grid", "site", "site2"):
         n.add("Bus", bus, v_nom=20.0)
-    n.add("Generator", "grid_import", bus="grid", p_nom=100, marginal_cost=10, control="Slack")
+    n.add(
+        "Generator",
+        "grid_import",
+        bus="grid",
+        p_nom=100,
+        marginal_cost=10,
+        control="Slack",
+    )
     # The site sub-network's slack: it takes the feeder's AC losses in the PF.
-    n.add("Generator", "site_backup", bus="site", p_nom=100, marginal_cost=200, control="Slack")
+    n.add(
+        "Generator",
+        "site_backup",
+        bus="site",
+        p_nom=100,
+        marginal_cost=200,
+        control="Slack",
+    )
     n.add("Link", "poc", bus0="grid", bus1="site", p_nom=50, efficiency=0.98)
     n.links["eh_role"] = "grid_import"
     n.add("Line", "feeder", bus0="site", bus1="site2", x=0.1, r=0.01, s_nom=50)
@@ -46,8 +64,15 @@ def _hub(multi_period: bool = False, efficiency2: float | None = None,
     if efficiency2 is not None:
         # efficiency2 > 0: an output port; < 0: an input port the Link draws from.
         n.add("Bus", "heat", v_nom=20.0)
-        n.add("Generator", "heat_balance", bus="heat", p_nom=100, p_min_pu=-1,
-              marginal_cost=0, control="Slack")
+        n.add(
+            "Generator",
+            "heat_balance",
+            bus="heat",
+            p_nom=100,
+            p_min_pu=-1,
+            marginal_cost=0,
+            control="Slack",
+        )
         n.links.loc["poc", "bus2"] = "heat"
         n.links.loc["poc", "efficiency2"] = efficiency2
     if user_p_set is not None:
@@ -61,8 +86,9 @@ def _feeder_loss(n) -> pd.Series:
 
 
 @pytest.mark.parametrize("multi_period", [False, True], ids=["flat", "multi_period"])
-@pytest.mark.parametrize("efficiency2", [None, 0.01, -0.01],
-                         ids=["two_port", "output_port2", "input_port2"])
+@pytest.mark.parametrize(
+    "efficiency2", [None, 0.01, -0.01], ids=["two_port", "output_port2", "input_port2"]
+)
 def test_ac_pf_keeps_the_lp_link_flow(multi_period, efficiency2):
     n = _hub(multi_period, efficiency2)
     ports = ["p0", "p1"] + (["p2"] if efficiency2 is not None else [])
@@ -78,7 +104,9 @@ def test_ac_pf_keeps_the_lp_link_flow(multi_period, efficiency2):
     assert out["ac_pf_converged_count"] == out["ac_pf_total_snapshots"]
     pf = out["ac_pf_results"]
     for p in ports:
-        np.testing.assert_allclose(pf[f"links_t.{p}"]["poc"], lp[p], atol=1e-9, err_msg=p)
+        np.testing.assert_allclose(
+            pf[f"links_t.{p}"]["poc"], lp[p], atol=1e-9, err_msg=p
+        )
         # PF-SAVE-1: every port's LP flow is kept, exactly, live and under lopf.
         pd.testing.assert_series_equal(n.links_t[p]["poc"], lp[p], check_exact=True)
         pd.testing.assert_series_equal(
@@ -90,9 +118,13 @@ def test_ac_pf_keeps_the_lp_link_flow(multi_period, efficiency2):
     # (the LP has none), never by the import.
     loss = pf["lines_t.p0"]["feeder"] + pf["lines_t.p1"]["feeder"]
     assert (loss > 0).all() and (loss < 0.01).all()
-    np.testing.assert_allclose(pf["generators_t.p"]["site_backup"] - lp_backup, loss, atol=1e-6)
+    np.testing.assert_allclose(
+        pf["generators_t.p"]["site_backup"] - lp_backup, loss, atol=1e-6
+    )
     # PF-SAVE-1: the live network keeps the LP dispatch, not the flow's.
-    pd.testing.assert_series_equal(n.generators_t.p["site_backup"], lp_backup, check_exact=True)
+    pd.testing.assert_series_equal(
+        n.generators_t.p["site_backup"], lp_backup, check_exact=True
+    )
     # The dispatch fix is reverted, so the next LOPF is not pinned.
     assert "poc" not in n.links_t.p_set.columns
 
@@ -128,7 +160,8 @@ def test_poc_import_read_after_the_ac_pf_equals_the_lp(reset_backend):
     assert (lp_import > 1).all()
 
     out = run_ac_pf_stage(n, cfg, queue.Queue())
-    sim_router._state.update(lopf_results=out["lopf_results"],
-                             ac_pf_results=out["ac_pf_results"])
+    sim_router._state.update(
+        lopf_results=out["lopf_results"], ac_pf_results=out["ac_pf_results"]
+    )
 
     pd.testing.assert_series_equal(poc_import(), lp_import, atol=1e-9)

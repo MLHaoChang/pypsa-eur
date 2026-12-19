@@ -42,8 +42,10 @@ def main():
     for name in RED:
         for kind in ("conversation_context", "operation", "ui_action"):
             node = f"tests/assurance_acceptance/test_p1_replay.py::{name}[{kind}]"
-            rc = pytest.main(["-q", "-p", "no:cacheprovider", "-W", "ignore", "--no-header", node],
-                             plugins=[SkipComparison()])
+            rc = pytest.main(
+                ["-q", "-p", "no:cacheprovider", "-W", "ignore", "--no-header", node],
+                plugins=[SkipComparison()],
+            )
             print(f"{node}: {'killed' if rc != 0 else 'SURVIVED'}", file=sys.stderr)
             if rc == 0:
                 survivors.append(node)

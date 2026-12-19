@@ -15,6 +15,7 @@ Stores are billed on `e_nom` (MWh of energy capacity), not `p_nom` — a walk
 that reached for the power field would silently contribute zero here, which
 is exactly the failure this pins.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -44,11 +45,17 @@ def _network_with_costly_store() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Carrier", "h2")
     n.add("Load", "L", bus="A", p_set=50.0)
-    n.add("Generator", "g", bus="A", carrier="gas", p_nom=500.0,
-          marginal_cost=10.0)
+    n.add("Generator", "g", bus="A", carrier="gas", p_nom=500.0, marginal_cost=10.0)
     # The asset under test: fixed size, real capital_cost, billed on e_nom.
-    n.add("Store", "S", bus="A", carrier="h2", e_nom=STORE_E_NOM,
-          e_nom_extendable=False, capital_cost=STORE_CAPITAL_COST)
+    n.add(
+        "Store",
+        "S",
+        bus="A",
+        carrier="h2",
+        e_nom=STORE_E_NOM,
+        e_nom_extendable=False,
+        capital_cost=STORE_CAPITAL_COST,
+    )
     return n
 
 
@@ -109,7 +116,8 @@ def test_an_extendable_store_is_also_counted():
     # zero — which made this test vacuous until the `built > 0` guard below
     # caught it. Alternate cheap/expensive hours so shifting 1 MWh saves 99.
     n.generators_t.marginal_cost = pd.DataFrame(
-        {"g": [1.0, 100.0, 1.0, 100.0]}, index=n.snapshots)
+        {"g": [1.0, 100.0, 1.0, 100.0]}, index=n.snapshots
+    )
     n.optimize(solver_name="highs")
 
     built = float(n.stores.at["S", "e_nom_opt"])

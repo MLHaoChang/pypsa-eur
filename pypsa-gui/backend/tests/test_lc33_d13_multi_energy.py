@@ -25,6 +25,7 @@ Live solves always capture per-Load slacks, so both cases report
 `per_load_slack`; the dedicated-bus roll-up path is not reached from the seam.
 All data are integers or 0.6 multiples; the shed is an LP vertex: 1e-6 MWh.
 """
+
 import time
 
 import pandas as pd
@@ -41,19 +42,31 @@ AC_MW, GAS_MW = 50.0, 80.0
 ELY_MW, ELY_EFF = 50.0, 0.6
 
 
-def hub(h2_mw: float, *, shared: bool, ac_mw: float = AC_MW, gas_mw: float = GAS_MW) -> pypsa.Network:
+def hub(
+    h2_mw: float, *, shared: bool, ac_mw: float = AC_MW, gas_mw: float = GAS_MW
+) -> pypsa.Network:
     n = pypsa.Network()
-    n.set_snapshots(pd.date_range('2030-01-01', periods=HOURS, freq='h'))
+    n.set_snapshots(pd.date_range("2030-01-01", periods=HOURS, freq="h"))
     n.snapshot_weightings.loc[:, :] = 1.0
-    for c in ('AC', 'H2', 'gas'):
-        n.add('Carrier', c)
-    n.add('Bus', 'hub', carrier='AC')
+    for c in ("AC", "H2", "gas"):
+        n.add("Carrier", c)
+    n.add("Bus", "hub", carrier="AC")
     if not shared:
-        n.add('Bus', 'h2', carrier='H2')
-        n.add('Link', 'electrolyser', bus0='hub', bus1='h2', p_nom=ELY_MW, efficiency=ELY_EFF, carrier='H2')
-    n.add('Load', 'l_elec', bus='hub', carrier='AC', p_set=ac_mw)
-    n.add('Load', 'l_h2', bus='hub' if shared else 'h2', carrier='H2', p_set=h2_mw)
-    n.add('Generator', 'gas', bus='hub', carrier='gas', p_nom=gas_mw, marginal_cost=20.0)
+        n.add("Bus", "h2", carrier="H2")
+        n.add(
+            "Link",
+            "electrolyser",
+            bus0="hub",
+            bus1="h2",
+            p_nom=ELY_MW,
+            efficiency=ELY_EFF,
+            carrier="H2",
+        )
+    n.add("Load", "l_elec", bus="hub", carrier="AC", p_set=ac_mw)
+    n.add("Load", "l_h2", bus="hub" if shared else "h2", carrier="H2", p_set=h2_mw)
+    n.add(
+        "Generator", "gas", bus="hub", carrier="gas", p_nom=gas_mw, marginal_cost=20.0
+    )
     return n
 
 
@@ -64,26 +77,36 @@ def dedicated_h2_unmet(h2_mw: float) -> float:
 
 def sections(seam, n) -> dict:
     seam(n, voll=500.0)
-    frames = list(chat_service._dispatch_real_tool_call(
-        chat_tools._CHAT_SESSION.get(),
-        {'id': f'lc33-me-{time.monotonic_ns()}', 'name': 'run_eh_study',
-         'input': {'archetype': 'strong_grid', 'stages': ['apply_pack', 'ens_solve'],
-                   'pack_overrides': {'ens_cap_permyriad': 5000}}}, []))
-    assert not [d for e, d in frames if e == 'tool_error'], frames
+    frames = list(
+        chat_service._dispatch_real_tool_call(
+            chat_tools._CHAT_SESSION.get(),
+            {
+                "id": f"lc33-me-{time.monotonic_ns()}",
+                "name": "run_eh_study",
+                "input": {
+                    "archetype": "strong_grid",
+                    "stages": ["apply_pack", "ens_solve"],
+                    "pack_overrides": {"ens_cap_permyriad": 5000},
+                },
+            },
+            [],
+        )
+    )
+    assert not [d for e, d in frames if e == "tool_error"], frames
     deadline = time.monotonic() + 300
-    while chat_tools.get_adequacy_results('eh_study').get('status') == 'running':
-        assert time.monotonic() < deadline, 'EH study did not finish'
+    while chat_tools.get_adequacy_results("eh_study").get("status") == "running":
+        assert time.monotonic() < deadline, "EH study did not finish"
         time.sleep(0.2)
-    assert chat_tools.get_adequacy_results('eh_study')['status'] == 'done'
-    report = chat_tools.get_adequacy_results('eh_reference_design')
-    return (report.get('result') or report)['sections']
+    assert chat_tools.get_adequacy_results("eh_study")["status"] == "done"
+    report = chat_tools.get_adequacy_results("eh_reference_design")
+    return (report.get("result") or report)["sections"]
 
 
 def multi_energy(sections: dict) -> dict:
-    section = sections['multi_energy']
-    assert section['status'] == 'ok', section
-    payload = section['payload']
-    assert payload['attribution'] == 'per_load_slack' and payload['violations'] == []
+    section = sections["multi_energy"]
+    assert section["status"] == "ok", section
+    payload = section["payload"]
+    assert payload["attribution"] == "per_load_slack" and payload["violations"] == []
     return payload
 
 
@@ -92,29 +115,35 @@ def test_the_dedicated_oracle_by_hand():
     assert dedicated_h2_unmet(45.0) - dedicated_h2_unmet(40.0) == 10.0
 
 
-@pytest.mark.parametrize('h2_mw', [40.0, 45.0], ids=['h2_40', 'h2_45'])
+@pytest.mark.parametrize("h2_mw", [40.0, 45.0], ids=["h2_40", "h2_45"])
 def test_h2_unmet_on_its_own_bus_is_attributed_to_hydrogen_alone(seam, h2_mw):
     s = sections(seam, hub(h2_mw, shared=False))
     payload = multi_energy(s)
     hand = dedicated_h2_unmet(h2_mw)
-    assert payload['ens_by_carrier_mwh']['hydrogen'] == pytest.approx(hand, abs=MWH_TOL)
-    assert payload['ens_by_carrier_mwh']['electrical'] == 0.0
-    assert payload['ens_by_load_mwh'] == pytest.approx({'l_h2': hand}, abs=MWH_TOL)
+    assert payload["ens_by_carrier_mwh"]["hydrogen"] == pytest.approx(hand, abs=MWH_TOL)
+    assert payload["ens_by_carrier_mwh"]["electrical"] == 0.0
+    assert payload["ens_by_load_mwh"] == pytest.approx({"l_h2": hand}, abs=MWH_TOL)
     # The electrical ENS target counts the AC bus only.
-    assert s['target']['payload']['system']['achieved_ens_mwh'] == 0.0
+    assert s["target"]["payload"]["system"]["achieved_ens_mwh"] == 0.0
 
 
 SHARED_AC_MW, SHARED_GAS_MW = 5.0, 30.0
 
 
 def test_a_shared_bus_reports_the_forced_h2_shed_and_its_readers_agree(seam):
-    payload = multi_energy(sections(seam, hub(40.0, shared=True, ac_mw=SHARED_AC_MW, gas_mw=SHARED_GAS_MW)))
+    payload = multi_energy(
+        sections(seam, hub(40.0, shared=True, ac_mw=SHARED_AC_MW, gas_mw=SHARED_GAS_MW))
+    )
     short = SHARED_AC_MW + 40.0 - SHARED_GAS_MW
     total, h2_floor = HOURS * short, HOURS * (short - SHARED_AC_MW)
     assert (total, h2_floor) == (30.0, 20.0)
-    by_carrier, by_load = payload['ens_by_carrier_mwh'], payload['ens_by_load_mwh']
-    assert by_carrier['hydrogen'] >= h2_floor - MWH_TOL
-    assert by_carrier['hydrogen'] == pytest.approx(by_load.get('l_h2', 0.0), abs=MWH_TOL)
-    assert by_carrier.get('electrical', 0.0) == pytest.approx(by_load.get('l_elec', 0.0), abs=MWH_TOL)
+    by_carrier, by_load = payload["ens_by_carrier_mwh"], payload["ens_by_load_mwh"]
+    assert by_carrier["hydrogen"] >= h2_floor - MWH_TOL
+    assert by_carrier["hydrogen"] == pytest.approx(
+        by_load.get("l_h2", 0.0), abs=MWH_TOL
+    )
+    assert by_carrier.get("electrical", 0.0) == pytest.approx(
+        by_load.get("l_elec", 0.0), abs=MWH_TOL
+    )
     assert sum(by_carrier.values()) == pytest.approx(total, abs=MWH_TOL)
     assert sum(by_load.values()) == pytest.approx(total, abs=MWH_TOL)

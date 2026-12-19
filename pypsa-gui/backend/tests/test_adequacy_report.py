@@ -9,6 +9,7 @@ targets (restore reverts load scalers, so a post-solve recomputation of the
 demand denominator would drift), and the capture computes the weighted
 achieved values at capture time.
 """
+
 from __future__ import annotations
 
 import queue
@@ -40,8 +41,12 @@ def _solve(n: pypsa.Network, **cfg_kw) -> dict:
     sink: dict = {}
     cfg = SolverConfig(voll=VOLL, **cfg_kw)
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(),
-        queue.SimpleQueue(), state_update=lambda **kw: sink.update(kw),
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: sink.update(kw),
     )
     assert status in ("ok", "optimal"), (status, condition)
     return sink
@@ -66,9 +71,11 @@ def test_binding_cap_yields_system_cap_report():
     shed_cost = sink["last_lost_load"]["lost_load_cost_eur"]
     objective = float(sink.get("objective") or n.objective)
     assert r.cost.total_system_cost_eur == pytest.approx(
-        objective - shed_cost, rel=1e-6)
+        objective - shed_cost, rel=1e-6
+    )
     assert r.energy.involuntary_mwh == pytest.approx(
-        sink["last_lost_load"]["lost_load_total_mwh"], rel=1e-9)
+        sink["last_lost_load"]["lost_load_total_mwh"], rel=1e-9
+    )
     assert r.energy.demand_response_mwh == 0.0
     assert r.target.zone_field_populated is False
 
@@ -106,6 +113,7 @@ def test_report_is_a_persisted_result_state_key():
 def test_endpoint_serves_204_then_200():
     import routers.results as R
     from routers.simulation import _state
+
     old = _state.get("adequacy_report")
     try:
         _state["adequacy_report"] = None
@@ -121,6 +129,7 @@ def test_endpoint_serves_204_then_200():
 
 
 # ── AA 21: a cost that was not established is None with a reason, never 0 ──
+
 
 def _bare_network(objective) -> pypsa.Network:
     """A one-bus network with no solve: `objective` is planted, not solved."""
@@ -149,8 +158,9 @@ def test_a_finite_objective_reports_its_cost_and_no_reason():
     """The other half of the invariant: a reason is set iff the cost is None."""
     from services.adequacy.report import build_adequacy_report
 
-    rep = build_adequacy_report(_bare_network(1234.5), SolverConfig(), {},
-                                {"lost_load_cost_eur": 34.5})
+    rep = build_adequacy_report(
+        _bare_network(1234.5), SolverConfig(), {}, {"lost_load_cost_eur": 34.5}
+    )
     assert rep["cost"]["total_system_cost_eur"] == pytest.approx(1200.0)
     assert rep["cost"]["total_system_cost_reason"] is None
 
@@ -163,8 +173,14 @@ def test_the_cost_block_refuses_a_reason_without_a_missing_cost_and_vice_versa()
     with pytest.raises(ValidationError):
         CostBlock(total_system_cost_eur=None, period_basis="single_period")
     with pytest.raises(ValidationError):
-        CostBlock(total_system_cost_eur=1.0, total_system_cost_reason="objective_not_finite",
-                  period_basis="single_period")
+        CostBlock(
+            total_system_cost_eur=1.0,
+            total_system_cost_reason="objective_not_finite",
+            period_basis="single_period",
+        )
     with pytest.raises(ValidationError):
-        CostBlock(total_system_cost_eur=None, total_system_cost_reason="something_else",
-                  period_basis="single_period")
+        CostBlock(
+            total_system_cost_eur=None,
+            total_system_cost_reason="something_else",
+            period_basis="single_period",
+        )

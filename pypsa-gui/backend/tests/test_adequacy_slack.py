@@ -15,6 +15,7 @@ real generator. These tests pin two things:
    slack convention inline again. The literals may exist ONLY in
    `services/adequacy/slack.py`.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -27,24 +28,31 @@ from services.adequacy import slack
 
 # ── the mask ───────────────────────────────────────────────────────────────
 
+
 def _gens(rows: dict[str, str]) -> pd.DataFrame:
     """rows: {generator_name: carrier}"""
     return pd.DataFrame({"carrier": list(rows.values())}, index=list(rows.keys()))
 
 
 def test_mask_selects_every_slack_spelling():
-    df = _gens({
-        "__voll_bus1": "load_shedding",      # current convention: prefix + carrier
-        "renamed_slack": "load_shedding",    # carrier only (drifted name)
-        "__voll_bus2": "gas",                # prefix only (drifted carrier)
-        "legacy_gen": "voll_slack",          # pre-restore netcdf from an old build
-        "voll_slack_bus3": "wind",           # legacy name prefix
-        "ocgt1": "gas",                      # real generators must NOT match
-        "load_shedder": "coal",              # name merely *containing* text ≠ prefix
-    })
+    df = _gens(
+        {
+            "__voll_bus1": "load_shedding",  # current convention: prefix + carrier
+            "renamed_slack": "load_shedding",  # carrier only (drifted name)
+            "__voll_bus2": "gas",  # prefix only (drifted carrier)
+            "legacy_gen": "voll_slack",  # pre-restore netcdf from an old build
+            "voll_slack_bus3": "wind",  # legacy name prefix
+            "ocgt1": "gas",  # real generators must NOT match
+            "load_shedder": "coal",  # name merely *containing* text ≠ prefix
+        }
+    )
     mask = slack.slack_generator_mask(df)
     assert list(df.index[mask]) == [
-        "__voll_bus1", "renamed_slack", "__voll_bus2", "legacy_gen", "voll_slack_bus3",
+        "__voll_bus1",
+        "renamed_slack",
+        "__voll_bus2",
+        "legacy_gen",
+        "voll_slack_bus3",
     ]
 
 
@@ -120,7 +128,9 @@ def test_no_inline_slack_tests_outside_slack_py():
             for lineno, line in enumerate(path.read_text().splitlines(), 1):
                 for pat in _FORBIDDEN:
                     if pat.search(line):
-                        offenders.append(f"{path.relative_to(_BACKEND)}:{lineno}: {line.strip()}")
+                        offenders.append(
+                            f"{path.relative_to(_BACKEND)}:{lineno}: {line.strip()}"
+                        )
     assert not offenders, (
         "Inline slack-convention tests found outside services/adequacy/slack.py "
         "— use SLACK_CARRIERS / slack_generator_mask / is_slack_carrier / "
@@ -129,12 +139,14 @@ def test_no_inline_slack_tests_outside_slack_py():
 
 
 def test_dsr_tier_is_slack_but_not_involuntary():
-    df = _gens({
-        "__voll_b1": "load_shedding",
-        "__dsr_b1": "demand_response",
-        "renamed_dsr": "demand_response",
-        "ocgt1": "gas",
-    })
+    df = _gens(
+        {
+            "__voll_b1": "load_shedding",
+            "__dsr_b1": "demand_response",
+            "renamed_dsr": "demand_response",
+            "ocgt1": "gas",
+        }
+    )
     both = slack.slack_generator_mask(df)
     assert list(df.index[both]) == ["__voll_b1", "__dsr_b1", "renamed_dsr"]
     invol = slack.involuntary_slack_mask(df)

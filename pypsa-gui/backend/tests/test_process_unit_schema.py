@@ -4,6 +4,7 @@ Grid-to-process ticket 02: the process unit in the asset schema, carriers and AP
 A process unit is a Link with `eh_process` set (design §2.1): bus0 the main input, bus1 the product, bus2..bus4
 other inputs. It may be committable, so the Link shares the Generator's unit-commitment rows. No solve change.
 """
+
 from __future__ import annotations
 
 import math
@@ -24,13 +25,22 @@ def test_link_declares_the_extra_ports():
     link = _link()
     for k in ("bus2", "bus3", "bus4"):
         assert link[k].kind == "bus" and not link[k].required
-        assert link[k].blank == "empty"          # an emptied port saves "" (no port)
+        assert link[k].blank == "empty"  # an emptied port saves "" (no port)
     for k in ("efficiency2", "efficiency3", "efficiency4"):
         assert k in link
 
 
-@pytest.mark.parametrize("key", ["min_up_time", "min_down_time", "ramp_limit_up", "ramp_limit_down",
-                                 "stand_by_cost", "start_up_cost"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "min_up_time",
+        "min_down_time",
+        "ramp_limit_up",
+        "ramp_limit_down",
+        "stand_by_cost",
+        "start_up_cost",
+    ],
+)
 def test_link_uc_fields_show_only_when_committable(key):
     assert _link()[key].reveal_when == {"committable": True}
     assert "committable" in _link() and _link()["committable"].reveal_when is None
@@ -45,14 +55,25 @@ def test_link_start_up_cost_is_read_only_with_a_note_to_ticket_03():
 def test_generator_and_link_share_the_uc_helper():
     gen = {f.key: f for f in F.fields_for("Generator")}
     link = _link()
-    for k in ("committable", "min_up_time", "min_down_time", "ramp_limit_up", "ramp_limit_down"):
+    for k in (
+        "committable",
+        "min_up_time",
+        "min_down_time",
+        "ramp_limit_up",
+        "ramp_limit_down",
+    ):
         assert gen[k].help == link[k].help and gen[k].reveal_when == link[k].reveal_when
 
 
 def test_process_columns_on_the_link():
     link = _link()
     assert link["eh_process"].kind == "bool"
-    assert link["criticality_tier"].options == ("safety", "process_critical", "process_flexible", "deferrable")
+    assert link["criticality_tier"].options == (
+        "safety",
+        "process_critical",
+        "process_flexible",
+        "deferrable",
+    )
     assert link["criticality_tier"].reveal_when == {"eh_process": True}
     assert link["throughput_unit"].derived and link["specific_energy_kwh_per_t"].derived
 
@@ -68,15 +89,17 @@ def test_bus_carries_unit_and_tonne_factor():
 
 def test_product_carriers_have_units():
     from services.carrier_catalog import CARRIER_CATALOG, PRODUCT_MWH_PER_T
-    assert CARRIER_CATALOG["NH3"]["unit"] == "MWh"                 # energy product, LHV (design D2)
+
+    assert CARRIER_CATALOG["NH3"]["unit"] == "MWh"  # energy product, LHV (design D2)
     for c in ("N2", "ore", "concentrate"):
-        assert CARRIER_CATALOG[c]["unit"] == "t"                   # material products
+        assert CARRIER_CATALOG[c]["unit"] == "t"  # material products
     assert PRODUCT_MWH_PER_T["NH3"] == 5.166
-    assert "heat" in CARRIER_CATALOG                                # the form's heat-bus filter has a carrier
+    assert "heat" in CARRIER_CATALOG  # the form's heat-bus filter has a carrier
 
 
 def test_ensure_carrier_adds_a_product_with_its_unit_and_no_nan_neighbours():
     from services.carrier_catalog import ensure_carrier
+
     n = pypsa.Network()
     ensure_carrier(n, "AC")
     ensure_carrier(n, "ore")
@@ -86,6 +109,7 @@ def test_ensure_carrier_adds_a_product_with_its_unit_and_no_nan_neighbours():
 
 def test_existing_catalog_entries_are_unchanged():
     from services.carrier_catalog import CARRIER_CATALOG
+
     for name in ("AC", "H2", "gas", "battery", "solar"):
         assert "unit" not in CARRIER_CATALOG[name]
 
@@ -95,6 +119,7 @@ def test_existing_catalog_entries_are_unchanged():
 
 def test_bus_tonne_factor():
     from services.carrier_catalog import bus_tonne_factor
+
     n = pypsa.Network()
     n.add("Bus", "ore", carrier="ore", unit="t")
     n.add("Bus", "nh3", carrier="NH3", unit="MWh")
@@ -112,11 +137,24 @@ def test_bus_tonne_factor():
 # ── API: round trip ──────────────────────────────────────────────────────────
 
 PROCESS_UNIT = {
-    "name": "haber_bosch", "bus0": "hub", "bus1": "nh3", "bus2": "h2", "carrier": "NH3",
-    "p_nom": 7.0, "efficiency": 0.8, "efficiency2": -4.6, "p_min_pu": 0.4,
-    "committable": True, "min_up_time": 24, "min_down_time": 8, "ramp_limit_up": 0.2, "ramp_limit_down": 0.2,
+    "name": "haber_bosch",
+    "bus0": "hub",
+    "bus1": "nh3",
+    "bus2": "h2",
+    "carrier": "NH3",
+    "p_nom": 7.0,
+    "efficiency": 0.8,
+    "efficiency2": -4.6,
+    "p_min_pu": 0.4,
+    "committable": True,
+    "min_up_time": 24,
+    "min_down_time": 8,
+    "ramp_limit_up": 0.2,
+    "ramp_limit_down": 0.2,
     "stand_by_cost": 3.5,
-    "eh_process": True, "criticality_tier": "process_critical", "throughput_unit": "t/h",
+    "eh_process": True,
+    "criticality_tier": "process_critical",
+    "throughput_unit": "t/h",
     "specific_energy_kwh_per_t": 1280.0,
 }
 
@@ -160,16 +198,26 @@ def test_a_multi_port_committable_link_round_trips(client, install_network):
 
 def test_a_tier_outside_the_four_is_refused(client, install_network):
     install_network(_net())
-    r = client.post("/api/network/links", json={**PROCESS_UNIT, "criticality_tier": "urgent"})
+    r = client.post(
+        "/api/network/links", json={**PROCESS_UNIT, "criticality_tier": "urgent"}
+    )
     assert r.status_code == 422
 
 
 # ── regression: CHP and existing projects unchanged ──────────────────────────
 
 CHP = {
-    "name": "CHP 1", "bus0": "gas", "bus1": "elec", "bus2": "heat", "carrier": "gas",
-    "p_nom": 100.0, "efficiency": 0.4, "efficiency2": 0.4, "p_nom_extendable": False,
-    "capital_cost": 0.0, "marginal_cost": 0.0,
+    "name": "CHP 1",
+    "bus0": "gas",
+    "bus1": "elec",
+    "bus2": "heat",
+    "carrier": "gas",
+    "p_nom": 100.0,
+    "efficiency": 0.4,
+    "efficiency2": 0.4,
+    "p_nom_extendable": False,
+    "capital_cost": 0.0,
+    "marginal_cost": 0.0,
 }
 
 
@@ -183,18 +231,31 @@ def test_a_chp_creates_no_process_columns(client, install_network):
     before_buses = set(n.buses.columns)
     r = client.post("/api/network/links", json=CHP)
     assert r.status_code in (200, 201), r.text
-    for col in ("eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t"):
+    for col in (
+        "eh_process",
+        "criticality_tier",
+        "throughput_unit",
+        "specific_energy_kwh_per_t",
+    ):
         assert col not in n.links.columns, col
     assert "mwh_per_t" not in n.buses.columns
     assert set(n.buses.columns) == before_buses
     assert not bool(n.links.at["CHP 1", "committable"])
-    assert n.links.at["CHP 1", "bus2"] == "heat" and float(n.links.at["CHP 1", "efficiency2"]) == 0.4
-    assert not (set(n.links.columns) - before_links) & {"min_up_time_x"}   # no stray columns beyond the ports
+    assert (
+        n.links.at["CHP 1", "bus2"] == "heat"
+        and float(n.links.at["CHP 1", "efficiency2"]) == 0.4
+    )
+    assert not (set(n.links.columns) - before_links) & {
+        "min_up_time_x"
+    }  # no stray columns beyond the ports
 
 
 def test_generator_rows_are_unchanged_by_the_shared_helper():
     gen = {f.key: f for f in F.fields_for("Generator")}
-    assert gen["start_up_cost"].help == "Cost of one start-up." and not gen["start_up_cost"].derived
+    assert (
+        gen["start_up_cost"].help == "Cost of one start-up."
+        and not gen["start_up_cost"].derived
+    )
     assert gen["shut_down_cost"].reveal_when == {"committable": True}
     # The shared UC helper still gives a generator no stand-by *input* row (it is called with
     # stand_by=False). homer-parity 02a adds a stand_by_cost that is derived from the fuel curve
@@ -229,9 +290,19 @@ def test_a_non_process_link_still_defaults_its_efficiency(client, install_networ
 # ── regression: the multi-port call sites other code already assumes ─────────
 
 HEAT_PUMP = {
-    "name": "hp", "bus0": "elec", "bus1": "heat", "bus2": "env", "carrier": "heat-pump-air",
-    "p_nom": 10.0, "efficiency": 3.0, "efficiency2": -2.0, "p_nom_extendable": True,
-    "p_nom_max": 50.0, "overnight_cost": 700000.0, "lifetime": 20.0, "marginal_cost": 0.0,
+    "name": "hp",
+    "bus0": "elec",
+    "bus1": "heat",
+    "bus2": "env",
+    "carrier": "heat-pump-air",
+    "p_nom": 10.0,
+    "efficiency": 3.0,
+    "efficiency2": -2.0,
+    "p_nom_extendable": True,
+    "p_nom_max": 50.0,
+    "overnight_cost": 700000.0,
+    "lifetime": 20.0,
+    "marginal_cost": 0.0,
 }
 
 
@@ -244,16 +315,41 @@ def test_a_heat_pump_with_bus2_round_trips_unchanged(client, install_network):
     first = _row(client, "hp")
     assert client.put("/api/network/links/hp", json=first).status_code == 200
     second = _row(client, "hp")
-    for k in ("bus2", "efficiency", "efficiency2", "p_nom_extendable", "p_nom_max", "overnight_cost", "lifetime",
-              "committable", "min_up_time", "min_down_time", "carrier"):
+    for k in (
+        "bus2",
+        "efficiency",
+        "efficiency2",
+        "p_nom_extendable",
+        "p_nom_max",
+        "overnight_cost",
+        "lifetime",
+        "committable",
+        "min_up_time",
+        "min_down_time",
+        "carrier",
+    ):
         assert second[k] == first[k], k
     assert second["efficiency2"] == -2.0 and not second["committable"]
-    for col in ("eh_process", "criticality_tier", "throughput_unit", "specific_energy_kwh_per_t"):
+    for col in (
+        "eh_process",
+        "criticality_tier",
+        "throughput_unit",
+        "specific_energy_kwh_per_t",
+    ):
         assert col not in n.links.columns
 
 
 def test_asset_summary_still_names_bus2():
     from services.asset_results.compute import Ctx, summary_identity
-    ctx = Ctx(n=None, component_class="Link", name="CHP 1", source="x", sns=None, weights=None, is_multi=False,
-              params={"carrier": "gas", "bus0": "gas", "bus1": "elec", "bus2": "heat"})
+
+    ctx = Ctx(
+        n=None,
+        component_class="Link",
+        name="CHP 1",
+        source="x",
+        sns=None,
+        weights=None,
+        is_multi=False,
+        params={"carrier": "gas", "bus0": "gas", "bus1": "elec", "bus2": "heat"},
+    )
     assert summary_identity(ctx)["bus2"] == "heat"

@@ -9,6 +9,7 @@ marks in restore). `PyPSAService.solving_context(ctx)` binds the transient targe
 to `ctx` for the current thread, so the solve marks ITS OWN rows. Unbound
 (request threads / GET reads) → active, byte-identical to before.
 """
+
 from __future__ import annotations
 
 import pypsa
@@ -46,7 +47,9 @@ def test_binding_restored_after_context_exit():
         pass
     # After exit, marks resolve to the active ctx again (not the stale bg).
     PyPSAService.mark_transient("Generator", "__voll_C")
-    assert "__voll_C" in PyPSAService.get_active_context().transient_rows.get("Generator", set())
+    assert "__voll_C" in PyPSAService.get_active_context().transient_rows.get(
+        "Generator", set()
+    )
     assert "Generator" not in bg.transient_rows
 
 

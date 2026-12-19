@@ -20,6 +20,7 @@ routes cannot reach this any more. `_force_rmtree` has other callers — project
 delete, `_copy_bundle_dirs`, the legacy importer — and the trap belongs to the
 function, not to the one caller that happened to spring it.
 """
+
 from __future__ import annotations
 
 import pathlib

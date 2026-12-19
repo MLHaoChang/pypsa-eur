@@ -6,6 +6,7 @@ Plan: docs/superpowers/plans/2026-09-29-3d-site-view-phase1.md, Tasks 1.2,
 the direct-handler style, because a foreign lock cannot be produced over HTTP
 (the second identity is another org and sees 404).
 """
+
 from __future__ import annotations
 
 import copy
@@ -23,14 +24,16 @@ from services import site_service as ss
 
 DOC = {
     "version": 1,
-    "sites": [{
-        "id": "site_a",
-        "name": "Campus",
-        "buses": ["B1"],
-        "boundary": [[6.83, 53.44], [6.84, 53.44], [6.84, 53.43], [6.83, 53.43]],
-        "origin": {"lng": 6.835, "lat": 53.435},
-        "placements": {"Generator:gas": {"x": 10.0, "y": -5.0, "heading": 45}},
-    }],
+    "sites": [
+        {
+            "id": "site_a",
+            "name": "Campus",
+            "buses": ["B1"],
+            "boundary": [[6.83, 53.44], [6.84, 53.44], [6.84, 53.43], [6.83, 53.43]],
+            "origin": {"lng": 6.835, "lat": 53.435},
+            "placements": {"Generator:gas": {"x": 10.0, "y": -5.0, "heading": 45}},
+        }
+    ],
 }
 
 
@@ -53,6 +56,7 @@ def _seed_context(project_dir, sid="site_a"):
 
 
 # ── GET / PUT ───────────────────────────────────────────────────────────────
+
 
 def test_get_sites_missing_project_404(client):
     assert client.get("/api/projects/does-not-exist/sites").status_code == 404
@@ -79,7 +83,10 @@ def test_put_invalid_422_names_the_field(client, api_project):
     assert r.status_code == 422, r.text
     assert r.json()["detail"].startswith("sites[0].id")
     # Nothing was written.
-    assert client.get(f"/api/projects/{name}/sites").json() == {"version": 1, "sites": []}
+    assert client.get(f"/api/projects/{name}/sites").json() == {
+        "version": 1,
+        "sites": [],
+    }
 
 
 def test_put_over_limit_413(client, api_project):
@@ -89,7 +96,9 @@ def test_put_over_limit_413(client, api_project):
     assert client.put(f"/api/projects/{name}/sites", json=d).status_code == 413
 
 
-def test_put_removes_orphan_site_dirs(client, api_project, project_storage_dir, monkeypatch):
+def test_put_removes_orphan_site_dirs(
+    client, api_project, project_storage_dir, monkeypatch
+):
     """Through `_force_rmtree` (the symlink-refusing remover), not a bare rmtree."""
     import routers.projects as projects_router
 
@@ -139,10 +148,13 @@ def test_get_permission_denied_is_access_error(client, api_project, monkeypatch)
 def test_other_org_cannot_read_or_write(client, other_org_client, api_project):
     name = api_project("mine")
     assert other_org_client.get(f"/api/projects/{name}/sites").status_code == 404
-    assert other_org_client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 404
+    assert (
+        other_org_client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 404
+    )
 
 
 # ── pins (expected green the moment the route exists) ───────────────────────
+
 
 def test_sites_writes_never_snapshot_undo(client, api_project):
     """(pin) `/api/projects/` is outside the undo middleware's prefixes."""
@@ -179,16 +191,22 @@ def test_put_sites_409_while_solving(client, api_project, session_ctx):
 
 # ── bundle travel (Task 1.4) ────────────────────────────────────────────────
 
+
 def test_sites_in_bundle_tuples():
     assert ss.SITES_FILE in _BUNDLE_FILES
     assert ss.SITES_DIR in _BUNDLE_DIRS
 
 
-def test_scenario_copies_sites_and_context_dir(client, api_project, project_storage_dir):
+def test_scenario_copies_sites_and_context_dir(
+    client, api_project, project_storage_dir
+):
     name = api_project("base")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     _seed_context(project_storage_dir(name))
-    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "base_child", "description": "x"})
+    r = client.post(
+        f"/api/projects/{name}/scenarios",
+        json={"name": "base_child", "description": "x"},
+    )
     assert r.status_code in (200, 201), r.text
     child = r.json().get("name") or "base_child"
     cdir = project_storage_dir(child)
@@ -206,32 +224,54 @@ def test_export_import_round_trips_sites(client, api_project, project_storage_di
     name = api_project("exp")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     # The bundle and the snapshot carry the project as saved: save the uid the PUT minted (D06).
-    assert client.post(f"/api/projects/{name}", params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            f"/api/projects/{name}", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     _seed_context(project_storage_dir(name))
     r = client.get(f"/api/projects/{name}/bundle")
     assert r.status_code == 200
     names = set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
     assert ss.SITES_FILE in names
     assert any(n.startswith(f"{ss.SITES_DIR}/site_a/") for n in names), names
-    r = client.post("/api/projects/import_bundle?name=exp_imported",
-                    files={"file": ("exp.pypsaproj.zip", r.content, "application/zip")})
+    r = client.post(
+        "/api/projects/import_bundle?name=exp_imported",
+        files={"file": ("exp.pypsaproj.zip", r.content, "application/zip")},
+    )
     assert r.status_code in (200, 201), r.text
     imported = r.json().get("imported") or r.json().get("name") or "exp_imported"
     assert _stored(client.get(f"/api/projects/{imported}/sites")) == DOC
-    assert (project_storage_dir(imported) / ss.SITES_DIR / "site_a" / "context.json").exists()
+    assert (
+        project_storage_dir(imported) / ss.SITES_DIR / "site_a" / "context.json"
+    ).exists()
 
 
 def test_snapshot_restore_brings_sites_back(client, api_project):
     name = api_project("snap")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     # The bundle and the snapshot carry the project as saved: save the uid the PUT minted (D06).
-    assert client.post(f"/api/projects/{name}", params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            f"/api/projects/{name}", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     r = client.post(f"/api/projects/{name}/snapshots", json={"label": "v1"})
     assert r.status_code in (200, 201), r.text
     snap_id = r.json()["id"]
-    assert client.put(f"/api/projects/{name}/sites", json={"version": 1, "sites": []}).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{name}/sites", json={"version": 1, "sites": []}
+        ).status_code
+        == 200
+    )
     assert client.get(f"/api/projects/{name}/sites").json()["sites"] == []
-    assert client.post(f"/api/projects/{name}/snapshots/{snap_id}/restore").status_code == 200
+    assert (
+        client.post(f"/api/projects/{name}/snapshots/{snap_id}/restore").status_code
+        == 200
+    )
     assert _stored(client.get(f"/api/projects/{name}/sites")) == DOC
 
 
@@ -244,6 +284,7 @@ def test_snapshot_restore_brings_sites_back(client, api_project):
 # The sidecar hook lives in those two seams so every caller — the properties
 # panel, the grid, the chat tools — keeps placements across a rename.
 
+
 def _doc_with(key):
     d = copy.deepcopy(DOC)
     d["sites"][0]["placements"] = {key: {"x": 1.0, "y": 2.0, "heading": 3}}
@@ -252,45 +293,86 @@ def _doc_with(key):
 
 def _add_second_bus_and_components(client):
     """Every placeable class on the fixture network (B1, gas, solar, L1)."""
-    assert client.post("/api/network/buses", json={"name": "B2", "v_nom": 110.0}).status_code in (200, 201)
+    assert client.post(
+        "/api/network/buses", json={"name": "B2", "v_nom": 110.0}
+    ).status_code in (200, 201)
     made = [
         ("storage_units", {"name": "su1", "bus": "B1", "p_nom": 1.0, "max_hours": 2.0}),
         ("stores", {"name": "st1", "bus": "B1", "e_nom": 1.0}),
-        ("lines", {"name": "ln1", "bus0": "B1", "bus1": "B2", "s_nom": 10.0, "r": 0.01, "x": 0.1}),
+        (
+            "lines",
+            {
+                "name": "ln1",
+                "bus0": "B1",
+                "bus1": "B2",
+                "s_nom": 10.0,
+                "r": 0.01,
+                "x": 0.1,
+            },
+        ),
         ("links", {"name": "lk1", "bus0": "B1", "bus1": "B2", "p_nom": 10.0}),
-        ("transformers", {"name": "tr1", "bus0": "B1", "bus1": "B2", "s_nom": 10.0, "r": 0.001, "x": 0.1}),
+        (
+            "transformers",
+            {
+                "name": "tr1",
+                "bus0": "B1",
+                "bus1": "B2",
+                "s_nom": 10.0,
+                "r": 0.001,
+                "x": 0.1,
+            },
+        ),
     ]
     for collection, body in made:
         r = client.post(f"/api/network/{collection}", json=body)
         assert r.status_code in (200, 201), (collection, r.text)
 
 
-@pytest.mark.parametrize("collection, cls, old, body", [
-    ("generators", "Generator", "gas", {"bus": "B1"}),
-    ("loads", "Load", "L1", {"bus": "B1"}),
-    ("storage_units", "StorageUnit", "su1", {"bus": "B1"}),
-    ("stores", "Store", "st1", {"bus": "B1"}),
-    ("lines", "Line", "ln1", {"bus0": "B1", "bus1": "B2"}),
-    ("links", "Link", "lk1", {"bus0": "B1", "bus1": "B2"}),
-    ("transformers", "Transformer", "tr1", {"bus0": "B1", "bus1": "B2"}),
-])
-def test_rename_via_put_renames_placement(client, api_project, collection, cls, old, body):
+@pytest.mark.parametrize(
+    "collection, cls, old, body",
+    [
+        ("generators", "Generator", "gas", {"bus": "B1"}),
+        ("loads", "Load", "L1", {"bus": "B1"}),
+        ("storage_units", "StorageUnit", "su1", {"bus": "B1"}),
+        ("stores", "Store", "st1", {"bus": "B1"}),
+        ("lines", "Line", "ln1", {"bus0": "B1", "bus1": "B2"}),
+        ("links", "Link", "lk1", {"bus0": "B1", "bus1": "B2"}),
+        ("transformers", "Transformer", "tr1", {"bus0": "B1", "bus1": "B2"}),
+    ],
+)
+def test_rename_via_put_renames_placement(
+    client, api_project, collection, cls, old, body
+):
     name = api_project("ren")
     _add_second_bus_and_components(client)
-    assert client.put(f"/api/projects/{name}/sites", json=_doc_with(f"{cls}:{old}")).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{name}/sites", json=_doc_with(f"{cls}:{old}")
+        ).status_code
+        == 200
+    )
     # The terminal field(s) are required on the component PUT schemas; the rest merges.
-    r = client.put(f"/api/network/{collection}/{old}", json={"name": f"{old}_renamed", **body})
+    r = client.put(
+        f"/api/network/{collection}/{old}", json={"name": f"{old}_renamed", **body}
+    )
     assert r.status_code == 200, r.text
-    placements = client.get(f"/api/projects/{name}/sites").json()["sites"][0]["placements"]
+    placements = client.get(f"/api/projects/{name}/sites").json()["sites"][0][
+        "placements"
+    ]
     assert placements == {f"{cls}:{old}_renamed": {"x": 1.0, "y": 2.0, "heading": 3}}
 
 
 def test_rename_bus_route_renames_placement(client, api_project):
     name = api_project("renbus")
-    assert client.put(f"/api/projects/{name}/sites", json=_doc_with("Bus:B1")).status_code == 200
+    assert (
+        client.put(f"/api/projects/{name}/sites", json=_doc_with("Bus:B1")).status_code
+        == 200
+    )
     r = client.post("/api/network/buses/B1/rename", json={"new_name": "B1x"})
     assert r.status_code == 200, r.text
-    placements = client.get(f"/api/projects/{name}/sites").json()["sites"][0]["placements"]
+    placements = client.get(f"/api/projects/{name}/sites").json()["sites"][0][
+        "placements"
+    ]
     assert "Bus:B1x" in placements and "Bus:B1" not in placements
 
 
@@ -301,32 +383,55 @@ def test_rename_hook_noops_without_storage_dir(client, install_network, monkeypa
     install_network(build_network())
     seen = []
     real = ss.rename_component_on_disk
-    monkeypatch.setattr(ss, "rename_component_on_disk", lambda d, *a: (seen.append(d), real(d, *a)))
-    monkeypatch.setattr(ss, "write_sites", lambda *a, **k: pytest.fail("nothing may be written for a scratch network"))
-    r = client.put("/api/network/generators/gas", json={"name": "gas_scratch", "bus": "B1"})
+    monkeypatch.setattr(
+        ss, "rename_component_on_disk", lambda d, *a: (seen.append(d), real(d, *a))
+    )
+    monkeypatch.setattr(
+        ss,
+        "write_sites",
+        lambda *a, **k: pytest.fail("nothing may be written for a scratch network"),
+    )
+    r = client.put(
+        "/api/network/generators/gas", json={"name": "gas_scratch", "bus": "B1"}
+    )
     assert r.status_code == 200, r.text
     assert seen == [None]
 
 
 def test_rename_hook_failure_never_fails_the_rename(client, api_project, monkeypatch):
     name = api_project("renfail")
-    assert client.put(f"/api/projects/{name}/sites", json=_doc_with("Generator:gas")).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{name}/sites", json=_doc_with("Generator:gas")
+        ).status_code
+        == 200
+    )
 
     def boom(*a, **k):
         raise OSError("sidecar unwritable")
 
     monkeypatch.setattr(ss, "write_sites", boom)
-    r = client.put("/api/network/generators/gas", json={"name": "gas_still_renamed", "bus": "B1"})
+    r = client.put(
+        "/api/network/generators/gas", json={"name": "gas_still_renamed", "bus": "B1"}
+    )
     assert r.status_code == 200, r.text
-    assert "gas_still_renamed" in [g["name"] for g in client.get("/api/network/generators").json()]
+    assert "gas_still_renamed" in [
+        g["name"] for g in client.get("/api/network/generators").json()
+    ]
 
 
 # ── site context routes (WP5, Task 5.3) ─────────────────────────────────────
 
 CONTEXT_DOC = {
-    "version": 1, "source": "overpass", "fetched_at": "2026-09-29T00:00:00Z",
-    "bbox": [6.82, 53.42, 6.85, 53.45], "buildings": [], "lines": [], "areas": [],
-    "terrain": None, "attribution": ["© OpenStreetMap contributors (ODbL)"],
+    "version": 1,
+    "source": "overpass",
+    "fetched_at": "2026-09-29T00:00:00Z",
+    "bbox": [6.82, 53.42, 6.85, 53.45],
+    "buildings": [],
+    "lines": [],
+    "areas": [],
+    "terrain": None,
+    "attribution": ["© OpenStreetMap contributors (ODbL)"],
 }
 
 
@@ -346,7 +451,9 @@ def _stub_fetch(monkeypatch, result=None, error=None):
     return calls
 
 
-def test_context_get_404_on_cache_miss_without_touching_upstream(client, api_project, monkeypatch):
+def test_context_get_404_on_cache_miss_without_touching_upstream(
+    client, api_project, monkeypatch
+):
     calls = _stub_fetch(monkeypatch)
     name = api_project("ctxmiss")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
@@ -355,7 +462,9 @@ def test_context_get_404_on_cache_miss_without_touching_upstream(client, api_pro
     assert calls == []
 
 
-def test_context_post_fetches_caches_and_get_serves_the_cache(client, api_project, project_storage_dir, monkeypatch):
+def test_context_post_fetches_caches_and_get_serves_the_cache(
+    client, api_project, project_storage_dir, monkeypatch
+):
     calls = _stub_fetch(monkeypatch)
     name = api_project("ctxpost")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
@@ -375,9 +484,13 @@ def test_context_delete_clears_the_cache(client, api_project, monkeypatch):
     name = api_project("ctxdel")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     assert client.post(f"/api/projects/{name}/sites/site_a/context").status_code == 200
-    assert client.delete(f"/api/projects/{name}/sites/site_a/context").json() == {"cleared": True}
+    assert client.delete(f"/api/projects/{name}/sites/site_a/context").json() == {
+        "cleared": True
+    }
     assert client.get(f"/api/projects/{name}/sites/site_a/context").status_code == 404
-    assert client.delete(f"/api/projects/{name}/sites/site_a/context").json() == {"cleared": False}
+    assert client.delete(f"/api/projects/{name}/sites/site_a/context").json() == {
+        "cleared": False
+    }
 
 
 def test_context_unknown_site_404(client, api_project, monkeypatch):
@@ -385,7 +498,12 @@ def test_context_unknown_site_404(client, api_project, monkeypatch):
     name = api_project("ctxunknown")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     for method in ("get", "post", "delete"):
-        assert getattr(client, method)(f"/api/projects/{name}/sites/nope/context").status_code == 404
+        assert (
+            getattr(client, method)(
+                f"/api/projects/{name}/sites/nope/context"
+            ).status_code
+            == 404
+        )
     assert calls == []
 
 
@@ -415,8 +533,12 @@ def stub_dist(monkeypatch, tmp_path):
         settings_module.get_settings.cache_clear()
 
 
-@pytest.mark.parametrize("bad", ["%2E%2E", "..%2F..%2Fetc", "a%2Fb", "x" * 65, "sp%20ace", "a.b"])
-def test_context_route_rejects_traversal_id(client, stub_dist, api_project, project_storage_dir, monkeypatch, bad):
+@pytest.mark.parametrize(
+    "bad", ["%2E%2E", "..%2F..%2Fetc", "a%2Fb", "x" * 65, "sp%20ace", "a.b"]
+)
+def test_context_route_rejects_traversal_id(
+    client, stub_dist, api_project, project_storage_dir, monkeypatch, bad
+):
     """
     Refused before any I/O: nothing appears on disk and the wire is never
     called. An id whose decoded form carries a slash never reaches the
@@ -429,24 +551,39 @@ def test_context_route_rejects_traversal_id(client, stub_dist, api_project, proj
     before = sorted(p.as_posix() for p in project_storage_dir(name).rglob("*"))
     for method in ("get", "post", "delete"):
         r = getattr(client, method)(f"/api/projects/{name}/sites/{bad}/context")
-        assert r.status_code in ((404, 405) if "%2F" in bad else (404,)), (method, bad, r.status_code)
+        assert r.status_code in ((404, 405) if "%2F" in bad else (404,)), (
+            method,
+            bad,
+            r.status_code,
+        )
     assert sorted(p.as_posix() for p in project_storage_dir(name).rglob("*")) == before
     assert calls == []
 
 
-def test_context_post_502_carries_the_upstream_message(client, api_project, project_storage_dir, monkeypatch):
+def test_context_post_502_carries_the_upstream_message(
+    client, api_project, project_storage_dir, monkeypatch
+):
     from services import site_context as sc
 
-    _stub_fetch(monkeypatch, error=sc.SiteContextUnavailable("Overpass at X answered HTTP 429 (rate limited); set PYPSAGUI_OVERPASS_URL"))
+    _stub_fetch(
+        monkeypatch,
+        error=sc.SiteContextUnavailable(
+            "Overpass at X answered HTTP 429 (rate limited); set PYPSAGUI_OVERPASS_URL"
+        ),
+    )
     name = api_project("ctx502")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     r = client.post(f"/api/projects/{name}/sites/site_a/context")
     assert r.status_code == 502, r.text
     assert "429" in r.json()["detail"] and "PYPSAGUI_OVERPASS_URL" in r.json()["detail"]
-    assert not (project_storage_dir(name) / ss.SITES_DIR / "site_a" / "context.json").exists()
+    assert not (
+        project_storage_dir(name) / ss.SITES_DIR / "site_a" / "context.json"
+    ).exists()
 
 
-def test_context_post_returns_the_document_when_the_cache_cannot_be_written(client, api_project, monkeypatch):
+def test_context_post_returns_the_document_when_the_cache_cannot_be_written(
+    client, api_project, monkeypatch
+):
     from services import site_context as sc
 
     _stub_fetch(monkeypatch)
@@ -487,19 +624,31 @@ def test_context_post_409_while_solving(client, api_project, session_ctx, monkey
         t.join(timeout=5)
 
 
-def test_context_other_org_cannot_read_write_or_clear(client, other_org_client, api_project, monkeypatch):
+def test_context_other_org_cannot_read_write_or_clear(
+    client, other_org_client, api_project, monkeypatch
+):
     _stub_fetch(monkeypatch)
     name = api_project("ctxorg")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     assert client.post(f"/api/projects/{name}/sites/site_a/context").status_code == 200
     for method in ("get", "post", "delete"):
-        assert getattr(other_org_client, method)(f"/api/projects/{name}/sites/site_a/context").status_code == 404
+        assert (
+            getattr(other_org_client, method)(
+                f"/api/projects/{name}/sites/site_a/context"
+            ).status_code
+            == 404
+        )
 
 
 def test_context_post_422_for_a_district_sized_site(client, api_project, monkeypatch):
     from services import site_context as sc
 
-    _stub_fetch(monkeypatch, error=sc.SiteContextTooLarge("The site's surroundings span 40 km²; draw a smaller boundary"))
+    _stub_fetch(
+        monkeypatch,
+        error=sc.SiteContextTooLarge(
+            "The site's surroundings span 40 km²; draw a smaller boundary"
+        ),
+    )
     name = api_project("ctx422")
     assert client.put(f"/api/projects/{name}/sites", json=DOC).status_code == 200
     r = client.post(f"/api/projects/{name}/sites/site_a/context")

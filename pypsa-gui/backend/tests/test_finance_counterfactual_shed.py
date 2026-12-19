@@ -6,17 +6,25 @@ commodity are rated on what the connection carries. Without a VoLL the
 excess cannot be priced: the old basis (the whole load billed) stays,
 flagged `counterfactual_exceeds_connection` and
 `counterfactual_shed_unpriced:no_voll`."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from tests.test_finance_case_adapter import OWNED, _case, _edge7, _fin, _flag_num, _lines
+from tests.test_finance_case_adapter import (
+    OWNED,
+    _case,
+    _edge7,
+    _fin,
+    _flag_num,
+    _lines,
+)
 from tests.test_value_flow_reconciliation import _commercial, _solve
 
 VOLL = 5_000.0
-POC_MW = 42.0          # the BESS shaves the 45 MW evening peak
+POC_MW = 42.0  # the BESS shaves the 45 MW evening peak
 
 
 def _site(*, energization: float | None = None):
@@ -25,7 +33,8 @@ def _site(*, energization: float | None = None):
     n.links.loc["import", "p_nom"] = POC_MW
     if energization is not None:
         n.links_t["eh_energization_mw"] = pd.DataFrame(
-            {"import": np.full(len(n.snapshots), energization)}, index=n.snapshots)
+            {"import": np.full(len(n.snapshots), energization)}, index=n.snapshots
+        )
     com = _commercial(OWNED, contracts=[])
     com.pop("connection")
     return n, com
@@ -52,13 +61,17 @@ def test_the_excess_above_the_connection_is_shed_at_voll(reset_backend):
     case = _case(n, cfg, _fin(annualise=True), lost_load=state.get("last_lost_load"))
     excess = _excess_mwh(n, POC_MW)
     assert excess > 0
-    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(excess, rel=1e-6)
-    assert "counterfactual_exceeds_connection" not in case.flags      # priced, not impossible
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(
+        excess, rel=1e-6
+    )
+    assert (
+        "counterfactual_exceeds_connection" not in case.flags
+    )  # priced, not impossible
     (cf,) = case.counterfactual
     lines = _lines(cf)
     shed = lines["counterfactual:shed_at_voll"]
     # The 7-day template is annualised like every other line (the flag's MWh is the week's).
-    assert "template_annualised:52.14" in case.flags           # the flag rounds the factor
+    assert "template_annualised:52.14" in case.flags  # the flag rounds the factor
     year = 8760.0 / float(n.snapshot_weightings.objective.sum())
     assert shed.amount == pytest.approx(-VOLL * excess * year, rel=1e-6)
     assert shed.source == "counterfactual" and shed.money_year == case.base_year
@@ -74,8 +87,10 @@ def test_without_a_voll_the_excess_stays_billed_and_is_flagged_unpriced(reset_ba
     n, com = _site()
     n, cfg = _solve(n, com)
     case = _case(n, cfg, _fin(annualise=True))
-    assert {"counterfactual_exceeds_connection", "counterfactual_shed_unpriced:no_voll"} <= \
-        set(case.flags)
+    assert {
+        "counterfactual_exceeds_connection",
+        "counterfactual_shed_unpriced:no_voll",
+    } <= set(case.flags)
     (cf,) = case.counterfactual
     assert "counterfactual:shed_at_voll" not in _lines(cf)
     assert all(ln.amount is not None for ln in cf.lines)
@@ -87,8 +102,9 @@ def test_the_energization_schedule_caps_the_counterfactual_import(reset_backend)
     state: dict = {}
     n, cfg = _solve(n, com, voll=VOLL, state=state)
     case = _case(n, cfg, _fin(annualise=True), lost_load=state.get("last_lost_load"))
-    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == \
-        pytest.approx(_excess_mwh(n, 40.0), rel=1e-6)
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(
+        _excess_mwh(n, 40.0), rel=1e-6
+    )
 
 
 def test_an_overshoot_within_the_tolerance_is_not_a_shed():
@@ -109,6 +125,7 @@ def test_an_overshoot_within_the_tolerance_is_not_a_shed():
 # before `available_from`) for the solve only and undoes it after; the
 # counterfactual composes the same cap into what the connection carries.
 
+
 def _agreement(kind="non_firm_static", cap=38.0, available_from="2020-01-01"):
     return {"kind": kind, "import_cap_mw": cap, "available_from": available_from}
 
@@ -121,8 +138,9 @@ def test_a_non_firm_contract_caps_the_counterfactual_import(reset_backend):
     n, cfg = _solve(n, com, voll=VOLL, state=state)
     case = _case(n, cfg, _fin(annualise=True), lost_load=state.get("last_lost_load"))
     # Shed against the contract's 38 MW, not the 42 MW link.
-    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == \
-        pytest.approx(_excess_mwh(n, 38.0), rel=1e-6)
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(
+        _excess_mwh(n, 38.0), rel=1e-6
+    )
     assert _excess_mwh(n, 38.0) > _excess_mwh(n, POC_MW)
 
 
@@ -135,8 +153,9 @@ def test_a_firm_agreement_at_the_link_rating_leaves_the_shed_unchanged(reset_bac
     state: dict = {}
     n, cfg = _solve(n, com, voll=VOLL, state=state)
     case = _case(n, cfg, _fin(annualise=True), lost_load=state.get("last_lost_load"))
-    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == \
-        pytest.approx(_excess_mwh(n, POC_MW), rel=1e-6)
+    assert _flag_num(case.flags, "counterfactual_shed_at_voll:") == pytest.approx(
+        _excess_mwh(n, POC_MW), rel=1e-6
+    )
 
 
 def test_the_agreement_cap_series_matches_what_the_solve_imposes():
@@ -150,15 +169,26 @@ def test_the_agreement_cap_series_matches_what_the_solve_imposes():
 
     n, _com = _site()
     t0 = pd.DatetimeIndex(n.snapshots)[0]
-    a = ConnectionAgreement(kind="non_firm_static", import_cap_mw=38.0, available_from=date(2020, 1, 1))
+    a = ConnectionAgreement(
+        kind="non_firm_static", import_cap_mw=38.0, available_from=date(2020, 1, 1)
+    )
     assert np.allclose(C.agreement_import_cap_mw(n, a, poc_link="import"), 38.0)
-    firm = ConnectionAgreement(kind="firm", import_cap_mw=40.0, available_from=date(2020, 1, 1))
+    firm = ConnectionAgreement(
+        kind="firm", import_cap_mw=40.0, available_from=date(2020, 1, 1)
+    )
     assert np.allclose(C.agreement_import_cap_mw(n, firm, poc_link="import"), 40.0)
-    setattr(n, C.LINK_LIMITS_ATTR, {"import": 30.0})          # a lever below the contract
+    setattr(n, C.LINK_LIMITS_ATTR, {"import": 30.0})  # a lever below the contract
     assert np.allclose(C.agreement_import_cap_mw(n, a, poc_link="import"), 30.0)
     delattr(n, C.LINK_LIMITS_ATTR)
-    later = ConnectionAgreement(kind="non_firm_static", import_cap_mw=38.0,
-                                available_from=(t0 + pd.Timedelta(days=2)).date())
+    later = ConnectionAgreement(
+        kind="non_firm_static",
+        import_cap_mw=38.0,
+        available_from=(t0 + pd.Timedelta(days=2)).date(),
+    )
     got = C.agreement_import_cap_mw(n, later, poc_link="import")
-    closed = np.asarray(pd.DatetimeIndex(n.snapshots) < pd.Timestamp(later.available_from))
-    assert closed.any() and np.all(got[closed] == 0.0) and np.allclose(got[~closed], 38.0)
+    closed = np.asarray(
+        pd.DatetimeIndex(n.snapshots) < pd.Timestamp(later.available_from)
+    )
+    assert (
+        closed.any() and np.all(got[closed] == 0.0) and np.allclose(got[~closed], 38.0)
+    )

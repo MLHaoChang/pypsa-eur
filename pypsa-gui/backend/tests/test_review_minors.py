@@ -46,6 +46,7 @@ Bites (verified red against the named removal): the fold's `max(cf, 0)`
 `str` (M14); `m_max` → `m_ceiling` in the payload (M7); `_avail` → 1.0 in
 `block_store_arrays` (M6).
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -70,14 +71,23 @@ def _base(periods=8) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Carrier", "wind")
     n.add("Carrier", "battery")
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=300.0,
-          marginal_cost=10.0, outage_rate_value=0.05, outage_rate_basis="EFORd",
-          mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=300.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     n.add("Load", "l", bus="b", p_set=100.0)
     return n
 
 
 # ── M2 ────────────────────────────────────────────────────────────────────
+
 
 def test_a_negative_static_availability_folds_to_zero_everywhere():
     """★ M2. COPT capacity 0, the MC's expectation 0, the margin's derate 0.
@@ -85,9 +95,18 @@ def test_a_negative_static_availability_folds_to_zero_everywhere():
     Bite (verified): `return max(cf, 0.0)` back to `return None` for cf < 0
     — the engines credit nameplate × (1 − q) = 95 MW."""
     n = _base()
-    n.add("Generator", "neg", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=12.0, p_max_pu=-0.2, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "neg",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=12.0,
+        p_max_pu=-0.2,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     units, _, _ = C.fleet_and_residual(n)
     u = next(x for x in units if x.name == "neg")
     assert u.capacity_mw == 0.0
@@ -100,6 +119,7 @@ def test_a_negative_static_availability_folds_to_zero_everywhere():
 
 # ── M3 ────────────────────────────────────────────────────────────────────
 
+
 def test_an_all_nan_availability_column_is_zero_availability():
     """★ M3. A column with no finite hour: profile of zeros (rule 1), so the
     unit contributes nothing — the margin's window nets it the same way.
@@ -107,9 +127,17 @@ def test_an_all_nan_availability_column_is_zero_availability():
     Bite (verified): drop the `not finite.any()` early return — profile None
     and the unit credited at nameplate × (1 − q)."""
     n = _base()
-    n.add("Generator", "blank", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=12.0, outage_rate_value=0.05, outage_rate_basis="EFORd",
-          mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "blank",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=12.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     n.generators_t.p_max_pu["blank"] = np.nan
     units, _, _ = C.fleet_and_residual(n)
     u = next(x for x in units if x.name == "blank")
@@ -121,6 +149,7 @@ def test_an_all_nan_availability_column_is_zero_availability():
 
 
 # ── N1 ────────────────────────────────────────────────────────────────────
+
 
 def test_lole_is_never_negative_when_capacity_exactly_covers_load(monkeypatch):
     """★ N1. The review measured −1.7763568394002505e-15 on its ten-unit
@@ -136,9 +165,17 @@ def test_lole_is_never_negative_when_capacity_exactly_covers_load(monkeypatch):
     n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
     n.add("Bus", "b", carrier="AC")
     n.add("Carrier", "gas")
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=10.0, outage_rate_value=0.1, outage_rate_basis="EFORd",
-          mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     n.add("Load", "l", bus="b", p_set=100.0)
     units, residual, w = C.fleet_and_residual(n)
     dist = C.build_copt(units)
@@ -155,31 +192,61 @@ def test_lole_is_never_negative_when_capacity_exactly_covers_load(monkeypatch):
     monkeypatch.setattr(C, "mixture_hourly", rounding)
     out = C.hourly_adequacy(dist, residual, weights=w)
     assert out["lole_hours"] >= 0.0 and out["eue_mwh"] >= 0.0
-    assert all(v["lole_hours"] >= 0.0 and v["eue_mwh"] >= 0.0
-               for v in out["by_period"].values())
+    assert all(
+        v["lole_hours"] >= 0.0 and v["eue_mwh"] >= 0.0
+        for v in out["by_period"].values()
+    )
 
 
 # ── M4 / M5 ───────────────────────────────────────────────────────────────
 
+
 def _flag_fixture() -> pypsa.Network:
     n = _base()
     # A typed-zero profiled unit (NOT flagged) …
-    n.add("Generator", "typed0", bus="b", carrier="wind", p_nom=100.0,
-          marginal_cost=0.0, outage_rate_value=0.0, outage_rate_basis="EFORd",
-          mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "typed0",
+        bus="b",
+        carrier="wind",
+        p_nom=100.0,
+        marginal_cost=0.0,
+        outage_rate_value=0.0,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     n.generators_t.p_max_pu["typed0"] = [0.2, 0.5, 0.0, 0.0, 0.5, 0.5, 0.9, 0.9]
     # … a flagged unit with a folded STATIC (no column) …
-    n.add("Generator", "flag_static", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=12.0, p_max_pu=0.8, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=24.0,
-          p_max_pu_includes_outages=True)
+    n.add(
+        "Generator",
+        "flag_static",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=12.0,
+        p_max_pu=0.8,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+        p_max_pu_includes_outages=True,
+    )
     # … and a flagged unit with a column.
-    n.add("Generator", "flag_col", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=12.0, outage_rate_value=0.05, outage_rate_basis="EFORd",
-          mttr_hours=24.0, p_max_pu_includes_outages=True)
+    n.add(
+        "Generator",
+        "flag_col",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=12.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+        p_max_pu_includes_outages=True,
+    )
     n.generators_t.p_max_pu["flag_col"] = [0.5] * 4 + [0.9] * 4
-    n.generators["p_max_pu_includes_outages"] = n.generators[
-        "p_max_pu_includes_outages"].fillna(False).astype(bool)
+    n.generators["p_max_pu_includes_outages"] = (
+        n.generators["p_max_pu_includes_outages"].fillna(False).astype(bool)
+    )
     return n
 
 
@@ -202,8 +269,10 @@ def test_the_deterministic_disclosure_claims_the_flag_only_when_set():
     assert not C.is_flag_deterministic(by["typed0"])
 
     out = C.screening_analysis(units, residual, weights=w, voll=1000.0)
-    notes = {r["name"]: (r.get("note") or r.get("failure_mode", {}).get("note") or "")
-             for r in out["rows"]}
+    notes = {
+        r["name"]: (r.get("note") or r.get("failure_mode", {}).get("note") or "")
+        for r in out["rows"]
+    }
     assert "p_max_pu_includes_outages" in notes["flag_col"]
     assert "p_max_pu_includes_outages" in notes["flag_static"]
     assert "p_max_pu_includes_outages" not in notes["typed0"]
@@ -211,8 +280,9 @@ def test_the_deterministic_disclosure_claims_the_flag_only_when_set():
     assert notes["firm"] == ""
 
 
-def test_copt_and_mc_payloads_list_every_flag_zeroed_unit(client, install_network,
-                                                          session_state):
+def test_copt_and_mc_payloads_list_every_flag_zeroed_unit(
+    client, install_network, session_state
+):
     """The two routes agree: `deterministic_units` is the flagged pair and
     not the typed-zero unit; `folded_units` still names the fold."""
     install_network(_flag_fixture())
@@ -226,6 +296,7 @@ def test_copt_and_mc_payloads_list_every_flag_zeroed_unit(client, install_networ
     r = client.post("/api/results/mc", json={"draws": 20, "seed": 1})
     assert r.status_code == 200, r.text
     import time
+
     for _ in range(200):
         body = client.get("/api/results/mc").json()
         if body.get("status") in ("done", "failed", "aborted"):
@@ -244,6 +315,7 @@ def test_copt_and_mc_payloads_list_every_flag_zeroed_unit(client, install_networ
 
 # ── M13 ───────────────────────────────────────────────────────────────────
 
+
 def test_an_unset_basis_is_null_on_the_wire_and_accepted_back(client, install_network):
     """★ M13. A mixed column after the netCDF round trip spells the unset
     basis as ""; GET says null and PUT of that row is 200.
@@ -254,8 +326,16 @@ def test_an_unset_basis_is_null_on_the_wire_and_accepted_back(client, install_ne
     import pathlib, tempfile
 
     n = _base()
-    n.add("Generator", "unset", bus="b", carrier="gas", p_nom=50.0,
-          marginal_cost=12.0, outage_rate_value=0.1, mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "unset",
+        bus="b",
+        carrier="gas",
+        p_nom=50.0,
+        marginal_cost=12.0,
+        outage_rate_value=0.1,
+        mttr_hours=24.0,
+    )
     # Round-trip through the helpers: "EFORd" beside NaN → object column with "".
     d = pathlib.Path(tempfile.mkdtemp())
     PyPSAService.export_network_to_netcdf(n, d / "n.nc")
@@ -270,11 +350,18 @@ def test_an_unset_basis_is_null_on_the_wire_and_accepted_back(client, install_ne
     assert r.status_code == 200, r.text
     # And the schema accepts the blank spellings directly.
     from models.schemas import GeneratorCreate
+
     for blank in ("", " ", "nan", "None"):
-        assert GeneratorCreate(name="x", bus="b", outage_rate_basis=blank).outage_rate_basis is None
+        assert (
+            GeneratorCreate(
+                name="x", bus="b", outage_rate_basis=blank
+            ).outage_rate_basis
+            is None
+        )
 
 
 # ── M14 ───────────────────────────────────────────────────────────────────
+
 
 def test_snapshot_labels_are_timesteps_not_tuple_reprs():
     """★ M14. Bite (verified): `snapshot_label` → `str` — the label reads
@@ -286,22 +373,32 @@ def test_snapshot_labels_are_timesteps_not_tuple_reprs():
     assert snapshot_label("x") == "x"
 
 
-def test_multi_period_margin_payload_carries_iso_labels(client, install_network,
-                                                        session_state):
+def test_multi_period_margin_payload_carries_iso_labels(
+    client, install_network, session_state
+):
     """The two label sites — the margin stash and the net-window block —
     through the surface a user reads."""
     n = pypsa.Network()
     idx = pd.MultiIndex.from_product(
         [[2030, 2040], pd.date_range("2030-01-01", periods=6, freq="h")],
-        names=["period", "timestep"])
+        names=["period", "timestep"],
+    )
     n.set_snapshots(idx)
     n.investment_periods = [2030, 2040]
     n.add("Bus", "b", carrier="AC")
     n.add("Carrier", "gas")
     n.add("Carrier", "wind")
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=300.0,
-          marginal_cost=10.0, outage_rate_value=0.05, outage_rate_basis="EFORd",
-          mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=300.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     n.add("Generator", "w", bus="b", carrier="wind", p_nom=100.0, marginal_cost=0.0)
     n.generators_t.p_max_pu["w"] = [0.1, 0.9, 0.2, 0.8, 0.3, 0.7] * 2
     n.add("Load", "l", bus="b", p_set=100.0)
@@ -309,12 +406,17 @@ def test_multi_period_margin_payload_carries_iso_labels(client, install_network,
     install_network(n)
     st = session_state(client)
     from services.solver_service import SolverConfig
-    st["solver_config"] = SolverConfig(multi_investment_periods=True,
-                                       investment_periods=[2030, 2040],
-                                       reserve_margin=0.2, voll=1000.0)
+
+    st["solver_config"] = SolverConfig(
+        multi_investment_periods=True,
+        investment_periods=[2030, 2040],
+        reserve_margin=0.2,
+        voll=1000.0,
+    )
     r = client.post("/api/simulation/run")
     assert r.status_code == 200, r.text
     import time
+
     for _ in range(600):
         s = client.get("/api/simulation/status").json()
         if s.get("status") in ("completed", "failed", "aborted", "idle"):
@@ -333,16 +435,23 @@ def test_multi_period_margin_payload_carries_iso_labels(client, install_network,
 
 # ── M7 ────────────────────────────────────────────────────────────────────
 
-def test_margin_ceiling_is_null_for_an_unbounded_fleet(client, install_network,
-                                                        session_state, monkeypatch):
+
+def test_margin_ceiling_is_null_for_an_unbounded_fleet(
+    client, install_network, session_state, monkeypatch
+):
     """★ M7. Bite (verified): `m_max` → `m_ceiling` in the payload — 5.0."""
     from tests.test_adequacy_margin_loop import (
-        _Stubs, _install_stubs, _poll, _setup, _start, _unbounded_network,
+        _Stubs,
+        _install_stubs,
+        _poll,
+        _setup,
+        _start,
+        _unbounded_network,
     )
+
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0)
     _install_stubs(monkeypatch, stubs)
-    _setup(client, install_network, network=_unbounded_network(),
-           reserve_margin=0.10)
+    _setup(client, install_network, network=_unbounded_network(), reserve_margin=0.10)
     _start(client, max_solves=3)
     body = _poll(client)
     assert body["margin_ceiling"] is None, body.get("margin_ceiling")
@@ -351,11 +460,13 @@ def test_margin_ceiling_is_null_for_an_unbounded_fleet(client, install_network,
     # the search is bounded above by the schema's cap — two true statements
     # about different numbers, contradictory as a pair.
     from services.adequacy.margin_lever import MAX_MARGIN
+
     assert body["search_ceiling"] == pytest.approx(MAX_MARGIN), body
 
 
 def test_the_search_ceiling_is_the_fleets_when_the_fleet_is_what_stops_it(
-        client, install_network, session_state, monkeypatch):
+    client, install_network, session_state, monkeypatch
+):
     """★ B2, the other regime: a FINITE fleet ceiling under the schema cap is
     where the search stops, so both numbers are that one and the panel shows
     it once.
@@ -364,8 +475,14 @@ def test_the_search_ceiling_is_the_fleets_when_the_fleet_is_what_stops_it(
     number that says 500% on a fleet that tops out at 134%.
     """
     from tests.test_adequacy_margin_loop import (
-        _Stubs, _install_stubs, _network, _poll, _setup, _start,
+        _Stubs,
+        _install_stubs,
+        _network,
+        _poll,
+        _setup,
+        _start,
     )
+
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, network=_network(), reserve_margin=0.10)
@@ -378,6 +495,7 @@ def test_the_search_ceiling_is_the_fleets_when_the_fleet_is_what_stops_it(
 
 # ── M6 ────────────────────────────────────────────────────────────────────
 
+
 def test_storage_outage_rate_is_one_rule_across_surfaces():
     """★ M6. A battery's carrier-default rate (0.02) derates the MC's power
     and energy arrays and the margin's credit by the same (1 − q); a typed
@@ -386,27 +504,45 @@ def test_storage_outage_rate_is_one_rule_across_surfaces():
     Bite (verified): `_avail` → 1.0 in `block_store_arrays` — the MC
     dispatches nameplate while the margin credits 0.98 × nameplate."""
     n = _base()
-    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=50.0,
-          max_hours=4.0, marginal_cost=1.0)
-    n.add("StorageUnit", "typed", bus="b", carrier="battery", p_nom=20.0,
-          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
-          outage_rate_basis="FOR", mttr_hours=12.0)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom=50.0,
+        max_hours=4.0,
+        marginal_cost=1.0,
+    )
+    n.add(
+        "StorageUnit",
+        "typed",
+        bus="b",
+        carrier="battery",
+        p_nom=20.0,
+        max_hours=2.0,
+        marginal_cost=1.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="FOR",
+        mttr_hours=12.0,
+    )
     inputs = MC.snapshot_inputs(n)
     by = {s.name: s for s in inputs.storage}
     assert by["bat"].q == pytest.approx(0.02) and by["bat"].source == "carrier_default"
     assert by["typed"].q == pytest.approx(0.1) and by["typed"].source == "asset"
-    assert by["bat"].p_nom_mw == pytest.approx(50.0)          # nameplate kept
-    k, p, e, es, ed = MC.block_store_arrays(inputs.storage, 0, len(n.snapshots),
-                                           any_series=False)
+    assert by["bat"].p_nom_mw == pytest.approx(50.0)  # nameplate kept
+    k, p, e, es, ed = MC.block_store_arrays(
+        inputs.storage, 0, len(n.snapshots), any_series=False
+    )
     assert k == 2
     assert p[0] == pytest.approx(50.0 * 0.98) and e[0] == pytest.approx(200.0 * 0.98)
     assert p[1] == pytest.approx(20.0 * 0.9) and e[1] == pytest.approx(40.0 * 0.9)
     # The margin credits the same (1 − q).
     from services.solver_service import SolverConfig
+
     facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2))
     rows = {r["name"]: r for r in facts["stash"]["assets"]}
     assert rows["bat"]["q"] == pytest.approx(0.02)
-    assert rows["bat"]["derate"] == pytest.approx(0.98)      # (1 − q) × haircut 1.0
+    assert rows["bat"]["derate"] == pytest.approx(0.98)  # (1 − q) × haircut 1.0
     assert rows["typed"]["q"] == pytest.approx(0.1)
     # The sampler's per-unit availability factor is the margin's (1 − q).
     assert p[0] / by["bat"].p_nom_mw == pytest.approx(1.0 - rows["bat"]["q"])

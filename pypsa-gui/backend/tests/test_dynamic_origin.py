@@ -12,6 +12,7 @@ makes the ORDER a contract the launcher depends on: put the value in os.environ
 first, then clear. These are characterization tests — a failure means that
 contract changed and the launcher is no longer safe.
 """
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -36,13 +37,15 @@ def _request(headers: dict[str, str]) -> Request:
     only its presence, so a hand-built scope tests the gate precisely. Starlette
     parses `request.cookies` out of the `cookie` header.
     """
-    return Request({
-        "type": "http",
-        "method": "POST",
-        "path": "/api/network/reset",
-        "query_string": b"",
-        "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
-    })
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/network/reset",
+            "query_string": b"",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+        }
+    )
 
 
 def test_origin_allowlist_follows_the_env(monkeypatch):
@@ -67,7 +70,9 @@ def test_the_caches_must_be_cleared_after_the_env_changes(monkeypatch):
     try:
         assert security.is_allowed_origin("http://127.0.0.1:40000") is False
         monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "http://127.0.0.1:40000")
-        assert security.is_allowed_origin("http://127.0.0.1:40000") is False  # stale cache
+        assert (
+            security.is_allowed_origin("http://127.0.0.1:40000") is False
+        )  # stale cache
         _reset()
         assert security.is_allowed_origin("http://127.0.0.1:40000") is True
     finally:
@@ -102,10 +107,14 @@ def test_csrf_origin_gate_accepts_an_ephemeral_port(monkeypatch, origin_header):
             if origin_header == "origin"
             else "http://127.0.0.1:51234/index.html"
         )
-        rejection = main._csrf_rejection(_request({
-            "cookie": f"{settings.session_cookie_name}=irrelevant",
-            origin_header: value,
-        }))
+        rejection = main._csrf_rejection(
+            _request(
+                {
+                    "cookie": f"{settings.session_cookie_name}=irrelevant",
+                    origin_header: value,
+                }
+            )
+        )
         assert rejection is not None
         assert rejection.status_code == 403
         assert b"csrf_token_invalid" in rejection.body, rejection.body
@@ -120,10 +129,14 @@ def test_csrf_origin_gate_still_rejects_a_foreign_origin(monkeypatch):
     _reset()
     try:
         settings = settings_module.get_settings()
-        rejection = main._csrf_rejection(_request({
-            "cookie": f"{settings.session_cookie_name}=irrelevant",
-            "origin": "http://evil.example",
-        }))
+        rejection = main._csrf_rejection(
+            _request(
+                {
+                    "cookie": f"{settings.session_cookie_name}=irrelevant",
+                    "origin": "http://evil.example",
+                }
+            )
+        )
         assert rejection is not None
         assert rejection.status_code == 403
         assert b"csrf_origin_rejected" in rejection.body, rejection.body
@@ -161,7 +174,9 @@ def test_the_launcher_origin_is_the_one_the_allowlist_accepts(monkeypatch):
 
 
 def test_local_mode_mutation_is_not_403ed_from_an_ephemeral_origin(
-    _auth_db, monkeypatch, tmp_path,
+    _auth_db,
+    monkeypatch,
+    tmp_path,
 ):
     """
     The desktop-visible property, end to end: a mutation carrying an Origin the
@@ -183,7 +198,9 @@ def test_local_mode_mutation_is_not_403ed_from_an_ephemeral_origin(
     try:
         with TestClient(main.app) as c:
             c.cookies.clear()
-            r = c.post("/api/network/reset", headers={"Origin": "http://127.0.0.1:51234"})
+            r = c.post(
+                "/api/network/reset", headers={"Origin": "http://127.0.0.1:51234"}
+            )
             assert r.status_code != 403, r.text
     finally:
         with session_local() as db:

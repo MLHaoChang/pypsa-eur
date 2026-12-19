@@ -5,6 +5,7 @@ through the AS LP chain, runs the forward checks on the fixed capacities and dri
 The campus is the AS prototype's (`.scratch/datacenter-grid-readiness/research/prototype-as-loop/`): a generic
 100 MW campus, round illustrative numbers, every limit "assumed" (SAGC-1).
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -18,7 +19,11 @@ import pypsa
 import pytest
 
 from services.adequacy import sizing_loop_runner as slr
-from services.adequacy.sizing_loop_runner import SizingInputs, SizingLoopRefusal, run_sizing
+from services.adequacy.sizing_loop_runner import (
+    SizingInputs,
+    SizingLoopRefusal,
+    run_sizing,
+)
 from services.solver.envelope_floors import set_run_hours_cap, tag_store
 from services.solver.objective import _rescale_results_for_objective
 from services.solver.pcs_statcom import tag_pcs, tag_pq_link
@@ -29,10 +34,21 @@ from services.solver_service import SolverConfig
 H = 168
 P_CRIT, BRIDGE_H = 80.0, 0.25
 TAN_LOAD = math.tan(math.acos(0.95))
-ENVELOPE = {"phases": [{"swing_mw": 30.0, "oscillation": {"amplitude_mw": 10.0, "period_s": 2.0},
-                        "checkpoint": {"depth_mw": 20.0, "duration_s": 30.0}}],
-            "max": {"swing_mw": 30.0, "oscillation_amplitude_mw": 10.0, "oscillation_period_s": 2.0,
-                    "tan_phi_swing": 0.1}}
+ENVELOPE = {
+    "phases": [
+        {
+            "swing_mw": 30.0,
+            "oscillation": {"amplitude_mw": 10.0, "period_s": 2.0},
+            "checkpoint": {"depth_mw": 20.0, "duration_s": 30.0},
+        }
+    ],
+    "max": {
+        "swing_mw": 30.0,
+        "oscillation_amplitude_mw": 10.0,
+        "oscillation_period_s": 2.0,
+        "tan_phi_swing": 0.1,
+    },
+}
 
 
 def _load(weeks=1):
@@ -53,23 +69,71 @@ def _weak_flat_d(weeks=1, *, storage=True, gfm=True):
     n.add("Bus", "poc")
     n.add("Bus", "mv")
     n.add("Generator", "import", bus="poc", p_nom=1e4, marginal_cost=75.0)
-    n.add("Generator", "export", bus="poc", p_nom=1e4, p_min_pu=-1, p_max_pu=0, marginal_cost=54.0)
-    n.add("Link", "trafo", bus0="poc", bus1="mv", p_nom_extendable=True, p_nom_max=125.0, p_max_pu=0.98,
-          p_min_pu=-0.98, capital_cost=10_000.0)
-    tag_pq_link(n, "trafo", x_pu=0.12, pf=0.98, s_n_mva=125.0, p_cap_mw=122.5, pf_req=0.98,
-                statcom_capital_cost=8_000.0)
-    n.add("Load", "gpu", bus="mv", p_set=pd.Series(load, n.snapshots), q_set=pd.Series(load * TAN_LOAD, n.snapshots))
+    n.add(
+        "Generator",
+        "export",
+        bus="poc",
+        p_nom=1e4,
+        p_min_pu=-1,
+        p_max_pu=0,
+        marginal_cost=54.0,
+    )
+    n.add(
+        "Link",
+        "trafo",
+        bus0="poc",
+        bus1="mv",
+        p_nom_extendable=True,
+        p_nom_max=125.0,
+        p_max_pu=0.98,
+        p_min_pu=-0.98,
+        capital_cost=10_000.0,
+    )
+    tag_pq_link(
+        n,
+        "trafo",
+        x_pu=0.12,
+        pf=0.98,
+        s_n_mva=125.0,
+        p_cap_mw=122.5,
+        pf_req=0.98,
+        statcom_capital_cost=8_000.0,
+    )
+    n.add(
+        "Load",
+        "gpu",
+        bus="mv",
+        p_set=pd.Series(load, n.snapshots),
+        q_set=pd.Series(load * TAN_LOAD, n.snapshots),
+    )
     if storage:
-        for name, tech, c_p, c_e in (("energy", "energy_bess", 30_000.0, 15_000.0),
-                                     ("highC", "high_c_bess", 30_000.0, 35_000.0)):
-            add_split_storage(n, name, "mv", tech, power_capital_cost=c_p, energy_capital_cost=c_e,
-                              efficiency_charge=0.95, efficiency_discharge=0.95)
+        for name, tech, c_p, c_e in (
+            ("energy", "energy_bess", 30_000.0, 15_000.0),
+            ("highC", "high_c_bess", 30_000.0, 35_000.0),
+        ):
+            add_split_storage(
+                n,
+                name,
+                "mv",
+                tech,
+                power_capital_cost=c_p,
+                energy_capital_cost=c_e,
+                efficiency_charge=0.95,
+                efficiency_discharge=0.95,
+            )
             tag_pcs(n, name, r=0.2, capital_cost=6_000.0)
             tag_store(n, name, smoothing_tier=True, backup_reserve=name == "energy")
             if gfm:
                 tag_gfm(n, name)
-    n.add("Generator", "genset", bus="mv", p_nom_extendable=True, p_nom_min=P_CRIT, capital_cost=35_000.0,
-          marginal_cost=250.0)
+    n.add(
+        "Generator",
+        "genset",
+        bus="mv",
+        p_nom_extendable=True,
+        p_nom_min=P_CRIT,
+        capital_cost=35_000.0,
+        marginal_cost=250.0,
+    )
     set_run_hours_cap(n, "genset", 100.0)
     return n
 
@@ -80,8 +144,16 @@ def _config(**kw):
 
 
 def _inputs(**kw):
-    base = dict(link="trafo", envelope=ENVELOPE, ramp_mw_per_min=10.0, sk_mva=250.0, pst_limit=0.35,
-                transformer_library_mva=(63.0, 80.0, 100.0, 125.0), xr=4.0, reduce=False)
+    base = dict(
+        link="trafo",
+        envelope=ENVELOPE,
+        ramp_mw_per_min=10.0,
+        sk_mva=250.0,
+        pst_limit=0.35,
+        transformer_library_mva=(63.0, 80.0, 100.0, 125.0),
+        xr=4.0,
+        reduce=False,
+    )
     return SizingInputs(**{**base, **kw})
 
 
@@ -91,7 +163,9 @@ def _fingerprints(n, cfg):
     from services import workflow_tools as wt
 
     ctx = SimpleNamespace(network=n, solver_state={"solver_config": cfg}, user_ts={})
-    return wt._network_input_fingerprint(ctx), wt._network_input_fingerprint(ctx, exact=True)
+    return wt._network_input_fingerprint(ctx), wt._network_input_fingerprint(
+        ctx, exact=True
+    )
 
 
 # ── acceptance: the prototype's failing case passes in 2 rounds (note cuts needed 9) ──
@@ -100,9 +174,15 @@ def _fingerprints(n, cfg):
 @pytest.mark.slow
 def test_weak_flat_intent_d_passes_in_two_rounds():
     out = run_sizing(_weak_flat_d(), _config(), _inputs())
-    assert out["status"] == "converged", (out["verdict"], [r["failing"] for r in out["rounds"]])
-    assert out["verdict"] == "converged (campus checks not run: campus_flow, campus_reactive, grid_readiness, " \
-                             "gfm_tuning)"
+    assert out["status"] == "converged", (
+        out["verdict"],
+        [r["failing"] for r in out["rounds"]],
+    )
+    assert (
+        out["verdict"]
+        == "converged (campus checks not run: campus_flow, campus_reactive, grid_readiness, "
+        "gfm_tuning)"
+    )
     assert len(out["rounds"]) == 2
     assert "pst" in out["rounds"][0]["failing"]
     costs = [r["cost_eur"] for r in out["rounds"]]
@@ -129,7 +209,15 @@ def test_the_runner_wires_the_checks_and_reports_each_round():
     names = [c["name"] for c in out["rounds"][0]["checks"]]
     # DC chain 73: the smoothing_tier stores read as load side, so round 1's BESS table is short of the smoothing
     # floor the LP has not bought yet, and the bess_requirement check follows the campus checks.
-    assert names == ["transformer", "pq", "escr", "smoothing", "pst", *slr.CAMPUS_CHECKS, slr.BESS_CHECK]
+    assert names == [
+        "transformer",
+        "pq",
+        "escr",
+        "smoothing",
+        "pst",
+        *slr.CAMPUS_CHECKS,
+        slr.BESS_CHECK,
+    ]
     assert all(r["info"]["basis"] == "full_year" for r in out["rounds"])
     assert out["library"]["trafo"] in (63.0, 80.0, 100.0, 125.0)
 
@@ -143,7 +231,11 @@ def test_the_runner_leaves_the_network_and_config_untouched():
     pd.testing.assert_frame_equal(n.links, links)
     pd.testing.assert_frame_equal(n.stores, stores)
     assert dataclasses.asdict(cfg) == cfg_before
-    assert not hasattr(n, "model") or n.model is None or "Statcom-q_ss" not in n.model.variables
+    assert (
+        not hasattr(n, "model")
+        or n.model is None
+        or "Statcom-q_ss" not in n.model.variables
+    )
 
 
 def test_loop_settings_never_enter_the_fingerprints():
@@ -158,20 +250,30 @@ def test_a_check_with_no_lever_is_unresolved():
     # No GFM store and a weak grid: the ESCR is set by the grid alone.
     out = run_sizing(_tiny(gfm=False), _config(), _inputs(sk_mva=150.0))
     assert out["status"] == "unresolved"
-    assert out["verdict"].startswith("unresolved, needs grid reinforcement or EMT study: ")
+    assert out["verdict"].startswith(
+        "unresolved, needs grid reinforcement or EMT study: "
+    )
     assert "escr" in out["unresolved"]
 
 
 def test_harmonics_report_a_filter_cost():
     out = run_sizing(_tiny(), _config(), _inputs(harmonics=lambda n, sizes: 25_000.0))
     row = out["rounds"][0]
-    assert row["filter_cost_eur"] == 25_000.0 and row["total_cost_eur"] == row["cost_eur"] + 25_000.0
+    assert (
+        row["filter_cost_eur"] == 25_000.0
+        and row["total_cost_eur"] == row["cost_eur"] + 25_000.0
+    )
     assert "harmonics" not in row["failing"]
 
 
 def test_a_campus_adapter_runs_and_drops_from_the_not_run_list():
-    out = run_sizing(_tiny(), _config(), _inputs(campus={"gfm_tuning": lambda n, r: {"ok": True, "lever": "cut",
-                                                                                      "cut": {}}}))
+    out = run_sizing(
+        _tiny(),
+        _config(),
+        _inputs(
+            campus={"gfm_tuning": lambda n, r: {"ok": True, "lever": "cut", "cut": {}}}
+        ),
+    )
     assert "gfm_tuning" not in out["rounds"][0]["not_run"]
     assert "campus_flow" in out["rounds"][0]["not_run"]
 
@@ -179,7 +281,9 @@ def test_a_campus_adapter_runs_and_drops_from_the_not_run_list():
 def _always_failing_pst(result, state, inp):
     """The real forward pass with a Pst check that fails every round and tightens its cut."""
     checks = [c for c in _real_forward(result, state, inp) if c["name"] != "pst"]
-    return checks + [slr._check("pst", False, cut={"pst_rhs_mva": 10.0 - state["round"]})]
+    return checks + [
+        slr._check("pst", False, cut={"pst_rhs_mva": 10.0 - state["round"]})
+    ]
 
 
 _real_forward = slr.forward_checks
@@ -193,8 +297,14 @@ def test_abort_after_round_one(monkeypatch):
         solves.append(1)
         return slr.solve_once(*a, **kw)
 
-    out = run_sizing(_tiny(), _config(), _inputs(), stop_event=stop, on_iteration=lambda row: stop.set(),
-                     solve=solve)
+    out = run_sizing(
+        _tiny(),
+        _config(),
+        _inputs(),
+        stop_event=stop,
+        on_iteration=lambda row: stop.set(),
+        solve=solve,
+    )
     assert out["status"] == "aborted" and len(out["rounds"]) == 1 and len(solves) == 1
 
 
@@ -203,12 +313,14 @@ def test_each_rounds_restores_run_before_the_next_round_solves(monkeypatch):
     pending = []
 
     def solve(*a, undo, **kw):
-        pending.append(len(undo))                             # round k's restores, still queued when k+1 starts
+        pending.append(len(undo))  # round k's restores, still queued when k+1 starts
         res = slr.solve_once(*a, undo=undo, **kw)
-        assert undo                                           # this round queued its own restores
+        assert undo  # this round queued its own restores
         return res
 
-    out = run_sizing(_tiny(), _config(voll=10_000.0), _inputs(), max_rounds=3, solve=solve)
+    out = run_sizing(
+        _tiny(), _config(voll=10_000.0), _inputs(), max_rounds=3, solve=solve
+    )
     assert len(out["rounds"]) == 3 and pending == [0, 0, 0]
 
 
@@ -217,13 +329,17 @@ def test_a_stop_during_a_solve_interrupts_it_and_ends_aborted(monkeypatch):
 
     def blocking_prepare(n, cfg, undo):
         entered.set()
-        while True:                    # a long LP: only the abort watcher's interrupt ends it
+        while True:  # a long LP: only the abort watcher's interrupt ends it
             time.sleep(0.05)
 
     monkeypatch.setattr(slr, "_prepare", blocking_prepare)
     box = {}
-    worker = threading.Thread(target=lambda: box.update(out=run_sizing(_tiny(), _config(), _inputs(),
-                                                                        stop_event=stop)), daemon=True)
+    worker = threading.Thread(
+        target=lambda: box.update(
+            out=run_sizing(_tiny(), _config(), _inputs(), stop_event=stop)
+        ),
+        daemon=True,
+    )
     worker.start()
     assert entered.wait(10)
     t0 = time.perf_counter()
@@ -241,7 +357,9 @@ def test_a_raising_solve_is_a_failed_status_not_an_exception(monkeypatch):
 
     monkeypatch.setattr(slr, "_prepare", boom)
     out = run_sizing(_tiny(), _config(), _inputs())
-    assert out["status"] == "failed" and "RuntimeError: solver crashed" in out["verdict"]
+    assert (
+        out["status"] == "failed" and "RuntimeError: solver crashed" in out["verdict"]
+    )
 
 
 def test_every_result_names_its_basis():
@@ -256,10 +374,18 @@ def _budget_activity(budget):
     def spy(*a, **kw):
         res = slr.solve_once(*a, **kw)
         if res.get("network") is not None:
-            seen.append(float(res["network"].model.constraints["capex_budget_0"].lhs.solution.sum()))
+            seen.append(
+                float(
+                    res["network"]
+                    .model.constraints["capex_budget_0"]
+                    .lhs.solution.sum()
+                )
+            )
         return res
 
-    return run_sizing(_tiny(), _config(capex_budget_per_period={"0": budget}), _inputs(), solve=spy), seen
+    return run_sizing(
+        _tiny(), _config(capex_budget_per_period={"0": budget}), _inputs(), solve=spy
+    ), seen
 
 
 def test_the_project_capex_budget_binds_inside_the_loop():
@@ -273,16 +399,27 @@ def test_the_project_capex_budget_binds_inside_the_loop():
     assert out["status"] == "failed", out["verdict"]
 
 
-@pytest.mark.parametrize("setting, value, named", [
-    ("commercial", {"poc_link": "grid_import", "connection": {"id": "agreement"}}, "commercial bindings are set on this project and are not applied to the loop"),
-    ("fixed_sizes", "nameplate", "Capacity > sizing is off"),
-])
-def test_a_pre_solve_setting_the_loop_cannot_reproduce_is_refused_by_name(setting, value, named):
+@pytest.mark.parametrize(
+    "setting, value, named",
+    [
+        (
+            "commercial",
+            {"poc_link": "grid_import", "connection": {"id": "agreement"}},
+            "commercial bindings are set on this project and are not applied to the loop",
+        ),
+        ("fixed_sizes", "nameplate", "Capacity > sizing is off"),
+    ],
+)
+def test_a_pre_solve_setting_the_loop_cannot_reproduce_is_refused_by_name(
+    setting, value, named
+):
     with pytest.raises(SizingLoopRefusal, match=named):
         run_sizing(_tiny(), _config(**{setting: value}), _inputs())
 
 
-def test_island_constraints_are_not_refused_and_the_solves_read_the_given_storage_dir(tmp_path):
+def test_island_constraints_are_not_refused_and_the_solves_read_the_given_storage_dir(
+    tmp_path,
+):
     """DC coherence C#18: the loop solves with island limits on, under a private context whose storage_dir is the
     caller's sidecar copy (the island rows read island_config.json there)."""
     from services.pypsa_service import PyPSAService
@@ -291,10 +428,19 @@ def test_island_constraints_are_not_refused_and_the_solves_read_the_given_storag
     seen = []
 
     def solve(*a, **kw):
-        seen.append(PyPSAService.solve_target_context().storage_dir)  # what the island wrap reads
+        seen.append(
+            PyPSAService.solve_target_context().storage_dir
+        )  # what the island wrap reads
         return slr.solve_once(*a, **kw)
 
-    run_sizing(_tiny(), _config(), _inputs(), max_rounds=1, solve=solve, storage_dir=str(tmp_path))
+    run_sizing(
+        _tiny(),
+        _config(),
+        _inputs(),
+        max_rounds=1,
+        solve=solve,
+        storage_dir=str(tmp_path),
+    )
     assert seen and set(seen) == {str(tmp_path)}
 
 
@@ -314,12 +460,20 @@ def test_committable_units_and_project_solver_options_are_named():
     n.generators.loc["import", "committable"] = True
     lines = slr.basis_lines(_config(), n)
     # DC chain 25: the loop now commits as the project solve does (was "solved as a MIP with n.optimize's defaults").
-    assert any(line.startswith("The 1 committable unit is committed as the project solve commits it")
-               and "representative-period joins" in line
-               for line in lines)
-    assert not any("committable" in line for line in slr.basis_lines(_config(), _tiny()))
+    assert any(
+        line.startswith(
+            "The 1 committable unit is committed as the project solve commits it"
+        )
+        and "representative-period joins" in line
+        for line in lines
+    )
+    assert not any(
+        "committable" in line for line in slr.basis_lines(_config(), _tiny())
+    )
     out = run_sizing(_tiny(), _config(presolve_enabled=False), _inputs())
-    assert "the project's solver and presolve options are not merged" in out["basis_note"]
+    assert (
+        "the project's solver and presolve options are not merged" in out["basis_note"]
+    )
 
 
 def test_voll_and_dsr_slacks_leave_the_project_registry_as_found(monkeypatch):
@@ -328,30 +482,50 @@ def test_voll_and_dsr_slacks_leave_the_project_registry_as_found(monkeypatch):
 
     marked = []
     real_mark = PyPSAService.mark_transient.__func__
-    monkeypatch.setattr(PyPSAService, "mark_transient",
-                        classmethod(lambda cls, c, name: (marked.append(name), real_mark(cls, c, name))))
+    monkeypatch.setattr(
+        PyPSAService,
+        "mark_transient",
+        classmethod(
+            lambda cls, c, name: (marked.append(name), real_mark(cls, c, name))
+        ),
+    )
     ctx = PyPSAService._transient_target(ensure=True)
-    PyPSAService.mark_transient("Generator", "project-solve-slack")   # a mark a project solve holds
+    PyPSAService.mark_transient(
+        "Generator", "project-solve-slack"
+    )  # a mark a project solve holds
     _frozen_vintage_store()["sentinel"] = 1.0
 
     def registry():
         with ctx.transient_lock:
-            return {k: set(v) for k, v in ctx.transient_rows.items()}, dict(_frozen_vintage_store())
+            return {k: set(v) for k, v in ctx.transient_rows.items()}, dict(
+                _frozen_vintage_store()
+            )
 
     before = registry()
     during = []
     real_forward = slr.forward_checks
 
-    def forward(result, state, inp):                         # the restores wait until the forward checks are done
+    def forward(
+        result, state, inp
+    ):  # the restores wait until the forward checks are done
         own = PyPSAService._transient_target(ensure=False)
-        during.append(own is not ctx and bool(own.transient_rows) and registry()[0] == before[0])
+        during.append(
+            own is not ctx and bool(own.transient_rows) and registry()[0] == before[0]
+        )
         return real_forward(result, state, inp)
 
     monkeypatch.setattr(slr, "forward_checks", forward)
-    cfg = _config(voll=10_000.0, dsr_price_eur_per_mwh=500.0, dsr_share_of_load=0.1, dsr_buses=["mv"])
+    cfg = _config(
+        voll=10_000.0,
+        dsr_price_eur_per_mwh=500.0,
+        dsr_share_of_load=0.1,
+        dsr_buses=["mv"],
+    )
     out = run_sizing(_tiny(), cfg, _inputs())
     assert out["status"] in ("converged", "not_converged"), out["verdict"]
-    assert marked and during and all(during)                 # registered on the loop's own context, not the project's
+    assert (
+        marked and during and all(during)
+    )  # registered on the loop's own context, not the project's
     assert registry() == before and "project-solve-slack" in before[0]["Generator"]
     PyPSAService.unmark_transient("Generator", "project-solve-slack")
 
@@ -359,12 +533,22 @@ def test_voll_and_dsr_slacks_leave_the_project_registry_as_found(monkeypatch):
 @pytest.mark.parametrize("mode", ["rolling", "myopic"])
 def test_a_rolling_or_myopic_project_is_named_in_the_basis(mode):
     out = run_sizing(_tiny(), _config(solve_strategy=mode), _inputs())
-    assert f"the project solves {mode}; the loop sizes one full-horizon LP" in out["basis_note"]
+    assert (
+        f"the project solves {mode}; the loop sizes one full-horizon LP"
+        in out["basis_note"]
+    )
 
 
 def test_a_network_without_pq_tags_is_refused():
     n = _tiny()
-    for col in ("pq_x_pu", "pq_pf", "pq_s_n_mva", "pq_p_cap_mw", "pq_pf_req", "statcom_capital_cost"):
+    for col in (
+        "pq_x_pu",
+        "pq_pf",
+        "pq_s_n_mva",
+        "pq_p_cap_mw",
+        "pq_pf_req",
+        "statcom_capital_cost",
+    ):
         n.links[col] = np.nan
     with pytest.raises(SizingLoopRefusal, match="PQ tags"):
         run_sizing(n, _config(), _inputs())
@@ -386,9 +570,18 @@ def test_inner_rounds_solve_a_reduced_year_and_the_final_solve_the_full_year():
     out = run_sizing(n, cfg, _inputs(reduce=True), solve=solve)
     assert seen[-1] is False and all(seen[:-1])
     inner = out["rounds"][0]["info"]
-    assert inner["basis"] == "reduced_year" and inner["snapshots"] == 168 and inner["of"] == 4 * 168
+    assert (
+        inner["basis"] == "reduced_year"
+        and inner["snapshots"] == 168
+        and inner["of"] == 4 * 168
+    )
     # DC chain 25: every solved row names how it committed units ("none" here: no committable unit).
-    assert out["final"]["info"] == {"basis": "full_year", "snapshots": 4 * 168, "of": 4 * 168, "uc": "none"}
+    assert out["final"]["info"] == {
+        "basis": "full_year",
+        "snapshots": 4 * 168,
+        "of": 4 * 168,
+        "uc": "none",
+    }
     assert all(r["solve_s"] >= 0 for r in out["rounds"])
 
 
@@ -399,21 +592,26 @@ def test_the_reduced_year_keeps_the_full_years_weight():
     assert info["snapshots"] == 168
     # Each column keeps its own year: objective 8760 h, stores and generators 4 x 168 h of 1 h steps.
     for col in n.snapshot_weightings.columns:
-        assert red.snapshot_weightings[col].sum() == pytest.approx(n.snapshot_weightings[col].sum()), col
+        assert red.snapshot_weightings[col].sum() == pytest.approx(
+            n.snapshot_weightings[col].sum()
+        ), col
     assert red.snapshot_weightings["stores"].max() == pytest.approx(4.0)
-    assert len(n.snapshots) == 4 * 168                     # the caller's network is not reduced
+    assert len(n.snapshots) == 4 * 168  # the caller's network is not reduced
 
 
 def test_the_clustering_cache_keeps_no_entry_for_the_runner():
     from services import time_aggregation_service as tas
 
     before = set(tas._cache)
-    slr.reduce_year(_weak_flat_d(weeks=4), _config(lf_k_periods=1, lf_period_length_h=168))
+    slr.reduce_year(
+        _weak_flat_d(weeks=4), _config(lf_k_periods=1, lf_period_length_h=168)
+    )
     assert set(tas._cache) == before
 
 
 def test_reduced_rounds_passing_and_a_failing_full_year_is_not_converged():
     pytest.importorskip("tsam")
+
     def solve(base, config, inp, state, *, reduce, **kw):
         return slr.solve_once(base, config, inp, state, reduce=reduce, **kw)
 
@@ -422,7 +620,9 @@ def test_reduced_rounds_passing_and_a_failing_full_year_is_not_converged():
     def forward(result, state, inp):
         checks = real(result, state, inp)
         if result["info"]["basis"] == "full_year":
-            checks.append(slr._check("full_year_probe", False, cut={"pst_rhs_mva": 0.0}))
+            checks.append(
+                slr._check("full_year_probe", False, cut={"pst_rhs_mva": 0.0})
+            )
         else:
             checks = [{**c, "ok": True} for c in checks]
         return checks
@@ -430,10 +630,16 @@ def test_reduced_rounds_passing_and_a_failing_full_year_is_not_converged():
     import unittest.mock as mock
 
     with mock.patch.object(slr, "forward_checks", forward):
-        out = run_sizing(_weak_flat_d(weeks=4), _config(lf_k_periods=1, lf_period_length_h=168),
-                         _inputs(reduce=True), solve=solve)
+        out = run_sizing(
+            _weak_flat_d(weeks=4),
+            _config(lf_k_periods=1, lf_period_length_h=168),
+            _inputs(reduce=True),
+            solve=solve,
+        )
     assert out["status"] == "not_converged"
-    assert out["verdict"].startswith("not converged: reduced-year rounds passed, full year failed")
+    assert out["verdict"].startswith(
+        "not converged: reduced-year rounds passed, full year failed"
+    )
 
 
 # ── the control-settings sheet ──────────────────────────────────────────────
@@ -444,8 +650,10 @@ def test_a_converged_run_writes_the_control_settings_sheet(tmp_path):
     out = run_sizing(_tiny(), _config(), _inputs(dyr_path=str(dyr)))
     assert out["status"] == "converged", out["verdict"]
     assert out["sheet"] is not None
-    assert sorted(p.split("/")[-1] for p in out["sheet_paths"]) == ["campus.control_settings.csv",
-                                                                   "campus.control_settings.json"]
+    assert sorted(p.split("/")[-1] for p in out["sheet_paths"]) == [
+        "campus.control_settings.csv",
+        "campus.control_settings.json",
+    ]
 
 
 # ── the objective scale (homer-parity 02f): every value read from a solved round is in EUR or €/MWh ──
@@ -461,12 +669,23 @@ def _same(a, b, path="") -> list[str]:
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         if len(a) != len(b):
             return [f"{path}: length {len(a)} != {len(b)}"]
-        return [d for i, (x, y) in enumerate(zip(a, b)) for d in _same(x, y, f"{path}[{i}]")]
+        return [
+            d for i, (x, y) in enumerate(zip(a, b)) for d in _same(x, y, f"{path}[{i}]")
+        ]
     numbers = (int, float, np.integer, np.floating)
-    if isinstance(a, numbers) and isinstance(b, numbers) and not isinstance(a, bool) and not isinstance(b, bool):
+    if (
+        isinstance(a, numbers)
+        and isinstance(b, numbers)
+        and not isinstance(a, bool)
+        and not isinstance(b, bool)
+    ):
         if math.isnan(a) and math.isnan(b):
             return []
-        return [] if a == pytest.approx(b, rel=1e-6, abs=1e-6) else [f"{path}: {a!r} != {b!r}"]
+        return (
+            []
+            if a == pytest.approx(b, rel=1e-6, abs=1e-6)
+            else [f"{path}: {a!r} != {b!r}"]
+        )
     return [] if a == b else [f"{path}: {a!r} != {b!r}"]
 
 
@@ -476,7 +695,9 @@ def _scaled_run(monkeypatch, **scale) -> tuple[dict, list, list]:
     from services.solver import objective
 
     applied, seen = [], []
-    reverse = _rescale_results_for_objective   # the module's own, never an earlier run's spy
+    reverse = (
+        _rescale_results_for_objective  # the module's own, never an earlier run's spy
+    )
 
     def spy(n, log_queue=None):
         applied.append(getattr(n, "_pypsa_gui_objective_scale", 1.0))
@@ -485,22 +706,42 @@ def _scaled_run(monkeypatch, **scale) -> tuple[dict, list, list]:
     monkeypatch.setattr(objective, "_rescale_results_for_objective", spy)
 
     def harmonics(n, sizes):
-        seen.append(("harmonics", float(n.objective), float(n.buses_t.marginal_price.abs().max().max())))
+        seen.append(
+            (
+                "harmonics",
+                float(n.objective),
+                float(n.buses_t.marginal_price.abs().max().max()),
+            )
+        )
         return 25_000.0
 
     def campus(n, result):
-        seen.append(("campus", float(n.objective), float(n.buses_t.marginal_price.abs().max().max()),
-                     float(result["cost_eur"])))
+        seen.append(
+            (
+                "campus",
+                float(n.objective),
+                float(n.buses_t.marginal_price.abs().max().max()),
+                float(result["cost_eur"]),
+            )
+        )
         return {"ok": True, "lever": "cut", "cut": {}}
 
-    out = run_sizing(_tiny(), _config(voll=10_000.0, **scale),
-                     _inputs(harmonics=harmonics, campus={"gfm_tuning": campus}))
+    out = run_sizing(
+        _tiny(),
+        _config(voll=10_000.0, **scale),
+        _inputs(harmonics=harmonics, campus={"gfm_tuning": campus}),
+    )
     return out, seen, applied
 
 
-@pytest.mark.parametrize("scale", [{"user_objective_scale": 10.0}, {"auto_objective_scale": True}],
-                         ids=["user", "auto"])
-def test_every_read_of_a_solved_round_is_in_eur_whatever_the_objective_scale(monkeypatch, scale):
+@pytest.mark.parametrize(
+    "scale",
+    [{"user_objective_scale": 10.0}, {"auto_objective_scale": True}],
+    ids=["user", "auto"],
+)
+def test_every_read_of_a_solved_round_is_in_eur_whatever_the_objective_scale(
+    monkeypatch, scale
+):
     """homer-parity 02f (GK A A2-1 on #1466): the LP cost, the cost total with the filter cost, the forward checks,
     the verdict and what a hook reads off the solved network (n.objective, the bus duals) equal the unscaled run's.
     The sizes and the sheet's values are left out: they are a primal optimum, which a ×0.001 objective may move
@@ -508,13 +749,27 @@ def test_every_read_of_a_solved_round_is_in_eur_whatever_the_objective_scale(mon
     base, base_seen, base_applied = _scaled_run(monkeypatch)
     out, seen, applied = _scaled_run(monkeypatch, **scale)
     assert base["status"] == "converged" and base["sheet"] is not None, base["verdict"]
-    assert max(r[2] for r in base_seen) > 0                                  # the duals are there to read
-    rows = ("cost_eur", "filter_cost_eur", "total_cost_eur", "checks", "failing", "not_run")
-    assert _same([{k: r.get(k) for k in rows} for r in out["rounds"]],
-                 [{k: r.get(k) for k in rows} for r in base["rounds"]]) == []
+    assert max(r[2] for r in base_seen) > 0  # the duals are there to read
+    rows = (
+        "cost_eur",
+        "filter_cost_eur",
+        "total_cost_eur",
+        "checks",
+        "failing",
+        "not_run",
+    )
+    assert (
+        _same(
+            [{k: r.get(k) for k in rows} for r in out["rounds"]],
+            [{k: r.get(k) for k in rows} for r in base["rounds"]],
+        )
+        == []
+    )
     assert _same(seen, base_seen) == []
     keys = ("status", "verdict", "warnings", "library")
     assert _same({k: out[k] for k in keys}, {k: base[k] for k in keys}) == []
     assert out["sheet"] is not None and sorted(out["sheet"]) == sorted(base["sheet"])
     assert set(base_applied) == {1.0}
-    assert applied and all(abs(s - 1.0) > 1e-9 for s in applied), applied   # the scale really applied
+    assert applied and all(abs(s - 1.0) > 1e-9 for s in applied), (
+        applied
+    )  # the scale really applied

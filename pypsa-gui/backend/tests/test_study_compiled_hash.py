@@ -24,6 +24,7 @@ The run is the S4 runner with the fake solver (`test_study_runner.FakeSolver`),
 which leaves the engine's solve record on each fork, so the case and the
 findings are the engine's.
 """
+
 from __future__ import annotations
 
 import json
@@ -80,8 +81,10 @@ def _refused(r, code="engine_inputs_changed_since_run"):
 
 # ── what the run writes and records ───────────────────────────────────────
 
+
 def test_each_fork_carries_the_compiled_commercial_and_finance_and_the_run_records_them(
-        client, api_project, studies_on, fake, project_storage_dir, project_row):
+    client, api_project, studies_on, fake, project_storage_dir, project_row
+):
     """
     The runner writes BOTH `commercial` (with the option's value flows, row
     28) and `finance` (C4: real basis, the ledger's rate, the storage
@@ -102,22 +105,33 @@ def test_each_fork_carries_the_compiled_commercial_and_finance_and_the_run_recor
         fin = cfg["finance"]
         assert fin is not None, option
         assert (fin["price_basis"], fin["wacc_nominal"], fin["analysis_years"]) == (
-            "real", 0.07, 25), option
+            "real",
+            0.07,
+            25,
+        ), option
         assert fin["terminal_value"]["method"] == "remaining_life_annuity"
         row = project_row(f"ch-write-opt-{option}")
         assert per[str(row.id)] == run_hashes.fork_engine_digest(row), option
     assert hashes["compiled_hash"] == run_hashes.compiled_hash(
-        run["commercial_digest"], {o: d["finance_digest"]
-                                   for o, d in run["details"].items()})
+        run["commercial_digest"],
+        {o: d["finance_digest"] for o, d in run["details"].items()},
+    )
 
 
 def test_the_engine_digest_reads_only_the_engine_inputs():
-    cfg = {"commercial": {"poc_link": "grid_import"}, "finance": {"wacc_nominal": 0.07},
-           "solver_name": "highs"}
+    cfg = {
+        "commercial": {"poc_link": "grid_import"},
+        "finance": {"wacc_nominal": 0.07},
+        "solver_name": "highs",
+    }
     d = run_hashes.engine_inputs_digest(cfg)
     assert d == run_hashes.engine_inputs_digest({**cfg, "solver_name": "gurobi"})
-    assert d != run_hashes.engine_inputs_digest({**cfg, "finance": {"wacc_nominal": 0.08}})
-    assert d != run_hashes.engine_inputs_digest({**cfg, "commercial": {"poc_link": "x"}})
+    assert d != run_hashes.engine_inputs_digest(
+        {**cfg, "finance": {"wacc_nominal": 0.08}}
+    )
+    assert d != run_hashes.engine_inputs_digest(
+        {**cfg, "commercial": {"poc_link": "x"}}
+    )
 
 
 def test_a_missing_digest_never_matches():
@@ -125,15 +139,20 @@ def test_a_missing_digest_never_matches():
     assert run_hashes.compiled_matches(hashes, "f", "d" * 16)
     assert not run_hashes.compiled_matches(hashes, "f", None)
     assert not run_hashes.compiled_matches(hashes, "g", "d" * 16)
-    assert not run_hashes.compiled_matches({**hashes, "compiled_hash": None}, "f", "d" * 16)
-    assert not run_hashes.compiled_matches({"option_compiled_hashes": {"f": "d" * 16}},
-                                           "f", "d" * 16)
+    assert not run_hashes.compiled_matches(
+        {**hashes, "compiled_hash": None}, "f", "d" * 16
+    )
+    assert not run_hashes.compiled_matches(
+        {"option_compiled_hashes": {"f": "d" * 16}}, "f", "d" * 16
+    )
 
 
 # ── an Expert edit of a fork's engine inputs after the run ────────────────
 
+
 def test_editing_a_forks_commercial_config_after_the_run_refuses_and_stales(
-        client, api_project, studies_on, fake, project_storage_dir):
+    client, api_project, studies_on, fake, project_storage_dir
+):
     """
     Plan §2 C10 (mutation: skip `compiled_hash`, the case route reads the
     fork as current → this test red). The fork's network is untouched, so
@@ -150,7 +169,9 @@ def test_editing_a_forks_commercial_config_after_the_run_refuses_and_stales(
 
     path = _cfg_path(project_storage_dir, name, "bess_2h")
     cfg = json.loads(path.read_text())
-    [energy] = [i for i in cfg["commercial"]["import_tariff"]["items"] if i["id"] == "energy"]
+    [energy] = [
+        i for i in cfg["commercial"]["import_tariff"]["items"] if i["id"] == "energy"
+    ]
     energy["periods"][0]["rate"] *= 1.5
     path.write_text(json.dumps(cfg, indent=2))
 
@@ -167,7 +188,9 @@ def test_editing_a_forks_commercial_config_after_the_run_refuses_and_stales(
 
     # The finance block is an engine input too.
     cfg["commercial"] = json.loads(path.read_text())["commercial"]
-    energy = next(i for i in cfg["commercial"]["import_tariff"]["items"] if i["id"] == "energy")
+    energy = next(
+        i for i in cfg["commercial"]["import_tariff"]["items"] if i["id"] == "energy"
+    )
     energy["periods"][0]["rate"] /= 1.5
     path.write_text(json.dumps(cfg, indent=2))
     assert client.get(_url(name, sid, "/options/bess_2h/case")).status_code == 200
@@ -177,6 +200,7 @@ def test_editing_a_forks_commercial_config_after_the_run_refuses_and_stales(
 
 
 # ── a run recorded before the engine inputs were ──────────────────────────
+
 
 def _strip(project_storage_dir, name, sid, *, hashes=(), run=()):
     base = project_storage_dir(name)
@@ -196,12 +220,18 @@ def _strip(project_storage_dir, name, sid, *, hashes=(), run=()):
         store.save_aux(base, sid, "report", report)
 
 
-@pytest.mark.parametrize("stripped", [
-    pytest.param({"hashes": ("compiled_hash", "option_compiled_hashes")}, id="pre_wp8"),
-    pytest.param({"run": ("export_series", "commercial_digest")}, id="pre_wp6"),
-])
+@pytest.mark.parametrize(
+    "stripped",
+    [
+        pytest.param(
+            {"hashes": ("compiled_hash", "option_compiled_hashes")}, id="pre_wp8"
+        ),
+        pytest.param({"run": ("export_series", "commercial_digest")}, id="pre_wp6"),
+    ],
+)
 def test_a_run_recorded_before_the_engine_inputs_is_stale_with_a_rerun(
-        client, api_project, studies_on, fake, project_storage_dir, stripped):
+    client, api_project, studies_on, fake, project_storage_dir, stripped
+):
     name = f"ch-old-{'a' if 'hashes' in stripped else 'b'}"
     sid = _run(client, api_project, name)
     assert client.post(_url(name, sid, "/report")).status_code == 200
@@ -219,7 +249,8 @@ def test_a_run_recorded_before_the_engine_inputs_is_stale_with_a_rerun(
 
 
 def test_a_fork_without_the_batterys_two_parts_is_stale_not_the_pro_forma(
-        client, api_project, studies_on, fake, project_storage_dir, project_row):
+    client, api_project, studies_on, fake, project_storage_dir, project_row
+):
     """
     A fork the engine cannot value (here: the battery's two parts stripped,
     as a fork written before WP7 had them) under a run that DID record its
@@ -238,7 +269,11 @@ def test_a_fork_without_the_batterys_two_parts_is_stale_not_the_pro_forma(
     sid = _run(client, api_project, name)
     path = project_storage_dir(f"{name}-opt-bess_2h") / "network.nc"
     n = pypsa.Network(str(path))
-    parts = [c for c in n.storage_units.columns if c.startswith(("inv_power_", "inv_energy_"))]
+    parts = [
+        c
+        for c in n.storage_units.columns
+        if c.startswith(("inv_power_", "inv_energy_"))
+    ]
     assert parts
     n.storage_units[parts] = float("nan")
     n.export_to_netcdf(str(path))
@@ -248,8 +283,10 @@ def test_a_fork_without_the_batterys_two_parts_is_stale_not_the_pro_forma(
     f["hashes"]["option_network_hashes"][str(fork.id)] = run_hashes.fork_file_hash(fork)
     store.save_aux(base, sid, "findings", f)
 
-    for message in (_refused(client.get(_url(name, sid, "/options/bess_2h/case"))),
-                    _refused(client.get(_url(name, sid, "/findings")))):
+    for message in (
+        _refused(client.get(_url(name, sid, "/options/bess_2h/case"))),
+        _refused(client.get(_url(name, sid, "/findings"))),
+    ):
         assert "earlier version" not in message
         assert "bess_2h" in message and "re-run the study" in message.lower()
         assert message == run_hashes.not_engine_solved(["bess_2h"])

@@ -11,6 +11,7 @@ under the same seed).
 
 Exits 1 on any difference, listing each one.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -23,7 +24,11 @@ FILES_IGNORED = ("campus_workers.json",)
 
 
 def _manifest(path):
-    return {k: v for k, v in json.loads(path.read_text()).items() if k not in MANIFEST_IGNORED}
+    return {
+        k: v
+        for k, v in json.loads(path.read_text()).items()
+        if k not in MANIFEST_IGNORED
+    }
 
 
 def compare(a: Path, b: Path) -> list:
@@ -31,16 +36,33 @@ def compare(a: Path, b: Path) -> list:
     diffs = []
     sites = sorted(p.name for p in a.iterdir() if p.is_dir())
     if sites != sorted(p.name for p in b.iterdir() if p.is_dir()):
-        diffs.append(f"sites differ: {sites} vs {sorted(p.name for p in b.iterdir() if p.is_dir())}")
+        diffs.append(
+            f"sites differ: {sites} vs {sorted(p.name for p in b.iterdir() if p.is_dir())}"
+        )
     for site in sites:
-        fa = {p.relative_to(a / site) for p in (a / site).rglob("*") if p.is_file() and p.name not in FILES_IGNORED}
-        fb = ({p.relative_to(b / site) for p in (b / site).rglob("*") if p.is_file() and p.name not in FILES_IGNORED}
-              if (b / site).is_dir() else set())
+        fa = {
+            p.relative_to(a / site)
+            for p in (a / site).rglob("*")
+            if p.is_file() and p.name not in FILES_IGNORED
+        }
+        fb = (
+            {
+                p.relative_to(b / site)
+                for p in (b / site).rglob("*")
+                if p.is_file() and p.name not in FILES_IGNORED
+            }
+            if (b / site).is_dir()
+            else set()
+        )
         for rel in sorted(fa ^ fb):
             diffs.append(f"{site}/{rel}: only in {'A' if rel in fa else 'B'}")
         for rel in sorted(fa & fb):
             pa, pb = a / site / rel, b / site / rel
-            same = (_manifest(pa) == _manifest(pb)) if rel.name == MANIFEST else pa.read_bytes() == pb.read_bytes()
+            same = (
+                (_manifest(pa) == _manifest(pb))
+                if rel.name == MANIFEST
+                else pa.read_bytes() == pb.read_bytes()
+            )
             if not same:
                 diffs.append(f"{site}/{rel}: differs")
         print(f"{site}: {len(fa & fb)} files compared", file=sys.stderr)

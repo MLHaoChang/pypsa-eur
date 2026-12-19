@@ -16,6 +16,7 @@ mapping a full year uses:
   clock), an off-the-hour or sub-hourly window, and a window that repeats a
   calendar hour are refused, never filled.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -60,9 +61,15 @@ def _seasonal(year: int = 2023) -> pd.Series:
 
 
 def _load_meta(**over) -> dict:
-    meta = {"family": "load", "source": "archetype", "archetype": "test",
-            "unit": "per_unit_peak", "scale_mw": 50.0, "resolution": "hourly",
-            "generated_at": NOW}
+    meta = {
+        "family": "load",
+        "source": "archetype",
+        "archetype": "test",
+        "unit": "per_unit_peak",
+        "scale_mw": 50.0,
+        "resolution": "hourly",
+        "generated_at": NOW,
+    }
     meta.update(over)
     return meta
 
@@ -70,7 +77,9 @@ def _load_meta(**over) -> dict:
 def _net(snapshots, weights=None):
     n = PyPSAService.get_network()
     snapshots = snapshots.copy()
-    snapshots.name = "snapshot" if not isinstance(snapshots, pd.MultiIndex) else snapshots.name
+    snapshots.name = (
+        "snapshot" if not isinstance(snapshots, pd.MultiIndex) else snapshots.name
+    )
     n.set_snapshots(snapshots)
     if weights is not None:
         for col in n.snapshot_weightings.columns:
@@ -89,9 +98,17 @@ def _ctx():
 
 
 def _apply_load(shape, **kw):
-    return assign_profile(_ctx(), "L1", shape, _load_meta(),
-                          component_type="loads", attribute="p_set", now=NOW,
-                          time_basis="UTC", **kw)
+    return assign_profile(
+        _ctx(),
+        "L1",
+        shape,
+        _load_meta(),
+        component_type="loads",
+        attribute="p_set",
+        now=NOW,
+        time_basis="UTC",
+        **kw,
+    )
 
 
 def _mismatch(out) -> list[str]:
@@ -99,6 +116,7 @@ def _mismatch(out) -> list[str]:
 
 
 # ── one horizon ──────────────────────────────────────────────────────────────
+
 
 def test_a_study_week_takes_the_source_years_same_hours():
     idx = _week("2023-06-05T00:00")
@@ -108,12 +126,18 @@ def test_a_study_week_takes_the_source_years_same_hours():
     stored = _user_ts[LOAD]
     assert list(stored.index) == list(idx)
     np.testing.assert_allclose(stored.to_numpy(), shape.loc[idx].to_numpy() * 50.0)
-    window = {"first": "2023-06-05 00:00:00", "last": "2023-06-11 23:00:00",
-              "hours": 168, "runs": 1}
+    window = {
+        "first": "2023-06-05 00:00:00",
+        "last": "2023-06-11 23:00:00",
+        "hours": 168,
+        "runs": 1,
+    }
     assert out["window"] == window
     assert _user_ts_meta[LOAD]["window"] == window
     # An unweighted week is held to 168/8760 of the year, which it is.
-    assert out["modelled_mwh"]["total"] == pytest.approx(float(shape.loc[idx].sum()) * 50.0)
+    assert out["modelled_mwh"]["total"] == pytest.approx(
+        float(shape.loc[idx].sum()) * 50.0
+    )
     assert _mismatch(out) == []
 
 
@@ -121,20 +145,24 @@ def test_a_week_weighted_to_the_year_is_checked_against_the_year():
     idx = _week("2023-06-05T00:00")
     _net(idx, weights=8760 / 168)
     out = _apply_load(_daily())
-    assert out["modelled_mwh"]["total"] == pytest.approx(out["profile_annual_mwh"], rel=1e-3)
+    assert out["modelled_mwh"]["total"] == pytest.approx(
+        out["profile_annual_mwh"], rel=1e-3
+    )
     assert _mismatch(out) == []
 
 
 def test_two_sampled_weeks_at_non_uniform_weights_use_the_sum_of_weights():
     idx = _week("2023-01-09T00:00").append(_week("2023-07-10T00:00"))
     w = pd.Series(np.r_[np.full(168, 26.0), np.full(168, 26.0)], index=idx)
-    w.iloc[:24] = 30.0                     # not one factor × the hour count
+    w.iloc[:24] = 30.0  # not one factor × the hour count
     _net(idx, weights=w.to_numpy())
     shape = _daily()
     out = _apply_load(shape)
     assert out["window"]["runs"] == 2
     assert out["window"]["hours"] == 336
-    np.testing.assert_allclose(_user_ts[LOAD].to_numpy(), shape.loc[idx].to_numpy() * 50.0)
+    np.testing.assert_allclose(
+        _user_ts[LOAD].to_numpy(), shape.loc[idx].to_numpy() * 50.0
+    )
     expected = out["profile_annual_mwh"] * float(w.sum()) / 8760
     assert out["modelled_mwh"]["total"] == pytest.approx(expected, rel=0.02)
     assert _mismatch(out) == []
@@ -150,16 +178,23 @@ def test_a_summer_week_weighted_to_stand_for_the_year_is_flagged():
     assert "8,760 h" in w and "100.0%" in w
     assert f"{out['profile_annual_mwh']:,.0f} MWh" in w
     assert f"{out['modelled_mwh']['total']:,.0f} MWh" in w
-    assert ("loads", "p_set", "L1") in _user_ts           # it stays a warning
+    assert ("loads", "p_set", "L1") in _user_ts  # it stays a warning
 
 
 def test_a_weather_profile_slices_onto_a_week_too():
     idx = _week("2024-03-04T00:00")
     _net(idx)
-    result = generate_profile(points=[("site", 13.4, 52.5)], technology="solar",
-                              source="synthetic", year=2024, now=NOW)
+    result = generate_profile(
+        points=[("site", 13.4, 52.5)],
+        technology="solar",
+        source="synthetic",
+        year=2024,
+        now=NOW,
+    )
     series = result.series["site"]
-    out = assign_profile(_ctx(), "Solar", series, result.meta, now=NOW, time_basis="UTC")
+    out = assign_profile(
+        _ctx(), "Solar", series, result.meta, now=NOW, time_basis="UTC"
+    )
     stored = _user_ts[("generators", "p_max_pu", "Solar")]
     np.testing.assert_allclose(stored.to_numpy(), series.loc[idx].to_numpy())
     assert out["window"]["hours"] == 168
@@ -168,10 +203,21 @@ def test_a_weather_profile_slices_onto_a_week_too():
 def test_a_per_unit_series_records_the_window_with_no_energy_check():
     idx = _week("2023-06-05T00:00")
     _net(idx, weights=8760 / 168)
-    meta = {"family": "availability", "source": "rule", "resolution": "hourly",
-            "generated_at": NOW}
-    out = assign_profile(_ctx(), "CHP", pd.Series(0.9, index=_year(2023)), meta,
-                         attribute="p_max_pu", now=NOW, time_basis="UTC")
+    meta = {
+        "family": "availability",
+        "source": "rule",
+        "resolution": "hourly",
+        "generated_at": NOW,
+    }
+    out = assign_profile(
+        _ctx(),
+        "CHP",
+        pd.Series(0.9, index=_year(2023)),
+        meta,
+        attribute="p_max_pu",
+        now=NOW,
+        time_basis="UTC",
+    )
     assert out["window"]["hours"] == 168
     assert "modelled_mwh" not in out
     assert _mismatch(out) == []
@@ -179,19 +225,32 @@ def test_a_per_unit_series_records_the_window_with_no_energy_check():
 
 # ── refusals ─────────────────────────────────────────────────────────────────
 
+
 def test_feb_29_on_a_non_leap_source_is_refused_by_the_hour():
     _net(_week("2024-02-26T00:00"))
-    with pytest.raises(LeapYearMismatchError, match="2024-02-29 00:00:00 maps to 02-29 00:00"):
+    with pytest.raises(
+        LeapYearMismatchError, match="2024-02-29 00:00:00 maps to 02-29 00:00"
+    ):
         _apply_load(_daily(2023))
     assert LOAD not in _user_ts
 
 
 def test_the_spring_forward_hour_on_a_local_clock_is_refused():
     _net(_week("2023-03-24T00:00"))
-    with pytest.raises(UnsupportedSnapshotsError,
-                       match="2023-03-26 02:00:00 does not exist on the Europe/Berlin clock"):
-        assign_profile(_ctx(), "L1", _daily(), _load_meta(), component_type="loads",
-                       attribute="p_set", now=NOW, time_basis="Europe/Berlin")
+    with pytest.raises(
+        UnsupportedSnapshotsError,
+        match="2023-03-26 02:00:00 does not exist on the Europe/Berlin clock",
+    ):
+        assign_profile(
+            _ctx(),
+            "L1",
+            _daily(),
+            _load_meta(),
+            component_type="loads",
+            attribute="p_set",
+            now=NOW,
+            time_basis="Europe/Berlin",
+        )
 
 
 def test_an_off_the_hour_window_is_refused():
@@ -214,9 +273,11 @@ def test_a_window_that_repeats_a_calendar_hour_is_refused():
 
 # ── investment periods ───────────────────────────────────────────────────────
 
+
 def test_each_period_window_is_held_to_its_own_weights():
-    mi = _build_period_multiindex([2030, 2040], [_week("2030-06-03T00:00"),
-                                                 _week("2040-01-09T00:00")])
+    mi = _build_period_multiindex(
+        [2030, 2040], [_week("2030-06-03T00:00"), _week("2040-01-09T00:00")]
+    )
     weights = np.r_[np.ones(168), np.full(168, 8760 / 168)]
     _net(mi, weights=weights)
     shape = _seasonal()
@@ -234,8 +295,9 @@ def test_each_period_window_is_held_to_its_own_weights():
 
 
 def test_a_representative_period_window_passes():
-    mi = _build_period_multiindex([2030, 2040], [_week("2030-06-03T00:00"),
-                                                 _week("2040-06-04T00:00")])
+    mi = _build_period_multiindex(
+        [2030, 2040], [_week("2030-06-03T00:00"), _week("2040-06-04T00:00")]
+    )
     _net(mi, weights=np.full(336, 8760 / 168))
     out = _apply_load(_daily())
     assert set(out["modelled_mwh"]) == {"2030", "2040"}
@@ -246,8 +308,16 @@ def test_a_representative_period_window_passes():
 
 def test_a_full_year_on_a_local_clock_records_the_shifted_spring_hour():
     _net(_year(2023))
-    assign_profile(_ctx(), "L1", _daily(), _load_meta(), component_type="loads",
-                   attribute="p_set", now=NOW, time_basis="Europe/Berlin")
+    assign_profile(
+        _ctx(),
+        "L1",
+        _daily(),
+        _load_meta(),
+        component_type="loads",
+        attribute="p_set",
+        now=NOW,
+        time_basis="Europe/Berlin",
+    )
     assert _user_ts_meta[LOAD]["dst_gap_shifted"] == ["2023-03-26 02:00:00"]
 
 

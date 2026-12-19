@@ -14,6 +14,7 @@ frontend/dist: the real one has content-hashed asset names that change on every
 build, and depending on a build artifact would make these tests fail on a clean
 checkout.
 """
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -26,8 +27,12 @@ import settings as settings_module
 def dist(tmp_path):
     d = tmp_path / "dist"
     (d / "assets").mkdir(parents=True)
-    (d / "index.html").write_text("<html data-pypsa-page='login'></html>", encoding="utf-8")
-    (d / "login.html").write_text("<html data-pypsa-page='login'></html>", encoding="utf-8")
+    (d / "index.html").write_text(
+        "<html data-pypsa-page='login'></html>", encoding="utf-8"
+    )
+    (d / "login.html").write_text(
+        "<html data-pypsa-page='login'></html>", encoding="utf-8"
+    )
     (d / "spa.html").write_text("<html id='spa'></html>", encoding="utf-8")
     (d / "assets" / "spa.js").write_text("console.log(1)", encoding="utf-8")
     (d / "brand.css").write_text("body{}", encoding="utf-8")
@@ -106,6 +111,7 @@ def test_traversal_is_refused(local_spa_client):
 # into `FileResponse` (`py/path-injection` does not model `is_relative_to` as
 # a barrier).
 
+
 def test_entry_under_finds_a_real_file(dist):
     got = main._entry_under(dist, "brand.css")
     assert got is not None and got.is_file()
@@ -118,17 +124,20 @@ def test_entry_under_walks_nested_segments(dist):
     assert got.parent.name == "assets"
 
 
-@pytest.mark.parametrize("hostile", [
-    "../settings.py",
-    "../../settings.py",
-    "assets/../../settings.py",
-    "..",
-    ".",
-    "./brand.css",
-    "/etc/passwd",
-    "assets/../brand.css",      # would resolve INSIDE dist, and is still refused:
-                                # `..` is not an entry name, so it cannot match
-])
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "../settings.py",
+        "../../settings.py",
+        "assets/../../settings.py",
+        "..",
+        ".",
+        "./brand.css",
+        "/etc/passwd",
+        "assets/../brand.css",  # would resolve INSIDE dist, and is still refused:
+        # `..` is not an entry name, so it cannot match
+    ],
+)
 def test_entry_under_never_leaves_the_dist_tree(dist, tmp_path, hostile):
     """
     `iterdir()` never yields an entry named `.` or `..`, so a segment naming

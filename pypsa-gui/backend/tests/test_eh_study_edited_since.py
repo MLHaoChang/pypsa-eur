@@ -13,6 +13,7 @@ The signal is "an edit seam was crossed", so the field and its sentences say
 copy and the solver's transient rows never cross a seam, so neither can
 false-positive; the tests below pin both directions.
 """
+
 from __future__ import annotations
 
 import time
@@ -42,20 +43,30 @@ def _first_bus(client):
 
 def _edit_bus(client, dx=0.001):
     bus = _first_bus(client)
-    r = client.put(f"/api/network/buses/{bus['name']}",
-                   json={**bus, "x": float(bus.get("x") or 0.0) + dx})
+    r = client.put(
+        f"/api/network/buses/{bus['name']}",
+        json={**bus, "x": float(bus.get("x") or 0.0) + dx},
+    )
     assert r.status_code == 200, r.text
     return bus
 
 
 # ── B1: the HTTP seam ──────────────────────────────────────────────────────
 
+
 def test_undo_info_carries_the_revision_and_its_other_keys_are_unchanged(
-        client, install_network):
+    client, install_network
+):
     hub_project(client, install_network, "undo-info-keys")
     body = client.get(UNDO_INFO).json()
-    assert set(body) == {"depth", "unsaved", "memory_bytes", "max_bytes",
-                         "max_steps", "network_revision"}
+    assert set(body) == {
+        "depth",
+        "unsaved",
+        "memory_bytes",
+        "max_bytes",
+        "max_steps",
+        "network_revision",
+    }
     assert isinstance(body["network_revision"], int)
 
 
@@ -69,8 +80,9 @@ def test_an_asset_write_bumps_by_one(client, install_network):
 def test_a_refused_edit_and_a_read_never_bump(client, install_network):
     hub_project(client, install_network, "refused")
     r0 = _rev(client)
-    r = client.put("/api/network/buses/does-not-exist",
-                   json={"name": "does-not-exist", "x": 1.0})
+    r = client.put(
+        "/api/network/buses/does-not-exist", json={"name": "does-not-exist", "x": 1.0}
+    )
     assert r.status_code == 404, r.text
     assert _rev(client) == r0
     assert client.get("/api/network/buses").status_code == 200
@@ -78,7 +90,8 @@ def test_a_refused_edit_and_a_read_never_bump(client, install_network):
 
 
 def test_the_study_itself_and_a_foreground_solve_never_bump(
-        client, install_network, monkeypatch, session_state):
+    client, install_network, monkeypatch, session_state
+):
     from tests.test_solver_run_api import _run_and_join
 
     fake_done(monkeypatch)
@@ -110,7 +123,8 @@ def test_undo_bumps_on_the_context_later_requests_read(client, install_network):
 
 
 def test_a_new_network_does_not_bump_the_project_it_left(
-        client, install_network, api_project):
+    client, install_network, api_project
+):
     """`POST /api/network/reset` ("New") is under the HTTP seam's prefix; the
     bump lands on the context the request ENDED on (the fresh draft), never on
     the project the user left — otherwise that project's study would read
@@ -124,6 +138,7 @@ def test_a_new_network_does_not_bump_the_project_it_left(
 
 # ── B2: the chat seam ──────────────────────────────────────────────────────
 
+
 def _chat(client, _auth_db, name, args):
     with _as_session(client, _auth_db):
         frames, _ = _dispatch(name, args)
@@ -131,28 +146,42 @@ def _chat(client, _auth_db, name, args):
 
 
 def test_chat_edit_tools_bump_and_execution_and_read_tools_do_not(
-        client, install_network, monkeypatch, _auth_db):
+    client, install_network, monkeypatch, _auth_db
+):
     from harness import confirm as harness_confirm
 
     # The tunable lives in `harness.confirm` since the chat harness (issue 08).
     # `write` too: an edit shows its card in Expert (LC-04, owner Q3), and
     # this test drives no browser to approve it.
-    monkeypatch.setattr(harness_confirm, "AUTO_APPROVE_TIERS",
-                        frozenset({"write", "destructive", "execution",
-                                   "execution_long_running"}))
+    monkeypatch.setattr(
+        harness_confirm,
+        "AUTO_APPROVE_TIERS",
+        frozenset({"write", "destructive", "execution", "execution_long_running"}),
+    )
     fake_done(monkeypatch)
     hub_project(client, install_network, "chat-bumps")
     bus = _first_bus(client)
 
     r0 = _rev(client)
-    ev = _chat(client, _auth_db, "update_component", {
-        "component_class": "Bus", "name": bus["name"],
-        "attrs": {"x": float(bus.get("x") or 0.0) + 0.5}})
+    ev = _chat(
+        client,
+        _auth_db,
+        "update_component",
+        {
+            "component_class": "Bus",
+            "name": bus["name"],
+            "attrs": {"x": float(bus.get("x") or 0.0) + 0.5},
+        },
+    )
     assert "tool_result" in ev, ev
     assert _rev(client) == r0 + 1
 
-    ev = _chat(client, _auth_db, "batch_create_components", {
-        "component_class": "Bus", "components": [{"name": "chat-new-bus"}]})
+    ev = _chat(
+        client,
+        _auth_db,
+        "batch_create_components",
+        {"component_class": "Bus", "components": [{"name": "chat-new-bus"}]},
+    )
     assert "tool_result" in ev, ev
     assert _rev(client) == r0 + 2
 
@@ -164,15 +193,18 @@ def test_chat_edit_tools_bump_and_execution_and_read_tools_do_not(
         time.sleep(0.05)
     assert _rev(client) == r0 + 2
 
-    for name, args in (("review_eh_study", {}),
-                       ("get_adequacy_results", {"kind": "eh_study"})):
+    for name, args in (
+        ("review_eh_study", {}),
+        ("get_adequacy_results", {"kind": "eh_study"}),
+    ):
         ev = _chat(client, _auth_db, name, args)
         assert "tool_result" in ev or "tool_error" in ev, (name, ev)
     assert _rev(client) == r0 + 2
 
 
 def test_a_chat_edit_tool_that_raises_or_times_out_still_bumps(
-        client, install_network, monkeypatch, _auth_db):
+    client, install_network, monkeypatch, _auth_db
+):
     import threading
 
     from harness import budget as harness_budget
@@ -190,8 +222,12 @@ def test_a_chat_edit_tool_that_raises_or_times_out_still_bumps(
         raise RuntimeError("handler failed part-way")
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "update_component", boom)
-    ev = _chat(client, _auth_db, "update_component", {
-        "component_class": "Bus", "name": bus, "attrs": {"x": 1.0}})
+    ev = _chat(
+        client,
+        _auth_db,
+        "update_component",
+        {"component_class": "Bus", "name": bus, "attrs": {"x": 1.0}},
+    )
     assert "tool_error" in ev, ev
     assert _rev(client) == r0 + 1
 
@@ -205,8 +241,10 @@ def test_a_chat_edit_tool_that_raises_or_times_out_still_bumps(
     monkeypatch.setattr(harness_budget, "PER_TOOL_TIMEOUT_SECONDS", 0.2)
     try:
         with _as_session(client, _auth_db):
-            frames, _ = _dispatch("update_component", {
-                "component_class": "Bus", "name": bus, "attrs": {"x": 1.0}})
+            frames, _ = _dispatch(
+                "update_component",
+                {"component_class": "Bus", "name": bus, "attrs": {"x": 1.0}},
+            )
     finally:
         release.set()
     kinds = [p.get("error_kind") for ev, p in frames if ev == "tool_error"]
@@ -216,21 +254,35 @@ def test_a_chat_edit_tool_that_raises_or_times_out_still_bumps(
 
 def _tool_route_edits(name):
     from main import _UNDO_PREFIXES
+
     routes = S.TOOL_ROUTES[name]
-    return any(isinstance(r, tuple) and r[0] != "GET"
-               and r[1].startswith(_UNDO_PREFIXES) for r in routes)
+    return any(
+        isinstance(r, tuple) and r[0] != "GET" and r[1].startswith(_UNDO_PREFIXES)
+        for r in routes
+    )
 
 
 def test_tool_edits_network_is_derived_from_tool_routes_plus_one_pinned_list():
     from main import _UNDO_PREFIXES
 
     assert S.NETWORK_EDIT_PREFIXES == _UNDO_PREFIXES, (
-        "the chat predicate's prefixes drifted from the HTTP seam's")
-    for name in ("update_component", "undo_last", "delete_component",
-                 "batch_create_components", "apply_demand_from_excel"):
+        "the chat predicate's prefixes drifted from the HTTP seam's"
+    )
+    for name in (
+        "update_component",
+        "undo_last",
+        "delete_component",
+        "batch_create_components",
+        "apply_demand_from_excel",
+    ):
         assert S.tool_edits_network(name) is True, name
-    for name in ("run_eh_study", "review_eh_study", "run_simulation",
-                 "gridspine_run_pipeline", "export_to_excel"):
+    for name in (
+        "run_eh_study",
+        "review_eh_study",
+        "run_simulation",
+        "gridspine_run_pipeline",
+        "export_to_excel",
+    ):
         assert S.tool_edits_network(name) is False, name
 
 
@@ -251,7 +303,8 @@ def test_every_service_call_writer_is_classified_exactly_once(name):
         assert in_net + in_non == 1, (
             f"{name} is a {tier} service-call tool and must be classified in "
             "exactly one of _SERVICE_CALL_NETWORK_WRITES / "
-            "_SERVICE_CALL_NON_NETWORK_WRITES")
+            "_SERVICE_CALL_NON_NETWORK_WRITES"
+        )
     elif is_service_call and tier == "execution" and in_net:
         # Master merge (2026-10-12): `apply_project_changes` is execution
         # tier (it applies a confirmed preview) and swaps the live network
@@ -260,7 +313,8 @@ def test_every_service_call_writer_is_classified_exactly_once(name):
         assert not in_non
     else:
         assert not (in_net or in_non), (
-            f"{name} is listed as a service-call writer but is not one")
+            f"{name} is listed as a service-call writer but is not one"
+        )
 
 
 def test_the_service_call_lists_name_only_existing_tools():
@@ -271,6 +325,7 @@ def test_the_service_call_lists_name_only_existing_tools():
 
 
 # ── B3: an in-process replace ──────────────────────────────────────────────
+
 
 def test_set_network_bumps_the_carried_revision(client, install_network):
     import pypsa
@@ -294,11 +349,13 @@ REVIEW_URL = "/api/results/eh_review"
 
 def _tool(ctx):
     from tests.test_eh_review_route import _tool as review_tool
+
     return review_tool(ctx)
 
 
 def _done_study(client, install_network, monkeypatch, session_state, name):
     from tests.test_eh_study_record_survives_reactivation import run_study
+
     fake_done(monkeypatch)
     hub_project(client, install_network, name)
     rec = run_study(client)
@@ -317,7 +374,8 @@ def _both(client):
 
 
 def test_a_finished_study_carries_the_revision_and_reads_unedited(
-        client, install_network, monkeypatch, session_state, session_ctx):
+    client, install_network, monkeypatch, session_state, session_ctx
+):
     rec = _done_study(client, install_network, monkeypatch, session_state, "carries")
     assert rec["network_revision"] == _rev(client)
     study, review = _both(client)
@@ -328,7 +386,8 @@ def test_a_finished_study_carries_the_revision_and_reads_unedited(
 
 
 def test_an_asset_write_after_the_study_reads_edited_on_both_routes(
-        client, install_network, monkeypatch, session_state, session_ctx):
+    client, install_network, monkeypatch, session_state, session_ctx
+):
     _done_study(client, install_network, monkeypatch, session_state, "edited-after")
     r0 = _rev(client)
     _edit_bus(client)
@@ -341,7 +400,8 @@ def test_an_asset_write_after_the_study_reads_edited_on_both_routes(
 
 
 def test_an_island_save_after_the_study_reads_edited_on_every_reader(
-        client, install_network, monkeypatch, session_state, session_ctx, _auth_db):
+    client, install_network, monkeypatch, session_state, session_ctx, _auth_db
+):
     """template-e2e 59 (GK A G1): an island save moves no edit counter, but
     the study read the island sidecar, so its readers read it edited."""
     import pathlib
@@ -362,12 +422,13 @@ def test_an_island_save_after_the_study_reads_edited_on_every_reader(
     assert study["edited_since_study"] is True
     assert review["edited_since_study"] is True
     with _as_session(client, _auth_db):
-        assert gr._active_study(d)[1] is True   # the readiness lole row's input
+        assert gr._active_study(d)[1] is True  # the readiness lole row's input
     assert _rev(client) == r0
 
 
 def test_a_solve_after_the_study_is_stale_but_not_edited(
-        client, install_network, monkeypatch, session_state, session_ctx):
+    client, install_network, monkeypatch, session_state, session_ctx
+):
     from services.adequacy.eh_report import EH_REPORT_STORE_KEY
 
     _done_study(client, install_network, monkeypatch, session_state, "stale-only")
@@ -384,7 +445,8 @@ def test_a_solve_after_the_study_is_stale_but_not_edited(
 
 
 def test_undo_bumps_and_keeps_the_finished_record(
-        client, install_network, monkeypatch, session_state):
+    client, install_network, monkeypatch, session_state
+):
     _done_study(client, install_network, monkeypatch, session_state, "undo-keeps")
     r0 = _rev(client)
     _edit_bus(client)
@@ -398,7 +460,8 @@ def test_undo_bumps_and_keeps_the_finished_record(
 
 
 def test_an_edit_during_a_running_study_reads_edited_when_it_finishes(
-        client, install_network, monkeypatch, session_state):
+    client, install_network, monkeypatch, session_state
+):
     import threading
 
     gate, reached = threading.Event(), threading.Event()
@@ -424,7 +487,8 @@ def test_an_edit_during_a_running_study_reads_edited_when_it_finishes(
 
 
 def test_a_record_without_a_revision_reads_unavailable(
-        client, install_network, monkeypatch, session_state, session_ctx):
+    client, install_network, monkeypatch, session_state, session_ctx
+):
     _done_study(client, install_network, monkeypatch, session_state, "unavailable")
     rec = session_state(client)["eh_study"]
     rec.pop("network_revision", None)
@@ -436,9 +500,12 @@ def test_a_record_without_a_revision_reads_unavailable(
 
 def test_edited_since_is_null_for_running_and_non_dict_records():
     from services.study_state import edited_since
+
     assert edited_since(None, revision=3) is None
     assert edited_since("x", revision=3) is None
-    assert edited_since({"status": "running", "network_revision": 3}, revision=3) is None
+    assert (
+        edited_since({"status": "running", "network_revision": 3}, revision=3) is None
+    )
     assert edited_since({"status": "done"}, revision=3) is None
     assert edited_since({"status": "done", "network_revision": 3}, revision=3) is False
     assert edited_since({"status": "done", "network_revision": 2}, revision=3) is True
@@ -446,8 +513,13 @@ def test_edited_since_is_null_for_running_and_non_dict_records():
 
 
 def test_the_revision_survives_save_and_reload(
-        client, install_network, monkeypatch, session_state, project_storage_dir,
-        api_project):
+    client,
+    install_network,
+    monkeypatch,
+    session_state,
+    project_storage_dir,
+    api_project,
+):
     import json
 
     other = api_project("rev-other")
@@ -456,7 +528,9 @@ def test_the_revision_survives_save_and_reload(
     rev = _rev(client)
     r = client.post("/api/projects/rev-persist")
     assert r.status_code == 200, r.text
-    meta = json.loads((project_storage_dir("rev-persist") / "metadata.json").read_text())
+    meta = json.loads(
+        (project_storage_dir("rev-persist") / "metadata.json").read_text()
+    )
     assert meta["network_revision"] == rev
     assert client.get(f"/api/projects/{other}").status_code == 200
     assert client.get("/api/projects/rev-persist").status_code == 200
@@ -466,8 +540,12 @@ def test_the_revision_survives_save_and_reload(
 
 # ── Gate S-2: three rules the first gate found unpinned ───────────────────
 
-def _study_then_save(client, install_network, monkeypatch, session_state, name, edits_before=2):
+
+def _study_then_save(
+    client, install_network, monkeypatch, session_state, name, edits_before=2
+):
     from tests.test_eh_study_record_survives_reactivation import run_study
+
     fake_done(monkeypatch)
     hub_project(client, install_network, name)
     for _ in range(edits_before):
@@ -481,7 +559,8 @@ def _study_then_save(client, install_network, monkeypatch, session_state, name, 
 
 
 def test_load_and_import_restore_the_projects_own_counter(
-        client, install_network, monkeypatch, session_state, api_project):
+    client, install_network, monkeypatch, session_state, api_project
+):
     """Q4a: switching to ANOTHER project must compare its record against ITS
     saved counter — not against the counter of the project being left, nor 0."""
     rec = _study_then_save(client, install_network, monkeypatch, session_state, "own-b")
@@ -498,21 +577,29 @@ def test_load_and_import_restore_the_projects_own_counter(
 
     bundle = client.get("/api/projects/own-b/bundle").content
     assert client.get("/api/projects/own-a").status_code == 200
-    r = client.post("/api/projects/import_bundle",
-                    files={"file": ("b.zip", bundle, "application/zip")},
-                    params={"name": "own-b-imported"})
+    r = client.post(
+        "/api/projects/import_bundle",
+        files={"file": ("b.zip", bundle, "application/zip")},
+        params={"name": "own-b-imported"},
+    )
     assert r.status_code == 200, r.text
     assert _rev(client) == saved
     assert client.get(STUDY_URL).json()["edited_since_study"] is False
 
 
 def test_a_counter_below_the_captured_one_reads_edited(
-        client, install_network, monkeypatch, session_state, registry_key_for,
-        project_storage_dir):
+    client,
+    install_network,
+    monkeypatch,
+    session_state,
+    registry_key_for,
+    project_storage_dir,
+):
     """Q3a: `!=`, not `>`. A metadata.json without the counter (an older save, a
     hand copy) hydrates to 0 beside a record captured at N > 0 — the network on
     disk is not known to be the studied one, so it must read edited."""
     import json
+
     rec = _study_then_save(client, install_network, monkeypatch, session_state, "below")
     assert rec["network_revision"] > 0
     meta_path = project_storage_dir("below") / "metadata.json"
@@ -520,6 +607,7 @@ def test_a_counter_below_the_captured_one_reads_edited(
     meta.pop("network_revision")
     meta_path.write_text(json.dumps(meta))
     from services.pypsa_service import PyPSAService
+
     with PyPSAService._registry_lock:
         PyPSAService._contexts.pop(registry_key_for("below"), None)
     assert client.post("/api/projects/below/activate").status_code == 200
@@ -530,15 +618,20 @@ def test_a_counter_below_the_captured_one_reads_edited(
 def test_an_io_import_is_an_edit(client, install_network, tmp_path):
     """Q2a: the HTTP seam covers `/api/io/` as well as `/api/network/`."""
     import pypsa
+
     hub_project(client, install_network, "io-edit")
-    assert client.post("/api/network/reset").status_code == 200   # a draft (OPEN-ITEMS 12)
+    assert (
+        client.post("/api/network/reset").status_code == 200
+    )  # a draft (OPEN-ITEMS 12)
     r0 = _rev(client)
     n = pypsa.Network()
     n.add("Bus", "imported")
     path = tmp_path / "in.nc"
     n.export_to_netcdf(path)
-    r = client.post("/api/io/import/netcdf",
-                    files={"file": ("in.nc", path.read_bytes(), "application/x-netcdf")})
+    r = client.post(
+        "/api/io/import/netcdf",
+        files={"file": ("in.nc", path.read_bytes(), "application/x-netcdf")},
+    )
     assert r.status_code == 200, r.text
     assert [b["name"] for b in client.get("/api/network/buses").json()] == ["imported"]
     assert _rev(client) == r0 + 1

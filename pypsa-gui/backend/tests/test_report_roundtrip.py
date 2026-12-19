@@ -10,6 +10,7 @@ python-docx the way Word would (a paragraph changed, a bullet added, a table
 cell changed, a comment on a run, a tracked insertion and deletion written
 as `w:ins` / `w:del`).
 """
+
 from __future__ import annotations
 
 import copy
@@ -51,12 +52,20 @@ from services.reports.roundtrip import (
 
 def _png_1x1() -> bytes:
     def chunk(kind: bytes, body: bytes) -> bytes:
-        return (struct.pack(">I", len(body)) + kind + body
-                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
+        return (
+            struct.pack(">I", len(body))
+            + kind
+            + body
+            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+        )
 
     ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
-            + chunk(b"IDAT", zlib.compress(b"\x00\x80")) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(b"\x00\x80"))
+        + chunk(b"IEND", b"")
+    )
 
 
 _PNG = _png_1x1()
@@ -66,52 +75,92 @@ _FIGURES = {"fmea_pareto": _PNG}
 def _document(*, unverified: list[str] | None = None) -> ReportDocument:
     """The writer test's shape: every block type, three sections, a table, a figure."""
     return ReportDocument(
-        report_id="0123456789abcdef", version=2, title="Client study report",
-        created_at="2026-09-28T10:00:00+00:00", evidence_hash="c" * 64,
-        profile_id="local-llama", model="llama-3.1-8b", mode="generated",
+        report_id="0123456789abcdef",
+        version=2,
+        title="Client study report",
+        created_at="2026-09-28T10:00:00+00:00",
+        evidence_hash="c" * 64,
+        profile_id="local-llama",
+        model="llama-3.1-8b",
+        mode="generated",
         sections=[
-            Section(section_id="executive_summary", heading="Executive summary",
-                    source="code", status="ok", blocks=[
-                        Callout(kind="gap", text="the demand profile is frozen"),
-                        Callout(kind="disclosure", text="excludes load-shedding cost"),
-                        TableRef(table_id="headline"),
-                    ]),
-            Section(section_id="fmea_top", heading="Residual failure modes",
-                    source="llm", status="ok", note="prose checked by hand",
-                    audit=SectionAudit(unverified=unverified or [],
-                                       verified=[{"text": "100,000 €/yr",
-                                                  "path": "/fmea/top/0/crit"}]),
-                    blocks=[
-                        Paragraph(md="The **top mode** is *backup* at `100,000 €/yr` "
-                                     "([source](https://example.org/x))."),
-                        Paragraph(md="First chunk.\n\nSecond chunk of the same block."),
-                        Bullets(items=["first point", "second point"]),
-                        TableRef(table_id="fmea_top", caption="Ranked modes"),
-                        FigureRef(figure_id="fmea_pareto", caption="Pareto"),
-                        Field(key="Engine", value="copt"),
-                        TableRef(table_id="does_not_exist"),
-                    ]),
-            Section(section_id="certification", heading="Certification",
-                    source="code", status="skipped", note="budget exhausted",
-                    blocks=[Callout(kind="not_established",
-                                    text="this section was not run in this study "
-                                         "(budget exhausted).")]),
+            Section(
+                section_id="executive_summary",
+                heading="Executive summary",
+                source="code",
+                status="ok",
+                blocks=[
+                    Callout(kind="gap", text="the demand profile is frozen"),
+                    Callout(kind="disclosure", text="excludes load-shedding cost"),
+                    TableRef(table_id="headline"),
+                ],
+            ),
+            Section(
+                section_id="fmea_top",
+                heading="Residual failure modes",
+                source="llm",
+                status="ok",
+                note="prose checked by hand",
+                audit=SectionAudit(
+                    unverified=unverified or [],
+                    verified=[{"text": "100,000 €/yr", "path": "/fmea/top/0/crit"}],
+                ),
+                blocks=[
+                    Paragraph(
+                        md="The **top mode** is *backup* at `100,000 €/yr` "
+                        "([source](https://example.org/x))."
+                    ),
+                    Paragraph(md="First chunk.\n\nSecond chunk of the same block."),
+                    Bullets(items=["first point", "second point"]),
+                    TableRef(table_id="fmea_top", caption="Ranked modes"),
+                    FigureRef(figure_id="fmea_pareto", caption="Pareto"),
+                    Field(key="Engine", value="copt"),
+                    TableRef(table_id="does_not_exist"),
+                ],
+            ),
+            Section(
+                section_id="certification",
+                heading="Certification",
+                source="code",
+                status="skipped",
+                note="budget exhausted",
+                blocks=[
+                    Callout(
+                        kind="not_established",
+                        text="this section was not run in this study "
+                        "(budget exhausted).",
+                    )
+                ],
+            ),
         ],
         tables={
-            "headline": Table(table_id="headline", columns=["Item", "Value"],
-                              rows=[["MC LOLE (h/yr)", "not established"],
-                                    ["Cost at target", "1,234,568 €"]],
-                              caption="Headline results"),
-            "fmea_top": Table(table_id="fmea_top",
-                              columns=["Rank", "Name", "Criticality"],
-                              rows=[["1", "backup", "100,000 €/yr"],
-                                    ["2", "import", "25,000 €/yr"],
-                                    ["3", "spare", "not established"]],
-                              source_path="/fmea/top"),
+            "headline": Table(
+                table_id="headline",
+                columns=["Item", "Value"],
+                rows=[
+                    ["MC LOLE (h/yr)", "not established"],
+                    ["Cost at target", "1,234,568 €"],
+                ],
+                caption="Headline results",
+            ),
+            "fmea_top": Table(
+                table_id="fmea_top",
+                columns=["Rank", "Name", "Criticality"],
+                rows=[
+                    ["1", "backup", "100,000 €/yr"],
+                    ["2", "import", "25,000 €/yr"],
+                    ["3", "spare", "not established"],
+                ],
+                source_path="/fmea/top",
+            ),
         },
-        figures={"fmea_pareto": Figure(figure_id="fmea_pareto",
-                                       png_file="figures/fmea_pareto.png",
-                                       caption="criticality by mode")},
+        figures={
+            "fmea_pareto": Figure(
+                figure_id="fmea_pareto",
+                png_file="figures/fmea_pareto.png",
+                caption="criticality by mode",
+            )
+        },
     )
 
 
@@ -138,7 +187,9 @@ def _paragraph_containing(doc, needle: str):
 
 def _strip_bookmarks(doc) -> None:
     body = doc.element.body
-    for el in list(body.iter(qn("w:bookmarkStart"))) + list(body.iter(qn("w:bookmarkEnd"))):
+    for el in list(body.iter(qn("w:bookmarkStart"))) + list(
+        body.iter(qn("w:bookmarkEnd"))
+    ):
         el.getparent().remove(el)
 
 
@@ -164,8 +215,10 @@ def _section(result: RoundTripResult, section_id: str) -> RoundTripSection:
     for s in result.sections:
         if s.section_id == section_id:
             return s
-    raise AssertionError(f"section {section_id!r} not in the result: "
-                         f"{[s.section_id for s in result.sections]}")
+    raise AssertionError(
+        f"section {section_id!r} not in the result: "
+        f"{[s.section_id for s in result.sections]}"
+    )
 
 
 def _by_id(doc: ReportDocument, section_id: str) -> Section:
@@ -179,9 +232,13 @@ def test_unedited_render_round_trips_unchanged():
     base = _document()
     result = read_edited_docx(_rendered(base), base)
     assert [s.section_id for s in result.sections] == [
-        "executive_summary", "fmea_top", "certification"]
+        "executive_summary",
+        "fmea_top",
+        "certification",
+    ]
     assert all(s.changed is False for s in result.sections), [
-        (s.section_id, s.blocks) for s in result.sections if s.changed]
+        (s.section_id, s.blocks) for s in result.sections if s.changed
+    ]
     assert result.unmatched == []
     assert result.comments_global == []
     assert result.accepted_tracked_changes == 0
@@ -199,8 +256,9 @@ def test_merge_of_an_unedited_copy_is_byte_identical_except_version_and_created_
     left = base.model_dump(exclude={"version", "created_at"})
     right = merged.model_dump(exclude={"version", "created_at"})
     assert left == right
-    assert merged.model_dump_json(exclude={"version", "created_at"}) == \
-        base.model_dump_json(exclude={"version", "created_at"})
+    assert merged.model_dump_json(
+        exclude={"version", "created_at"}
+    ) == base.model_dump_json(exclude={"version", "created_at"})
 
 
 # ── edits ────────────────────────────────────────────────────────────────
@@ -217,8 +275,10 @@ def test_edited_paragraph_marks_the_section_changed_and_keeps_inline_markdown():
     assert sec.changed is True
     first = sec.blocks[0]
     assert isinstance(first, Paragraph)
-    assert first.md == ("The edited **top mode** is *backup* at `100,000 €/yr` "
-                        "([source](https://example.org/x)).")
+    assert first.md == (
+        "The edited **top mode** is *backup* at `100,000 €/yr` "
+        "([source](https://example.org/x))."
+    )
     # The other sections did not move.
     assert _section(result, "executive_summary").changed is False
     assert _section(result, "certification").changed is False
@@ -256,7 +316,9 @@ def test_added_bullet_is_merged_into_the_bullets_block():
     # The paragraphs around it are untouched: the base's two-chunk paragraph
     # comes back as the two chunks the writer wrote.
     assert [b.md for b in sec.blocks if isinstance(b, Paragraph)][1:] == [
-        "First chunk.", "Second chunk of the same block."]
+        "First chunk.",
+        "Second chunk of the same block.",
+    ]
 
 
 def test_edited_table_cell_becomes_an_edited_table_in_the_result():
@@ -276,8 +338,10 @@ def test_edited_table_cell_becomes_an_edited_table_in_the_result():
     edited = result.edited_tables[new_id]
     assert edited.columns == ["Rank", "Name", "Criticality"]
     assert edited.rows[0] == ["1", "backup (edited)", "100,000 €/yr"]
-    assert edited.rows[1:] == [["2", "import", "25,000 €/yr"],
-                               ["3", "spare", "not established"]]
+    assert edited.rows[1:] == [
+        ["2", "import", "25,000 €/yr"],
+        ["3", "spare", "not established"],
+    ]
     # The other section's table is unchanged and keeps its original ref.
     exec_blocks = _section(result, "executive_summary").blocks
     assert exec_blocks[-1] == TableRef(table_id="headline")
@@ -287,8 +351,11 @@ def test_edited_table_cell_becomes_an_edited_table_in_the_result():
     # LC-43a: text edited in a row that states a number fails closed, so the
     # admitted table stays, followed by the withheld placeholder.
     blocks = _by_id(merged, "fmea_top").blocks
-    assert blocks.index(TableRef(table_id="fmea_top", caption="Ranked modes")) + 1 == next(
-        i for i, b in enumerate(blocks)
+    assert blocks.index(
+        TableRef(table_id="fmea_top", caption="Ranked modes")
+    ) + 1 == next(
+        i
+        for i, b in enumerate(blocks)
         if isinstance(b, Callout) and b.text.startswith("Withheld: 1 number")
     )
     assert _by_id(merged, "fmea_top").audit.unverified[-1] == "backup (edited)"
@@ -301,8 +368,9 @@ def test_comment_on_a_run_becomes_the_sections_pending_instruction():
     base = _document()
     doc = _open(_rendered(base))
     p = _paragraph_containing(doc, "first point")
-    doc.add_comment(runs=p.runs[0], text="Please expand on the second mode",
-                    author="Reviewer")
+    doc.add_comment(
+        runs=p.runs[0], text="Please expand on the second mode", author="Reviewer"
+    )
     result = read_edited_docx(_save(doc), base)
     sec = _section(result, "fmea_top")
     assert sec.comments == ["Please expand on the second mode"]
@@ -370,7 +438,10 @@ def test_bookmarks_stripped_still_matches_sections_by_heading_text():
     assert b"sec:" not in _open(data).element.body.xml.encode()
     result = read_edited_docx(data, base)
     assert [s.section_id for s in result.sections] == [
-        "executive_summary", "fmea_top", "certification"]
+        "executive_summary",
+        "fmea_top",
+        "certification",
+    ]
     assert all(not s.changed for s in result.sections)
     assert result.unmatched == []
 
@@ -386,7 +457,10 @@ def test_renumbered_and_recased_headings_still_match():
             p.runs[0].text = "1 Executive Summary"
     result = read_edited_docx(_save(doc), base)
     assert [s.section_id for s in result.sections] == [
-        "executive_summary", "fmea_top", "certification"]
+        "executive_summary",
+        "fmea_top",
+        "certification",
+    ]
 
 
 def test_headings_that_match_nothing_are_unmatched():
@@ -400,8 +474,10 @@ def test_headings_that_match_nothing_are_unmatched():
     assert all(s.section_id is None for s in result.sections)
     assert result.unmatched == ["Chapter E", "Chapter R", "Chapter C"]
     # The unmatched chunks carry their content so the route can show it.
-    assert any(isinstance(b, Paragraph) and "top mode" in b.md
-               for b in result.sections[1].blocks)
+    assert any(
+        isinstance(b, Paragraph) and "top mode" in b.md
+        for b in result.sections[1].blocks
+    )
 
 
 def test_numbers_to_check_appendix_is_not_a_section():
@@ -411,16 +487,26 @@ def test_numbers_to_check_appendix_is_not_a_section():
     assert "Numbers to check" in text
     result = read_edited_docx(data, base)
     assert [s.section_id for s in result.sections] == [
-        "executive_summary", "fmea_top", "certification"]
+        "executive_summary",
+        "fmea_top",
+        "certification",
+    ]
     assert result.unmatched == []
-    assert not any("4.0 h/yr" in b.md for s in result.sections
-                   for b in s.blocks if isinstance(b, Paragraph))
+    assert not any(
+        "4.0 h/yr" in b.md
+        for s in result.sections
+        for b in s.blocks
+        if isinstance(b, Paragraph)
+    )
     # Without bookmarks the appendix is still recognised by its heading.
     doc = _open(data)
     _strip_bookmarks(doc)
     result = read_edited_docx(_save(doc), base)
     assert [s.section_id for s in result.sections] == [
-        "executive_summary", "fmea_top", "certification"]
+        "executive_summary",
+        "fmea_top",
+        "certification",
+    ]
     assert result.unmatched == []
 
 
@@ -455,7 +541,10 @@ def test_deleted_section_is_kept_in_the_merge_with_a_note():
     assert [s.section_id for s in result.sections] == ["executive_summary", "fmea_top"]
     merged = merge_round_trip(base, result)
     assert [s.section_id for s in merged.sections] == [
-        "executive_summary", "fmea_top", "certification"]
+        "executive_summary",
+        "fmea_top",
+        "certification",
+    ]
     kept = _by_id(merged, "certification")
     assert kept.blocks == _by_id(base, "certification").blocks
     assert kept.source == "code"
@@ -466,14 +555,25 @@ def test_deleted_section_is_kept_in_the_merge_with_a_note():
 def test_merge_bumps_version_keeps_mode_and_adds_edited_tables():
     base = _document()
     result = RoundTripResult(
-        sections=[RoundTripSection(section_id="executive_summary",
-                                   heading="Executive summary",
-                                   blocks=[Paragraph(md="Rewritten by hand.")],
-                                   changed=True, comments=["tighten"])],
-        unmatched=[], comments_global=[], accepted_tracked_changes=0,
-        edited_tables={"headline_edited_v3": Table(
-            table_id="headline_edited_v3", columns=["Item", "Value"],
-            rows=[["x", "y"]])},
+        sections=[
+            RoundTripSection(
+                section_id="executive_summary",
+                heading="Executive summary",
+                blocks=[Paragraph(md="Rewritten by hand.")],
+                changed=True,
+                comments=["tighten"],
+            )
+        ],
+        unmatched=[],
+        comments_global=[],
+        accepted_tracked_changes=0,
+        edited_tables={
+            "headline_edited_v3": Table(
+                table_id="headline_edited_v3",
+                columns=["Item", "Value"],
+                rows=[["x", "y"]],
+            )
+        },
     )
     merged = merge_round_trip(base, result)
     assert merged.version == 3 and merged.mode == "generated"
@@ -500,14 +600,26 @@ def test_merge_bumps_version_keeps_mode_and_adds_edited_tables():
 def test_result_sections_with_no_id_do_not_enter_the_merge():
     base = _document()
     result = RoundTripResult(
-        sections=[RoundTripSection(section_id=None, heading="Chapter X",
-                                   blocks=[Paragraph(md="stray")], changed=True,
-                                   comments=[])],
-        unmatched=["Chapter X"], comments_global=[], accepted_tracked_changes=0)
+        sections=[
+            RoundTripSection(
+                section_id=None,
+                heading="Chapter X",
+                blocks=[Paragraph(md="stray")],
+                changed=True,
+                comments=[],
+            )
+        ],
+        unmatched=["Chapter X"],
+        comments_global=[],
+        accepted_tracked_changes=0,
+    )
     merged = merge_round_trip(base, result)
     assert [s.section_id for s in merged.sections] == [
-        s.section_id for s in base.sections]
-    assert not any(b == Paragraph(md="stray") for s in merged.sections for b in s.blocks)
+        s.section_id for s in base.sections
+    ]
+    assert not any(
+        b == Paragraph(md="stray") for s in merged.sections for b in s.blocks
+    )
 
 
 # ── errors ───────────────────────────────────────────────────────────────
@@ -534,16 +646,20 @@ def test_assemblers_evidence_only_document_round_trips_unchanged():
     from services.reports.evidence import collect_evidence
 
     evidence = collect_evidence(study_report=None, eh_report=None, worksheet=None)
-    base = evidence_only_document(evidence, title="Evidence only",
-                                  report_id="0123456789abcdef", figure_pngs={})
+    base = evidence_only_document(
+        evidence, title="Evidence only", report_id="0123456789abcdef", figure_pngs={}
+    )
     assert len(base.sections) >= 10
     result = read_edited_docx(render_document_docx(base, figure_bytes={}), base)
-    assert [s.section_id for s in result.sections] == [s.section_id for s in base.sections]
+    assert [s.section_id for s in result.sections] == [
+        s.section_id for s in base.sections
+    ]
     assert [s.section_id for s in result.sections if s.changed] == []
     assert result.unmatched == [] and result.edited_tables == {}
     merged = merge_round_trip(base, result)
-    assert merged.model_dump(exclude={"version", "created_at"}) == \
-        base.model_dump(exclude={"version", "created_at"})
+    assert merged.model_dump(exclude={"version", "created_at"}) == base.model_dump(
+        exclude={"version", "created_at"}
+    )
 
 
 def test_edited_field_value_comes_back_as_a_field():
@@ -554,4 +670,6 @@ def test_edited_field_value_comes_back_as_a_field():
     p.runs[1].text = "mc"
     sec = _section(read_edited_docx(_save(doc), base), "fmea_top")
     assert sec.changed is True
-    assert [b for b in sec.blocks if isinstance(b, Field)] == [Field(key="Engine", value="mc")]
+    assert [b for b in sec.blocks if isinstance(b, Field)] == [
+        Field(key="Engine", value="mc")
+    ]

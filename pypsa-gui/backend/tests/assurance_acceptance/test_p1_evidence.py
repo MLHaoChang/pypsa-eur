@@ -157,9 +157,7 @@ def wrap_handler(monkeypatch, after):
 
 def test_page_answer_names_its_rows_and_is_never_class_wide(baseline, harness):
     add_loads("L2")
-    frames = list_loads(
-        harness, page_draft("L2", 7, "/L2/p_set"), offset=1, limit=1
-    )
+    frames = list_loads(harness, page_draft("L2", 7, "/L2/p_set"), offset=1, limit=1)
     assert approval(frames)["verdict"] == "passed"
     text = public_text(frames)
     assert "rows 2..2 of 2" in text and "not the whole class" in text
@@ -204,9 +202,7 @@ def test_out_of_range_page_is_refused_before_the_handler(
 
 
 @pytest.mark.parametrize("offset", [1, 5])
-def test_offset_past_the_end_yields_no_evidence_and_no_claim(
-    baseline, harness, offset
-):
+def test_offset_past_the_end_yields_no_evidence_and_no_claim(baseline, harness, offset):
     frames = list_loads(harness, page_draft(), offset=offset)
     assert "items" not in page_result(frames)
     assert page_evidence_ids(frames) == []
@@ -227,7 +223,10 @@ def test_input_edit_after_capture_invalidates_page_evidence(baseline, harness):
 
 def test_project_switch_after_capture_invalidates_page_evidence(baseline, harness):
     evidence_id = page_evidence_ids(list_loads(harness, page_draft()))[0]
-    for path in ("/api/projects/Another Baseline", "/api/projects/Another Baseline/activate"):
+    for path in (
+        "/api/projects/Another Baseline",
+        "/api/projects/Another Baseline/activate",
+    ):
         assert harness.client.post(path).status_code == 200
     response = harness.client.get(f"/api/chat/evidence/{evidence_id}")
     assert response.status_code == 409

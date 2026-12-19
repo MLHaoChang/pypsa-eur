@@ -22,6 +22,7 @@ reproduced the consequences end to end:
 The fix is a precheck (`PyPSAService.refuse_if_study_running`) that routes
 call before touching anything, plus the guard and the clear on `set_network`.
 """
+
 from __future__ import annotations
 
 import threading
@@ -39,9 +40,17 @@ def _network(buses: int = 1) -> pypsa.Network:
     for i in range(buses):
         n.add("Bus", f"b{i}", carrier="AC", country="AA")
     n.add("Load", "l", bus="b0", p_set=100.0)
-    n.add("Generator", "firm", bus="b0", carrier="gas", p_nom=80.0,
-          marginal_cost=10.0, outage_rate_value=0.1,
-          outage_rate_basis="EFORd", mttr_hours=4.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b0",
+        carrier="gas",
+        p_nom=80.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
     return n
 
 
@@ -52,13 +61,18 @@ class _LiveStudy:
         self.state, self.key = state, key
         self._release = threading.Event()
         self._thread = threading.Thread(
-            target=self._release.wait, daemon=True, name=f"fake-{key}")
+            target=self._release.wait, daemon=True, name=f"fake-{key}"
+        )
 
     def __enter__(self):
         self._thread.start()
         self.state[self.key] = {
-            "status": "running", "result": None, "error": None,
-            "started_at": 1.0, "finished_at": None, "thread": self._thread,
+            "status": "running",
+            "result": None,
+            "error": None,
+            "started_at": 1.0,
+            "finished_at": None,
+            "thread": self._thread,
         }
         return self
 
@@ -70,7 +84,8 @@ class _LiveStudy:
 
 
 def test_a_refused_undo_does_not_eat_the_undo_step(
-        client, install_network, session_state, api_project):
+    client, install_network, session_state, api_project
+):
     """★ BLOCKER 1: the refusal must not consume what it refused to apply.
 
     `undo_service.pop()` is destructive and ran BEFORE the guard, so two
@@ -86,12 +101,12 @@ def test_a_refused_undo_does_not_eat_the_undo_step(
     install_network(_network())
     # Two real, undoable mutations.
     for i in (0, 1):
-        r = client.post("/api/network/buses",
-                        json={"name": f"probe{i}", "v_nom": 380.0,
-                              "carrier": "AC"})
+        r = client.post(
+            "/api/network/buses",
+            json={"name": f"probe{i}", "v_nom": 380.0, "carrier": "AC"},
+        )
         assert r.status_code in (200, 201), r.text
-    names = lambda: sorted(b["name"] for b in
-                           client.get("/api/network/buses").json())
+    names = lambda: sorted(b["name"] for b in client.get("/api/network/buses").json())
     assert "probe0" in names() and "probe1" in names(), names()
 
     # NOTE: no "prove undo works" step here, deliberately. This harness grants
@@ -111,20 +126,23 @@ def test_a_refused_undo_does_not_eat_the_undo_step(
     # inspects the wrong context proves nothing either way.
     assert client.post("/api/network/undo").status_code == 200, (
         "the refused undos ATE the undo stack — the step that was still "
-        "pending before them is gone")
+        "pending before them is gone"
+    )
     assert "probe1" not in names(), names()
 
 
 def test_a_refused_undo_names_the_action_the_user_actually_took(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ The refusal said "Trying to replace the network now…" for a Ctrl-Z.
 
     `action` defaults, and no call site passed one, so every refusal described
     an action the user did not take. Bite: drop the `action=` argument.
     """
     install_network(_network())
-    client.post("/api/network/buses",
-                json={"name": "probe", "v_nom": 380.0, "carrier": "AC"})
+    client.post(
+        "/api/network/buses", json={"name": "probe", "v_nom": 380.0, "carrier": "AC"}
+    )
     with _LiveStudy(session_state(client)):
         r = client.post("/api/network/undo")
         assert r.status_code == 409, r.text
@@ -149,11 +167,11 @@ def test_clustering_is_guarded_too(client, install_network, session_state):
         with pytest.raises(Exception) as exc:
             PyPSAService.set_network(_network(buses=1))
         assert "409" in str(exc.value) or "running" in str(exc.value).lower(), (
-            f"set_network replaced the network under a live study: {exc.value}")
+            f"set_network replaced the network under a live study: {exc.value}"
+        )
 
 
-def test_set_network_clears_a_finished_study_like_reset_does(
-        client, install_network):
+def test_set_network_clears_a_finished_study_like_reset_does(client, install_network):
     """★ BLOCKER 4b: the same path also skipped Phase 10's clear, so a study
     of the PRE-clustering network survived onto the clustered one."""
     from services.pypsa_service import PyPSAService
@@ -161,17 +179,22 @@ def test_set_network_clears_a_finished_study_like_reset_does(
     install_network(_network(buses=3))
     with PyPSAService.get_solver_state_lock():
         PyPSAService.get_solver_state()["mc"] = {
-            "status": "done", "result": {"marker": "PRE_CLUSTER"},
-            "error": None, "started_at": 1.0, "finished_at": 2.0,
+            "status": "done",
+            "result": {"marker": "PRE_CLUSTER"},
+            "error": None,
+            "started_at": 1.0,
+            "finished_at": 2.0,
             "thread": None,
         }
     PyPSAService.set_network(_network(buses=1))
     assert PyPSAService.get_solver_state().get("mc") is None, (
-        "a study of the pre-clustering network survived the swap")
+        "a study of the pre-clustering network survived the swap"
+    )
 
 
 def test_a_refused_template_create_leaves_no_orphan_and_can_be_RETRIED(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ BLOCKERS 3: the refusal must not commit the project row.
 
     `create_root` ran before the guard, so a refused create left a phantom
@@ -193,19 +216,21 @@ def test_a_refused_template_create_leaves_no_orphan_and_can_be_RETRIED(
         r = client.post(f"/api/projects/from_template/3bus?name={name}")
         assert r.status_code == 409, r.text
     assert name not in listed(), (
-        f"a REFUSED create left an orphan project behind: {name}")
+        f"a REFUSED create left an orphan project behind: {name}"
+    )
 
     # …and the retry the refusal advised is not poisoned. It may still fail
     # for an unrelated reason (no bundled template in this environment), but
     # it must NOT fail with the "already exists" the refusal itself created.
     r2 = client.post(f"/api/projects/from_template/3bus?name={name}")
     assert "already exists" not in r2.text, (
-        "the refusal committed a row that makes the retry impossible: "
-        + r2.text[:200])
+        "the refusal committed a row that makes the retry impossible: " + r2.text[:200]
+    )
 
 
 def test_a_refused_project_load_changes_nothing(
-        client, install_network, session_state, api_project):
+    client, install_network, session_state, api_project
+):
     """★ BLOCKER 3b (behavioural half): a refused load leaves the user where
     they were — same network, nothing half-loaded.
 
@@ -213,8 +238,9 @@ def test_a_refused_project_load_changes_nothing(
     """
     other = api_project("some_other_project")
     install_network(_network())
-    client.post("/api/network/buses",
-                json={"name": "keepme", "v_nom": 380.0, "carrier": "AC"})
+    client.post(
+        "/api/network/buses", json={"name": "keepme", "v_nom": 380.0, "carrier": "AC"}
+    )
 
     def names():
         return sorted(b["name"] for b in client.get("/api/network/buses").json())
@@ -228,7 +254,8 @@ def test_a_refused_project_load_changes_nothing(
         assert "load a project" in r.json()["detail"], r.json()["detail"]
 
     assert names() == before, (
-        f"a REFUSED load changed the live network: {before} -> {names()}")
+        f"a REFUSED load changed the live network: {before} -> {names()}"
+    )
 
 
 def test_every_destructive_step_of_a_swap_route_runs_AFTER_its_precheck():
@@ -258,8 +285,12 @@ def test_every_destructive_step_of_a_swap_route_runs_AFTER_its_precheck():
     from services import network_undo as network_undo_service
 
     DESTRUCTIVE = (
-        "undo_service.pop(", "undo_service.clear(", "create_root(",
-        "ensure_project_dir(", "_atomic_write_with(", "_copy_bundle_dirs(",
+        "undo_service.pop(",
+        "undo_service.clear(",
+        "create_root(",
+        "ensure_project_dir(",
+        "_atomic_write_with(",
+        "_copy_bundle_dirs(",
         "_create_snapshot_internal(",
     )
     targets = [
@@ -273,8 +304,9 @@ def test_every_destructive_step_of_a_swap_route_runs_AFTER_its_precheck():
         src = inspect.getsource(getattr(mod, fn_name))
         # Ignore comment lines: the fix's own comments NAME the destructive
         # calls, and matching those would make this test pass on prose.
-        code = "\n".join(ln for ln in src.splitlines()
-                          if not ln.lstrip().startswith("#"))
+        code = "\n".join(
+            ln for ln in src.splitlines() if not ln.lstrip().startswith("#")
+        )
         guard = code.find("refuse_if_study_running")
         assert guard >= 0, f"{fn_name} has no precheck at all"
         for token in DESTRUCTIVE:
@@ -282,4 +314,5 @@ def test_every_destructive_step_of_a_swap_route_runs_AFTER_its_precheck():
             if at >= 0:
                 assert guard < at, (
                     f"{fn_name}: {token} runs BEFORE the study precheck, so a "
-                    "refusal leaves the route half-done")
+                    "refusal leaves the route half-done"
+                )

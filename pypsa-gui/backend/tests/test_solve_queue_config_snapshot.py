@@ -11,6 +11,7 @@ non-resident one whatever `_hydrate_context_from_disk` had loaded from
 This is a determinism fix, NOT a parameter sweep: one project still cannot be
 queued twice, so it can still only carry one config at a time.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,7 +26,10 @@ def _save_project(client, name: str) -> None:
 
 
 def test_editing_the_config_after_enqueue_does_not_change_the_queued_job(
-    client, install_network, tmp_projects_dir, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """
     A BLOCKER job occupies the single dispatcher thread so the Snap job stays
@@ -62,7 +66,9 @@ def test_editing_the_config_after_enqueue_does_not_change_the_queued_job(
 
     monkeypatch.setattr(solver_service, "run_simulation", capture)
 
-    blocker_job = client.post("/api/simulation/queue", json={"project_id": "Blocker"}).json()
+    blocker_job = client.post(
+        "/api/simulation/queue", json={"project_id": "Blocker"}
+    ).json()
     assert blocker_entered.wait(60), "the blocker job never started"
 
     job = client.post("/api/simulation/queue", json={"project_id": "Snap"}).json()
@@ -77,10 +83,16 @@ def test_editing_the_config_after_enqueue_does_not_change_the_queued_job(
 
     # Change the live config WHILE Snap's job is still queued, holding its
     # (not yet dispatched) config.
-    assert client.put("/api/simulation/solver_config", json={"co2_price": 99.0}).status_code == 200
+    assert (
+        client.put(
+            "/api/simulation/solver_config", json={"co2_price": 99.0}
+        ).status_code
+        == 200
+    )
     blocker_release.set()
 
     import time
+
     deadline = time.time() + 60
     while time.time() < deadline and not seen:
         time.sleep(0.05)
@@ -93,7 +105,9 @@ def test_editing_the_config_after_enqueue_does_not_change_the_queued_job(
     assert blocker_job["id"]
 
 
-def test_the_snapshot_is_persisted_on_the_row(client, install_network, tmp_projects_dir):
+def test_the_snapshot_is_persisted_on_the_row(
+    client, install_network, tmp_projects_dir
+):
     import uuid as _uuid
 
     from sqlalchemy import select
@@ -103,11 +117,18 @@ def test_the_snapshot_is_persisted_on_the_row(client, install_network, tmp_proje
 
     install_network(build_network(), name="Stamped")
     _save_project(client, "Stamped")
-    assert client.put("/api/simulation/solver_config", json={"co2_price": 42.0}).status_code == 200
+    assert (
+        client.put(
+            "/api/simulation/solver_config", json={"co2_price": 42.0}
+        ).status_code
+        == 200
+    )
     job = client.post("/api/simulation/queue", json={"project_id": "Stamped"}).json()
 
     with SessionLocal() as db:
-        row = db.scalar(select(SolveJobRow).where(SolveJobRow.id == _uuid.UUID(job["id"])))
+        row = db.scalar(
+            select(SolveJobRow).where(SolveJobRow.id == _uuid.UUID(job["id"]))
+        )
     assert row is not None
     assert row.solver_config is not None, "no config snapshot was stored"
     assert json.loads(row.solver_config)["co2_price"] == 42.0
@@ -167,7 +188,9 @@ def test_enqueue_unique_never_publishes_a_job_before_its_snapshot_is_set():
     sq._q.put = spying_put
 
     job, created = sq.enqueue_unique(
-        "StructGuard", project_key="org:struct-guard", storage_dir="/tmp/struct-guard",
+        "StructGuard",
+        project_key="org:struct-guard",
+        storage_dir="/tmp/struct-guard",
         solver_config_json='{"co2_price": 7.0}',
     )
     assert created
@@ -200,7 +223,9 @@ def test_enqueue_also_never_publishes_a_job_before_its_snapshot_is_set():
     sq._q.put = spying_put
 
     job = sq.enqueue(
-        "RawAppend", project_key="org:raw-append", storage_dir="/tmp/raw-append",
+        "RawAppend",
+        project_key="org:raw-append",
+        storage_dir="/tmp/raw-append",
         solver_config_json='{"co2_price": 3.0}',
     )
     assert seen_at_publish == ['{"co2_price": 3.0}']
@@ -222,12 +247,16 @@ def test_reenqueuing_an_already_active_project_keeps_its_original_snapshot():
     sq._ensure_dispatcher_locked = lambda: None
 
     first, created1 = sq.enqueue_unique(
-        "Dup", project_key="org:dup", storage_dir="/tmp/dup",
+        "Dup",
+        project_key="org:dup",
+        storage_dir="/tmp/dup",
         solver_config_json='{"co2_price": 1.0}',
     )
     assert created1
     second, created2 = sq.enqueue_unique(
-        "Dup", project_key="org:dup", storage_dir="/tmp/dup",
+        "Dup",
+        project_key="org:dup",
+        storage_dir="/tmp/dup",
         solver_config_json='{"co2_price": 999.0}',
     )
     assert not created2

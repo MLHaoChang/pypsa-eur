@@ -17,6 +17,7 @@ for a model to reason about than a polymorphic one, and a response that
 always carries `total_count` answers "did I see everything?" on every call
 rather than only on the calls that overflowed.
 """
+
 from __future__ import annotations
 
 import pypsa
@@ -70,6 +71,7 @@ def test_a_page_stays_inside_the_result_budget(wide_network):
     item exists to remove, arrived at by a different route.
     """
     import json
+
     out = chat_tools.list_components("Bus")
 
     assert len(json.dumps(out["items"], default=str)) <= chat_tools.MAX_PAGE_CHARS + 512
@@ -167,6 +169,7 @@ def test_an_oversized_limit_is_clamped_rather_than_refused(wide_network):
 
 def test_a_negative_offset_is_refused(wide_network):
     from fastapi import HTTPException
+
     with pytest.raises(HTTPException) as exc:
         chat_tools.list_components("Bus", offset=-1)
     assert exc.value.status_code == 400
@@ -174,6 +177,7 @@ def test_a_negative_offset_is_refused(wide_network):
 
 def test_a_zero_or_negative_limit_is_refused(wide_network):
     from fastapi import HTTPException
+
     with pytest.raises(HTTPException) as exc:
         chat_tools.list_components("Bus", limit=0)
     assert exc.value.status_code == 400
@@ -183,6 +187,7 @@ def test_an_unknown_component_class_still_fails_before_paginating(install_networ
     n = pypsa.Network()
     install_network(n, name="EnumNet")
     from fastapi import HTTPException
+
     with pytest.raises(HTTPException) as exc:
         chat_tools.list_components("Reactor")
     assert exc.value.status_code == 400
@@ -196,6 +201,7 @@ def test_the_envelope_escapes_the_blind_list_truncation(wide_network):
     that boundary.
     """
     from services import chat_service
+
     out = chat_service._truncate_result(chat_tools.list_components("Bus"))
 
     assert "_truncated" not in out
@@ -205,6 +211,7 @@ def test_the_envelope_escapes_the_blind_list_truncation(wide_network):
 
 def test_list_all_timeseries_paginates_the_same_way(install_network):
     import pandas as pd
+
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2026-01-01", periods=3, freq="h"))
     n.add("Bus", "B1")

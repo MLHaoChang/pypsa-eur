@@ -13,6 +13,7 @@ There is deliberately NO global variant and NO super-admin escalation.
 that is listing hygiene — this destroys queued work, and the two are not the
 same operation wearing different gates.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -29,7 +30,9 @@ def _save_project(client, name: str) -> None:
 def _seed(status: str, project_id: str, project_key: str | None) -> uuid.UUID:
     jid = uuid.uuid4()
     with solve_queue._lock:
-        job = SolveJob(id=jid, project_id=project_id, project_key=project_key, enqueued_at=0.0)
+        job = SolveJob(
+            id=jid, project_id=project_id, project_key=project_key, enqueued_at=0.0
+        )
         job.status = status
         solve_queue._jobs[jid] = job
         solve_queue._order.append(jid)
@@ -37,7 +40,10 @@ def _seed(status: str, project_id: str, project_key: str | None) -> uuid.UUID:
 
 
 def test_it_cancels_the_callers_queued_jobs_and_reports_the_count(
-    client, install_network, tmp_projects_dir, registry_key_for,
+    client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -57,7 +63,11 @@ def test_it_cancels_the_callers_queued_jobs_and_reports_the_count(
 
 
 def test_it_leaves_a_job_the_caller_could_not_abort_individually_untouched(
-    client, other_org_client, install_network, tmp_projects_dir, registry_key_for,
+    client,
+    other_org_client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -81,7 +91,10 @@ def test_it_leaves_a_job_the_caller_could_not_abort_individually_untouched(
 
 
 def test_a_running_job_is_out_of_scope(
-    client, install_network, tmp_projects_dir, registry_key_for,
+    client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
 ):
     install_network(build_network(), name="Mine")
     _save_project(client, "Mine")
@@ -107,7 +120,11 @@ def test_an_empty_queue_is_a_zero_not_an_error(client):
 
 
 def test_a_job_claimed_by_the_dispatcher_mid_sweep_is_left_running_not_killed(
-    client, install_network, tmp_projects_dir, registry_key_for, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
+    monkeypatch,
 ):
     """
     Fix round 1 — pins the TOCTOU race a Critical review finding identified:

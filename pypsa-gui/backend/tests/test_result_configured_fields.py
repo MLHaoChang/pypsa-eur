@@ -15,6 +15,7 @@ apart edits the draft after the solve.
 
 Driven over the real HTTP stack, like test_adequacy_reserve_margin_endpoint.
 """
+
 from __future__ import annotations
 
 import math
@@ -34,7 +35,10 @@ def _run_and_join(client, session_state, timeout: float = 120.0) -> dict:
     assert t is not None
     t.join(timeout=timeout)
     assert not t.is_alive(), f"solve did not finish within {timeout}s"
-    assert state.get("condition") == "optimal", (state.get("status"), state.get("condition"))
+    assert state.get("condition") == "optimal", (
+        state.get("status"),
+        state.get("condition"),
+    )
     return state
 
 
@@ -46,7 +50,10 @@ def _solve(client, install_network, session_state, **cfg_kw) -> dict:
 
 # ── the solve-time stash ──────────────────────────────────────────────────
 
-def test_a_successful_solve_records_its_settings(client, install_network, session_state):
+
+def test_a_successful_solve_records_its_settings(
+    client, install_network, session_state
+):
     state = _solve(client, install_network, session_state, voll=3000.0)
     s = state.get("last_solve_settings")
     assert s is not None
@@ -57,12 +64,15 @@ def test_a_successful_solve_records_its_settings(client, install_network, sessio
 
 # ── /results/lost_load ────────────────────────────────────────────────────
 
+
 def test_lost_load_204_before_any_solve(client, install_network):
     install_network(_network(peaker=False))
     assert client.get("/api/results/lost_load").status_code == 204
 
 
-def test_lost_load_says_voll_was_off_with_null_totals(client, install_network, session_state):
+def test_lost_load_says_voll_was_off_with_null_totals(
+    client, install_network, session_state
+):
     _solve(client, install_network, session_state, voll=0.0)
     # The draft changes after the solve; the answer must not.
     session_state(client)["solver_config"] = SolverConfig(voll=5000.0)
@@ -76,7 +86,9 @@ def test_lost_load_says_voll_was_off_with_null_totals(client, install_network, s
     assert body["total_cost_eur"] is None
 
 
-def test_lost_load_with_voll_and_nothing_shed_is_a_computed_zero(client, install_network, session_state):
+def test_lost_load_with_voll_and_nothing_shed_is_a_computed_zero(
+    client, install_network, session_state
+):
     _solve(client, install_network, session_state, voll=3000.0)
     session_state(client)["solver_config"] = SolverConfig(voll=0.0)
     r = client.get("/api/results/lost_load")
@@ -90,7 +102,10 @@ def test_lost_load_with_voll_and_nothing_shed_is_a_computed_zero(client, install
 
 # ── /results/adequacy ─────────────────────────────────────────────────────
 
-def test_adequacy_solved_without_a_target_is_configured_false(client, install_network, session_state):
+
+def test_adequacy_solved_without_a_target_is_configured_false(
+    client, install_network, session_state
+):
     _solve(client, install_network, session_state, voll=3000.0)
     r = client.get("/api/results/adequacy")
     assert r.status_code == 200, r.text
@@ -99,7 +114,10 @@ def test_adequacy_solved_without_a_target_is_configured_false(client, install_ne
 
 # ── /results/reserve_margin ───────────────────────────────────────────────
 
-def test_reserve_margin_solved_without_a_margin_is_configured_false(client, install_network, session_state):
+
+def test_reserve_margin_solved_without_a_margin_is_configured_false(
+    client, install_network, session_state
+):
     _solve(client, install_network, session_state)
     session_state(client)["solver_config"] = SolverConfig(reserve_margin=0.15)
     r = client.get("/api/results/reserve_margin")
@@ -109,9 +127,12 @@ def test_reserve_margin_solved_without_a_margin_is_configured_false(client, inst
 
 # ── legacy projects: the stash is absent, the existing stashes decide ─────
 
-def test_a_legacy_solve_without_the_stash_infers_the_settings(client, install_network, session_state):
+
+def test_a_legacy_solve_without_the_stash_infers_the_settings(
+    client, install_network, session_state
+):
     _solve(client, install_network, session_state, voll=0.0)
-    session_state(client)["last_solve_settings"] = None   # a pre-S2b results_state.pkl
+    session_state(client)["last_solve_settings"] = None  # a pre-S2b results_state.pkl
     r = client.get("/api/results/adequacy")
     assert r.status_code == 200, r.text
     assert r.json()["configured"] is False
@@ -120,8 +141,10 @@ def test_a_legacy_solve_without_the_stash_infers_the_settings(client, install_ne
 
 # ── emissions: `binding` is tri-state ─────────────────────────────────────
 
+
 def test_cap_binding_is_null_when_the_cap_was_not_in_the_last_lp():
     from services.results.emissions import _cap_binding
+
     assert _cap_binding(mu=float("nan"), slack=0.0) is None
     assert _cap_binding(mu=None, slack=0.0) is None
     assert _cap_binding(mu=-12.5, slack=0.0) is True

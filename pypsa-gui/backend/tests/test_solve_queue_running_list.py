@@ -8,6 +8,7 @@ silently reported one arbitrary running job and hid the rest, with no schema
 signal that it was truncating — and the chat consumer is TOLD, in prose it
 cannot verify, that a truncated field is complete.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -26,7 +27,10 @@ def _seed(status: str, name: str, key: str | None) -> uuid.UUID:
 
 
 def test_running_is_a_list_and_current_is_gone(
-    client, install_network, tmp_projects_dir, registry_key_for,
+    client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
 ):
     from tests.conftest import build_network
 
@@ -53,7 +57,10 @@ def test_an_empty_queue_reports_an_empty_list(client):
 
 
 def test_another_orgs_running_job_is_not_listed(
-    client, other_org_client, install_network, tmp_projects_dir,
+    client,
+    other_org_client,
+    install_network,
+    tmp_projects_dir,
 ):
     solve_queue.reset_for_tests()
     try:

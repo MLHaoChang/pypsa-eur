@@ -7,6 +7,7 @@ would snapshot a network whose LP record is gone and fix dispatch from the
 slack-adjusted p. Until a new LOPF, the route, the load-flow verdict and the
 chat tool refuse with `ac_pf_already_run`.
 """
+
 from __future__ import annotations
 
 from services import run_separability as RS
@@ -32,7 +33,10 @@ def test_second_ac_pf_is_refused_and_keeps_the_lp_baseline(client, site, bound_c
     assert v["ready"] is False and v["blocker"]["code"] == "ac_pf_already_run"
 
     r = client.post("/api/simulation/run_ac_pf")
-    assert r.status_code == 400 and r.json()["detail"]["message"] == v["blocker"]["message"]
+    assert (
+        r.status_code == 400
+        and r.json()["detail"]["message"] == v["blocker"]["message"]
+    )
     with bound_ctx(client):
         st = PyPSAService.get_solver_state()
         assert st["lopf_results"] is before
@@ -71,7 +75,9 @@ def test_the_refusal_follows_the_context_not_the_process(client, site, bound_ctx
     assert _wait_idle(client)["status"] == "completed"
     assert client.post("/api/projects/pf_ran/activate").status_code == 200
     r = client.post("/api/simulation/run_ac_pf")
-    assert r.status_code == 400 and r.json()["detail"]["error_kind"] == "ac_pf_already_run"
+    assert (
+        r.status_code == 400 and r.json()["detail"]["error_kind"] == "ac_pf_already_run"
+    )
 
 
 def test_the_refusal_survives_save_and_reload(client, site):
@@ -89,7 +95,9 @@ def test_the_refusal_survives_save_and_reload(client, site):
     assert r.json()["detail"]["error_kind"] == "ac_pf_already_run"
 
 
-def test_a_pf_that_raises_midway_leaves_the_lp_values(client, site, bound_ctx, monkeypatch):
+def test_a_pf_that_raises_midway_leaves_the_lp_values(
+    client, site, bound_ctx, monkeypatch
+):
     site(_line_network(), name="pf_fail")
     assert client.post("/api/simulation/run").status_code == 200
     _wait_idle(client)
@@ -125,7 +133,9 @@ def test_the_chained_stage_2_also_blocks_a_standalone_run(client, site, set_cfg)
     assert client.post("/api/simulation/run").status_code == 200
     assert _wait_idle(client)["status"] == "completed"
     r = client.post("/api/simulation/run_ac_pf")
-    assert r.status_code == 400 and r.json()["detail"]["error_kind"] == "ac_pf_already_run"
+    assert (
+        r.status_code == 400 and r.json()["detail"]["error_kind"] == "ac_pf_already_run"
+    )
 
 
 def test_every_claim_wipes_ac_pf_results():
@@ -141,7 +151,7 @@ def test_a_topology_edit_after_pf_still_says_rerun_lopf(client, site, edit):
         n.add("Load", "l2", bus="a", p_set=1.0)
     r = client.post("/api/simulation/run_ac_pf")
     assert r.status_code == 400
-    assert "ac_pf_already_run" not in r.text      # the dispatch check answers first
+    assert "ac_pf_already_run" not in r.text  # the dispatch check answers first
 
 
 def test_the_chat_tool_carries_the_kind(client, site, bound_ctx):

@@ -17,6 +17,7 @@ predicate that is False by accident rather than by meaning, and that a
 queue-solved project ends up with a sidecar describing it, exactly as a
 foreground save would.
 """
+
 from __future__ import annotations
 
 import json
@@ -54,9 +55,12 @@ def test_a_queue_solve_leaves_the_project_a_sidecar_describing_itself(
     client, install_network, tmp_projects_dir, project_storage_dir, session_ctx
 ):
     install_network(_profiled_network(), name="Q1")
-    assert client.post(
-        "/api/projects/Q1", params={"force": True, "rebind": True}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Q1", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
 
     sidecar = project_storage_dir("Q1") / "user_ts.json"
     sidecar.unlink(missing_ok=True)

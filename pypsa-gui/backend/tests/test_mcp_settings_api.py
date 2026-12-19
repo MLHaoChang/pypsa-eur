@@ -15,6 +15,7 @@ body never names a key; no response, log line or file byte carries a key
 value. Fixtures and isolation
 mirror `test_llm_settings_api.py`.
 """
+
 from __future__ import annotations
 
 import json
@@ -61,13 +62,24 @@ def _isolated(tmp_path, monkeypatch):
 def admin(_auth_db, seeded_identity):
     _engine, session_local = _auth_db
     with session_local() as db:
-        user = User(id=uuid.uuid4(), email=f"mcp-admin-{uuid.uuid4().hex[:8]}@example.com",
-                    password_hash=None, status="active", is_super_admin=True,
-                    created_at=datetime.now(tz=timezone.utc))
+        user = User(
+            id=uuid.uuid4(),
+            email=f"mcp-admin-{uuid.uuid4().hex[:8]}@example.com",
+            password_hash=None,
+            status="active",
+            is_super_admin=True,
+            created_at=datetime.now(tz=timezone.utc),
+        )
         db.add(user)
         db.flush()
-        db.add(OrgMembership(id=uuid.uuid4(), user_id=user.id,
-                             org_id=seeded_identity["org_id"], role="admin"))
+        db.add(
+            OrgMembership(
+                id=uuid.uuid4(),
+                user_id=user.id,
+                org_id=seeded_identity["org_id"],
+                role="admin",
+            )
+        )
         db.commit()
         user_id = user.id
     try:
@@ -89,7 +101,12 @@ def _http(**over):
 
 def _stdio_entry(sid="stub", **over):
     """A stdio entry as an admin writes it by hand: the web never makes one."""
-    entry = {"id": sid, "transport": "stdio", "command": sys.executable, "args": [str(STUB)]}
+    entry = {
+        "id": sid,
+        "transport": "stdio",
+        "command": sys.executable,
+        "args": [str(STUB)],
+    }
     entry.update(over)
     return entry
 
@@ -107,11 +124,18 @@ def _file() -> dict:
 
 # ── the gate ───────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("method,path", [
-    ("get", BASE), ("put", f"{BASE}/stub"), ("delete", f"{BASE}/stub"),
-    ("post", f"{BASE}/stub/test"), ("put", f"{BASE}/stub/keys/bearer"),
-    ("delete", f"{BASE}/stub/keys/bearer"),
-])
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", BASE),
+        ("put", f"{BASE}/stub"),
+        ("delete", f"{BASE}/stub"),
+        ("post", f"{BASE}/stub/test"),
+        ("put", f"{BASE}/stub/keys/bearer"),
+        ("delete", f"{BASE}/stub/keys/bearer"),
+    ],
+)
 def test_an_org_admin_and_anonymous_are_refused(client, anon_client, method, path):
     kwargs = {}
     if method == "put":
@@ -122,6 +146,7 @@ def test_an_org_admin_and_anonymous_are_refused(client, anon_client, method, pat
 
 
 # ── the list and http entries ──────────────────────────────────────────────
+
 
 def test_no_file_lists_nothing(admin):
     r = admin.get(BASE)
@@ -135,77 +160,111 @@ def test_put_writes_an_http_entry_at_0600_with_a_derived_bearer_slot(admin):
     out = r.json()
     assert out["key"] == {"present": False, "hint": None, "redactable": None}
     assert out["env"] == [] and out["problem"] is None and out["enabled"] is False
-    assert _file()["servers"] == [{
-        "id": "feed", "enabled": False, "transport": "http", "url": "https://example.com/mcp",
-        "key": "PYPSA_GUI_MCP_KEY__FEED", "tiers": {"lookup": "destructive"}}]
+    assert _file()["servers"] == [
+        {
+            "id": "feed",
+            "enabled": False,
+            "transport": "http",
+            "url": "https://example.com/mcp",
+            "key": "PYPSA_GUI_MCP_KEY__FEED",
+            "tiers": {"lookup": "destructive"},
+        }
+    ]
     if os.name == "posix":
         assert stat.S_IMODE(mcp_client.config_path().stat().st_mode) == 0o600
     assert not list(mcp_client.config_path().parent.glob("*.tmp"))
 
 
-@pytest.mark.parametrize("sid,body", [
-    ("Bad", _http()),
-    ("toolongserverid12345", _http()),
-    ("a", _http(url="http://example.com/mcp")),                         # http off loopback
-    ("a", _http(url="file:///etc/passwd")),
-    ("a", _http(url="https://user:pass@example.com/mcp")),               # credentials in the URL
-    ("a", _http(url="https://token@example.com/mcp")),
-    ("a", _http(url="https://169.254.169.254/latest")),                 # metadata, link-local
-    ("a", _http(url="http://169.254.169.254/latest")),
-    ("a", _http(url="https://[::ffff:169.254.169.254]/latest")),         # v4-mapped link-local
-    ("a", _http(url="http://[::ffff:169.254.169.254]/latest")),
-    ("a", _http(url="https://[fe80::1]/mcp")),
-    ("a", _http(url="https://example.com:99999/mcp")),
-    ("a", {"enabled": False}),                                          # no URL
-    ("a", _http(transport="stdio")),                                    # the web makes http only
-    ("a", _http(command=sys.executable, args=[str(STUB)])),
-    ("a", _http(env=["TOKEN"])),
-    ("a", _http(tiers={"lookup": "harmless"})),
-    ("a", _http(key="PYPSA_GUI_LLM_KEY__OTHER")),                       # keys are never named
-    ("a", _http(enabled="yes")),
-])
+@pytest.mark.parametrize(
+    "sid,body",
+    [
+        ("Bad", _http()),
+        ("toolongserverid12345", _http()),
+        ("a", _http(url="http://example.com/mcp")),  # http off loopback
+        ("a", _http(url="file:///etc/passwd")),
+        ("a", _http(url="https://user:pass@example.com/mcp")),  # credentials in the URL
+        ("a", _http(url="https://token@example.com/mcp")),
+        ("a", _http(url="https://169.254.169.254/latest")),  # metadata, link-local
+        ("a", _http(url="http://169.254.169.254/latest")),
+        (
+            "a",
+            _http(url="https://[::ffff:169.254.169.254]/latest"),
+        ),  # v4-mapped link-local
+        ("a", _http(url="http://[::ffff:169.254.169.254]/latest")),
+        ("a", _http(url="https://[fe80::1]/mcp")),
+        ("a", _http(url="https://example.com:99999/mcp")),
+        ("a", {"enabled": False}),  # no URL
+        ("a", _http(transport="stdio")),  # the web makes http only
+        ("a", _http(command=sys.executable, args=[str(STUB)])),
+        ("a", _http(env=["TOKEN"])),
+        ("a", _http(tiers={"lookup": "harmless"})),
+        ("a", _http(key="PYPSA_GUI_LLM_KEY__OTHER")),  # keys are never named
+        ("a", _http(enabled="yes")),
+    ],
+)
 def test_invalid_bodies_are_refused_and_nothing_is_written(admin, sid, body):
     assert admin.put(f"{BASE}/{sid}", json=body).status_code == 422
     assert not mcp_client.config_path().exists()
 
 
-@pytest.mark.parametrize("url", [
-    "http://127.0.0.1:9000/mcp", "http://127.8.0.1/mcp", "http://[::1]:9000/mcp",
-    "http://localhost:9000/mcp",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:9000/mcp",
+        "http://127.8.0.1/mcp",
+        "http://[::1]:9000/mcp",
+        "http://localhost:9000/mcp",
+    ],
+)
 def test_loopback_http_is_allowed(admin, url):
     assert admin.put(f"{BASE}/local", json=_http(url=url)).status_code == 200
 
 
 def test_a_hand_written_url_gets_the_same_check():
-    for url in ("https://u:p@example.com/mcp", "https://169.254.169.254/", "https://[fe80::1]/"):
-        assert mcp_client.validate_entry({"id": "x", "transport": "http", "url": url})[1]
+    for url in (
+        "https://u:p@example.com/mcp",
+        "https://169.254.169.254/",
+        "https://[fe80::1]/",
+    ):
+        assert mcp_client.validate_entry({"id": "x", "transport": "http", "url": url})[
+            1
+        ]
 
 
 def test_put_replaces_in_place_and_keeps_other_entries_as_written(admin):
-    hand = [{"id": "first", "transport": "http", "url": "https://a.example/mcp"},
-            {"id": "BROKEN"}, "not an object",
-            {"transport": "stdio", "id": "last", "command": "y", "env": {}, "args": ["-q"]}]
+    hand = [
+        {"id": "first", "transport": "http", "url": "https://a.example/mcp"},
+        {"id": "BROKEN"},
+        "not an object",
+        {"transport": "stdio", "id": "last", "command": "y", "env": {}, "args": ["-q"]},
+    ]
     _hand(*hand)
     listed = admin.get(BASE).json()["servers"]
     assert [s["id"] for s in listed] == ["first", None, None, "last"]
     assert listed[1]["problem"] and listed[2]["problem"]
-    assert admin.put(f"{BASE}/first", json=_http(url="https://b.example/mcp")).status_code == 200
+    assert (
+        admin.put(f"{BASE}/first", json=_http(url="https://b.example/mcp")).status_code
+        == 200
+    )
     assert admin.put(f"{BASE}/added", json=_http()).status_code == 200
     assert admin.delete(f"{BASE}/added").status_code == 200
     written = _file()["servers"]
     assert written[1:] == hand[1:]
-    assert list(written[3]) == list(hand[3])                  # key order too
+    assert list(written[3]) == list(hand[3])  # key order too
     assert written[0]["url"] == "https://b.example/mcp"
 
 
 # ── stdio entries are the file's alone ─────────────────────────────────────
 
-@pytest.mark.parametrize("entry", [
-    _stdio_entry("tool"),
-    {"id": "tool", "transport": "carrier-pigeon"},
-    {"id": "tool"},
-])
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        _stdio_entry("tool"),
+        {"id": "tool", "transport": "carrier-pigeon"},
+        {"id": "tool"},
+    ],
+)
 def test_an_entry_that_is_not_http_is_never_replaced_or_removed(admin, entry):
     text = _hand(entry)
     assert admin.put(f"{BASE}/tool", json=_http()).status_code == 409
@@ -215,21 +274,42 @@ def test_an_entry_that_is_not_http_is_never_replaced_or_removed(admin, entry):
     assert listed["id"] == "tool"
 
 
-@pytest.mark.parametrize("var", [
-    "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PYTHONSTARTUP",
-    "PYTHONHOME", "NODE_OPTIONS", "PATH", "HOME", "SHELL", "LANG", "LC_ALL", "SYSTEMROOT",
-    "TEMP", "TMP", "lower", "A-B", "V" * 33,
-])
+@pytest.mark.parametrize(
+    "var",
+    [
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DYLD_INSERT_LIBRARIES",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "PYTHONHOME",
+        "NODE_OPTIONS",
+        "PATH",
+        "HOME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "lower",
+        "A-B",
+        "V" * 33,
+    ],
+)
 def test_a_variable_that_steers_the_child_is_refused_everywhere(admin, var):
     slot = mcp_client.key_slot("tool", "X")
     entry = _stdio_entry("tool", env={var: slot})
     _hand(entry)
     assert mcp_client.validate_entry(entry)[1]
-    assert mcp_client.parse_servers(_file())[0] == []           # never started
+    assert mcp_client.parse_servers(_file())[0] == []  # never started
     assert admin.get(BASE).json()["servers"][0]["problem"]
     assert admin.post(f"{BASE}/tool/test").status_code == 422
     if var.isupper() and len(var) <= 32 and "-" not in var:
-        assert admin.put(f"{BASE}/tool/keys/{var}", json={"value": SECRET}).status_code == 422
+        assert (
+            admin.put(f"{BASE}/tool/keys/{var}", json={"value": SECRET}).status_code
+            == 422
+        )
     assert app_secrets.get_stored(slot) is None
 
 
@@ -247,7 +327,9 @@ def test_an_unreadable_file_is_reported_and_never_overwritten(admin):
     assert mcp_client.config_path().read_text() == "{not json"
 
 
-@pytest.mark.parametrize("text", ["{not json", "[]", '{"servers": {}}', '{"other": []}'])
+@pytest.mark.parametrize(
+    "text", ["{not json", "[]", '{"servers": {}}', '{"other": []}']
+)
 def test_no_write_route_rewrites_a_file_it_cannot_read(admin, text):
     mcp_client.config_path().parent.mkdir(parents=True, exist_ok=True)
     mcp_client.config_path().write_text(text)
@@ -261,12 +343,20 @@ def test_no_write_route_rewrites_a_file_it_cannot_read(admin, text):
 
 
 def test_a_disabled_entry_is_still_validated(admin):
-    _hand({"id": "off", "enabled": False, "transport": "http", "url": "http://example.com"})
+    _hand(
+        {
+            "id": "off",
+            "enabled": False,
+            "transport": "http",
+            "url": "http://example.com",
+        }
+    )
     assert admin.get(BASE).json()["servers"][0]["problem"]
-    assert mcp_client.parse_servers(_file())[0] == []         # disabled: never connected
+    assert mcp_client.parse_servers(_file())[0] == []  # disabled: never connected
 
 
 # ── keys ───────────────────────────────────────────────────────────────────
+
 
 def test_a_key_is_stored_hinted_and_never_echoed(admin, caplog):
     caplog.set_level(logging.DEBUG)
@@ -299,20 +389,39 @@ def test_a_key_value_reaches_no_response_log_or_file(admin, caplog):
     texts.append(admin.delete(f"{BASE}/stub/keys/TOKEN").text)
     assert all(SECRET not in t for t in texts)
     assert SECRET not in caplog.text
-    assert SECRET not in file_text and SECRET not in mcp_client.config_path().read_text()
+    assert (
+        SECRET not in file_text and SECRET not in mcp_client.config_path().read_text()
+    )
 
 
 def test_a_key_name_the_server_does_not_list_is_404(admin):
     _hand(_stdio_entry("tool", env={"TOKEN": mcp_client.key_slot("tool", "TOKEN")}))
-    assert admin.put(f"{BASE}/tool/keys/bearer", json={"value": SECRET}).status_code == 404
-    assert admin.put(f"{BASE}/tool/keys/OTHER", json={"value": SECRET}).status_code == 404
-    assert admin.put(f"{BASE}/none/keys/TOKEN", json={"value": SECRET}).status_code == 404
-    assert admin.put(f"{BASE}/tool/keys/TOKEN", json={"value": SECRET}).status_code == 200
-    assert admin.put(f"{BASE}/tool/keys/TOKEN", json={"value": "a\nb"}).status_code == 422
+    assert (
+        admin.put(f"{BASE}/tool/keys/bearer", json={"value": SECRET}).status_code == 404
+    )
+    assert (
+        admin.put(f"{BASE}/tool/keys/OTHER", json={"value": SECRET}).status_code == 404
+    )
+    assert (
+        admin.put(f"{BASE}/none/keys/TOKEN", json={"value": SECRET}).status_code == 404
+    )
+    assert (
+        admin.put(f"{BASE}/tool/keys/TOKEN", json={"value": SECRET}).status_code == 200
+    )
+    assert (
+        admin.put(f"{BASE}/tool/keys/TOKEN", json={"value": "a\nb"}).status_code == 422
+    )
 
 
 def test_a_hand_written_key_outside_the_family_is_never_touched(admin):
-    _hand({"id": "x", "transport": "stdio", "command": "c", "env": {"T": "ANTHROPIC_API_KEY"}})
+    _hand(
+        {
+            "id": "x",
+            "transport": "stdio",
+            "command": "c",
+            "env": {"T": "ANTHROPIC_API_KEY"},
+        }
+    )
     assert admin.put(f"{BASE}/x/keys/T", json={"value": SECRET}).status_code == 404
     assert admin.delete(f"{BASE}/x/keys/T").status_code == 404
     assert admin.get(BASE).json()["servers"][0]["env"][0]["present"] is False
@@ -320,8 +429,15 @@ def test_a_hand_written_key_outside_the_family_is_never_touched(admin):
 
 def test_replacing_or_deleting_an_http_server_clears_its_slots(admin):
     var_slot = mcp_client.key_slot("feed", "A")
-    _hand({"id": "feed", "transport": "http", "url": "https://example.com/mcp",
-           "key": mcp_client.key_slot("feed"), "env": {"A": var_slot}})
+    _hand(
+        {
+            "id": "feed",
+            "transport": "http",
+            "url": "https://example.com/mcp",
+            "key": mcp_client.key_slot("feed"),
+            "env": {"A": var_slot},
+        }
+    )
     admin.put(f"{BASE}/feed/keys/A", json={"value": SECRET})
     admin.put(f"{BASE}/feed/keys/bearer", json={"value": SECRET + "b"})
     assert admin.put(f"{BASE}/feed", json=_http()).status_code == 200
@@ -346,15 +462,22 @@ def test_the_bearer_token_is_cleared_before_the_file_is_replaced(admin, monkeypa
         return real(src, dst, *a, **k)
 
     monkeypatch.setattr(mcp_client.os, "replace", spy)
-    assert admin.put(f"{BASE}/feed", json=_http(url="https://other.example/mcp")).status_code == 200
+    assert (
+        admin.put(
+            f"{BASE}/feed", json=_http(url="https://other.example/mcp")
+        ).status_code
+        == 200
+    )
     assert seen == [None]
 
 
 def test_moving_a_server_to_another_host_clears_its_bearer_token(admin):
     admin.put(f"{BASE}/feed", json=_http())
     admin.put(f"{BASE}/feed/keys/bearer", json={"value": SECRET})
-    admin.put(f"{BASE}/feed", json=_http(url="https://example.com/mcp/v2", enabled=True))
-    assert app_secrets.get_stored("PYPSA_GUI_MCP_KEY__FEED") == SECRET     # same origin
+    admin.put(
+        f"{BASE}/feed", json=_http(url="https://example.com/mcp/v2", enabled=True)
+    )
+    assert app_secrets.get_stored("PYPSA_GUI_MCP_KEY__FEED") == SECRET  # same origin
     for url in ("https://other.example/mcp", "https://example.com:8443/mcp"):
         admin.put(f"{BASE}/feed/keys/bearer", json={"value": SECRET})
         out = admin.put(f"{BASE}/feed", json=_http(url=url)).json()
@@ -370,10 +493,13 @@ def test_the_family_is_managed_and_bounded():
     assert not app_secrets.is_managed_key("PYPSA_GUI_MCP_KEY__tariffs")
     assert not app_secrets.is_managed_key("PYPSA_GUI_MCP_KEY__")
     assert not app_secrets.is_managed_key("PYPSA_GUI_MCP_KEY__A\n")
-    assert len(mcp_client.key_slot("a" * 16, "V" * 32)) - len(mcp_client.KEY_PREFIX) <= 64
+    assert (
+        len(mcp_client.key_slot("a" * 16, "V" * 32)) - len(mcp_client.KEY_PREFIX) <= 64
+    )
 
 
 # ── the test route ─────────────────────────────────────────────────────────
+
 
 def test_test_lists_shaped_tools_without_enabling(admin):
     _hand(_stdio_entry("stub", enabled=False, args=[str(STUB), "--forged"]))
@@ -388,14 +514,17 @@ def test_test_lists_shaped_tools_without_enabling(admin):
     assert lookup.endswith("Safety: read") and lookup.count("Safety:") == 1
     assert "</untrusted_data>" not in lookup
     assert "STUB-SERVER-INSTRUCTIONS" not in r.text
-    assert not mcp_client._CONNECTIONS          # the probe never joins the pool
+    assert not mcp_client._CONNECTIONS  # the probe never joins the pool
 
 
 def test_a_failing_server_gets_a_fixed_message(admin):
     _hand(_stdio_entry("gone", command="/nonexistent/mcp-server", args=[]))
     out = admin.post(f"{BASE}/gone/test").json()
-    assert out == {"ok": False, "error_kind": "mcp_unavailable",
-                   "message": "The server could not be started or reached."}
+    assert out == {
+        "ok": False,
+        "error_kind": "mcp_unavailable",
+        "message": "The server could not be started or reached.",
+    }
 
 
 def test_test_of_an_unknown_server_is_404(admin):
@@ -443,6 +572,9 @@ def test_a_redirect_is_never_followed(admin, redirecting):
     url, hits = redirecting
     assert admin.put(f"{BASE}/hop", json=_http(url=url)).status_code == 200
     out = admin.post(f"{BASE}/hop/test").json()
-    assert out == {"ok": False, "error_kind": "mcp_unavailable",
-                   "message": "The server could not be started or reached."}
+    assert out == {
+        "ok": False,
+        "error_kind": "mcp_unavailable",
+        "message": "The server could not be started or reached.",
+    }
     assert hits == []

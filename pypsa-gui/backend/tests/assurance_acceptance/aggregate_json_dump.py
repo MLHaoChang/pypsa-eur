@@ -82,12 +82,16 @@ SCENARIOS = {
         {"names": "L1,L2"},
     ),
     "bool": (
-        lambda mp: upload(mp, "L2", pd.Series([True, False, True], index=network().snapshots)),
+        lambda mp: upload(
+            mp, "L2", pd.Series([True, False, True], index=network().snapshots)
+        ),
         {"names": "L1,L2"},
     ),
     "numeric string": (
         lambda mp: upload(
-            mp, "L2", pd.Series(["1", "4", "5"], index=network().snapshots, dtype=object)
+            mp,
+            "L2",
+            pd.Series(["1", "4", "5"], index=network().snapshots, dtype=object),
         ),
         {"names": "L1,L2"},
     ),
@@ -101,7 +105,9 @@ SCENARIOS = {
     ),
     "timezone-aware": (
         lambda mp: upload(
-            mp, "L2", pd.Series([2.0, 4.0, 1.0], index=network().snapshots.tz_localize("UTC"))
+            mp,
+            "L2",
+            pd.Series([2.0, 4.0, 1.0], index=network().snapshots.tz_localize("UTC")),
         ),
         {"names": "L1,L2"},
     ),

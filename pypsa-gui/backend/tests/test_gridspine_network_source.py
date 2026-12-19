@@ -16,6 +16,7 @@ also holds the template to the shape the identity map needs.
 Runtime: one 24 h exact unit commitment for the fixture; one study of it with
 k=1 and no screening (~10 s).
 """
+
 import json
 import shutil
 import uuid
@@ -63,7 +64,10 @@ def solved(user_and_db, tmp_path_factory):
     """A capacity-expansion project holding the solved template network."""
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Solved 39")
-    shutil.copy(_solved_template_nc(tmp_path_factory), project_registry.ensure_project_dir(row) / "network.nc")
+    shutil.copy(
+        _solved_template_nc(tmp_path_factory),
+        project_registry.ensure_project_dir(row) / "network.nc",
+    )
     return row
 
 
@@ -75,6 +79,7 @@ def _nc(row):
 # the template is the detailed grid
 # --------------------------------------------------------------------------
 
+
 def test_the_ieee39_template_is_the_detailed_grids_unit_set_on_its_buses():
     from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
 
@@ -83,16 +88,21 @@ def test_the_ieee39_template_is_the_detailed_grids_unit_set_on_its_buses():
     assert set(n.generators.index) == set(registry.index)
     for unit in registry.index:
         assert n.generators.at[unit, "bus"] == registry.at[unit, "bus"], unit
-    assert len(n.snapshots) == 24 and hasattr(n.snapshots, "hour")   # a DatetimeIndex, as the GUI expects
+    assert len(n.snapshots) == 24 and hasattr(
+        n.snapshots, "hour"
+    )  # a DatetimeIndex, as the GUI expects
     assert set(n.generators["carrier"]) == {"thermal", "import", "wind", "solar"}
-    assert n.generators_t.p.empty                                      # shipped UNSOLVED, like every template
+    assert n.generators_t.p.empty  # shipped UNSOLVED, like every template
 
 
 # --------------------------------------------------------------------------
 # choosing the source
 # --------------------------------------------------------------------------
 
-def test_a_solved_project_becomes_the_source_by_name_and_reads_back_by_name(user_and_db, study, solved):
+
+def test_a_solved_project_becomes_the_source_by_name_and_reads_back_by_name(
+    user_and_db, study, solved
+):
     db, user = user_and_db
     out = gs.set_dispatch_source(db, study, {"from_project": "Solved 39"}, user=user)
     assert out["from_network"] == _nc(solved)
@@ -100,13 +110,17 @@ def test_a_solved_project_becomes_the_source_by_name_and_reads_back_by_name(user
     stored = json.loads((gs.gridspine_dir(study) / "config.json").read_text())
     assert stored["from_network"] == _nc(solved)
     assert gs.get_config(study, db=db)["from_project"] == "Solved 39"
-    assert gs.get_config(study)["from_project"] is None      # no db, no name — never a guess
+    assert (
+        gs.get_config(study)["from_project"] is None
+    )  # no db, no name — never a guess
 
 
 def test_an_unknown_or_foreign_project_is_404_like_every_lookup(user_and_db, study):
     db, user = user_and_db
     with pytest.raises(HTTPException) as exc:
-        gs.set_dispatch_source(db, study, {"from_project": "No Such Project"}, user=user)
+        gs.set_dispatch_source(
+            db, study, {"from_project": "No Such Project"}, user=user
+        )
     assert exc.value.status_code == 404
 
 
@@ -134,7 +148,9 @@ def test_a_project_without_a_saved_network_is_refused(user_and_db, study):
 def test_an_unsolved_project_is_refused_with_the_reason(user_and_db, study):
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Unsolved 39")
-    build_ieee39().export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
+    build_ieee39().export_to_netcdf(
+        str(project_registry.ensure_project_dir(row) / "network.nc")
+    )
     with pytest.raises(HTTPException) as exc:
         gs.set_dispatch_source(db, study, {"from_project": "Unsolved 39"}, user=user)
     assert exc.value.status_code == 422
@@ -151,7 +167,9 @@ def test_from_project_needs_an_acting_user(user_and_db, study, solved):
 def test_a_raw_network_path_cannot_be_set_at_creation_or_by_patch(user_and_db, study):
     db, user = user_and_db
     with pytest.raises(HTTPException) as exc:
-        gs.create_study(db, user, "Raw Path", config={**CONFIG, "from_network": "/etc/passwd"})
+        gs.create_study(
+            db, user, "Raw Path", config={**CONFIG, "from_network": "/etc/passwd"}
+        )
     assert exc.value.status_code == 422
     with pytest.raises(HTTPException) as exc:
         gs.update_config(study, {"from_network": "/etc/passwd"})
@@ -162,18 +180,25 @@ def test_a_raw_network_path_cannot_be_set_at_creation_or_by_patch(user_and_db, s
 # running from it, and one source at a time
 # --------------------------------------------------------------------------
 
-def test_the_study_runs_from_the_projects_network_and_the_source_is_exclusive(user_and_db, study, solved):
+
+def test_the_study_runs_from_the_projects_network_and_the_source_is_exclusive(
+    user_and_db, study, solved
+):
     db, user = user_and_db
     gs.set_dispatch_source(db, study, {"from_project": "Solved 39"}, user=user)
     status = gs.run_pipeline(db, study, queued=False)
     assert status["status"] == "completed", status
     manifest = json.loads((gs.run_dir(study) / "manifest.json").read_text())
     assert manifest["dispatch_source"]["network"] == _nc(solved)
-    assert manifest["window"] is None                          # the solve happened in the GUI, not here
+    assert manifest["window"] is None  # the solve happened in the GUI, not here
 
     # a study directory as the source clears the network …
-    out = gs.update_config(study, {"from_dispatch": str(gs.run_dir(study))}, db=db, user=user)
-    assert out["from_dispatch"] == str(gs.run_dir(study)) and out["from_network"] is None
+    out = gs.update_config(
+        study, {"from_dispatch": str(gs.run_dir(study))}, db=db, user=user
+    )
+    assert (
+        out["from_dispatch"] == str(gs.run_dir(study)) and out["from_network"] is None
+    )
     # … the project clears the directory …
     out = gs.set_dispatch_source(db, study, {"from_project": "Solved 39"}, user=user)
     assert out["from_network"] == _nc(solved) and out["from_dispatch"] is None

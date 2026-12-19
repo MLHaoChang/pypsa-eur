@@ -8,6 +8,7 @@ advance and is exactly three surfaces: the abort route's path parameter,
 `SolveJob.id` in `frontend/src/api/solveQueue.ts`, and the int coercion in the
 `solve_queue_abort` chat tool.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -30,7 +31,9 @@ def test_an_enqueued_job_id_parses_as_a_uuid(client, install_network, tmp_projec
 
 
 def test_abort_takes_the_uuid_and_a_garbage_id_is_a_plain_404(
-    client, install_network, tmp_projects_dir,
+    client,
+    install_network,
+    tmp_projects_dir,
 ):
     install_network(build_network(), name="Stoppable")
     _save_project(client, "Stoppable")
@@ -49,7 +52,9 @@ def test_abort_takes_the_uuid_and_a_garbage_id_is_a_plain_404(
 
 
 def test_the_chat_tool_accepts_the_uuid_string_unchanged(
-    client, install_network, tmp_projects_dir,
+    client,
+    install_network,
+    tmp_projects_dir,
 ):
     from services import chat_tools
 

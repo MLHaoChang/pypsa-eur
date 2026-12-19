@@ -17,6 +17,7 @@ purpose-built network here instead.
 Each network is deliberately tiny (a handful of buses/snapshots) per the
 task's "these run in the gate on every future change" constraint.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -27,6 +28,7 @@ import pypsa
 
 
 # ── Task 11: curtailment ────────────────────────────────────────────────────
+
 
 def build_curtailment_network() -> pypsa.Network:
     """
@@ -44,9 +46,12 @@ def build_curtailment_network() -> pypsa.Network:
     n.add("Carrier", "AC")
     n.add("Carrier", "solar")
     n.add(
-        "Generator", "solar",
-        bus="b1", carrier="solar",
-        p_nom=100.0, p_nom_extendable=False,
+        "Generator",
+        "solar",
+        bus="b1",
+        carrier="solar",
+        p_nom=100.0,
+        p_nom_extendable=False,
         # A genuinely zero marginal cost makes the whole LP's objective
         # identically zero across every component (nothing else on this
         # network carries a cost either), which newer PyPSA/linopy refuses
@@ -89,6 +94,7 @@ def install_network(n: pypsa.Network) -> None:
 
 
 # ── Task 12: lost load ──────────────────────────────────────────────────────
+
 
 def build_lost_load_network() -> pypsa.Network:
     """
@@ -153,6 +159,7 @@ def write_lost_load_capture(
     # helper byte-faithful to solver_service._capture_and_remove_slacks is
     # its entire job — see the format contract in the docstring above.
     from services import period_utils
+
     w = period_utils.snapshot_weights(n, "generators").reindex(df.index).fillna(1.0)
     total_mwh = float(df.clip(lower=0).mul(w, axis=0).to_numpy().sum())
     total_cost = total_mwh * voll
@@ -171,6 +178,7 @@ def write_lost_load_capture(
 
 
 # ── Task 13: storage cycling ────────────────────────────────────────────────
+
 
 def _add_arbitrage_assets(n: pypsa.Network, load_pattern: list[float]) -> None:
     """
@@ -194,17 +202,32 @@ def _add_arbitrage_assets(n: pypsa.Network, load_pattern: list[float]) -> None:
     n.add("Carrier", "base")
     n.add("Carrier", "peak")
     n.add(
-        "Generator", "base", bus="b1", carrier="base",
-        p_nom=50.0, p_nom_extendable=False, marginal_cost=10.0,
+        "Generator",
+        "base",
+        bus="b1",
+        carrier="base",
+        p_nom=50.0,
+        p_nom_extendable=False,
+        marginal_cost=10.0,
     )
     n.add(
-        "Generator", "peak", bus="b1", carrier="peak",
-        p_nom=50.0, p_nom_extendable=False, marginal_cost=200.0,
+        "Generator",
+        "peak",
+        bus="b1",
+        carrier="peak",
+        p_nom=50.0,
+        p_nom_extendable=False,
+        marginal_cost=200.0,
     )
     n.add(
-        "StorageUnit", "bess", bus="b1",
-        p_nom=20.0, p_nom_extendable=False, max_hours=2.0,
-        capital_cost=0.0, marginal_cost=0.0,
+        "StorageUnit",
+        "bess",
+        bus="b1",
+        p_nom=20.0,
+        p_nom_extendable=False,
+        max_hours=2.0,
+        capital_cost=0.0,
+        marginal_cost=0.0,
     )
     n.add("Load", "load1", bus="b1", p_set=load_pattern)
 
@@ -254,7 +277,9 @@ def build_storage_cycling_multi_network(
     """
     n = pypsa.Network()
     timesteps = pd.date_range("2030-01-01", periods=8, freq="h")
-    idx = pd.MultiIndex.from_product([list(periods), timesteps], names=["period", "timestep"])
+    idx = pd.MultiIndex.from_product(
+        [list(periods), timesteps], names=["period", "timestep"]
+    )
     # A MultiIndex built with from_product has `.name = None`; a multi-period
     # LP needs `.name == "snapshot"` or linopy raises `dim_0 is not a valid
     # dimension` (see CLAUDE.md's "multi->multi rebuild" pitfall).
@@ -276,6 +301,7 @@ def solve_storage_cycling_multi_network() -> pypsa.Network:
 
 
 # ── Task 15: weighting basis (suspect S2) ───────────────────────────────────
+
 
 def build_weighting_basis_network() -> pypsa.Network:
     """
@@ -315,16 +341,32 @@ def build_weighting_basis_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Carrier", "backup")
     n.add(
-        "Generator", "gas", bus="b1", carrier="gas",
-        p_nom=100.0, p_nom_extendable=False, marginal_cost=10.0,
+        "Generator",
+        "gas",
+        bus="b1",
+        carrier="gas",
+        p_nom=100.0,
+        p_nom_extendable=False,
+        marginal_cost=10.0,
     )
     n.add(
-        "Generator", "backup", bus="b2", carrier="backup",
-        p_nom=100.0, p_nom_extendable=False, marginal_cost=200.0,
+        "Generator",
+        "backup",
+        bus="b2",
+        carrier="backup",
+        p_nom=100.0,
+        p_nom_extendable=False,
+        marginal_cost=200.0,
     )
     n.add(
-        "Line", "L1", bus0="b1", bus1="b2",
-        s_nom=25.0, s_nom_extendable=False, x=0.1, r=0.01,
+        "Line",
+        "L1",
+        bus0="b1",
+        bus1="b2",
+        s_nom=25.0,
+        s_nom_extendable=False,
+        x=0.1,
+        r=0.01,
     )
     n.add("Load", "load1", bus="b2", p_set=[20.0, 40.0, 30.0, 40.0])
     return n

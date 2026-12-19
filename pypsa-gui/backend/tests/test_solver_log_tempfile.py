@@ -22,6 +22,7 @@ the log inside it, whatever the log file's own mode is.
 These tests pin the property, not the call: what matters is that the directory
 holding the log is private and that it is cleaned up.
 """
+
 from __future__ import annotations
 
 import ast

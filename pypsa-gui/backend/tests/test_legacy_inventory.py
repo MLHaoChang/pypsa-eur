@@ -13,6 +13,7 @@ directory holding a 7 MB `network.nc` and a 15.7 MB `user_ts.json` — and it
 roots a three-level scenario chain, so dropping it fabricates a second dangling
 parent as well as losing 22 MB.
 """
+
 from __future__ import annotations
 
 import json
@@ -23,12 +24,21 @@ import pytest
 from services.legacy_import import LegacyProject, install_id, inventory
 
 
-def _write_project(root, name: str, *, parent: str | None = None, network=True,
-                   display_name: str | None = None):
+def _write_project(
+    root,
+    name: str,
+    *,
+    parent: str | None = None,
+    network=True,
+    display_name: str | None = None,
+):
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
-    meta = {"name": display_name or name, "parent_project": parent,
-            "scenario_description": "[scenario] variant" if parent else None}
+    meta = {
+        "name": display_name or name,
+        "parent_project": parent,
+        "scenario_description": "[scenario] variant" if parent else None,
+    }
     (directory / "metadata.json").write_text(json.dumps(meta), encoding="utf-8")
     if network:
         (directory / "network.nc").write_text(f"network:{name}", encoding="utf-8")
@@ -85,7 +95,9 @@ def test_a_pypsaproj_directory_is_importable(legacy_tree):
 
 def test_a_zip_file_is_not_a_project(legacy_tree):
     found = _by_dir(legacy_tree)
-    assert "archive.pypsaproj.zip" not in {p.dir_name for p in inventory(legacy_tree) if p.importable}
+    assert "archive.pypsaproj.zip" not in {
+        p.dir_name for p in inventory(legacy_tree) if p.importable
+    }
     assert found["archive.pypsaproj.zip"].skip_reason == "not a directory"
 
 
@@ -99,7 +111,9 @@ def test_the_org_tree_is_flagged_not_imported(legacy_tree):
     recursive content check would import the whole org root as one. The
     projects INSIDE it are imported; see the org-tree tests below.
     """
-    org_entries = [p for p in inventory(legacy_tree) if p.skip_reason == "org-scoped tree"]
+    org_entries = [
+        p for p in inventory(legacy_tree) if p.skip_reason == "org-scoped tree"
+    ]
     assert len(org_entries) == 1
     assert not org_entries[0].importable
 
@@ -110,16 +124,18 @@ def test_the_importable_set_is_exactly_the_projects(legacy_tree):
     found = sorted(p.dir_name for p in inventory(legacy_tree) if p.importable)
     nested = [d for d in found if "/" in d]
     assert len(nested) == 1, found
-    assert [d for d in found if "/" not in d] == sorted([
-        "4_nodes_N-1",
-        "Belgium Grid",
-        "H2 Demand 250MW",
-        "L" * 200,
-        "Study-1",
-        "Study_1",
-        "heat with time-series",
-        "new_project_test.pypsaproj",
-    ])
+    assert [d for d in found if "/" not in d] == sorted(
+        [
+            "4_nodes_N-1",
+            "Belgium Grid",
+            "H2 Demand 250MW",
+            "L" * 200,
+            "Study-1",
+            "Study_1",
+            "heat with time-series",
+            "new_project_test.pypsaproj",
+        ]
+    )
 
 
 def test_parents_are_reported_by_name(legacy_tree):
@@ -172,6 +188,7 @@ def test_unreadable_metadata_does_not_lose_the_project(tmp_path):
 
 # ── install id ───────────────────────────────────────────────────────────────
 
+
 def test_install_id_is_stable_across_calls(tmp_path, monkeypatch):
     """
     A per-process id would make every receipt carry a different one: the next
@@ -191,7 +208,10 @@ def test_install_id_is_not_the_shared_local_constant(tmp_path, monkeypatch):
     import local_mode
 
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path / "appdata"))
-    assert install_id() not in {str(local_mode.LOCAL_ORG_ID), str(local_mode.LOCAL_USER_ID)}
+    assert install_id() not in {
+        str(local_mode.LOCAL_ORG_ID),
+        str(local_mode.LOCAL_USER_ID),
+    }
 
 
 def test_install_id_creates_its_parent_directory(tmp_path, monkeypatch):
@@ -210,6 +230,7 @@ def test_two_installs_get_different_ids(tmp_path, monkeypatch):
 
 
 # ── The org tree holds real projects (review finding F1) ────────────────────
+
 
 def test_projects_inside_the_org_tree_are_importable(legacy_tree):
     """
@@ -230,7 +251,9 @@ def test_projects_inside_the_org_tree_are_importable(legacy_tree):
 def test_the_org_container_itself_is_reported_but_never_imported(legacy_tree):
     """It is not a project — its `network.nc` is one level down — but the user
     must be able to see that the importer noticed it."""
-    containers = [p for p in inventory(legacy_tree) if p.skip_reason == "org-scoped tree"]
+    containers = [
+        p for p in inventory(legacy_tree) if p.skip_reason == "org-scoped tree"
+    ]
     assert len(containers) == 1
     assert not containers[0].importable
 

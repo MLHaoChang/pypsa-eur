@@ -5,6 +5,7 @@ Design: docs/superpowers/specs/2026-09-14-eh-reference-design.md decisions 6–7
 Plan: Phase 3c — discrete import_cap / storage_duration options at fixed ENS
 target, especially for off_grid / weak_flexible. Import = planning limit only.
 """
+
 from __future__ import annotations
 
 import queue
@@ -36,21 +37,37 @@ def _off_grid_network(fixed_battery: bool = False) -> pypsa.Network:
     n.add("Carrier", "AC")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=vals)
-    n.add("Generator", "local", bus="b", carrier="gas",
-          p_nom=50.0, marginal_cost=20.0)
-    n.add("Generator", "peaker", bus="b", carrier="gas",
-          p_nom=0.0, p_nom_extendable=True, p_nom_max=100.0,
-          capital_cost=500.0, marginal_cost=200.0)
+    n.add("Generator", "local", bus="b", carrier="gas", p_nom=50.0, marginal_cost=20.0)
+    n.add(
+        "Generator",
+        "peaker",
+        bus="b",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_max=100.0,
+        capital_cost=500.0,
+        marginal_cost=200.0,
+    )
     # Fixed power: duration lever changes energy only. template-e2e 22 S3:
     # the lever re-specifies only candidate (extendable) storage, so the
     # battery is a candidate pinned at 30 MW (same optimum as fixed;
     # preflight needs an extendable asset's capital_cost > 0, a constant here).
-    n.add("StorageUnit", "bat", bus="b", carrier="battery",
-          p_nom=30.0, p_nom_extendable=not fixed_battery,
-          p_nom_min=30.0, p_nom_max=30.0,
-          max_hours=4.0, capital_cost=0.0 if fixed_battery else 1.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95,
-          cyclic_state_of_charge=True)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        carrier="battery",
+        p_nom=30.0,
+        p_nom_extendable=not fixed_battery,
+        p_nom_min=30.0,
+        p_nom_max=30.0,
+        max_hours=4.0,
+        capital_cost=0.0 if fixed_battery else 1.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+    )
     return n
 
 
@@ -58,11 +75,20 @@ def _off_grid_network_with_import() -> pypsa.Network:
     """Off-grid fixture plus a PoC import Link so apply_pack can island it."""
     n = _off_grid_network()
     n.add("Bus", "grid", carrier="AC")
-    n.add("Generator", "remote", bus="grid", carrier="gas",
-          p_nom=200.0, marginal_cost=5.0)
-    n.add("Link", "import_poc", bus0="grid", bus1="b",
-          p_nom=50.0, p_nom_extendable=False, p_nom_max=50.0,
-          efficiency=1.0, carrier="AC")
+    n.add(
+        "Generator", "remote", bus="grid", carrier="gas", p_nom=200.0, marginal_cost=5.0
+    )
+    n.add(
+        "Link",
+        "import_poc",
+        bus0="grid",
+        bus1="b",
+        p_nom=50.0,
+        p_nom_extendable=False,
+        p_nom_max=50.0,
+        efficiency=1.0,
+        carrier="AC",
+    )
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     n.buses["eh_poc"] = False
@@ -82,13 +108,28 @@ def _weak_import_network() -> pypsa.Network:
     n.add("Load", "l", bus="hub", p_set=50.0)
     # Local alone + 10% ENS can meet target with tight import; cheap remote
     # via larger import cuts cost.
-    n.add("Generator", "local", bus="hub", carrier="gas",
-          p_nom=35.0, marginal_cost=200.0)
-    n.add("Generator", "remote", bus="grid", carrier="gas",
-          p_nom=200.0, marginal_cost=10.0)
-    n.add("Link", "import_poc", bus0="grid", bus1="hub",
-          p_nom=20.0, p_nom_extendable=False, p_nom_max=20.0,
-          efficiency=1.0, carrier="AC")
+    n.add(
+        "Generator", "local", bus="hub", carrier="gas", p_nom=35.0, marginal_cost=200.0
+    )
+    n.add(
+        "Generator",
+        "remote",
+        bus="grid",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=10.0,
+    )
+    n.add(
+        "Link",
+        "import_poc",
+        bus0="grid",
+        bus1="hub",
+        p_nom=20.0,
+        p_nom_extendable=False,
+        p_nom_max=20.0,
+        efficiency=1.0,
+        carrier="AC",
+    )
     n.links["eh_role"] = ""
     n.links.at["import_poc", "eh_role"] = "grid_import"
     n.buses["eh_poc"] = False
@@ -135,7 +176,8 @@ def test_storage_duration_options_change_cost_at_target_on_off_grid():
     n = _off_grid_network()
     PyPSAService.set_network(n)
     table = L.compare_lever_scenarios(
-        n, SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
+        n,
+        SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -160,7 +202,8 @@ def test_import_cap_options_change_cost_at_target_on_weak_import():
     n = _weak_import_network()
     PyPSAService.set_network(n)
     table = L.compare_lever_scenarios(
-        n, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -182,21 +225,27 @@ def test_run_eh_study_levers_stage_writes_store():
     from services.pypsa_service import PyPSAService
 
     n = _off_grid_network_with_import()
-    pack = default_off_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-        "mc_certify_required": False,
-        # Storage-duration only — import_cap after Class-B islanding is a
-        # no-op on p_max_pu=0 and would dilute the comparable-solved gate.
-        "levers": default_off_grid_pack().levers.model_copy(update={
-            "import_cap": False,
-            "storage_duration": True,
-        }),
-    })
+    pack = default_off_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+            "mc_certify_required": False,
+            # Storage-duration only — import_cap after Class-B islanding is a
+            # no-op on p_max_pu=0 and would dilute the comparable-solved gate.
+            "levers": default_off_grid_pack().levers.model_copy(
+                update={
+                    "import_cap": False,
+                    "storage_duration": True,
+                }
+            ),
+        }
+    )
     assert pack.levers.storage_duration is True
     PyPSAService.set_network(n)
     store: dict = {}
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
+        n,
+        pack,
+        SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -215,8 +264,9 @@ def test_import_cap_refuses_without_import_identity():
     n.add("Carrier", "H2")
     n.add("Bus", "b0", carrier="AC")
     n.add("Bus", "b1", carrier="AC")
-    n.add("Link", "elyzer", bus0="b0", bus1="b1",
-          p_nom=10.0, efficiency=0.9, carrier="H2")
+    n.add(
+        "Link", "elyzer", bus0="b0", bus1="b1", p_nom=10.0, efficiency=0.9, carrier="H2"
+    )
     n.links["eh_role"] = ""
     n.links.at["elyzer", "eh_role"] = "eh_conversion"
     with pytest.raises(L.LeverScenarioError, match="no import"):
@@ -259,19 +309,40 @@ def test_off_grid_pack_disables_import_cap_lever():
 
 # ── template-e2e 22 S3: the duration lever touches only candidate storage ──
 
+
 def _ups_and_candidate_network(bess_p_nom: float = 0.0, base=None) -> pypsa.Network:
     """A DC-like site: a fixed, 0-capex UPS (0.25 h) the base design owns, and
     an extendable candidate battery priced per MW at its 4 h template duration.
     Lengthening the UPS would give free energy (the old lever's -475k on DC)."""
     n = (base or _off_grid_network)()
     n.remove("StorageUnit", "bat")
-    n.add("StorageUnit", "ups", bus="b", carrier="battery",
-          p_nom=30.0, p_nom_extendable=False, max_hours=0.25, capital_cost=0.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95, cyclic_state_of_charge=True)
-    n.add("StorageUnit", "bess", bus="b", carrier="battery",
-          p_nom=bess_p_nom, p_nom_extendable=True, p_nom_max=60.0, max_hours=4.0,
-          capital_cost=100.0, efficiency_store=0.95, efficiency_dispatch=0.95,
-          cyclic_state_of_charge=True)
+    n.add(
+        "StorageUnit",
+        "ups",
+        bus="b",
+        carrier="battery",
+        p_nom=30.0,
+        p_nom_extendable=False,
+        max_hours=0.25,
+        capital_cost=0.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+    )
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="b",
+        carrier="battery",
+        p_nom=bess_p_nom,
+        p_nom_extendable=True,
+        p_nom_max=60.0,
+        max_hours=4.0,
+        capital_cost=100.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+    )
     return n
 
 
@@ -303,16 +374,28 @@ def test_storage_duration_on_split_storage_skips_fixed_stores():
     """GK A C2/C3: a fixed split store with a c-rate limit no longer blocks the
     lever; only the extendable Store is re-specified, and its energy is costed."""
     from services.solver.split_storage import add_split_storage
+
     n = _off_grid_network()
     n.remove("StorageUnit", "bat")
     n.add("Carrier", "high_c_bess")
-    add_split_storage(n, "ride", "b", "high_c_bess", p_nom=10.0, e_nom_max=10.0,
-                      energy_capital_cost=1.0)
+    add_split_storage(
+        n,
+        "ride",
+        "b",
+        "high_c_bess",
+        p_nom=10.0,
+        e_nom_max=10.0,
+        energy_capital_cost=1.0,
+    )
     n.stores.at["ride", "e_nom_extendable"] = False
     n.stores.at["ride", "e_nom"] = 5.0
-    n.stores.at["ride", "c_rate_max"] = 4.0          # E/P <= 0.25 h: refused at 4 h if it were a candidate
+    n.stores.at["ride", "c_rate_max"] = (
+        4.0  # E/P <= 0.25 h: refused at 4 h if it were a candidate
+    )
     n.add("Carrier", "energy_bess")
-    add_split_storage(n, "bess", "b", "energy_bess", p_nom=10.0, energy_capital_cost=1.0)
+    add_split_storage(
+        n, "bess", "b", "energy_bess", p_nom=10.0, energy_capital_cost=1.0
+    )
     before = n.stores.copy(deep=True)
     undo, mut = L.apply_lever_scenario(n, "storage_duration", value=4.0)
     assert mut["applied_storage"] == ["bess"]
@@ -327,11 +410,16 @@ def test_storage_duration_on_split_storage_skips_fixed_stores():
 
 def _lever_table(n, values, cfg=None):
     from services.pypsa_service import PyPSAService
+
     PyPSAService.set_network(n)
     return L.compare_lever_scenarios(
-        n, cfg or SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
-        lock=PyPSAService.get_lock(), stop_event=threading.Event(),
-        log_queue=queue.SimpleQueue(), kind="storage_duration", values=values,
+        n,
+        cfg or SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        kind="storage_duration",
+        values=values,
         availability=AvailabilityTarget(ens_cap_permyriad=1000.0),
     )
 
@@ -356,17 +444,23 @@ def test_the_rung_at_the_template_duration_reconciles_with_the_base():
     from services.pypsa_service import PyPSAService
 
     n = _ups_and_candidate_network(base=_off_grid_network_with_import)
-    pack = default_off_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-        "mc_certify_required": False,
-    })
+    pack = default_off_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+            "mc_certify_required": False,
+        }
+    )
     PyPSAService.set_network(n)
     store: dict = {}
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
-        lock=PyPSAService.get_lock(), stop_event=threading.Event(),
+        n,
+        pack,
+        SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
-        stages=("apply_pack", "ens_solve", "levers", "assemble"), store=store,
+        stages=("apply_pack", "ens_solve", "levers", "assemble"),
+        store=store,
     )
     table = store["eh_lever_comparison"]
     base = report.sections["cost"].payload["total_system_cost_eur"]
@@ -379,13 +473,30 @@ def test_the_rung_at_the_template_duration_reconciles_with_the_base():
 def test_a_failed_base_leaves_base_cost_none(monkeypatch):
     """GK A C4: no base solve → base_cost_eur is None, never 0."""
     from services.adequacy import eh_study as S
-    fake = {"kind": "storage_duration", "options": [], "solves_attempted": 0,
-            "comparable_solved": 0, "aborted": False}
+
+    fake = {
+        "kind": "storage_duration",
+        "options": [],
+        "solves_attempted": 0,
+        "comparable_solved": 0,
+        "aborted": False,
+    }
     monkeypatch.setattr(L, "compare_lever_scenarios", lambda *a, **k: dict(fake))
-    st = S._Study(pack=default_off_grid_pack(), network=_ups_and_candidate_network(),
-                  cfg=SolverConfig(), lock=None, stop_event=threading.Event(),
-                  log_queue=queue.SimpleQueue(), store={}, budget_solves=10, solves=1,
-                  cost_at_target=None, pack_h="h", sections={}, records=[])
+    st = S._Study(
+        pack=default_off_grid_pack(),
+        network=_ups_and_candidate_network(),
+        cfg=SolverConfig(),
+        lock=None,
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        store={},
+        budget_solves=10,
+        solves=1,
+        cost_at_target=None,
+        pack_h="h",
+        sections={},
+        records=[],
+    )
     S._stage_levers(st)
     assert st.store["eh_lever_comparison"]["base_cost_eur"] is None
 
@@ -395,11 +506,19 @@ def test_storage_duration_mixed_layouts_keep_the_fixed_split_store():
     StorageUnit changes, the split store is kept, and the flag says the extra
     hours are not costed (StorageUnit energy is priced per MW)."""
     from services.solver.split_storage import add_split_storage
+
     n = _ups_and_candidate_network()
     n.remove("StorageUnit", "ups")
     n.add("Carrier", "high_c_bess")
-    add_split_storage(n, "ride", "b", "high_c_bess", p_nom=10.0, e_nom_max=10.0,
-                      energy_capital_cost=1.0)
+    add_split_storage(
+        n,
+        "ride",
+        "b",
+        "high_c_bess",
+        p_nom=10.0,
+        e_nom_max=10.0,
+        energy_capital_cost=1.0,
+    )
     n.stores.at["ride", "e_nom_extendable"] = False
     n.stores.at["ride", "c_rate_max"] = 4.0
     su, stores = n.storage_units.copy(deep=True), n.stores.copy(deep=True)

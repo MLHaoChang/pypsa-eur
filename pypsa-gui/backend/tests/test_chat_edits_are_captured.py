@@ -16,6 +16,7 @@ The HTTP test beside it is the control. Without it, a failure here could equally
 mean the fixture never captures undo at all, which would make the chat assertion
 prove nothing.
 """
+
 from __future__ import annotations
 
 import pypsa
@@ -41,7 +42,9 @@ def test_http_edit_is_captured_control(client, install_network):
     # reasons that have nothing to do with the behaviour under test.
     before = client.get("/api/network/undo/info").json()["depth"]
 
-    r = client.put("/api/network/generators/G1", json={"name": "G1", "bus": "B1", "p_nom": 150.0})
+    r = client.put(
+        "/api/network/generators/G1", json={"name": "G1", "bus": "B1", "p_nom": 150.0}
+    )
     assert r.status_code == 200, r.text
 
     after = client.get("/api/network/undo/info").json()["depth"]
@@ -54,11 +57,14 @@ def test_http_edit_is_captured_control(client, install_network):
 def _dispatch(tool_name: str, args: dict):
     """Drive one tool_use through the REAL dispatcher, as a chat turn does."""
     from services import chat_service
+
     session = chat_service.ChatSession()
     collected: list[dict] = []
     frames = []
     for event, data in chat_service._dispatch_real_tool_call(
-        session, {"id": "tu-1", "name": tool_name, "input": args}, collected,
+        session,
+        {"id": "tu-1", "name": tool_name, "input": args},
+        collected,
     ):
         frames.append((event, data))
         # LC-04 (owner Q3): an edit shows its card in Expert too; approve it.
@@ -81,13 +87,19 @@ def test_chat_edit_is_visible_as_unsaved_work(client, install_network):
     """
     install_network(_net())
     from services import chat_service, dirty_state
+
     chat_service._reset_sessions_for_tests()
     dirty_state.clear()
     undo_service.clear()
 
-    _dispatch("update_component", {
-        "component_class": "Generator", "name": "G1", "attrs": {"p_nom": 150.0},
-    })
+    _dispatch(
+        "update_component",
+        {
+            "component_class": "Generator",
+            "name": "G1",
+            "attrs": {"p_nom": 150.0},
+        },
+    )
 
     assert dirty_state.is_dirty() is True, (
         "a chat-driven edit left no trace of unsaved work; every destructive "
@@ -103,6 +115,7 @@ def test_a_read_tier_chat_tool_does_not_mark_the_project_dirty(client, install_n
     """
     install_network(_net())
     from services import chat_service, dirty_state
+
     chat_service._reset_sessions_for_tests()
     dirty_state.clear()
 
@@ -111,7 +124,9 @@ def test_a_read_tier_chat_tool_does_not_mark_the_project_dirty(client, install_n
     assert dirty_state.is_dirty() is False, "a read-tier tool must not mark dirty"
 
 
-def test_an_unconfirmed_destructive_tool_does_not_mark_the_project_dirty(client, install_network):
+def test_an_unconfirmed_destructive_tool_does_not_mark_the_project_dirty(
+    client, install_network
+):
     """
     This is the assertion that pins the mark's PLACEMENT, and without it the
     mark could drift above the confirmation gate and nothing would fail.
@@ -123,6 +138,7 @@ def test_an_unconfirmed_destructive_tool_does_not_mark_the_project_dirty(client,
     """
     install_network(_net())
     from services import chat_service, dirty_state
+
     chat_service._reset_sessions_for_tests()
     dirty_state.clear()
 
@@ -130,8 +146,11 @@ def test_an_unconfirmed_destructive_tool_does_not_mark_the_project_dirty(client,
     collected: list[dict] = []
     gen = chat_service._dispatch_real_tool_call(
         session,
-        {"id": "tu-deny", "name": "delete_component",
-         "input": {"component_class": "Generator", "name": "G1"}},
+        {
+            "id": "tu-deny",
+            "name": "delete_component",
+            "input": {"component_class": "Generator", "name": "G1"},
+        },
         collected,
     )
     events = []

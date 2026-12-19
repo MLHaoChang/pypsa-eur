@@ -13,6 +13,7 @@ silence. These two tests pin both directions of that check.
 NOTE for future tasks: this file is meant to be extended, not duplicated —
 add further Model Horizon endpoint coverage here rather than in a new file.
 """
+
 from __future__ import annotations
 
 import queue
@@ -42,8 +43,10 @@ def _multi_period_network() -> pypsa.Network:
     periods = [2030, 2050]
     base_idx = pd.date_range("2024-01-01", periods=2, freq="h")
     mi = pd.MultiIndex.from_arrays(
-        [[p for p in periods for _ in range(len(base_idx))],
-         list(base_idx) * len(periods)],
+        [
+            [p for p in periods for _ in range(len(base_idx))],
+            list(base_idx) * len(periods),
+        ],
         names=["period", "timestep"],
     )
     mi.name = "snapshot"
@@ -55,14 +58,17 @@ def _multi_period_network() -> pypsa.Network:
 def _weightings_changelog_entries(client, baseline_id: int) -> list[dict]:
     entries = client.get("/api/changelog/").json()
     return [
-        e for e in entries
+        e
+        for e in entries
         if e["id"] > baseline_id
         and e["component_type"] == "Network"
         and e["name"] == "snapshot_weightings"
     ]
 
 
-def test_bare_iso_key_on_multi_period_writes_the_last_period_and_warns(client, install_network):
+def test_bare_iso_key_on_multi_period_writes_the_last_period_and_warns(
+    client, install_network
+):
     """
     Positive case: a bare ISO key on a multi-period network is the ambiguous
     form. The PATCH must still succeed (documented tolerant fallback) AND
@@ -70,19 +76,26 @@ def test_bare_iso_key_on_multi_period_writes_the_last_period_and_warns(client, i
     WARNING naming the count of ambiguous keys.
     """
     install_network(_multi_period_network())
-    baseline_id = max((e["id"] for e in client.get("/api/changelog/").json()), default=0)
+    baseline_id = max(
+        (e["id"] for e in client.get("/api/changelog/").json()), default=0
+    )
 
     bare_iso = "2024-01-01T00:00:00"
-    r = client.patch("/api/network/snapshots/weightings", json={
-        "updates": {bare_iso: {"objective": 7.0}},
-    })
+    r = client.patch(
+        "/api/network/snapshots/weightings",
+        json={
+            "updates": {bare_iso: {"objective": 7.0}},
+        },
+    )
     assert r.status_code == 200, r.text
 
     rows = {(row["period"], row["timestep"]): row for row in r.json()["weightings"]}
-    assert rows[(2050, bare_iso)]["objective"] == 7.0, \
+    assert rows[(2050, bare_iso)]["objective"] == 7.0, (
         "bare key must resolve to the LAST period's row"
-    assert rows[(2030, bare_iso)]["objective"] != 7.0, \
+    )
+    assert rows[(2030, bare_iso)]["objective"] != 7.0, (
         "bare key must NOT also (or instead) write the first period's row"
+    )
 
     new_entries = _weightings_changelog_entries(client, baseline_id)
     assert any(
@@ -91,30 +104,39 @@ def test_bare_iso_key_on_multi_period_writes_the_last_period_and_warns(client, i
     ), f"expected a bare-ISO WARNING changelog entry, got: {new_entries}"
 
 
-def test_period_qualified_key_on_multi_period_writes_that_period_with_no_warning(client, install_network):
+def test_period_qualified_key_on_multi_period_writes_that_period_with_no_warning(
+    client, install_network
+):
     """
     Negative case: the period-qualified `period|iso` key the GUI now sends is
     unambiguous. It must write exactly the named period's row and the
     changelog entry must carry no WARNING clause.
     """
     install_network(_multi_period_network())
-    baseline_id = max((e["id"] for e in client.get("/api/changelog/").json()), default=0)
+    baseline_id = max(
+        (e["id"] for e in client.get("/api/changelog/").json()), default=0
+    )
 
     iso = "2024-01-01T00:00:00"
-    r = client.patch("/api/network/snapshots/weightings", json={
-        "updates": {f"2030|{iso}": {"objective": 9.0}},
-    })
+    r = client.patch(
+        "/api/network/snapshots/weightings",
+        json={
+            "updates": {f"2030|{iso}": {"objective": 9.0}},
+        },
+    )
     assert r.status_code == 200, r.text
 
     rows = {(row["period"], row["timestep"]): row for row in r.json()["weightings"]}
     assert rows[(2030, iso)]["objective"] == 9.0
-    assert rows[(2050, iso)]["objective"] != 9.0, \
+    assert rows[(2050, iso)]["objective"] != 9.0, (
         "period-qualified key must not leak into the other period's row"
+    )
 
     new_entries = _weightings_changelog_entries(client, baseline_id)
     assert new_entries, "expected a snapshot_weightings changelog entry"
-    assert all("WARNING" not in e["description"] for e in new_entries), \
+    assert all("WARNING" not in e["description"] for e in new_entries), (
         f"period-qualified key must not trigger the ambiguous-bare-key warning, got: {new_entries}"
+    )
 
 
 # ── Finding 2: the CSV upload path has the same bare-ISO ambiguity hazard as
@@ -125,9 +147,14 @@ def test_period_qualified_key_on_multi_period_writes_that_period_with_no_warning
 # that from a correct write. These two tests mirror the PATCH-path pair above,
 # over `POST /snapshots/weightings.csv`.
 
-def test_csv_upload_bare_iso_key_on_multi_period_warns_and_reports_count(client, install_network):
+
+def test_csv_upload_bare_iso_key_on_multi_period_warns_and_reports_count(
+    client, install_network
+):
     install_network(_multi_period_network())
-    baseline_id = max((e["id"] for e in client.get("/api/changelog/").json()), default=0)
+    baseline_id = max(
+        (e["id"] for e in client.get("/api/changelog/").json()), default=0
+    )
 
     bare_iso = "2024-01-01T00:00:00"
     csv_bytes = f"snapshot,objective\n{bare_iso},7.0\n".encode()
@@ -147,9 +174,13 @@ def test_csv_upload_bare_iso_key_on_multi_period_warns_and_reports_count(client,
     ), f"expected a bare-ISO WARNING changelog entry, got: {new_entries}"
 
 
-def test_csv_upload_period_qualified_key_on_multi_period_does_not_warn(client, install_network):
+def test_csv_upload_period_qualified_key_on_multi_period_does_not_warn(
+    client, install_network
+):
     install_network(_multi_period_network())
-    baseline_id = max((e["id"] for e in client.get("/api/changelog/").json()), default=0)
+    baseline_id = max(
+        (e["id"] for e in client.get("/api/changelog/").json()), default=0
+    )
 
     iso = "2024-01-01T00:00:00"
     csv_bytes = f"snapshot,objective\n2030|{iso},9.0\n".encode()
@@ -164,16 +195,19 @@ def test_csv_upload_period_qualified_key_on_multi_period_does_not_warn(client, i
 
     new_entries = _weightings_changelog_entries(client, baseline_id)
     assert new_entries, "expected a snapshot_weightings changelog entry"
-    assert all("WARNING" not in e["description"] for e in new_entries), \
+    assert all("WARNING" not in e["description"] for e in new_entries), (
         f"period-qualified upload must not trigger the ambiguous-bare-key warning, got: {new_entries}"
+    )
 
 
 def _multi_index(periods, block):
     import numpy as np
+
     period_level = np.concatenate([np.full(len(block), p) for p in periods])
     timestep_level = pd.DatetimeIndex(np.concatenate([block.values for _ in periods]))
     mi = pd.MultiIndex.from_arrays(
-        [period_level, timestep_level], names=["period", "timestep"],
+        [period_level, timestep_level],
+        names=["period", "timestep"],
     )
     mi.name = "snapshot"
     return mi
@@ -241,7 +275,9 @@ def test_snapshots_endpoint_reports_freq(client, install_network):
     assert body["freq"] == "6h"
 
 
-def test_snapshots_endpoint_reports_freq_on_multi_period_network(client, install_network):
+def test_snapshots_endpoint_reports_freq_on_multi_period_network(
+    client, install_network
+):
     # Both return branches of get_snapshots carry a "freq" line; the flat-network
     # test above only exercises the non-MultiIndex branch. 3-hourly is chosen to be
     # distinguishable from both the flat test's 6-hourly and the default "h".
@@ -269,10 +305,12 @@ def _period_blocks(n):
 def _multi_index_per_period(pairs):
     """pairs: [(period, DatetimeIndex), ...] — one distinct block per period."""
     import numpy as np
+
     period_level = np.concatenate([np.full(len(blk), p) for p, blk in pairs])
     timestep_level = pd.DatetimeIndex(np.concatenate([blk.values for _, blk in pairs]))
     mi = pd.MultiIndex.from_arrays(
-        [period_level, timestep_level], names=["period", "timestep"],
+        [period_level, timestep_level],
+        names=["period", "timestep"],
     )
     mi.name = "snapshot"
     return mi
@@ -293,7 +331,9 @@ def _distinct_range_network():
     return n
 
 
-def test_adding_a_period_preserves_each_existing_periods_own_range(client, install_network, session_ctx):
+def test_adding_a_period_preserves_each_existing_periods_own_range(
+    client, install_network, session_ctx
+):
     live = install_network(_distinct_range_network())
     before = _period_blocks(live)
     assert before[2030][0].startswith("2019")
@@ -319,7 +359,9 @@ def test_adding_a_period_preserves_each_existing_periods_own_range(client, insta
     assert after[2050] == before[2050]
 
 
-def test_a_newly_added_period_inherits_the_first_periods_range_as_a_template(client, install_network, session_ctx):
+def test_a_newly_added_period_inherits_the_first_periods_range_as_a_template(
+    client, install_network, session_ctx
+):
     install_network(_distinct_range_network())
     resp = client.post(
         "/api/network/investment_periods",
@@ -350,7 +392,9 @@ def test_removing_a_period_drops_only_its_block(client, install_network, session
 
 
 def test_flat_to_multi_promotion_preserves_the_flat_range_and_its_custom_weights(
-    client, install_network, session_ctx,
+    client,
+    install_network,
+    session_ctx,
 ):
     # Was test_flat_to_multi_promotion_still_gives_every_period_the_flat_range.
     # Widened: the original body used default (all-1.0) weights, so
@@ -382,9 +426,7 @@ def test_flat_to_multi_promotion_preserves_the_flat_range_and_its_custom_weights
         "promotion must broadcast the flat source's own custom weights to "
         f"every period, not reset to the PyPSA default 1.0; got {after_weights[2030]}"
     )
-    assert after_weights[2040] == [9.0, 9.0, 9.0, 9.0], (
-        f"got {after_weights[2040]}"
-    )
+    assert after_weights[2040] == [9.0, 9.0, 9.0, 9.0], f"got {after_weights[2040]}"
 
 
 # ── B10: had_custom_weights on POST /network/snapshots/sample_weeks ────────
@@ -417,7 +459,8 @@ def _annual_hourly_network() -> pypsa.Network:
 
 
 def test_sample_weeks_reports_had_custom_weights_true_when_prior_weights_were_customized(
-    client, install_network,
+    client,
+    install_network,
 ):
     live = install_network(_annual_hourly_network())
     # Non-default BEFORE sampling — this is what the flag must catch.
@@ -427,7 +470,8 @@ def test_sample_weeks_reports_had_custom_weights_true_when_prior_weights_were_cu
         _user_ts[("loads", "p_set", "L")] = pd.Series(50.0, index=live.snapshots)
     try:
         r = client.post(
-            "/api/network/snapshots/sample_weeks", json={"n_weeks": 1, "seed": 42},
+            "/api/network/snapshots/sample_weeks",
+            json={"n_weeks": 1, "seed": 42},
         )
         assert r.status_code == 200, r.text
         assert r.json()["had_custom_weights"] is True
@@ -437,7 +481,8 @@ def test_sample_weeks_reports_had_custom_weights_true_when_prior_weights_were_cu
 
 
 def test_sample_weeks_reports_had_custom_weights_false_for_untouched_default_weights(
-    client, install_network,
+    client,
+    install_network,
 ):
     live = install_network(_annual_hourly_network())
     # snapshot_weightings is left at the PyPSA default (1.0 everywhere).
@@ -446,7 +491,8 @@ def test_sample_weeks_reports_had_custom_weights_false_for_untouched_default_wei
         _user_ts[("loads", "p_set", "L")] = pd.Series(50.0, index=live.snapshots)
     try:
         r = client.post(
-            "/api/network/snapshots/sample_weeks", json={"n_weeks": 1, "seed": 42},
+            "/api/network/snapshots/sample_weeks",
+            json={"n_weeks": 1, "seed": 42},
         )
         assert r.status_code == 200, r.text
         assert r.json()["had_custom_weights"] is False
@@ -489,10 +535,15 @@ def _budget_network(periods, build_year, p_nom_max=1000.0):
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=500.0)
     n.add(
-        "Generator", "G1", bus="B1",
-        p_nom_extendable=True, p_nom_max=p_nom_max,
-        build_year=build_year, lifetime=100,
-        capital_cost=1.0, marginal_cost=1.0,
+        "Generator",
+        "G1",
+        bus="B1",
+        p_nom_extendable=True,
+        p_nom_max=p_nom_max,
+        build_year=build_year,
+        lifetime=100,
+        capital_cost=1.0,
+        marginal_cost=1.0,
     )
     n.generators.loc["G1", "overnight_cost"] = 1.0
     return n
@@ -506,6 +557,7 @@ def _wait_for_solve(client, timeout_s: float = 120.0) -> None:
     backend never runs it inline). Poll rather than sleeping a fixed interval.
     """
     import time
+
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         st = client.get("/api/simulation/status").json()
@@ -540,8 +592,10 @@ def _solve_and_get_p_nom_opt(client, session_ctx, budgets):
     prefers building G1 up to whatever cap actually applies, and p_nom_opt
     genuinely reports that cap instead of a stale zero.
     """
-    r = client.put("/api/simulation/solver_config",
-                   json={"capex_budget_per_period": budgets, "voll": 10000.0})
+    r = client.put(
+        "/api/simulation/solver_config",
+        json={"capex_budget_per_period": budgets, "voll": 10000.0},
+    )
     assert r.status_code == 200, r.text
     r = client.post("/api/simulation/run")
     assert r.status_code in (200, 202), r.text
@@ -550,7 +604,9 @@ def _solve_and_get_p_nom_opt(client, session_ctx, budgets):
 
 
 def test_a_budget_for_a_period_not_in_the_horizon_does_not_constrain(
-    client, install_network, session_ctx,
+    client,
+    install_network,
+    session_ctx,
 ):
     # 2040 is NOT an investment period, but the generator still carries
     # build_year=2040 and the config still holds 2040's budget.
@@ -581,10 +637,15 @@ def test_a_budget_still_binds_on_a_flat_network(client, install_network, session
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=500.0)
     n.add(
-        "Generator", "G1", bus="B1",
-        p_nom_extendable=True, p_nom_max=1000.0,
-        build_year=2030, lifetime=100,
-        capital_cost=1.0, marginal_cost=1.0,
+        "Generator",
+        "G1",
+        bus="B1",
+        p_nom_extendable=True,
+        p_nom_max=1000.0,
+        build_year=2030,
+        lifetime=100,
+        capital_cost=1.0,
+        marginal_cost=1.0,
     )
     n.generators.loc["G1", "overnight_cost"] = 1.0
     install_network(n)
@@ -633,15 +694,19 @@ def test_a_budget_for_a_period_not_in_the_horizon_logs_the_skip():
     )
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(), log_q,
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        log_q,
     )
     assert status in ("ok", "optimal"), f"{status}/{condition}"
 
     lines = _drain(log_q)
     budget_lines = [ln for ln in lines if "[BUDGET]" in ln]
-    assert any(
-        "2040" in ln and "ignored" in ln for ln in budget_lines
-    ), f"expected a [BUDGET] skip line naming period 2040, got: {budget_lines}"
+    assert any("2040" in ln and "ignored" in ln for ln in budget_lines), (
+        f"expected a [BUDGET] skip line naming period 2040, got: {budget_lines}"
+    )
 
 
 # ── Per-period snapshot weightings across a period edit ───────────────────
@@ -662,20 +727,23 @@ def _weights_by_period(n) -> dict[int, list[float]]:
 
 
 def test_each_period_keeps_its_own_weights_when_calendars_differ(
-    client, install_network, session_ctx,
+    client,
+    install_network,
+    session_ctx,
 ):
     # 2030→2019, 2040→2020, 2050→2021 — three distinct operational years.
     n = _distinct_range_network()
     # Give every period a DIFFERENT, non-default weight so a reset to 1.0 and a
     # broadcast from period 0 are both distinguishable from correct behaviour.
     marks = {2030: 2.0, 2040: 3.0, 2050: 4.0}
-    for (p, ts) in n.snapshots:
+    for p, ts in n.snapshots:
         n.snapshot_weightings.loc[(p, ts), "objective"] = marks[int(p)]
     live = install_network(n)
     before = _weights_by_period(live)
 
-    r = client.post("/api/network/investment_periods",
-                    json={"periods": [2030, 2040, 2050, 2060]})
+    r = client.post(
+        "/api/network/investment_periods", json={"periods": [2030, 2040, 2050, 2060]}
+    )
     assert r.status_code == 200, r.text
 
     after = _weights_by_period(session_ctx(client).network)
@@ -688,15 +756,18 @@ def test_each_period_keeps_its_own_weights_when_calendars_differ(
 
 
 def test_a_new_period_inherits_the_template_rather_than_defaulting(
-    client, install_network, session_ctx,
+    client,
+    install_network,
+    session_ctx,
 ):
     n = _distinct_range_network()
-    for (p, ts) in n.snapshots:
+    for p, ts in n.snapshots:
         n.snapshot_weightings.loc[(p, ts), "objective"] = 2.0
     install_network(n)
 
-    r = client.post("/api/network/investment_periods",
-                    json={"periods": [2030, 2040, 2050, 2060]})
+    r = client.post(
+        "/api/network/investment_periods", json={"periods": [2030, 2040, 2050, 2060]}
+    )
     assert r.status_code == 200, r.text
 
     after = _weights_by_period(session_ctx(client).network)
@@ -715,12 +786,13 @@ def test_same_calendar_broadcast_is_unchanged(client, install_network, session_c
     n.set_snapshots(_multi_index([2030, 2040], block))
     n.investment_periods = [2030, 2040]
     n.add("Bus", "B1")
-    for (p, ts) in n.snapshots:
+    for p, ts in n.snapshots:
         n.snapshot_weightings.loc[(p, ts), "objective"] = 7.0
     install_network(n)
 
-    r = client.post("/api/network/investment_periods",
-                    json={"periods": [2030, 2040, 2050]})
+    r = client.post(
+        "/api/network/investment_periods", json={"periods": [2030, 2040, 2050]}
+    )
     assert r.status_code == 200, r.text
 
     after = _weights_by_period(session_ctx(client).network)
@@ -730,7 +802,9 @@ def test_same_calendar_broadcast_is_unchanged(client, install_network, session_c
         )
 
 
-def test_period_0_custom_period_1_default_is_not_broadcast(client, install_network, session_ctx):
+def test_period_0_custom_period_1_default_is_not_broadcast(
+    client, install_network, session_ctx
+):
     # M3: test_same_calendar_broadcast_is_unchanged above only pins the
     # UNIFORM case (every period given the same non-default weight). The
     # sub-case that actually changed is mixed: period 0 custom, period 1 left
@@ -748,8 +822,9 @@ def test_period_0_custom_period_1_default_is_not_broadcast(client, install_netwo
     # Period 2040 deliberately left untouched at the PyPSA default (1.0).
     install_network(n)
 
-    r = client.post("/api/network/investment_periods",
-                    json={"periods": [2030, 2040, 2050]})
+    r = client.post(
+        "/api/network/investment_periods", json={"periods": [2030, 2040, 2050]}
+    )
     assert r.status_code == 200, r.text
 
     after = _weights_by_period(session_ctx(client).network)

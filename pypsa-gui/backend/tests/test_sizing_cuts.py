@@ -12,6 +12,7 @@ The PQ margin is not a row here: `pq_q_margin_mvar` on the PQ Link adds to Q_loa
 
 Hand values use the AS prototype's illustrative constants, generic engineering, "assumed" (SAGC-1).
 """
+
 from __future__ import annotations
 
 import math
@@ -25,7 +26,13 @@ import pytest
 
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _wrap_with_envelope_floors, tag_store
-from services.solver.pcs_statcom import _wrap_with_pcs_statcom, credit, solution, tag_pcs, tag_pq_link
+from services.solver.pcs_statcom import (
+    _wrap_with_pcs_statcom,
+    credit,
+    solution,
+    tag_pcs,
+    tag_pq_link,
+)
 from services.solver.sizing_cuts import (
     LINK_COLUMNS,
     STORE_COLUMNS,
@@ -44,7 +51,7 @@ TAN_LOAD = math.tan(math.acos(PF_LOAD))
 K_LOSS = X_TR * P_CAP / (PF_TR**2 * S_N)
 TAN_REQ = math.tan(math.acos(PF_REQ))
 XR = 4.0
-COS, SIN = math.cos(math.atan(XR)), math.sin(math.atan(XR))   # 0.242536, 0.970143
+COS, SIN = math.cos(math.atan(XR)), math.sin(math.atan(XR))  # 0.242536, 0.970143
 
 
 def _campus(load_p, *, pq=True, link_p_nom=S_N, extendable=False):
@@ -53,22 +60,55 @@ def _campus(load_p, *, pq=True, link_p_nom=S_N, extendable=False):
     n.snapshot_weightings.loc[:, "objective"] = 8760 / len(load_p)
     n.add("Bus", "grid", carrier="AC")
     n.add("Bus", "campus", carrier="AC")
-    n.add("Generator", "import", bus="grid", p_nom=1e3, p_min_pu=-1.0, marginal_cost=10.0)
+    n.add(
+        "Generator", "import", bus="grid", p_nom=1e3, p_min_pu=-1.0, marginal_cost=10.0
+    )
     n.add("Generator", "local", bus="campus", p_nom=1e3, marginal_cost=500.0)
-    n.add("Link", "trafo", bus0="grid", bus1="campus", p_nom=link_p_nom, p_max_pu=PF_TR, p_min_pu=0.0,
-          p_nom_extendable=extendable, p_nom_max=link_p_nom, capital_cost=10_000.0)
+    n.add(
+        "Link",
+        "trafo",
+        bus0="grid",
+        bus1="campus",
+        p_nom=link_p_nom,
+        p_max_pu=PF_TR,
+        p_min_pu=0.0,
+        p_nom_extendable=extendable,
+        p_nom_max=link_p_nom,
+        capital_cost=10_000.0,
+    )
     load_p = np.asarray(load_p, dtype=float)
-    n.add("Load", "dc", bus="campus", p_set=pd.Series(load_p, n.snapshots),
-          q_set=pd.Series(load_p * TAN_LOAD, n.snapshots))
+    n.add(
+        "Load",
+        "dc",
+        bus="campus",
+        p_set=pd.Series(load_p, n.snapshots),
+        q_set=pd.Series(load_p * TAN_LOAD, n.snapshots),
+    )
     if pq:
-        tag_pq_link(n, "trafo", x_pu=X_TR, pf=PF_TR, s_n_mva=S_N, p_cap_mw=P_CAP, pf_req=PF_REQ,
-                    statcom_capital_cost=C_STATCOM)
+        tag_pq_link(
+            n,
+            "trafo",
+            x_pu=X_TR,
+            pf=PF_TR,
+            s_n_mva=S_N,
+            p_cap_mw=P_CAP,
+            pf_req=PF_REQ,
+            statcom_capital_cost=C_STATCOM,
+        )
     return n
 
 
 def _bess(n, name, p_mw=None, *, technology="high_c_bess", pcs=True, idle=True):
-    add_split_storage(n, name, "campus", technology, p_nom=p_mw, power_capital_cost=50_000.0,
-                      energy_capital_cost=1.0, e_nom_max=1e3)
+    add_split_storage(
+        n,
+        name,
+        "campus",
+        technology,
+        p_nom=p_mw,
+        power_capital_cost=50_000.0,
+        energy_capital_cost=1.0,
+        e_nom_max=1e3,
+    )
     if idle:
         for end in ("charger", "discharger"):
             n.links.at[f"{name} {end}", "p_max_pu"] = 0.0
@@ -141,7 +181,9 @@ def test_a_store_not_flagged_gfm_does_not_count():
     tag_gfm(n, "gfm")
     tag_cuts(n, "trafo", {"gfm_mva_min": 30.0})
     _solve(n)
-    assert n.links.at["gfm charger", "p_nom_opt"] + solution(n)["s_x"]["gfm"] == pytest.approx(30.0, abs=1e-5)
+    assert n.links.at["gfm charger", "p_nom_opt"] + solution(n)["s_x"][
+        "gfm"
+    ] == pytest.approx(30.0, abs=1e-5)
 
 
 def test_a_gfm_floor_with_no_gfm_store_is_refused():
@@ -171,7 +213,9 @@ def test_the_pst_row_reads_the_smoothing_slice():
     n = _campus([100.0])
     _bess(n, "fast", None, idle=False)
     tag_store(n, "fast", smoothing_tier=True)
-    tag_cuts(n, "trafo", {"pst_rhs_mva": COS * 10.0}, swing_mw=40.0, tan_phi_swing=0.0, xr=XR)
+    tag_cuts(
+        n, "trafo", {"pst_rhs_mva": COS * 10.0}, swing_mw=40.0, tan_phi_swing=0.0, xr=XR
+    )
     _solve(n)
     p_sm = float(n.model.variables["EnvelopeFloor-p_smooth"].solution.sum())
     assert p_sm == pytest.approx(30.0, abs=1e-5)
@@ -188,7 +232,7 @@ def test_the_pst_rhs_is_d_lim_times_the_minimum_short_circuit_power():
     from gridspine.static import flicker as fl
     from gridspine.static.island_sc_seq import c_factor
 
-    r = fl.changes_per_min(60.0 / 2.0)                      # T = 2 s: 60 voltage changes per minute
+    r = fl.changes_per_min(60.0 / 2.0)  # T = 2 s: 60 voltage changes per minute
     rhs = pst_rhs_mva(0.35, r, sk_mva=250.0)
     d_lim_pct = rhs / (250.0 / c_factor(None, "max")) * 100.0
     assert fl.pst(d_lim_pct, r) == pytest.approx(0.35, rel=1e-12)
@@ -197,11 +241,18 @@ def test_the_pst_rhs_is_d_lim_times_the_minimum_short_circuit_power():
 def test_the_pst_rhs_tightens_by_the_voltage_shortfall():
     # rhs' = min(rhs, step_lp - (d - d_lim) / 100 x S_sc,min): the LP's own step, less the MVA the forward pass
     # found the voltage change over by.
-    assert tightened_pst_rhs(5.0, step_lp_mva=4.8, d_pct=0.9, d_lim_pct=0.5, sk_min_mva=200.0) == \
-        pytest.approx(4.8 - 0.4 / 100 * 200.0)
-    assert tightened_pst_rhs(3.0, step_lp_mva=4.8, d_pct=0.9, d_lim_pct=0.5, sk_min_mva=200.0) == 3.0
-    assert tightened_pst_rhs(None, step_lp_mva=4.8, d_pct=0.9, d_lim_pct=0.5, sk_min_mva=200.0) == \
-        pytest.approx(4.0)
+    assert tightened_pst_rhs(
+        5.0, step_lp_mva=4.8, d_pct=0.9, d_lim_pct=0.5, sk_min_mva=200.0
+    ) == pytest.approx(4.8 - 0.4 / 100 * 200.0)
+    assert (
+        tightened_pst_rhs(
+            3.0, step_lp_mva=4.8, d_pct=0.9, d_lim_pct=0.5, sk_min_mva=200.0
+        )
+        == 3.0
+    )
+    assert tightened_pst_rhs(
+        None, step_lp_mva=4.8, d_pct=0.9, d_lim_pct=0.5, sk_min_mva=200.0
+    ) == pytest.approx(4.0)
 
 
 # ── PQ margin (in AS-05's pq row) ───────────────────────────────────────────
@@ -213,7 +264,9 @@ def test_the_pq_margin_adds_to_q_load():
     q_need = 105.0 * TAN_LOAD + K_LOSS * 105.0 - TAN_REQ * 105.0
     tag_cuts(n, "trafo", {"pq_margin_mvar": 2.0})
     _solve(n)
-    assert solution(n)["s_x"]["highC"] == pytest.approx((q_need + 2.0) / credit(0.2), rel=1e-6)
+    assert solution(n)["s_x"]["highC"] == pytest.approx(
+        (q_need + 2.0) / credit(0.2), rel=1e-6
+    )
 
 
 def test_a_negative_pq_margin_is_refused():
@@ -242,11 +295,20 @@ def test_an_unknown_cut_key_is_refused():
         tag_cuts(_campus([100.0]), "trafo", {"p_floor_mw": 1.0})
 
 
-@pytest.mark.parametrize("col, value", [("cut_import_cap_mw", -1.0), ("cut_gfm_mva_min", float("inf")),
-                                        ("pst_xr", -2.0)])
+@pytest.mark.parametrize(
+    "col, value",
+    [("cut_import_cap_mw", -1.0), ("cut_gfm_mva_min", float("inf")), ("pst_xr", -2.0)],
+)
 def test_an_out_of_range_tag_is_refused(col, value):
     n = _campus([100.0])
-    tag_cuts(n, "trafo", {"import_cap_mw": 90.0, "pst_rhs_mva": 5.0}, swing_mw=40.0, tan_phi_swing=0.1, xr=XR)
+    tag_cuts(
+        n,
+        "trafo",
+        {"import_cap_mw": 90.0, "pst_rhs_mva": 5.0},
+        swing_mw=40.0,
+        tan_phi_swing=0.1,
+        xr=XR,
+    )
     n.links.at["trafo", col] = value
     with pytest.raises(SizingCutsRefusal, match=col):
         _chain(n)
@@ -261,7 +323,9 @@ def _fingerprints(n):
     from services import workflow_tools as wt
 
     ctx = SimpleNamespace(network=n, solver_state={"solver_config": {}}, user_ts={})
-    return wt._network_input_fingerprint(ctx), wt._network_input_fingerprint(ctx, exact=True)
+    return wt._network_input_fingerprint(ctx), wt._network_input_fingerprint(
+        ctx, exact=True
+    )
 
 
 def test_a_pcs_statcom_network_keeps_masters_fingerprint():
@@ -270,7 +334,8 @@ def test_a_pcs_statcom_network_keeps_masters_fingerprint():
 
     assert _fingerprints(ps_tests._hand_case()) == (
         "34ac0d022d69b9188efe40499b455f02c3310ec5fb49b52a262cde4be300c6e1",
-        "147ad4f7ee1cfe357582252a68a802e499c4ec77edff7ed7b1ffb5ee491c8aa3")
+        "147ad4f7ee1cfe357582252a68a802e499c4ec77edff7ed7b1ffb5ee491c8aa3",
+    )
 
 
 def test_an_all_blank_margin_column_leaves_the_fingerprint_unchanged():
@@ -283,11 +348,14 @@ def test_an_all_blank_margin_column_leaves_the_fingerprint_unchanged():
     assert _fingerprints(n) == before
 
 
-@pytest.mark.parametrize("frame, name, col, value", [
-    ("links", "trafo", "pq_q_margin_mvar", 1.0),
-    *[("links", "trafo", col, 2.5) for col in LINK_COLUMNS],
-    *[("stores", "highC", col, 1.0) for col in STORE_COLUMNS],
-])
+@pytest.mark.parametrize(
+    "frame, name, col, value",
+    [
+        ("links", "trafo", "pq_q_margin_mvar", 1.0),
+        *[("links", "trafo", col, 2.5) for col in LINK_COLUMNS],
+        *[("stores", "highC", col, 1.0) for col in STORE_COLUMNS],
+    ],
+)
 def test_each_cut_tag_changes_both_fingerprints(frame, name, col, value):
     n = _campus([100.0])
     _bess(n, "highC", 119.9)
@@ -309,12 +377,20 @@ def test_run_simulation_applies_the_sizing_cuts():
     PyPSAService.set_network(n)
     log_q: queue.SimpleQueue = queue.SimpleQueue()
     status, condition = solver_service.run_simulation(
-        solver_service.SolverConfig(), n, PyPSAService.get_lock(), threading.Event(), log_q,
-        state_update=lambda **kw: None)
+        solver_service.SolverConfig(),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        log_q,
+        state_update=lambda **kw: None,
+    )
     lines = []
     while not log_q.empty():
         lines.append(str(log_q.get()))
-    assert status == "ok", (condition, [ln for ln in lines if "ERROR" in ln or "TRACEBACK" in ln])
+    assert status == "ok", (
+        condition,
+        [ln for ln in lines if "ERROR" in ln or "TRACEBACK" in ln],
+    )
     assert any("[SIZING]" in ln for ln in lines)
     assert n.links_t.p0["trafo"].max() == pytest.approx(90.0, abs=1e-6)
 
@@ -326,20 +402,35 @@ def _each_cut_case():
     n = _campus([100.0, 80.0])
     _bess(n, "gfm", None)
     tag_gfm(n, "gfm")
-    tag_cuts(n, "trafo", {"import_cap_mw": 90.0, "gfm_mva_min": 30.0, "pst_rhs_mva": 10.0},
-             swing_mw=40.0, tan_phi_swing=0.1, xr=XR)
+    tag_cuts(
+        n,
+        "trafo",
+        {"import_cap_mw": 90.0, "gfm_mva_min": 30.0, "pst_rhs_mva": 10.0},
+        swing_mw=40.0,
+        tan_phi_swing=0.1,
+        xr=XR,
+    )
     return n
 
 
 def _each_cut_measures(n):
-    return {"import_cap": float(n.links_t.p0["trafo"].max()),
-            "gfm_floor": float(n.links.at["gfm charger", "p_nom_opt"] + solution(n)["s_x"]["gfm"]),
-            "pst": solution(n)["q_dyn"]}
+    return {
+        "import_cap": float(n.links_t.p0["trafo"].max()),
+        "gfm_floor": float(
+            n.links.at["gfm charger", "p_nom_opt"] + solution(n)["s_x"]["gfm"]
+        ),
+        "pst": solution(n)["q_dyn"],
+    }
 
 
-@pytest.mark.parametrize("row, holds", [("import_cap", lambda v: v <= 90.0 + 1e-6),
-                                        ("gfm_floor", lambda v: v >= 30.0 - 1e-6),
-                                        ("pst", lambda v: v >= 3.69 - 1e-3)])
+@pytest.mark.parametrize(
+    "row, holds",
+    [
+        ("import_cap", lambda v: v <= 90.0 + 1e-6),
+        ("gfm_floor", lambda v: v >= 30.0 - 1e-6),
+        ("pst", lambda v: v >= 3.69 - 1e-3),
+    ],
+)
 def test_each_row_is_needed(monkeypatch, row, holds):
     assert holds(_each_cut_measures(_solve(_each_cut_case()))[row])
     monkeypatch.setattr(sc, "ROWS", tuple(r for r in sc.ROWS if r != row))
@@ -355,7 +446,7 @@ def test_the_lp_step_matches_the_pst_row_at_the_solved_sizes():
     tag_cuts(n, "trafo", {"pst_rhs_mva": 10.0}, swing_mw=40.0, tan_phi_swing=0.1, xr=XR)
     _solve(n)
     step = sc.pst_step_mva(40.0, 0.0, solution(n)["q_dyn"], 0.1, XR)
-    assert step == pytest.approx(10.0, abs=1e-6)                 # the row binds at its rhs
+    assert step == pytest.approx(10.0, abs=1e-6)  # the row binds at its rhs
 
 
 def test_the_gfm_floor_solves_the_escr_rule():

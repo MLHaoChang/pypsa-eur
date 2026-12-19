@@ -1,9 +1,11 @@
 """Seam tests for the provider extraction (2026-08-13 plan)."""
+
 from __future__ import annotations
 
 
 def test_redaction_module_scrubs_key_shapes(monkeypatch):
     from services import redaction
+
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-abc123xyz")
     out = redaction.redact_for_log("boom: sk-ant-abc123xyz in trace")
     assert "sk-ant-abc123xyz" not in out
@@ -20,14 +22,15 @@ def test_redaction_substitutes_managed_values(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSA_GUI_LLM_KEY__X1", "supersecretvalue42")
     monkeypatch.setenv("OPENAI_API_KEY", "ollama")  # 6 chars — below floor
     from services import redaction
-    out = redaction.redact_secrets_in_str(
-        "err: supersecretvalue42 while ollama ran")
+
+    out = redaction.redact_secrets_in_str("err: supersecretvalue42 while ollama ran")
     assert "supersecretvalue42" not in out
     assert "ollama ran" in out  # short values are NOT substituted
 
 
 def test_redaction_does_not_leak_fragment_when_regex_partially_consumes_secret(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Fix round 1 — a managed secret containing 'password=' (or similar)
     was partially eaten by the regex pass BEFORE value-substitution ran, so
@@ -37,15 +40,16 @@ def test_redaction_does_not_leak_fragment_when_regex_partially_consumes_secret(
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PYPSA_GUI_LLM_KEY__X9", "AAAA-password=tailvalue1")
     from services import redaction
-    out = redaction.redact_secrets_in_str(
-        "before AAAA-password=tailvalue1 after")
+
+    out = redaction.redact_secrets_in_str("before AAAA-password=tailvalue1 after")
     assert "AAAA-" not in out
     assert "AAAA-password=tailvalue1" not in out
     assert "tailvalue1" not in out
 
 
 def test_redaction_prefers_longer_secret_when_one_is_a_substring_of_another(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Fix round 1 — when a shorter configured secret is a substring of a
     longer one, the shorter must not be substituted first (which would
@@ -54,8 +58,8 @@ def test_redaction_prefers_longer_secret_when_one_is_a_substring_of_another(
     monkeypatch.setenv("PYPSA_GUI_LLM_KEY__X10", "shortsecret12")
     monkeypatch.setenv("PYPSA_GUI_LLM_KEY__X11", "prefixshortsecret12suffix")
     from services import redaction
-    out = redaction.redact_secrets_in_str(
-        "start prefixshortsecret12suffix end")
+
+    out = redaction.redact_secrets_in_str("start prefixshortsecret12suffix end")
     assert "shortsecret12" not in out
     assert "prefixshortsecret12suffix" not in out
     assert "prefix" not in out
@@ -66,6 +70,7 @@ def test_redact_for_log_substitutes_managed_values(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PYPSA_GUI_LLM_KEY__X3", "yetanotherlongsecret9")
     from services import redaction
+
     out = redaction.redact_for_log("trace: yetanotherlongsecret9 failed")
     assert "yetanotherlongsecret9" not in out
 
@@ -74,9 +79,10 @@ def test_tool_error_content_is_redacted():
     # the chat_service tool_error persist site wraps content in redaction
     from services import chat_service
     import inspect
+
     src = inspect.getsource(chat_service)
     # the raw f-string/str(...) is gone from the collector append site
-    assert "\"content\": str(detail or exc)[:1000]," not in src
+    assert '"content": str(detail or exc)[:1000],' not in src
 
 
 def test_vision_failure_message_is_redacted():
@@ -84,10 +90,10 @@ def test_vision_failure_message_is_redacted():
     # the HTTPException detail["message"], not assigned to it raw.
     from services import chat_tools
     import inspect
+
     src = inspect.getsource(chat_tools)
     assert (
-        '"message": f"vision sub-call raised {type(exc).__name__}: {exc}",'
-        not in src
+        '"message": f"vision sub-call raised {type(exc).__name__}: {exc}",' not in src
     )
     assert "_redact_secrets_in_str(" in src
 
@@ -97,6 +103,7 @@ def test_bootstrap_caps_httpx_loggers():
     # matching the existing test_no_module_hardcodes_a_model_literal pattern.
     from desktop import bootstrap  # noqa: F401 — importing applies nothing
     import inspect
+
     src = inspect.getsource(bootstrap)
     assert 'getLogger("httpx")' in src and 'getLogger("httpcore")' in src
     assert "logging.WARNING" in src
@@ -104,14 +111,20 @@ def test_bootstrap_caps_httpx_loggers():
 
 def test_chat_service_redaction_aliases_still_exist():
     from services import chat_service, redaction
+
     assert chat_service._redact_for_log is redaction.redact_for_log
     assert chat_service._redact_secrets_in_str is redaction.redact_secrets_in_str
 
 
 def test_llm_event_vocabulary_and_provider_error():
     from services.llm_provider import (
-        ERROR_KINDS, EVENT_TYPES, LLMEvent, LLMRequest, ProviderError,
+        ERROR_KINDS,
+        EVENT_TYPES,
+        LLMEvent,
+        LLMRequest,
+        ProviderError,
     )
+
     assert "unreachable" in ERROR_KINDS and "rate_limited" in ERROR_KINDS
     ev = LLMEvent(type="text_delta", text="hi")
     assert ev.blocks == [] and ev.usage == {}
@@ -122,9 +135,13 @@ def test_llm_event_vocabulary_and_provider_error():
     # collapses to "internal_error" rather than raising or passing through.
     assert ProviderError("bogus_kind", "m").kind == "internal_error"
     req = LLMRequest(
-        model="m", max_tokens=10,
+        model="m",
+        max_tokens=10,
         system_blocks=[{"type": "text", "text": "s", "stable": True}],
-        tools=[], tools_stable=True, messages=[], history_stable_anchor=None,
+        tools=[],
+        tools_stable=True,
+        messages=[],
+        history_stable_anchor=None,
     )
     assert req.system_blocks[0]["stable"] is True
 
@@ -135,17 +152,26 @@ def test_fake_provider_scripts_and_records():
     from services.llm_provider import LLMEvent, LLMRequest, ProviderError
 
     turns = [
-        {"events": [LLMEvent(type="text_delta", text="he"),
-                    LLMEvent(type="text_delta", text="llo")],
-         "blocks": [{"type": "text", "text": "hello"}],
-         "usage": {"input_tokens": 3, "output_tokens": 2}},
+        {
+            "events": [
+                LLMEvent(type="text_delta", text="he"),
+                LLMEvent(type="text_delta", text="llo"),
+            ],
+            "blocks": [{"type": "text", "text": "hello"}],
+            "usage": {"input_tokens": 3, "output_tokens": 2},
+        },
         ProviderError("rate_limited", "scripted 429"),
     ]
     p = FakeProvider(turns)
-    req = LLMRequest(model="m", max_tokens=8,
-                     system_blocks=[{"type": "text", "text": "s", "stable": True}],
-                     tools=[{"name": "t", "description": "d", "input_schema": {}}],
-                     tools_stable=True, messages=[], history_stable_anchor=None)
+    req = LLMRequest(
+        model="m",
+        max_tokens=8,
+        system_blocks=[{"type": "text", "text": "s", "stable": True}],
+        tools=[{"name": "t", "description": "d", "input_schema": {}}],
+        tools_stable=True,
+        messages=[],
+        history_stable_anchor=None,
+    )
     got = list(p.stream(req))
     assert [e.type for e in got] == ["text_delta", "text_delta", "message_done"]
     assert got[-1].blocks == [{"type": "text", "text": "hello"}]
@@ -156,6 +182,7 @@ def test_fake_provider_scripts_and_records():
     assert p.requests[0].system_blocks[0]["stable"] is True
 
     import pytest
+
     with pytest.raises(ProviderError) as ei:
         list(p.stream(req))
     assert ei.value.kind == "rate_limited"
@@ -164,12 +191,16 @@ def test_fake_provider_scripts_and_records():
 class _SeamFakeStream:
     def __init__(self, events, final):
         self._events, self._final = events, final
+
     def __enter__(self):
         return self
+
     def __exit__(self, *a):
         return False
+
     def __iter__(self):
         return iter(self._events)
+
     def get_final_message(self):
         return self._final
 
@@ -178,10 +209,12 @@ class _SeamFakeClient:
     def __init__(self, events, final):
         self.calls = []
         outer = self
+
         class _M:
             def stream(self, **kwargs):
                 outer.calls.append(kwargs)
                 return _SeamFakeStream(events, final)
+
         self.messages = _M()
 
 
@@ -200,13 +233,19 @@ class _Final:
 
 def _seam_request(messages=None, anchor=None):
     from services.llm_provider import LLMRequest
+
     return LLMRequest(
-        model="claude-sonnet-5", max_tokens=64,
+        model="claude-sonnet-5",
+        max_tokens=64,
         system_blocks=[{"type": "text", "text": "SYS", "stable": True}],
-        tools=[{"name": "a", "description": "d", "input_schema": {"type": "object"}},
-               {"name": "b", "description": "d", "input_schema": {"type": "object"}}],
+        tools=[
+            {"name": "a", "description": "d", "input_schema": {"type": "object"}},
+            {"name": "b", "description": "d", "input_schema": {"type": "object"}},
+        ],
         tools_stable=True,
-        messages=messages if messages is not None else [
+        messages=messages
+        if messages is not None
+        else [
             {"role": "user", "content": "earlier"},
             {"role": "assistant", "content": [{"type": "text", "text": "prior"}]},
         ],
@@ -217,27 +256,47 @@ def _seam_request(messages=None, anchor=None):
 def test_anthropic_provider_translates_events_and_cache_markers():
     from services.llm_anthropic import AnthropicProvider
 
-    block = _Ev("content_block_start",
-                content_block=_Ev("tool_use", id="tu1", name="a"))
+    block = _Ev(
+        "content_block_start", content_block=_Ev("tool_use", id="tu1", name="a")
+    )
     fake = _SeamFakeClient(
-        events=[_Ev("text", text="hi"), _Ev("thinking", thinking="hm"),
-                block, _Ev("content_block_delta")],
-        final=_Final(content=[{"type": "text", "text": "hi"}],
-                     usage=_Ev("u", input_tokens=7, output_tokens=3,
-                               cache_read_input_tokens=5,
-                               cache_creation_input_tokens=1)),
+        events=[
+            _Ev("text", text="hi"),
+            _Ev("thinking", thinking="hm"),
+            block,
+            _Ev("content_block_delta"),
+        ],
+        final=_Final(
+            content=[{"type": "text", "text": "hi"}],
+            usage=_Ev(
+                "u",
+                input_tokens=7,
+                output_tokens=3,
+                cache_read_input_tokens=5,
+                cache_creation_input_tokens=1,
+            ),
+        ),
     )
     events = list(AnthropicProvider(fake).stream(_seam_request(anchor=1)))
     kinds = [e.type for e in events]
     # unhandled SDK events surface as ping (abort latency preserved)
-    assert kinds == ["text_delta", "thinking_delta", "tool_use_start",
-                     "ping", "message_done"]
+    assert kinds == [
+        "text_delta",
+        "thinking_delta",
+        "tool_use_start",
+        "ping",
+        "message_done",
+    ]
     assert events[0].text == "hi"
     assert events[2].tool_use_id == "tu1" and events[2].tool_name == "a"
     done = events[-1]
     assert done.blocks == [{"type": "text", "text": "hi"}]
-    assert done.usage == {"input_tokens": 7, "output_tokens": 3,
-                          "cache_read_tokens": 5, "cache_create_tokens": 1}
+    assert done.usage == {
+        "input_tokens": 7,
+        "output_tokens": 3,
+        "cache_read_tokens": 5,
+        "cache_create_tokens": 1,
+    }
 
     kw = fake.calls[0]
     # stable → cache_control at the three sites, and NOWHERE in the request
@@ -261,6 +320,7 @@ def test_anthropic_provider_maps_exceptions_to_provider_error():
             class _M:
                 def stream(self, **kwargs):
                     raise RuntimeError("kaput sk-ant-secret123")
+
             self.messages = _M()
 
     with pytest.raises(ProviderError) as ei:
@@ -272,11 +332,14 @@ def test_anthropic_provider_maps_exceptions_to_provider_error():
 
 def test_chat_service_seam_aliases_point_at_llm_anthropic():
     from services import chat_service, llm_anthropic
+
     assert chat_service._build_anthropic_client is llm_anthropic.build_client
     assert chat_service._map_sdk_exception is llm_anthropic.map_sdk_exception
     assert chat_service._serialise_for_anthropic is llm_anthropic.serialise_block
-    assert (chat_service._with_history_cache_breakpoint
-            is llm_anthropic.with_history_cache_breakpoint)
+    assert (
+        chat_service._with_history_cache_breakpoint
+        is llm_anthropic.with_history_cache_breakpoint
+    )
 
 
 def test_run_turn_accepts_a_provider_and_emits_identical_frames():
@@ -285,12 +348,18 @@ def test_run_turn_accepts_a_provider_and_emits_identical_frames():
     from services.llm_provider import LLMEvent
 
     session = chat_service.ChatSession(model="claude-sonnet-5")
-    fake = FakeProvider([
-        {"events": [LLMEvent(type="text_delta", text="he"),
-                    LLMEvent(type="text_delta", text="llo")],
-         "blocks": [{"type": "text", "text": "hello"}],
-         "usage": {"input_tokens": 5, "output_tokens": 2}},
-    ])
+    fake = FakeProvider(
+        [
+            {
+                "events": [
+                    LLMEvent(type="text_delta", text="he"),
+                    LLMEvent(type="text_delta", text="llo"),
+                ],
+                "blocks": [{"type": "text", "text": "hello"}],
+                "usage": {"input_tokens": 5, "output_tokens": 2},
+            },
+        ]
+    )
     events = list(chat_service.run_turn(session, "hi", provider=fake))
     names = [n for n, _ in events]
     assert names[0] == "session_init"
@@ -318,9 +387,10 @@ def test_run_turn_accepts_a_provider_and_emits_identical_frames():
     # unbound payload — and it is asserted through the same function run_turn
     # uses, so a change to the gate moves both sides together.
     from services.chat_tools_schema import TOOLS
+
     expected = chat_service._tools_payload(None)
     assert len(req.tools) == len(expected)
-    assert len(expected) < len(TOOLS)          # the gate did something on an unbound turn
+    assert len(expected) < len(TOOLS)  # the gate did something on an unbound turn
     assert {t["name"] for t in req.tools} == {t["name"] for t in expected}
 
 
@@ -350,12 +420,15 @@ def test_openai_compat_streams_text_tools_reasoning_and_usage():
     def handler(req: httpx.Request) -> httpx.Response:
         captured["json"] = json.loads(req.content)
         captured["auth"] = req.headers.get("authorization")
-        return httpx.Response(200, content=body,
-                              headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200, content=body, headers={"content-type": "text/event-stream"}
+        )
 
     provider = OpenAICompatProvider(
-        "http://localhost:11434/v1", api_key="k",
-        http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+        "http://localhost:11434/v1",
+        api_key="k",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
     req = _seam_request()
     events = list(provider.stream(req))
     kinds = [e.type for e in events]
@@ -369,8 +442,12 @@ def test_openai_compat_streams_text_tools_reasoning_and_usage():
     assert tool["input"] == {"limit": 2}
     # All four keys, Anthropic meaning (chat harness issue 20; the vendor
     # cache-field cases are in test_harness_provider_parity.py).
-    assert done.usage == {"input_tokens": 11, "output_tokens": 4,
-                          "cache_read_tokens": 0, "cache_create_tokens": 0}
+    assert done.usage == {
+        "input_tokens": 11,
+        "output_tokens": 4,
+        "cache_read_tokens": 0,
+        "cache_create_tokens": 0,
+    }
     # request translation
     sent = captured["json"]
     assert captured["auth"] == "Bearer k"
@@ -390,17 +467,26 @@ def test_openai_compat_maps_connect_and_status_errors():
 
     p = OpenAICompatProvider(
         "http://localhost:11434/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(refuse)))
+        http_client=httpx.Client(transport=httpx.MockTransport(refuse)),
+    )
     with pytest.raises(ProviderError) as ei:
         list(p.stream(_seam_request()))
     assert ei.value.kind == "unreachable"
 
-    for status, kind in [(401, "unauthorized"), (429, "rate_limited"),
-                         (404, "invalid_request"), (500, "upstream_error")]:
+    for status, kind in [
+        (401, "unauthorized"),
+        (429, "rate_limited"),
+        (404, "invalid_request"),
+        (500, "upstream_error"),
+    ]:
         pp = OpenAICompatProvider(
             "http://h/v1",
-            http_client=httpx.Client(transport=httpx.MockTransport(
-                lambda r, s=status: httpx.Response(s, json={"error": {}}))))
+            http_client=httpx.Client(
+                transport=httpx.MockTransport(
+                    lambda r, s=status: httpx.Response(s, json={"error": {}})
+                )
+            ),
+        )
         with pytest.raises(ProviderError) as ei:
             list(pp.stream(_seam_request()))
         assert ei.value.kind == kind, status
@@ -409,6 +495,7 @@ def test_openai_compat_maps_connect_and_status_errors():
 def _openai_provider_scripted_hello():
     import httpx
     from services.llm_openai_compat import OpenAICompatProvider
+
     body = _sse_bytes(
         b'{"choices":[{"delta":{"content":"he"}}]}',
         b'{"choices":[{"delta":{"content":"llo"}}]}',
@@ -416,21 +503,32 @@ def _openai_provider_scripted_hello():
     )
     return OpenAICompatProvider(
         "http://fake/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(
-            lambda r: httpx.Response(
-                200, content=body,
-                headers={"content-type": "text/event-stream"}))))
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(
+                    200, content=body, headers={"content-type": "text/event-stream"}
+                )
+            )
+        ),
+    )
 
 
 def _fake_provider_scripted_hello():
     from services.llm_fake import FakeProvider
     from services.llm_provider import LLMEvent
-    return FakeProvider([
-        {"events": [LLMEvent(type="text_delta", text="he"),
-                    LLMEvent(type="text_delta", text="llo")],
-         "blocks": [{"type": "text", "text": "hello"}],
-         "usage": {"input_tokens": 5, "output_tokens": 2}},
-    ])
+
+    return FakeProvider(
+        [
+            {
+                "events": [
+                    LLMEvent(type="text_delta", text="he"),
+                    LLMEvent(type="text_delta", text="llo"),
+                ],
+                "blocks": [{"type": "text", "text": "hello"}],
+                "usage": {"input_tokens": 5, "output_tokens": 2},
+            },
+        ]
+    )
 
 
 def test_seam_same_harness_behaviour_across_providers():
@@ -442,8 +540,7 @@ def test_seam_same_harness_behaviour_across_providers():
         session = chat_service.ChatSession(model="claude-sonnet-5")
         out = list(chat_service.run_turn(session, "hi", provider=provider))
         # session_id differs per run; compare names + token deltas only
-        return ([n for n, _ in out],
-                [p["delta"] for n, p in out if n == "token"])
+        return ([n for n, _ in out], [p["delta"] for n, p in out if n == "token"])
 
     fake_names, fake_tokens = frames(_fake_provider_scripted_hello())
     oai_names, oai_tokens = frames(_openai_provider_scripted_hello())
@@ -459,17 +556,17 @@ def test_stable_markers_reach_all_sites_via_fake():
     from services.llm_fake import FakeProvider
 
     session = chat_service.ChatSession(model="claude-sonnet-5")
-    fake = FakeProvider([
-        {"events": [], "blocks": [{"type": "text", "text": "a"}],
-         "usage": {}},
-        {"events": [], "blocks": [{"type": "text", "text": "b"}],
-         "usage": {}},
-    ])
+    fake = FakeProvider(
+        [
+            {"events": [], "blocks": [{"type": "text", "text": "a"}], "usage": {}},
+            {"events": [], "blocks": [{"type": "text", "text": "b"}], "usage": {}},
+        ]
+    )
     list(chat_service.run_turn(session, "one", provider=fake))
     list(chat_service.run_turn(session, "two", provider=fake))
     first, second = fake.requests[0], fake.requests[1]
     assert first.system_blocks[-1]["stable"] and first.tools_stable
-    assert first.history_stable_anchor is None      # no history yet
+    assert first.history_stable_anchor is None  # no history yet
     assert second.history_stable_anchor is not None  # anchored to turn 1
     assert 0 <= second.history_stable_anchor < len(second.messages)
 
@@ -487,17 +584,25 @@ import pytest
         "probe is NOT coverage: no test in this suite constructs a real "
         "client, so a green run says nothing about whether the provider "
         "actually works."
-    ))
+    ),
+)
 def test_seam_against_live_local_endpoint():
     from services import chat_service
     from services.llm_openai_compat import OpenAICompatProvider
+
     provider = OpenAICompatProvider(
         os.environ["PYPSA_GUI_TEST_OLLAMA_URL"],
-        api_key=os.environ.get("PYPSA_GUI_TEST_OLLAMA_KEY"))
+        api_key=os.environ.get("PYPSA_GUI_TEST_OLLAMA_KEY"),
+    )
     session = chat_service.ChatSession(
-        model=os.environ.get("PYPSA_GUI_TEST_OLLAMA_MODEL", "qwen3:8b"))
-    names = [n for n, _ in chat_service.run_turn(
-        session, "Reply with the single word: ok", provider=provider)]
+        model=os.environ.get("PYPSA_GUI_TEST_OLLAMA_MODEL", "qwen3:8b")
+    )
+    names = [
+        n
+        for n, _ in chat_service.run_turn(
+            session, "Reply with the single word: ok", provider=provider
+        )
+    ]
     # Successful turns end at turn_done (pinned by test_chat_e2e.py:213).
     assert names[0] == "session_init" and names[-1] == "turn_done"
     assert "token" in names
@@ -553,6 +658,7 @@ def test_run_turn_catches_non_provider_error_stream_failures():
 def test_llm_event_rejects_unknown_type():
     import pytest
     from services.llm_provider import LLMEvent
+
     with pytest.raises(ValueError):
         LLMEvent(type="text_deltaa")
 
@@ -560,16 +666,35 @@ def test_llm_event_rejects_unknown_type():
 def test_provider_for_profile_wiring(tmp_path, monkeypatch):
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
     from services import chat_service, llm_config
+
     ollama = llm_config.LLMProfile(
-        id="ol", label="ol", preset="custom", wire="openai",
-        base_url="http://localhost:11434/v1", model="m", tools=True,
-        vision=False, auth="none", fallback_model=None, max_output_tokens=None)
+        id="ol",
+        label="ol",
+        preset="custom",
+        wire="openai",
+        base_url="http://localhost:11434/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     p, err = chat_service._provider_for_profile(ollama)
     assert err is None and p.name == "openai-compat"
     bearer = llm_config.LLMProfile(
-        id="oa", label="oa", preset="openai", wire="openai",
-        base_url="https://h.example/v1", model="m", tools=True, vision=False,
-        auth="bearer", fallback_model=None, max_output_tokens=None)
+        id="oa",
+        label="oa",
+        preset="openai",
+        wire="openai",
+        base_url="https://h.example/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     p, err = chat_service._provider_for_profile(bearer)
     assert p is None and err == "missing_api_key"
@@ -598,12 +723,14 @@ def test_openai_compat_idless_tool_delta_gets_synthetic_id():
 
     def handler(req: httpx.Request) -> httpx.Response:
         captured["json"] = json.loads(req.content)
-        return httpx.Response(200, content=body,
-                              headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200, content=body, headers={"content-type": "text/event-stream"}
+        )
 
     provider = OpenAICompatProvider(
         "http://localhost:11434/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
     events = list(provider.stream(_seam_request()))
 
     starts = [e for e in events if e.type == "tool_use_start"]
@@ -661,25 +788,29 @@ def test_openai_compat_synthetic_id_disambiguates_on_collision():
     )
     provider = OpenAICompatProvider(
         "http://localhost:11434/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(
-            lambda r: httpx.Response(
-                200, content=body,
-                headers={"content-type": "text/event-stream"}))))
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(
+                    200, content=body, headers={"content-type": "text/event-stream"}
+                )
+            )
+        ),
+    )
     events = list(provider.stream(_seam_request()))
 
     starts = [e for e in events if e.type == "tool_use_start"]
     assert len(starts) == 2
     start_ids = [e.tool_use_id for e in starts]
-    assert len(set(start_ids)) == 2           # never collide, not even transiently
-    assert "__synth_0" in start_ids           # index 1's real id, unchanged
+    assert len(set(start_ids)) == 2  # never collide, not even transiently
+    assert "__synth_0" in start_ids  # index 1's real id, unchanged
 
     done = events[-1]
     tools = {b["name"]: b for b in done.blocks if b["type"] == "tool_use"}
     assert len(tools) == 2
     assert len({t["id"] for t in tools.values()}) == 2  # final blocks unique
-    assert tools["b"]["id"] == "__synth_0"    # real id survives verbatim,
-                                               # on its OWN block
-    assert tools["a"]["id"] != "__synth_0"    # synthetic re-disambiguated
+    assert tools["b"]["id"] == "__synth_0"  # real id survives verbatim,
+    # on its OWN block
+    assert tools["a"]["id"] != "__synth_0"  # synthetic re-disambiguated
 
 
 def test_openai_compat_late_real_id_fires_no_second_start():
@@ -711,17 +842,21 @@ def test_openai_compat_late_real_id_fires_no_second_start():
     )
     provider = OpenAICompatProvider(
         "http://localhost:11434/v1",
-        http_client=httpx.Client(transport=httpx.MockTransport(
-            lambda r: httpx.Response(
-                200, content=body,
-                headers={"content-type": "text/event-stream"}))))
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(
+                    200, content=body, headers={"content-type": "text/event-stream"}
+                )
+            )
+        ),
+    )
     events = list(provider.stream(_seam_request()))
 
     starts = [e for e in events if e.type == "tool_use_start"]
     assert len(starts) == 1
     assert starts[0].tool_use_id == "real123"
     assert starts[0].tool_name == "list_projects"  # captured from the
-                                                    # earlier, id-less delta
+    # earlier, id-less delta
 
     done = events[-1]
     tool = [b for b in done.blocks if b["type"] == "tool_use"][0]
@@ -730,7 +865,8 @@ def test_openai_compat_late_real_id_fires_no_second_start():
 
 
 def test_provider_for_profile_resolves_none_base_url_from_preset(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Fix round 1, finding (1) — llm_config's own docs say `base_url=None`
     on a catalogued profile means "use the preset's declared endpoint" and
@@ -744,9 +880,18 @@ def test_provider_for_profile_resolves_none_base_url_from_preset(
 
     entry = next(e for e in llm_config.load_presets() if e["id"] == "ollama")
     profile = llm_config.LLMProfile(
-        id="ol2", label="ol2", preset="ollama", wire="openai",
-        base_url=None, model="m", tools=True, vision=False,
-        auth="none", fallback_model=None, max_output_tokens=None)
+        id="ol2",
+        label="ol2",
+        preset="ollama",
+        wire="openai",
+        base_url=None,
+        model="m",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     p, err = chat_service._provider_for_profile(profile)
     assert err is None
     assert p.name == "openai-compat"
@@ -754,7 +899,8 @@ def test_provider_for_profile_resolves_none_base_url_from_preset(
 
 
 def test_provider_for_profile_custom_none_base_url_is_invalid_request(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Fix round 1, finding (1) — a "custom" profile has no catalogue entry
     to resolve `base_url=None` against, so it is genuinely unusable: this
@@ -763,9 +909,18 @@ def test_provider_for_profile_custom_none_base_url_is_invalid_request(
     from services import chat_service, llm_config
 
     profile = llm_config.LLMProfile(
-        id="cust1", label="cust1", preset="custom", wire="openai",
-        base_url=None, model="m", tools=True, vision=False,
-        auth="none", fallback_model=None, max_output_tokens=None)
+        id="cust1",
+        label="cust1",
+        preset="custom",
+        wire="openai",
+        base_url=None,
+        model="m",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     p, err = chat_service._provider_for_profile(profile)
     assert p is None
     assert err == "invalid_request"
@@ -804,16 +959,28 @@ def test_openai_compat_translates_base64_image_block_to_image_url():
         )
 
     provider = OpenAICompatProvider(
-        "http://localhost:11434/v1", api_key="k",
-        http_client=httpx.Client(transport=httpx.MockTransport(handler)))
-    req = _seam_request(messages=[
-        {"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64",
-                                          "media_type": "image/png",
-                                          "data": "AAAA"}},
-            {"type": "text", "text": "what is this?"},
-        ]},
-    ])
+        "http://localhost:11434/v1",
+        api_key="k",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    req = _seam_request(
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": "image/png",
+                            "data": "AAAA",
+                        },
+                    },
+                    {"type": "text", "text": "what is this?"},
+                ],
+            },
+        ]
+    )
     list(provider.stream(req))
 
     sent_messages = captured["json"]["messages"]
@@ -852,13 +1019,20 @@ def test_openai_compat_pure_text_user_message_stays_a_string():
         )
 
     provider = OpenAICompatProvider(
-        "http://localhost:11434/v1", api_key="k",
-        http_client=httpx.Client(transport=httpx.MockTransport(handler)))
-    req = _seam_request(messages=[
-        {"role": "user", "content": [
-            {"type": "text", "text": "just text, no attachments"},
-        ]},
-    ])
+        "http://localhost:11434/v1",
+        api_key="k",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    req = _seam_request(
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "just text, no attachments"},
+                ],
+            },
+        ]
+    )
     list(provider.stream(req))
 
     sent_messages = captured["json"]["messages"]
@@ -892,15 +1066,24 @@ def test_openai_compat_unsupported_image_source_is_skipped_not_raised():
         )
 
     provider = OpenAICompatProvider(
-        "http://localhost:11434/v1", api_key="k",
-        http_client=httpx.Client(transport=httpx.MockTransport(handler)))
-    req = _seam_request(messages=[
-        {"role": "user", "content": [
-            {"type": "image", "source": {"type": "url",
-                                          "url": "https://example.com/x.png"}},
-            {"type": "text", "text": "what is this?"},
-        ]},
-    ])
+        "http://localhost:11434/v1",
+        api_key="k",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    req = _seam_request(
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "url", "url": "https://example.com/x.png"},
+                    },
+                    {"type": "text", "text": "what is this?"},
+                ],
+            },
+        ]
+    )
     list(provider.stream(req))  # must not raise
 
     sent_messages = captured["json"]["messages"]
@@ -954,6 +1137,7 @@ def _ensure_live_openai_profile(profile_id: str) -> None:
     already resolves, nothing is touched.
     """
     from services import llm_config
+
     try:
         llm_config.resolve_profile(profile_id)
         return
@@ -967,43 +1151,58 @@ def _ensure_live_openai_profile(profile_id: str) -> None:
             f"it cannot be created. See docs/superpowers/runbooks/"
             f"local-openai-wire-probe.md"
         )
-    llm_config.save_profiles([llm_config.LLMProfile(
-        id=profile_id,
-        label="Live probe endpoint",
-        preset=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_PRESET", "ollama"),
-        wire="openai",
-        base_url=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_BASE_URL"),
-        model=model,
-        tools=False, vision=False,
-        auth=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_AUTH", "none"),
-        fallback_model=None, max_output_tokens=None,
-    )], profile_id)
+    llm_config.save_profiles(
+        [
+            llm_config.LLMProfile(
+                id=profile_id,
+                label="Live probe endpoint",
+                preset=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_PRESET", "ollama"),
+                wire="openai",
+                base_url=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_BASE_URL"),
+                model=model,
+                tools=False,
+                vision=False,
+                auth=os.environ.get("PYPSA_GUI_TEST_LIVE_OPENAI_AUTH", "none"),
+                fallback_model=None,
+                max_output_tokens=None,
+            )
+        ],
+        profile_id,
+    )
 
 
 def _live_probe_turn(profile_id: str) -> list[str]:
     """Drive one real turn through the production resolution path."""
     from services import chat_service
+
     session = chat_service.ChatSession()
     session.profile_id = profile_id
-    profile = __import__(
-        "services.llm_config", fromlist=["x"]
-    ).resolve_profile(profile_id)
+    profile = __import__("services.llm_config", fromlist=["x"]).resolve_profile(
+        profile_id
+    )
     session.bound_wire = profile.wire
     session.model = profile.model
-    return [n for n, _ in chat_service.run_turn(
-        session, "Reply with the single word: ok. No tools.")]
+    return [
+        n
+        for n, _ in chat_service.run_turn(
+            session, "Reply with the single word: ok. No tools."
+        )
+    ]
 
 
 @pytest.mark.skipif(
-    not (os.environ.get("PYPSA_GUI_TEST_LIVE_ANTHROPIC")
-         and os.environ.get("ANTHROPIC_API_KEY")),
+    not (
+        os.environ.get("PYPSA_GUI_TEST_LIVE_ANTHROPIC")
+        and os.environ.get("ANTHROPIC_API_KEY")
+    ),
     reason=(
         "LIVE PROBE NOT RUN (anthropic wire) — set "
         "PYPSA_GUI_TEST_LIVE_ANTHROPIC=1 AND ANTHROPIC_API_KEY to enable. "
         "This SPENDS REAL API CREDIT, which is why it is opt-in rather than "
         "default. Per ADR-0002 this skip means the anthropic wire is "
         "UNPROBED, not that it passed."
-    ))
+    ),
+)
 def test_live_probe_anthropic_wire():
     """One real turn on the built-in Anthropic profile. Cheap by design."""
     names = _live_probe_turn("anthropic-sonnet")
@@ -1020,7 +1219,8 @@ def test_live_probe_anthropic_wire():
         "its key slot in the environment, or use a keyless local endpoint "
         "such as Ollama/LM Studio). Per ADR-0002 this skip means the "
         "openai wire is UNPROBED, not that it passed."
-    ))
+    ),
+)
 def test_live_probe_openai_wire_through_a_saved_profile():
     """
     One real turn through a SAVED openai-wire profile — the whole point being
@@ -1069,7 +1269,9 @@ def _capture_openai_payload(token_param=None, status=200, body=None):
         captured["json"] = json.loads(request.content)
         return httpx.Response(
             status,
-            content=body if body is not None else _sse_bytes(
+            content=body
+            if body is not None
+            else _sse_bytes(
                 b'{"choices":[{"delta":{"content":"hi"}}]}',
                 b'{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}',
             ),
@@ -1126,17 +1328,28 @@ def test_openai_wire_retries_once_with_the_other_token_parameter():
         body = json.loads(request.content)
         seen.append(body)
         if "max_tokens" in body:
-            return httpx.Response(400, json={"error": {
-                "code": "unsupported_parameter",
-                "param": "max_tokens",
-                "message": ("Unsupported parameter: 'max_tokens' is not "
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "code": "unsupported_parameter",
+                        "param": "max_tokens",
+                        "message": (
+                            "Unsupported parameter: 'max_tokens' is not "
                             "supported with this model. Use "
-                            "'max_completion_tokens' instead."),
-            }})
-        return httpx.Response(200, content=_sse_bytes(
-            b'{"choices":[{"delta":{"content":"hi"}}]}',
-            b'{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}',
-        ), headers={"content-type": "text/event-stream"})
+                            "'max_completion_tokens' instead."
+                        ),
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            content=_sse_bytes(
+                b'{"choices":[{"delta":{"content":"hi"}}]}',
+                b'{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}',
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
 
     provider = OpenAICompatProvider(
         "https://api.openai.com/v1",
@@ -1154,16 +1367,19 @@ def test_openai_wire_retries_once_with_the_other_token_parameter():
     "body",
     [
         # Neither the parameter name nor an unsupported-parameter marker.
-        {"error": {"code": "model_not_found",
-                   "message": "The model does not exist."}},
+        {"error": {"code": "model_not_found", "message": "The model does not exist."}},
         # STRENGTHENED: contains a marker ("not supported") but NOT the token
         # parameter's name. The original fixture had neither, so only the
         # marker half of `_refused_the_token_param` was exercised — a mutation
         # audit deleted the `param not in text` check and this test still
         # passed. A vendor saying "tools are not supported in your region"
         # would then have been silently re-sent under the other spelling.
-        {"error": {"code": "unsupported_country_region_territory",
-                   "message": "Tools are not supported in your region."}},
+        {
+            "error": {
+                "code": "unsupported_country_region_territory",
+                "message": "Tools are not supported in your region.",
+            }
+        },
     ],
 )
 def test_a_400_that_is_not_about_the_token_parameter_is_not_retried(body):
@@ -1202,8 +1418,7 @@ def test_connection_test_also_sends_only_one_token_parameter():
 
     def handler(request):
         captured["json"] = json.loads(request.content)
-        return httpx.Response(200, json={
-            "choices": [{"message": {"content": "pong"}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "pong"}}]})
 
     provider = OpenAICompatProvider(
         "https://api.openai.com/v1",
@@ -1223,6 +1438,7 @@ def test_token_param_is_derived_from_the_preset_never_client_set():
     always gets the broadly-compatible one.
     """
     from services import llm_config
+
     assert llm_config.derive_token_param("openai") == "max_completion_tokens"
     assert llm_config.derive_token_param("ollama") == "max_tokens"
     assert llm_config.derive_token_param("lmstudio") == "max_tokens"
@@ -1253,14 +1469,21 @@ def test_a_second_token_param_refusal_does_not_escape_the_module():
     def handler(request):
         seen.append(json.loads(request.content))
         # Refuses whichever spelling arrives.
-        param = ("max_tokens" if "max_tokens" in seen[-1]
-                 else "max_completion_tokens")
-        return httpx.Response(400, json={"error": {
-            "code": "unsupported_parameter", "param": param,
-            "message": f"Unsupported parameter: '{param}' is not supported."}})
+        param = "max_tokens" if "max_tokens" in seen[-1] else "max_completion_tokens"
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "unsupported_parameter",
+                    "param": param,
+                    "message": f"Unsupported parameter: '{param}' is not supported.",
+                }
+            },
+        )
 
     provider = OpenAICompatProvider(
-        "https://api.openai.example/v1", api_key="sk-secret-abc123",
+        "https://api.openai.example/v1",
+        api_key="sk-secret-abc123",
         http_client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     with _pytest.raises(ProviderError):
@@ -1285,9 +1508,18 @@ def test_the_preset_token_param_actually_reaches_the_provider(appdata_seam):
     from services import chat_service, llm_config
 
     profile = llm_config.LLMProfile(
-        id="oai-join", label="OpenAI", preset="openai", wire="openai",
-        base_url=None, model="gpt-5.6-sol", tools=False, vision=False,
-        auth="bearer", fallback_model=None, max_output_tokens=None)
+        id="oai-join",
+        label="OpenAI",
+        preset="openai",
+        wire="openai",
+        base_url=None,
+        model="gpt-5.6-sol",
+        tools=False,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     # Precondition: the preset really does declare the newer spelling, so a
     # regression to the default would be visible rather than coincidental.
     assert profile.token_param == "max_completion_tokens"
@@ -1306,14 +1538,19 @@ def test_the_preset_token_param_actually_reaches_the_provider(appdata_seam):
 
     # And prove it on the wire, not just on the attribute.
     import httpx
+
     captured = {}
 
     def handler(request):
         captured["json"] = json.loads(request.content)
-        return httpx.Response(200, content=_sse_bytes(
-            b'{"choices":[{"delta":{"content":"hi"}}]}',
-            b'{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}',
-        ), headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200,
+            content=_sse_bytes(
+                b'{"choices":[{"delta":{"content":"hi"}}]}',
+                b'{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}',
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
 
     provider._http = httpx.Client(transport=httpx.MockTransport(handler))
     list(provider.stream(_seam_request()))
@@ -1376,8 +1613,14 @@ def test_status_does_not_promise_redaction_it_cannot_deliver(tmp_path, monkeypat
     # Includes the value EXACTLY at the floor and one just above it: an
     # off-by-one lives there, and a sample of only very-short and very-long
     # values agrees with a wrong floor as readily as with the right one.
-    for value in ("sk-x9k2", "ollama", "sk-x9k2a", "sk-x9k2ab",
-                  "sk-x9k2aaaaaaaa", "averylongsecretvalue"):
+    for value in (
+        "sk-x9k2",
+        "ollama",
+        "sk-x9k2a",
+        "sk-x9k2ab",
+        "sk-x9k2aaaaaaaa",
+        "averylongsecretvalue",
+    ):
         app_secrets.set_secret("OPENAI_API_KEY", value)
         claimed = app_secrets.status("OPENAI_API_KEY")["redactable"]
         leaked = value in redaction.redact_for_log(f"calling with key={value}")
@@ -1400,7 +1643,9 @@ def test_an_unconfigured_key_claims_neither(tmp_path, monkeypatch):
     assert app_secrets.status("OPENAI_API_KEY")["redactable"] is None
 
 
-def test_storing_an_unredactable_value_warns_without_quoting_it(tmp_path, monkeypatch, caplog):
+def test_storing_an_unredactable_value_warns_without_quoting_it(
+    tmp_path, monkeypatch, caplog
+):
     """
     The operator is the only one who can act on this, and they are at the
     keyboard when they save. A log line at write time is the one moment the

@@ -16,17 +16,22 @@ guided study pins 2026-10-05, so it reads none of this.
 
 Written red first: the version did not exist.
 """
+
 from __future__ import annotations
 
 import pytest
 
 NEW, PREV = "2026-10-13", "2026-10-07"
-TD_URL = ("https://raw.githubusercontent.com/PyPSA/technology-data/refs/tags/v0.14.0/outputs/"
-          "costs_2030.csv")
+TD_URL = (
+    "https://raw.githubusercontent.com/PyPSA/technology-data/refs/tags/v0.14.0/outputs/"
+    "costs_2030.csv"
+)
 DEA_EL = "Danish Energy Agency, inputs/technology_data_for_el_and_dh.xlsx"
 DEA_FUELS = "Danish Energy Agency, inputs/data_sheets_for_renewable_fuels.xlsx"
-IEA = ("private communications; IEA https://iea.blob.core.windows.net/assets/"
-       "9e0c82d4-06d2-496b-9542-f184ba803645/TheRoleofE-fuelsinDecarbonisingTransport.pdf")
+IEA = (
+    "private communications; IEA https://iea.blob.core.windows.net/assets/"
+    "9e0c82d4-06d2-496b-9542-f184ba803645/TheRoleofE-fuelsinDecarbonisingTransport.pdf"
+)
 
 #: (technology, catalogue name, parameter) → (original value, original unit, source), verbatim
 #: from technology-data v0.14.0 `outputs/costs_2030.csv`.
@@ -51,7 +56,13 @@ TD: dict[tuple[str, str, str], tuple[float, str, str]] = {
     ("electrolysis", "electrolysis", "lifetime"): (25.0, "years", DEA_FUELS),
     ("electrolysis", "electrolysis", "efficiency"): (0.6217, "per unit", DEA_FUELS),
 }
-FACTOR = {"EUR/kW": 1000.0, "EUR/kW_e": 1000.0, "%/year": 0.01, "years": 1.0, "per unit": 1.0}
+FACTOR = {
+    "EUR/kW": 1000.0,
+    "EUR/kW_e": 1000.0,
+    "%/year": 0.01,
+    "years": 1.0,
+    "per unit": 1.0,
+}
 
 
 @pytest.fixture(scope="module")
@@ -74,10 +85,18 @@ def test_the_new_version_follows_its_predecessor_and_is_pinned(new, prev):
 
     from services.library.defaults_pack import loader
 
-    pins = json.loads((pathlib.Path(__file__).parent / "fixtures" / "defaults_pack"
-                       / "pack_hashes.json").read_text())["generic_defaults"]
+    pins = json.loads(
+        (
+            pathlib.Path(__file__).parent
+            / "fixtures"
+            / "defaults_pack"
+            / "pack_hashes.json"
+        ).read_text()
+    )["generic_defaults"]
     versions = loader.available_versions()
-    assert versions[versions.index(PREV) + 1] == NEW           # consecutive (the latest: the ammonia test's)
+    assert (
+        versions[versions.index(PREV) + 1] == NEW
+    )  # consecutive (the latest: the ammonia test's)
     assert new.hash == pins[NEW] != prev.hash == pins[PREV]
 
 
@@ -94,16 +113,27 @@ def test_the_template_technologies_are_transcribed_from_the_catalogue(new):
     assert added == {f"{t}.investment.{p}" for t, _c, p in TD}
     for (tech, catalogue, param), (value, unit, source) in TD.items():
         r = rows[f"{tech}.investment.{param}"]
-        assert (r.technology, r.part, r.basis, r.source_technology, r.parameter) == \
-            (tech, "investment", "per_MW", catalogue, param), r.key
-        assert (r.original_value, r.original_unit, r.source, r.source_url) == \
-            (value, unit, source, TD_URL), r.key
+        assert (r.technology, r.part, r.basis, r.source_technology, r.parameter) == (
+            tech,
+            "investment",
+            "per_MW",
+            catalogue,
+            param,
+        ), r.key
+        assert (r.original_value, r.original_unit, r.source, r.source_url) == (
+            value,
+            unit,
+            source,
+            TD_URL,
+        ), r.key
         assert r.value == pytest.approx(value * FACTOR[unit], rel=1e-12), r.key
-        assert r.price_basis == "real" and r.projection_year == 2030 and not r.illustrative
+        assert (
+            r.price_basis == "real" and r.projection_year == 2030 and not r.illustrative
+        )
         if param == "overnight":
             assert (r.currency, r.currency_year) == ("EUR", 2020), r.key
         hi = min(1.3 * value, 1.0) if param == "efficiency" else 1.3 * value
-        f = FACTOR[unit]                                # ranges are converted with the value
+        f = FACTOR[unit]  # ranges are converted with the value
         assert r.range.low == pytest.approx(round(0.7 * value, 4) * f, rel=1e-9), r.key
         assert r.range.high == pytest.approx(round(hi, 4) * f, rel=1e-9), r.key
         assert r.range.source == "assumed"
@@ -112,4 +142,4 @@ def test_the_template_technologies_are_transcribed_from_the_catalogue(new):
 def test_the_guided_study_still_reads_its_pinned_pack():
     from services.study import library as L
 
-    assert L.PACK_VERSION == "2026-10-26"    # money-year 01: the study reads 2025 money
+    assert L.PACK_VERSION == "2026-10-26"  # money-year 01: the study reads 2025 money

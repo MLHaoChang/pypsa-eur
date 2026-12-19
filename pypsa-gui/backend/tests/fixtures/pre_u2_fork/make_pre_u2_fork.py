@@ -31,6 +31,7 @@ cannot be rebuilt; their sha256 (final U2 gate, U1):
     cd pypsa-gui/backend
     PYTHONPATH=.. python tests/fixtures/pre_u2_fork/make_pre_u2_fork.py
 """
+
 from __future__ import annotations
 
 import json
@@ -61,12 +62,19 @@ def _pre_u2_network(option_id: str):
     meta = dict(n.meta[packs.PACK_META_KEY])
     if packs.BATTERY_NAME in n.storage_units.index:
         hours = float(n.storage_units.at[packs.BATTERY_NAME, "max_hours"])
-        parts = [c for c in n.storage_units.columns if c.startswith(("inv_power_", "inv_energy_"))]
+        parts = [
+            c
+            for c in n.storage_units.columns
+            if c.startswith(("inv_power_", "inv_energy_"))
+        ]
         n.storage_units.drop(columns=parts, inplace=True)
         n.storage_units.loc[packs.BATTERY_NAME, "capital_cost"] = (
-            packs.battery_capital_cost_eur_per_mw(ledger, hours))
-        meta["cost_basis"] = {**meta["cost_basis"],
-                              packs.BATTERY_NAME: "derived_from_two_annuities"}
+            packs.battery_capital_cost_eur_per_mw(ledger, hours)
+        )
+        meta["cost_basis"] = {
+            **meta["cost_basis"],
+            packs.BATTERY_NAME: "derived_from_two_annuities",
+        }
     meta["ledger_version"] = ledger.ledger_version
     n.meta[packs.PACK_META_KEY] = meta
     write_tariff_prices(n, tariff, packs.IMPORT_LINK, packs.EXPORT_LINK)
@@ -87,15 +95,17 @@ def main() -> int:
         cfg = _gs_config(ledger, tariff)
         assert cfg.demand_charge, "the DE seed carries a demand charge"
         if solve:
-            status = run_simulation(cfg, n, threading.RLock(), threading.Event(),
-                                    queue.SimpleQueue())
+            status = run_simulation(
+                cfg, n, threading.RLock(), threading.Event(), queue.SimpleQueue()
+            )
             assert status == ("ok", "optimal"), status
             assert n.meta.get("pypsa_gui_solve_demand_charge"), "F1-B4 record"
         out = HERE / sub
         out.mkdir(exist_ok=True)
         n.export_to_netcdf(str(out / "network.nc"))
-        (out / "solver_config.json").write_text(json.dumps(asdict(cfg), indent=2) + "\n",
-                                                encoding="utf-8")
+        (out / "solver_config.json").write_text(
+            json.dumps(asdict(cfg), indent=2) + "\n", encoding="utf-8"
+        )
         print(sub, option, len(n.snapshots), "snapshots")
     return 0
 

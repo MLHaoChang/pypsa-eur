@@ -28,6 +28,7 @@ disclosures — reads `q`.
 
 Every ★ below names the broken variant it must fail against.
 """
+
 from __future__ import annotations
 
 import math
@@ -49,12 +50,13 @@ FLAG = O.FLAG_COL
 #: The three COPT readings of the LIVE suite's fixture (§0 with `gas` at
 #: 50 MW / marginal cost 20). `smoke/qa_e2e.py::suite_S31` imports these, so
 #: the live rows and the unit pin below can never disagree.
-S31_EUE_PLAIN = 600.6        # the CF and the outage rate, both applied
-S31_EUE_FLAG = 168.0         # the CF alone, the rate zeroed by the flag
-S31_EUE_NAMEPLATE = 441.0    # before 12h: the static CF ignored entirely
+S31_EUE_PLAIN = 600.6  # the CF and the outage rate, both applied
+S31_EUE_FLAG = 168.0  # the CF alone, the rate zeroed by the flag
+S31_EUE_NAMEPLATE = 441.0  # before 12h: the static CF ignored entirely
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────
+
 
 def s0_network(*, flag: bool = False, hours: int = 168) -> pypsa.Network:
     """The §0 fixture, whose three rows are pinned by H3b."""
@@ -65,20 +67,38 @@ def s0_network(*, flag: bool = False, hours: int = 168) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "nuc", bus="b", carrier="nuclear", p_nom=100.0,
-          marginal_cost=5.0, p_max_pu=0.8, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=100.0)
-    n.add("Generator", "gas", bus="b", carrier="gas", p_nom=25.0,
-          marginal_cost=20.0, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=100.0)
+    n.add(
+        "Generator",
+        "nuc",
+        bus="b",
+        carrier="nuclear",
+        p_nom=100.0,
+        marginal_cost=5.0,
+        p_max_pu=0.8,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=100.0,
+    )
+    n.add(
+        "Generator",
+        "gas",
+        bus="b",
+        carrier="gas",
+        p_nom=25.0,
+        marginal_cost=20.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=100.0,
+    )
     O.normalise_flag_column(n)
     if flag:
         n.generators.at["nuc", FLAG] = True
     return n
 
 
-def nine_unit_network(*, cap: float = 300.0, load: float = 600.0,
-                      flag_g0: bool = True) -> pypsa.Network:
+def nine_unit_network(
+    *, cap: float = 300.0, load: float = 600.0, flag_g0: bool = True
+) -> pypsa.Network:
     """Nine units with informative VARYING series (the [0.05, 0.15, 0.35,
     0.45] tile, rolled one hour per unit) — nine profiled units against
     `K_EXACT = 8`, which is what makes the deterministic bucket observable:
@@ -106,9 +126,17 @@ def nine_unit_network(*, cap: float = 300.0, load: float = 600.0,
     cols = {}
     for i in range(9):
         g = f"g{i}"
-        n.add("Generator", g, bus="b", carrier="wind", p_nom=cap,
-              marginal_cost=0.0, outage_rate_value=0.05,
-              outage_rate_basis="EFORd", mttr_hours=100.0)
+        n.add(
+            "Generator",
+            g,
+            bus="b",
+            carrier="wind",
+            p_nom=cap,
+            marginal_cost=0.0,
+            outage_rate_value=0.05,
+            outage_rate_basis="EFORd",
+            mttr_hours=100.0,
+        )
         cols[g] = np.roll(tile, i)
     n.generators_t.p_max_pu = pd.DataFrame(cols, index=n.snapshots)
     O.normalise_flag_column(n)
@@ -124,6 +152,7 @@ def _screen(n):
 
 # ── H1a — the flag, at the one place the rate is resolved ─────────────────
 
+
 def test_H1a_the_flag_zeroes_the_rate_only_where_there_is_something_to_fold():
     """★ H1a. `resolve_outage_params` is the ONE place every consumer reads
     `q` from, so zeroing there resolves both engines and the margin at once.
@@ -135,10 +164,24 @@ def test_H1a_the_flag_zeroes_the_rate_only_where_there_is_something_to_fold():
     `source == "missing"` row.
     """
     n = s0_network(flag=True)
-    n.add("Generator", "firm", bus="b", carrier="nuclear", p_nom=10.0,
-          outage_rate_value=0.07, outage_rate_basis="FOR", mttr_hours=50.0)
-    n.add("Generator", "musttake", bus="b",
-          carrier="unknown_carrier", p_nom=10.0, p_max_pu=0.5)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="nuclear",
+        p_nom=10.0,
+        outage_rate_value=0.07,
+        outage_rate_basis="FOR",
+        mttr_hours=50.0,
+    )
+    n.add(
+        "Generator",
+        "musttake",
+        bus="b",
+        carrier="unknown_carrier",
+        p_nom=10.0,
+        p_max_pu=0.5,
+    )
     O.normalise_flag_column(n)
     n.generators.loc[["firm", "musttake"], FLAG] = True
 
@@ -154,13 +197,31 @@ def test_H1a_the_flag_zeroes_the_rate_only_where_there_is_something_to_fold():
     assert params.at["gas", "rate"] == pytest.approx(0.05)
 
 
-@pytest.mark.parametrize("raw,expect", [
-    (True, True), (np.True_, True), (1, True), (1.0, True), (0.5, True),
-    ("true", True), ("TRUE", True), ("1", True), ("yes", True),
-    (False, False), (np.False_, False), (0, False), (0.0, False),
-    ("false", False), ("False", False), ("", False), ("no", False),
-    (None, False), (float("nan"), False), (float("inf"), False),
-])
+@pytest.mark.parametrize(
+    "raw,expect",
+    [
+        (True, True),
+        (np.True_, True),
+        (1, True),
+        (1.0, True),
+        (0.5, True),
+        ("true", True),
+        ("TRUE", True),
+        ("1", True),
+        ("yes", True),
+        (False, False),
+        (np.False_, False),
+        (0, False),
+        (0.0, False),
+        ("false", False),
+        ("False", False),
+        ("", False),
+        ("no", False),
+        (None, False),
+        (float("nan"), False),
+        (float("inf"), False),
+    ],
+)
 def test_H1a_flag_is_set_is_the_only_reader_and_is_total(raw, expect):
     """★ `bool(nan)` is True, and a bool column that has been through an
     `object` phase can hold a string. One reader, total over everything a
@@ -182,8 +243,13 @@ def test_H1a_the_normaliser_creates_the_column_as_bool():
     assert n.generators[FLAG].dtype == bool
     assert bool(n.generators.at["g", FLAG]) is False
     # And it fixes an already-broken column rather than only creating one.
-    n.generators[FLAG] = pd.Series(["true", ], index=n.generators.index,
-                                   dtype=object)
+    n.generators[FLAG] = pd.Series(
+        [
+            "true",
+        ],
+        index=n.generators.index,
+        dtype=object,
+    )
     O.normalise_flag_column(n)
     assert n.generators[FLAG].dtype == bool
     assert bool(n.generators.at["g", FLAG]) is True
@@ -195,8 +261,9 @@ def test_H1a_the_normaliser_repairs_a_float_column():
     helper's own bite is `test_H1b_an_older_saves_float_column_loads_as_bool`
     below."""
     n = s0_network()
-    n.generators[FLAG] = pd.Series([1.0, 0.0], index=n.generators.index,
-                                   dtype="float64")
+    n.generators[FLAG] = pd.Series(
+        [1.0, 0.0], index=n.generators.index, dtype="float64"
+    )
     O.normalise_flag_column(n)
     assert n.generators[FLAG].dtype == bool
     assert list(n.generators[FLAG]) == [True, False]
@@ -214,8 +281,9 @@ def test_H1b_an_older_saves_float_column_loads_as_bool(tmp_path):
     loads back `float64` and every later write keeps it that way.
     """
     n = s0_network()
-    n.generators[FLAG] = pd.Series([1.0, 0.0], index=n.generators.index,
-                                   dtype="float64")
+    n.generators[FLAG] = pd.Series(
+        [1.0, 0.0], index=n.generators.index, dtype="float64"
+    )
     path = tmp_path / "older_save.nc"
     n.export_to_netcdf(str(path))
 
@@ -227,6 +295,7 @@ def test_H1b_an_older_saves_float_column_loads_as_bool(tmp_path):
 
 
 # ── H2a — the reserve margin moves with it ────────────────────────────────
+
 
 def test_H2a_the_margin_derate_reads_080_with_the_flag_and_076_without():
     """★ H2a. The margin's derate is `(1 - q) x avail`, and it reads `q`
@@ -248,6 +317,7 @@ def test_H2a_the_margin_derate_reads_080_with_the_flag_and_076_without():
 
 
 # ── H2b — a rate-zero PROFILED unit leaves the mixture, and nothing else ──
+
 
 def test_H2b_a_rate_zero_profiled_unit_gets_its_own_bucket():
     """★ H2b. `split_fleet` gated on `profile is None` alone, so a flagged
@@ -274,8 +344,12 @@ def test_H2b_a_rate_zero_profiled_unit_gets_its_own_bucket():
     residual = C.fleet_and_residual(n)[1]
     weights = C.fleet_and_residual(n)[2]
     dist = C.build_copt([u for u in units if u.profile is None], delta_mw=1.0)
-    ref = C.hourly_adequacy(dist, residual, weights=weights,
-                            mixed=tuple(u for u in units if u.profile is not None))
+    ref = C.hourly_adequacy(
+        dist,
+        residual,
+        weights=weights,
+        mixed=tuple(u for u in units if u.profile is not None),
+    )
     assert out["metrics"]["lole_hours"] == pytest.approx(ref["lole_hours"], abs=1e-9)
     assert out["metrics"]["eue_mwh"] == pytest.approx(ref["eue_mwh"], abs=1e-9)
 
@@ -317,20 +391,22 @@ def test_H2b_the_bucket_survives_the_multi_period_merge():
     # Give one unit a build year so `screening_analysis` takes the per-block
     # path; the flagged unit is untouched by it.
     idx = pd.MultiIndex.from_arrays(
-        [np.where(np.arange(168) < 84, 2030, 2035),
-         n.snapshots],
-        names=["period", "timestep"])
+        [np.where(np.arange(168) < 84, 2030, 2035), n.snapshots],
+        names=["period", "timestep"],
+    )
     n.snapshots = idx
     n.investment_periods = [2030, 2035]
     n.generators.loc["g5", "build_year"] = 2035
 
     units, out = _screen(n)
-    assert any(u.capacity_series is not None for u in units), \
+    assert any(u.capacity_series is not None for u in units), (
         "fixture must take the per-block path"
+    )
     assert [u.name for u in out["split"].deterministic] == ["g0"]
 
 
 # ── H2c — a flagged CONSTANT series, the case the v6 narrowing creates ────
+
 
 def test_H2c_a_flagged_constant_series_unit_lands_in_the_bucket():
     """★ H2c. v6 folds the STATIC cell only; a constant SERIES is left alone
@@ -343,7 +419,8 @@ def test_H2c_a_flagged_constant_series_unit_lands_in_the_bucket():
     """
     n = s0_network(flag=True)
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"nuc": np.full(len(n.snapshots), 0.8)}, index=n.snapshots)
+        {"nuc": np.full(len(n.snapshots), 0.8)}, index=n.snapshots
+    )
     units, out = _screen(n)
 
     nuc = next(u for u in units if u.name == "nuc")
@@ -356,6 +433,7 @@ def test_H2c_a_flagged_constant_series_unit_lands_in_the_bucket():
 
 
 # ── H3 — the engines apply a static CF ────────────────────────────────────
+
 
 def test_H3b_the_three_rows_of_the_premise_table():
     """★ H3b. The §0 table, by hand. Unflagged: the CF and the rate are both
@@ -387,6 +465,7 @@ def test_H3a_a_static_CF_equals_a_scaled_capacity_equals_a_constant_series():
     Bite (verified): drop the capacity scaling — the static route reads the
     nameplate answer.
     """
+
     def by_static(cf):
         n = s0_network()
         n.generators.at["nuc", "p_max_pu"] = cf
@@ -402,7 +481,8 @@ def test_H3a_a_static_CF_equals_a_scaled_capacity_equals_a_constant_series():
         n = s0_network()
         n.generators.at["nuc", "p_max_pu"] = 1.0
         n.generators_t.p_max_pu = pd.DataFrame(
-            {"nuc": np.full(len(n.snapshots), cf)}, index=n.snapshots)
+            {"nuc": np.full(len(n.snapshots), cf)}, index=n.snapshots
+        )
         return _screen(n)[1]["metrics"]
 
     on_grid = [by_static(0.8), by_capacity(0.8), by_series(0.8)]
@@ -441,15 +521,26 @@ def test_H3c_the_fold_scales_the_per_period_capacity_series_too():
     n = pypsa.Network()
     idx = pd.MultiIndex.from_product(
         [[2030, 2035], pd.date_range("2030-01-01", periods=2, freq="h")],
-        names=["period", "timestep"])
+        names=["period", "timestep"],
+    )
     n.set_snapshots(idx)
     n.investment_periods = [2030, 2035]
     n.add("Carrier", "nuclear")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "nuc", bus="b", carrier="nuclear", p_nom=100.0,
-          p_max_pu=0.8, build_year=2035, lifetime=30,
-          outage_rate_value=0.05, outage_rate_basis="EFORd", mttr_hours=100.0)
+    n.add(
+        "Generator",
+        "nuc",
+        bus="b",
+        carrier="nuclear",
+        p_nom=100.0,
+        p_max_pu=0.8,
+        build_year=2035,
+        lifetime=30,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=100.0,
+    )
 
     unit = next(u for u in C.fleet_and_residual(n)[0] if u.name == "nuc")
     assert unit.capacity_mw == pytest.approx(80.0)
@@ -474,8 +565,8 @@ def test_H3d_the_must_take_branch_applies_the_static_exactly_once():
     n.add("Generator", "pv", bus="b", carrier="solar", p_nom=50.0, p_max_pu=0.4)
 
     units, residual, _w = C.fleet_and_residual(n)
-    assert units == []                       # no occurrence data: must-take
-    assert list(residual.values) == pytest.approx([80.0] * 4)   # 100 - 0.4x50
+    assert units == []  # no occurrence data: must-take
+    assert list(residual.values) == pytest.approx([80.0] * 4)  # 100 - 0.4x50
 
 
 def test_H3e_an_all_ones_column_supersedes_the_static_and_blocks_the_fold():
@@ -494,12 +585,13 @@ def test_H3e_an_all_ones_column_supersedes_the_static_and_blocks_the_fold():
 
     n = s0_network()
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"nuc": np.ones(len(n.snapshots))}, index=n.snapshots)
+        {"nuc": np.ones(len(n.snapshots))}, index=n.snapshots
+    )
 
     unit = next(u for u in C.fleet_and_residual(n)[0] if u.name == "nuc")
     assert unit.capacity_mw == pytest.approx(100.0)
     assert unit.folded_constant is None
-    assert unit.profile is None              # all-ones is not informative
+    assert unit.profile is None  # all-ones is not informative
 
     facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))
     row = next(r for r in facts["stash"]["assets"] if r["name"] == "nuc")
@@ -518,6 +610,7 @@ def test_S31_the_live_suites_fixture_and_its_three_hand_values():
     Bite (verified): drop the capacity scaling — S31.2 reads the 441.0
     nameplate row.
     """
+
     def fixture(flag: bool) -> pypsa.Network:
         n = s0_network(flag=flag)
         n.generators.at["gas", "p_nom"] = 50.0
@@ -534,15 +627,18 @@ def test_S31_the_live_suites_fixture_and_its_three_hand_values():
 
     # And the row 12h replaced: the same fleet read at nameplate.
     from dataclasses import replace
+
     units, residual, w = C.fleet_and_residual(fixture(False))
-    units = [replace(u, capacity_mw=100.0, folded_constant=None)
-             if u.name == "nuc" else u for u in units]
-    before = C.screening_analysis(units, residual, weights=w,
-                                  voll=0.0)["metrics"]
+    units = [
+        replace(u, capacity_mw=100.0, folded_constant=None) if u.name == "nuc" else u
+        for u in units
+    ]
+    before = C.screening_analysis(units, residual, weights=w, voll=0.0)["metrics"]
     assert before["eue_mwh"] == pytest.approx(S31_EUE_NAMEPLATE, abs=1e-4)
 
 
 # ── shipped-code review: three defects the plan's own rules imply ────────
+
 
 def test_R1_a_flagged_unit_behind_an_all_ones_column_keeps_its_rate():
     """★ Shipped-code review, finding 1 (SERIOUS). H2's third condition says
@@ -571,12 +667,17 @@ def test_R1_a_flagged_unit_behind_an_all_ones_column_keeps_its_rate():
     def read(flag: bool):
         n = s0_network(flag=flag)
         n.generators_t.p_max_pu = pd.DataFrame(
-            {"nuc": np.ones(len(n.snapshots))}, index=n.snapshots)
+            {"nuc": np.ones(len(n.snapshots))}, index=n.snapshots
+        )
         rate = float(O.resolve_outage_params(n, "generators").at["nuc", "rate"])
         m = _screen(n)[1]["metrics"]
-        row = next(r for r in reserve_margin_facts(
-            n, SolverConfig(reserve_margin=0.1))["stash"]["assets"]
-            if r["name"] == "nuc")
+        row = next(
+            r
+            for r in reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))["stash"][
+                "assets"
+            ]
+            if r["name"] == "nuc"
+        )
         codes = {i.code for i in V.__dict__["_check_profiled_occurrence_units"](n)}
         return rate, m, row["derate"], codes
 
@@ -615,11 +716,16 @@ def test_R2_a_static_above_one_is_not_folded_so_the_margin_still_agrees(static):
     assert unit.capacity_mw == pytest.approx(100.0)
     assert unit.folded_constant is None
 
-    row = next(r for r in reserve_margin_facts(
-        n, SolverConfig(reserve_margin=0.1))["stash"]["assets"]
-        if r["name"] == "nuc")
+    row = next(
+        r
+        for r in reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))["stash"][
+            "assets"
+        ]
+        if r["name"] == "nuc"
+    )
     assert unit.capacity_mw * (1.0 - 0.05) == pytest.approx(
-        row["derate"] * 100.0, abs=1e-9)
+        row["derate"] * 100.0, abs=1e-9
+    )
 
 
 def test_R3_a_negative_static_folds_to_zero_and_copt_still_serves():
@@ -645,13 +751,18 @@ def test_R3_a_negative_static_folds_to_zero_and_copt_still_serves():
     assert unit.folded_constant == pytest.approx(0.0)
 
     _install(n)
-    out = R.get_copt()                      # a 500 before the first fix
+    out = R.get_copt()  # a 500 before the first fix
     assert out["metrics"]["eue_mwh"] >= 0.0
     # …and the margin reads the same 0 MW (its clamp), so the two agree.
     from services.solver_service import SolverConfig, reserve_margin_facts
-    row = next(r for r in reserve_margin_facts(
-        n, SolverConfig(reserve_margin=0.1))["stash"]["assets"]
-        if r["name"] == "nuc")
+
+    row = next(
+        r
+        for r in reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))["stash"][
+            "assets"
+        ]
+        if r["name"] == "nuc"
+    )
     assert row["derate"] * 100.0 == pytest.approx(0.0, abs=1e-9)
 
 
@@ -681,23 +792,32 @@ def test_R6_preflight_skips_the_second_walk_when_no_flag_is_set():
     flagged unit is still named when a flag IS set) rather than a timing.
     """
     quiet = s0_network()
-    assert FLAG in quiet.generators.columns          # the column always exists
+    assert FLAG in quiet.generators.columns  # the column always exists
     assert not any(O.flag_is_set(v) for v in quiet.generators[FLAG])
     codes = {i.code for i in V.__dict__["_check_profiled_occurrence_units"](quiet)}
     assert "outages_folded_into_availability_ignored" not in codes
 
     # One flag set anywhere re-enables it, so the guard cannot hide a unit.
     loud = s0_network()
-    loud.add("Generator", "farm", bus="b", carrier="unknown_carrier",
-             p_nom=10.0, p_max_pu=0.5)
+    loud.add(
+        "Generator",
+        "farm",
+        bus="b",
+        carrier="unknown_carrier",
+        p_nom=10.0,
+        p_max_pu=0.5,
+    )
     O.normalise_flag_column(loud)
     loud.generators.at["farm", FLAG] = True
-    msg = _codes(V.__dict__["_check_profiled_occurrence_units"](loud),
-                 "outages_folded_into_availability_ignored")
+    msg = _codes(
+        V.__dict__["_check_profiled_occurrence_units"](loud),
+        "outages_folded_into_availability_ignored",
+    )
     assert "farm" in msg, msg
 
 
 # ── H4 — preflight tells the truth again ─────────────────────────────────
+
 
 def _codes(issues, code):
     return " ".join(i.message for i in issues if i.code == code)
@@ -711,8 +831,9 @@ def test_H4a_the_retired_code_is_gone_everywhere():
 
     for n in (s0_network(), s0_network(flag=True), nine_unit_network()):
         issues = V.validate_for_run(n, SolverConfig())
-        assert not [i for i in issues
-                    if i.code == "static_p_max_pu_not_applied"], issues
+        assert not [i for i in issues if i.code == "static_p_max_pu_not_applied"], (
+            issues
+        )
 
 
 def test_H4a_the_fold_population_is_told_both_are_applied_and_named_the_flag():
@@ -729,8 +850,11 @@ def test_H4a_the_fold_population_is_told_both_are_applied_and_named_the_flag():
     msg = _codes(issues, "availability_may_include_outages")
     assert "nuc" in msg and "gas" not in msg.split(":")[1].split(".")[0], msg
     assert "p_max_pu_includes_outages" in msg, msg
-    assert all(i.severity == "warning" for i in issues
-               if i.code == "availability_may_include_outages")
+    assert all(
+        i.severity == "warning"
+        for i in issues
+        if i.code == "availability_may_include_outages"
+    )
 
 
 def test_H4b_a_flagged_unit_gets_one_sentence_not_two():
@@ -743,7 +867,8 @@ def test_H4b_a_flagged_unit_gets_one_sentence_not_two():
     """
     n = s0_network(flag=True)
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"nuc": np.tile([0.6, 0.9], len(n.snapshots) // 2)}, index=n.snapshots)
+        {"nuc": np.tile([0.6, 0.9], len(n.snapshots) // 2)}, index=n.snapshots
+    )
     issues = V.__dict__["_check_profiled_occurrence_units"](n)
     named = [i.code for i in issues if "nuc" in i.message]
     assert named == ["outages_folded_into_availability"], named
@@ -764,13 +889,21 @@ def test_H4c_the_ignored_variant_is_reachable_at_both_routes(shape):
         n.generators.at["nuc", FLAG] = True
         who = "nuc"
     else:
-        n.add("Generator", "farm", bus="b", carrier="unknown_carrier",
-              p_nom=10.0, p_max_pu=0.5)
+        n.add(
+            "Generator",
+            "farm",
+            bus="b",
+            carrier="unknown_carrier",
+            p_nom=10.0,
+            p_max_pu=0.5,
+        )
         O.normalise_flag_column(n)
         n.generators.at["farm", FLAG] = True
         who = "farm"
-    msg = _codes(V.__dict__["_check_profiled_occurrence_units"](n),
-                 "outages_folded_into_availability_ignored")
+    msg = _codes(
+        V.__dict__["_check_profiled_occurrence_units"](n),
+        "outages_folded_into_availability_ignored",
+    )
     assert who in msg, msg
 
 
@@ -785,7 +918,8 @@ def test_H4c_an_unflagged_constant_series_unit_is_still_named():
     """
     n = s0_network()
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"nuc": np.full(len(n.snapshots), 0.4)}, index=n.snapshots)
+        {"nuc": np.full(len(n.snapshots), 0.4)}, index=n.snapshots
+    )
     issues = V.__dict__["_check_profiled_occurrence_units"](n)
     assert "nuc" in _codes(issues, "profile_and_outage_modelled")
 
@@ -795,14 +929,17 @@ def test_H4c_the_modelled_message_names_the_flag_not_a_false_remedy():
     carrier-default unit cannot do. It names the flag instead."""
     n = s0_network()
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"nuc": np.tile([0.6, 0.9], len(n.snapshots) // 2)}, index=n.snapshots)
-    msg = _codes(V.__dict__["_check_profiled_occurrence_units"](n),
-                 "profile_and_outage_modelled")
+        {"nuc": np.tile([0.6, 0.9], len(n.snapshots) // 2)}, index=n.snapshots
+    )
+    msg = _codes(
+        V.__dict__["_check_profiled_occurrence_units"](n), "profile_and_outage_modelled"
+    )
     assert "p_max_pu_includes_outages" in msg, msg
     assert "Remove the outage rate" not in msg, msg
 
 
 # ── H4d — the payloads say it too ────────────────────────────────────────
+
 
 def test_H4d_copt_carries_folded_and_deterministic_units():
     """★ H4d. Driven through `routers.results.get_copt` — the SHIPPED payload,
@@ -829,7 +966,8 @@ def test_H4d_copt_carries_folded_and_deterministic_units():
     out = R.get_copt()
     fleet = out["fleet"]
     assert fleet["folded_units"] == [
-        {"name": "nuc", "folded_constant": 0.8, "source": "static"}]
+        {"name": "nuc", "folded_constant": 0.8, "source": "static"}
+    ]
     assert fleet["deterministic_units"] == ["nuc"]
     # …and the unflagged twin, whose rate is 0.05, is in neither list.
     _install(s0_network(flag=False))
@@ -853,7 +991,8 @@ def test_H4d_copt_lists_survive_the_multi_period_path():
     n = nine_unit_network()
     n.snapshots = pd.MultiIndex.from_arrays(
         [np.where(np.arange(168) < 84, 2030, 2035), n.snapshots],
-        names=["period", "timestep"])
+        names=["period", "timestep"],
+    )
     n.investment_periods = [2030, 2035]
     n.generators.loc["g5", "build_year"] = 2035
     _install(n)
@@ -864,7 +1003,8 @@ def test_H4d_copt_lists_survive_the_multi_period_path():
 
 
 def test_H4d_mc_lists_are_disjoint_and_profile_units_stays_true(
-        client, install_network):
+    client, install_network
+):
     """★ H4d. Driven through `POST /api/results/mc` — the SHIPPED payload.
     `/mc` never calls `split_fleet` and builds `profile_units` as "every unit
     with a profile", so a deterministic unit would stay in a list whose
@@ -915,19 +1055,22 @@ def test_H4d_reserve_margin_does_not_list_a_rate_zero_unit_as_carrier_default():
         n.add("Carrier", "coal")
         n.add("Bus", "b", carrier="AC", country="AA")
         n.add("Load", "l", bus="b", p_set=100.0)
-        n.add("Generator", "lib", bus="b", carrier="coal", p_nom=100.0,
-              p_max_pu=0.8)          # NO typed rate: the carrier library fills it
+        n.add(
+            "Generator", "lib", bus="b", carrier="coal", p_nom=100.0, p_max_pu=0.8
+        )  # NO typed rate: the carrier library fills it
         O.normalise_flag_column(n)
         if flag:
             n.generators.at["lib", FLAG] = True
-        return reserve_margin_facts(
-            n, SolverConfig(reserve_margin=0.1))["carrier_default"]
+        return reserve_margin_facts(n, SolverConfig(reserve_margin=0.1))[
+            "carrier_default"
+        ]
 
     assert carrier_default(False) == ["lib"]
     assert carrier_default(True) == []
 
 
 # ── H6 — the MC snapshot hash moves with the flag ────────────────────────
+
 
 def test_H6_snapshot_hash_differs_across_a_flag_flip():
     """★ H6. The flag changes NOTHING else about a unit — same capacity, same
@@ -948,6 +1091,7 @@ def test_H6_snapshot_hash_differs_across_a_flag_flip():
 
 
 # ── H1b — the data model, every path the reviews broke ───────────────────
+
 
 def _install(n):
     PyPSAService.set_network(n, allow_during_study=True)
@@ -970,8 +1114,9 @@ def test_H1b_bulk_creates_the_column_on_a_frame_that_never_had_one():
     del live.generators[FLAG]
     assert FLAG not in live.generators.columns
 
-    N.bulk_update({"component_class": "Generator", "names": ["nuc"],
-                   "updates": {FLAG: True}})
+    N.bulk_update(
+        {"component_class": "Generator", "names": ["nuc"], "updates": {FLAG: True}}
+    )
     got = PyPSAService.get_network().generators
     assert got[FLAG].dtype == bool
     assert bool(got.at["nuc", FLAG]) is True
@@ -996,8 +1141,9 @@ def test_H1b_bulk_normalises_a_solve_shaped_column_BEFORE_the_dispatch():
     live.generators[FLAG] = live.generators[FLAG].astype(object)
     assert live.generators[FLAG].dtype == object
 
-    N.bulk_update({"component_class": "Generator", "names": ["nuc"],
-                   "updates": {FLAG: True}})
+    N.bulk_update(
+        {"component_class": "Generator", "names": ["nuc"], "updates": {FLAG: True}}
+    )
     got = PyPSAService.get_network().generators
     assert got[FLAG].dtype == bool, got[FLAG].dtype
     # The bite stores the STRING 'True' in an object column. Both halves are
@@ -1006,23 +1152,34 @@ def test_H1b_bulk_normalises_a_solve_shaped_column_BEFORE_the_dispatch():
     assert bool(got.at["nuc", FLAG]) is True
 
 
-@pytest.mark.parametrize("sent,expect", [
-    (False, False), ("false", False), ("True", True), (True, True), (None, False),
-])
+@pytest.mark.parametrize(
+    "sent,expect",
+    [
+        (False, False),
+        ("false", False),
+        ("True", True),
+        (True, True),
+        (None, False),
+    ],
+)
 def test_H1b_bulk_writes_every_accepted_shape_as_a_bool(sent, expect):
     """★ H1b. The bite is on the DTYPE, not the value."""
     _install(s0_network(flag=True))
-    N.bulk_update({"component_class": "Generator", "names": ["nuc"],
-                   "updates": {FLAG: sent}})
+    N.bulk_update(
+        {"component_class": "Generator", "names": ["nuc"], "updates": {FLAG: sent}}
+    )
     got = PyPSAService.get_network().generators
     assert got[FLAG].dtype == bool
     assert bool(got.at["nuc", FLAG]) is expect
 
 
-@pytest.mark.parametrize("cls,comp,name,col,expect", [
-    ("Generator", "generators", "nuc", "committable", False),
-    ("Generator", "generators", "nuc", "p_nom_extendable", False),
-])
+@pytest.mark.parametrize(
+    "cls,comp,name,col,expect",
+    [
+        ("Generator", "generators", "nuc", "committable", False),
+        ("Generator", "generators", "nuc", "p_nom_extendable", False),
+    ],
+)
 def test_H1b_a_null_bool_clears_to_the_class_default(cls, comp, name, col, expect):
     """★ H1b. The bulk editor sends `null` for a blank cell, and each of
     these was a reachable 500: `df.loc[...] = None` upcasts the column to
@@ -1031,8 +1188,7 @@ def test_H1b_a_null_bool_clears_to_the_class_default(cls, comp, name, col, expec
     Bite (verified): restore `bool(value) if value is not None else value`.
     """
     _install(s0_network())
-    N.bulk_update({"component_class": cls, "names": [name],
-                   "updates": {col: None}})
+    N.bulk_update({"component_class": cls, "names": [name], "updates": {col: None}})
     got = getattr(PyPSAService.get_network(), comp)
     assert got[col].dtype == bool
     assert bool(got.at[name, col]) is expect
@@ -1055,8 +1211,9 @@ def test_H1b_link_cyclic_delay_clears_to_TRUE_from_the_metadata():
     n.links.at["lk", "cyclic_delay"] = False
     _install(n)
 
-    N.bulk_update({"component_class": "Link", "names": ["lk"],
-                   "updates": {"cyclic_delay": None}})
+    N.bulk_update(
+        {"component_class": "Link", "names": ["lk"], "updates": {"cyclic_delay": None}}
+    )
     assert bool(PyPSAService.get_network().links.at["lk", "cyclic_delay"]) is True
 
 
@@ -1077,8 +1234,13 @@ def test_H1b_a_null_active_is_422_and_says_why():
     _install(n)
 
     with pytest.raises(HTTPException) as exc:
-        N.bulk_update({"component_class": "Generator", "names": ["nuc"],
-                       "updates": {"active": None}})
+        N.bulk_update(
+            {
+                "component_class": "Generator",
+                "names": ["nuc"],
+                "updates": {"active": None},
+            }
+        )
     assert exc.value.status_code == 422
     assert "true" in exc.value.detail and "false" in exc.value.detail
     assert bool(PyPSAService.get_network().generators.at["nuc", "active"]) is False
@@ -1095,9 +1257,12 @@ def test_H1b_an_explicit_null_PUT_is_200_and_reads_false():
 
     g = GeneratorCreate(name="x", bus="b", p_max_pu_includes_outages=None)
     assert g.p_max_pu_includes_outages is False
-    assert GeneratorCreate(
-        name="x", bus="b", p_max_pu_includes_outages=True
-    ).p_max_pu_includes_outages is True
+    assert (
+        GeneratorCreate(
+            name="x", bus="b", p_max_pu_includes_outages=True
+        ).p_max_pu_includes_outages
+        is True
+    )
 
 
 def test_H1b_a_solve_shaped_column_still_exports(tmp_path):

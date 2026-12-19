@@ -7,6 +7,7 @@ per-period aggregation in cost_breakdown". Economics is built from
 Capacity walk restricted links to extendable ones, so a NON-extendable link
 carrying a capital_cost was counted by one view and not the other.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -32,19 +33,25 @@ def _network_with_fixed_costly_link() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Carrier", "dc")
     n.add("Load", "L", bus="B", p_set=50.0)
-    n.add("Generator", "g", bus="A", carrier="gas", p_nom=500.0,
-          marginal_cost=10.0)
+    n.add("Generator", "g", bus="A", carrier="gas", p_nom=500.0, marginal_cost=10.0)
     # The asset under test: fixed size, real capital_cost.
-    n.add("Link", "DC", bus0="A", bus1="B", carrier="dc",
-          p_nom=200.0, p_nom_extendable=False, efficiency=1.0,
-          capital_cost=90_000.0)
+    n.add(
+        "Link",
+        "DC",
+        bus0="A",
+        bus1="B",
+        carrier="dc",
+        p_nom=200.0,
+        p_nom_extendable=False,
+        efficiency=1.0,
+        capital_cost=90_000.0,
+    )
     return n
 
 
 def _capacity_tab_capex(n) -> float:
     pcc = _periodized_lookup(n)
-    per_carrier = _compute_total_annuitised_capex(
-        n, [], False, {}, pcc)
+    per_carrier = _compute_total_annuitised_capex(n, [], False, {}, pcc)
     return sum(v["total"] for v in per_carrier.values())
 
 

@@ -21,6 +21,7 @@ Two surfaces did not:
   very next request got the OLD project back: a 200 describing a network nobody
   could see. Measured: import 1 bus over 3, GET /network/buses, 3 buses.
 """
+
 from __future__ import annotations
 
 import base64
@@ -32,13 +33,19 @@ import pypsa
 import pytest
 
 from services import chat_service, chat_tools
+
 # AUTO_APPROVE_TIERS lives in harness.confirm; patch it there, not via the
 # chat_service alias (tests/test_harness_layout.py's tripwire).
 from harness import confirm as harness_confirm
 from services.pypsa_service import PyPSAService
 from tests.test_chat_e2e import (
-    FakeAnthropicClient, _FakeFinalMessage, _FakeUsage, _text_block,
-    _text_event, _tool_use_block, _tool_use_event,
+    FakeAnthropicClient,
+    _FakeFinalMessage,
+    _FakeUsage,
+    _text_block,
+    _text_event,
+    _tool_use_block,
+    _tool_use_event,
 )
 
 
@@ -64,12 +71,16 @@ def _three_bus():
 
 @pytest.fixture
 def auto_approve(monkeypatch):
-    monkeypatch.setattr(harness_confirm, "AUTO_APPROVE_TIERS",
-                        frozenset({"write", "destructive"}))
+    monkeypatch.setattr(
+        harness_confirm, "AUTO_APPROVE_TIERS", frozenset({"write", "destructive"})
+    )
 
 
 def test_a_chat_import_rebinds_the_turn_instead_of_stopping_it(
-    tmp_projects_dir, install_network, auto_approve, monkeypatch,
+    tmp_projects_dir,
+    install_network,
+    auto_approve,
+    monkeypatch,
 ):
     install_network(_three_bus(), name="X")
     seen: list[list[str]] = []
@@ -80,22 +91,36 @@ def test_a_chat_import_rebinds_the_turn_instead_of_stopping_it(
         return real_list(**kwargs)
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "list_components", _list)
-    imp = {"bytes_b64": base64.b64encode(_nc_bytes("IMP0")).decode(),
-           "filename": "other.nc"}
+    imp = {
+        "bytes_b64": base64.b64encode(_nc_bytes("IMP0")).decode(),
+        "filename": "other.nc",
+    }
     lst = {"component_class": "Bus"}
-    client = FakeAnthropicClient([
-        ([_tool_use_event("tu-i", "import_network_nc", imp),
-          _tool_use_event("tu-l", "list_components", lst)],
-         _FakeFinalMessage(content=[
-             _tool_use_block("tu-i", "import_network_nc", imp),
-             _tool_use_block("tu-l", "list_components", lst)],
-             usage=_FakeUsage())),
-        ([_text_event("ok.")],
-         _FakeFinalMessage(content=[_text_block("ok.")], usage=_FakeUsage())),
-    ])
+    client = FakeAnthropicClient(
+        [
+            (
+                [
+                    _tool_use_event("tu-i", "import_network_nc", imp),
+                    _tool_use_event("tu-l", "list_components", lst),
+                ],
+                _FakeFinalMessage(
+                    content=[
+                        _tool_use_block("tu-i", "import_network_nc", imp),
+                        _tool_use_block("tu-l", "list_components", lst),
+                    ],
+                    usage=_FakeUsage(),
+                ),
+            ),
+            (
+                [_text_event("ok.")],
+                _FakeFinalMessage(content=[_text_block("ok.")], usage=_FakeUsage()),
+            ),
+        ]
+    )
 
-    events = list(chat_service.run_turn(
-        chat_service.ChatSession(), "import it", client=client))
+    events = list(
+        chat_service.run_turn(chat_service.ChatSession(), "import it", client=client)
+    )
 
     kinds = [p.get("error_kind") for ev, p in events if ev in ("error", "tool_error")]
     assert "project_switched_mid_turn" not in kinds, (
@@ -113,9 +138,14 @@ def test_a_chat_import_rebinds_the_turn_instead_of_stopping_it(
 def test_every_raw_import_tool_is_a_rebinding_tool():
     """The four raw imports, the bundle and the template all switch the
     binding; a tool that does so without being listed stops the turn."""
-    expected = {"import_network_nc", "import_csv_bundle", "import_excel",
-                "import_matpower", "import_project_bundle",
-                "create_project_from_template"}
+    expected = {
+        "import_network_nc",
+        "import_csv_bundle",
+        "import_excel",
+        "import_matpower",
+        "import_project_bundle",
+        "create_project_from_template",
+    }
     missing = expected - set(chat_service.PROJECT_REBINDING_TOOLS)
     assert not missing, f"not treated as rebinds: {sorted(missing)}"
 
@@ -158,6 +188,7 @@ def test_an_http_import_is_what_the_next_request_sees(on_project_x):
 
 def _csv_zip_bytes(*buses: str) -> bytes:
     import zipfile
+
     n = pypsa.Network()
     for b in buses:
         n.add("Bus", b)
@@ -172,6 +203,7 @@ def _csv_zip_bytes(*buses: str) -> bytes:
 
 def _xlsx_bytes(*buses: str) -> bytes:
     import openpyxl
+
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "buses"
@@ -185,18 +217,27 @@ def _xlsx_bytes(*buses: str) -> bytes:
 
 def _matpower_bytes() -> bytes:
     # One MATPOWER bus numbered 7 becomes PyPSA bus "bus_7".
-    return (b"function mpc = x\nmpc.baseMVA = 100;\n"
-            b"mpc.bus = [\n7 3 0 0 0 0 1 1 0 1 1 1.1 0.9;\n];\n")
+    return (
+        b"function mpc = x\nmpc.baseMVA = 100;\n"
+        b"mpc.bus = [\n7 3 0 0 0 0 1 1 0 1 1 1.1 0.9;\n];\n"
+    )
 
 
-@pytest.mark.parametrize("route, data, name, expected", [
-    ("netcdf", lambda: _nc_bytes("IMP0"), "other.nc", ["IMP0"]),
-    ("csv", lambda: _csv_zip_bytes("IMP0"), "other.zip", ["IMP0"]),
-    ("excel", lambda: _xlsx_bytes("IMP0"), "other.xlsx", ["IMP0"]),
-    ("matpower", _matpower_bytes, "other.m", ["bus_7"]),
-])
+@pytest.mark.parametrize(
+    "route, data, name, expected",
+    [
+        ("netcdf", lambda: _nc_bytes("IMP0"), "other.nc", ["IMP0"]),
+        ("csv", lambda: _csv_zip_bytes("IMP0"), "other.zip", ["IMP0"]),
+        ("excel", lambda: _xlsx_bytes("IMP0"), "other.xlsx", ["IMP0"]),
+        ("matpower", _matpower_bytes, "other.m", ["bus_7"]),
+    ],
+)
 def test_every_http_import_is_what_the_next_request_sees(
-    on_project_x, route, data, name, expected,
+    on_project_x,
+    route,
+    data,
+    name,
+    expected,
 ):
     """OPEN-ITEMS 12: each of the four raw imports, not only NetCDF, must move
     the session off the project it imported over."""
@@ -228,7 +269,9 @@ def test_a_refused_import_leaves_the_session_on_its_project(on_project_x):
 
 
 def test_the_chat_import_tool_moves_the_acting_sessions_pointer(
-    on_project_x, _auth_db, seeded_identity,
+    on_project_x,
+    _auth_db,
+    seeded_identity,
 ):
     """The chat wrapper calls the async route directly, so it must supply the
     acting db and session itself — otherwise the route gets `Depends`
@@ -241,10 +284,12 @@ def test_the_chat_import_tool_moves_the_acting_sessions_pointer(
     client = on_project_x
     _engine, session_local = _auth_db
     with session_local() as db:
-        row = (db.query(SessionRow)
-               .filter(SessionRow.user_id == uuid.UUID(str(seeded_identity["user_id"])))
-               .filter(SessionRow.active_project_id.isnot(None))
-               .one())
+        row = (
+            db.query(SessionRow)
+            .filter(SessionRow.user_id == uuid.UUID(str(seeded_identity["user_id"])))
+            .filter(SessionRow.active_project_id.isnot(None))
+            .one()
+        )
         # Bound exactly as `deps.bind_active_project` binds a request, which is
         # what a chat turn's tools run inside.
         ctx, slot = active_project.resolve_for_session(db, row)
@@ -259,7 +304,8 @@ def test_the_chat_import_tool_moves_the_acting_sessions_pointer(
     chat_tools.set_acting_session(session_id)
     try:
         chat_tools.import_network_nc(
-            base64.b64encode(_nc_bytes("IMP0")).decode(), "other.nc")
+            base64.b64encode(_nc_bytes("IMP0")).decode(), "other.nc"
+        )
     finally:
         chat_tools.set_acting_user(None)
         chat_tools.set_acting_session(None)

@@ -15,6 +15,7 @@ description is the tier the confirm machinery reads; and each wrapper's
 `as _h` import resolves (the AST scan in test_chat_tools_imports.py runs over
 the whole module — these tests add the behavioural coverage).
 """
+
 from __future__ import annotations
 
 import time
@@ -52,8 +53,9 @@ def _wind_network() -> pypsa.Network:
     n.set_snapshots(idx)
     n.add("Bus", "B1", x=8.0, y=50.0)
     n.add("Carrier", "wind")
-    n.add("Generator", "g_wind", bus="B1", carrier="wind", p_nom=100.0,
-          marginal_cost=0.0)
+    n.add(
+        "Generator", "g_wind", bus="B1", carrier="wind", p_nom=100.0, marginal_cost=0.0
+    )
     return n
 
 
@@ -61,14 +63,16 @@ def _wind_network() -> pypsa.Network:
 def wind_project(client, install_network):
     """A saved project whose foreground ctx holds one wind generator."""
     install_network(_wind_network())
-    resp = client.post("/api/projects/Chat Farm",
-                       params={"force": True, "rebind": True})
+    resp = client.post(
+        "/api/projects/Chat Farm", params={"force": True, "rebind": True}
+    )
     assert resp.status_code == 200, resp.text
     return "Chat Farm"
 
 
 def _wait_job(job_id, timeout=60.0):
     from services import solve_queue as sq
+
     deadline = time.time() + timeout
     while time.time() < deadline:
         job = sq.solve_queue.get_job(__import__("uuid").UUID(job_id))
@@ -115,8 +119,9 @@ def test_route_templates_are_in_the_phase0_inventory():
     for name in PROFILE_TOOLS:
         routes = TOOL_ROUTES[name]
         assert routes, name
-        assert all(isinstance(r, tuple) and len(r) == 2 for r in routes) \
-            or routes == ["_service_call_"], (name, routes)
+        assert all(isinstance(r, tuple) and len(r) == 2 for r in routes) or routes == [
+            "_service_call_"
+        ], (name, routes)
 
 
 # ---------------------------------------------------------------------------
@@ -188,8 +193,7 @@ def test_list_pending_profiles_tool(client, wind_project):
     assert len(mine) == 1
 
 
-def test_apply_generated_profile_writes_p_max_pu(client, wind_project,
-                                                 bound_ctx):
+def test_apply_generated_profile_writes_p_max_pu(client, wind_project, bound_ctx):
     gen = chat_tools.DISPATCHERS["generate_renewable_profile"](
         project_id=wind_project,
         points=[{"id": "g_wind", "lon": 8.0, "lat": 50.0}],
@@ -203,7 +207,9 @@ def test_apply_generated_profile_writes_p_max_pu(client, wind_project,
     # the process foreground instead of the session's project.
     with bound_ctx(client) as ctx:
         out = chat_tools.DISPATCHERS["apply_generated_profile"](
-            project_id=wind_project, job_id=gen["id"], component="g_wind",
+            project_id=wind_project,
+            job_id=gen["id"],
+            component="g_wind",
         )
     assert out["component"] == "g_wind"
     assert out["hours"] == 8760
@@ -211,8 +217,9 @@ def test_apply_generated_profile_writes_p_max_pu(client, wind_project,
     assert ("generators", "p_max_pu", "g_wind") in ctx.user_ts
 
 
-def test_apply_on_another_orgs_project_is_refused(client, wind_project,
-                                                  second_identity):
+def test_apply_on_another_orgs_project_is_refused(
+    client, wind_project, second_identity
+):
     from services import chat_tools as ct
 
     ct.set_acting_user(second_identity["user_id"])
@@ -264,8 +271,7 @@ def test_resolution_schemas_are_declared_in_the_catalogue():
     schemas = {t["name"]: t for t in TOOLS}
     for name in ("preview_renewable_profile", "generate_renewable_profile"):
         props = schemas[name]["input_schema"]["properties"]
-        assert props["resolution"]["enum"] == ["hourly", "daily", "weekly"], \
-            name
+        assert props["resolution"]["enum"] == ["hourly", "daily", "weekly"], name
 
 
 # ---------------------------------------------------------------------------
@@ -273,29 +279,34 @@ def test_resolution_schemas_are_declared_in_the_catalogue():
 # ---------------------------------------------------------------------------
 
 
-def test_preview_from_generators_matches_explicit_points(client, wind_project,
-                                                         bound_ctx):
+def test_preview_from_generators_matches_explicit_points(
+    client, wind_project, bound_ctx
+):
     """from_generators=["g_wind"] must resolve to the bus coordinates
     (8.0, 50.0): the deterministic synthetic source then yields exactly the
     series an explicit-points call produces."""
     explicit = chat_tools.DISPATCHERS["preview_renewable_profile"](
         points=[{"id": "g_wind", "lon": 8.0, "lat": 50.0}],
-        technology="wind", year=2023,
+        technology="wind",
+        year=2023,
     )
     with bound_ctx(client):
         resolved = chat_tools.DISPATCHERS["preview_renewable_profile"](
             from_generators=["g_wind"],
-            technology="wind", year=2023,
+            technology="wind",
+            year=2023,
         )
     assert resolved["series"]["g_wind"] == explicit["series"]["g_wind"]
 
 
-def test_from_generators_unknown_name_is_a_typed_refusal(client, wind_project,
-                                                         bound_ctx):
+def test_from_generators_unknown_name_is_a_typed_refusal(
+    client, wind_project, bound_ctx
+):
     with bound_ctx(client):
         with pytest.raises(HTTPException) as err:
             chat_tools.DISPATCHERS["preview_renewable_profile"](
-                from_generators=["no_such_gen"], technology="wind",
+                from_generators=["no_such_gen"],
+                technology="wind",
             )
     assert err.value.status_code == 422
     assert err.value.detail["error_kind"] == "unknown_generator"
@@ -310,7 +321,9 @@ def test_neither_points_nor_from_generators_is_a_typed_refusal(client):
 
 
 def test_generate_from_generators_records_the_bus_coordinates(
-    client, wind_project, bound_ctx,
+    client,
+    wind_project,
+    bound_ctx,
 ):
     with bound_ctx(client):
         out = chat_tools.DISPATCHERS["generate_renewable_profile"](
@@ -349,7 +362,9 @@ def test_from_generators_schema_is_declared_in_the_catalogue():
 
 
 def test_apply_generated_profile_takes_a_time_basis_and_undoes(
-    client, wind_project, session_ctx,
+    client,
+    wind_project,
+    session_ctx,
 ):
     gen = chat_tools.DISPATCHERS["generate_renewable_profile"](
         project_id=wind_project,
@@ -364,7 +379,9 @@ def test_apply_generated_profile_takes_a_time_basis_and_undoes(
     token = PyPSAService.bind_request_context(ctx)
     try:
         out = chat_tools.DISPATCHERS["apply_generated_profile"](
-            project_id=wind_project, job_id=gen["id"], component="g_wind",
+            project_id=wind_project,
+            job_id=gen["id"],
+            component="g_wind",
             time_basis="Europe/Berlin",
         )
     finally:
@@ -386,14 +403,17 @@ def test_apply_generated_profile_takes_a_time_basis_and_undoes(
 
 
 def test_generate_for_a_bus_without_coordinates_is_a_typed_refusal(
-    client, install_network, bound_ctx,
+    client,
+    install_network,
+    bound_ctx,
 ):
     n = _wind_network()
     n.add("Bus", "B0")  # x = y = 0, PyPSA's default
     n.add("Generator", "g_nocoord", bus="B0", carrier="wind", p_nom=10.0)
     install_network(n)
-    resp = client.post("/api/projects/Chat Coords",
-                       params={"force": True, "rebind": True})
+    resp = client.post(
+        "/api/projects/Chat Coords", params={"force": True, "rebind": True}
+    )
     assert resp.status_code == 200, resp.text
 
     with bound_ctx(client):
@@ -401,7 +421,8 @@ def test_generate_for_a_bus_without_coordinates_is_a_typed_refusal(
             chat_tools.DISPATCHERS["generate_renewable_profile"](
                 project_id="Chat Coords",
                 from_generators=["g_wind", "g_nocoord"],
-                technology="wind", year=2023,
+                technology="wind",
+                year=2023,
             )
     assert err.value.status_code == 422
     detail = err.value.detail
@@ -421,8 +442,9 @@ def load_project(client, install_network):
     n = _wind_network()
     n.add("Load", "plant", bus="B1", p_set=1.0)
     install_network(n)
-    resp = client.post("/api/projects/Chat Plant",
-                       params={"force": True, "rebind": True})
+    resp = client.post(
+        "/api/projects/Chat Plant", params={"force": True, "rebind": True}
+    )
     assert resp.status_code == 200, resp.text
     return "Chat Plant"
 
@@ -434,17 +456,24 @@ def test_list_load_profile_archetypes_tool(client):
 
 
 def test_a_generated_load_profile_applies_to_p_set_through_the_chat_tools(
-    client, load_project, bound_ctx,
+    client,
+    load_project,
+    bound_ctx,
 ):
     with bound_ctx(client) as ctx:
         gen = chat_tools.DISPATCHERS["generate_load_profile"](
-            project_id=load_project, archetype="industrial", loads=["plant"],
-            params={"shifts": 3, "annual_mwh": 2000.0}, year=2025,
+            project_id=load_project,
+            archetype="industrial",
+            loads=["plant"],
+            params={"shifts": 3, "annual_mwh": 2000.0},
+            year=2025,
         )
         assert gen["family"] == "load"
         assert gen["stats"]["plant"]["annual_mwh"] == pytest.approx(2000.0)
         out = chat_tools.DISPATCHERS["apply_generated_profile"](
-            project_id=load_project, job_id=gen["job_id"], component="plant",
+            project_id=load_project,
+            job_id=gen["job_id"],
+            component="plant",
             time_basis="UTC",
         )
     assert out["attribute"] == "p_set"
@@ -452,36 +481,55 @@ def test_a_generated_load_profile_applies_to_p_set_through_the_chat_tools(
 
 
 def test_apply_generated_profile_passes_an_explicit_target(
-    client, load_project, bound_ctx,
+    client,
+    load_project,
+    bound_ctx,
 ):
     with bound_ctx(client), pytest.raises(HTTPException) as err:
         gen = chat_tools.DISPATCHERS["generate_load_profile"](
-            project_id=load_project, archetype="industrial", loads=["plant"],
-            params={"peak_mw": 1.0}, year=2025,
+            project_id=load_project,
+            archetype="industrial",
+            loads=["plant"],
+            params={"peak_mw": 1.0},
+            year=2025,
         )
         chat_tools.DISPATCHERS["apply_generated_profile"](
-            project_id=load_project, job_id=gen["job_id"], component="g_wind",
-            point_id="plant", component_type="generators", attribute="p_max_pu",
+            project_id=load_project,
+            job_id=gen["job_id"],
+            component="g_wind",
+            point_id="plant",
+            component_type="generators",
+            attribute="p_max_pu",
         )
     assert err.value.detail["error_kind"] == "family_target_mismatch"
 
 
 def test_a_maintenance_window_applies_through_the_chat_tools(
-    client, install_network, bound_ctx,
+    client,
+    install_network,
+    bound_ctx,
 ):
     n = _wind_network()
     n.add("Carrier", "gas")
     n.add("Generator", "chp", bus="B1", carrier="gas", p_nom=10.0)
     install_network(n)
-    assert client.post("/api/projects/Chat CHP",
-                       params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Chat CHP", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     with bound_ctx(client) as ctx:
         gen = chat_tools.DISPATCHERS["generate_availability_profile"](
-            project_id="Chat CHP", kind="maintenance", generators=["chp"],
+            project_id="Chat CHP",
+            kind="maintenance",
+            generators=["chp"],
             params={"windows": [{"from": "07-03", "to": "07-04"}]},
         )
         out = chat_tools.DISPATCHERS["apply_generated_profile"](
-            project_id="Chat CHP", job_id=gen["job_id"], component="chp",
+            project_id="Chat CHP",
+            job_id=gen["job_id"],
+            component="chp",
             time_basis="UTC",
         )
     assert out["attribute"] == "p_max_pu"
@@ -492,11 +540,17 @@ def test_a_series_generates_through_the_chat_tools(client, install_network, boun
     n = _wind_network()
     n.add("StorageUnit", "dam", bus="B1", p_nom=5.0, max_hours=100.0)
     install_network(n)
-    assert client.post("/api/projects/Chat Dam",
-                       params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Chat Dam", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     with bound_ctx(client):
         gen = chat_tools.DISPATCHERS["generate_series_profile"](
-            project_id="Chat Dam", kind="inflow", components=["dam"],
+            project_id="Chat Dam",
+            kind="inflow",
+            components=["dam"],
             params={"annual_mwh": 500.0, "shape": "snowmelt"},
         )
     assert gen["target"] == ["storage_units", "inflow"]

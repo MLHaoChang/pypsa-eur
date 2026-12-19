@@ -28,6 +28,7 @@ driving it through real threads — can only assert the ladder by sleeping
 through every rung, and cannot distinguish "the thread happened to die" from
 "the implementation set the flag that killed it".
 """
+
 from __future__ import annotations
 
 import http.client
@@ -117,7 +118,11 @@ def test_a_server_that_will_not_die_is_abandoned():
 
     assert ladder.escalate() == "abandoned"
     assert ladder.calls == [
-        "request_exit", "wait", "force_exit", "wait", "hard_exit",
+        "request_exit",
+        "wait",
+        "force_exit",
+        "wait",
+        "hard_exit",
     ]
 
 
@@ -170,9 +175,7 @@ async def _sleep(seconds: float) -> None:
 
 
 def _refuse_to_hard_exit() -> None:
-    raise AssertionError(
-        "stop() escalated all the way to the hard exit in a unit test"
-    )
+    raise AssertionError("stop() escalated all the way to the hard exit in a unit test")
 
 
 def _serving(app, **kwargs):
@@ -208,6 +211,7 @@ def test_wait_healthy_reports_failure_instead_of_hanging_when_startup_fails():
     splash would sit on "Starting…" until the timeout expired, and the caller
     could not tell a slow first-run import from a dead backend.
     """
+
     @asynccontextmanager
     async def refuses_to_start(app):
         raise RuntimeError("lifespan startup failed on purpose")
@@ -381,7 +385,9 @@ def test_the_join_budget_is_larger_while_lifespan_startup_is_still_running():
     # its own recording `hard_exit` instead of `_serving`'s refuse-to-exit guard.
     abandoned: list[int] = []
     server = _serving(
-        _health_app(), join_timeout=3.0, startup_join_timeout=90.0,
+        _health_app(),
+        join_timeout=3.0,
+        startup_join_timeout=90.0,
         hard_exit=lambda: abandoned.append(1),
     )
 
@@ -401,7 +407,7 @@ def test_the_join_budget_is_larger_while_lifespan_startup_is_still_running():
 
     server._started = True
     server._thread = _RecordingThread()
-    server._server.started = False           # still inside lifespan startup
+    server._server.started = False  # still inside lifespan startup
 
     assert server.stop() == "abandoned"
     assert joined_with == [90.0, 90.0], joined_with
@@ -409,7 +415,9 @@ def test_the_join_budget_is_larger_while_lifespan_startup_is_still_running():
     # And the other side of the branch: once serving, the normal bound applies.
     joined_with.clear()
     other = _serving(
-        _health_app(), join_timeout=3.0, startup_join_timeout=90.0,
+        _health_app(),
+        join_timeout=3.0,
+        startup_join_timeout=90.0,
         hard_exit=lambda: abandoned.append(1),
     )
     other._started = True
@@ -483,6 +491,7 @@ def test_the_socket_is_released_even_if_the_server_never_ran():
     handed — it stays listening for the life of the process, accepting
     connections nothing will answer.
     """
+
     # Two paths, and only the second was covered before. Calling `close()`
     # directly tests a one-line wrapper; the fix that matters is `close()` in
     # `stop()`'s `finally`, because uvicorn's `_serve` runs `shutdown()` only
@@ -568,7 +577,7 @@ def test_a_concurrent_stop_does_not_close_the_socket_under_uvicorn():
         # `create_server` fail with EBADF on the server thread, leaves
         # `Server.started` False, and skips `lifespan.shutdown()` — uvicorn
         # runs `shutdown()` only `if self.started`.
-        server._stopped = True          # a concurrent stop() is mid-ladder
+        server._stopped = True  # a concurrent stop() is mid-ladder
         assert server.stop() == "already-stopped"
         assert server._sock.fileno() != -1, (
             "the socket was closed out from under uvicorn during startup"
@@ -600,7 +609,8 @@ def test_the_health_probe_survives_a_malformed_reply():
         assert server.wait_healthy(30) is True
 
         with mock.patch.object(
-            http.client.HTTPConnection, "request",
+            http.client.HTTPConnection,
+            "request",
             side_effect=http.client.BadStatusLine("garbage"),
         ):
             assert server._health_answers() is False

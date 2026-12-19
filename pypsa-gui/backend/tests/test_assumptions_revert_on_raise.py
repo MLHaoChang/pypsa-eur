@@ -26,6 +26,7 @@ monkeypatching. N is swept rather than guessed, and the test asserts that at
 least one N actually raised — a guard that silently never fires is the failure
 mode this branch keeps finding.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -54,23 +55,36 @@ def _network() -> pypsa.Network:
     n.add("Bus", "B")
     n.add("Load", "L", bus="B", p_set=50.0)
     n.add("Carrier", "gas", co2_emissions=0.2)
-    n.add("Generator", "G", bus="B", carrier="gas", p_nom=100.0,
-          marginal_cost=10.0, overnight_cost=1_000_000.0, lifetime=25.0,
-          fom_cost=1234.0)
+    n.add(
+        "Generator",
+        "G",
+        bus="B",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=10.0,
+        overnight_cost=1_000_000.0,
+        lifetime=25.0,
+        fom_cost=1234.0,
+    )
     return n
 
 
 def _cfg() -> SolverConfig:
     # CO2 price so step 2 does work too; a discount rate so step 1 fills.
-    return SolverConfig(multi_investment_periods=True, co2_price=50.0,
-                        discount_rate=0.05, default_lifetime=25.0)
+    return SolverConfig(
+        multi_investment_periods=True,
+        co2_price=50.0,
+        discount_rate=0.05,
+        default_lifetime=25.0,
+    )
 
 
 def _snapshot(n) -> dict:
     return {
         "fom_cost": n.generators["fom_cost"].copy(),
         "capital_cost": n.generators["capital_cost"].copy()
-        if "capital_cost" in n.generators.columns else None,
+        if "capital_cost" in n.generators.columns
+        else None,
         "marginal_cost": n.generators["marginal_cost"].copy(),
         "p_set": n.loads_t.p_set.copy() if not n.loads_t.p_set.empty else None,
     }
@@ -78,17 +92,23 @@ def _snapshot(n) -> dict:
 
 def _assert_restored(n, before: dict, where: str) -> None:
     pd.testing.assert_series_equal(
-        n.generators["fom_cost"], before["fom_cost"], check_names=False,
+        n.generators["fom_cost"],
+        before["fom_cost"],
+        check_names=False,
         obj=f"fom_cost after {where}",
     )
     if before["capital_cost"] is not None:
         pd.testing.assert_series_equal(
-            n.generators["capital_cost"], before["capital_cost"],
-            check_names=False, obj=f"capital_cost after {where}",
+            n.generators["capital_cost"],
+            before["capital_cost"],
+            check_names=False,
+            obj=f"capital_cost after {where}",
         )
     pd.testing.assert_series_equal(
-        n.generators["marginal_cost"], before["marginal_cost"],
-        check_names=False, obj=f"marginal_cost after {where}",
+        n.generators["marginal_cost"],
+        before["marginal_cost"],
+        check_names=False,
+        obj=f"marginal_cost after {where}",
     )
     assert not fom_is_scaled(n), (
         f"the FOM scaling registry still holds this network after {where}; "

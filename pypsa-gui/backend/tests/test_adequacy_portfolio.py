@@ -27,6 +27,7 @@ peak 100 MW). Per period the predicate's step edges sit where
   ``P̂[F ≤ 120]`` exceeds ½ — asserted up front so the test cannot pass
   against a seed that moved the edge.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -44,24 +45,36 @@ SEED, DRAWS = 0, 128
 
 
 def _units(n_units=5, q=0.15):
-    return tuple(C.CoptUnit(name=f"u{i}", capacity_mw=30.0, q=q, basis="EFORd",
-                            mttr_hours=20.0, source="asset") for i in range(n_units))
+    return tuple(
+        C.CoptUnit(
+            name=f"u{i}",
+            capacity_mw=30.0,
+            q=q,
+            basis="EFORd",
+            mttr_hours=20.0,
+            source="asset",
+        )
+        for i in range(n_units)
+    )
 
 
-def _two_period(*, load_2030=LOAD, overlap_2030=True, zero_2030=False,
-                b_as_generator_q=None):
+def _two_period(
+    *, load_2030=LOAD, overlap_2030=True, zero_2030=False, b_as_generator_q=None
+):
     """The fixture above. ``b_as_generator_q`` turns farm B into a profiled
     occurrence unit at that q (B4). ``zero_2030`` makes both farms absent
     in 2030 (B5's no_contribution). ``load_2030`` = 0 gives 2030 no shortfall
     at all (B2)."""
-    a = np.zeros(2 * H); b = np.zeros(2 * H)
+    a = np.zeros(2 * H)
+    b = np.zeros(2 * H)
     if not zero_2030:
         a[0:10] = 1.0
-        b[0:10 if overlap_2030 else 10] = 1.0
+        b[0 : 10 if overlap_2030 else 10] = 1.0
         if not overlap_2030:
-            b[0:10] = 0.0; b[10:20] = 1.0
-    a[H + 0:H + 10] = 1.0
-    b[H + 10:H + 20] = 1.0
+            b[0:10] = 0.0
+            b[10:20] = 1.0
+    a[H + 0 : H + 10] = 1.0
+    b[H + 10 : H + 20] = 1.0
     load = np.concatenate([np.full(H, float(load_2030)), np.full(H, LOAD)])
     units = list(_units())
     profiles = {"a": a * CAP}
@@ -69,18 +82,34 @@ def _two_period(*, load_2030=LOAD, overlap_2030=True, zero_2030=False,
         profiles["b"] = b * CAP
         residual = load - a * CAP - b * CAP
     else:
-        units.append(C.CoptUnit(name="b", capacity_mw=CAP, q=float(b_as_generator_q),
-                                basis="EFORd", mttr_hours=20.0, source="asset",
-                                profile=b.copy()))
+        units.append(
+            C.CoptUnit(
+                name="b",
+                capacity_mw=CAP,
+                q=float(b_as_generator_q),
+                basis="EFORd",
+                mttr_hours=20.0,
+                source="asset",
+                profile=b.copy(),
+            )
+        )
         residual = load - a * CAP
-    return M.MCInputs(units=tuple(units), residual=np.ascontiguousarray(residual),
-                      weights=np.ones(2 * H), periods=((2030, 0, H), (2035, H, 2 * H)),
-                      storage=(), nyears=1.0, vre_profiles=profiles)
+    return M.MCInputs(
+        units=tuple(units),
+        residual=np.ascontiguousarray(residual),
+        weights=np.ones(2 * H),
+        periods=((2030, 0, H), (2035, H, 2 * H)),
+        storage=(),
+        nyears=1.0,
+        vre_profiles=profiles,
+    )
 
 
 def _members(inp, names=("a", "b")):
     unit_names = {u.name for u in inp.units}
-    return [P.Member("generator" if nm in unit_names else "vre", nm, CAP) for nm in names]
+    return [
+        P.Member("generator" if nm in unit_names else "vre", nm, CAP) for nm in names
+    ]
 
 
 def _empirical_share(inp, state_mw):
@@ -90,6 +119,7 @@ def _empirical_share(inp, state_mw):
 
 
 # ── B1 (+ B3 anchor): per-period portfolio, exact ───────────────────────
+
 
 def test_B1_the_portfolio_credit_is_priced_per_period_at_the_hand_edges():
     """★ B1. 2035 = 100.0 exactly (the group's cap binds); 2030 = 130 ± tol.
@@ -103,11 +133,15 @@ def test_B1_the_portfolio_credit_is_priced_per_period_at_the_hand_edges():
     # 12c shipped-code review, finding 5). The hand value below was checked
     # exactly on seed 0: LOLE_red(129.99) = 10.031 > 10.000, LOLE_red(130) = 3.305.
     assert _empirical_share(inp, 120.0) > 0.5, "seed moved the 2030 edge — re-derive"
-    rows = {r["period"]: r for r in P.elcc_of_portfolio(
-        inp, _members(inp), seed=SEED, draws=DRAWS)}
+    rows = {
+        r["period"]: r
+        for r in P.elcc_of_portfolio(inp, _members(inp), seed=SEED, draws=DRAWS)
+    }
     assert rows["2035"]["status"] == "ok" and rows["2035"]["elcc_mw"] == 100.0
     assert rows["2035"]["nameplate_mw"] == 100.0
-    assert rows["2035"]["elcc_mw"] <= rows["2035"]["nameplate_mw"] + E.default_tol_mw(100.0)
+    assert rows["2035"]["elcc_mw"] <= rows["2035"]["nameplate_mw"] + E.default_tol_mw(
+        100.0
+    )
     assert rows["2030"]["status"] == "ok"
     assert rows["2030"]["nameplate_mw"] == 200.0
     assert abs(rows["2030"]["elcc_mw"] - 130.0) <= E.default_tol_mw(200.0), rows["2030"]
@@ -126,19 +160,23 @@ def test_B1_the_portfolio_credit_is_priced_per_period_at_the_hand_edges():
 
 # ── B2: the floor is per period ──────────────────────────────────────────
 
+
 def test_B2_a_period_with_no_shortfall_is_unidentifiable_on_its_own():
     """★ B2. 2030 at zero load has no shortfall in any draw → `unidentifiable`
     for 2030 while 2035 prices normally. Bite (verified): use the horizon
     floor and LOLE → 2030 is priced off 2035's shortfall."""
     inp = _two_period(load_2030=0.0)
-    rows = {r["period"]: r for r in P.elcc_of_portfolio(
-        inp, _members(inp), seed=SEED, draws=DRAWS)}
+    rows = {
+        r["period"]: r
+        for r in P.elcc_of_portfolio(inp, _members(inp), seed=SEED, draws=DRAWS)
+    }
     assert rows["2030"]["status"] == "unidentifiable", rows["2030"]
     assert rows["2030"]["elcc_mw"] is None
     assert rows["2035"]["status"] == "ok" and rows["2035"]["elcc_mw"] == 100.0
 
 
 # ── B4: mixed kinds ──────────────────────────────────────────────────────
+
 
 def test_B4_a_mixed_removal_un_nets_the_farm_and_excludes_the_unit():
     """★ B4. Farm B as a profiled occurrence unit at q = 0 contributes the
@@ -149,8 +187,14 @@ def test_B4_a_mixed_removal_un_nets_the_farm_and_excludes_the_unit():
     credit is A's alone."""
     vre = _two_period()
     mixed = _two_period(b_as_generator_q=0.0)
-    rows_v = {r["period"]: r for r in P.elcc_of_portfolio(vre, _members(vre), seed=SEED, draws=DRAWS)}
-    rows_m = {r["period"]: r for r in P.elcc_of_portfolio(mixed, _members(mixed), seed=SEED, draws=DRAWS)}
+    rows_v = {
+        r["period"]: r
+        for r in P.elcc_of_portfolio(vre, _members(vre), seed=SEED, draws=DRAWS)
+    }
+    rows_m = {
+        r["period"]: r
+        for r in P.elcc_of_portfolio(mixed, _members(mixed), seed=SEED, draws=DRAWS)
+    }
     assert [m.kind for m in _members(mixed)] == ["vre", "generator"]
     for p in ("2030", "2035"):
         assert rows_m[p]["status"] == rows_v[p]["status"] == "ok"
@@ -159,6 +203,7 @@ def test_B4_a_mixed_removal_un_nets_the_farm_and_excludes_the_unit():
 
 
 # ── B5: refusals ─────────────────────────────────────────────────────────
+
 
 def test_B5_an_empty_population_and_a_no_op_period_are_refused_not_priced():
     """★ B5. No members → `no_population` and no bisection; both farms absent
@@ -175,12 +220,20 @@ def test_B5_an_empty_population_and_a_no_op_period_are_refused_not_priced():
 
     import services.adequacy.elcc as EM
     import services.adequacy.portfolio as PM
+
     EM.mc_adequacy, PM_orig = spy, None  # noqa: F841
     try:
         block = P.portfolio_block(
-            inp, {"members": [], "unbuilt": ["a", "b"], "snapshot_names": {"a", "b"}},
-            margin_payload=None, snapshot_fingerprint="x", seed=SEED, draws=DRAWS,
-            cov_target=0.05, baseline=None, baseline_key=None)
+            inp,
+            {"members": [], "unbuilt": ["a", "b"], "snapshot_names": {"a", "b"}},
+            margin_payload=None,
+            snapshot_fingerprint="x",
+            seed=SEED,
+            draws=DRAWS,
+            cov_target=0.05,
+            baseline=None,
+            baseline_key=None,
+        )
     finally:
         EM.mc_adequacy = orig
     assert block["status"] == "no_population"
@@ -189,13 +242,17 @@ def test_B5_an_empty_population_and_a_no_op_period_are_refused_not_priced():
         P.elcc_of_portfolio(inp, [], seed=SEED, draws=DRAWS)
 
     z = _two_period(zero_2030=True)
-    rows = {r["period"]: r for r in P.elcc_of_portfolio(z, _members(z), seed=SEED, draws=DRAWS)}
+    rows = {
+        r["period"]: r
+        for r in P.elcc_of_portfolio(z, _members(z), seed=SEED, draws=DRAWS)
+    }
     assert rows["2030"]["status"] == "no_contribution"
     assert rows["2030"]["elcc_mw"] is None and rows["2030"]["nameplate_mw"] == 0.0
     assert rows["2035"]["status"] == "ok" and rows["2035"]["elcc_mw"] == 100.0
 
 
 # ── B7: the injected baseline ────────────────────────────────────────────
+
 
 def test_B7_an_injected_baseline_is_bit_identical_and_a_wrong_key_raises():
     """★ B7. Rows priced against the caller's `mc_adequacy` (the `/mc`
@@ -204,24 +261,43 @@ def test_B7_an_injected_baseline_is_bit_identical_and_a_wrong_key_raises():
     against another sample set. Bite (verified): drop the key comparison."""
     inp = _two_period()
     base = M.mc_adequacy(inp, draws=DRAWS, seed=SEED, cov_target=0.05)
-    key = E.baseline_key(inp, draws=DRAWS, seed=SEED, cov_target=0.05,
-                         max_draws=M.MAX_DRAWS, batch=250)
+    key = E.baseline_key(
+        inp, draws=DRAWS, seed=SEED, cov_target=0.05, max_draws=M.MAX_DRAWS, batch=250
+    )
     own = P.elcc_of_portfolio(inp, _members(inp), seed=SEED, draws=DRAWS)
-    inj = P.elcc_of_portfolio(inp, _members(inp), seed=SEED, draws=DRAWS,
-                              baseline=base, baseline_key=key)
+    inj = P.elcc_of_portfolio(
+        inp, _members(inp), seed=SEED, draws=DRAWS, baseline=base, baseline_key=key
+    )
     assert inj == own
-    bad = E.baseline_key(inp, draws=DRAWS, seed=SEED + 1, cov_target=0.05,
-                         max_draws=M.MAX_DRAWS, batch=250)
+    bad = E.baseline_key(
+        inp,
+        draws=DRAWS,
+        seed=SEED + 1,
+        cov_target=0.05,
+        max_draws=M.MAX_DRAWS,
+        batch=250,
+    )
     with pytest.raises(ValueError):
-        P.elcc_of_portfolio(inp, _members(inp), seed=SEED, draws=DRAWS,
-                            baseline=base, baseline_key=bad)
+        P.elcc_of_portfolio(
+            inp, _members(inp), seed=SEED, draws=DRAWS, baseline=base, baseline_key=bad
+        )
     # the key covers the sim kwargs too (v3.1 A7)
-    assert E.baseline_key(inp, draws=DRAWS, seed=SEED, cov_target=0.05,
-                          max_draws=M.MAX_DRAWS, batch=250,
-                          sim_kwargs={"initial_soc_frac": 0.5}) != key
+    assert (
+        E.baseline_key(
+            inp,
+            draws=DRAWS,
+            seed=SEED,
+            cov_target=0.05,
+            max_draws=M.MAX_DRAWS,
+            batch=250,
+            sim_kwargs={"initial_soc_frac": 0.5},
+        )
+        != key
+    )
 
 
 # ── B11: the population ──────────────────────────────────────────────────
+
 
 def test_B11_the_population_is_the_informative_series_rule_on_both_halves():
     """★ B11. On the 12c-pre membership fixture the portfolio is
@@ -238,11 +314,26 @@ def test_B11_the_population_is_the_informative_series_rule_on_both_halves():
     # candidates on their own (`snapshot_inputs` builds a profile for either)
     # but neither carries an informative SERIES.
     n.add("Carrier", "solar")
-    n.add("Generator", "solar_ones", bus="b", carrier="solar", p_nom=40.0, marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "solar_ones",
+        bus="b",
+        carrier="solar",
+        p_nom=40.0,
+        marginal_cost=0.0,
+    )
     n.generators_t.p_max_pu["solar_ones"] = np.ones(len(n.snapshots))
-    n.add("Generator", "solar_static", bus="b", carrier="solar", p_nom=30.0,
-          marginal_cost=0.0, p_max_pu=0.6)
+    n.add(
+        "Generator",
+        "solar_static",
+        bus="b",
+        carrier="solar",
+        p_nom=30.0,
+        marginal_cost=0.0,
+        p_max_pu=0.6,
+    )
     from services.adequacy.copt import must_take_generators
+
     must_take = must_take_generators(n)
     assert {"solar_ones", "solar_static"} <= set(must_take)
     inp = M.snapshot_inputs(n, vre_assets=must_take)
@@ -250,15 +341,21 @@ def test_B11_the_population_is_the_informative_series_rule_on_both_halves():
     pop = P.portfolio_population(n, inp)
     assert {m.name for m in pop["members"]} == {"hydro_const", "wind_for", "wind_mt"}
     kinds = {m.name: m.kind for m in pop["members"]}
-    assert kinds == {"hydro_const": "generator", "wind_for": "generator", "wind_mt": "vre"}
+    assert kinds == {
+        "hydro_const": "generator",
+        "wind_for": "generator",
+        "wind_mt": "vre",
+    }
     assert pop["unbuilt"] == []
 
 
 # ═══ the block against a REAL margin payload (B6, B10, B12, B13) ═════════
 
+
 def _solved(n, **cfg_kw):
     """A real solve (HiGHS) through `run_simulation`; returns the sink."""
     from tests.test_adequacy_reserve_margin import _solve
+
     sink, status, cond = _solve(n, **cfg_kw)
     assert status in ("ok", "optimal", "completed"), (status, cond)
     return sink
@@ -266,12 +363,20 @@ def _solved(n, **cfg_kw):
 
 def _block_for(n, sink, *, cfg=None, draws=32, seed=1):
     from services.adequacy.copt import must_take_generators
+
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n), cfg=cfg)
     pop = P.portfolio_population(n, inp)
     return P.portfolio_block(
-        inp, pop, margin_payload=sink.get("last_reserve_margin"),
-        snapshot_fingerprint=P.network_fingerprint(n), seed=seed, draws=draws,
-        cov_target=1.0, baseline=None, baseline_key=None), pop
+        inp,
+        pop,
+        margin_payload=sink.get("last_reserve_margin"),
+        snapshot_fingerprint=P.network_fingerprint(n),
+        seed=seed,
+        draws=draws,
+        cov_target=1.0,
+        baseline=None,
+        baseline_key=None,
+    ), pop
 
 
 def test_B6_a_vintage_plan_passes_the_by_parent_capacity_check():
@@ -284,11 +389,14 @@ def test_B6_a_vintage_plan_passes_the_by_parent_capacity_check():
     compare the parent row alone (0 ≠ 70) → `capacity_basis_mismatch`."""
     from tests.test_adequacy_reserve_margin import _vintage_network
     from services.solver_service import SolverConfig
+
     n = _vintage_network(alternating=True)
     sink = _solved(n, reserve_margin=0.5, multi_investment_periods=True)
     block, pop = _block_for(n, sink, cfg=SolverConfig(multi_investment_periods=True))
     names = {m.name: m for m in pop["members"]}
-    assert "wind" in names and names["wind"].capacity_mw == pytest.approx(70.0, rel=1e-6)
+    assert "wind" in names and names["wind"].capacity_mw == pytest.approx(
+        70.0, rel=1e-6
+    )
     assert block["status"] == "ok", block["reason"]
     rows = {r["period"]: r for r in block["periods"]}
     assert set(rows) == {"2030", "2040"}
@@ -304,6 +412,7 @@ def test_B10_the_credits_are_the_margin_payloads_own_rows_for_the_members():
     row."""
     from tests.test_adequacy_reserve_margin import _vintage_network
     from services.solver_service import SolverConfig
+
     n = _vintage_network(alternating=True)
     sink = _solved(n, reserve_margin=0.5, multi_investment_periods=True)
     payload = sink["last_reserve_margin"]
@@ -311,15 +420,25 @@ def test_B10_the_credits_are_the_margin_payloads_own_rows_for_the_members():
     members = {m.name for m in pop["members"]}
     for r in block["periods"]:
         P_ = r["period"]
-        mine = [a for a in payload["assets"] if str(a["period"]) == P_
-                and a["kind"] == "generator" and P._parent(a["name"]) in members]
-        every = [a for a in payload["assets"] if str(a["period"]) == P_
-                 and a["kind"] == "generator"]
+        mine = [
+            a
+            for a in payload["assets"]
+            if str(a["period"]) == P_
+            and a["kind"] == "generator"
+            and P._parent(a["name"]) in members
+        ]
+        every = [
+            a
+            for a in payload["assets"]
+            if str(a["period"]) == P_ and a["kind"] == "generator"
+        ]
         want = sum(float(a["derate"]) * float(a["capacity_mw"] or 0.0) for a in mine)
         wrong = sum(float(a["derate"]) * float(a["capacity_mw"] or 0.0) for a in every)
         assert r["credit_gross_mw"] == pytest.approx(want), (P_, r)
         assert wrong != pytest.approx(want)
-        nw = next(b for b in payload["by_period"] if str(b["period"]) == P_)["net_window"]
+        nw = next(b for b in payload["by_period"] if str(b["period"]) == P_)[
+            "net_window"
+        ]
         if nw["status"] == "ok":
             assert r["credit_net_mw"] is not None
         else:
@@ -336,6 +455,7 @@ def test_B12_a_member_the_margin_masks_out_of_a_period_is_masked_by_the_engines_
     must-take without its capacity series."""
     from tests.test_adequacy_demand_basis import two_period_network
     from services.solver_service import SolverConfig
+
     n = two_period_network(wind_build_year=2035)
     sink = _solved(n, reserve_margin=0.15, multi_investment_periods=True)
     block, pop = _block_for(n, sink, cfg=SolverConfig(multi_investment_periods=True))
@@ -353,6 +473,7 @@ def test_B13_a_network_edited_after_the_solve_is_a_stale_report():
     fingerprint comparison."""
     from tests.test_adequacy_demand_basis import two_period_network
     from services.solver_service import SolverConfig
+
     n = two_period_network()
     sink = _solved(n, reserve_margin=0.15, multi_investment_periods=True)
     assert sink["last_reserve_margin"]["fingerprint"] == P.network_fingerprint(n)
@@ -375,6 +496,7 @@ def test_B13b_the_fingerprint_covers_the_outage_data_carriers_and_weightings(edi
     outage-params / carrier / weightings block from the hash."""
     from tests.test_adequacy_demand_basis import two_period_network
     from services.solver_service import SolverConfig
+
     n = two_period_network()
     sink = _solved(n, reserve_margin=0.15, multi_investment_periods=True)
     if edit == "q":
@@ -415,6 +537,7 @@ def test_a_fingerprint_failure_does_not_discard_the_margin_result(monkeypatch):
     assert sink.get("adequacy_report") is not None
     monkeypatch.undo()
     from services.solver_service import SolverConfig
+
     block, _pop = _block_for(n, sink, cfg=SolverConfig(multi_investment_periods=True))
     assert block["status"] == "stale_report"
 
@@ -428,18 +551,27 @@ def test_unbuilt_members_are_named_from_the_superset_walk():
     reason names it. Bite (verified): drop the superset walk."""
     from tests.test_adequacy_demand_basis import two_period_network
     from services.adequacy.copt import must_take_generators
+
     n = two_period_network()
     n.generators.at["wind", "p_nom"] = 0.0
     n.generators.at["wind", "p_nom_extendable"] = True
     n.generators.at["wind", "p_nom_max"] = 500.0
-    n.generators.at["wind", "capital_cost"] = 1e9      # never built
+    n.generators.at["wind", "capital_cost"] = 1e9  # never built
     assert must_take_generators(n) == []
     inp = M.snapshot_inputs(n, vre_assets=must_take_generators(n))
     pop = P.portfolio_population(n, inp)
     assert pop["members"] == [] and pop["unbuilt"] == ["wind"]
-    block = P.portfolio_block(inp, pop, margin_payload=None, snapshot_fingerprint="x",
-                              seed=SEED, draws=DRAWS, cov_target=0.05,
-                              baseline=None, baseline_key=None)
+    block = P.portfolio_block(
+        inp,
+        pop,
+        margin_payload=None,
+        snapshot_fingerprint="x",
+        seed=SEED,
+        draws=DRAWS,
+        cov_target=0.05,
+        baseline=None,
+        baseline_key=None,
+    )
     assert block["status"] == "no_population" and "wind" in block["reason"]
     assert block["population"]["unbuilt"] == ["wind"]
 
@@ -450,19 +582,27 @@ def test_a_solve_without_a_margin_prices_the_portfolio_and_says_so():
     a comparison."""
     from tests.test_adequacy_demand_basis import two_period_network
     from services.solver_service import SolverConfig
+
     n = two_period_network()
     sink = _solved(n, multi_investment_periods=True)
     assert sink.get("last_reserve_margin") is None
     block, _pop = _block_for(n, sink, cfg=SolverConfig(multi_investment_periods=True))
-    assert block["status"] == "margin_unavailable" and block["margin_available"] is False
+    assert (
+        block["status"] == "margin_unavailable" and block["margin_available"] is False
+    )
     assert len(block["periods"]) == 2
-    assert all(r["credit_gross_mw"] is None and r["credit_net_mw"] is None
-               for r in block["periods"])
-    assert all(r["status"] in ("ok", "unidentifiable", "not_bracketed", "no_contribution")
-               for r in block["periods"])
+    assert all(
+        r["credit_gross_mw"] is None and r["credit_net_mw"] is None
+        for r in block["periods"]
+    )
+    assert all(
+        r["status"] in ("ok", "unidentifiable", "not_bracketed", "no_contribution")
+        for r in block["periods"]
+    )
 
 
 # ═══ the route (B8, B9) ══════════════════════════════════════════════════
+
 
 def test_B9_the_route_prices_the_portfolio_only_when_asked(client, install_network):
     """★ B9. `elcc_portfolio: true` → the block is present with one row per
@@ -470,16 +610,21 @@ def test_B9_the_route_prices_the_portfolio_only_when_asked(client, install_netwo
     always compute."""
     from tests.test_adequacy_copt import _network as _copt_network
     from tests.test_adequacy_mc_endpoint import COV, DRAWS, SEED, _poll
+
     # the COPT fixture: two thermal units plus a must-take farm with a
     # varying column — the endpoint module's own fixture has no farm.
     install_network(_copt_network())
-    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV})
+    r = client.post(
+        "/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV}
+    )
     assert r.status_code == 200 and r.json()["elcc_portfolio"] is False
     body = _poll(client)
     assert body["status"] == "done" and body["result"]["elcc_portfolio"] is None
 
-    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV,
-                                             "elcc_portfolio": True})
+    r = client.post(
+        "/api/results/mc",
+        json={"draws": DRAWS, "seed": SEED, "cov_target": COV, "elcc_portfolio": True},
+    )
     assert r.status_code == 200 and r.json()["elcc_portfolio"] is True
     body = _poll(client)
     assert body["status"] == "done", body
@@ -499,12 +644,20 @@ def test_B8_the_portfolio_row_is_never_in_the_elcc_list(client, install_network)
     append the block's rows to `rows`."""
     from tests.test_adequacy_copt import _network as _copt_network
     from tests.test_adequacy_mc_endpoint import COV, DRAWS, SEED, _poll
+
     # the COPT fixture: two thermal units plus a must-take farm with a
     # varying column — the endpoint module's own fixture has no farm.
     install_network(_copt_network())
-    r = client.post("/api/results/mc", json={
-        "draws": DRAWS, "seed": SEED, "cov_target": COV, "elcc_portfolio": True,
-        "elcc_assets": [{"kind": "vre", "name": "windfarm"}]})
+    r = client.post(
+        "/api/results/mc",
+        json={
+            "draws": DRAWS,
+            "seed": SEED,
+            "cov_target": COV,
+            "elcc_portfolio": True,
+            "elcc_assets": [{"kind": "vre", "name": "windfarm"}],
+        },
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
     assert body["status"] == "done", body

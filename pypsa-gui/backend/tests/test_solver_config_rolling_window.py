@@ -4,6 +4,7 @@ solve (overlap >= horizon, horizon <= 0, overlap < 0) when the strategy is
 rolling, checked on the merged values a partial PUT leaves, with the rule
 `validation_service` owns. The chat tool forwards the same kind.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -22,13 +23,16 @@ def _stored(client):
 ROLLING = {"solve_strategy": "rolling"}
 
 
-@pytest.mark.parametrize("body", [
-    {**ROLLING, "rolling_overlap": 168},               # == stored horizon
-    {**ROLLING, "rolling_overlap": 500},               # > stored horizon
-    {**ROLLING, "rolling_horizon": 24},                # == stored overlap
-    {**ROLLING, "rolling_horizon": 12},                # < stored overlap
-    {**ROLLING, "rolling_horizon": 10, "rolling_overlap": 10},
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**ROLLING, "rolling_overlap": 168},  # == stored horizon
+        {**ROLLING, "rolling_overlap": 500},  # > stored horizon
+        {**ROLLING, "rolling_horizon": 24},  # == stored overlap
+        {**ROLLING, "rolling_horizon": 12},  # < stored overlap
+        {**ROLLING, "rolling_horizon": 10, "rolling_overlap": 10},
+    ],
+)
 def test_overlap_not_shorter_than_horizon_is_refused(client, body):
     before = _stored(client)
     r = client.put(URL, json=body)
@@ -39,10 +43,13 @@ def test_overlap_not_shorter_than_horizon_is_refused(client, body):
     assert _stored(client) == before
 
 
-@pytest.mark.parametrize("body,code", [
-    ({**ROLLING, "rolling_horizon": 0}, "rolling_horizon_invalid"),
-    ({**ROLLING, "rolling_overlap": -1}, "rolling_overlap_invalid"),
-])
+@pytest.mark.parametrize(
+    "body,code",
+    [
+        ({**ROLLING, "rolling_horizon": 0}, "rolling_horizon_invalid"),
+        ({**ROLLING, "rolling_overlap": -1}, "rolling_overlap_invalid"),
+    ],
+)
 def test_out_of_range_window_is_refused(client, body, code):
     before = _stored(client)
     r = client.put(URL, json=body)
@@ -90,10 +97,17 @@ def test_switching_to_rolling_over_a_stored_bad_pair_is_refused(client):
     assert client.get(URL).json()["solve_strategy"] == "full"
 
 
-@pytest.mark.parametrize("body", [
-    {"solve_strategy": "full"},                                            # turning rolling off
-    {"solve_strategy": "full", "rolling_horizon": 168, "rolling_overlap": 500},  # a full-form echo
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"solve_strategy": "full"},  # turning rolling off
+        {
+            "solve_strategy": "full",
+            "rolling_horizon": 168,
+            "rolling_overlap": 500,
+        },  # a full-form echo
+    ],
+)
 def test_turning_rolling_off_is_never_refused(client, body):
     sim_router._state["solver_config"].solve_strategy = "rolling"
     sim_router._state["solver_config"].rolling_overlap = 500
@@ -116,6 +130,11 @@ def test_the_chat_tool_gets_the_refusal_under_its_kind(client):
 
 def test_the_preflight_check_and_the_route_share_one_rule():
     assert [k for k, _ in rolling_window_problems(168, 24, "rolling")] == []
-    assert [k for k, _ in rolling_window_problems(24, 24, "rolling")] == ["rolling_overlap_exceeds_horizon"]
-    assert [k for k, _ in rolling_window_problems(0, -1, "rolling")] == ["rolling_horizon_invalid", "rolling_overlap_invalid"]
+    assert [k for k, _ in rolling_window_problems(24, 24, "rolling")] == [
+        "rolling_overlap_exceeds_horizon"
+    ]
+    assert [k for k, _ in rolling_window_problems(0, -1, "rolling")] == [
+        "rolling_horizon_invalid",
+        "rolling_overlap_invalid",
+    ]
     assert rolling_window_problems(24, 500, "full") == []

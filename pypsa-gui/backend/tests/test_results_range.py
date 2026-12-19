@@ -27,6 +27,7 @@ network's exact shape):
    literally contains `from_=from_, to_=to_` — catching the copy-paste bug
    with no dependency on fixture data at all.
 """
+
 from __future__ import annotations
 
 import ast
@@ -118,22 +119,34 @@ def _build_widened_network():
 
     n.add("Bus", "store_bus")
     n.add(
-        "Generator", "store_feed",
-        bus="store_bus", carrier="gas",
-        p_nom=20.0, p_nom_extendable=False, marginal_cost=40.0,
+        "Generator",
+        "store_feed",
+        bus="store_bus",
+        carrier="gas",
+        p_nom=20.0,
+        p_nom_extendable=False,
+        marginal_cost=40.0,
     )
     n.add("Load", "store_load", bus="store_bus", p_set=5.0)
     n.add(
-        "Store", "widen_store",
-        bus="store_bus", e_nom=50.0, e_cyclic=True,
-        capital_cost=0.0, marginal_cost=0.0,
+        "Store",
+        "widen_store",
+        bus="store_bus",
+        e_nom=50.0,
+        e_cyclic=True,
+        capital_cost=0.0,
+        marginal_cost=0.0,
     )
 
     n.add("Bus", "trafo_bus")
     n.add(
-        "Transformer", "widen_trafo",
-        bus0="store_bus", bus1="trafo_bus",
-        s_nom=100.0, x=0.1, r=0.01,
+        "Transformer",
+        "widen_trafo",
+        bus0="store_bus",
+        bus1="trafo_bus",
+        s_nom=100.0,
+        x=0.1,
+        r=0.01,
     )
     n.add("Load", "trafo_load", bus="trafo_bus", p_set=5.0)
 
@@ -306,9 +319,18 @@ def test_the_endpoint_list_covers_every_series_endpoint():
     # scalar or a per-asset roll-up, so they are excluded BY NAME. Adding a
     # new endpoint forces a deliberate choice between the two lists.
     aggregates = {
-        "/cost_breakdown", "/objective_decomposition", "/economics_by_carrier",
-        "/statistics", "/lcoh", "/ac_pf/status", "/losses", "/carrier_kpis",
-        "/emissions", "/line_duals", "/price_drivers", "/asset_economics",
+        "/cost_breakdown",
+        "/objective_decomposition",
+        "/economics_by_carrier",
+        "/statistics",
+        "/lcoh",
+        "/ac_pf/status",
+        "/losses",
+        "/carrier_kpis",
+        "/emissions",
+        "/line_duals",
+        "/price_drivers",
+        "/asset_economics",
         # The Results headline strip's cards (ui-modern 03): one figure each.
         "/headline_kpis",
         # homer-parity 01a: one share per period, not a series.
@@ -322,7 +344,8 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         # Energy flows (site commercial UX A1): Source -> Via -> Destination
         # rows and a CSV of them. The window is positional, per period, and
         # narrows the rows; the payload is not index/columns/data.
-        "/energy_flows", "/energy_flows.csv",
+        "/energy_flows",
+        "/energy_flows.csv",
         # Load shape (site commercial UX A2): heatmaps, a week, monthly and
         # annual energy in one structured payload; `from`/`to` narrow the
         # heatmaps by position, `week` picks the profile.
@@ -356,7 +379,8 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         "/mc",
         # Edge Investment Case P2 WP2.5 — a bill, settlement lines and a gap;
         # the CFE score's per-period totals. No per-snapshot series.
-        "/billing", "/cfe_score",
+        "/billing",
+        "/cfe_score",
         # P3 WP3.4 — ledger lines and totals per period, no snapshot axis.
         "/value_flows",
         # IC P4 WP4.6b — the finance run's status and its report: annual
@@ -420,15 +444,23 @@ def test_the_endpoint_list_covers_every_series_endpoint():
     aggregates.add("/front")  # DC 01: the front study record, not a series
     # Business case (business-case 08a): the inputs state, the preset variants
     # and the stored case are structured documents, not index/columns/data.
-    aggregates.update({"/business_case", "/business_case/inputs", "/business_case/preset",
-                       "/business_case/options"})
+    aggregates.update(
+        {
+            "/business_case",
+            "/business_case/inputs",
+            "/business_case/preset",
+            "/business_case/options",
+        }
+    )
     # CO2 limit goal (DC review 02): the goal's limit, per-period caps and refusal.
     aggregates.add("/co2_limit")
     # FMECA worksheet (DC chain 16): a table of failure modes and its workbook.
     aggregates.update({"/fmeca", "/fmeca.xlsx"})
     aggregates.add("/fmeca/common_cause")  # DC chain 72: the stored groups
     aggregates.add("/fmeca/maintenance")  # DC chain 72 PR 2a: the stored windows
-    aggregates.add("/running_study")  # te 59 item 3: which studies run now, not a series
+    aggregates.add(
+        "/running_study"
+    )  # te 59 item 3: which studies run now, not a series
     unclassified = declared - ranged - aggregates
     assert not unclassified, (
         f"unclassified /results endpoints: {sorted(unclassified)} — add each to "
@@ -448,13 +480,17 @@ def test_unit_commitment_carries_its_range_inside_status_grid(solved_client):
     if grid is None:
         pytest.skip("no status grid on this fixture network")
 
-    assert "range" not in body, "range belongs beside index/columns/data, not at the top"
+    assert "range" not in body, (
+        "range belongs beside index/columns/data, not at the top"
+    )
     assert grid["range"]["from"] == 0
     assert grid["range"]["to"] == 0
     assert len(grid["data"]) == 1
 
 
-def test_prices_data_adjusted_and_fallback_stay_aligned_with_a_ranged_window(widened_client):
+def test_prices_data_adjusted_and_fallback_stay_aligned_with_a_ranged_window(
+    widened_client,
+):
     """
     `/prices` attaches two extra per-snapshot arrays alongside `data`:
     `data_adjusted` (merit-order-corrected duals) and `fallback_per_snapshot`
@@ -483,7 +519,9 @@ def test_prices_data_adjusted_and_fallback_stay_aligned_with_a_ranged_window(wid
         )
 
 
-def test_prices_fallback_per_snapshot_stays_aligned_with_a_ranged_window(client, reset_backend):
+def test_prices_fallback_per_snapshot_stays_aligned_with_a_ranged_window(
+    client, reset_backend
+):
     """
     `fallback_per_snapshot` only appears when the LP duals are all zero —
     exactly the degraded state a user is staring at when prices look broken
@@ -549,6 +587,7 @@ def test_prices_fallback_per_snapshot_stays_aligned_with_a_ranged_window(client,
 # bigger lift than this task warrants. But the exact copy-paste bug Step 6
 # manufactured (declare from_/to_ on the endpoint signature, forget to
 # forward them to `_serve_ts`) is detectable WITHOUT data: read the source.
+
 
 def _serve_ts_call_sites():
     """

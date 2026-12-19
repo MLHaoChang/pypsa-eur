@@ -25,6 +25,7 @@ every `app_secrets`-managed `os.environ` entry a route mutates in-process
 (`app_secrets.set_secret`/`clear_secret` apply immediately, independent of
 the file redirect).
 """
+
 from __future__ import annotations
 
 import os
@@ -79,7 +80,9 @@ def _seed_super_admin(session_local, org_id):
         )
         db.add(user)
         db.flush()
-        db.add(OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role="admin"))
+        db.add(
+            OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role="admin")
+        )
         db.commit()
         return user.id
 
@@ -122,11 +125,23 @@ def _custom_profile_body(**overrides) -> dict:
 
 _SETTINGS_ROUTES = [
     ("get", "/api/chat/settings/llm", {}),
-    ("put", "/api/chat/settings/llm/profiles/my-custom", {"json": _custom_profile_body()}),
+    (
+        "put",
+        "/api/chat/settings/llm/profiles/my-custom",
+        {"json": _custom_profile_body()},
+    ),
     ("delete", "/api/chat/settings/llm/profiles/my-custom", {}),
-    ("put", "/api/chat/settings/llm/profiles/my-custom/key", {"json": {"value": "sk-x"}}),
+    (
+        "put",
+        "/api/chat/settings/llm/profiles/my-custom/key",
+        {"json": {"value": "sk-x"}},
+    ),
     ("delete", "/api/chat/settings/llm/profiles/my-custom/key", {}),
-    ("post", "/api/chat/settings/llm/active", {"json": {"profile_id": "anthropic-sonnet"}}),
+    (
+        "post",
+        "/api/chat/settings/llm/active",
+        {"json": {"profile_id": "anthropic-sonnet"}},
+    ),
     ("post", "/api/chat/settings/llm/profiles/anthropic-sonnet/test", {}),
 ]
 
@@ -139,7 +154,9 @@ def test_an_org_admin_is_refused_every_settings_route(client, method, path, kwar
 
 
 @pytest.mark.parametrize("method, path, kwargs", _SETTINGS_ROUTES)
-def test_an_anonymous_caller_is_refused_every_settings_route(anon_client, method, path, kwargs):
+def test_an_anonymous_caller_is_refused_every_settings_route(
+    anon_client, method, path, kwargs
+):
     response = getattr(anon_client, method)(path, **kwargs)
     assert response.status_code == 401, response.text
 
@@ -205,8 +222,9 @@ def test_key_env_in_put_body_is_rejected_422(super_admin_client):
 def test_editing_a_builtin_profile_is_refused(super_admin_client):
     resp = super_admin_client.put(
         "/api/chat/settings/llm/profiles/anthropic-sonnet",
-        json=_custom_profile_body(preset="anthropic", wire="anthropic",
-                                  auth="bearer", model="claude-sonnet-5"),
+        json=_custom_profile_body(
+            preset="anthropic", wire="anthropic", auth="bearer", model="claude-sonnet-5"
+        ),
     )
     assert resp.status_code == 409, resp.text
 
@@ -240,7 +258,9 @@ def test_delete_key_clears_it(super_admin_client):
     super_admin_client.put(
         "/api/chat/settings/llm/profiles/my-custom/key", json={"value": "sk-abc123456"}
     )
-    del_resp = super_admin_client.delete("/api/chat/settings/llm/profiles/my-custom/key")
+    del_resp = super_admin_client.delete(
+        "/api/chat/settings/llm/profiles/my-custom/key"
+    )
     assert del_resp.status_code == 200, del_resp.text
     assert del_resp.json()["key_present"] is False
 
@@ -341,7 +361,11 @@ def mock_openai_profile(super_admin_client):
     ],
 )
 def test_connection_test_verdicts(
-    super_admin_client, mock_openai_profile, monkeypatch, handler_kind, expected_verdict,
+    super_admin_client,
+    mock_openai_profile,
+    monkeypatch,
+    handler_kind,
+    expected_verdict,
 ):
     from services import chat_service
     from services.llm_openai_compat import OpenAICompatProvider
@@ -352,8 +376,9 @@ def test_connection_test_verdicts(
                 b'{"choices":[{"delta":{"content":"hi"}}]}',
                 b'{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}',
             )
-            return httpx.Response(200, content=body,
-                                  headers={"content-type": "text/event-stream"})
+            return httpx.Response(
+                200, content=body, headers={"content-type": "text/event-stream"}
+            )
         if handler_kind == "unauthorized":
             return httpx.Response(401, json={"error": "nope"})
         if handler_kind == "not_found":
@@ -364,12 +389,15 @@ def test_connection_test_verdicts(
 
     def _fake_provider_for_profile(profile, client=None):
         provider = OpenAICompatProvider(
-            "http://mock/v1", api_key=None,
+            "http://mock/v1",
+            api_key=None,
             http_client=httpx.Client(transport=httpx.MockTransport(handler)),
         )
         return provider, None
 
-    monkeypatch.setattr(chat_service, "_provider_for_profile", _fake_provider_for_profile)
+    monkeypatch.setattr(
+        chat_service, "_provider_for_profile", _fake_provider_for_profile
+    )
 
     resp = super_admin_client.post(
         f"/api/chat/settings/llm/profiles/{mock_openai_profile}/test"
@@ -388,7 +416,9 @@ def test_connection_test_verdicts(
 
 
 def test_connection_test_never_leaks_base_url_or_exception_text(
-    super_admin_client, mock_openai_profile, monkeypatch,
+    super_admin_client,
+    mock_openai_profile,
+    monkeypatch,
 ):
     from services import chat_service
     from services.llm_openai_compat import OpenAICompatProvider
@@ -400,12 +430,15 @@ def test_connection_test_never_leaks_base_url_or_exception_text(
 
     def _fake_provider_for_profile(profile, client=None):
         provider = OpenAICompatProvider(
-            f"http://{secret_host}/v1", api_key=None,
+            f"http://{secret_host}/v1",
+            api_key=None,
             http_client=httpx.Client(transport=httpx.MockTransport(handler)),
         )
         return provider, None
 
-    monkeypatch.setattr(chat_service, "_provider_for_profile", _fake_provider_for_profile)
+    monkeypatch.setattr(
+        chat_service, "_provider_for_profile", _fake_provider_for_profile
+    )
 
     resp = super_admin_client.post(
         f"/api/chat/settings/llm/profiles/{mock_openai_profile}/test"
@@ -426,7 +459,9 @@ def test_health_gains_active_profile_and_chat_ready_with_no_profiles_file(client
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["active_profile"] == {
-        "id": "anthropic-sonnet", "label": "Claude Sonnet", "wire": "anthropic",
+        "id": "anthropic-sonnet",
+        "label": "Claude Sonnet",
+        "wire": "anthropic",
     }
     assert isinstance(body["chat_ready"], bool)
     # Today's exact semantics, unchanged.
@@ -557,7 +592,10 @@ def test_new_llm_routes_are_not_under_the_foreign_lock_gate():
     # is the review step working as intended — do NOT relax it to a
     # subset/"startswith" check to stop it failing on the next widening.
     assert prefixes == (
-        "/api/network/", "/api/io/", "/api/simulation/", "/api/results/",
+        "/api/network/",
+        "/api/io/",
+        "/api/simulation/",
+        "/api/results/",
     )
     exempt_fn = getattr(main, "_foreign_lock_gate_exempt", None)
     for path in _NEW_ROUTE_PATHS:
@@ -584,7 +622,8 @@ def test_new_llm_routes_are_not_under_the_foreign_lock_gate():
 
 
 def test_a_hostile_profile_file_cannot_500_the_llm_settings_pane(
-    super_admin_client, tmp_path,
+    super_admin_client,
+    tmp_path,
 ):
     """`GET /settings/llm` stays 200 and simply omits the unloadable entry."""
     import json as _json
@@ -592,20 +631,43 @@ def test_a_hostile_profile_file_cannot_500_the_llm_settings_pane(
     from services import llm_config
 
     llm_config.profiles_path().parent.mkdir(parents=True, exist_ok=True)
-    llm_config.profiles_path().write_text(_json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": "custom\n", "label": "bad", "preset": "custom",
-             "wire": "openai", "base_url": "http://localhost:11434/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "bearer",
-             "fallback_model": None, "max_output_tokens": None},
-            {"id": "good-one", "label": "good", "preset": "custom",
-             "wire": "openai", "base_url": "http://localhost:11434/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "bearer",
-             "fallback_model": None, "max_output_tokens": None},
-        ],
-    }), encoding="utf-8")
+    llm_config.profiles_path().write_text(
+        _json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "custom\n",
+                        "label": "bad",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "http://localhost:11434/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "bearer",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                    {
+                        "id": "good-one",
+                        "label": "good",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "http://localhost:11434/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "bearer",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     resp = super_admin_client.get("/api/chat/settings/llm")
     assert resp.status_code == 200, (
@@ -679,9 +741,7 @@ def _create_with_key(client, secret="sk-namespaced-secret-999", **overrides):
         "/api/chat/settings/llm/profiles/my-custom",
         json=_custom_profile_body(**overrides),
     )
-    client.put(
-        "/api/chat/settings/llm/profiles/my-custom/key", json={"value": secret}
-    )
+    client.put("/api/chat/settings/llm/profiles/my-custom/key", json={"value": secret})
     assert app_secrets.get_stored(NAMESPACED) == secret
     return secret
 
@@ -718,9 +778,12 @@ def test_flipping_a_profile_to_auth_none_clears_its_now_unreachable_slot(
     )
     assert resp.status_code == 200, resp.text
 
-    assert super_admin_client.delete(
-        "/api/chat/settings/llm/profiles/my-custom/key"
-    ).status_code == 409, "precondition: the key route is closed at auth=none"
+    assert (
+        super_admin_client.delete(
+            "/api/chat/settings/llm/profiles/my-custom/key"
+        ).status_code
+        == 409
+    ), "precondition: the key route is closed at auth=none"
     assert app_secrets.get_stored(NAMESPACED) is None, (
         "the key survives with no route that can reach it"
     )
@@ -976,8 +1039,7 @@ def test_profile_out_names_the_key_env_so_shared_keys_are_visible(
 ):
     super_admin_client.put(
         "/api/chat/settings/llm/profiles/side-car",
-        json=_custom_profile_body(preset="anthropic", wire="anthropic",
-                                  base_url=None),
+        json=_custom_profile_body(preset="anthropic", wire="anthropic", base_url=None),
     )
     super_admin_client.put(
         "/api/chat/settings/llm/profiles/own-slot",
@@ -985,8 +1047,7 @@ def test_profile_out_names_the_key_env_so_shared_keys_are_visible(
     )
     super_admin_client.put(
         "/api/chat/settings/llm/profiles/keyless",
-        json=_custom_profile_body(preset="ollama", auth="none",
-                                  base_url=None),
+        json=_custom_profile_body(preset="ollama", auth="none", base_url=None),
     )
     by_id = {
         p["id"]: p
@@ -1043,23 +1104,44 @@ def test_a_real_output_token_budget_is_still_accepted(super_admin_client):
     assert resp.json()["max_output_tokens"] == 1
 
 
-def test_super_admin_marks_and_clears_the_memory_analyzer_role(super_admin_client, mock_openai_profile):
+def test_super_admin_marks_and_clears_the_memory_analyzer_role(
+    super_admin_client, mock_openai_profile
+):
     c = super_admin_client
     assert c.get("/api/chat/settings/llm").json()["roles"] == {}
-    r = c.post("/api/chat/settings/llm/roles",
-               json={"role": "memory_analyzer", "profile_id": mock_openai_profile})
+    r = c.post(
+        "/api/chat/settings/llm/roles",
+        json={"role": "memory_analyzer", "profile_id": mock_openai_profile},
+    )
     assert r.status_code == 200, r.text
     assert r.json() == {"roles": {"memory_analyzer": mock_openai_profile}}
-    assert c.get("/api/chat/settings/llm").json()["roles"] == {"memory_analyzer": mock_openai_profile}
-    assert c.post("/api/chat/settings/llm/roles",
-                  json={"role": "memory_analyzer", "profile_id": "nope"}).status_code == 404
-    assert c.post("/api/chat/settings/llm/roles",
-                  json={"role": "voice", "profile_id": mock_openai_profile}).status_code == 422
-    cleared = c.post("/api/chat/settings/llm/roles", json={"role": "memory_analyzer", "profile_id": None})
+    assert c.get("/api/chat/settings/llm").json()["roles"] == {
+        "memory_analyzer": mock_openai_profile
+    }
+    assert (
+        c.post(
+            "/api/chat/settings/llm/roles",
+            json={"role": "memory_analyzer", "profile_id": "nope"},
+        ).status_code
+        == 404
+    )
+    assert (
+        c.post(
+            "/api/chat/settings/llm/roles",
+            json={"role": "voice", "profile_id": mock_openai_profile},
+        ).status_code
+        == 422
+    )
+    cleared = c.post(
+        "/api/chat/settings/llm/roles",
+        json={"role": "memory_analyzer", "profile_id": None},
+    )
     assert cleared.json() == {"roles": {}}
 
 
 def test_only_a_super_admin_sets_a_profile_role(client):
-    r = client.post("/api/chat/settings/llm/roles",
-                    json={"role": "memory_analyzer", "profile_id": "anthropic-opus"})
+    r = client.post(
+        "/api/chat/settings/llm/roles",
+        json={"role": "memory_analyzer", "profile_id": "anthropic-opus"},
+    )
     assert r.status_code == 403

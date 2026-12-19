@@ -3,6 +3,7 @@ A fresh dev boot with no `.env` creates the sign-in AGENTS.md describes:
 the app-data directory, the generated password file and `admin@example.com`
 with a personal workspace.
 """
+
 from __future__ import annotations
 
 import stat

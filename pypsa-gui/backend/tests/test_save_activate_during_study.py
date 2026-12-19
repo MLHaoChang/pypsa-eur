@@ -35,6 +35,7 @@ Bites (verified red against the named removal):
 * drop the activate gate → the activate test answers 200;
 * drop the eviction protection → the study context is evicted.
 """
+
 from __future__ import annotations
 
 import threading
@@ -54,15 +55,23 @@ class _FakeStudy:
     def __init__(self, state, key="fmea_sweep"):
         self.state, self.key = state, key
         self.release = threading.Event()
-        self.t = threading.Thread(target=self.release.wait,
-                                  kwargs={"timeout": 30.0}, daemon=True,
-                                  name=f"fake-{key}")
+        self.t = threading.Thread(
+            target=self.release.wait,
+            kwargs={"timeout": 30.0},
+            daemon=True,
+            name=f"fake-{key}",
+        )
 
     def __enter__(self):
         self.t.start()
-        self.state[self.key] = {"status": "running", "rows": [], "error": None,
-                                "started_at": time.time(), "thread": self.t,
-                                "stop_event": self.release}
+        self.state[self.key] = {
+            "status": "running",
+            "rows": [],
+            "error": None,
+            "started_at": time.time(),
+            "thread": self.t,
+            "stop_event": self.release,
+        }
         return self
 
     def __exit__(self, *exc):
@@ -80,15 +89,16 @@ def _assert_study_refusal(r, key):
     # The #2604 form (template-e2e 59 (2), UX): the label opens the sentence.
     label = STUDY_LABELS[key]
     assert detail["message"].startswith(
-        f"{label[:1].upper()}{label[1:]} is running on this project."), detail
+        f"{label[:1].upper()}{label[1:]} is running on this project."
+    ), detail
     assert "abort" in detail["message"].lower()
 
 
 # ── S5: save ──────────────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("key", ["fmea_sweep", "frontier", "coupling_loop"])
-def test_save_refuses_while_a_study_runs(client, api_project, session_state,
-                                          key):
+def test_save_refuses_while_a_study_runs(client, api_project, session_state, key):
     """★ S5. `POST /projects/{name}` answers 409 naming the study, and the
     file on disk is untouched.
 
@@ -98,10 +108,10 @@ def test_save_refuses_while_a_study_runs(client, api_project, session_state,
     demo = api_project("demo")
     assert client.get(f"/api/projects/{demo}").status_code == 200
     st = session_state(client)
-    proj = next(p for p in client.get("/api/projects/").json()
-                if p["name"] == demo)
+    proj = next(p for p in client.get("/api/projects/").json() if p["name"] == demo)
     nc = proj.get("path")
     import pathlib
+
     nc_path = pathlib.Path(nc) / "network.nc" if nc else None
     before = nc_path.stat().st_mtime_ns if nc_path and nc_path.exists() else None
     with _FakeStudy(st, key):
@@ -114,8 +124,9 @@ def test_save_refuses_while_a_study_runs(client, api_project, session_state,
     assert r.status_code == 200, r.text
 
 
-def test_first_save_under_a_new_name_leaves_no_project_row(client, api_project,
-                                                            session_state):
+def test_first_save_under_a_new_name_leaves_no_project_row(
+    client, api_project, session_state
+):
     """★ The wrapper refuses BEFORE `create_root`: a refused first save must
     not leave a project row that makes the retry fail with "already exists".
 
@@ -152,8 +163,8 @@ def test_save_context_refuses_for_every_caller(tmp_projects_dir):
 
 # ── M12: activate ─────────────────────────────────────────────────────────
 
-def test_activate_refuses_while_a_study_runs(client, api_project,
-                                             session_state):
+
+def test_activate_refuses_while_a_study_runs(client, api_project, session_state):
     """★ M12. Switching projects would leave the study running on a project
     the user can neither see nor abort; the refusal is the study's own
     sentence, the same shape the in-flight refusal already has.
@@ -177,6 +188,7 @@ def test_activate_refuses_while_a_study_runs(client, api_project,
 
 # ── U2: eviction ──────────────────────────────────────────────────────────
 
+
 def _bound_ctx(name: str, stamp: float) -> ProjectContext:
     n = build_network()
     n.name = name
@@ -185,8 +197,7 @@ def _bound_ctx(name: str, stamp: float) -> ProjectContext:
     return ctx
 
 
-def test_eviction_protects_a_context_with_a_live_study(tmp_projects_dir,
-                                                        monkeypatch):
+def test_eviction_protects_a_context_with_a_live_study(tmp_projects_dir, monkeypatch):
     """★ U2. Over the cap, the LRU victim carrying a live study is skipped
     and the next LRU is evicted instead.
 

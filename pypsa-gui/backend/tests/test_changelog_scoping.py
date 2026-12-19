@@ -24,6 +24,7 @@ right predicate for either.
 Found by an independent QA review, 2026-09-12. Server only — the desktop local
 user always has a membership.
 """
+
 import uuid as _uuid
 from datetime import datetime, timezone
 
@@ -53,8 +54,11 @@ def _user(auth_db, *, org_id, super_admin=False):
         db.add(u)
         db.flush()
         if org_id is not None:
-            db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id,
-                                 org_id=org_id, role="admin"))
+            db.add(
+                OrgMembership(
+                    id=_uuid.uuid4(), user_id=u.id, org_id=org_id, role="admin"
+                )
+            )
         db.commit()
         uid = u.id
     c = TestClient(main.app)
@@ -67,12 +71,18 @@ def two_orgs_with_history(_auth_db, seeded_identity, second_identity):
     """Audit entries belonging to two different organizations."""
     change_log_service.clear()
     change_log_service.log(
-        action="update", component_type="Bus", name="org1-secret",
-        description="org1-secret", org_id=str(seeded_identity["org_id"]),
+        action="update",
+        component_type="Bus",
+        name="org1-secret",
+        description="org1-secret",
+        org_id=str(seeded_identity["org_id"]),
     )
     change_log_service.log(
-        action="update", component_type="Bus", name="org2-secret",
-        description="org2-secret", org_id=str(second_identity["org_id"]),
+        action="update",
+        component_type="Bus",
+        name="org2-secret",
+        description="org2-secret",
+        org_id=str(second_identity["org_id"]),
     )
     yield
     change_log_service.clear()
@@ -86,7 +96,8 @@ def orgless_client(_auth_db):
 
 
 def test_a_membership_less_non_admin_sees_no_other_tenants_history(
-    orgless_client, two_orgs_with_history,
+    orgless_client,
+    two_orgs_with_history,
 ):
     r = orgless_client.get("/api/changelog/")
     assert r.status_code == 200, r.text[:200]
@@ -97,7 +108,9 @@ def test_a_membership_less_non_admin_sees_no_other_tenants_history(
 
 
 def test_a_membership_less_caller_cannot_destroy_every_tenants_history(
-    orgless_client, two_orgs_with_history, seeded_identity,
+    orgless_client,
+    two_orgs_with_history,
+    seeded_identity,
 ):
     """
     The destructive half, and the reason this is more than an information leak.
@@ -113,7 +126,10 @@ def test_a_membership_less_caller_cannot_destroy_every_tenants_history(
 
 
 def test_a_normal_member_still_sees_and_clears_only_their_own_org(
-    client, two_orgs_with_history, seeded_identity, second_identity,
+    client,
+    two_orgs_with_history,
+    seeded_identity,
+    second_identity,
 ):
     """The scoping that already worked must keep working."""
     r = client.get("/api/changelog/")
@@ -122,12 +138,16 @@ def test_a_normal_member_still_sees_and_clears_only_their_own_org(
     assert "org2-secret" not in r.text, "cross-tenant read by a normal member"
 
     client.delete("/api/changelog/")
-    assert not [e for e in change_log_service.get_all(str(seeded_identity["org_id"]))
-                if e.get("name") == "org1-secret"], "own-org clear did not work"
-    assert [e for e in change_log_service.get_all(str(second_identity["org_id"]))
-            if e.get("name") == "org2-secret"], (
-        "clearing one org's history removed another org's"
-    )
+    assert not [
+        e
+        for e in change_log_service.get_all(str(seeded_identity["org_id"]))
+        if e.get("name") == "org1-secret"
+    ], "own-org clear did not work"
+    assert [
+        e
+        for e in change_log_service.get_all(str(second_identity["org_id"]))
+        if e.get("name") == "org2-secret"
+    ], "clearing one org's history removed another org's"
 
 
 @pytest.fixture
@@ -139,7 +159,8 @@ def orgless_super_admin(_auth_db):
 
 
 def test_a_super_admin_without_a_membership_may_read_across_tenants(
-    orgless_super_admin, two_orgs_with_history,
+    orgless_super_admin,
+    two_orgs_with_history,
 ):
     """
     The deliberate half of the distinction. Cross-tenant VISIBILITY for a
@@ -155,7 +176,10 @@ def test_a_super_admin_without_a_membership_may_read_across_tenants(
 
 
 def test_even_a_super_admin_cannot_destroy_every_tenants_history_here(
-    orgless_super_admin, two_orgs_with_history, seeded_identity, second_identity,
+    orgless_super_admin,
+    two_orgs_with_history,
+    seeded_identity,
+    second_identity,
 ):
     """
     The other half, and the one that matters: read and destroy are NOT the same
@@ -164,9 +188,13 @@ def test_even_a_super_admin_cannot_destroy_every_tenants_history_here(
     global purge belongs behind an explicit admin operation that says so.
     """
     orgless_super_admin.delete("/api/changelog/")
-    org1 = [e.get("name") for e in change_log_service.get_all(
-        str(seeded_identity["org_id"]))]
-    org2 = [e.get("name") for e in change_log_service.get_all(
-        str(second_identity["org_id"]))]
+    org1 = [
+        e.get("name")
+        for e in change_log_service.get_all(str(seeded_identity["org_id"]))
+    ]
+    org2 = [
+        e.get("name")
+        for e in change_log_service.get_all(str(second_identity["org_id"]))
+    ]
     assert "org1-secret" in org1, f"org1's audit trail was destroyed: {org1}"
     assert "org2-secret" in org2, f"org2's audit trail was destroyed: {org2}"

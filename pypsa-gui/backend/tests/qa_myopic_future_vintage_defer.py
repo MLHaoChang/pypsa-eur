@@ -31,6 +31,7 @@ Test plan:
       (proves the LP can respond to per-period signals when not blocked
       by spurious future-vintage decisions).
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -79,6 +80,7 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
+
 def _silent_phase(_msg: str) -> None:
     """Phase logger that swallows output — keeps test output compact."""
     pass
@@ -117,10 +119,14 @@ def _build_three_vintage_network() -> pypsa.Network:
     # produces from `n.meta["vintage_bounds"]`.
     for year in periods:
         n.add(
-            "StorageUnit", f"Battery@{year}",
-            bus="B1", carrier="battery",
-            p_nom=0.0, p_nom_extendable=True,
-            p_nom_min=0.0, p_nom_max=1000.0,
+            "StorageUnit",
+            f"Battery@{year}",
+            bus="B1",
+            carrier="battery",
+            p_nom=0.0,
+            p_nom_extendable=True,
+            p_nom_min=0.0,
+            p_nom_max=1000.0,
             max_hours=4.0,
             capital_cost=100_000.0,
             build_year=year,
@@ -128,9 +134,17 @@ def _build_three_vintage_network() -> pypsa.Network:
         )
 
     # A gas generator so the LP has something to dispatch.
-    n.add("Generator", "Gas", bus="B1", carrier="gas",
-          p_nom=500.0, marginal_cost=30.0, efficiency=0.5,
-          build_year=2025, lifetime=30)
+    n.add(
+        "Generator",
+        "Gas",
+        bus="B1",
+        carrier="gas",
+        p_nom=500.0,
+        marginal_cost=30.0,
+        efficiency=0.5,
+        build_year=2025,
+        lifetime=30,
+    )
     n.add("Load", "L", bus="B1", p_set=200.0)
     return n
 
@@ -142,18 +156,25 @@ def test_defer_pins_future_vintages_only() -> None:
     deferred = _defer_future_vintage_builds(n, 2026, undo, _silent_phase)
     su = n.storage_units
 
-    _step("returned count = 2 (Battery@2027, Battery@2028)",
-          deferred == 2, f"got {deferred}")
-    _step("Battery@2026 still extendable",
-          bool(su.at["Battery@2026", "p_nom_extendable"]) is True)
-    _step("Battery@2027 now NOT extendable",
-          bool(su.at["Battery@2027", "p_nom_extendable"]) is False)
-    _step("Battery@2027 p_nom = 0",
-          float(su.at["Battery@2027", "p_nom"]) == 0.0)
-    _step("Battery@2028 now NOT extendable",
-          bool(su.at["Battery@2028", "p_nom_extendable"]) is False)
-    _step("Battery@2028 p_nom = 0",
-          float(su.at["Battery@2028", "p_nom"]) == 0.0)
+    _step(
+        "returned count = 2 (Battery@2027, Battery@2028)",
+        deferred == 2,
+        f"got {deferred}",
+    )
+    _step(
+        "Battery@2026 still extendable",
+        bool(su.at["Battery@2026", "p_nom_extendable"]) is True,
+    )
+    _step(
+        "Battery@2027 now NOT extendable",
+        bool(su.at["Battery@2027", "p_nom_extendable"]) is False,
+    )
+    _step("Battery@2027 p_nom = 0", float(su.at["Battery@2027", "p_nom"]) == 0.0)
+    _step(
+        "Battery@2028 now NOT extendable",
+        bool(su.at["Battery@2028", "p_nom_extendable"]) is False,
+    )
+    _step("Battery@2028 p_nom = 0", float(su.at["Battery@2028", "p_nom"]) == 0.0)
 
 
 def test_undo_restores_originals() -> None:
@@ -166,19 +187,29 @@ def test_undo_restores_originals() -> None:
     _defer_future_vintage_builds(n, 2026, undo, _silent_phase)
 
     # Defer mutated them — confirm.
-    _step("p_nom mutated to 0 during defer",
-          float(n.storage_units.at["Battery@2027", "p_nom"]) == 0.0
-          and float(n.storage_units.at["Battery@2028", "p_nom"]) == 0.0)
+    _step(
+        "p_nom mutated to 0 during defer",
+        float(n.storage_units.at["Battery@2027", "p_nom"]) == 0.0
+        and float(n.storage_units.at["Battery@2028", "p_nom"]) == 0.0,
+    )
 
     _apply_undo(n, undo)
-    _step("Battery@2027 p_nom restored to 12.5",
-          float(n.storage_units.at["Battery@2027", "p_nom"]) == 12.5)
-    _step("Battery@2028 p_nom restored to 33.0",
-          float(n.storage_units.at["Battery@2028", "p_nom"]) == 33.0)
-    _step("Battery@2027 extendable restored to True",
-          bool(n.storage_units.at["Battery@2027", "p_nom_extendable"]) is True)
-    _step("Battery@2028 extendable restored to True",
-          bool(n.storage_units.at["Battery@2028", "p_nom_extendable"]) is True)
+    _step(
+        "Battery@2027 p_nom restored to 12.5",
+        float(n.storage_units.at["Battery@2027", "p_nom"]) == 12.5,
+    )
+    _step(
+        "Battery@2028 p_nom restored to 33.0",
+        float(n.storage_units.at["Battery@2028", "p_nom"]) == 33.0,
+    )
+    _step(
+        "Battery@2027 extendable restored to True",
+        bool(n.storage_units.at["Battery@2027", "p_nom_extendable"]) is True,
+    )
+    _step(
+        "Battery@2028 extendable restored to True",
+        bool(n.storage_units.at["Battery@2028", "p_nom_extendable"]) is True,
+    )
 
 
 def test_defer_freeze_interleave_three_iterations() -> None:
@@ -201,53 +232,77 @@ def test_defer_freeze_interleave_three_iterations() -> None:
     # p_nom_opt. The LP couldn't have touched Battery@2027/2028.
     su.at["Battery@2026", "p_nom_opt"] = 100.0
     # Defensive check: ensure the LP can't have touched future vintages.
-    _step("iter 2026: Battery@2027/@2028 pinned at p_nom=0 during LP",
-          float(su.at["Battery@2027", "p_nom"]) == 0.0
-          and float(su.at["Battery@2028", "p_nom"]) == 0.0)
+    _step(
+        "iter 2026: Battery@2027/@2028 pinned at p_nom=0 during LP",
+        float(su.at["Battery@2027", "p_nom"]) == 0.0
+        and float(su.at["Battery@2028", "p_nom"]) == 0.0,
+    )
     _apply_undo(n, per_iter)
     _freeze_period_capacities(n, 2026, iteration_undo, _silent_phase)
-    _step("iter 2026: Battery@2026 frozen at p_nom=100",
-          float(su.at["Battery@2026", "p_nom"]) == 100.0)
-    _step("iter 2026: Battery@2026 no longer extendable",
-          bool(su.at["Battery@2026", "p_nom_extendable"]) is False)
-    _step("iter 2026: Battery@2027 still extendable (not frozen)",
-          bool(su.at["Battery@2027", "p_nom_extendable"]) is True)
+    _step(
+        "iter 2026: Battery@2026 frozen at p_nom=100",
+        float(su.at["Battery@2026", "p_nom"]) == 100.0,
+    )
+    _step(
+        "iter 2026: Battery@2026 no longer extendable",
+        bool(su.at["Battery@2026", "p_nom_extendable"]) is False,
+    )
+    _step(
+        "iter 2026: Battery@2027 still extendable (not frozen)",
+        bool(su.at["Battery@2027", "p_nom_extendable"]) is True,
+    )
 
     # ── Iteration 2027 ────────────────────────────────────────────────────
     per_iter = []
     deferred = _defer_future_vintage_builds(n, 2027, per_iter, _silent_phase)
-    _step("iter 2027: defers only Battery@2028 (Battery@2026 frozen, Battery@2027 active)",
-          deferred == 1, f"got {deferred}")
+    _step(
+        "iter 2027: defers only Battery@2028 (Battery@2026 frozen, Battery@2027 active)",
+        deferred == 1,
+        f"got {deferred}",
+    )
     # Simulate LP: Battery@2027 extendable & active in 2027 → decides 250.
     su.at["Battery@2027", "p_nom_opt"] = 250.0
-    _step("iter 2027: Battery@2026 still frozen at 100 (decision persists)",
-          float(su.at["Battery@2026", "p_nom"]) == 100.0)
+    _step(
+        "iter 2027: Battery@2026 still frozen at 100 (decision persists)",
+        float(su.at["Battery@2026", "p_nom"]) == 100.0,
+    )
     _apply_undo(n, per_iter)
     _freeze_period_capacities(n, 2027, iteration_undo, _silent_phase)
-    _step("iter 2027: Battery@2027 frozen at p_nom=250",
-          float(su.at["Battery@2027", "p_nom"]) == 250.0)
-    _step("iter 2027: Battery@2028 still extendable",
-          bool(su.at["Battery@2028", "p_nom_extendable"]) is True)
+    _step(
+        "iter 2027: Battery@2027 frozen at p_nom=250",
+        float(su.at["Battery@2027", "p_nom"]) == 250.0,
+    )
+    _step(
+        "iter 2027: Battery@2028 still extendable",
+        bool(su.at["Battery@2028", "p_nom_extendable"]) is True,
+    )
 
     # ── Iteration 2028 ────────────────────────────────────────────────────
     per_iter = []
     deferred = _defer_future_vintage_builds(n, 2028, per_iter, _silent_phase)
-    _step("iter 2028: no future vintages to defer", deferred == 0,
-          f"got {deferred}")
+    _step("iter 2028: no future vintages to defer", deferred == 0, f"got {deferred}")
     # Simulate LP: Battery@2028 extendable & active → decides 75.
     su.at["Battery@2028", "p_nom_opt"] = 75.0
     _apply_undo(n, per_iter)
     _freeze_period_capacities(n, 2028, iteration_undo, _silent_phase)
-    _step("iter 2028: Battery@2028 frozen at p_nom=75",
-          float(su.at["Battery@2028", "p_nom"]) == 75.0)
+    _step(
+        "iter 2028: Battery@2028 frozen at p_nom=75",
+        float(su.at["Battery@2028", "p_nom"]) == 75.0,
+    )
 
     # ── Final state ───────────────────────────────────────────────────────
-    _step("FINAL: Battery@2026 = 100 (decided in iter 2026)",
-          float(su.at["Battery@2026", "p_nom"]) == 100.0)
-    _step("FINAL: Battery@2027 = 250 (decided in iter 2027, persisted)",
-          float(su.at["Battery@2027", "p_nom"]) == 250.0)
-    _step("FINAL: Battery@2028 = 75 (decided in iter 2028)",
-          float(su.at["Battery@2028", "p_nom"]) == 75.0)
+    _step(
+        "FINAL: Battery@2026 = 100 (decided in iter 2026)",
+        float(su.at["Battery@2026", "p_nom"]) == 100.0,
+    )
+    _step(
+        "FINAL: Battery@2027 = 250 (decided in iter 2027, persisted)",
+        float(su.at["Battery@2027", "p_nom"]) == 250.0,
+    )
+    _step(
+        "FINAL: Battery@2028 = 75 (decided in iter 2028)",
+        float(su.at["Battery@2028", "p_nom"]) == 75.0,
+    )
 
 
 def test_integration_each_iteration_decides_its_own_vintage() -> None:
@@ -290,7 +345,7 @@ def test_integration_each_iteration_decides_its_own_vintage() -> None:
 
     n.add("Bus", "B1")
     n.add("Carrier", "diesel", co2_emissions=0.5)
-    n.add("Carrier", "gas",    co2_emissions=0.2)
+    n.add("Carrier", "gas", co2_emissions=0.2)
     # Three generator vintages — each with a DIFFERENT p_nom_max bound.
     # lifetime=1 → each only active in its own build_year. The LP MUST
     # build the vintage in its own period to serve a load that exceeds
@@ -298,18 +353,33 @@ def test_integration_each_iteration_decides_its_own_vintage() -> None:
     bounds_per_year = {2026: 150.0, 2027: 300.0, 2028: 200.0}
     for year in periods:
         n.add(
-            "Generator", f"Gas@{year}", bus="B1", carrier="gas",
-            p_nom=0.0, p_nom_extendable=True,
-            p_nom_min=0.0, p_nom_max=bounds_per_year[year],
-            marginal_cost=30.0, efficiency=1.0,
+            "Generator",
+            f"Gas@{year}",
+            bus="B1",
+            carrier="gas",
+            p_nom=0.0,
+            p_nom_extendable=True,
+            p_nom_min=0.0,
+            p_nom_max=bounds_per_year[year],
+            marginal_cost=30.0,
+            efficiency=1.0,
             capital_cost=1.0,  # tiny CAPEX so LP hits the upper bound
-            build_year=year, lifetime=1.0,
+            build_year=year,
+            lifetime=1.0,
         )
     # Diesel: always-on baseline at 100 MW. Expensive (200 €/MWh) so the
     # LP prefers gas where available.
-    n.add("Generator", "Diesel", bus="B1", carrier="diesel",
-          p_nom=500.0, marginal_cost=200.0, efficiency=1.0,
-          build_year=2025, lifetime=30)
+    n.add(
+        "Generator",
+        "Diesel",
+        bus="B1",
+        carrier="diesel",
+        p_nom=500.0,
+        marginal_cost=200.0,
+        efficiency=1.0,
+        build_year=2025,
+        lifetime=30,
+    )
     # Per-period load: each period has a DIFFERENT demand level so the
     # LP's optimal gas vintage capacity differs per iteration. Pre-fix:
     # cross-iteration leak distorts these. Post-fix: each iteration sees
@@ -317,7 +387,8 @@ def test_integration_each_iteration_decides_its_own_vintage() -> None:
     load_per_period = {2026: 100.0, 2027: 250.0, 2028: 150.0}
     load_t = pd.Series(
         [load_per_period[int(p)] for p in mi.get_level_values(0)],
-        index=mi, dtype=float,
+        index=mi,
+        dtype=float,
     )
     n.add("Load", "L", bus="B1")
     n.loads_t.p_set = pd.DataFrame({"L": load_t}, index=mi)
@@ -342,8 +413,11 @@ def test_integration_each_iteration_decides_its_own_vintage() -> None:
     except Exception as exc:
         print(f"    solve raised: {type(exc).__name__}: {exc}")
         status, condition = "raised", str(exc)
-    _step("solve completed", status in ("ok", "optimal"),
-          f"status={status} condition={condition}")
+    _step(
+        "solve completed",
+        status in ("ok", "optimal"),
+        f"status={status} condition={condition}",
+    )
     if status not in ("ok", "optimal"):
         return
 
@@ -363,11 +437,13 @@ def test_integration_each_iteration_decides_its_own_vintage() -> None:
         name = f"Gas@{year}"
         if name in n.generators.index:
             row = n.generators.loc[name]
-            print(f"      {name}: p_nom={float(row['p_nom']):.3f} "
-                  f"p_nom_opt={float(row['p_nom_opt']):.3f} "
-                  f"ext={bool(row['p_nom_extendable'])} "
-                  f"build_year={int(row['build_year'])} "
-                  f"p_nom_max={float(row['p_nom_max']):.1f}")
+            print(
+                f"      {name}: p_nom={float(row['p_nom']):.3f} "
+                f"p_nom_opt={float(row['p_nom_opt']):.3f} "
+                f"ext={bool(row['p_nom_extendable'])} "
+                f"build_year={int(row['build_year'])} "
+                f"p_nom_max={float(row['p_nom_max']):.1f}"
+            )
 
     print(f"    Per-vintage p_nom: {per_vintage}")
 
@@ -378,18 +454,31 @@ def test_integration_each_iteration_decides_its_own_vintage() -> None:
     p26 = per_vintage.get(2026, 0.0)
     p27 = per_vintage.get(2027, 0.0)
     p28 = per_vintage.get(2028, 0.0)
-    _step("Gas@2026 ≈ 100 (matches its period's load)",
-          abs(p26 - 100.0) < 1.0, f"p_nom_2026 = {p26:.2f} (expected ~100)")
-    _step("Gas@2027 ≈ 250 (matches its period's load)",
-          abs(p27 - 250.0) < 1.0, f"p_nom_2027 = {p27:.2f} (expected ~250)")
-    _step("Gas@2028 ≈ 150 (matches its period's load)",
-          abs(p28 - 150.0) < 1.0, f"p_nom_2028 = {p28:.2f} (expected ~150)")
-    _step("Gas@2027 > Gas@2026 (responds to higher load in 2027)",
-          p27 > p26 + 1.0,
-          f"p_nom_2027={p27:.2f}, p_nom_2026={p26:.2f}")
-    _step("Gas@2027 > Gas@2028 (responds to higher load in 2027)",
-          p27 > p28 + 1.0,
-          f"p_nom_2027={p27:.2f}, p_nom_2028={p28:.2f}")
+    _step(
+        "Gas@2026 ≈ 100 (matches its period's load)",
+        abs(p26 - 100.0) < 1.0,
+        f"p_nom_2026 = {p26:.2f} (expected ~100)",
+    )
+    _step(
+        "Gas@2027 ≈ 250 (matches its period's load)",
+        abs(p27 - 250.0) < 1.0,
+        f"p_nom_2027 = {p27:.2f} (expected ~250)",
+    )
+    _step(
+        "Gas@2028 ≈ 150 (matches its period's load)",
+        abs(p28 - 150.0) < 1.0,
+        f"p_nom_2028 = {p28:.2f} (expected ~150)",
+    )
+    _step(
+        "Gas@2027 > Gas@2026 (responds to higher load in 2027)",
+        p27 > p26 + 1.0,
+        f"p_nom_2027={p27:.2f}, p_nom_2026={p26:.2f}",
+    )
+    _step(
+        "Gas@2027 > Gas@2028 (responds to higher load in 2027)",
+        p27 > p28 + 1.0,
+        f"p_nom_2027={p27:.2f}, p_nom_2028={p28:.2f}",
+    )
 
 
 def main() -> int:
@@ -403,7 +492,9 @@ def main() -> int:
             fn()
         except Exception as e:
             _crashed("scenario", e)
-            import traceback; traceback.print_exc()
+            import traceback
+
+            traceback.print_exc()
     print()
     print("=" * 60)
     print(f"Total: {PASS + FAIL}  Pass: {PASS}  Fail: {FAIL}")

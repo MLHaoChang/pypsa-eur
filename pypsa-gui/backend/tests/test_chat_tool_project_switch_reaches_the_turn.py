@@ -36,6 +36,7 @@ tab's switch, so following it is never wrong; whether the turn may CONTINUE on
 the new identity is still the mid-turn guard's call, and it stops a turn whose
 tool changed identity without being on the rebinding list.
 """
+
 from __future__ import annotations
 
 import contextvars
@@ -46,6 +47,7 @@ from fastapi.testclient import TestClient
 from starlette.responses import StreamingResponse
 
 from services import chat_service, chat_tools
+
 # AUTO_APPROVE_TIERS lives in harness.confirm; patch it there, not via the
 # chat_service alias (tests/test_harness_layout.py's tripwire).
 from harness import confirm as harness_confirm
@@ -57,8 +59,9 @@ def _no_confirmation_cards(monkeypatch):
     """The confirmation card is not under test, and an unanswered one for a
     destructive tool (`import_network_nc`) blocks for the full TTL and then
     never runs the tool at all."""
-    monkeypatch.setattr(harness_confirm, "AUTO_APPROVE_TIERS",
-                        frozenset({"write", "destructive"}))
+    monkeypatch.setattr(
+        harness_confirm, "AUTO_APPROVE_TIERS", frozenset({"write", "destructive"})
+    )
 
 
 def _ctx(name: str):
@@ -67,13 +70,17 @@ def _ctx(name: str):
     return ctx
 
 
-_VALID_INPUT = {"activate_project": {"project_id": "B"}, "import_network_nc": {"bytes_b64": ""}}
+_VALID_INPUT = {
+    "activate_project": {"project_id": "B"},
+    "import_network_nc": {"bytes_b64": ""},
+}
 
 
 def _switching_tool(target):
     def _tool(**_kwargs):
         PyPSAService._publish_active(target)
         return {"activated": target.loaded_project}
+
     return _tool
 
 
@@ -96,10 +103,14 @@ def _turn_app(start_ctx, tool_name: str, *, bind_cell: bool) -> FastAPI:
             for _ev, _p in chat_service._dispatch_real_tool_call(
                 # Schema-valid input: the required guard (issue 04 S4a) refuses
                 # a call missing a required argument before any handler.
-                session, {"id": "tu-1", "name": tool_name, "input": _VALID_INPUT[tool_name]}, [],
+                session,
+                {"id": "tu-1", "name": tool_name, "input": _VALID_INPUT[tool_name]},
+                [],
             ):
                 yield b"."
-            yield (PyPSAService.get_active_context().loaded_project or "<unbound>").encode()
+            yield (
+                PyPSAService.get_active_context().loaded_project or "<unbound>"
+            ).encode()
 
         return StreamingResponse(_gen(), media_type="text/plain")
 
@@ -142,6 +153,7 @@ def test_a_publish_from_an_async_handler_reaches_the_turn(monkeypatch):
         async def _handler():
             PyPSAService._publish_active(b)
             return {"ok": True}
+
         return chat_tools._sync(_handler())
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "import_network_nc", _async_switch)
@@ -153,8 +165,9 @@ def test_a_tool_that_does_not_switch_changes_nothing(monkeypatch):
     """The control: following must be a no-op when the tool left the binding
     alone, or every `activate_project` on the CURRENT project would churn it."""
     a = _ctx("A")
-    monkeypatch.setitem(chat_tools.DISPATCHERS, "activate_project",
-                        lambda **_k: {"activated": "A"})
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, "activate_project", lambda **_k: {"activated": "A"}
+    )
 
     assert _next_step_sees(_turn_app(a, "activate_project", bind_cell=True)) == "A"
 
@@ -200,9 +213,13 @@ def bound_to_a():
 def _dispatch(tool_name: str, args: dict):
     session = chat_service.ChatSession()
     collected: list[dict] = []
-    frames = list(chat_service._dispatch_real_tool_call(
-        session, {"id": "tu-1", "name": tool_name, "input": args}, collected,
-    ))
+    frames = list(
+        chat_service._dispatch_real_tool_call(
+            session,
+            {"id": "tu-1", "name": tool_name, "input": args},
+            collected,
+        )
+    )
     return frames, collected
 
 
@@ -215,7 +232,9 @@ def test_the_adopt_carries_a_switch_for_a_direct_caller(bound_to_a, monkeypatch)
     assert PyPSAService.get_active_context().loaded_project == "B"
 
 
-def test_the_adopt_follows_any_tool_not_only_the_rebinding_list(bound_to_a, monkeypatch):
+def test_the_adopt_follows_any_tool_not_only_the_rebinding_list(
+    bound_to_a, monkeypatch
+):
     """It used to be scoped to `PROJECT_REBINDING_TOOLS`. The cell follows every
     tool in production, so the direct path must too, or the two disagree."""
     _a, b = bound_to_a
@@ -229,6 +248,7 @@ def test_the_adopt_follows_any_tool_not_only_the_rebinding_list(bound_to_a, monk
 def test_no_cell_is_bound_outside_a_request():
     """Local mode has no request context; the process foreground is shared
     already, and a cell there would only shadow it."""
+
     def _probe():
         assert PyPSAService.bind_turn_cell() is None
         return PyPSAService._turn_cell.get()

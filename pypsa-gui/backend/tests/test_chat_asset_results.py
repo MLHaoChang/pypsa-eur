@@ -2,6 +2,7 @@
 The three asset-results chat tools: schema/signature parity, the statistics
 default, and the raw-mode cap.
 """
+
 import json
 
 import pandas as pd
@@ -31,6 +32,7 @@ def test_schema_optional_fields_all_have_python_defaults():
     raises TypeError the moment the model correctly omits it.
     """
     import inspect
+
     for name in ASSET_TOOLS:
         sch = _schema(name)["input_schema"]
         sig = inspect.signature(T.DISPATCHERS[name])
@@ -38,8 +40,9 @@ def test_schema_optional_fields_all_have_python_defaults():
             if field in sch.get("required", []):
                 continue
             assert field in sig.parameters, f"{name}: schema field {field} not a param"
-            assert sig.parameters[field].default is not inspect.Parameter.empty, \
+            assert sig.parameters[field].default is not inspect.Parameter.empty, (
                 f"{name}: optional field {field} has no Python default"
+            )
 
 
 def test_results_tab_enum_offers_the_new_tab():
@@ -52,14 +55,24 @@ def test_default_resolution_is_statistics_not_raw_arrays(install_network):
     assert out["resolution"] == "stats"
     assert "series" not in out
     st = out["series_stats"]["p"]
-    for key in ("min", "max", "mean", "sum", "p50", "p95", "peak_at",
-                "zero_count", "sparkline"):
+    for key in (
+        "min",
+        "max",
+        "mean",
+        "sum",
+        "p50",
+        "p95",
+        "peak_at",
+        "zero_count",
+        "sparkline",
+    ):
         assert key in st, f"missing statistic {key}"
     assert len(st["sparkline"]) <= 48
 
 
 def test_zero_count_is_the_unweighted_twin_of_the_weighted_zero_hours_scalar(
-        install_network):
+    install_network,
+):
     """
     `_series_stats`'s `zero_count` is a bare snapshot count; the SAME
     response's `scalars["zero_hours"]` (the registry metric, computed via
@@ -71,13 +84,13 @@ def test_zero_count_is_the_unweighted_twin_of_the_weighted_zero_hours_scalar(
     """
     n = build_network(solve=False, gens_weight=3.0)
     n.generators_t.p_max_pu = pd.DataFrame(
-        {"solar": [0.6, 0.0, 0.6, 0.6]}, index=n.snapshots)
+        {"solar": [0.6, 0.0, 0.6, 0.6]}, index=n.snapshots
+    )
     n.optimize(solver_name="highs")
     install_network(n)
 
     out = T.get_asset_results("Generator", "solar", category="dispatch")
-    zero_snapshots = sum(
-        1 for v in n.generators_t.p["solar"] if abs(float(v)) < 1e-9)
+    zero_snapshots = sum(1 for v in n.generators_t.p["solar"] if abs(float(v)) < 1e-9)
     assert zero_snapshots == 1, "fixture must produce exactly one zero snapshot"
 
     assert out["series_stats"]["p"]["zero_count"] == zero_snapshots
@@ -92,15 +105,25 @@ def test_the_default_response_stays_small_enough_to_be_worth_sending(install_net
     """
     n = build_network(solve=True)
     install_network(n)
-    out = T.get_asset_results("Generator", "gas", category="dispatch",
-                              metrics=["p", "curtailment", "capacity_factor"])
+    out = T.get_asset_results(
+        "Generator",
+        "gas",
+        category="dispatch",
+        metrics=["p", "curtailment", "capacity_factor"],
+    )
     assert len(json.dumps(out)) < 8_000
 
 
 def test_raw_resolution_returns_arrays_and_flags_truncation(install_network):
     install_network(build_network(solve=True))
-    out = T.get_asset_results("Generator", "gas", category="dispatch",
-                              metrics=["p"], resolution="raw", max_rows=2)
+    out = T.get_asset_results(
+        "Generator",
+        "gas",
+        category="dispatch",
+        metrics=["p"],
+        resolution="raw",
+        max_rows=2,
+    )
     assert out["resolution"] == "raw"
     assert len(out["series"]["p"]) == 2
     assert out["truncated"] is True
@@ -110,15 +133,22 @@ def test_raw_resolution_returns_arrays_and_flags_truncation(install_network):
 
 def test_raw_resolution_is_not_truncated_when_it_fits(install_network):
     install_network(build_network(solve=True))
-    out = T.get_asset_results("Generator", "gas", category="dispatch",
-                              metrics=["p"], resolution="raw", max_rows=100)
+    out = T.get_asset_results(
+        "Generator",
+        "gas",
+        category="dispatch",
+        metrics=["p"],
+        resolution="raw",
+        max_rows=100,
+    )
     assert out["truncated"] is False
 
 
 def test_blocked_metrics_are_reported_with_their_reason(install_network):
     install_network(build_network(solve=True))
-    out = T.get_asset_results("Generator", "gas", category="dispatch",
-                              metrics=["p", "status"])
+    out = T.get_asset_results(
+        "Generator", "gas", category="dispatch", metrics=["p", "status"]
+    )
     unavailable = {u["id"]: u for u in out["unavailable"]}
     assert "status" in unavailable
     assert unavailable["status"]["status"] == "blocked"
@@ -133,8 +163,14 @@ def test_scalars_are_always_returned_for_the_category(install_network):
 
 def test_ui_tool_emits_a_typed_ui_event_and_never_mutates(install_network):
     install_network(build_network(solve=True), name=None)
-    ev = T.ui_open_asset_detail("Generator", "gas", category="dispatch",
-                                metrics=["p"], mode="duration", chart=True)
+    ev = T.ui_open_asset_detail(
+        "Generator",
+        "gas",
+        category="dispatch",
+        metrics=["p"],
+        mode="duration",
+        chart=True,
+    )
     assert ev["_ui_event"] is True
     assert ev["kind"] == "open_asset_detail"
     assert ev["component_class"] == "Generator"
@@ -150,7 +186,8 @@ def test_ui_tool_omits_unset_optionals_so_the_panel_keeps_its_state(install_netw
 
 
 def test_export_tool_writes_an_upload_the_chat_panel_can_offer(
-    tmp_projects_dir, install_network,
+    tmp_projects_dir,
+    install_network,
 ):
     # export_asset_results persists into the ACTIVE PROJECT's uploads/ dir
     # (via the shared `_save_agent_export` writer), so — same recipe as
@@ -165,8 +202,9 @@ def test_export_tool_writes_an_upload_the_chat_panel_can_offer(
     n = build_network(solve=True)
     install_network(n, name="P")
     (tmp_projects_dir / "P").mkdir(parents=True, exist_ok=True)
-    out = T.export_asset_results("Generator", "gas", scope="view",
-                                 category="dispatch", metrics=["p"])
+    out = T.export_asset_results(
+        "Generator", "gas", scope="view", category="dispatch", metrics=["p"]
+    )
     assert out["filename"].endswith(".xlsx")
     assert out["kind"] == "agent_export"
     assert out["bytes"] > 0

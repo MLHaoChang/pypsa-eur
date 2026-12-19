@@ -17,6 +17,7 @@ from 2040. By rule:
   one retires inside the horizon: `asset_retires_in_horizon:<asset>`;
 - a campus extra with a later `build_year` is a stage under the same rules.
 """
+
 from __future__ import annotations
 
 import copy
@@ -48,9 +49,18 @@ def _staged(*, gen2: bool = False):
     n.storage_units.loc["bess", ["build_year", "lifetime"]] = [2040, 15.0]
     vf = copy.deepcopy(OWNED)
     if gen2:
-        n.add("Generator", "gen2", bus="site", carrier="solar", p_nom_extendable=True,
-              p_nom_max=5.0, capital_cost=1e9, marginal_cost=1_000.0, build_year=2040,
-              lifetime=20.0)
+        n.add(
+            "Generator",
+            "gen2",
+            bus="site",
+            carrier="solar",
+            p_nom_extendable=True,
+            p_nom_max=5.0,
+            capital_cost=1e9,
+            marginal_cost=1_000.0,
+            build_year=2040,
+            lifetime=20.0,
+        )
         vf["asset_owners"].append(GEN2)
     n, cfg = _solve(n, _commercial(vf), multi=True)
     n.generators.loc["pv", "overnight_cost"] = PV_OVERNIGHT
@@ -84,7 +94,8 @@ def test_a_later_build_is_a_stage_with_its_own_cod(reset_backend):
     # The stage's capex: one lead year before its COD, escalated by `capex`
     # (2 %) from the base year 2030; stage 1 (pv) alone at y0.
     assert r.op.stage_capex[tl.index(2039)] == pytest.approx(
-        BESS_OVERNIGHT * 10 * 1.02 ** (2039 - 2030))
+        BESS_OVERNIGHT * 10 * 1.02 ** (2039 - 2030)
+    )
     assert sum(r.op.stage_capex) == pytest.approx(r.op.stage_capex[tl.index(2039)])
     pv = next(a for a in case.assets if a.name == "pv")
     assert sum(r.op.capex) == pytest.approx(pv.overnight_cost)
@@ -119,7 +130,7 @@ def test_a_stage_cod_off_its_first_active_period_is_refused(reset_backend):
 @pytest.mark.live_solve
 def test_an_asset_retiring_inside_the_modelled_periods_is_refused(reset_backend):
     n, cfg = _staged()
-    n.generators.loc["pv", "lifetime"] = 5.0             # active in 2030, gone by 2040
+    n.generators.loc["pv", "lifetime"] = 5.0  # active in 2030, gone by 2040
     got = _refused(n, cfg, _sfin())
     assert got.code == "asset_retires_in_horizon:pv"
     # Active in every modelled period: no refusal (the analysis may run on).
@@ -132,13 +143,16 @@ def test_a_later_campus_extra_is_a_stage(reset_backend):
     from tests.test_finance_case_extra_assets import _ext
 
     n, cfg = _solve(_network(multi=True), _commercial(OWNED), multi=True)
-    fin = _fin(annualise=True)                           # pv and bess typed at 2030
+    fin = _fin(annualise=True)  # pv and bess typed at 2030
     case = _case(n, cfg, fin, extra_assets=(_ext(build_year=2040),))
     assert case.cod == C2030
     assert case.asset_cod == {"pv": C2030, "bess": C2030, "trf": C2040}
     assert "cod_from_build_year:trf" in case.flags
     # Its fixed O&M starts in its own period.
-    fom = [[ln for ln in t.lines if ln.key == "extra_asset_fom:trf"] for t in case.templates]
+    fom = [
+        [ln for ln in t.lines if ln.key == "extra_asset_fom:trf"]
+        for t in case.templates
+    ]
     assert [len(x) for x in fom] == [0, 1]
     # Not an investment period year: refused by rule P5-a.
     got = _refused(n, cfg, fin, extra_assets=(_ext(build_year=2035),))
@@ -157,8 +171,9 @@ def test_an_unstaged_case_keeps_its_hash(reset_backend):
     from services.results.finance_case import _canon
 
     assert "asset_cod" not in json.dumps(_canon(case), default=str)
-    assert finance_case_hash(case) == finance_case_hash(dataclasses.replace(case, asset_cod={}))
-
+    assert finance_case_hash(case) == finance_case_hash(
+        dataclasses.replace(case, asset_cod={})
+    )
 
 
 @pytest.mark.live_solve
@@ -166,16 +181,20 @@ def test_a_typed_cod_on_an_unbuilt_candidate_is_dropped_with_it(reset_backend):
     """D4 types every owned asset; a typed COD on a candidate that built
     nothing must not reach the engine's COD check (gatekeeper, #276)."""
     n, cfg = _staged(gen2=True)
-    case = _case(n, cfg, _sfin(cod_by_asset={"pv": C2030, "bess": C2040, "gen2": C2040}))
+    case = _case(
+        n, cfg, _sfin(cod_by_asset={"pv": C2030, "bess": C2040, "gen2": C2040})
+    )
     assert "not_built:gen2" in case.flags
     assert "gen2" not in case.inputs.cod_by_asset
     from services.finance.engine import run_case
 
-    run_case(case)                                       # no cod_mismatch from the engine
+    run_case(case)  # no cod_mismatch from the engine
 
 
 @pytest.mark.live_solve
-def test_an_asset_in_service_before_the_first_period_cannot_open_a_staged_case(reset_backend):
+def test_an_asset_in_service_before_the_first_period_cannot_open_a_staged_case(
+    reset_backend,
+):
     n, cfg = _staged()
     n.generators.loc["pv", ["build_year", "lifetime"]] = [2020, 40.0]
     got = _refused(n, cfg, _sfin(cod_by_asset={"pv": date(2025, 1, 1), "bess": C2040}))
@@ -189,7 +208,9 @@ def test_a_first_period_candidate_that_built_zero_stays_an_asset(reset_backend):
     n, cfg = _staged(gen2=True)
     n.generators.loc["gen2", "build_year"] = 2030
     n.generators.loc["gen2", "p_nom_opt"] = 0.0
-    case = _case(n, cfg, _sfin(cod_by_asset={"pv": C2030, "bess": C2040, "gen2": C2030}))
+    case = _case(
+        n, cfg, _sfin(cod_by_asset={"pv": C2030, "bess": C2040, "gen2": C2030})
+    )
     assert "not_built:gen2" not in case.flags
     assert "gen2" in {a.name for a in case.assets}
 
@@ -199,7 +220,10 @@ def test_an_extra_and_a_network_stage_in_one_year_need_one_cod(reset_backend):
     from tests.test_finance_case_extra_assets import _ext
 
     n, cfg = _staged()
-    got = _refused(n, cfg, _sfin(cod_by_asset={"pv": C2030, "bess": C2040,
-                                               "trf": date(2040, 7, 1)}),
-                   extra_assets=(_ext(build_year=2040),))
+    got = _refused(
+        n,
+        cfg,
+        _sfin(cod_by_asset={"pv": C2030, "bess": C2040, "trf": date(2040, 7, 1)}),
+        extra_assets=(_ext(build_year=2040),),
+    )
     assert got.code == "cod_mismatch"

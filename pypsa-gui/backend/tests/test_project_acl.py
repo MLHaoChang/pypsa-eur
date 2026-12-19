@@ -60,7 +60,9 @@ def _create_user(
     return user
 
 
-def _add_org_membership(db, *, user: User, org: Organization, role: str) -> OrgMembership:
+def _add_org_membership(
+    db, *, user: User, org: Organization, role: str
+) -> OrgMembership:
     membership = OrgMembership(user_id=user.id, org_id=org.id, role=role)
     db.add(membership)
     db.commit()
@@ -117,7 +119,9 @@ def _assign(
     return membership
 
 
-def test_storage_path_is_relative_and_rejoins_the_configured_root(tmp_path, monkeypatch) -> None:
+def test_storage_path_is_relative_and_rejoins_the_configured_root(
+    tmp_path, monkeypatch
+) -> None:
     """
     Phase 1b (E2) inverted this. `storage_path_for` no longer returns an
     absolute path — it returns one relative to `projects_root`, and
@@ -139,9 +143,12 @@ def test_storage_path_is_relative_and_rejoins_the_configured_root(tmp_path, monk
     assert not relative.is_absolute()
     assert relative == pathlib.Path(str(org_id)) / "Belgium Grid"
 
-    row = _Project(id=project_id, org_id=org_id, name="Belgium Grid",
-                   storage_path=str(relative))
-    assert project_dir(row) == tmp_path / "tenant-projects" / str(org_id) / "Belgium Grid"
+    row = _Project(
+        id=project_id, org_id=org_id, name="Belgium Grid", storage_path=str(relative)
+    )
+    assert (
+        project_dir(row) == tmp_path / "tenant-projects" / str(org_id) / "Belgium Grid"
+    )
 
     get_settings.cache_clear()
 
@@ -152,7 +159,9 @@ def test_resolve_tree_root_returns_topmost_ancestor(db) -> None:
     _add_org_membership(db, user=admin, org=org, role="admin")
     root = _create_project(db, org=org, creator=admin, name="Root")
     child = _create_project(db, org=org, creator=admin, name="Child", parent=root)
-    grandchild = _create_project(db, org=org, creator=admin, name="Grandchild", parent=child)
+    grandchild = _create_project(
+        db, org=org, creator=admin, name="Grandchild", parent=child
+    )
 
     assert resolve_tree_root(db, grandchild).id == root.id
 
@@ -165,7 +174,9 @@ def test_member_assigned_to_root_can_open_nested_scenario(db) -> None:
     _add_org_membership(db, user=member, org=org, role="member")
     root = _create_project(db, org=org, creator=admin, name="Root")
     child = _create_project(db, org=org, creator=admin, name="Child", parent=root)
-    grandchild = _create_project(db, org=org, creator=admin, name="Grandchild", parent=child)
+    grandchild = _create_project(
+        db, org=org, creator=admin, name="Grandchild", parent=child
+    )
     _assign(db, project=root, user=member, assigned_by=admin)
 
     assert can_access_project(db, member, grandchild) is True
@@ -179,7 +190,9 @@ def test_scenario_creator_on_ancestor_can_access_descendants(db) -> None:
     _add_org_membership(db, user=member, org=org, role="member")
     root = _create_project(db, org=org, creator=admin, name="Root")
     child = _create_project(db, org=org, creator=member, name="Child", parent=root)
-    grandchild = _create_project(db, org=org, creator=admin, name="Grandchild", parent=child)
+    grandchild = _create_project(
+        db, org=org, creator=admin, name="Grandchild", parent=child
+    )
 
     assert can_access_project(db, member, grandchild) is True
 
@@ -206,7 +219,10 @@ def test_list_roots_only_hides_scenarios(db) -> None:
     _create_project(db, org=org, creator=admin, name="Child", parent=root)
     _assign(db, project=root, user=member, assigned_by=admin)
 
-    names = {project.name for project in list_accessible_projects(db, member, roots_only=True)}
+    names = {
+        project.name
+        for project in list_accessible_projects(db, member, roots_only=True)
+    }
 
     assert names == {"Root"}
 
@@ -238,7 +254,9 @@ def test_delete_rules_differ_for_root_and_scenario(db) -> None:
     _add_org_membership(db, user=scenario_creator, org=org, role="member")
     _add_org_membership(db, user=plain_member, org=org, role="member")
     root = _create_project(db, org=org, creator=root_creator, name="Root")
-    child = _create_project(db, org=org, creator=scenario_creator, name="Child", parent=root)
+    child = _create_project(
+        db, org=org, creator=scenario_creator, name="Child", parent=root
+    )
 
     assert can_delete_project(db, root_creator, root) is True
     assert can_delete_project(db, org_admin, root) is True

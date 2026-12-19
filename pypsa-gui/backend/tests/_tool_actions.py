@@ -6,6 +6,7 @@ Lifted from ``test_energy_hub_review.py`` so the review findings and the
 ``suggest_eh_setup`` suggestions are validated by one function: an action
 the assistant would run must be one the tool surface accepts unchanged.
 """
+
 from __future__ import annotations
 
 from services.chat_tools_schema import TOOLS
@@ -30,9 +31,11 @@ def _validate_action(action: dict) -> None:
             apply_pack_overrides,
             resolve_dtc_attribution,
         )
+
         body = EhStudyRequest.model_validate(action["args"])
-        apply_pack_overrides(_PACK_FACTORY[body.archetype](), body.pack_overrides,
-                             raise_http=True)
+        apply_pack_overrides(
+            _PACK_FACTORY[body.archetype](), body.pack_overrides, raise_http=True
+        )
         McOptions.model_validate(body.mc or {})
         resolve_dtc_attribution(body.dtc_config, body.dtc_attribution)
         if body.stages is not None:

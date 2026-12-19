@@ -6,6 +6,7 @@ walk skips `studies/` and `results_state.pkl`; ownership needs BOTH the fork
 metadata AND the database parent; the router's metadata round-trip keys are
 the service's.
 """
+
 from __future__ import annotations
 
 import json
@@ -41,12 +42,15 @@ def test_the_copy_walk_skips_studies_and_results_state(tmp_path):
 def fork_dir(tmp_path, monkeypatch):
     from services import project_registry
 
-    monkeypatch.setattr(project_registry, "project_dir", lambda row: tmp_path / row.name)
+    monkeypatch.setattr(
+        project_registry, "project_dir", lambda row: tmp_path / row.name
+    )
 
     def _make(name, parent, meta):
         (tmp_path / name).mkdir()
         (tmp_path / name / "metadata.json").write_text(json.dumps(meta))
         return SimpleNamespace(name=name, parent_project_id=parent)
+
     return _make
 
 

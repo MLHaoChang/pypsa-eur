@@ -30,7 +30,9 @@ SITES = ("_raw_facts", "_page_facts", "_series_steps", "_aggregate_facts", "_run
 
 def _write(out, **line):
     with open(out, "a", encoding="utf-8") as f:
-        f.write(json.dumps(line, sort_keys=True, ensure_ascii=False, default=str) + "\n")
+        f.write(
+            json.dumps(line, sort_keys=True, ensure_ascii=False, default=str) + "\n"
+        )
 
 
 def _dumping(out, test, site, real):
@@ -67,12 +69,20 @@ def _dump_facts(monkeypatch, request):
         monkeypatch.setattr(assurance_records, site, _dumping(out, test, site, real))
     for site in ("evidence", "capture_series"):
         real = getattr(assurance_records, site)
-        monkeypatch.setattr(assurance_records, site, _record_facts(out, test, site, real))
+        monkeypatch.setattr(
+            assurance_records, site, _record_facts(out, test, site, real)
+        )
     save = assurance_records.save
 
     def dumping_save(record, record_id):
         scope = record.get("scope") or {}
-        _write(out, test=test, site="save", kind=scope.get("kind"), facts=record.get("facts"))
+        _write(
+            out,
+            test=test,
+            site="save",
+            kind=scope.get("kind"),
+            facts=record.get("facts"),
+        )
         return save(record, record_id)
 
     monkeypatch.setattr(assurance_records, "save", dumping_save)

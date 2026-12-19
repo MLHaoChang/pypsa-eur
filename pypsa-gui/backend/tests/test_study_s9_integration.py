@@ -16,6 +16,7 @@ The runs use the fake solver of `tests/test_study_runner.py` (the queue, the
 forks, the campaign and the reads are real; only `run_simulation` is
 replaced).
 """
+
 from __future__ import annotations
 
 import json
@@ -50,7 +51,10 @@ def _run(client, api_project, name) -> str:
     r = create_pack_study(client, f"{name}-src", name)
     assert r.status_code == 201, r.text
     sid = r.json()["study_id"]
-    assert client.post(f"/api/projects/{name}/studies/{sid}/run", json={}).status_code == 202
+    assert (
+        client.post(f"/api/projects/{name}/studies/{sid}/run", json={}).status_code
+        == 202
+    )
     assert wait_run(client, name, sid)["status"] == "done"
     return sid
 
@@ -60,17 +64,20 @@ def _meta(project_storage_dir, name) -> dict:
 
 
 def _owned(project_row, name, sid, base) -> bool:
-    return study_forks.is_study_owned(project_row(name), study_id=sid,
-                                      base_uuid=str(project_row(base).id))
+    return study_forks.is_study_owned(
+        project_row(name), study_id=sid, base_uuid=str(project_row(base).id)
+    )
 
 
 # ── a forced save over a fork does not inherit its ownership ─────────────
 
-@pytest.mark.parametrize("params", [{"force": True}, {"rebind": True}],
-                         ids=["save_a_copy_forced", "save_as"])
+
+@pytest.mark.parametrize(
+    "params", [{"force": True}, {"rebind": True}], ids=["save_a_copy_forced", "save_as"]
+)
 def test_a_forced_save_over_an_option_fork_drops_its_owner_keys(
-        client, api_project, studies_on, fake, project_row, project_storage_dir,
-        params):
+    client, api_project, studies_on, fake, project_row, project_storage_dir, params
+):
     """
     The session's own project (`sa-src`) is saved over the fork's name. The
     directory now holds the USER's network, so it must stop reading as the
@@ -98,7 +105,8 @@ def test_a_forced_save_over_an_option_fork_drops_its_owner_keys(
 
 
 def test_a_forks_own_save_keeps_its_owner_keys(
-        client, api_project, studies_on, fake, project_row, project_storage_dir):
+    client, api_project, studies_on, fake, project_row, project_storage_dir
+):
     """
     The positive control: the fork opened in the Expert view and saved to
     itself stays the study's (the queue's post-solve save is the same path).
@@ -106,7 +114,9 @@ def test_a_forks_own_save_keeps_its_owner_keys(
     sid = _run(client, api_project, "own")
     fork = "own-opt-bess_2h"
     assert client.get(f"/api/projects/{fork}").status_code == 200
-    r = client.post(f"/api/projects/{fork}", params={"expect": fork, "clear_undo": False})
+    r = client.post(
+        f"/api/projects/{fork}", params={"expect": fork, "clear_undo": False}
+    )
     assert r.status_code == 200, r.text
     meta = _meta(project_storage_dir, fork)
     assert meta["owner_study_id"] == sid and meta["owner_option_id"] == "bess_2h"
@@ -114,6 +124,7 @@ def test_a_forks_own_save_keeps_its_owner_keys(
 
 
 # ── the runner's wait has a deadline ─────────────────────────────────────
+
 
 class _HangsOnFirstBattery(FakeSolver):
     """
@@ -131,7 +142,8 @@ class _HangsOnFirstBattery(FakeSolver):
 
 
 def test_a_solve_that_outlives_the_deadline_fails_the_run_with_a_typed_error(
-        client, api_project, studies_on, monkeypatch, project_row, registry_key_for):
+    client, api_project, studies_on, monkeypatch, project_row, registry_key_for
+):
     from services import solver_service
 
     solver = _HangsOnFirstBattery()
@@ -144,7 +156,9 @@ def test_a_solve_that_outlives_the_deadline_fails_the_run_with_a_typed_error(
     api_project("dl-src")
     r = create_pack_study(client, "dl-src", "dl")
     sid = r.json()["study_id"]
-    assert client.post(f"/api/projects/dl/studies/{sid}/run", json={}).status_code == 202
+    assert (
+        client.post(f"/api/projects/dl/studies/{sid}/run", json={}).status_code == 202
+    )
     rec = wait_run(client, "dl", sid, timeout=60.0)
     assert rec["status"] == "failed", rec
     assert rec["error"].startswith("solve_deadline_exceeded:"), rec["error"]
@@ -216,20 +230,33 @@ def test_a_tornado_variant_past_the_deadline_is_a_failed_row_not_a_hang(monkeypa
 
 # ── the startup sweep ────────────────────────────────────────────────────
 
+
 def _leftover_variant(db, user_id, base_row, sid, variant_id, project_storage_dir):
     import pypsa
 
     from services.solver_service import SolverConfig
 
     n = pypsa.Network(str(project_storage_dir(base_row.name) / "network.nc"))
-    return study_forks.create_variant_fork(db, user_id, base_row=base_row, study_id=sid,
-                                           variant_id=variant_id, network=n,
-                                           solver_config=SolverConfig())
+    return study_forks.create_variant_fork(
+        db,
+        user_id,
+        base_row=base_row,
+        study_id=sid,
+        variant_id=variant_id,
+        network=n,
+        solver_config=SolverConfig(),
+    )
 
 
 def test_the_startup_sweep_removes_only_provably_study_owned_leftovers(
-        client, api_project, studies_on, fake, project_row, project_storage_dir,
-        seeded_identity):
+    client,
+    api_project,
+    studies_on,
+    fake,
+    project_row,
+    project_storage_dir,
+    seeded_identity,
+):
     from db.session import SessionLocal
 
     live = _run(client, api_project, "sw-live")
@@ -255,11 +282,19 @@ def test_the_startup_sweep_removes_only_provably_study_owned_leftovers(
         db.commit()
     meta_path = project_storage_dir("sw-copy-var-v09") / "metadata.json"
     meta = json.loads(meta_path.read_text())
-    meta.update({"owner_study_id": live, "owner_base_project": str(project_row("sw-live").id),
-                 "owner_variant_id": "v09", "throwaway": True})
+    meta.update(
+        {
+            "owner_study_id": live,
+            "owner_base_project": str(project_row("sw-live").id),
+            "owner_variant_id": "v09",
+            "throwaway": True,
+        }
+    )
     meta_path.write_text(json.dumps(meta))
-    before_live = {o: project_row(f"sw-live-opt-{o}") is not None
-                   for o in ("none", "bess_1h", "bess_2h", "bess_4h", "bess_pv_2h")}
+    before_live = {
+        o: project_row(f"sw-live-opt-{o}") is not None
+        for o in ("none", "bess_1h", "bess_2h", "bess_4h", "bess_pv_2h")
+    }
     assert all(before_live.values())
     assert project_row("sw-live-var-v01") is not None
     var_dir = project_storage_dir("sw-live-var-v01")
@@ -269,8 +304,12 @@ def test_the_startup_sweep_removes_only_provably_study_owned_leftovers(
         swept = study_forks.sweep_leftover_forks(db)
 
     assert sorted(swept) == sorted(
-        ["sw-live-var-v01"] + [f"sw-gone-opt-{o}" for o in
-                               ("none", "bess_1h", "bess_2h", "bess_4h", "bess_pv_2h")])
+        ["sw-live-var-v01"]
+        + [
+            f"sw-gone-opt-{o}"
+            for o in ("none", "bess_1h", "bess_2h", "bess_4h", "bess_pv_2h")
+        ]
+    )
     assert project_row("sw-live-var-v01") is None
     assert not var_dir.exists()
     # the live study's option forks, both bases and the user's copy stay
@@ -288,7 +327,8 @@ def test_the_startup_sweep_removes_only_provably_study_owned_leftovers(
 
 
 def test_the_startup_sweep_leaves_a_fork_whose_study_record_is_unreadable(
-        client, api_project, studies_on, fake, project_row, project_storage_dir):
+    client, api_project, studies_on, fake, project_row, project_storage_dir
+):
     """
     An unreadable record is not an absent one: nothing is provable, so
     nothing is deleted.
@@ -313,11 +353,15 @@ def test_startup_runs_the_sweep_before_the_queue_is_reconciled(monkeypatch):
     from services import solve_job_store
 
     order: list[str] = []
-    monkeypatch.setattr(study_forks, "sweep_leftover_forks",
-                        lambda db: order.append("sweep") or [])
+    monkeypatch.setattr(
+        study_forks, "sweep_leftover_forks", lambda db: order.append("sweep") or []
+    )
     real = solve_job_store.reconcile_on_boot
-    monkeypatch.setattr(solve_job_store, "reconcile_on_boot",
-                        lambda *a, **k: order.append("reconcile") or real(*a, **k))
+    monkeypatch.setattr(
+        solve_job_store,
+        "reconcile_on_boot",
+        lambda *a, **k: order.append("reconcile") or real(*a, **k),
+    )
     with TestClient(main.app):
         pass
     assert order[:2] == ["sweep", "reconcile"], order
@@ -361,7 +405,8 @@ class _HangsOnFirstVariant(FakeSolver):
 
 
 def test_a_tornado_stops_at_the_first_solve_past_the_deadline(
-        client, api_project, studies_on, monkeypatch, _auth_db):
+    client, api_project, studies_on, monkeypatch, _auth_db
+):
     """
     Gate S9 [N2]: like the run, the tornado stops at the first solve that
     outlives the deadline (a hung solver pins the queue, so every later
@@ -388,8 +433,11 @@ def test_a_tornado_stops_at_the_first_solve_past_the_deadline(
     rob = rec["robustness"]
     assert rob["note"] == "tornado_stopped_at_solve_deadline", rob
     assert rob["pending"], rob
-    failed = [row for row in rob["tornado"] if "solve_deadline_exceeded" in
-              (row.get("unavailable") or {}).values()]
+    failed = [
+        row
+        for row in rob["tornado"]
+        if "solve_deadline_exceeded" in (row.get("unavailable") or {}).values()
+    ]
     assert len(failed) == 1, rob["tornado"]
     assert _variant_rows(session_local, "tdl") == []
     assert PyPSAService._study_owned == set()

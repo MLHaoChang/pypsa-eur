@@ -7,6 +7,7 @@ behind the same old → new card. A later op that no longer fits is refused,
 naming the op and its index. The applied change-log line lists each op with
 its parameters.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -34,33 +35,52 @@ def _network() -> pypsa.Network:
 @pytest.fixture
 def project(client, install_network):
     install_network(_network())
-    assert client.post("/api/projects/Undo Site",
-                       params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Undo Site", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     return "Undo Site"
 
 
-_WINDOW = {"op": "scale_window", "hours": [5, 10], "factor": 1.3, "weekdays": [0, 1, 2, 3, 4]}
+_WINDOW = {
+    "op": "scale_window",
+    "hours": [5, 10],
+    "factor": 1.3,
+    "weekdays": [0, 1, 2, 3, 4],
+}
 _PEAK = {"op": "scale_peak_to", "mw": 60.0}
 
 
 def _generate(client, project):
-    resp = client.post(f"/api/projects/{project}/profiles/loads/generate",
-                       json={"archetype": "industrial", "loads": ["plant"], "year": 2025,
-                             "params": {"shifts": 2, "peak_mw": 80.0,
-                                        "timezone": "Europe/Berlin"}})
+    resp = client.post(
+        f"/api/projects/{project}/profiles/loads/generate",
+        json={
+            "archetype": "industrial",
+            "loads": ["plant"],
+            "year": 2025,
+            "params": {"shifts": 2, "peak_mw": 80.0, "timezone": "Europe/Berlin"},
+        },
+    )
     assert resp.status_code == 200, resp.text
     return resp.json()
 
 
 def _refine(client, project, job_id, ops=None, undo_index=None):
-    body = {"job_id": job_id, **({"ops": ops} if ops is not None else {}),
-            **({"undo_index": undo_index} if undo_index is not None else {})}
+    body = {
+        "job_id": job_id,
+        **({"ops": ops} if ops is not None else {}),
+        **({"undo_index": undo_index} if undo_index is not None else {}),
+    }
     return client.post(f"/api/projects/{project}/profiles/refine", json=body)
 
 
 def _applied(client, project, job_id) -> np.ndarray:
-    resp = client.post(f"/api/projects/{project}/profiles/apply",
-                       json={"job_id": job_id, "component": "plant", "time_basis": "UTC"})
+    resp = client.post(
+        f"/api/projects/{project}/profiles/apply",
+        json={"job_id": job_id, "component": "plant", "time_basis": "UTC"},
+    )
     assert resp.status_code == 200, resp.text
     payload = client.get("/api/network/timeseries/loads/p_set").json()
     col = payload["columns"].index("plant")
@@ -93,7 +113,7 @@ def test_undoing_the_first_op_replays_the_second_on_the_base(client, project):
     both = _refine(client, project, gen["job_id"], [_WINDOW, _PEAK]).json()
     body = _refine(client, project, both["job_id"], undo_index=0).json()
     assert [r["op"] for r in body["refinements"]] == ["scale_peak_to"]
-    assert body["stats"]["plant"][0]["index"] == 1   # named by its recorded index
+    assert body["stats"]["plant"][0]["index"] == 1  # named by its recorded index
     assert body["stats"]["plant"][0]["peak_after"] == pytest.approx(60.0)
 
     second = _refine(client, project, gen["job_id"], [_PEAK]).json()
@@ -121,10 +141,19 @@ def test_undo_walks_back_past_a_refined_base(client, project):
 
 
 def test_an_undo_that_leaves_a_later_op_invalid_is_refused_naming_it(client, project):
-    gen = client.post(f"/api/projects/{project}/profiles/availability/generate",
-                      json={"kind": "maintenance", "components": ["CHP"], "year": 2025,
-                            "params": {"windows": [{"from": "2025-12-10", "to": "2025-12-15",
-                                                    "available": 0.0}]}})
+    gen = client.post(
+        f"/api/projects/{project}/profiles/availability/generate",
+        json={
+            "kind": "maintenance",
+            "components": ["CHP"],
+            "year": 2025,
+            "params": {
+                "windows": [
+                    {"from": "2025-12-10", "to": "2025-12-15", "available": 0.0}
+                ]
+            },
+        },
+    )
     assert gen.status_code == 200, gen.text
     moves = [{"op": "move_window", "by": "-30d"}, {"op": "move_window", "by": "40d"}]
     both = _refine(client, project, gen.json()["job_id"], moves)
@@ -152,12 +181,16 @@ def test_an_index_that_is_not_a_whole_number_is_refused(client, project, index):
     # Python's -1 would silently undo the last op; True would undo op 1.
     gen = _generate(client, project)
     both = _refine(client, project, gen["job_id"], [_WINDOW, _PEAK]).json()
-    resp = client.post(f"/api/projects/{project}/profiles/refine",
-                       json={"job_id": both["job_id"], "undo_index": index})
+    resp = client.post(
+        f"/api/projects/{project}/profiles/refine",
+        json={"job_id": both["job_id"], "undo_index": index},
+    )
     assert resp.status_code == 422, resp.text
 
 
-def test_a_negative_index_is_a_typed_refusal_not_the_last_op(client, project, bound_ctx):
+def test_a_negative_index_is_a_typed_refusal_not_the_last_op(
+    client, project, bound_ctx
+):
     # Python's -1 would silently undo the last op.
     gen = _generate(client, project)
     both = _refine(client, project, gen["job_id"], [_WINDOW, _PEAK]).json()
@@ -167,16 +200,21 @@ def test_a_negative_index_is_a_typed_refusal_not_the_last_op(client, project, bo
     assert "there is no step 0" in resp.json()["detail"]["message"]
 
 
-def test_ops_or_undo_is_a_typed_refusal_on_the_chat_tool_too(client, project, bound_ctx):
+def test_ops_or_undo_is_a_typed_refusal_on_the_chat_tool_too(
+    client, project, bound_ctx
+):
     from fastapi import HTTPException
 
     gen = _generate(client, project)
     for args in ({}, {"ops": [_PEAK], "undo_index": 0}):
         with bound_ctx(client), pytest.raises(HTTPException) as err:
             chat_tools.DISPATCHERS["refine_generated_profile"](
-                project_id=project, job_id=gen["job_id"], **args)
+                project_id=project, job_id=gen["job_id"], **args
+            )
         assert err.value.detail["error_kind"] == "invalid_refine_op"
-        assert "either a non-empty ops list or undo_index" in err.value.detail["message"]
+        assert (
+            "either a non-empty ops list or undo_index" in err.value.detail["message"]
+        )
 
 
 def test_an_unrefined_artifact_has_nothing_to_undo(client, project):
@@ -189,8 +227,10 @@ def test_an_unrefined_artifact_has_nothing_to_undo(client, project):
 
 def test_ops_and_undo_together_or_neither_are_refused(client, project):
     gen = _generate(client, project)
-    for resp in (_refine(client, project, gen["job_id"]),
-                 _refine(client, project, gen["job_id"], [_PEAK], undo_index=0)):
+    for resp in (
+        _refine(client, project, gen["job_id"]),
+        _refine(client, project, gen["job_id"], [_PEAK], undo_index=0),
+    ):
         assert resp.status_code == 422, resp.text
         assert resp.json()["detail"]["error_kind"] == "invalid_refine_op"
 
@@ -199,10 +239,14 @@ def test_the_applied_change_log_line_lists_each_op_with_its_parameters(client, p
     gen = _generate(client, project)
     both = _refine(client, project, gen["job_id"], [_WINDOW, _PEAK]).json()
     _applied(client, project, both["job_id"])
-    line = next(e["description"] for e in change_log_service.get_all()
-                if e["action"] == "timeseries" and "refined by" in e["description"])
-    assert line.endswith("refined by scale_window ×1.3, 05:00–10:00 Mon–Fri; "
-                         "scale_peak_to 60 MW")
+    line = next(
+        e["description"]
+        for e in change_log_service.get_all()
+        if e["action"] == "timeseries" and "refined by" in e["description"]
+    )
+    assert line.endswith(
+        "refined by scale_window ×1.3, 05:00–10:00 Mon–Fri; scale_peak_to 60 MW"
+    )
 
 
 def test_the_copilot_undoes_an_op_through_the_refine_tool(client, project, bound_ctx):
@@ -210,7 +254,8 @@ def test_the_copilot_undoes_an_op_through_the_refine_tool(client, project, bound
     both = _refine(client, project, gen["job_id"], [_WINDOW, _PEAK]).json()
     with bound_ctx(client):
         undone = chat_tools.DISPATCHERS["refine_generated_profile"](
-            project_id=project, job_id=both["job_id"], undo_index=1)
+            project_id=project, job_id=both["job_id"], undo_index=1
+        )
     assert [r["op"] for r in undone["refinements"]] == ["scale_window"]
     assert undone["undone"]["index"] == 1
 
@@ -221,7 +266,9 @@ _FLOOR = {"op": "set_floor", "value": 20.0}
 
 
 def _stats_without_index(body):
-    return [{k: v for k, v in st.items() if k != "index"} for st in body["stats"]["plant"]]
+    return [
+        {k: v for k, v in st.items() if k != "index"} for st in body["stats"]["plant"]
+    ]
 
 
 def test_undo_in_the_middle_replays_the_ops_on_both_sides(client, project):
@@ -292,21 +339,25 @@ def test_a_base_whose_ops_differ_is_not_a_base(client, project, session_ctx):
     one = _refine(client, project, gen["job_id"], [_WINDOW]).json()
     two = _refine(client, project, one["job_id"], [_PEAK]).json()
     # Forge call 1's record: the same length, another op.
-    _rewrite(_pending_dir(client, session_ctx) / f"{one['job_id']}.json",
-             refinements=[{**one["refinements"][0], "factor": 2.0}])
+    _rewrite(
+        _pending_dir(client, session_ctx) / f"{one['job_id']}.json",
+        refinements=[{**one["refinements"][0], "factor": 2.0}],
+    )
     resp = _refine(client, project, two["job_id"], undo_index=1)
     assert resp.status_code == 422, resp.text
     detail = resp.json()["detail"]
     assert detail["error_kind"] == "invalid_refine_op"
     assert detail["message"].startswith(
-        "the series before step 2 no longer holds this series' earlier refinements: ")
+        "the series before step 2 no longer holds this series' earlier refinements: "
+    )
 
 
-@pytest.mark.parametrize("forged", ["not-a-kept-job", "../../Other Site/profiles_pending/x",
-                                    None])
-def test_a_based_on_outside_this_projects_store_is_refused_unread(client, project,
-                                                                 session_ctx, forged,
-                                                                 monkeypatch):
+@pytest.mark.parametrize(
+    "forged", ["not-a-kept-job", "../../Other Site/profiles_pending/x", None]
+)
+def test_a_based_on_outside_this_projects_store_is_refused_unread(
+    client, project, session_ctx, forged, monkeypatch
+):
     import routers.profiles as profiles_router
 
     gen = _generate(client, project)
@@ -316,12 +367,17 @@ def test_a_based_on_outside_this_projects_store_is_refused_unread(client, projec
         other = pending.parent.parent / "Other Site" / "profiles_pending"
         other.mkdir(parents=True, exist_ok=True)
         for ext in ("nc", "json"):
-            (other / f"x.{ext}").write_bytes((pending / f"{gen['job_id']}.{ext}").read_bytes())
+            (other / f"x.{ext}").write_bytes(
+                (pending / f"{gen['job_id']}.{ext}").read_bytes()
+            )
     _rewrite(pending / f"{both['job_id']}.json", based_on=forged)
     read = []
     real = profiles_router._pending_frame
-    monkeypatch.setattr(profiles_router, "_pending_frame",
-                        lambda nc, meta: read.append(str(nc)) or real(nc, meta))
+    monkeypatch.setattr(
+        profiles_router,
+        "_pending_frame",
+        lambda nc, meta: read.append(str(nc)) or real(nc, meta),
+    )
     resp = _refine(client, project, both["job_id"], undo_index=0)
     assert resp.status_code == 422, resp.text
     assert "is no longer kept" in resp.json()["detail"]["message"]

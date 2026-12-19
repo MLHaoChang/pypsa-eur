@@ -96,7 +96,13 @@ def test_each_rule_fires_and_comments_and_docstrings_are_skipped():
     )
     found = findings("sample.py", sample)
     assert [h.split(" ")[1] for h in found] == [
-        "workstream", "section", "question", "ticket", "raw", "raw", "plain",
+        "workstream",
+        "section",
+        "question",
+        "ticket",
+        "raw",
+        "raw",
+        "plain",
     ]
 
 

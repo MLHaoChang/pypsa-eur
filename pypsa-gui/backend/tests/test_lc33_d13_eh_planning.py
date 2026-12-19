@@ -34,6 +34,7 @@ and per_load keeps only the critical `hospital` (30 MW): the plan builds
 Tolerances: integer data, vertex optima; EUR at 1e-6 relative (the costs
 reach 5e7), MW at 1e-6.
 """
+
 import pytest
 
 from services import chat_tools
@@ -46,7 +47,7 @@ from tests.test_workflow_tools import helpers_state  # noqa: F401
 
 REL = 1e-6
 MW_TOL = 1e-6
-ENS_CAP = 10                                   # permyriad of 876,000 MWh: 876 MWh
+ENS_CAP = 10  # permyriad of 876,000 MWh: 876 MWh
 WEIGHT = 1095.0
 PACK_IMPORT_MW = 50.0
 SPARE_MC, PEAKER_MC = 180.0, 300.0
@@ -67,76 +68,103 @@ def hub_cost(loads, cap: float, import_price: float = 5.0) -> float:
 def hub_network(*, peak_hour_mw: float = 120.0, import_price: float = 5.0):
     n = certifiable_weak_network()
     n.loads_t.p_set.iloc[3, 0] = peak_hour_mw
-    n.generators.at['grid_supply', 'marginal_cost'] = import_price
+    n.generators.at["grid_supply", "marginal_cost"] = import_price
     # the study's import cap is the network's connection limit (template-e2e 02c):
     # the hand values assume the pack's 50 MW, so the link is rated 50
-    n.links.loc['import_poc', ['p_nom', 'p_nom_max']] = PACK_IMPORT_MW
+    n.links.loc["import_poc", ["p_nom", "p_nom_max"]] = PACK_IMPORT_MW
     return n
 
 
 def spare_annualised() -> float:
     """The pack's annualised capex + FOM per MW for the spare's technology."""
     n = certifiable_weak_network()
-    n.add('Generator', 'eh_spare_gen', bus='hub', carrier='gas', p_nom_extendable=True)
-    return price_from_pack(n, 'generators', 'eh_spare_gen', 'gas-genset',
-                           version=REDUNDANCY_PACK_VERSION)['annualised_cost_eur_per_mw_yr']
+    n.add("Generator", "eh_spare_gen", bus="hub", carrier="gas", p_nom_extendable=True)
+    return price_from_pack(
+        n, "generators", "eh_spare_gen", "gas-genset", version=REDUNDANCY_PACK_VERSION
+    )["annualised_cost_eur_per_mw_yr"]
 
 
 def test_the_hub_oracle_by_hand():
-    loads = certifiable_weak_network().loads_t.p_set['hub_load'].tolist()
+    loads = certifiable_weak_network().loads_t.p_set["hub_load"].tolist()
     assert hub_cost(loads, PACK_IMPORT_MW) == 1095 * 8900 == 9_745_500
     assert hub_cost(loads, 25.0) == 1095 * 43_250 == 47_358_750
 
 
 # ── redundancy ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('peak_hour_mw', [120.0, 115.0], ids=['peak_120', 'peak_115'])
+
+@pytest.mark.parametrize("peak_hour_mw", [120.0, 115.0], ids=["peak_120", "peak_115"])
 def test_the_n1_spare_is_priced_built_and_selected_by_hand(seam, peak_hour_mw):
     n = hub_network(peak_hour_mw=peak_hour_mw)
-    loads = n.loads_t.p_set['hub_load'].tolist()
+    loads = n.loads_t.p_set["hub_load"].tolist()
     base = hub_cost(loads, PACK_IMPORT_MW)
-    spare_mw = max(loads) - 110.0                    # above import 50 + base 60
+    spare_mw = max(loads) - 110.0  # above import 50 + base 60
     annualised = spare_annualised()
-    assert (PEAKER_MC - SPARE_MC) * WEIGHT > annualised   # worth building
+    assert (PEAKER_MC - SPARE_MC) * WEIGHT > annualised  # worth building
     n1 = base - (PEAKER_MC - SPARE_MC) * spare_mw * WEIGHT + spare_mw * annualised
 
-    run_study(seam, n, stages=['apply_pack', 'ens_solve', 'redundancy'],
-              pack_overrides={'ens_cap_permyriad': ENS_CAP})
-    table = chat_tools.get_adequacy_results('eh_redundancy')
-    options = {o['scenario_id']: o for o in table['options']}
-    assert options['base']['cost_at_target_eur'] == pytest.approx(base, rel=REL)
-    assert options['base']['achieved_ens_mwh'] == pytest.approx(0.0, abs=MW_TOL)
-    spare = options['n1_generation']
-    [applied] = spare['applied']
-    assert applied['name'] == 'eh_spare_gen' and applied['marginal_cost'] == SPARE_MC
-    assert applied['annualised_cost_eur_per_mw_yr'] == pytest.approx(annualised, rel=1e-12)
-    assert spare['cost_at_target_eur'] == pytest.approx(n1, rel=REL)
-    assert spare['meets_target'] is True
-    feasible = [o for o in table['options'] if o.get('meets_target') is True and not o.get('not_applicable')]
-    assert min(feasible, key=lambda o: o['cost_at_target_eur'])['scenario_id'] == 'n1_generation'
-    assert table['selection']['selected_id'] == 'n1_generation'
+    run_study(
+        seam,
+        n,
+        stages=["apply_pack", "ens_solve", "redundancy"],
+        pack_overrides={"ens_cap_permyriad": ENS_CAP},
+    )
+    table = chat_tools.get_adequacy_results("eh_redundancy")
+    options = {o["scenario_id"]: o for o in table["options"]}
+    assert options["base"]["cost_at_target_eur"] == pytest.approx(base, rel=REL)
+    assert options["base"]["achieved_ens_mwh"] == pytest.approx(0.0, abs=MW_TOL)
+    spare = options["n1_generation"]
+    [applied] = spare["applied"]
+    assert applied["name"] == "eh_spare_gen" and applied["marginal_cost"] == SPARE_MC
+    assert applied["annualised_cost_eur_per_mw_yr"] == pytest.approx(
+        annualised, rel=1e-12
+    )
+    assert spare["cost_at_target_eur"] == pytest.approx(n1, rel=REL)
+    assert spare["meets_target"] is True
+    feasible = [
+        o
+        for o in table["options"]
+        if o.get("meets_target") is True and not o.get("not_applicable")
+    ]
+    assert (
+        min(feasible, key=lambda o: o["cost_at_target_eur"])["scenario_id"]
+        == "n1_generation"
+    )
+    assert table["selection"]["selected_id"] == "n1_generation"
 
 
 # ── levers ───────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('import_price', [5.0, 8.0], ids=['price_5', 'price_8'])
+
+@pytest.mark.parametrize("import_price", [5.0, 8.0], ids=["price_5", "price_8"])
 def test_each_import_cap_costs_the_hand_merit_order(seam, import_price):
     n = hub_network(import_price=import_price)
-    loads = n.loads_t.p_set['hub_load'].tolist()
-    run_study(seam, n, stages=['apply_pack', 'ens_solve', 'levers'],
-              pack_overrides={'ens_cap_permyriad': ENS_CAP, 'levers': {'import_cap': True}})
-    table = chat_tools.get_adequacy_results('eh_levers')
-    assert table['kind'] == 'import_cap'
-    options = {o['value']: o for o in table['options']}
+    loads = n.loads_t.p_set["hub_load"].tolist()
+    run_study(
+        seam,
+        n,
+        stages=["apply_pack", "ens_solve", "levers"],
+        pack_overrides={"ens_cap_permyriad": ENS_CAP, "levers": {"import_cap": True}},
+    )
+    table = chat_tools.get_adequacy_results("eh_levers")
+    assert table["kind"] == "import_cap"
+    options = {o["value"]: o for o in table["options"]}
     assert set(options) == {0.0, 25.0, 50.0}
-    assert options[0.0]['condition'] == 'infeasible' and options[0.0]['cost_at_target_eur'] is None
+    assert (
+        options[0.0]["condition"] == "infeasible"
+        and options[0.0]["cost_at_target_eur"] is None
+    )
     for cap in (25.0, 50.0):
-        assert options[cap]['status'] == 'ok', options[cap]
-        assert options[cap]['cost_at_target_eur'] == pytest.approx(hub_cost(loads, cap, import_price), rel=REL)
-        assert options[cap]['achieved_ens_mwh'] == pytest.approx(0.0, abs=MW_TOL)
+        assert options[cap]["status"] == "ok", options[cap]
+        assert options[cap]["cost_at_target_eur"] == pytest.approx(
+            hub_cost(loads, cap, import_price), rel=REL
+        )
+        assert options[cap]["achieved_ens_mwh"] == pytest.approx(0.0, abs=MW_TOL)
     # The mutation's hand delta: 3 EUR/MWh on every imported MWh.
     for cap in (25.0, 50.0):
-        assert hub_cost(loads, cap, 8.0) - hub_cost(loads, cap, 5.0) == pytest.approx(3 * cap * 8 * WEIGHT)
+        assert hub_cost(loads, cap, 8.0) - hub_cost(loads, cap, 5.0) == pytest.approx(
+            3 * cap * 8 * WEIGHT
+        )
 
 
 # ── DtC planning ─────────────────────────────────────────────────────────
@@ -147,9 +175,17 @@ NEW_CAPEX, NEW_MC = 8760.0, 90.0
 
 def planning_network(hospital_mw: float):
     n = shared_bus(LOCAL_MW)
-    n.loads.at['hospital', 'p_set'] = hospital_mw
-    n.add('Generator', 'local_new', bus='hub', carrier='gas', p_nom_extendable=True, p_nom_max=200.0,
-          capital_cost=NEW_CAPEX, marginal_cost=NEW_MC)
+    n.loads.at["hospital", "p_set"] = hospital_mw
+    n.add(
+        "Generator",
+        "local_new",
+        bus="hub",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=200.0,
+        capital_cost=NEW_CAPEX,
+        marginal_cost=NEW_MC,
+    )
     return n
 
 
@@ -160,31 +196,45 @@ def planning_oracle(retained_mw: float) -> tuple[float, float]:
 
 def planning_row(seam, hospital_mw: float, attribution: str) -> dict:
     sections = run_study(
-        seam, planning_network(hospital_mw), stages=['apply_pack', 'ens_solve', 'dtc_planning'],
-        pack_overrides={'import_p_nom_mw': 100.0, 'ens_cap_permyriad': 100},
-        dtc_config={'critical_load_ids': ['hospital'], 'islanding_contingencies': ['import_poc'],
-                    'attribution': attribution})
-    assert sections['dtc']['status'] == 'ok', sections['dtc']
-    table = chat_tools.get_adequacy_results('eh_dtc_planning')
-    assert table['mode'] == 'planning' and table['attribution'] == attribution
-    [row] = table['contingencies']
-    assert row['contingency'] == 'import_poc' and row['status'] == 'ok', row
+        seam,
+        planning_network(hospital_mw),
+        stages=["apply_pack", "ens_solve", "dtc_planning"],
+        pack_overrides={"import_p_nom_mw": 100.0, "ens_cap_permyriad": 100},
+        dtc_config={
+            "critical_load_ids": ["hospital"],
+            "islanding_contingencies": ["import_poc"],
+            "attribution": attribution,
+        },
+    )
+    assert sections["dtc"]["status"] == "ok", sections["dtc"]
+    table = chat_tools.get_adequacy_results("eh_dtc_planning")
+    assert table["mode"] == "planning" and table["attribution"] == attribution
+    [row] = table["contingencies"]
+    assert row["contingency"] == "import_poc" and row["status"] == "ok", row
     return row
 
 
-@pytest.mark.parametrize('hospital_mw, attribution, retained', [
-    (30.0, 'per_load', 30.0),
-    (30.0, 'bus_aggregate_not_per_load', 80.0),     # the whole bus is critical
-    (40.0, 'per_load', 40.0),                       # mutation: +10 MW critical
-], ids=['per_load', 'bus_aggregate', 'hospital_40'])
-def test_the_islanded_plan_builds_the_retained_critical_shortfall(seam, hospital_mw, attribution, retained):
+@pytest.mark.parametrize(
+    "hospital_mw, attribution, retained",
+    [
+        (30.0, "per_load", 30.0),
+        (30.0, "bus_aggregate_not_per_load", 80.0),  # the whole bus is critical
+        (40.0, "per_load", 40.0),  # mutation: +10 MW critical
+    ],
+    ids=["per_load", "bus_aggregate", "hospital_40"],
+)
+def test_the_islanded_plan_builds_the_retained_critical_shortfall(
+    seam, hospital_mw, attribution, retained
+):
     built, cost = planning_oracle(retained)
     assert planning_oracle(30.0) == (20.0, 5240.0)
     row = planning_row(seam, hospital_mw, attribution)
-    assert row['built_p_nom_mw'] == pytest.approx(built, abs=MW_TOL)
-    assert row['cost_at_target_eur'] == pytest.approx(cost, rel=REL)
-    assert row['achieved_ens_mwh'] == pytest.approx(0.0, abs=MW_TOL)
-    kept = row['retained_critical']
-    per_load = attribution == 'per_load'
-    assert kept['critical_loads'] == (['hospital'] if per_load else ['hospital', 'offices'])
-    assert kept['zeroed_load_ids'] == (['offices'] if per_load else [])
+    assert row["built_p_nom_mw"] == pytest.approx(built, abs=MW_TOL)
+    assert row["cost_at_target_eur"] == pytest.approx(cost, rel=REL)
+    assert row["achieved_ens_mwh"] == pytest.approx(0.0, abs=MW_TOL)
+    kept = row["retained_critical"]
+    per_load = attribution == "per_load"
+    assert kept["critical_loads"] == (
+        ["hospital"] if per_load else ["hospital", "offices"]
+    )
+    assert kept["zeroed_load_ids"] == (["offices"] if per_load else [])

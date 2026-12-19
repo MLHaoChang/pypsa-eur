@@ -22,6 +22,7 @@ The guard lives at the ONE choke point (`PyPSAService.reset_network`) and
 refuses by default, so a route added later is protected by construction rather
 than by someone remembering to call a helper.
 """
+
 from __future__ import annotations
 
 import threading
@@ -44,9 +45,17 @@ def _network(load_mw: float = 100.0, periods: int = 4) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=load_mw)
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=load_mw * 0.8,
-          marginal_cost=10.0, outage_rate_value=0.1,
-          outage_rate_basis="EFORd", mttr_hours=4.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=load_mw * 0.8,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
     return n
 
 
@@ -71,13 +80,17 @@ class _LiveStudy:
         self.key = key
         self._release = threading.Event()
         self._thread = threading.Thread(
-            target=self._release.wait, daemon=True, name=f"fake-{key}")
+            target=self._release.wait, daemon=True, name=f"fake-{key}"
+        )
 
     def __enter__(self):
         self._thread.start()
         self.state[self.key] = {
-            "status": "running", "result": None, "error": None,
-            "started_at": 1.0, "finished_at": None,
+            "status": "running",
+            "result": None,
+            "error": None,
+            "started_at": 1.0,
+            "finished_at": None,
             "thread": self._thread,
         }
         return self
@@ -120,16 +133,19 @@ def _seed_undo_history(client) -> None:
     and never reaches the guard — which would make the refusal test pass for
     entirely the wrong reason, and the no-study test fail for one.
     """
-    r = client.post("/api/network/buses",
-                    json={"name": "undo_probe", "v_nom": 380.0,
-                          "carrier": "AC"})
+    r = client.post(
+        "/api/network/buses",
+        json={"name": "undo_probe", "v_nom": 380.0, "carrier": "AC"},
+    )
     assert r.status_code in (200, 201), r.text
 
 
-@pytest.mark.parametrize("method,url,body", SWAP_ROUTES,
-                         ids=[r[1] for r in SWAP_ROUTES])
+@pytest.mark.parametrize(
+    "method,url,body", SWAP_ROUTES, ids=[r[1] for r in SWAP_ROUTES]
+)
 def test_a_network_replacing_route_is_refused_while_a_study_runs(
-        client, install_network, session_state, method, url, body):
+    client, install_network, session_state, method, url, body
+):
     """★ A1: 409, and the network is NOT swapped.
 
     Bite (verified): `allow_during_study=True` by default in `reset_network`.
@@ -143,19 +159,24 @@ def test_a_network_replacing_route_is_refused_while_a_study_runs(
         r = client.request(method, url, json=body)
         assert r.status_code == 409, (
             f"{method} {url} replaced the network under a running study: "
-            f"{r.status_code} {r.text[:200]}")
+            f"{r.status_code} {r.text[:200]}"
+        )
         detail = r.json()["detail"]
         assert STUDY_LABELS["mc"] in detail, (
-            f"the refusal does not name the study: {detail}")
+            f"the refusal does not name the study: {detail}"
+        )
         # …and it really did not swap: the user's network is still there.
         assert _bus_names(client) == before, (
-            "the route returned 409 but had already changed the network")
+            "the route returned 409 but had already changed the network"
+        )
 
 
-@pytest.mark.parametrize("method,url,body", SWAP_ROUTES,
-                         ids=[r[1] for r in SWAP_ROUTES])
+@pytest.mark.parametrize(
+    "method,url,body", SWAP_ROUTES, ids=[r[1] for r in SWAP_ROUTES]
+)
 def test_the_same_route_still_works_with_no_study_running(
-        client, install_network, method, url, body):
+    client, install_network, method, url, body
+):
     """★ A2: the guard must not become a permanent block.
 
     A refusal that never lifts is not a guard, it is an outage. Bite: refuse
@@ -165,7 +186,8 @@ def test_the_same_route_still_works_with_no_study_running(
     _seed_undo_history(client)
     r = client.request(method, url, json=body)
     assert r.status_code != 409, (
-        f"{method} {url} is refused with NO study running: {r.text[:200]}")
+        f"{method} {url} is refused with NO study running: {r.text[:200]}"
+    )
 
 
 def test_a_FINISHED_study_blocks_nothing(client, install_network):
@@ -176,17 +198,23 @@ def test_a_FINISHED_study_blocks_nothing(client, install_network):
     install_network(_network())
     with PyPSAService.get_solver_state_lock():
         PyPSAService.get_solver_state()["mc"] = {
-            "status": "done", "result": {"marker": "FINISHED"}, "error": None,
-            "started_at": 1.0, "finished_at": 2.0, "thread": None,
+            "status": "done",
+            "result": {"marker": "FINISHED"},
+            "error": None,
+            "started_at": 1.0,
+            "finished_at": 2.0,
+            "thread": None,
         }
     r = client.post("/api/network/reset")
     assert r.status_code != 409, r.text
     assert PyPSAService.get_solver_state().get("mc") is None, (
-        "Phase 10's clear did not run on the swap")
+        "Phase 10's clear did not run on the swap"
+    )
 
 
 def test_allow_during_study_still_swaps_and_still_keeps_the_live_record(
-        client, install_network):
+    client, install_network
+):
     """★ A5: the explicit opt-out works, and Phase 10's pin still holds on it.
 
     An internal caller that genuinely must proceed can, and on that path a
@@ -204,13 +232,15 @@ def test_allow_during_study_still_swaps_and_still_keeps_the_live_record(
     with _LiveStudy(PyPSAService.get_solver_state(), "mc"):
         PyPSAService.reset_network(allow_during_study=True)
         assert PyPSAService.get_solver_state().get("mc") is not None, (
-            "the opt-out path cleared a live record")
+            "the opt-out path cleared a live record"
+        )
         assert study_running("mc") is True
 
 
 @pytest.mark.parametrize("key", STUDY_KEYS)
 def test_the_refusal_names_the_study_and_only_offers_a_real_remedy(
-        client, install_network, session_state, key):
+    client, install_network, session_state, key
+):
     """★ A3: never invent a control the user does not have.
 
     The Phase-7 sentence told EVERY blocked user to "abort it", which for the
@@ -227,7 +257,8 @@ def test_the_refusal_names_the_study_and_only_offers_a_real_remedy(
     install_network(_network())
     assert key in ABORTABLE_STUDIES, (
         f"{key} is not abortable, so the refusal must not offer an abort — "
-        "restore this test's two-branch assertion")
+        "restore this test's two-branch assertion"
+    )
     with _LiveStudy(session_state(client), key):
         r = client.post("/api/network/reset")
         assert r.status_code == 409, r.text
@@ -266,20 +297,24 @@ def test_abortable_studies_matches_the_routes_that_actually_exist():
     # key abortable, and BOTH must exist for the refusal's "abort it" to hold
     # whichever of the two is running.
     studies_src = pathlib.Path("routers/studies.py").read_text()
-    if (re.search(r'@router\.post\("/\{study_id\}/run/abort"\)', studies_src)
-            and re.search(r'@router\.post\("/\{study_id\}/findings/tornado/abort"\)',
-                          studies_src)):
+    if re.search(
+        r'@router\.post\("/\{study_id\}/run/abort"\)', studies_src
+    ) and re.search(
+        r'@router\.post\("/\{study_id\}/findings/tornado/abort"\)', studies_src
+    ):
         have_abort.add("decision_study")
     reports_src = pathlib.Path("routers/report_jobs.py").read_text()
     if re.search(r'@router\.post\("/\{name\}/reports/generate/abort"\)', reports_src):
         have_abort.add("report_job")
     assert have_abort == set(ABORTABLE_STUDIES), (
         f"studies with an /abort route: {sorted(have_abort)}; "
-        f"ABORTABLE_STUDIES says: {sorted(ABORTABLE_STUDIES)}")
+        f"ABORTABLE_STUDIES says: {sorted(ABORTABLE_STUDIES)}"
+    )
 
 
 def test_a_CRASHED_worker_does_not_wedge_every_route_forever(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ A6b: a record that says "running" over a DEAD thread must not block.
 
     Recorded honestly, because the first version of this file claimed this
@@ -308,20 +343,25 @@ def test_a_CRASHED_worker_does_not_wedge_every_route_forever(
 
     # Exactly the shape a crashed worker leaves behind.
     state["mc"] = {
-        "status": "running", "result": None, "error": None,
-        "started_at": 1.0, "finished_at": None, "thread": dead,
+        "status": "running",
+        "result": None,
+        "error": None,
+        "started_at": 1.0,
+        "finished_at": None,
+        "thread": dead,
     }
     try:
         r = client.post("/api/network/reset")
         assert r.status_code != 409, (
-            "a dead worker's stale 'running' record wedged the route: "
-            + r.text[:200])
+            "a dead worker's stale 'running' record wedged the route: " + r.text[:200]
+        )
     finally:
         state["mc"] = None
 
 
 def test_a_study_published_but_not_yet_STARTED_still_counts_as_running(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ SERIOUS 8: the window between publishing a record and starting it.
 
     `post_mc` (and `post_frontier`, `post_fmea_sweep`) do:
@@ -353,17 +393,22 @@ def test_a_study_published_but_not_yet_STARTED_still_counts_as_running(
     never_started = threading.Thread(target=lambda: None, name="unstarted")
     assert never_started.ident is None, "fixture is not in the pre-start state"
     state["mc"] = {
-        "status": "running", "result": None, "error": None,
-        "started_at": 1.0, "finished_at": None, "thread": never_started,
+        "status": "running",
+        "result": None,
+        "error": None,
+        "started_at": 1.0,
+        "finished_at": None,
+        "thread": never_started,
     }
     try:
         r = client.post("/api/network/reset")
         assert r.status_code == 409, (
-            "a swap was allowed in the publish-before-start window: "
-            + r.text[:160])
+            "a swap was allowed in the publish-before-start window: " + r.text[:160]
+        )
         assert state.get("mc") is not None, (
             "the clear nulled a live study's record in that window, blinding "
-            "the 409 mesh")
+            "the 409 mesh"
+        )
         # Assert the predicate on the record under test. `study_running` reads
         # the ACTIVE project's state, which is not the session dict the route
         # used — checking it here would test the wrong object.
@@ -373,7 +418,8 @@ def test_a_study_published_but_not_yet_STARTED_still_counts_as_running(
 
 
 def test_a_thread_that_RAN_and_finished_still_does_not_wedge(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ The other side of SERIOUS 8's fix: `ident is None` must mean
     "never started", not "not currently running".
 
@@ -396,8 +442,12 @@ def test_a_thread_that_RAN_and_finished_still_does_not_wedge(
     assert dead.ident is not None and not dead.is_alive()
 
     state["mc"] = {
-        "status": "running", "result": None, "error": None,
-        "started_at": 1.0, "finished_at": None, "thread": dead,
+        "status": "running",
+        "result": None,
+        "error": None,
+        "started_at": 1.0,
+        "finished_at": None,
+        "thread": dead,
     }
     try:
         assert record_is_running(state["mc"]) is False

@@ -10,6 +10,7 @@ kind keeps its historical meaning, `solve`.
 
 See .scratch/site-scene-generation/sc-00-n/decisions.md (D04).
 """
+
 from __future__ import annotations
 
 import time
@@ -25,7 +26,9 @@ from services.solve_queue import KIND_SOLVE, SolveJob, solve_queue
 
 
 def _row(job_id: uuid.UUID) -> SolveJobRow:
-    from db.session import SessionLocal  # bound late: see test_solve_queue_boot_reconcile._status
+    from db.session import (
+        SessionLocal,
+    )  # bound late: see test_solve_queue_boot_reconcile._status
 
     with SessionLocal() as db:
         return db.scalar(select(SolveJobRow).where(SolveJobRow.id == job_id))
@@ -33,7 +36,9 @@ def _row(job_id: uuid.UUID) -> SolveJobRow:
 
 def _seed_queued(kind: str | None, project_id: str) -> uuid.UUID:
     job = SolveJob(id=uuid.uuid4(), project_id=project_id, enqueued_at=time.time())
-    solve_job_store.record_enqueued(job, enqueued_by_user_id=None, solver_config_json=None)
+    solve_job_store.record_enqueued(
+        job, enqueued_by_user_id=None, solver_config_json=None
+    )
     from db.session import SessionLocal
 
     with SessionLocal() as db:
@@ -64,8 +69,12 @@ def test_enqueue_unique_refuses_an_unknown_kind(clean_queue):
 
 def test_run_job_never_solves_an_unknown_kind(clean_queue, monkeypatch):
     solved: list[uuid.UUID] = []
-    monkeypatch.setattr(sq.SolveQueue, "_run_solve_job", lambda self, job: solved.append(job.id))
-    job = SolveJob(id=uuid.uuid4(), project_id="P", kind="scene_native", enqueued_at=time.time())
+    monkeypatch.setattr(
+        sq.SolveQueue, "_run_solve_job", lambda self, job: solved.append(job.id)
+    )
+    job = SolveJob(
+        id=uuid.uuid4(), project_id="P", kind="scene_native", enqueued_at=time.time()
+    )
 
     solve_queue._run_job(job)
 
@@ -76,8 +85,12 @@ def test_run_job_never_solves_an_unknown_kind(clean_queue, monkeypatch):
 
 def test_run_job_still_solves_kind_solve(clean_queue, monkeypatch):
     solved: list[uuid.UUID] = []
-    monkeypatch.setattr(sq.SolveQueue, "_run_solve_job", lambda self, job: solved.append(job.id))
-    job = SolveJob(id=uuid.uuid4(), project_id="P", kind=KIND_SOLVE, enqueued_at=time.time())
+    monkeypatch.setattr(
+        sq.SolveQueue, "_run_solve_job", lambda self, job: solved.append(job.id)
+    )
+    job = SolveJob(
+        id=uuid.uuid4(), project_id="P", kind=KIND_SOLVE, enqueued_at=time.time()
+    )
 
     solve_queue._run_job(job)
 
@@ -85,7 +98,12 @@ def test_run_job_still_solves_kind_solve(clean_queue, monkeypatch):
 
 
 def test_restore_refuses_an_unknown_kind(clean_queue):
-    row = {"id": uuid.uuid4(), "project_id": "P", "kind": "scene_native", "enqueued_at": time.time()}
+    row = {
+        "id": uuid.uuid4(),
+        "project_id": "P",
+        "kind": "scene_native",
+        "enqueued_at": time.time(),
+    }
     with pytest.raises(ValueError, match="unknown_job_kind"):
         solve_queue.restore(row)
     assert solve_queue.get_job(row["id"]) is None

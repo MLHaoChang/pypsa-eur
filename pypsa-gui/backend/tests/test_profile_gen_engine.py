@@ -18,6 +18,7 @@ presets, apply path, queue job, router, chat tools) builds on:
 Run with the pixi env python:
     pixi run python -m pytest pypsa-gui/backend/tests/test_profile_gen_engine.py
 """
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -157,8 +158,13 @@ def test_multiple_points_yield_one_column_each():
 
 
 def test_points_accept_tuples_dicts_and_profile_points():
-    res = _solar(points=[BERLIN, {"id": "x", "lon": 0.0, "lat": 40.0},
-                         ProfilePoint(id="y", lon=10.0, lat=50.0)])
+    res = _solar(
+        points=[
+            BERLIN,
+            {"id": "x", "lon": 0.0, "lat": 40.0},
+            ProfilePoint(id="y", lon=10.0, lat=50.0),
+        ]
+    )
     assert list(res.series.columns) == ["berlin", "x", "y"]
 
 
@@ -185,17 +191,24 @@ def test_duplicate_point_ids_refused():
 def test_carrier_guard_refuses_non_renewable():
     with pytest.raises(UnsupportedTechnologyError, match="gas"):
         generate_profile(
-            points=[BERLIN], technology="gas", params={},
-            source="synthetic", year=2023, now=FIXED_NOW,
+            points=[BERLIN],
+            technology="gas",
+            params={},
+            source="synthetic",
+            year=2023,
+            now=FIXED_NOW,
         )
 
 
 def test_unknown_source_refused_with_available_list():
     with pytest.raises(UnknownSourceError, match="synthetic"):
         generate_profile(
-            points=[BERLIN], technology="wind", params={},
+            points=[BERLIN],
+            technology="wind",
+            params={},
             source="modis",  # genuinely unknown
-            year=2023, now=FIXED_NOW,
+            year=2023,
+            now=FIXED_NOW,
         )
 
 
@@ -203,6 +216,7 @@ def test_atlite_source_is_registered_but_lazy():
     """atlite resolves through the lazy registry; engine import must not
     have imported it (the cage test lives in test_profile_gen_atlite_source)."""
     from services.profile_gen.engine import _LAZY_SOURCES
+
     assert "atlite" in _LAZY_SOURCES
 
 
@@ -217,7 +231,12 @@ def test_meta_completeness():
     assert meta["preset"] == "default"
     assert meta["params"] == {"seed": 7}
     assert meta["weather_year"] == 2020
-    assert meta["bbox"] == [-9.1, 38.7, 13.4, 52.5]  # [min lon, min lat, max lon, max lat]
+    assert meta["bbox"] == [
+        -9.1,
+        38.7,
+        13.4,
+        52.5,
+    ]  # [min lon, min lat, max lon, max lat]
     assert meta["leap_day"] == "kept"
     assert meta["generated_at"] == FIXED_NOW.isoformat()
     assert meta["atlite_version"] is None  # synthetic never touches atlite
@@ -225,7 +244,10 @@ def test_meta_completeness():
 
 def test_generated_at_defaults_to_real_time():
     res = generate_profile(
-        points=[BERLIN], technology="wind", params={}, source="synthetic",
+        points=[BERLIN],
+        technology="wind",
+        params={},
+        source="synthetic",
         year=2023,
     )
     parsed = datetime.fromisoformat(res.meta["generated_at"])
@@ -237,9 +259,14 @@ def test_generated_at_defaults_to_real_time():
 
 def _res(points=(BERLIN,), year=2023, resolution="daily", **kw):
     return generate_profile(
-        points=list(points), technology="wind",
-        params={"seed": 42}, source="synthetic", year=year,
-        resolution=resolution, now=FIXED_NOW, **kw,
+        points=list(points),
+        technology="wind",
+        params={"seed": 42},
+        source="synthetic",
+        year=year,
+        resolution=resolution,
+        now=FIXED_NOW,
+        **kw,
     )
 
 
@@ -287,9 +314,7 @@ def test_weekly_conserves_annual_mean():
     # Weekly means re-weighted by the hours each week covers of the year
     # reproduce the annual mean up to float noise.
     hours = hourly.index.to_series()
-    week_of = hours.groupby(
-        [hours.index.to_period("W-SUN").start_time]
-    ).size()
+    week_of = hours.groupby([hours.index.to_period("W-SUN").start_time]).size()
     wsum = sum(
         weekly.get(pd.Timestamp(w), np.nan) * h
         for w, h in week_of.items()
@@ -300,6 +325,7 @@ def test_weekly_conserves_annual_mean():
 
 def test_unsupported_resolution_refused():
     from services.profile_gen import UnsupportedResolutionError
+
     with pytest.raises(UnsupportedResolutionError, match="fortnightly"):
         _res(resolution="fortnightly")
     with pytest.raises(UnsupportedResolutionError, match="annual"):

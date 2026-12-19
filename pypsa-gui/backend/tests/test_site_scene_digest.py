@@ -5,6 +5,7 @@ The browser cannot reproduce the server's canonical JSON (a stored 47.0 reads
 back as 47 in JS), so the UI adopts with the digest this GET served. Both sides
 call `store.legacy_site_digest` on the server's own sites.json (GK B condition 1).
 """
+
 from __future__ import annotations
 
 import os
@@ -13,8 +14,14 @@ import pytest
 
 from services import site_service as ss
 
-SITE = {"id": "campus", "name": "Campus", "buses": [], "origin": {"lng": 11.0, "lat": 48.0},
-        "boundary": [[10.999, 47.999], [11.001, 47.999], [11.001, 48.001]], "placements": {}}
+SITE = {
+    "id": "campus",
+    "name": "Campus",
+    "buses": [],
+    "origin": {"lng": 11.0, "lat": 48.0},
+    "boundary": [[10.999, 47.999], [11.001, 47.999], [11.001, 48.001]],
+    "placements": {},
+}
 
 
 @pytest.fixture
@@ -30,7 +37,10 @@ def _scene(client, name, site_id="campus"):
 
 
 def _adopt(client, name, digest):
-    return client.post(f"/api/projects/{name}/sites/campus/scene/adopt", json={"expected_digest": digest})
+    return client.post(
+        f"/api/projects/{name}/sites/campus/scene/adopt",
+        json={"expected_digest": digest},
+    )
 
 
 def test_the_unadopted_digest_adopts_an_unchanged_site(client, legacy):
@@ -56,9 +66,16 @@ def test_a_changed_site_refuses_the_old_digest_and_a_fresh_get_adopts(client, le
     name, _ = legacy
     old = _scene(client, name).json()["digest"]
     moved = {**SITE, "name": "Campus North"}
-    assert client.put(f"/api/projects/{name}/sites", json={"version": 1, "sites": [moved]}).status_code == 200
+    assert (
+        client.put(
+            f"/api/projects/{name}/sites", json={"version": 1, "sites": [moved]}
+        ).status_code
+        == 200
+    )
     r = _adopt(client, name, old)
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "revision_conflict"
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "revision_conflict"
+    )
     fresh = _scene(client, name).json()["digest"]
     assert fresh != old
     assert _adopt(client, name, fresh).status_code == 200
@@ -66,7 +83,9 @@ def test_a_changed_site_refuses_the_old_digest_and_a_fresh_get_adopts(client, le
 
 def test_an_enabled_scene_has_no_digest(client, legacy):
     name, _ = legacy
-    assert _adopt(client, name, _scene(client, name).json()["digest"]).status_code == 200
+    assert (
+        _adopt(client, name, _scene(client, name).json()["digest"]).status_code == 200
+    )
     body = _scene(client, name).json()
     assert body["state"] == "enabled" and "digest" not in body
 

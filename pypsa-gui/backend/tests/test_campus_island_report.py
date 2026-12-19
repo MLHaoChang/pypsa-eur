@@ -12,6 +12,7 @@ The golden fixture pins the whole payload for the I2c hand case, so a
 change to any table is seen in review; regenerate it with
 ``ISLAND_REPORT_GOLDEN=write``.
 """
+
 import json
 import os
 import pathlib
@@ -44,7 +45,9 @@ def test_every_table_states_the_caveat_and_names_its_model(project):  # noqa: F8
         assert table["caveat"] == CAVEAT, table["id"]
         assert "not a certificate" in table["caveat"]
         assert table["model"], table["id"]
-        assert all(len(row) == len(table["columns"]) for row in table["rows"]), table["id"]
+        assert all(len(row) == len(table["columns"]) for row in table["rows"]), table[
+            "id"
+        ]
 
 
 def test_assumed_rows_are_marked(project):  # noqa: F811
@@ -105,16 +108,23 @@ def _rounded(value):
     return value
 
 
-def test_the_report_route_returns_the_payload(client, _auth_db, seeded_identity, monkeypatch):
+def test_the_report_route_returns_the_payload(
+    client, _auth_db, seeded_identity, monkeypatch
+):
     from db.models import Project, User
     from services import campus_island_report, project_registry
 
     _engine, session_local = _auth_db
     with session_local() as db:
-        project_registry.create_root(db, db.get(User, seeded_identity["user_id"]), "Report Hub")
+        project_registry.create_root(
+            db, db.get(User, seeded_identity["user_id"]), "Report Hub"
+        )
     calls = []
-    monkeypatch.setattr(campus_island_report, "island_report",
-                        lambda p: calls.append(p) or {"tables": []})
+    monkeypatch.setattr(
+        campus_island_report,
+        "island_report",
+        lambda p: calls.append(p) or {"tables": []},
+    )
     resp = client.get("/api/campus-electrical/Report Hub/island/report")
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"tables": []}

@@ -30,6 +30,7 @@ Two things change:
 Each test below names the mutation that makes it fail, verified by actually
 making that change, not by reading the code.
 """
+
 from __future__ import annotations
 
 import math
@@ -44,7 +45,9 @@ from services.solver_service import (
 )
 
 
-def _line_only_network(discount_rate_fill_would_divide_by_zero: bool = False) -> pypsa.Network:
+def _line_only_network(
+    discount_rate_fill_would_divide_by_zero: bool = False,
+) -> pypsa.Network:
     """
     A Line priced through `capital_cost` alone — no `overnight_cost`, no
     `discount_rate`, `lifetime` at PyPSA's own default of +inf. Exactly the
@@ -56,14 +59,20 @@ def _line_only_network(discount_rate_fill_would_divide_by_zero: bool = False) ->
     n.add("Bus", "a")
     n.add("Bus", "b")
     n.add(
-        "Line", "L",
-        bus0="a", bus1="b", s_nom=500.0, x=0.1, r=0.01,
+        "Line",
+        "L",
+        bus0="a",
+        bus1="b",
+        s_nom=500.0,
+        x=0.1,
+        r=0.01,
         capital_cost=1_000_000.0,
     )
     return n
 
 
 # ── Test 2: derivable case gets a REAL, distinct number ────────────────────
+
 
 def test_line_overnight_cost_is_derived_not_left_at_annualised_value():
     """
@@ -101,7 +110,9 @@ def test_line_overnight_cost_is_derived_not_left_at_annualised_value():
 
     assert entry["overnight_cost_available"] is True
     assert entry["overnight_cost"] == pytest.approx(expected, rel=1e-9)
-    assert entry["overnight_cost_pv"] == pytest.approx(expected, rel=1e-9)  # build_year=0 -> PV factor 1
+    assert entry["overnight_cost_pv"] == pytest.approx(
+        expected, rel=1e-9
+    )  # build_year=0 -> PV factor 1
 
     # Guard the fixture actually discriminates: the annualised rate is a
     # completely different quantity (EUR/MW/yr vs EUR/MW), not a smaller
@@ -114,6 +125,7 @@ def test_line_overnight_cost_is_derived_not_left_at_annualised_value():
 
 
 # ── Test 1: genuinely unresolved is reported as such, never substituted ────
+
 
 def test_genuinely_unresolvable_upfront_cost_is_not_the_annualised_rate():
     """
@@ -143,6 +155,7 @@ def test_genuinely_unresolvable_upfront_cost_is_not_the_annualised_rate():
 
 # ── Test 4: the lifetime-fill regression stays pinned ───────────────────────
 
+
 def test_for_back_calculation_fill_never_touches_lifetime():
     """
     Fails if: `periodized_capital_costs` (or the fill it calls) starts
@@ -164,7 +177,9 @@ def test_for_back_calculation_fill_never_touches_lifetime():
 
     revert = fill_periodized_cost_defaults(n, cfg, for_back_calculation=True)
     try:
-        assert float(n.lines.at["L", "discount_rate"]) == pytest.approx(cfg.discount_rate)
+        assert float(n.lines.at["L", "discount_rate"]) == pytest.approx(
+            cfg.discount_rate
+        )
         assert math.isinf(float(n.lines.at["L", "lifetime"])), (
             "lifetime was filled for the back-calculation population — this "
             "retires assets at their default build_year in multi-period runs"

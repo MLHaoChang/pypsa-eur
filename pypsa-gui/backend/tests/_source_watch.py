@@ -23,6 +23,7 @@ Nothing here prevents that. What it prevents is the failure LYING —
 `assert "with ctx.chat_state.lock:" in src` reads as a locking regression
 and costs the next person an investigation into a bug that does not exist.
 """
+
 from __future__ import annotations
 
 import os
@@ -63,10 +64,7 @@ def snapshot_mtimes(roots) -> dict[str, float]:
 def changed_since(snapshot: dict[str, float], roots) -> list[str]:
     """Paths added, removed, or modified since `snapshot`. Never raises."""
     current = snapshot_mtimes(roots)
-    changed = {
-        p for p, m in current.items()
-        if p not in snapshot or snapshot[p] != m
-    }
+    changed = {p for p, m in current.items() if p not in snapshot or snapshot[p] != m}
     changed |= set(snapshot) - set(current)
     return sorted(changed)
 

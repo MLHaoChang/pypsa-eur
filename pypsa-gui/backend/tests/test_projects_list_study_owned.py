@@ -13,6 +13,7 @@ the fork's metadata names a study and a base (`owner_study_id`,
 alone is copied by Save-As, bundles and scenarios of the fork, so a copy
 elsewhere is not marked.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,8 +23,11 @@ import pytest
 import main
 from routers import studies as studies_router
 
-BODY = {"question_id": "bess_site", "name": "Site A battery",
-        "intake": {"site": {"connection_mw": 5.0}}}
+BODY = {
+    "question_id": "bess_site",
+    "name": "Site A battery",
+    "intake": {"site": {"connection_mw": 5.0}},
+}
 
 
 @pytest.fixture
@@ -32,7 +36,9 @@ def studies_on(monkeypatch):
     # suite opens the "in tests" door through dependency_overrides.
     dep = studies_router.require_decision_studies_enabled
     main.app.dependency_overrides[dep] = lambda: None
-    monkeypatch.setattr(studies_router, "require_decision_studies_enabled", lambda: None)
+    monkeypatch.setattr(
+        studies_router, "require_decision_studies_enabled", lambda: None
+    )
     try:
         yield
     finally:
@@ -60,15 +66,22 @@ def _stamp(project_row, name, **owner):
     (d / "metadata.json").write_text(json.dumps(meta))
 
 
-def test_a_study_owned_fork_is_marked_and_names_its_study(client, api_project, project_row, studies_on):
+def test_a_study_owned_fork_is_marked_and_names_its_study(
+    client, api_project, project_row, studies_on
+):
     base = api_project("Site")
     r = client.post(f"/api/projects/{base}/studies/", json=BODY)
     assert r.status_code == 201, r.text
     study_id = r.json()["study_id"]
     fork = _child(client, base, "Site-opt-bess_1h")
     mine = _child(client, base, "Site-mine")
-    _stamp(project_row, fork, owner_study_id=study_id,
-           owner_base_project=str(project_row(base).id), owner_option_id="bess_1h")
+    _stamp(
+        project_row,
+        fork,
+        owner_study_id=study_id,
+        owner_base_project=str(project_row(base).id),
+        owner_option_id="bess_1h",
+    )
 
     rows = _rows(client)
     assert rows[fork]["study_owned"] is True
@@ -81,28 +94,42 @@ def test_a_study_owned_fork_is_marked_and_names_its_study(client, api_project, p
         assert rows[name]["owner_study_name"] is None
 
 
-def test_a_copy_of_the_owner_keys_under_another_parent_is_not_marked(client, api_project, project_row, studies_on):
+def test_a_copy_of_the_owner_keys_under_another_parent_is_not_marked(
+    client, api_project, project_row, studies_on
+):
     base = api_project("Site")
     other = api_project("Elsewhere")
     r = client.post(f"/api/projects/{base}/studies/", json=BODY)
     assert r.status_code == 201, r.text
     copy = _child(client, other, "Elsewhere-copy")
     # Save-As of a fork, or a bundle re-import: the keys came along, the parent did not.
-    _stamp(project_row, copy, owner_study_id=r.json()["study_id"],
-           owner_base_project=str(project_row(base).id), owner_option_id="none")
+    _stamp(
+        project_row,
+        copy,
+        owner_study_id=r.json()["study_id"],
+        owner_base_project=str(project_row(base).id),
+        owner_option_id="none",
+    )
 
     row = _rows(client)[copy]
     assert row["study_owned"] is False
     assert row["owner_study_id"] is None
 
 
-def test_a_fork_whose_study_is_gone_is_still_marked_without_a_name(client, api_project, project_row, studies_on):
+def test_a_fork_whose_study_is_gone_is_still_marked_without_a_name(
+    client, api_project, project_row, studies_on
+):
     # The startup sweep removes it later (forks.sweep_leftover_forks); until
     # then the list still says whose it was, and that the study is gone.
     base = api_project("Site")
     fork = _child(client, base, "Site-opt-none")
-    _stamp(project_row, fork, owner_study_id="0" * 32,
-           owner_base_project=str(project_row(base).id), owner_option_id="none")
+    _stamp(
+        project_row,
+        fork,
+        owner_study_id="0" * 32,
+        owner_base_project=str(project_row(base).id),
+        owner_option_id="none",
+    )
 
     row = _rows(client)[fork]
     assert row["study_owned"] is True

@@ -17,6 +17,7 @@ kill switch and is asserted here too: both must hold.
 See `docs/superpowers/assessments/2026-09-12-per-route-authorization-audit.md`
 (finding 4) and gap 2 of the 2026-09-10 hardening assessment.
 """
+
 import uuid as _uuid
 
 import pytest
@@ -56,8 +57,14 @@ def member_client(_auth_db, seeded_identity):
         )
         db.add(user)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=user.id,
-                             org_id=seeded_identity["org_id"], role="member"))
+        db.add(
+            OrgMembership(
+                id=_uuid.uuid4(),
+                user_id=user.id,
+                org_id=seeded_identity["org_id"],
+                role="member",
+            )
+        )
         db.commit()
         user_id = user.id
 
@@ -70,12 +77,14 @@ def _enable_flag(monkeypatch):
 
 
 def test_a_member_cannot_set_user_code_even_with_the_flag_on(
-    member_client, monkeypatch,
+    member_client,
+    monkeypatch,
 ):
     """The headline: the env flag is the operator's switch, not a grant to all."""
     _enable_flag(monkeypatch)
     r = member_client.put(
-        "/api/simulation/solver_config", json={"extra_functionality_code": _CODE},
+        "/api/simulation/solver_config",
+        json={"extra_functionality_code": _CODE},
     )
     assert r.status_code == 403, (
         f"a plain member set exec()-able code: {r.status_code} {r.text[:300]}"
@@ -83,7 +92,8 @@ def test_a_member_cannot_set_user_code_even_with_the_flag_on(
 
 
 def test_the_code_is_not_stored_when_the_member_is_refused(
-    member_client, monkeypatch,
+    member_client,
+    monkeypatch,
 ):
     """
     A 403 that still wrote the field would be worse than no gate: the refusal
@@ -91,7 +101,8 @@ def test_the_code_is_not_stored_when_the_member_is_refused(
     """
     _enable_flag(monkeypatch)
     member_client.put(
-        "/api/simulation/solver_config", json={"extra_functionality_code": _CODE},
+        "/api/simulation/solver_config",
+        json={"extra_functionality_code": _CODE},
     )
     got = member_client.get("/api/simulation/solver_config")
     assert got.status_code == 200, got.text
@@ -104,7 +115,8 @@ def test_an_admin_can_still_set_it_when_the_flag_is_on(client, monkeypatch):
     """The gate must not break the operator's supported path."""
     _enable_flag(monkeypatch)
     r = client.put(
-        "/api/simulation/solver_config", json={"extra_functionality_code": _CODE},
+        "/api/simulation/solver_config",
+        json={"extra_functionality_code": _CODE},
     )
     assert r.status_code == 200, f"admin was refused: {r.status_code} {r.text[:300]}"
     assert _CODE.strip() in (r.json().get("extra_functionality_code") or "")
@@ -117,7 +129,8 @@ def test_an_admin_is_still_refused_when_the_flag_is_off(client, monkeypatch):
     """
     monkeypatch.delenv("PYPSA_GUI_ALLOW_USER_CODE", raising=False)
     r = client.put(
-        "/api/simulation/solver_config", json={"extra_functionality_code": _CODE},
+        "/api/simulation/solver_config",
+        json={"extra_functionality_code": _CODE},
     )
     assert r.status_code == 403, (
         f"admin bypassed the operator opt-in: {r.status_code} {r.text[:300]}"
@@ -125,7 +138,8 @@ def test_an_admin_is_still_refused_when_the_flag_is_off(client, monkeypatch):
 
 
 def test_a_member_can_still_change_ordinary_solver_settings(
-    member_client, monkeypatch,
+    member_client,
+    monkeypatch,
 ):
     """
     Scope check. The gate must cover the exec() field and nothing else — if it
@@ -168,6 +182,6 @@ def test_the_docstring_documents_the_authorization_requirement():
     )
     # If it repeats the old claim, it must be marked as no longer true.
     if "no auth layer" in doc:
-        assert ("neither is now" in doc or "wrong" in doc), (
+        assert "neither is now" in doc or "wrong" in doc, (
             "the docstring repeats 'no auth layer' without refuting it"
         )

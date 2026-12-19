@@ -19,6 +19,7 @@ Each case is worked by hand in its comment. A MWh bought through an import
 Link of efficiency η delivers η MWh at the site; exporting it earns η × the
 export credit. It pays when  η × credit − import cost > 0.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -52,10 +53,23 @@ def _cycling_network(export_price: float, *, eff: float = 1.0) -> pypsa.Network:
     n.add("Bus", "site")
     n.add("Generator", "grid_supply", bus="grid", p_nom=100.0, p_min_pu=-1.0)
     imp = pd.Series(np.where(idx.hour == 3, 30.0, 80.0), index=idx)
-    n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=10.0, marginal_cost=imp,
-          efficiency=eff)
-    n.add("Link", "grid_export", bus0="site", bus1="grid", p_nom=10.0,
-          marginal_cost=-export_price)
+    n.add(
+        "Link",
+        "grid_import",
+        bus0="grid",
+        bus1="site",
+        p_nom=10.0,
+        marginal_cost=imp,
+        efficiency=eff,
+    )
+    n.add(
+        "Link",
+        "grid_export",
+        bus0="site",
+        bus1="grid",
+        p_nom=10.0,
+        marginal_cost=-export_price,
+    )
     n.add("Load", "l", bus="site", p_set=1.0)
     return n
 
@@ -88,7 +102,9 @@ def test_both_orientations_are_checked_so_a_loss_never_hides_a_pair():
     assert P.network_findings(_cycling_network(29.0, eff=0.7)) == []
 
 
-def _cross_hour_network(*, storage: str | None = "su", eta_rt: float = 0.9) -> pypsa.Network:
+def _cross_hour_network(
+    *, storage: str | None = "su", eta_rt: float = 0.9
+) -> pypsa.Network:
     """GS's fixture: import 50 before 06:00 and 120 after; export credit 100
     from 17:00 to 20:00, else 0. No hour pays on its own (100 < 120)."""
     idx = pd.date_range("2030-01-01", periods=48, freq="h")
@@ -98,13 +114,31 @@ def _cross_hour_network(*, storage: str | None = "su", eta_rt: float = 0.9) -> p
     n.add("Bus", "site")
     n.add("Generator", "grid_supply", bus="grid", p_nom=100.0, p_min_pu=-1.0)
     imp = pd.Series(np.where(idx.hour < 6, 50.0, 120.0), index=idx)
-    credit = pd.Series(np.where((idx.hour >= 17) & (idx.hour <= 20), 100.0, 0.0), index=idx)
-    n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=10.0, marginal_cost=imp)
-    n.add("Link", "grid_export", bus0="site", bus1="grid", p_nom=10.0, marginal_cost=-credit)
+    credit = pd.Series(
+        np.where((idx.hour >= 17) & (idx.hour <= 20), 100.0, 0.0), index=idx
+    )
+    n.add(
+        "Link", "grid_import", bus0="grid", bus1="site", p_nom=10.0, marginal_cost=imp
+    )
+    n.add(
+        "Link",
+        "grid_export",
+        bus0="site",
+        bus1="grid",
+        p_nom=10.0,
+        marginal_cost=-credit,
+    )
     n.add("Load", "l", bus="site", p_set=1.0)
     if storage == "su":
-        n.add("StorageUnit", "bess", bus="site", p_nom_extendable=True, max_hours=2.0,
-              efficiency_store=eta_rt ** 0.5, efficiency_dispatch=eta_rt ** 0.5)
+        n.add(
+            "StorageUnit",
+            "bess",
+            bus="site",
+            p_nom_extendable=True,
+            max_hours=2.0,
+            efficiency_store=eta_rt**0.5,
+            efficiency_dispatch=eta_rt**0.5,
+        )
     elif storage == "store":
         n.add("Store", "bess_store", bus="site", e_nom_extendable=True)
     return n
@@ -139,8 +173,14 @@ def test_no_reverse_pair_densifies_nothing(monkeypatch):
     for i in range(31):
         n.add("Bus", f"b{i}")
     for i in range(30):
-        n.add("Link", f"l{i}", bus0=f"b{i}", bus1=f"b{i + 1}", p_nom=1.0,
-              marginal_cost=pd.Series(-5.0, index=idx))
+        n.add(
+            "Link",
+            f"l{i}",
+            bus0=f"b{i}",
+            bus1=f"b{i + 1}",
+            p_nom=1.0,
+            marginal_cost=pd.Series(-5.0, index=idx),
+        )
     calls = []
     real = pypsa.Network.get_switchable_as_dense
 
@@ -163,17 +203,32 @@ def test_validate_for_run_runs_it_without_a_commercial_config():
 
 # ── with a commercial config: the materialised prices ─────────────────────
 
-ENERGY = {"id": "e", "kind": "energy", "unit": "per_kwh",
-          "periods": [{"name": "all", "rate": 0.10}]}
-TOU = {"id": "tou", "kind": "energy", "unit": "per_kwh",
-       "periods": [{"name": "night", "rate": 0.05, "start_hour": 0, "end_hour": 6},
-                   {"name": "day", "rate": 0.20}]}
+ENERGY = {
+    "id": "e",
+    "kind": "energy",
+    "unit": "per_kwh",
+    "periods": [{"name": "all", "rate": 0.10}],
+}
+TOU = {
+    "id": "tou",
+    "kind": "energy",
+    "unit": "per_kwh",
+    "periods": [
+        {"name": "night", "rate": 0.05, "start_hour": 0, "end_hour": 6},
+        {"name": "day", "rate": 0.20},
+    ],
+}
 REF = {"id": "px", "version": 1, "hash": "a" * 64, "source": "t"}
 
 
 def _tariff(*items):
-    return {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2030-01-01",
-            "items": list(items)}
+    return {
+        "id": "t",
+        "name": "t",
+        "jurisdiction": "DE",
+        "valid_from": "2030-01-01",
+        "items": list(items),
+    }
 
 
 def _edge(price, *, import_eff=1.0, storage=True):
@@ -190,8 +245,12 @@ def _edge(price, *, import_eff=1.0, storage=True):
 
 
 def _commercial(*items):
-    return {"poc_link": "import", "export_link": "export", "export_price_ref": REF,
-            "import_tariff": _tariff(*(items or (ENERGY,)))}
+    return {
+        "poc_link": "import",
+        "export_link": "export",
+        "export_price_ref": REF,
+        "import_tariff": _tariff(*(items or (ENERGY,))),
+    }
 
 
 def test_an_export_price_above_the_tariff_flags_every_interval():
@@ -234,7 +293,9 @@ def test_the_storage_loop_message_names_the_prices_and_what_comes_back():
     # 150 × 0.8 × 0.9025 − 50 = +58.30.
     out = P.commercial_findings(_edge(_evening, import_eff=0.8), _commercial(TOU))
     msg = next(f for f in out if f[1] == C_CROSS)[4]
-    assert msg.startswith("With the storage bess, the site can buy electricity from the grid at 50.00 per MWh")
+    assert msg.startswith(
+        "With the storage bess, the site can buy electricity from the grid at 50.00 per MWh"
+    )
     assert "sell it back at 150.00 per MWh" in msg and "58.30 per MWh" in msg
     assert "(0.72 of each MWh comes back)" in msg
 
@@ -249,7 +310,7 @@ def test_the_raw_pair_check_does_not_run_with_a_commercial_config():
     prices: only the materialised check speaks."""
     n = _edge(500.0)
     n.links.loc["import", "marginal_cost"] = 30.0
-    n.links.loc["export", "marginal_cost"] = -40.0   # a raw pair that would flag
+    n.links.loc["export", "marginal_cost"] = -40.0  # a raw pair that would flag
     issues = validate_for_run(n, SolverConfig(commercial=_commercial()))
     codes = {i.code for i in issues}
     assert SAME not in codes and CROSS not in codes
@@ -286,18 +347,38 @@ def _behind_meter(kind: str):
         n.add("Store", "tank", bus="heat", e_nom_extendable=True)
     elif kind in ("h2_no_fc", "h2_fc"):
         n.add("Bus", "h2", carrier="H2")
-        n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=10.0, efficiency=0.7)
+        n.add(
+            "Link", "electrolyser", bus0="site", bus1="h2", p_nom=10.0, efficiency=0.7
+        )
         n.add("Store", "h2_store", bus="h2", e_nom_extendable=True)
         if kind == "h2_fc":
-            n.add("Link", "fuel_cell", bus0="h2", bus1="site", p_nom=10.0, efficiency=0.5)
+            n.add(
+                "Link", "fuel_cell", bus0="h2", bus1="site", p_nom=10.0, efficiency=0.5
+            )
     elif kind == "battery_bus":
         n.add("Bus", "battery", carrier="battery")
-        n.add("Link", "charger", bus0="site", bus1="battery", p_nom=10.0, efficiency=0.95)
-        n.add("Link", "discharger", bus0="battery", bus1="site", p_nom=10.0, efficiency=0.95)
+        n.add(
+            "Link", "charger", bus0="site", bus1="battery", p_nom=10.0, efficiency=0.95
+        )
+        n.add(
+            "Link",
+            "discharger",
+            bus0="battery",
+            bus1="site",
+            p_nom=10.0,
+            efficiency=0.95,
+        )
         n.add("Store", "battery_store", bus="battery", e_nom_extendable=True)
     elif kind == "ac_battery":
-        n.add("StorageUnit", "bess2", bus="site", p_nom=5.0, max_hours=2.0,
-              efficiency_store=0.95, efficiency_dispatch=0.95)
+        n.add(
+            "StorageUnit",
+            "bess2",
+            bus="site",
+            p_nom=5.0,
+            max_hours=2.0,
+            efficiency_store=0.95,
+            efficiency_dispatch=0.95,
+        )
     return n
 
 
@@ -322,8 +403,15 @@ def test_a_loop_the_efficiency_blind_count_misses_is_found():
     in all 672 quarter-hours."""
     n = build_edge_15min()
     n.links.loc["import", ["marginal_cost", "efficiency"]] = [-7.0, 0.5]
-    n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC",
-          marginal_cost=10.0)
+    n.add(
+        "Link",
+        "export",
+        bus0="poc",
+        bus1="grid",
+        p_nom=80.0,
+        carrier="AC",
+        marginal_cost=10.0,
+    )
     out = P.commercial_findings(n, {"poc_link": "import", "export_link": "export"})
     hit = [f for f in out if f[1] == C_SAME]
     assert len(hit) == 1 and "672" in hit[0][4]
@@ -350,7 +438,9 @@ def _gs_reference(n):
     if len(links) < 2:
         return []
     by_buses: dict = {}
-    for name, b0, b1 in zip(links.index, links["bus0"].astype(str), links["bus1"].astype(str)):
+    for name, b0, b1 in zip(
+        links.index, links["bus0"].astype(str), links["bus1"].astype(str)
+    ):
         by_buses.setdefault((b0, b1), []).append(name)
     pairs, seen = [], set()
     for (b0, b1), forward in by_buses.items():
@@ -382,21 +472,31 @@ def _gs_reference(n):
                 rows = rows[rows["active"].astype(bool)]
             for name, row in rows.iterrows():
                 if is_su:
-                    can = bool(row.get("p_nom_extendable", False)) or num(row, "p_nom", 0.0) > 0
+                    can = (
+                        bool(row.get("p_nom_extendable", False))
+                        or num(row, "p_nom", 0.0) > 0
+                    )
                     if not can or num(row, "max_hours", 0.0) <= 0:
                         continue
-                    eta = num(row, "efficiency_store", 1.0) * num(row, "efficiency_dispatch", 1.0)
+                    eta = num(row, "efficiency_store", 1.0) * num(
+                        row, "efficiency_dispatch", 1.0
+                    )
                     if best is None or eta > best[1]:
                         best = (str(name), eta)
-                elif bool(row.get("e_nom_extendable", False)) or num(row, "e_nom", 0.0) > 0:
+                elif (
+                    bool(row.get("e_nom_extendable", False))
+                    or num(row, "e_nom", 0.0) > 0
+                ):
                     if best is None or 1.0 > best[1]:
                         best = (str(name), 1.0)
         return best
 
     out = []
     for a, b, b0, b1 in pairs:
-        gain = np.maximum((-mc[b] * float(eff[a]) - mc[a]).to_numpy(),
-                          (-mc[a] * float(eff[b]) - mc[b]).to_numpy())
+        gain = np.maximum(
+            (-mc[b] * float(eff[a]) - mc[a]).to_numpy(),
+            (-mc[a] * float(eff[b]) - mc[b]).to_numpy(),
+        )
         hit = gain > 1e-9
         if not hit.any():
             for imp, exp, site in ((a, b, b1), (b, a, b0)):
@@ -407,11 +507,21 @@ def _gs_reference(n):
                 credit = -mc[exp]
                 g = float(credit.max()) * float(eff[imp]) * eta - float(mc[imp].min())
                 if g > 1e-9:
-                    out.append((SAME + "_via_storage", imp, name, round(g, 9),
-                                credit.idxmax(), mc[imp].idxmin()))
+                    out.append(
+                        (
+                            SAME + "_via_storage",
+                            imp,
+                            name,
+                            round(g, 9),
+                            credit.idxmax(),
+                            mc[imp].idxmin(),
+                        )
+                    )
                     break
             continue
-        out.append((SAME, a, b, int(hit.sum()), mc.index[hit][0], round(float(gain.max()), 9)))
+        out.append(
+            (SAME, a, b, int(hit.sum()), mc.index[hit][0], round(float(gain.max()), 9))
+        )
     return out
 
 
@@ -424,10 +534,20 @@ def _random_network(seed: int, buses: int = 12, hours: int = 48) -> pypsa.Networ
         n.add("Bus", f"b{i}")
     for k in range(buses * 2):
         i, j = rng.choice(buses, size=2, replace=False)
-        mc = rng.normal(40, 30, hours) if rng.random() < 0.6 else float(rng.normal(20, 30))
-        n.add("Link", f"l{k}", bus0=f"b{i}", bus1=f"b{j}", p_nom=1.0,
-              efficiency=float(rng.uniform(0.3, 1.0)),
-              marginal_cost=pd.Series(mc, index=idx) if np.ndim(mc) else mc)
+        mc = (
+            rng.normal(40, 30, hours)
+            if rng.random() < 0.6
+            else float(rng.normal(20, 30))
+        )
+        n.add(
+            "Link",
+            f"l{k}",
+            bus0=f"b{i}",
+            bus1=f"b{j}",
+            p_nom=1.0,
+            efficiency=float(rng.uniform(0.3, 1.0)),
+            marginal_cost=pd.Series(mc, index=idx) if np.ndim(mc) else mc,
+        )
     # Anti-phase pairs: an import dear by day, an export credit high in the
     # evening, so some pairs pay only ACROSS hours (the storage branch).
     h = np.arange(hours) % 24
@@ -435,17 +555,36 @@ def _random_network(seed: int, buses: int = 12, hours: int = 48) -> pypsa.Networ
         i, j = rng.choice(buses, size=2, replace=False)
         imp = rng.uniform(30, 60) + np.where(h < 6, 0.0, rng.uniform(40, 80))
         credit = np.where((h >= 17) & (h <= 20), rng.uniform(40, 120), 0.0)
-        n.add("Link", f"p{k}_in", bus0=f"b{i}", bus1=f"b{j}", p_nom=1.0,
-              efficiency=float(rng.uniform(0.6, 1.0)), marginal_cost=pd.Series(imp, index=idx))
-        n.add("Link", f"p{k}_out", bus0=f"b{j}", bus1=f"b{i}", p_nom=1.0,
-              marginal_cost=pd.Series(-credit, index=idx))
+        n.add(
+            "Link",
+            f"p{k}_in",
+            bus0=f"b{i}",
+            bus1=f"b{j}",
+            p_nom=1.0,
+            efficiency=float(rng.uniform(0.6, 1.0)),
+            marginal_cost=pd.Series(imp, index=idx),
+        )
+        n.add(
+            "Link",
+            f"p{k}_out",
+            bus0=f"b{j}",
+            bus1=f"b{i}",
+            p_nom=1.0,
+            marginal_cost=pd.Series(-credit, index=idx),
+        )
     for k in range(buses):
         b = f"b{rng.integers(buses)}"
         if rng.random() < 0.5:
-            n.add("StorageUnit", f"su{k}", bus=b, p_nom=float(rng.choice([0.0, 1.0])),
-                  p_nom_extendable=bool(rng.random() < 0.3), max_hours=float(rng.choice([0.0, 2.0])),
-                  efficiency_store=float(rng.uniform(0.5, 1.0)),
-                  efficiency_dispatch=float(rng.uniform(0.5, 1.0)))
+            n.add(
+                "StorageUnit",
+                f"su{k}",
+                bus=b,
+                p_nom=float(rng.choice([0.0, 1.0])),
+                p_nom_extendable=bool(rng.random() < 0.3),
+                max_hours=float(rng.choice([0.0, 2.0])),
+                efficiency_store=float(rng.uniform(0.5, 1.0)),
+                efficiency_dispatch=float(rng.uniform(0.5, 1.0)),
+            )
         else:
             n.add("Store", f"st{k}", bus=b, e_nom=float(rng.choice([0.0, 1.0])))
     return n
@@ -493,17 +632,27 @@ def test_a_sector_style_network_at_8760_h_is_fast():
     n.set_snapshots(idx)
     for i in range(40):
         n.add("Bus", f"b{i}")
-    mc = pd.DataFrame(rng.uniform(20, 80, (8760, 80)), index=idx,
-                      columns=[f"f{i}" for i in range(40)] + [f"r{i}" for i in range(40)])
+    mc = pd.DataFrame(
+        rng.uniform(20, 80, (8760, 80)),
+        index=idx,
+        columns=[f"f{i}" for i in range(40)] + [f"r{i}" for i in range(40)],
+    )
     for i in range(40):
         j = (i + 1) % 40
         n.add("Link", f"f{i}", bus0=f"b{i}", bus1=f"b{j}", p_nom=1.0, efficiency=0.9)
         n.add("Link", f"r{i}", bus0=f"b{j}", bus1=f"b{i}", p_nom=1.0, efficiency=0.9)
         if i % 2 == 0:
-            n.add("StorageUnit", f"su{i}", bus=f"b{i}", p_nom=1.0, max_hours=4.0,
-                  efficiency_store=0.6, efficiency_dispatch=0.6)
+            n.add(
+                "StorageUnit",
+                f"su{i}",
+                bus=f"b{i}",
+                p_nom=1.0,
+                max_hours=4.0,
+                efficiency_store=0.6,
+                efficiency_dispatch=0.6,
+            )
     n.links_t.marginal_cost = mc
-    P.network_findings(n)   # warm-up
+    P.network_findings(n)  # warm-up
     t0 = time.perf_counter()
     P.network_findings(n)
     assert time.perf_counter() - t0 < 0.3
@@ -522,7 +671,7 @@ def test_the_findings_do_not_depend_on_the_chunk_size(seed, monkeypatch):
     monkeypatch.setattr(P, "_PAIR_CHUNK", 3)
     some = P.network_findings(n)
     assert one == every == some
-    assert one   # the networks do find something
+    assert one  # the networks do find something
 
 
 def test_the_chunk_bounds_the_gain_array(monkeypatch):

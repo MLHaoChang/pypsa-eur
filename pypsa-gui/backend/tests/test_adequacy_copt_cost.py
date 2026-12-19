@@ -24,6 +24,7 @@ the `deconvolve` call ALREADY REMOVED (`_direct_reference` below) — comparing
 against a reference that still calls it would fold the second change's error
 into the first change's tolerance.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -52,22 +53,33 @@ def _direct_reference(units, dist, residual_load, *, weights, mixed=(), netted=(
     base = _eue(dist, r)
     out: dict[str, float] = {}
     for u in units:
-        without = C.build_copt([v for v in units if v.name != u.name],
-                               delta_mw=dist.delta_mw)
-        out[u.name] = max(base - _eue(C._shift_deterministic(without, u.capacity_mw), r), 0.0)
+        without = C.build_copt(
+            [v for v in units if v.name != u.name], delta_mw=dist.delta_mw
+        )
+        out[u.name] = max(
+            base - _eue(C._shift_deterministic(without, u.capacity_mw), r), 0.0
+        )
     for i, u in enumerate(mixed):
         out[u.name] = max(base - _eue(dist, r, fixed_up=frozenset({i})), 0.0)
     for u in netted:
         out[u.name] = max(
-            base - _eue(dist, r - float(u.q) * C._availability_mw(u, r.shape[0])), 0.0)
+            base - _eue(dist, r - float(u.q) * C._availability_mw(u, r.shape[0])), 0.0
+        )
     return out
 
 
 def _fleet(n, *, k=0, cap=100.0, q=0.05, seed=7, spread=True):
     rng = np.random.default_rng(seed)
-    return [C.CoptUnit(f"g{i}", cap + (i % 5 if spread else 0), q, mttr_hours=24.0,
-                       profile=(np.clip(rng.random(H), 0.05, 1.0) if i < k else None))
-            for i in range(n)]
+    return [
+        C.CoptUnit(
+            f"g{i}",
+            cap + (i % 5 if spread else 0),
+            q,
+            mttr_hours=24.0,
+            profile=(np.clip(rng.random(H), 0.05, 1.0) if i < k else None),
+        )
+        for i in range(n)
+    ]
 
 
 def _split_and_table(units, *, k_exact=C.K_EXACT, delta=1.0, residual=None):
@@ -94,8 +106,14 @@ F2_CASES = {
     # 9). This case gives the hours a non-uniform, non-degenerate weighting,
     # including exact zeros: a zero-weight hour must contribute nothing to
     # either side, and the two paths must still agree row for row.
-    "weighted": dict(n=30, k=4, level=1650.4999687, delta=1.0,
-                     k_exact=C.K_EXACT, weights="ramp_with_zeros"),
+    "weighted": dict(
+        n=30,
+        k=4,
+        level=1650.4999687,
+        delta=1.0,
+        k_exact=C.K_EXACT,
+        weights="ramp_with_zeros",
+    ),
 }
 
 
@@ -105,7 +123,7 @@ def _weights(kind):
         return W
     if kind == "ramp_with_zeros":
         v = np.linspace(0.25, 3.5, H)
-        v[::37] = 0.0                    # zero-weight hours, spread through
+        v[::37] = 0.0  # zero-weight hours, spread through
         return pd.Series(v, index=IDX)
     raise AssertionError(f"unknown weights kind {kind!r}")
 
@@ -128,12 +146,20 @@ def test_F2_the_binned_path_equals_the_direct_one(case):
     cfg = F2_CASES[case]
     wts = _weights(cfg.get("weights"))
     units = _fleet(cfg["n"], k=cfg["k"])
-    res = pd.Series(np.full(H, cfg["level"]) + 40 * np.sin(np.linspace(0, 9, H)),
-                    index=IDX)
+    res = pd.Series(
+        np.full(H, cfg["level"]) + 40 * np.sin(np.linspace(0, 9, H)), index=IDX
+    )
     split, res, dist = _split_and_table(
-        units, k_exact=cfg["k_exact"], delta=cfg["delta"], residual=res)
-    ref = _direct_reference(list(split.table), dist, res, weights=wts,
-                            mixed=split.mixed, netted=split.netted)
+        units, k_exact=cfg["k_exact"], delta=cfg["delta"], residual=res
+    )
+    ref = _direct_reference(
+        list(split.table),
+        dist,
+        res,
+        weights=wts,
+        mixed=split.mixed,
+        netted=split.netted,
+    )
 
     r = res.to_numpy(dtype=np.float64)
     w = wts.reindex(res.index).fillna(0.0).to_numpy(dtype=np.float64)
@@ -141,23 +167,31 @@ def test_F2_the_binned_path_equals_the_direct_one(case):
     base = C._eue_binned(dist, cells)
     got: dict[str, float] = {}
     for u in split.table:
-        without = C.build_copt([v for v in split.table if v.name != u.name],
-                               delta_mw=dist.delta_mw)
-        got[u.name] = max(base - C._eue_binned(
-            C._shift_deterministic(without, u.capacity_mw), cells), 0.0)
+        without = C.build_copt(
+            [v for v in split.table if v.name != u.name], delta_mw=dist.delta_mw
+        )
+        got[u.name] = max(
+            base - C._eue_binned(C._shift_deterministic(without, u.capacity_mw), cells),
+            0.0,
+        )
     for i, u in enumerate(split.mixed):
-        got[u.name] = max(base - C._eue_binned(dist, C._eue_cells(
-            r, split.mixed, w, dist.delta_mw, fixed_up=frozenset({i}))), 0.0)
+        got[u.name] = max(
+            base
+            - C._eue_binned(
+                dist,
+                C._eue_cells(r, split.mixed, w, dist.delta_mw, fixed_up=frozenset({i})),
+            ),
+            0.0,
+        )
 
     assert set(got) <= set(ref)
     for name, want in ref.items():
-        if name not in got:                      # netted rows keep the direct path
+        if name not in got:  # netted rows keep the direct path
             continue
         if want == 0.0:
             assert got[name] == pytest.approx(0.0, abs=1e-9), name
         else:
-            assert abs(got[name] - want) / abs(want) < 1e-8, (
-                name, got[name], want)
+            assert abs(got[name] - want) / abs(want) < 1e-8, (name, got[name], want)
 
 
 def test_F2b_the_fold_is_what_makes_a_beyond_table_cell_count():
@@ -184,21 +218,27 @@ def test_F2b_the_fold_is_what_makes_a_beyond_table_cell_count():
     cells = C._eue_cells(r, (), w, dist.delta_mw)
     base = C._eue_binned(dist, cells)
     for u in units:
-        without = C.build_copt([v for v in units if v.name != u.name],
-                               delta_mw=dist.delta_mw)
-        delta = max(base - C._eue_binned(
-            C._shift_deterministic(without, u.capacity_mw), cells), 0.0)
+        without = C.build_copt(
+            [v for v in units if v.name != u.name], delta_mw=dist.delta_mw
+        )
+        delta = max(
+            base - C._eue_binned(C._shift_deterministic(without, u.capacity_mw), cells),
+            0.0,
+        )
         assert delta == pytest.approx(H * u.q * u.capacity_mw, rel=1e-9), u.name
 
     # …and the shipped route (here: the direct path) agrees with it, so the
     # hand value pins both sides of the switch on this fixture.
-    rows = {x["name"]: x["delta_eue_mwh"]
-            for x in C.attribute_criticality(units, dist, res, weights=W, voll=0.0)}
+    rows = {
+        x["name"]: x["delta_eue_mwh"]
+        for x in C.attribute_criticality(units, dist, res, weights=W, voll=0.0)
+    }
     for u in units:
         assert rows[u.name] == pytest.approx(H * u.q * u.capacity_mw, rel=1e-9)
 
 
 # ── F2c: the operation count, machine-independently ─────────────────────
+
 
 def test_F2h_a_negative_availability_still_bins_exactly():
     """★ F2h (shipped-code review, finding 7). `_eue_cells` sized its grid from
@@ -219,9 +259,11 @@ def test_F2h_a_negative_availability_still_bins_exactly():
     r = np.full(n_h, 300.0)
     w = np.ones(n_h)
     prof = np.full(n_h, 0.5)
-    prof[3] = -2.0                       # one hour of negative availability
-    mixed = (C.CoptUnit("m0", 100.0, 0.2, mttr_hours=24.0, profile=prof),
-             C.CoptUnit("m1", 100.0, 0.2, mttr_hours=24.0))
+    prof[3] = -2.0  # one hour of negative availability
+    mixed = (
+        C.CoptUnit("m0", 100.0, 0.2, mttr_hours=24.0, profile=prof),
+        C.CoptUnit("m1", 100.0, 0.2, mttr_hours=24.0),
+    )
     table = [C.CoptUnit(f"t{i}", 100.0, 0.1, mttr_hours=24.0) for i in range(10)]
     dist = C.build_copt(table, delta_mw=1.0)
     assert len(dist.probs) - 1 > n_h * 100, "table must outrun the residual grid"
@@ -248,28 +290,42 @@ def test_F2i_a_netted_row_is_right_even_though_only_its_base_is_binned():
     approximation lands on their base with nothing to cancel it.
     """
     units = _fleet(30, k=6)
-    res = pd.Series(np.full(H, 1650.4999687) + 40 * np.sin(np.linspace(0, 9, H)),
-                    index=IDX)
+    res = pd.Series(
+        np.full(H, 1650.4999687) + 40 * np.sin(np.linspace(0, 9, H)), index=IDX
+    )
     split, res, dist = _split_and_table(units, k_exact=2, residual=res)
     assert split.netted, "fixture must have netted units"
     assert len(split.mixed) >= C.BIN_MIN_MIXED, "fixture must take the binned path"
 
-    ref = _direct_reference(list(split.table), dist, res, weights=W,
-                            mixed=split.mixed, netted=split.netted)
-    got = {r["name"]: r["delta_eue_mwh"]
-           for r in C.attribute_criticality(
-               list(split.table), dist, res, weights=W, voll=0.0,
-               mixed=split.mixed, netted=split.netted)}
+    ref = _direct_reference(
+        list(split.table), dist, res, weights=W, mixed=split.mixed, netted=split.netted
+    )
+    got = {
+        r["name"]: r["delta_eue_mwh"]
+        for r in C.attribute_criticality(
+            list(split.table),
+            dist,
+            res,
+            weights=W,
+            voll=0.0,
+            mixed=split.mixed,
+            netted=split.netted,
+        )
+    }
 
     netted_names = [u.name for u in split.netted]
     assert set(netted_names) <= set(got)
-    assert all(ref[nm] > 0.0 for nm in netted_names), \
+    assert all(ref[nm] > 0.0 for nm in netted_names), (
         "fixture must give every netted row a non-zero ΔEUE to compare"
+    )
     # The netted rows FIRST, so the bite names one of them rather than
     # tripping on a table row and leaving this claim untested.
     for name in netted_names:
-        assert abs(got[name] - ref[name]) / ref[name] < 1e-8, \
-            (name, got[name], ref[name])
+        assert abs(got[name] - ref[name]) / ref[name] < 1e-8, (
+            name,
+            got[name],
+            ref[name],
+        )
     for name, want in ref.items():
         if want == 0.0:
             assert got[name] == pytest.approx(0.0, abs=1e-9), name
@@ -278,7 +334,8 @@ def test_F2i_a_netted_row_is_right_even_though_only_its_base_is_binned():
 
 
 def test_F2c_the_attribution_makes_no_deconvolve_calls_and_one_mixture_pass_per_netted_unit(
-        monkeypatch):
+    monkeypatch,
+):
     """★ F2c. The claim, counted rather than timed: on a `k ≥ 2` fixture (so
     the switch takes the BINNED path — named, because the count depends on it)
     the attribution calls `deconvolve` zero times, and `mixture_hourly` once
@@ -287,11 +344,16 @@ def test_F2c_the_attribution_makes_no_deconvolve_calls_and_one_mixture_pass_per_
     Bite (verified): restore the per-unit mixture loop."""
     calls = {"deconvolve": 0, "mixture": 0}
     real_mix = C.mixture_hourly
-    monkeypatch.setattr(C, "deconvolve",
-                        lambda *a, **k: calls.__setitem__("deconvolve", calls["deconvolve"] + 1))
+    monkeypatch.setattr(
+        C,
+        "deconvolve",
+        lambda *a, **k: calls.__setitem__("deconvolve", calls["deconvolve"] + 1),
+    )
+
     def counting_mix(*a, **k):
         calls["mixture"] += 1
         return real_mix(*a, **k)
+
     monkeypatch.setattr(C, "mixture_hourly", counting_mix)
 
     units = _fleet(40, k=6)
@@ -299,31 +361,51 @@ def test_F2c_the_attribution_makes_no_deconvolve_calls_and_one_mixture_pass_per_
     split, res, dist = _split_and_table(units, k_exact=4, residual=res)
     assert len(split.mixed) >= C.BIN_MIN_MIXED, "fixture must take the binned path"
     assert split.netted, "fixture must have netted units for the count to be non-zero"
-    C.attribute_criticality(list(split.table), dist, res, weights=W, voll=0.0,
-                            mixed=split.mixed, netted=split.netted)
+    C.attribute_criticality(
+        list(split.table),
+        dist,
+        res,
+        weights=W,
+        voll=0.0,
+        mixed=split.mixed,
+        netted=split.netted,
+    )
     assert calls["deconvolve"] == 0
     assert calls["mixture"] == len(split.netted)
 
 
 def test_F2c2_a_fleet_below_the_switch_uses_the_direct_path_and_still_makes_no_deconvolve_call(
-        monkeypatch):
+    monkeypatch,
+):
     """The other side of F2c: below `BIN_MIN_MIXED` the direct path runs (one
     `mixture_hourly` per counterfactual plus the base), and `deconvolve` is
     still never called — the deletion is unconditional, the binning is not."""
     calls = {"deconvolve": 0, "mixture": 0}
     real_mix = C.mixture_hourly
-    monkeypatch.setattr(C, "deconvolve",
-                        lambda *a, **k: calls.__setitem__("deconvolve", calls["deconvolve"] + 1))
+    monkeypatch.setattr(
+        C,
+        "deconvolve",
+        lambda *a, **k: calls.__setitem__("deconvolve", calls["deconvolve"] + 1),
+    )
+
     def counting_mix(*a, **k):
         calls["mixture"] += 1
         return real_mix(*a, **k)
+
     monkeypatch.setattr(C, "mixture_hourly", counting_mix)
     units = _fleet(12, k=1)
     res = pd.Series(np.full(H, 660.5), index=IDX)
     split, res, dist = _split_and_table(units, residual=res)
     assert len(split.mixed) < C.BIN_MIN_MIXED
-    C.attribute_criticality(list(split.table), dist, res, weights=W, voll=0.0,
-                            mixed=split.mixed, netted=split.netted)
+    C.attribute_criticality(
+        list(split.table),
+        dist,
+        res,
+        weights=W,
+        voll=0.0,
+        mixed=split.mixed,
+        netted=split.netted,
+    )
     assert calls["deconvolve"] == 0
     assert calls["mixture"] == 1 + len(split.table) + len(split.mixed)
 
@@ -356,18 +438,23 @@ def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
             return _real(*a, **kw)
 
         monkeypatch.setattr(C, "mixture_hourly", counting)
-        got = {r["name"]: r["delta_eue_mwh"] for r in C.attribute_criticality(
-            list(split.table), dist, res, weights=W, voll=0.0, mixed=split.mixed)}
+        got = {
+            r["name"]: r["delta_eue_mwh"]
+            for r in C.attribute_criticality(
+                list(split.table), dist, res, weights=W, voll=0.0, mixed=split.mixed
+            )
+        }
         monkeypatch.setattr(C, "mixture_hourly", real_mix)
 
         direct_calls = 1 + len(split.table) + len(split.mixed)
         if want_binned:
-            assert calls["n"] == 0, (k, calls["n"])          # netted-only, none here
+            assert calls["n"] == 0, (k, calls["n"])  # netted-only, none here
         else:
             assert calls["n"] == direct_calls, (k, calls["n"])
 
-        ref = _direct_reference(list(split.table), dist, res, weights=W,
-                                mixed=split.mixed)
+        ref = _direct_reference(
+            list(split.table), dist, res, weights=W, mixed=split.mixed
+        )
         for name, want in ref.items():
             if want == 0.0:
                 assert got[name] == pytest.approx(0.0, abs=1e-9), name
@@ -376,6 +463,7 @@ def test_F2d_the_switch_picks_the_path_it_claims_to(monkeypatch):
 
 
 # ── F2e: what deleting the deconvolve call costs ────────────────────────
+
 
 def test_F2e_the_attribution_now_follows_the_rebuild_and_not_the_deconvolution():
     """★ F2e (rewritten after the shipped-code review). `attribute_criticality`
@@ -407,19 +495,23 @@ def test_F2e_the_attribution_now_follows_the_rebuild_and_not_the_deconvolution()
         return float((e * w).sum())
 
     base = eue(dist)
-    shipped = {x["name"]: x["delta_eue_mwh"]
-               for x in C.attribute_criticality(units, dist, res, weights=W, voll=0.0)}
+    shipped = {
+        x["name"]: x["delta_eue_mwh"]
+        for x in C.attribute_criticality(units, dist, res, weights=W, voll=0.0)
+    }
 
     n_deconv = 0
     worst_shipped_vs_rebuild = 0.0
     worst_deconv_vs_rebuild = 0.0
     for u in units:
-        without = C.build_copt([v for v in units if v.name != u.name],
-                               delta_mw=dist.delta_mw)
+        without = C.build_copt(
+            [v for v in units if v.name != u.name], delta_mw=dist.delta_mw
+        )
         rebuild = max(base - eue(C._shift_deterministic(without, u.capacity_mw)), 0.0)
         assert rebuild > 0.0, u.name
         worst_shipped_vs_rebuild = max(
-            worst_shipped_vs_rebuild, abs(shipped[u.name] - rebuild) / rebuild)
+            worst_shipped_vs_rebuild, abs(shipped[u.name] - rebuild) / rebuild
+        )
         try:
             g = C.deconvolve(dist, capacity_mw=u.capacity_mw, q=u.q)
         except ValueError:
@@ -429,7 +521,8 @@ def test_F2e_the_attribution_now_follows_the_rebuild_and_not_the_deconvolution()
         assert 0.999 <= float(g.probs.sum()) <= 1.001
         dec = max(base - eue(C._shift_deterministic(g, u.capacity_mw)), 0.0)
         worst_deconv_vs_rebuild = max(
-            worst_deconv_vs_rebuild, abs(dec - rebuild) / rebuild)
+            worst_deconv_vs_rebuild, abs(dec - rebuild) / rebuild
+        )
 
     assert n_deconv > 0, "fixture must be one where the deconvolution succeeds"
     # …and the two routes really do disagree here, so the assertion below is
@@ -459,8 +552,9 @@ def test_F2f_the_sort_key_breaks_exact_ties_by_name():
     res = pd.Series(np.full(H, 260.0), index=IDX)
     dist = C.build_copt(units, delta_mw=1.0)
     rows = C.attribute_criticality(units, dist, res, weights=W, voll=0.0)
-    assert all(r["delta_eue_mwh"] == 0.0 for r in rows), \
-        [r["delta_eue_mwh"] for r in rows]
+    assert all(r["delta_eue_mwh"] == 0.0 for r in rows), [
+        r["delta_eue_mwh"] for r in rows
+    ]
     assert [r["name"] for r in rows] == sorted(names)
 
 
@@ -484,12 +578,19 @@ def test_F2g_the_block_merge_sort_breaks_exact_ties_by_name_too():
     """
     n_h = 6
     idx = pd.MultiIndex.from_product(
-        [[2030, 2035], pd.RangeIndex(n_h)], names=["period", "t"])
+        [[2030, 2035], pd.RangeIndex(n_h)], names=["period", "t"]
+    )
     first = np.concatenate([np.full(n_h, 100.0), np.zeros(n_h)])
     second = np.concatenate([np.zeros(n_h), np.full(n_h, 100.0)])
-    units = [C.CoptUnit(nm, 100.0, 0.0, mttr_hours=24.0, capacity_series=ser)
-             for nm, ser in (("mike", first), ("zulu", first),
-                             ("alpha", second), ("bravo", second))]
+    units = [
+        C.CoptUnit(nm, 100.0, 0.0, mttr_hours=24.0, capacity_series=ser)
+        for nm, ser in (
+            ("mike", first),
+            ("zulu", first),
+            ("alpha", second),
+            ("bravo", second),
+        )
+    ]
     res = pd.Series(np.full(2 * n_h, 260.0), index=idx)
     w = pd.Series(np.ones(2 * n_h), index=idx)
     an = C.screening_analysis(units, res, weights=w, voll=0.0)
@@ -497,8 +598,9 @@ def test_F2g_the_block_merge_sort_breaks_exact_ties_by_name_too():
     assert set(an["dist"]) == {2030, 2035}, "fixture must take the per-block path"
     names = [r["name"] for r in an["rows"]]
     assert sorted(names) == ["alpha", "bravo", "mike", "zulu"], names
-    assert all(r["delta_eue_mwh"] == 0.0 for r in an["rows"]), \
-        [(r["name"], r["delta_eue_mwh"]) for r in an["rows"]]
+    assert all(r["delta_eue_mwh"] == 0.0 for r in an["rows"]), [
+        (r["name"], r["delta_eue_mwh"]) for r in an["rows"]
+    ]
     # The merge dict cannot have been filled alphabetically: 2030 contributes
     # only mike/zulu and 2035 only alpha/bravo. Without the merge sort's name
     # key the stable sort would hand back [mike, zulu, alpha, bravo].

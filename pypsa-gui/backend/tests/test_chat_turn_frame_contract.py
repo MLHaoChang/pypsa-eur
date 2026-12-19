@@ -47,6 +47,7 @@ counts, which are scripted and therefore deterministic.
 If a phase changes the recording, that is the phase reporting a behaviour
 change. Re-record only with a reason written down.
 """
+
 from __future__ import annotations
 
 import json
@@ -104,29 +105,48 @@ def _record(events) -> list:
 
 
 def _plain_text_client(text="hello there."):
-    return FakeAnthropicClient([(
-        [_text_event(text)],
-        _FakeFinalMessage(content=[_text_block(text)],
-                          usage=_FakeUsage(input_tokens=11, output_tokens=7)),
-    )])
+    return FakeAnthropicClient(
+        [
+            (
+                [_text_event(text)],
+                _FakeFinalMessage(
+                    content=[_text_block(text)],
+                    usage=_FakeUsage(input_tokens=11, output_tokens=7),
+                ),
+            )
+        ]
+    )
 
 
 def _one_read_tool_client():
-    return FakeAnthropicClient([
-        (
-            [_text_event("listing buses."),
-             _tool_use_event("tu-1", "list_components", {"component_class": "Bus"})],
-            _FakeFinalMessage(
-                content=[_text_block("listing buses."),
-                         _tool_use_block("tu-1", "list_components", {"component_class": "Bus"})],
-                usage=_FakeUsage(input_tokens=50, output_tokens=12)),
-        ),
-        (
-            [_text_event("done.")],
-            _FakeFinalMessage(content=[_text_block("done.")],
-                              usage=_FakeUsage(input_tokens=8, output_tokens=3)),
-        ),
-    ])
+    return FakeAnthropicClient(
+        [
+            (
+                [
+                    _text_event("listing buses."),
+                    _tool_use_event(
+                        "tu-1", "list_components", {"component_class": "Bus"}
+                    ),
+                ],
+                _FakeFinalMessage(
+                    content=[
+                        _text_block("listing buses."),
+                        _tool_use_block(
+                            "tu-1", "list_components", {"component_class": "Bus"}
+                        ),
+                    ],
+                    usage=_FakeUsage(input_tokens=50, output_tokens=12),
+                ),
+            ),
+            (
+                [_text_event("done.")],
+                _FakeFinalMessage(
+                    content=[_text_block("done.")],
+                    usage=_FakeUsage(input_tokens=8, output_tokens=3),
+                ),
+            ),
+        ]
+    )
 
 
 def _scenarios(install_network):
@@ -153,8 +173,11 @@ def _scenarios(install_network):
         n.add("Bus", "B1")
         install_network(n, name=None)
         session = chat_service.ChatSession()
-        return list(chat_service.run_turn(session, "list all buses",
-                                          client=_one_read_tool_client()))
+        return list(
+            chat_service.run_turn(
+                session, "list all buses", client=_one_read_tool_client()
+            )
+        )
 
     def session_budget_exhausted():
         session = chat_service.ChatSession()
@@ -166,13 +189,17 @@ def _scenarios(install_network):
             mp.setattr(harness_budget, "PYPSA_GUI_CHAT_DAILY_TOKEN_CAP", 5)
             mp.setattr(harness_history, "_today_token_spend", lambda _ctx: 9)
             session = chat_service.ChatSession()
-            return list(chat_service.run_turn(session, "hi",
-                                              client=_plain_text_client()))
+            return list(
+                chat_service.run_turn(session, "hi", client=_plain_text_client())
+            )
 
     def no_client():
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(harness_wiring, "_build_anthropic_client",
-                       lambda: (None, "missing_api_key"))
+            mp.setattr(
+                harness_wiring,
+                "_build_anthropic_client",
+                lambda: (None, "missing_api_key"),
+            )
             session = chat_service.ChatSession()
             return list(chat_service.run_turn(session, "hi", client=None))
 
@@ -236,8 +263,14 @@ def test_the_recording_is_stable_across_runs(tmp_projects_dir, install_network):
 # covering one of these still compares equal to itself, so the net has to be
 # checked separately from the sequences.
 _EXPECTED_FRAMES = {
-    "session_init", "token", "turn_done", "session_done",
-    "tool_request", "tool_running", "tool_result", "error",
+    "session_init",
+    "token",
+    "turn_done",
+    "session_done",
+    "tool_request",
+    "tool_running",
+    "tool_result",
+    "error",
 }
 
 

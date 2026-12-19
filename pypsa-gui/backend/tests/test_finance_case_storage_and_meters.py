@@ -17,6 +17,7 @@ TOU 60 €/MWh 0–6 h, 180 €/MWh otherwise; the grid supply at 20 €/MWh; ex
 at a flat 10 €/MWh into an uncosted sink. So a MWh charged at night costs
 60 + 20 = 80 €; a MWh of midday PV surplus would have earned 10 €.
 """
+
 from __future__ import annotations
 
 import copy
@@ -46,28 +47,75 @@ def _site():
         n.add("Bus", b, carrier="AC")
     for c in ("AC", "grid", "solar", "battery"):
         n.add("Carrier", c)
-    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=50.0, marginal_cost=20.0)
-    n.add("Generator", "grid_sink", bus="grid", carrier="grid", p_nom=50.0, p_max_pu=0.0,
-          p_min_pu=-1.0, marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="grid",
+        p_nom=50.0,
+        marginal_cost=20.0,
+    )
+    n.add(
+        "Generator",
+        "grid_sink",
+        bus="grid",
+        carrier="grid",
+        p_nom=50.0,
+        p_max_pu=0.0,
+        p_min_pu=-1.0,
+        marginal_cost=0.0,
+    )
     n.add("Link", "import", bus0="grid", bus1="site", p_nom=10.0, carrier="AC")
     n.add("Link", "export", bus0="site", bus1="grid", p_nom=10.0, carrier="AC")
     hour = np.arange(24)
     midday = ((hour >= 10) & (hour < 14)).astype(float)
-    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=2.0, p_max_pu=midday,
-          overnight_cost=800_000.0, lifetime=25.0, discount_rate=0.07)
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=1.0, max_hours=2.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95, cyclic_state_of_charge=True,
-          marginal_cost=0.5, overnight_cost=600_000.0, lifetime=15.0, discount_rate=0.07)
+    n.add(
+        "Generator",
+        "pv",
+        bus="site",
+        carrier="solar",
+        p_nom=2.0,
+        p_max_pu=midday,
+        overnight_cost=800_000.0,
+        lifetime=25.0,
+        discount_rate=0.07,
+    )
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=1.0,
+        max_hours=2.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+        marginal_cost=0.5,
+        overnight_cost=600_000.0,
+        lifetime=15.0,
+        discount_rate=0.07,
+    )
     n.add("Load", "load", bus="site", p_set=1.0)
-    n.links_t["ic_export_price"] = pd.DataFrame({"export": np.full(24, 10.0)}, index=idx)
+    n.links_t["ic_export_price"] = pd.DataFrame(
+        {"export": np.full(24, 10.0)}, index=idx
+    )
     return n
 
 
 def _commercial(vf) -> dict:
-    return {"poc_link": "import", "export_link": "export", "export_price_ref": REF,
-            "import_tariff": {"id": "t", "name": "t", "jurisdiction": "US",
-                              "valid_from": "2029-01-01", "items": [copy.deepcopy(TOU)]},
-            "value_flows": vf}
+    return {
+        "poc_link": "import",
+        "export_link": "export",
+        "export_price_ref": REF,
+        "import_tariff": {
+            "id": "t",
+            "name": "t",
+            "jurisdiction": "US",
+            "valid_from": "2029-01-01",
+            "items": [copy.deepcopy(TOU)],
+        },
+        "value_flows": vf,
+    }
 
 
 def _single_owner(n) -> dict:
@@ -81,12 +129,19 @@ def _single_owner(n) -> dict:
 
 
 def _fin(**over) -> FinanceInputs:
-    kw = dict(financial_close=date(2029, 1, 1), cod_by_asset={"pv": COD, "bess": COD},
-              analysis_years=15, contingency_share=0.0,
-              escalation={c: 0.02 for c in ESCALATION_CLASSES},
-              degradation_by_asset={"pv": 0.0, "bess": 0.0}, tax_losses="offset_other_income",
-              financing_fee_tax="not_deducted", wacc_nominal=0.07, cost_of_equity=0.10,
-              inflation=0.02)
+    kw = dict(
+        financial_close=date(2029, 1, 1),
+        cod_by_asset={"pv": COD, "bess": COD},
+        analysis_years=15,
+        contingency_share=0.0,
+        escalation={c: 0.02 for c in ESCALATION_CLASSES},
+        degradation_by_asset={"pv": 0.0, "bess": 0.0},
+        tax_losses="offset_other_income",
+        financing_fee_tax="not_deducted",
+        wacc_nominal=0.07,
+        cost_of_equity=0.10,
+        inflation=0.02,
+    )
     kw.update(over)
     return FinanceInputs(**kw)
 
@@ -103,8 +158,12 @@ def solved(reset_backend):
     n = _site()
     vf = _single_owner(n)
     owned = {(o["component"], o["asset_id"]) for o in vf["asset_owners"]}
-    assert {("Link", "import"), ("Link", "export"), ("Generator", "pv"),
-            ("StorageUnit", "bess")} <= owned
+    assert {
+        ("Link", "import"),
+        ("Link", "export"),
+        ("Generator", "pv"),
+        ("StorageUnit", "bess"),
+    } <= owned
     return _solve(n, _commercial(vf))
 
 
@@ -113,10 +172,12 @@ def test_single_owner_meter_links_are_not_investments(solved):
     from services.finance.engine import run_case
 
     n, cfg = solved
-    case = _build(n, cfg)                    # no COD for the meter Links: not refused
+    case = _build(n, cfg)  # no COD for the meter Links: not refused
     assert {a.name for a in case.assets} == {"pv", "bess"}
-    assert {"meter_link_not_investment:import", "meter_link_not_investment:export"} <= \
-        set(case.flags)
+    assert {
+        "meter_link_not_investment:import",
+        "meter_link_not_investment:export",
+    } <= set(case.flags)
     assert set(case.lp_basis.asset_discount_rates) == {"pv", "bess"}
     r = run_case(case)
     assert r.op.status["capex"] == "ok"
@@ -155,7 +216,7 @@ def test_the_storage_charging_cost_is_what_the_site_paid(solved):
     assert (ch[night] > 1e-6).any() and (ch[midday] > 1e-6).any()
     assert ch[~(night | midday)] == pytest.approx(0.0, abs=1e-6)
     imp = n.links_t.p0["import"].to_numpy(float)
-    assert imp[midday] == pytest.approx(0.0, abs=1e-6)          # the midday charge is PV
+    assert imp[midday] == pytest.approx(0.0, abs=1e-6)  # the midday charge is PV
     grid_mwh = W * ch[night].sum()
     pv_mwh = W * ch[midday].sum()
     assert sy.charge_mwh == pytest.approx(grid_mwh + pv_mwh, rel=1e-9)
@@ -164,8 +225,10 @@ def test_the_storage_charging_cost_is_what_the_site_paid(solved):
     assert sy.charge_surplus_cost == pytest.approx(10.0 * pv_mwh, rel=1e-9)
     assert sy.om_keys == ("asset:opex:StorageUnit:bess",)
     assert not t.storage.keys() - {"bess"}
-    assert any(f.startswith("lcos_charge_from_surplus_at_export_price:bess:")
-               for f in case.flags)
+    assert any(
+        f.startswith("lcos_charge_from_surplus_at_export_price:bess:")
+        for f in case.flags
+    )
 
     # The engine's LCOS on it, by the hand formula: capex 600,000 at close
     # (index 0 = 2029), the BESS's vom (0.5 €/MWh discharged) and the charging
@@ -174,8 +237,10 @@ def test_the_storage_charging_cost_is_what_the_site_paid(solved):
     vom = 0.5 * W * dis.sum()
     num, den = 600_000.0, 0.0
     for k in range(1, 16):
-        d = 1.07 ** k
-        num += (vom + sy.charge_import_cost + sy.charge_surplus_cost) * 1.02 ** (k - 1) / d
+        d = 1.07**k
+        num += (
+            (vom + sy.charge_import_cost + sy.charge_surplus_cost) * 1.02 ** (k - 1) / d
+        )
         den += sy.discharge_mwh / d
     assert r.metrics["lcos_nominal_per_mwh"] == pytest.approx(num / den, rel=1e-9)
     assert r.lcos["assets"]["bess"]["reasons"] == []
@@ -200,7 +265,9 @@ def test_pv_charging_that_cannot_be_priced_is_none(solved):
 
 
 @pytest.mark.live_solve
-def test_export_revenue_is_energy_export_in_the_export_class_and_absent_counterfactual(solved):
+def test_export_revenue_is_energy_export_in_the_export_class_and_absent_counterfactual(
+    solved,
+):
     """GS Q14 pin: the ledger's export-price revenue reaches the template as
     `energy_export` lines in the `export` escalation class (split per owner
     generator or not); the counterfactual meters the served load with export
@@ -213,11 +280,19 @@ def test_export_revenue_is_energy_export_in_the_export_class_and_absent_counterf
     exp = [ln for ln in t.lines if ln.source == "export_price"]
     assert exp and sum(ln.amount for ln in exp) > 0
     assert {(ln.stream, ln.esc_class) for ln in exp} == {("energy_export", "export")}
-    assert not [ln for ln in cf.lines if ln.source == "export_price"
-                or ln.stream == "energy_export"]
+    assert not [
+        ln
+        for ln in cf.lines
+        if ln.source == "export_price" or ln.stream == "energy_export"
+    ]
     base = run_case(case)
-    faster = run_case(_build(n, cfg, _fin(escalation={**{c: 0.02 for c in ESCALATION_CLASSES},
-                                                       "export": 0.05})))
+    faster = run_case(
+        _build(
+            n,
+            cfg,
+            _fin(escalation={**{c: 0.02 for c in ESCALATION_CLASSES}, "export": 0.05}),
+        )
+    )
     keys = {ln.key for ln in exp}
     for key, arr in base.op.lines.items():
         moved = not np.allclose(arr, faster.op.lines[key], rtol=0, atol=1e-9)
@@ -234,10 +309,15 @@ def test_the_public_export_revenue_accessor(solved):
     flow = n.links_t.p0["export"].to_numpy(float)
     got = export_revenue(n, cfg.commercial)
     assert set(got) == {"_"}
-    assert got["_"] == pytest.approx(float((w * flow * 10.0).sum()), rel=1e-12) and got["_"] > 0
-    unpriced = {k: v for k, v in cfg.commercial.items() if k != "export_price_ref"} \
-        if isinstance(cfg.commercial, dict) else \
-        cfg.commercial.model_copy(update={"export_price_ref": None})
+    assert (
+        got["_"] == pytest.approx(float((w * flow * 10.0).sum()), rel=1e-12)
+        and got["_"] > 0
+    )
+    unpriced = (
+        {k: v for k, v in cfg.commercial.items() if k != "export_price_ref"}
+        if isinstance(cfg.commercial, dict)
+        else cfg.commercial.model_copy(update={"export_price_ref": None})
+    )
     assert export_revenue(n, unpriced) == {}
     n.links_t["ic_export_price"] = n.links_t["ic_export_price"].drop(columns=["export"])
     assert export_revenue(n, cfg.commercial) == {"_": None}
@@ -254,18 +334,21 @@ def test_a_negative_export_price_floors_the_surplus_charge_at_zero(reset_backend
     hour = np.arange(24)
     midday = (hour >= 10) & (hour < 14)
     n.links_t["ic_export_price"] = pd.DataFrame(
-        {"export": np.where(midday, -50.0, 10.0)}, index=n.snapshots)
+        {"export": np.where(midday, -50.0, 10.0)}, index=n.snapshots
+    )
     n, cfg = _solve(n, _commercial(_single_owner(n)))
     case = _build(n, cfg)
     sy = case.templates[0].storage["bess"]
     ch = n.storage_units_t.p_store["bess"].to_numpy(float)
-    assert W * ch[midday].sum() > 1.0                     # it still charges from the PV
+    assert W * ch[midday].sum() > 1.0  # it still charges from the PV
     assert sy.charge_surplus_cost == pytest.approx(0.0, abs=1e-9)
     assert "lcos_surplus_price_floored:bess" in case.flags
     r = run_case(case)
     assert r.metrics["lcos_nominal_per_mwh"] is not None
     # The import part is unchanged by the floor (night charge at 80 €/MWh).
-    assert sy.charge_import_cost == pytest.approx(80.0 * W * ch[hour < 6].sum(), rel=1e-9)
+    assert sy.charge_import_cost == pytest.approx(
+        80.0 * W * ch[hour < 6].sum(), rel=1e-9
+    )
 
 
 @pytest.mark.live_solve
@@ -276,15 +359,17 @@ def test_an_lp_sized_costed_meter_link_stays_an_asset(reset_backend):
     from services.finance.engine import run_case
 
     n = _site()
-    n.links.loc["import", ["p_nom_extendable", "p_nom", "p_nom_min", "p_nom_max",
-                           "capital_cost"]] = [True, 0.0, 0.0, 20.0, 50_000.0]
+    n.links.loc[
+        "import",
+        ["p_nom_extendable", "p_nom", "p_nom_min", "p_nom_max", "capital_cost"],
+    ] = [True, 0.0, 0.0, 20.0, 50_000.0]
     n.links.loc["import", "discount_rate"] = 0.04
     n, cfg = _solve(n, _commercial(_single_owner(n)))
     assert float(n.links.at["import", "p_nom_opt"]) > 0.0
     case = _build(n, cfg, _fin(cod_by_asset={"pv": COD, "bess": COD, "import": COD}))
     assert "import" in {a.name for a in case.assets}
     assert "meter_link_not_investment:import" not in case.flags
-    assert "meter_link_not_investment:export" in case.flags       # fixed, uncosted
+    assert "meter_link_not_investment:export" in case.flags  # fixed, uncosted
     assert case.lp_basis.asset_discount_rates["import"] == pytest.approx(0.04)
     r = run_case(case)
     assert "overnight_cost_missing:import" in r.op.reasons["capex"]

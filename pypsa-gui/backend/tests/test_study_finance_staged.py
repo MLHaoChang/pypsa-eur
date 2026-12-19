@@ -6,6 +6,7 @@ the finance adapter's `build_year` resolution (P5c). `compile.option_finance`
 takes the model year from the first investment period on a multi-period
 network (a MultiIndex has no `.year`).
 """
+
 from __future__ import annotations
 
 from datetime import date
@@ -14,7 +15,6 @@ import pandas as pd
 import pytest
 
 from tests.golden import site_fixture as sf
-
 
 
 def _study_money_year() -> int:
@@ -48,12 +48,29 @@ def _ledger(*, dated: bool = True):
 
 
 def test_a_later_asset_is_left_to_its_build_year():
-    fin = _C().finance_from_ledger(_ledger(dated=False), model_year=2030, owned_assets=("pv", "battery"),
-                                   tariff_meta=META, later_assets=("battery",)).inputs
+    fin = (
+        _C()
+        .finance_from_ledger(
+            _ledger(dated=False),
+            model_year=2030,
+            owned_assets=("pv", "battery"),
+            tariff_meta=META,
+            later_assets=("battery",),
+        )
+        .inputs
+    )
     assert fin.cod_by_asset == {"pv": date(2030, 1, 1)}
     # Without later assets every owned asset is typed, as before.
-    fin = _C().finance_from_ledger(_ledger(dated=False), model_year=2030, owned_assets=("pv", "battery"),
-                                   tariff_meta=META).inputs
+    fin = (
+        _C()
+        .finance_from_ledger(
+            _ledger(dated=False),
+            model_year=2030,
+            owned_assets=("pv", "battery"),
+            tariff_meta=META,
+        )
+        .inputs
+    )
     assert fin.cod_by_asset == {"pv": date(2030, 1, 1), "battery": date(2030, 1, 1)}
 
 
@@ -68,11 +85,24 @@ def _staged_network():
     n.add("Generator", "grid_supply", bus="grid", p_nom=100.0, marginal_cost=50.0)
     n.add("Link", "import", bus0="grid", bus1="site", p_nom=50.0)
     n.add("Load", "load", bus="site", p_set=10.0)
-    n.add("Generator", "pv", bus="site", p_nom=5.0)                         # existing
-    n.add("Generator", "pv_new", bus="site", p_nom_extendable=True, build_year=2030,
-          lifetime=25.0)
-    n.add("StorageUnit", "battery", bus="site", p_nom_extendable=True, build_year=2040,
-          lifetime=15.0, max_hours=2.0)
+    n.add("Generator", "pv", bus="site", p_nom=5.0)  # existing
+    n.add(
+        "Generator",
+        "pv_new",
+        bus="site",
+        p_nom_extendable=True,
+        build_year=2030,
+        lifetime=25.0,
+    )
+    n.add(
+        "StorageUnit",
+        "battery",
+        bus="site",
+        p_nom_extendable=True,
+        build_year=2040,
+        lifetime=15.0,
+        max_hours=2.0,
+    )
     return n
 
 

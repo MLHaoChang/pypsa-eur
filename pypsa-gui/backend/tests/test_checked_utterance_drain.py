@@ -34,8 +34,10 @@ def test_queued_checked_followup_resolves_its_own_scope(solved, checked, constra
             if not self.requests:
                 decision = ua.admit_utterance(
                     ua.StableUtterance(
-                        utterance_id="correction", text=followup,
-                        generation=1, session_id=sid,
+                        utterance_id="correction",
+                        text=followup,
+                        generation=1,
+                        session_id=sid,
                     )
                 )
                 assert decision.status == "queued"
@@ -43,23 +45,28 @@ def test_queued_checked_followup_resolves_its_own_scope(solved, checked, constra
 
     provider = checked.install(QueuingProvider({"dispatch_energy": 17}))
     exact = scope(
-        solved, metrics=["dispatch_energy"],
-        start="2026-01-01T00:00:00", end="2026-01-01T01:00:00",
+        solved,
+        metrics=["dispatch_energy"],
+        start="2026-01-01T00:00:00",
+        end="2026-01-01T01:00:00",
     )
     response = checked.client.post(
         "/api/chat/stream",
         json={
-            "session_id": sid, "message": "Check this exact run.",
-            "utterance_id": "initial", "generation": 1,
-            "binding_generation": 3, "checked_scope": exact,
+            "session_id": sid,
+            "message": "Check this exact run.",
+            "utterance_id": "initial",
+            "generation": 1,
+            "binding_generation": 3,
+            "checked_scope": exact,
         },
     )
     assert response.status_code == 200, response.text
     frames = parse_sse(response.text)
     completed = [i for i, (event, _) in enumerate(frames) if event == "turn_done"]
     assert len(completed) == 2
-    first = approval(frames[:completed[0] + 1])
-    second_frames = frames[completed[0] + 1:completed[1] + 1]
+    first = approval(frames[: completed[0] + 1])
+    second_frames = frames[completed[0] + 1 : completed[1] + 1]
     second = approval(second_frames)
     assert first["receipt"]["request_complete"]
     assert ua._DEFAULT.active_lease(sid) is None
@@ -77,9 +84,11 @@ def test_queued_checked_followup_resolves_its_own_scope(solved, checked, constra
         assert "17 MWh" not in public_text(second_frames)
         assert session.assurance_context is None
         from harness.assurance_recovery import KIND, checkpoint_id
+
         checkpoint = assurance_records.load(
             session.owner_user_id,
-            checkpoint_id(session.owner_user_id, solved.project_uuid, sid), KIND,
+            checkpoint_id(session.owner_user_id, solved.project_uuid, sid),
+            KIND,
         )
         assert checkpoint["state"] is None
     else:

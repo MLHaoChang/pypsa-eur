@@ -89,7 +89,9 @@ def member(session_local, org) -> User:
         return user
 
 
-def _write_legacy_project(root_dir, name: str, *, parent_project: str | None = None) -> None:
+def _write_legacy_project(
+    root_dir, name: str, *, parent_project: str | None = None
+) -> None:
     project_dir = root_dir / name
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "metadata.json").write_text(
@@ -111,7 +113,9 @@ def test_claim_tree_relinks_parent(session_local, org, admin, legacy_root_dir) -
     _write_legacy_project(legacy_root_dir, "Child", parent_project="Root")
 
     with session_local() as db:
-        result = claim_legacy_project(db, "Root", org.id, admin.id, [], include_descendants=True)
+        result = claim_legacy_project(
+            db, "Root", org.id, admin.id, [], include_descendants=True
+        )
         child = db.scalar(select(Project).where(Project.name == "Child"))
 
         assert result.root.name == "Root"
@@ -141,7 +145,9 @@ def test_claim_assigns_owner_and_members_on_root_only(
         )
 
         memberships = db.scalars(
-            select(ProjectMembership).where(ProjectMembership.project_id == result.root.id)
+            select(ProjectMembership).where(
+                ProjectMembership.project_id == result.root.id
+            )
         ).all()
         child = db.scalar(select(Project).where(Project.name == "Child"))
 

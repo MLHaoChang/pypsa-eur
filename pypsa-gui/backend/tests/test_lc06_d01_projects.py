@@ -13,6 +13,7 @@ Hand oracle, for a project "Alpha" of one bus, one 20 MW generator and two snaps
   ``project_exists`` and that project's file is byte-for-byte unchanged;
 - a delete removes that project's directory and its listing and no other.
 """
+
 # ruff: noqa: F811 -- shared public harness fixtures
 import pandas as pd
 import pypsa
@@ -59,7 +60,9 @@ def _read(directory):
     return len(n.buses), float(n.generators.p_nom.sum()), len(n.snapshots)
 
 
-def test_copy_rename_refused_overwrite_and_delete_keep_each_projects_id_and_files(alpha):
+def test_copy_rename_refused_overwrite_and_delete_keep_each_projects_id_and_files(
+    alpha,
+):
     alpha_id, alpha_dir = _row("Alpha")
     alpha_bytes = (alpha_dir / "network.nc").read_bytes()
     assert _read(alpha_dir) == (1, 20.0, 2)

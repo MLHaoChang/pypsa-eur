@@ -12,6 +12,7 @@ adjacent instead. Two traps this file deliberately avoids:
     no production code at all; the naming test below drives the real writer
     and captures the path it was handed.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -145,13 +146,17 @@ def test_routers_still_expose_the_historical_names():
 # bundle-import, from-template and scenario-create sites passed the whole
 # suite. Those three sites are the entire point of the task.
 
+
 def _sites():
     """The production call sites, as (file, needle) pairs."""
     return [
         # The bundle extract writes every member through one call (project-io 01).
         ("routers/projects.py", "atomic_write_bytes(target, zf.read(member))"),
         ("routers/projects.py", 'atomic_copy(src_nc, dest / "network.nc")'),
-        ("routers/projects.py", "atomic_write_bytes(child_dir / fname, src_file.read_bytes())"),
+        (
+            "routers/projects.py",
+            "atomic_write_bytes(child_dir / fname, src_file.read_bytes())",
+        ),
     ]
 
 

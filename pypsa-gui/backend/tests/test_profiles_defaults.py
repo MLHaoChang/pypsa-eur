@@ -10,6 +10,7 @@
 * Apply-all writes under one undo step, re-checks "never over measured" per
   row, and reports each row; a refusal does not roll the others back.
 """
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -47,10 +48,16 @@ def _network(snapshots=YEAR, weights=None):
 @pytest.fixture
 def site(client, install_network, session_ctx):
     install_network(_network())
-    assert client.post("/api/projects/Defaults Site",
-                       params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Defaults Site", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     ctx = session_ctx(client)
-    ctx.user_ts[("loads", "p_set", "metered")] = pd.Series(1.0, index=ctx.network.snapshots)
+    ctx.user_ts[("loads", "p_set", "metered")] = pd.Series(
+        1.0, index=ctx.network.snapshots
+    )
     state = ctx.solver_state.setdefault("solver_config", SimpleNamespace())
     state.commercial = {"poc_link": "poc"}
     return "Defaults Site"
@@ -67,7 +74,7 @@ def test_each_row_says_what_it_guessed_and_why(client, site):
     assert rows["office"]["kind"] == "commercial"
     assert "matched 'office' in the load name" in rows["office"]["reason"]
     assert rows["ev_hub"]["kind"] == "ev_charging"
-    assert rows["space"]["kind"] == "heat"            # the heat bus's default
+    assert rows["space"]["kind"] == "heat"  # the heat bus's default
     assert "no match in the name 'space'" in rows["space"]["reason"]
     assert rows["misc"]["kind"] == "commercial"
     assert "no match in the name 'misc'" in rows["misc"]["reason"]
@@ -78,16 +85,25 @@ def test_each_row_says_what_it_guessed_and_why(client, site):
     assert rows["office"]["week"]["label"] == "peak week"
 
 
-def test_defaults_keep_the_models_energy_and_apply_under_one_undo(client, site, session_ctx):
+def test_defaults_keep_the_models_energy_and_apply_under_one_undo(
+    client, site, session_ctx
+):
     rows = _preview(client, site)
     jobs = [r["job_id"] for r in rows.values() if "job_id" in r]
-    resp = client.post(f"/api/projects/{site}/profiles/defaults/apply", json={"job_ids": jobs})
+    resp = client.post(
+        f"/api/projects/{site}/profiles/defaults/apply", json={"job_ids": jobs}
+    )
     assert resp.status_code == 200, resp.text
     assert resp.json()["applied"] == len(jobs)
     n = session_ctx(client).network
-    for load, p_set in (("office", 2.0), ("ev_hub", 0.5), ("space", 3.0), ("misc", 1.0)):
+    for load, p_set in (
+        ("office", 2.0),
+        ("ev_hub", 0.5),
+        ("space", 3.0),
+        ("misc", 1.0),
+    ):
         assert float(n.loads_t.p_set[load].mean()) == pytest.approx(p_set, rel=1e-6)
-    assert client.post("/api/network/undo").status_code == 200   # one step for the batch
+    assert client.post("/api/network/undo").status_code == 200  # one step for the batch
     n = session_ctx(client).network
     assert not {"office", "ev_hub", "space", "misc"} & set(n.loads_t.p_set.columns)
 
@@ -97,58 +113,86 @@ def test_a_peak_sized_row_and_the_connection_flag(client, site):
     assert rows["office"]["sizing"] == "peak"
     assert rows["office"]["stats"]["peak_mw"] == pytest.approx(2.0)
     mean_rows = _preview(client, site)
-    assert mean_rows["office"]["stats"]["mean_mw"] == pytest.approx(2.0)   # as the model sees it
+    assert mean_rows["office"]["stats"]["mean_mw"] == pytest.approx(
+        2.0
+    )  # as the model sees it
     # Mean-preserving 2 MW of an office shape peaks above the 3 MW connection.
     assert mean_rows["office"]["stats"]["peak_mw"] > 3.0
-    assert any(w.startswith("default_peak_above_connection") for w in mean_rows["office"]["warnings"])
+    assert any(
+        w.startswith("default_peak_above_connection")
+        for w in mean_rows["office"]["warnings"]
+    )
 
 
 def test_a_measured_upload_since_the_preview_is_kept(client, site, session_ctx):
     rows = _preview(client, site)
     ctx = session_ctx(client)
-    ctx.user_ts[("loads", "p_set", "office")] = pd.Series(7.0, index=ctx.network.snapshots)
+    ctx.user_ts[("loads", "p_set", "office")] = pd.Series(
+        7.0, index=ctx.network.snapshots
+    )
     jobs = [rows["office"]["job_id"], rows["misc"]["job_id"]]
-    out = client.post(f"/api/projects/{site}/profiles/defaults/apply",
-                      json={"job_ids": jobs}).json()
+    out = client.post(
+        f"/api/projects/{site}/profiles/defaults/apply", json={"job_ids": jobs}
+    ).json()
     by = {r["component"]: r for r in out["results"]}
-    assert by["office"]["applied"] is False and by["office"]["error_kind"] == "measured_series_kept"
+    assert (
+        by["office"]["applied"] is False
+        and by["office"]["error_kind"] == "measured_series_kept"
+    )
     assert by["misc"]["applied"] is True
     assert float(session_ctx(client).network.loads_t.p_set["office"].iloc[0]) == 7.0
 
 
-def test_a_measured_series_applied_through_an_editor_is_never_replaced(client, site, session_ctx):
+def test_a_measured_series_applied_through_an_editor_is_never_replaced(
+    client, site, session_ctx
+):
     # A meter file applied through the editor carries provenance "measured"
     # in its stored meta; replacing generated series must still keep it.
     ctx = session_ctx(client)
     key = ("loads", "p_set", "office")
     ctx.user_ts[key] = pd.Series(7.0, index=ctx.network.snapshots)
-    ctx.user_ts_meta[key] = {"provenance": "measured", "source": "upload", "family": "load"}
+    ctx.user_ts_meta[key] = {
+        "provenance": "measured",
+        "source": "upload",
+        "family": "load",
+    }
     rows = _preview(client, site, replace_generated=True)
     assert rows["office"]["skipped"] == "carries a measured upload; never replaced"
 
 
 def test_a_generated_series_is_skipped_unless_asked(client, site):
     rows = _preview(client, site)
-    client.post(f"/api/projects/{site}/profiles/defaults/apply",
-                json={"job_ids": [rows["misc"]["job_id"]]})
+    client.post(
+        f"/api/projects/{site}/profiles/defaults/apply",
+        json={"job_ids": [rows["misc"]["job_id"]]},
+    )
     assert "already has a generated series" in _preview(client, site)["misc"]["skipped"]
     assert "job_id" in _preview(client, site, replace_generated=True)["misc"]
 
 
-def test_on_a_weighted_week_the_weighted_mean_is_the_static_p_set(client, install_network,
-                                                                  session_ctx):
+def test_on_a_weighted_week_the_weighted_mean_is_the_static_p_set(
+    client, install_network, session_ctx
+):
     week = pd.date_range("2025-06-02", periods=168, freq="h")
     install_network(_network(week, weights=8760 / 168))
-    assert client.post("/api/projects/Week Defaults",
-                       params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/Week Defaults", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     rows = _preview(client, "Week Defaults")
-    client.post("/api/projects/Week Defaults/profiles/defaults/apply",
-                json={"job_ids": [rows["office"]["job_id"]]})
+    client.post(
+        "/api/projects/Week Defaults/profiles/defaults/apply",
+        json={"job_ids": [rows["office"]["job_id"]]},
+    )
     p = session_ctx(client).network.loads_t.p_set["office"].to_numpy()
     assert float(np.mean(p)) == pytest.approx(2.0, rel=1e-6)
 
 
-def test_the_assistant_previews_the_batch_on_one_card_and_applies_it(client, site, bound_ctx):
+def test_the_assistant_previews_the_batch_on_one_card_and_applies_it(
+    client, site, bound_ctx
+):
     from harness import edit_card
     from services import chat_tools
 
@@ -169,8 +213,9 @@ def test_the_assistant_previews_the_batch_on_one_card_and_applies_it(client, sit
     assert typed and all(v == pytest.approx(r["new"], rel=1e-6) for r, v in typed)
 
 
-def test_the_defaults_tools_say_only_the_type_of_a_foreign_error(client, site, bound_ctx,
-                                                                monkeypatch):
+def test_the_defaults_tools_say_only_the_type_of_a_foreign_error(
+    client, site, bound_ctx, monkeypatch
+):
     # The sanitiser's rule (#508) on the UI's defaults route and chat tools.
     from fastapi import HTTPException
 

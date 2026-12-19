@@ -4,6 +4,7 @@ Positional slicing for /results/* time series.
 Pure-function tests: no app, no network, no fixtures. `slice_ts` imports
 nothing from FastAPI on purpose, which is what makes this possible.
 """
+
 import numpy as np
 import pandas as pd
 
@@ -26,7 +27,8 @@ def multi_frame(periods=(2030, 2035), per_period=4, cols=2) -> pd.DataFrame:
     idx.name = "snapshot"
     return pd.DataFrame(
         np.arange(len(idx) * cols, dtype=float).reshape(len(idx), cols),
-        index=idx, columns=[f"A{i}" for i in range(cols)],
+        index=idx,
+        columns=[f"A{i}" for i in range(cols)],
     )
 
 
@@ -44,7 +46,7 @@ def test_bounds_are_inclusive():
     out, meta = slice_ts(frame(10), 2, 4)
 
     assert len(out) == 3
-    assert out.iloc[0]["A0"] == 6.0    # row 2, first column of arange(30).reshape(10,3)
+    assert out.iloc[0]["A0"] == 6.0  # row 2, first column of arange(30).reshape(10,3)
     assert out.iloc[-1]["A0"] == 12.0  # row 4
     assert (meta["from"], meta["to"]) == (2, 4)
 
@@ -83,7 +85,7 @@ def test_inverted_range_yields_empty_rather_than_raising():
 
 
 def test_multiindex_slices_positionally_and_keeps_period_alignment():
-    df = multi_frame()          # 2 periods x 4 timesteps = 8 rows
+    df = multi_frame()  # 2 periods x 4 timesteps = 8 rows
 
     out, meta = slice_ts(df, 4, 7)
 
@@ -97,7 +99,7 @@ def test_row_cap_trips_and_is_reported():
 
     out, meta = slice_ts(df, 0, 999, max_values=100)
 
-    assert len(out) == 10          # 100 values / 10 columns
+    assert len(out) == 10  # 100 values / 10 columns
     assert meta["capped"] is True
     assert meta["complete"] is False
 
@@ -129,7 +131,11 @@ def test_ts_payload_emits_the_range_block():
     payload = ts_payload(df, range_meta=meta)
 
     assert payload["range"] == {
-        "from": 2, "to": 4, "total": 10, "complete": False, "capped": False,
+        "from": 2,
+        "to": 4,
+        "total": 10,
+        "complete": False,
+        "capped": False,
     }
     assert len(payload["data"]) == 3
 

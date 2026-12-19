@@ -11,6 +11,7 @@ or `../x` is a path-traversal write. The same rule the snapshot and upload
 ids already follow (`_SNAPSHOT_ID_RE`, `_FILE_ID_RE`): validated before any
 path is joined, and the join itself re-checks containment.
 """
+
 from __future__ import annotations
 
 import copy
@@ -29,7 +30,12 @@ SPEC_EXAMPLE = {
             "id": "0f3a9c2b",
             "name": "Eemshaven campus",
             "buses": ["Campus 110kV", "Campus 33kV"],
-            "boundary": [[6.8291, 53.4412], [6.8351, 53.4412], [6.8351, 53.4381], [6.8291, 53.4381]],
+            "boundary": [
+                [6.8291, 53.4412],
+                [6.8351, 53.4412],
+                [6.8351, 53.4381],
+                [6.8291, 53.4381],
+            ],
             "origin": {"lng": 6.8321, "lat": 53.4396},
             "placements": {
                 "Generator:Gas gensets": {"x": -142.0, "y": 18.5, "heading": 90},
@@ -49,6 +55,7 @@ def _doc(**site_overrides):
 
 
 # ── read ────────────────────────────────────────────────────────────────────
+
 
 def test_empty_document_when_missing(tmp_path):
     assert ss.read_sites(tmp_path) == {"version": 1, "sites": []}
@@ -82,6 +89,7 @@ def test_permission_error_is_raised_not_swallowed(tmp_path, monkeypatch):
 
 # ── validate ────────────────────────────────────────────────────────────────
 
+
 def test_validate_accepts_spec_example():
     ss.validate_sites(SPEC_EXAMPLE)  # no raise
 
@@ -92,7 +100,10 @@ def test_validate_accepts_spec_example():
         (lambda d: d.__setitem__("version", 2), "version"),
         (lambda d: d.pop("version"), "version"),
         (lambda d: d.__setitem__("sites", {}), "sites must be a list"),
-        (lambda d: d["sites"].__setitem__(0, "not an object"), "sites[0]: must be an object"),
+        (
+            lambda d: d["sites"].__setitem__(0, "not an object"),
+            "sites[0]: must be an object",
+        ),
         (lambda d: d["sites"].append(copy.deepcopy(d["sites"][0])), "duplicate"),
         (lambda d: d["sites"][0].__setitem__("id", ""), "sites[0].id"),
         (lambda d: d["sites"][0].__setitem__("id", ".."), "sites[0].id"),
@@ -101,19 +112,68 @@ def test_validate_accepts_spec_example():
         (lambda d: d["sites"][0].__setitem__("id", "sïte"), "sites[0].id"),
         (lambda d: d["sites"][0].__setitem__("name", 7), ".name"),
         (lambda d: d["sites"][0].__setitem__("buses", ["ok", 3]), ".buses"),
-        (lambda d: d["sites"][0].__setitem__("boundary", [[6.8, 53.4], [6.9, 53.4]]), ".boundary"),
-        (lambda d: d["sites"][0].__setitem__("boundary", [[6.8, 53.4], [6.9, 53.4], [200.0, 53.4]]), ".boundary"),
-        (lambda d: d["sites"][0].__setitem__("boundary", [[6.8, 53.4], [6.9, 53.4], [6.9]]), ".boundary"),
+        (
+            lambda d: d["sites"][0].__setitem__("boundary", [[6.8, 53.4], [6.9, 53.4]]),
+            ".boundary",
+        ),
+        (
+            lambda d: d["sites"][0].__setitem__(
+                "boundary", [[6.8, 53.4], [6.9, 53.4], [200.0, 53.4]]
+            ),
+            ".boundary",
+        ),
+        (
+            lambda d: d["sites"][0].__setitem__(
+                "boundary", [[6.8, 53.4], [6.9, 53.4], [6.9]]
+            ),
+            ".boundary",
+        ),
         (lambda d: d["sites"][0].__setitem__("origin", {"lng": 6.8}), ".origin"),
-        (lambda d: d["sites"][0].__setitem__("origin", {"lng": "6.8", "lat": 53.4}), ".origin"),
-        (lambda d: d["sites"][0].__setitem__("origin", {"lng": True, "lat": 53.4}), ".origin"),
+        (
+            lambda d: d["sites"][0].__setitem__("origin", {"lng": "6.8", "lat": 53.4}),
+            ".origin",
+        ),
+        (
+            lambda d: d["sites"][0].__setitem__("origin", {"lng": True, "lat": 53.4}),
+            ".origin",
+        ),
         (lambda d: d["sites"][0].__setitem__("placements", []), ".placements"),
-        (lambda d: d["sites"][0]["placements"]["Generator:Gas gensets"].__setitem__("x", float("nan")), ".placements"),
-        (lambda d: d["sites"][0]["placements"]["Generator:Gas gensets"].__setitem__("x", "12"), ".placements"),
-        (lambda d: d["sites"][0]["placements"]["Generator:Gas gensets"].__setitem__("heading", float("inf")), ".placements"),
-        (lambda d: d["sites"][0]["placements"].__setitem__("no-colon", {"x": 0, "y": 0, "heading": 0}), ".placements"),
-        (lambda d: d["sites"][0]["placements"].__setitem__("Generator:", {"x": 0, "y": 0, "heading": 0}), ".placements"),
-        (lambda d: d["sites"][0]["placements"].__setitem__("Carrier:gas", {"x": 0, "y": 0, "heading": 0}), ".placements"),
+        (
+            lambda d: d["sites"][0]["placements"]["Generator:Gas gensets"].__setitem__(
+                "x", float("nan")
+            ),
+            ".placements",
+        ),
+        (
+            lambda d: d["sites"][0]["placements"]["Generator:Gas gensets"].__setitem__(
+                "x", "12"
+            ),
+            ".placements",
+        ),
+        (
+            lambda d: d["sites"][0]["placements"]["Generator:Gas gensets"].__setitem__(
+                "heading", float("inf")
+            ),
+            ".placements",
+        ),
+        (
+            lambda d: d["sites"][0]["placements"].__setitem__(
+                "no-colon", {"x": 0, "y": 0, "heading": 0}
+            ),
+            ".placements",
+        ),
+        (
+            lambda d: d["sites"][0]["placements"].__setitem__(
+                "Generator:", {"x": 0, "y": 0, "heading": 0}
+            ),
+            ".placements",
+        ),
+        (
+            lambda d: d["sites"][0]["placements"].__setitem__(
+                "Carrier:gas", {"x": 0, "y": 0, "heading": 0}
+            ),
+            ".placements",
+        ),
     ],
 )
 def test_validate_rejects(mutate, needle):
@@ -136,6 +196,7 @@ def test_validate_preserves_unknown_keys(tmp_path):
 
 # ── write ───────────────────────────────────────────────────────────────────
 
+
 def test_write_is_atomic_and_compact(tmp_path):
     ss.write_sites(tmp_path, SPEC_EXAMPLE)
     names = sorted(p.name for p in tmp_path.iterdir())
@@ -153,6 +214,7 @@ def test_write_rejects_oversize(tmp_path):
 
 
 # ── rename ──────────────────────────────────────────────────────────────────
+
 
 def test_rename_component_moves_placement_key():
     d = copy.deepcopy(SPEC_EXAMPLE)
@@ -178,6 +240,7 @@ def test_rename_component_missing_key_is_a_noop():
 
 
 # ── site directories ────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("bad", ["..", "a/b", "", "x" * 65, "sïte", "../0f3a9c2b"])
 def test_site_dir_rejects_unsafe_ids(tmp_path, bad):

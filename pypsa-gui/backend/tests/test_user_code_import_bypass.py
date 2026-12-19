@@ -27,6 +27,7 @@ review of that fix. The lesson is about gate placement, twice over: a field is
 only as gated as its least-guarded writer (the PUT was not the only writer), and
 a privilege check is the wrong gate for a question about provenance.
 """
+
 import io
 import json
 import uuid as _uuid
@@ -63,8 +64,7 @@ def _client_with_role(auth_db, org_id, role):
         )
         db.add(u)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id,
-                             org_id=org_id, role=role))
+        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id, org_id=org_id, role=role))
         db.commit()
         uid = u.id
     c = TestClient(main.app)
@@ -76,9 +76,14 @@ def _bundle_with_code(nc_bytes: bytes, name: str, code: str) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("network.nc", nc_bytes)
-        zf.writestr("solver_config.json", json.dumps({
-            "extra_functionality_code": code,
-        }))
+        zf.writestr(
+            "solver_config.json",
+            json.dumps(
+                {
+                    "extra_functionality_code": code,
+                }
+            ),
+        )
         zf.writestr("metadata.json", json.dumps({"name": name}))
     buf.seek(0)
     return buf.read()
@@ -92,7 +97,10 @@ def member_client(_auth_db, seeded_identity):
 
 
 def test_a_member_cannot_smuggle_user_code_through_a_bundle(
-    member_client, api_project, project_storage_dir, monkeypatch,
+    member_client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
 ):
     """The headline bypass: refused on the PUT, allowed through the zip."""
     monkeypatch.setenv("PYPSA_GUI_ALLOW_USER_CODE", "1")
@@ -100,9 +108,15 @@ def test_a_member_cannot_smuggle_user_code_through_a_bundle(
     nc = (project_storage_dir(src) / "network.nc").read_bytes()
 
     r = member_client.post(
-        "/api/projects/import_bundle", params={"name": "bypass-evil"},
-        files={"file": ("e.zip", _bundle_with_code(nc, "bypass-evil", _EVIL),
-                        "application/zip")},
+        "/api/projects/import_bundle",
+        params={"name": "bypass-evil"},
+        files={
+            "file": (
+                "e.zip",
+                _bundle_with_code(nc, "bypass-evil", _EVIL),
+                "application/zip",
+            )
+        },
     )
     assert r.status_code in (200, 201, 403), r.text[:300]
 
@@ -115,7 +129,10 @@ def test_a_member_cannot_smuggle_user_code_through_a_bundle(
 
 
 def test_the_smuggled_code_is_not_left_on_disk_for_an_admin_to_open(
-    member_client, api_project, project_storage_dir, monkeypatch,
+    member_client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
 ):
     """
     The planting vector. Stripping only the in-memory copy would leave the code
@@ -127,9 +144,15 @@ def test_the_smuggled_code_is_not_left_on_disk_for_an_admin_to_open(
     nc = (project_storage_dir(src) / "network.nc").read_bytes()
 
     r = member_client.post(
-        "/api/projects/import_bundle", params={"name": "plant-evil"},
-        files={"file": ("e.zip", _bundle_with_code(nc, "plant-evil", _EVIL),
-                        "application/zip")},
+        "/api/projects/import_bundle",
+        params={"name": "plant-evil"},
+        files={
+            "file": (
+                "e.zip",
+                _bundle_with_code(nc, "plant-evil", _EVIL),
+                "application/zip",
+            )
+        },
     )
     if r.status_code == 403:
         return  # refused outright — nothing was written, nothing to plant.
@@ -145,7 +168,10 @@ def test_the_smuggled_code_is_not_left_on_disk_for_an_admin_to_open(
 
 
 def test_even_an_admin_bundle_is_stripped_and_the_response_says_so(
-    client, api_project, project_storage_dir, monkeypatch,
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
 ):
     """
     The strip is UNCONDITIONAL, admins included, and the import reports it.
@@ -167,9 +193,15 @@ def test_even_an_admin_bundle_is_stripped_and_the_response_says_so(
     benign = "def extra_functionality(n, sns):\n    pass\n"
 
     r = client.post(
-        "/api/projects/import_bundle", params={"name": "ok-strip"},
-        files={"file": ("e.zip", _bundle_with_code(nc, "ok-strip", benign),
-                        "application/zip")},
+        "/api/projects/import_bundle",
+        params={"name": "ok-strip"},
+        files={
+            "file": (
+                "e.zip",
+                _bundle_with_code(nc, "ok-strip", benign),
+                "application/zip",
+            )
+        },
     )
     assert r.status_code in (200, 201), r.text[:300]
     assert "extra_functionality_code" in (r.json().get("stripped") or []), (
@@ -188,7 +220,11 @@ def test_even_an_admin_bundle_is_stripped_and_the_response_says_so(
 
 
 def test_an_admin_importing_a_colleagues_bundle_gets_no_execution(
-    client, api_project, project_storage_dir, monkeypatch, tmp_path,
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
+    tmp_path,
 ):
     """
     The scenario the privileged-importer gate missed entirely.
@@ -215,9 +251,15 @@ def test_an_admin_importing_a_colleagues_bundle_gets_no_execution(
     nc = (project_storage_dir(src) / "network.nc").read_bytes()
 
     r = client.post(
-        "/api/projects/import_bundle", params={"name": "colleague-proj"},
-        files={"file": ("c.zip", _bundle_with_code(nc, "colleague-proj", payload),
-                        "application/zip")},
+        "/api/projects/import_bundle",
+        params={"name": "colleague-proj"},
+        files={
+            "file": (
+                "c.zip",
+                _bundle_with_code(nc, "colleague-proj", payload),
+                "application/zip",
+            )
+        },
     )
     assert r.status_code in (200, 201), r.text[:300]
 

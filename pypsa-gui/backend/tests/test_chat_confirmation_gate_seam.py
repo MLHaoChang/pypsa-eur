@@ -28,6 +28,7 @@ distinct strings the panel renders differently, and anything unrecognised is
 Aborting THIS tool is not aborting the turn: the gate returns False and the
 dispatcher returns, but the turn loop carries on with the remaining tools.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -153,12 +154,15 @@ def test_a_gated_tier_prompts_with_a_token_and_ttl():
     assert collector == [], "an approved tool must not pre-pair a result"
 
 
-@pytest.mark.parametrize("decision,error_kind", [
-    ("deny", "confirmation_denied"),
-    ("expired", "confirmation_expired"),
-    ("aborted", "aborted"),
-    ("something-else", "unknown_decision"),
-])
+@pytest.mark.parametrize(
+    "decision,error_kind",
+    [
+        ("deny", "confirmation_denied"),
+        ("expired", "confirmation_expired"),
+        ("aborted", "aborted"),
+        ("something-else", "unknown_decision"),
+    ],
+)
 def test_each_refusal_maps_to_its_kind_and_pairs_a_result(decision, error_kind):
     session = _Session(decision=decision)
     frames, approved, collector = _drive(session, _a_gated_tier())
@@ -166,12 +170,14 @@ def test_each_refusal_maps_to_its_kind_and_pairs_a_result(decision, error_kind):
     names = [n for n, _ in frames]
     assert names == ["tool_pending_confirmation", "tool_error"], names
     assert frames[-1][1]["error_kind"] == error_kind
-    assert collector == [{
-        "type": "tool_result",
-        "tool_use_id": "tu-1",
-        "is_error": True,
-        "content": error_kind,
-    }], (
+    assert collector == [
+        {
+            "type": "tool_result",
+            "tool_use_id": "tu-1",
+            "is_error": True,
+            "content": error_kind,
+        }
+    ], (
         "a refused tool must still pair a tool_result — Anthropic requires one "
         "per tool_use, and a gap surfaces later as an SDK 400"
     )

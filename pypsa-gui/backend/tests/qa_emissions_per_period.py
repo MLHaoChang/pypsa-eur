@@ -9,6 +9,7 @@ Scenarios:
      scope=period and the correct investment_period.
   3. Horizon-wide cap — assert one entry with scope=horizon.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -26,6 +27,7 @@ except (AttributeError, ValueError):
 import pandas as pd
 import pypsa
 from routers import simulation as sim_router
+
 # The results serializers live in `routers/results.py` — they were carved out
 # of `routers/simulation.py` and this driver still reached for them there, so
 # every scenario below crashed on an AttributeError. `sim_router` is still the
@@ -57,6 +59,7 @@ def _crashed(label: str, exc: BaseException) -> None:
     crashed on every run and the summary still read "Fail: 0".
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
+
 
 def _approx(a: float, b: float, rel: float = 0.01, abs_eps: float = 0.5) -> bool:
     if abs(a - b) <= abs_eps:
@@ -92,8 +95,16 @@ def _build_multi_period() -> pypsa.Network:
     n.add("Carrier", "gas", co2_emissions=0.2)
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add("Generator", "thermal", bus="B1", carrier="gas",
-          p_nom=200.0, marginal_cost=50.0, capital_cost=0.0, efficiency=0.5)
+    n.add(
+        "Generator",
+        "thermal",
+        bus="B1",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=50.0,
+        capital_cost=0.0,
+        efficiency=0.5,
+    )
     return n
 
 
@@ -122,40 +133,58 @@ def test_multi_period_emissions() -> None:
     if not isinstance(payload, dict):
         _step("emissions endpoint returns dict", False, str(payload)[:120])
         return
-    print(f"  diag: total_tCO2={payload['total_tCO2']:.1f}, periods={len(payload['by_period'])}")
+    print(
+        f"  diag: total_tCO2={payload['total_tCO2']:.1f}, periods={len(payload['by_period'])}"
+    )
     _step("is_multi_period flag set", payload["is_multi_period"] is True)
-    _step("by_period contains 2 entries", len(payload["by_period"]) == 2,
-          f"got {[p['period'] for p in payload['by_period']]}")
+    _step(
+        "by_period contains 2 entries",
+        len(payload["by_period"]) == 2,
+        f"got {[p['period'] for p in payload['by_period']]}",
+    )
 
     by_p = {p["period"]: p["total_tCO2"] for p in payload["by_period"]}
     # Expected: 100 MW × 6 hours × 0.4 tCO2/MWh_out = 240 tCO2 per period-year
     # Period 2025 (3 years): 240 × 3 = 720
     # Period 2030 (5 years): 240 × 5 = 1200
-    _step("period 2025 total = 720 tCO2",
-          _approx(by_p.get(2025, 0), 720.0),
-          f"got {by_p.get(2025)}")
-    _step("period 2030 total = 1200 tCO2",
-          _approx(by_p.get(2030, 0), 1200.0),
-          f"got {by_p.get(2030)}")
-    _step("horizon total = sum of per-period",
-          _approx(payload["total_tCO2"], 720.0 + 1200.0),
-          f"got {payload['total_tCO2']}")
+    _step(
+        "period 2025 total = 720 tCO2",
+        _approx(by_p.get(2025, 0), 720.0),
+        f"got {by_p.get(2025)}",
+    )
+    _step(
+        "period 2030 total = 1200 tCO2",
+        _approx(by_p.get(2030, 0), 1200.0),
+        f"got {by_p.get(2030)}",
+    )
+    _step(
+        "horizon total = sum of per-period",
+        _approx(payload["total_tCO2"], 720.0 + 1200.0),
+        f"got {payload['total_tCO2']}",
+    )
 
 
 def test_horizon_co2_cap() -> None:
     print("\n[2] Horizon-wide CO2 cap")
     n = _build_multi_period()
     # Use existing-attribute syntax — global_constraints expects an index name.
-    n.add("GlobalConstraint", "co2_cap_horizon",
-          type="primary_energy", carrier_attribute="co2_emissions",
-          sense="<=", constant=10_000.0)
+    n.add(
+        "GlobalConstraint",
+        "co2_cap_horizon",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=10_000.0,
+    )
     _solve(n)
     _install(n)
     payload = results_router.get_emissions()
     caps = payload.get("caps", []) if isinstance(payload, dict) else []
-    _step("caps[] contains the horizon-wide cap",
-          any(c["scope"] == "horizon" for c in caps),
-          f"caps={[(c['name'], c['scope']) for c in caps]}")
+    _step(
+        "caps[] contains the horizon-wide cap",
+        any(c["scope"] == "horizon" for c in caps),
+        f"caps={[(c['name'], c['scope']) for c in caps]}",
+    )
 
 
 def test_per_period_co2_cap() -> None:
@@ -163,43 +192,70 @@ def test_per_period_co2_cap() -> None:
     n = _build_multi_period()
     # Add cheap solar so the LP can curtail gas to meet a tight cap.
     n.add("Carrier", "solar", co2_emissions=0.0)
-    n.add("Generator", "solar", bus="B1", carrier="solar",
-          p_nom=500.0, marginal_cost=0.0, capital_cost=0.0, p_max_pu=1.0)
+    n.add(
+        "Generator",
+        "solar",
+        bus="B1",
+        carrier="solar",
+        p_nom=500.0,
+        marginal_cost=0.0,
+        capital_cost=0.0,
+        p_max_pu=1.0,
+    )
     # Cap period 2030 at 800 tCO2 (below the natural 1200) — solar fills
     # the gap so the LP stays feasible.
-    n.add("GlobalConstraint", "co2_cap_2030",
-          type="primary_energy", carrier_attribute="co2_emissions",
-          sense="<=", constant=800.0, investment_period=2030)
+    n.add(
+        "GlobalConstraint",
+        "co2_cap_2030",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=800.0,
+        investment_period=2030,
+    )
     _solve(n)
     _install(n)
     payload = results_router.get_emissions()
     caps = payload.get("caps", []) if isinstance(payload, dict) else []
     per_period_caps = [c for c in caps if c["scope"] == "period"]
-    _step("caps[] contains a period-scoped cap",
-          len(per_period_caps) >= 1,
-          f"got caps={caps}")
+    _step(
+        "caps[] contains a period-scoped cap",
+        len(per_period_caps) >= 1,
+        f"got caps={caps}",
+    )
     if per_period_caps:
         cap = per_period_caps[0]
-        _step("per-period cap targets period 2030",
-              cap["investment_period"] == 2030,
-              f"got investment_period={cap['investment_period']}")
-        _step("per-period cap has cap_tCO2 = 800",
-              _approx(cap["cap_tCO2"] or 0, 800.0),
-              f"got cap_tCO2={cap['cap_tCO2']}")
+        _step(
+            "per-period cap targets period 2030",
+            cap["investment_period"] == 2030,
+            f"got investment_period={cap['investment_period']}",
+        )
+        _step(
+            "per-period cap has cap_tCO2 = 800",
+            _approx(cap["cap_tCO2"] or 0, 800.0),
+            f"got cap_tCO2={cap['cap_tCO2']}",
+        )
         used = cap.get("used_tCO2", 0)
         # Cap binds at 800 — gas dispatch curtailed to fit within budget.
-        _step("per-period cap shows used ≤ 800 (cap is satisfied)",
-              used <= 800.5,
-              f"got used_tCO2={used}")
+        _step(
+            "per-period cap shows used ≤ 800 (cap is satisfied)",
+            used <= 800.5,
+            f"got used_tCO2={used}",
+        )
 
 
 def main() -> int:
-    for fn in (test_multi_period_emissions, test_horizon_co2_cap, test_per_period_co2_cap):
+    for fn in (
+        test_multi_period_emissions,
+        test_horizon_co2_cap,
+        test_per_period_co2_cap,
+    ):
         try:
             fn()
         except Exception as e:
             _crashed("scenario", e)
             import traceback
+
             traceback.print_exc()
     print()
     print("=" * 60)

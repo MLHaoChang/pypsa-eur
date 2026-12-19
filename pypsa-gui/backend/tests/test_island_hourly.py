@@ -13,6 +13,7 @@ every number below is worked from the plan's definitions, not from an LP:
   genset unit's;
 - e(t−1) as PyPSA links the SoC: cyclic wraps, otherwise the initial SoC.
 """
+
 from __future__ import annotations
 
 import math
@@ -32,25 +33,46 @@ from tests.test_island_rows import _BESS, _VSM, _a, _genset, _island, _ups
 
 TOL = 1e-9
 #: A minimal requirements block, for validating one unit on its own.
-_REQ = {"bridge_s": _a(1.0), "sustained_h": _a(1.0), "rocof_window_ms": _a(500.0),
-        "gfm_margin": _a(0.0), "scenarios": ["seamless"],
-        "frequency_limits": {s: {"rocof_hz_per_s": _a(1.0), "f_min_hz": _a(47.5),
-                                 "f_max_hz": _a(51.5), "qss_band_hz": _a(1.0)}
-                             for s in ("transition", "steady_island")}}
+_REQ = {
+    "bridge_s": _a(1.0),
+    "sustained_h": _a(1.0),
+    "rocof_window_ms": _a(500.0),
+    "gfm_margin": _a(0.0),
+    "scenarios": ["seamless"],
+    "frequency_limits": {
+        s: {
+            "rocof_hz_per_s": _a(1.0),
+            "f_min_hz": _a(47.5),
+            "f_max_hz": _a(51.5),
+            "qss_band_hz": _a(1.0),
+        }
+        for s in ("transition", "steady_island")
+    },
+}
 
 
 def _units(*, uc=True, spinning=False):
-    units = {"crit": {"kind": "load", "critical": True},
-             "bess": dict(_BESS),
-             "ups": _ups(walk_in_s=20.0),
-             "g1": _genset(p_min_pu=_a(0.3), spinning=spinning),
-             "g2": _genset(p_min_pu=_a(0.3))}
+    units = {
+        "crit": {"kind": "load", "critical": True},
+        "bess": dict(_BESS),
+        "ups": _ups(walk_in_s=20.0),
+        "g1": _genset(p_min_pu=_a(0.3), spinning=spinning),
+        "g2": _genset(p_min_pu=_a(0.3)),
+    }
     return units
 
 
-def _sidecar(*, uc=True, spinning=False, scenarios=("seamless", "ups_bridged", "planned")):
-    island = _island(units=_units(uc=uc, spinning=spinning), k=1, scenarios=scenarios,
-                     blocks=[5.0] * 4, sustained_h=1.0, bridge_s=1.0)
+def _sidecar(
+    *, uc=True, spinning=False, scenarios=("seamless", "ups_bridged", "planned")
+):
+    island = _island(
+        units=_units(uc=uc, spinning=spinning),
+        k=1,
+        scenarios=scenarios,
+        blocks=[5.0] * 4,
+        sustained_h=1.0,
+        bridge_s=1.0,
+    )
     island["requirements"]["linearised_uc"] = uc
     return island
 
@@ -70,20 +92,37 @@ def _solved(*, cyclic=True, soc_init=25.0, g1_status=(0.5, 0.0), g2_status=(0.0,
     n.add("Load", "it", bus="site", p_set=6.0)
     n.add("Generator", "g1", bus="site", p_nom=6.0)
     n.add("Generator", "g2", bus="site", p_nom=10.0)
-    n.add("StorageUnit", "bess", bus="site", p_nom_extendable=True, max_hours=2.0,
-          cyclic_state_of_charge=cyclic, state_of_charge_initial=soc_init)
-    n.add("StorageUnit", "ups", bus="site", p_nom=4.0, max_hours=1.0,
-          cyclic_state_of_charge=True)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        p_nom_extendable=True,
+        max_hours=2.0,
+        cyclic_state_of_charge=cyclic,
+        state_of_charge_initial=soc_init,
+    )
+    n.add(
+        "StorageUnit",
+        "ups",
+        bus="site",
+        p_nom=4.0,
+        max_hours=1.0,
+        cyclic_state_of_charge=True,
+    )
     n.storage_units.at["bess", "p_nom_opt"] = 20.0
     n.storage_units.at["ups", "p_nom_opt"] = 4.0
     n.generators["p_nom_opt"] = n.generators["p_nom"]
     n.links_t.p0 = pd.DataFrame({"imp": [10.0, 0.0], "exp": [0.0, 3.0]}, index=sns)
     n.generators_t.p = pd.DataFrame({"g1": [2.0, 0.0], "g2": [0.0, 4.0]}, index=sns)
-    n.generators_t.status = pd.DataFrame({"g1": list(g1_status), "g2": list(g2_status)},
-                                         index=sns)
-    n.storage_units_t.p = pd.DataFrame({"bess": [2.0, -2.0], "ups": [0.0, 0.0]}, index=sns)
-    n.storage_units_t.state_of_charge = pd.DataFrame({"bess": [30.0, 32.0], "ups": [3.0, 3.0]},
-                                                     index=sns)
+    n.generators_t.status = pd.DataFrame(
+        {"g1": list(g1_status), "g2": list(g2_status)}, index=sns
+    )
+    n.storage_units_t.p = pd.DataFrame(
+        {"bess": [2.0, -2.0], "ups": [0.0, 0.0]}, index=sns
+    )
+    n.storage_units_t.state_of_charge = pd.DataFrame(
+        {"bess": [30.0, 32.0], "ups": [3.0, 3.0]}, index=sns
+    )
     return n
 
 
@@ -117,7 +156,9 @@ def test_the_import_step_takes_the_late_ups_relief():
 def test_the_export_step_at_0_plus_adds_every_transferring_ups():
     """ΔP⁻ = −p_imp + L_it = −10 + 6 and 3 + 6."""
     _, hourly = island_hourly(_solved(), _sidecar())
-    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx([-4.0, 9.0])
+    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx(
+        [-4.0, 9.0]
+    )
 
 
 def test_a_walk_in_exactly_at_the_join_counts_as_late():
@@ -135,7 +176,9 @@ def test_the_import_is_counted_site_side():
     n.links.at["imp", "efficiency"] = 0.9
     _, hourly = island_hourly(n, _sidecar())
     assert _hrow(hourly, "seamless")["dp_up_mw"].tolist() == pytest.approx([5.0, -7.0])
-    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx([-3.0, 9.0])
+    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx(
+        [-3.0, 9.0]
+    )
 
 
 def test_an_early_walk_in_gives_no_import_relief():
@@ -143,7 +186,9 @@ def test_an_early_walk_in_gives_no_import_relief():
     island["units"]["ups"]["values"]["walk_in_s"] = 10.0
     _, hourly = island_hourly(_solved(), island)
     assert _hrow(hourly, "seamless")["dp_up_mw"].tolist() == pytest.approx([10.0, -3.0])
-    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx([-4.0, 9.0])
+    assert _hrow(hourly, "seamless")["dp_down_mw"].tolist() == pytest.approx(
+        [-4.0, 9.0]
+    )
 
 
 # ── inertia and droop gain ─────────────────────────────────────────────────
@@ -154,20 +199,26 @@ def test_inertia_at_0_plus_counts_the_committed_share():
     18.75; the droop BESS: 0.1·20/(2·0.04) = 25. M = 30.625 and 43.75."""
     _, hourly = island_hourly(_solved(), _sidecar())
     for sc in ("seamless", "planned"):
-        assert _hrow(hourly, sc)["inertia_mws"].tolist() == pytest.approx([30.625, 43.75])
+        assert _hrow(hourly, sc)["inertia_mws"].tolist() == pytest.approx(
+            [30.625, 43.75]
+        )
 
 
 def test_ups_bridged_inertia_is_every_genset_started_at_n_plus_1():
     """1.875·(6 + 10) − 1.875·10 = 11.25 MW·s, whatever the gensets ran."""
     _, hourly = island_hourly(_solved(), _sidecar())
-    assert _hrow(hourly, "ups_bridged")["inertia_mws"].tolist() == pytest.approx([11.25] * 2)
+    assert _hrow(hourly, "ups_bridged")["inertia_mws"].tolist() == pytest.approx(
+        [11.25] * 2
+    )
 
 
 def test_without_uc_the_spinning_flag_sets_who_is_online():
     """UC off, g1 spinning: online 1 every hour (5.625·2 = 11.25 + 25);
     g2 cold adds nothing even where it runs."""
     unit, hourly = island_hourly(_solved(), _sidecar(uc=False, spinning=True))
-    assert _hrow(hourly, "seamless")["inertia_mws"].tolist() == pytest.approx([36.25, 36.25])
+    assert _hrow(hourly, "seamless")["inertia_mws"].tolist() == pytest.approx(
+        [36.25, 36.25]
+    )
     assert _row(unit, "g1", 1)["online"] == 1.0
     assert _row(unit, "g2", 1)["online"] == 0.0
 
@@ -176,10 +227,13 @@ def test_a_vsm_counts_its_inertia_on_apparent_power():
     """A VSM BESS, H_v 4 s at pf 0.8: 4/0.8·20 = 100 MW·s, plus the
     committed gensets' 5.625 and 18.75."""
     island = _sidecar()
-    island["units"]["bess"] = validate_island_config({"units": {"bess": {
-        **_VSM, "pf_rated": _a(0.8)}}, "requirements": _REQ})["units"]["bess"]
+    island["units"]["bess"] = validate_island_config(
+        {"units": {"bess": {**_VSM, "pf_rated": _a(0.8)}}, "requirements": _REQ}
+    )["units"]["bess"]
     _, hourly = island_hourly(_solved(), island)
-    assert _hrow(hourly, "seamless")["inertia_mws"].tolist() == pytest.approx([105.625, 118.75])
+    assert _hrow(hourly, "seamless")["inertia_mws"].tolist() == pytest.approx(
+        [105.625, 118.75]
+    )
 
 
 def test_the_droop_gain_takes_out_the_largest_genset():
@@ -190,7 +244,9 @@ def test_the_droop_gain_takes_out_the_largest_genset():
 
 def test_the_critical_load_is_the_tagged_loads():
     _, hourly = island_hourly(_solved(), _sidecar())
-    assert _hrow(hourly, "seamless")["critical_load_mw"].tolist() == pytest.approx([8.0, 6.0])
+    assert _hrow(hourly, "seamless")["critical_load_mw"].tolist() == pytest.approx(
+        [8.0, 6.0]
+    )
 
 
 # ── the unit table ──────────────────────────────────────────────────────────
@@ -199,21 +255,30 @@ def test_the_critical_load_is_the_tagged_loads():
 def test_soc_start_is_the_soc_before_the_hour_cyclic():
     """Cyclic: e(t−1) at hour 0 is the last hour's 32 MWh."""
     unit, _ = island_hourly(_solved(), _sidecar())
-    assert [_row(unit, "bess", h)["soc_start_mwh"] for h in (0, 1)] == pytest.approx([32.0, 30.0])
-    assert [_row(unit, "ups", h)["soc_start_mwh"] for h in (0, 1)] == pytest.approx([3.0, 3.0])
+    assert [_row(unit, "bess", h)["soc_start_mwh"] for h in (0, 1)] == pytest.approx(
+        [32.0, 30.0]
+    )
+    assert [_row(unit, "ups", h)["soc_start_mwh"] for h in (0, 1)] == pytest.approx(
+        [3.0, 3.0]
+    )
 
 
 def test_soc_start_is_the_initial_soc_when_not_cyclic():
     unit, _ = island_hourly(_solved(cyclic=False, soc_init=25.0), _sidecar())
-    assert [_row(unit, "bess", h)["soc_start_mwh"] for h in (0, 1)] == pytest.approx([25.0, 30.0])
+    assert [_row(unit, "bess", h)["soc_start_mwh"] for h in (0, 1)] == pytest.approx(
+        [25.0, 30.0]
+    )
 
 
 def test_bess_headroom_both_ways():
     """p_nom 20, p_s = 2 and −2: up 18 and 22, down 22 and 18."""
     unit, _ = island_hourly(_solved(), _sidecar())
-    assert [_row(unit, "bess", h)["headroom_up_mw"] for h in (0, 1)] == pytest.approx([18.0, 22.0])
+    assert [_row(unit, "bess", h)["headroom_up_mw"] for h in (0, 1)] == pytest.approx(
+        [18.0, 22.0]
+    )
     assert [_row(unit, "bess", h)["headroom_down_mw"] for h in (0, 1)] == pytest.approx(
-        [22.0, 18.0])
+        [22.0, 18.0]
+    )
     assert _row(unit, "bess", 0)["online"] == 1.0
 
 
@@ -222,8 +287,11 @@ def test_committed_genset_headroom_and_online():
     g2 u 1, p 4 in hour 1: up 6, down 4 − 3 = 1; off in hour 0: 0 and 0."""
     unit, _ = island_hourly(_solved(), _sidecar())
     g1 = _row(unit, "g1", 0)
-    assert (g1["online"], g1["headroom_up_mw"], g1["headroom_down_mw"]) == pytest.approx(
-        (0.5, 1.0, 1.1))
+    assert (
+        g1["online"],
+        g1["headroom_up_mw"],
+        g1["headroom_down_mw"],
+    ) == pytest.approx((0.5, 1.0, 1.1))
     g2 = [_row(unit, "g2", h) for h in (0, 1)]
     assert [r["headroom_up_mw"] for r in g2] == pytest.approx([0.0, 6.0])
     assert [r["headroom_down_mw"] for r in g2] == pytest.approx([0.0, 1.0])
@@ -252,6 +320,7 @@ def test_unit_ids_are_mapped_by_pypsa_name():
 
 def test_an_unsolved_network_is_refused():
     from services.solver.island import IslandRefusal
+
     n = _solved()
     n.storage_units_t.state_of_charge = n.storage_units_t.state_of_charge.iloc[:, :0]
     n.generators_t.p = n.generators_t.p.iloc[:, :0]
@@ -271,13 +340,21 @@ def test_each_period_is_keyed_by_its_year_and_carries_soc_across():
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], n.snapshots[:2]]))
     n.set_investment_periods([2030, 2040])
     sns = n.snapshots
-    n.links_t.p0 = pd.DataFrame({"imp": [10.0, 0.0, 10.0, 0.0], "exp": [0.0, 3.0, 0.0, 3.0]},
-                                index=sns)
-    n.generators_t.p = pd.DataFrame({"g1": [2.0, 0.0] * 2, "g2": [0.0, 4.0] * 2}, index=sns)
-    n.generators_t.status = pd.DataFrame({"g1": [0.5, 0.0] * 2, "g2": [0.0, 1.0] * 2}, index=sns)
-    n.storage_units_t.p = pd.DataFrame({"bess": [2.0, -2.0] * 2, "ups": [0.0] * 4}, index=sns)
+    n.links_t.p0 = pd.DataFrame(
+        {"imp": [10.0, 0.0, 10.0, 0.0], "exp": [0.0, 3.0, 0.0, 3.0]}, index=sns
+    )
+    n.generators_t.p = pd.DataFrame(
+        {"g1": [2.0, 0.0] * 2, "g2": [0.0, 4.0] * 2}, index=sns
+    )
+    n.generators_t.status = pd.DataFrame(
+        {"g1": [0.5, 0.0] * 2, "g2": [0.0, 1.0] * 2}, index=sns
+    )
+    n.storage_units_t.p = pd.DataFrame(
+        {"bess": [2.0, -2.0] * 2, "ups": [0.0] * 4}, index=sns
+    )
     n.storage_units_t.state_of_charge = pd.DataFrame(
-        {"bess": [30.0, 32.0, 34.0, 36.0], "ups": [3.0] * 4}, index=sns)
+        {"bess": [30.0, 32.0, 34.0, 36.0], "ups": [3.0] * 4}, index=sns
+    )
     n.loads_t.p_set = pd.DataFrame({"crit": [8.0, 6.0] * 2}, index=sns)
     unit, hourly = island_hourly(n, _sidecar())
     bess = unit[unit["unit_id"] == "bess"].sort_values(["period", "hour"])
@@ -310,7 +387,8 @@ def test_the_tables_from_a_solve_survive_a_netcdf_round_trip(tmp_path):
     unit, hourly = after
     assert _row(unit, "g", 0)["online"] == pytest.approx(5 / 8)
     assert _hrow(hourly, "seamless")["dp_up_mw"].tolist() == pytest.approx(
-        list(10.0 - n.generators_t.p["g"]))
+        list(10.0 - n.generators_t.p["g"])
+    )
     assert np.isfinite(hourly["inertia_mws"]).all()
 
 
@@ -327,7 +405,9 @@ def test_the_data_center_template_gives_complete_tables():
     unit, hourly = island_hourly(n, island)
     assert len(hourly) == len(n.snapshots)
     assert set(hourly["scenario"]) == {"ups_bridged"}
-    assert hourly["inertia_mws"].tolist() == pytest.approx([125.0] * len(n.snapshots), abs=1e-3)
+    assert hourly["inertia_mws"].tolist() == pytest.approx(
+        [125.0] * len(n.snapshots), abs=1e-3
+    )
     assert unit.groupby("unit_id").size().eq(len(n.snapshots)).all()
 
 
@@ -342,56 +422,89 @@ def test_every_unit_column_is_classified_for_a_split_unit():
     state) before a split unit can take it; the literal pins today's split."""
     from services.solver.island import UNIT_COLUMN_SPLIT
 
-    values = [c for c in ISLAND_UNIT_HOURLY_COLUMNS if c not in ("period", "hour", "unit_id")]
+    values = [
+        c for c in ISLAND_UNIT_HOURLY_COLUMNS if c not in ("period", "hour", "unit_id")
+    ]
     assert sorted(UNIT_COLUMN_SPLIT) == sorted(values)
-    assert {c for c, k in UNIT_COLUMN_SPLIT.items() if k == "additive"} == set(_ADDITIVE)
+    assert {c for c, k in UNIT_COLUMN_SPLIT.items() if k == "additive"} == set(
+        _ADDITIVE
+    )
     assert {c for c, k in UNIT_COLUMN_SPLIT.items() if k == "state"} == set(_STATE)
 
 
 def test_an_unclassified_unit_column_is_refused(monkeypatch):
     from services.solver import island as I
 
-    monkeypatch.setattr(I, "UNIT_COLUMN_SPLIT",
-                        {k: v for k, v in I.UNIT_COLUMN_SPLIT.items() if k != "online"})
+    monkeypatch.setattr(
+        I,
+        "UNIT_COLUMN_SPLIT",
+        {k: v for k, v in I.UNIT_COLUMN_SPLIT.items() if k != "online"},
+    )
     with pytest.raises(I.IslandRefusal, match="online"):
-        island_hourly(_solved(), _sidecar(), unit_ids={"bess": [("B1", 0.3), ("B2", 0.7)]})
+        island_hourly(
+            _solved(), _sidecar(), unit_ids={"bess": [("B1", 0.3), ("B2", 0.7)]}
+        )
 
 
 def _summed(unit, ids):
     """The rows of ``ids`` summed per period and hour (NaN stays NaN)."""
     rows = unit[unit["unit_id"].isin(ids)]
-    return (rows.groupby(["period", "hour"])[list(_ADDITIVE)].sum(min_count=1)
-            .sort_index())
+    return (
+        rows.groupby(["period", "hour"])[list(_ADDITIVE)].sum(min_count=1).sort_index()
+    )
 
 
-@pytest.mark.parametrize("element,ids", [
-    ("bess", [("B1", 0.3), ("B2", 0.7)]),
-    ("ups", [("U1", 0.5), ("U2", 0.3), ("U3", 0.2)]),
-])
+@pytest.mark.parametrize(
+    "element,ids",
+    [
+        ("bess", [("B1", 0.3), ("B2", 0.7)]),
+        ("ups", [("U1", 0.5), ("U2", 0.3), ("U3", 0.2)]),
+    ],
+)
 def test_a_split_element_s_units_sum_back_to_its_rows_every_hour(element, ids):
     n = _solved()
     lumped, lumped_h = island_hourly(n, _sidecar())
     split, split_h = island_hourly(n, _sidecar(), unit_ids={element: ids})
-    pd.testing.assert_frame_equal(split_h, lumped_h)          # the system rows are the element's
-    want = lumped[lumped["unit_id"] == element].set_index(["period", "hour"]).sort_index()
+    pd.testing.assert_frame_equal(
+        split_h, lumped_h
+    )  # the system rows are the element's
+    want = (
+        lumped[lumped["unit_id"] == element].set_index(["period", "hour"]).sort_index()
+    )
     got = _summed(split, [u for u, _ in ids])
     for col in _ADDITIVE:
-        assert got[col].to_numpy() == pytest.approx(want[col].to_numpy(), nan_ok=True), col
+        assert got[col].to_numpy() == pytest.approx(
+            want[col].to_numpy(), nan_ok=True
+        ), col
     assert got[list(_ADDITIVE)].notna().to_numpy().any()
-    for uid, share in ids:                                     # each unit is its share; online is a state
+    for uid, share in ids:  # each unit is its share; online is a state
         mine = split[split["unit_id"] == uid].set_index(["period", "hour"]).sort_index()
         for col in _ADDITIVE:
-            assert mine[col].to_numpy() == pytest.approx(want[col].to_numpy() * share, nan_ok=True)
+            assert mine[col].to_numpy() == pytest.approx(
+                want[col].to_numpy() * share, nan_ok=True
+            )
         for col in _STATE:
-            assert mine[col].to_numpy() == pytest.approx(want[col].to_numpy(), nan_ok=True), col
+            assert mine[col].to_numpy() == pytest.approx(
+                want[col].to_numpy(), nan_ok=True
+            ), col
     assert element not in set(split["unit_id"])
 
 
 def test_a_plain_unit_id_still_renames_one_unit():
     n = _solved()
     lumped, _ = island_hourly(n, _sidecar())
-    renamed, _ = island_hourly(n, _sidecar(), unit_ids={"bess": "BESS", "g1": [("G1", 1.0)]})
+    renamed, _ = island_hourly(
+        n, _sidecar(), unit_ids={"bess": "BESS", "g1": [("G1", 1.0)]}
+    )
     for old, new in (("bess", "BESS"), ("g1", "G1")):
-        a = lumped[lumped["unit_id"] == old].drop(columns="unit_id").reset_index(drop=True)
-        b = renamed[renamed["unit_id"] == new].drop(columns="unit_id").reset_index(drop=True)
+        a = (
+            lumped[lumped["unit_id"] == old]
+            .drop(columns="unit_id")
+            .reset_index(drop=True)
+        )
+        b = (
+            renamed[renamed["unit_id"] == new]
+            .drop(columns="unit_id")
+            .reset_index(drop=True)
+        )
         pd.testing.assert_frame_equal(a, b)

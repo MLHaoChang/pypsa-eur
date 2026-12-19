@@ -12,6 +12,7 @@ as a two-state unit (UP = the cap per snapshot), a Link without stays a firm
 block, an islanded Link contributes nothing either way, and ``fleet_scope``
 says which applied.
 """
+
 from __future__ import annotations
 
 import queue
@@ -52,16 +53,21 @@ def _weak_capped(cap: float = 50.0):
 
 
 def _freeze(n, **kw):
-    return ST.freeze_fixed_plan(n, SolverConfig(voll=VOLL), threading.Lock(),
-                                overlay=OVERLAY, **kw)
+    return ST.freeze_fixed_plan(
+        n, SolverConfig(voll=VOLL), threading.Lock(), overlay=OVERLAY, **kw
+    )
 
 
 def _lole(inputs) -> float:
-    return float(mc_adequacy(inputs, draws=DRAWS, seed=SEED, cov_target=0.0,
-                             max_draws=DRAWS)["lole_hours"])
+    return float(
+        mc_adequacy(inputs, draws=DRAWS, seed=SEED, cov_target=0.0, max_draws=DRAWS)[
+            "lole_hours"
+        ]
+    )
 
 
 # ── scope + snapshot ──────────────────────────────────────────────────────
+
 
 def test_link_with_occurrence_data_is_a_sampled_unit_at_its_planning_cap():
     frozen = _freeze(_weak_capped(), import_model="sampled_unit")
@@ -115,8 +121,7 @@ def test_link_without_occurrence_data_stays_a_firm_block():
     assert "no occurrence data" in auto.scope["note"]
     forced = _freeze(_weak_capped(), import_model="firm_block")
     # Same fleet, same residual as the pre-change firm block → same LOLE.
-    np.testing.assert_array_equal(auto.mc_inputs.residual,
-                                  forced.mc_inputs.residual)
+    np.testing.assert_array_equal(auto.mc_inputs.residual, forced.mc_inputs.residual)
     assert _lole(auto.mc_inputs) == _lole(forced.mc_inputs)
 
 
@@ -173,12 +178,15 @@ def test_the_fixture_pair_firm_vs_sampled_and_the_islanded_control():
 
 # ── through the driver ────────────────────────────────────────────────────
 
+
 def _run(n, pack, *, stages, budget=30):
     from services.pypsa_service import PyPSAService
 
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n, pack, SolverConfig(voll=VOLL),
+        n,
+        pack,
+        SolverConfig(voll=VOLL),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -188,18 +196,25 @@ def _run(n, pack, *, stages, budget=30):
 
 
 def _weak_pack():
-    return default_weak_flexible_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=10.0, target_lole_h=3.0,
-            certification_metric="mc_lole"),
-        "mc_draws": 100,
-    })
+    return default_weak_flexible_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=10.0,
+                target_lole_h=3.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_draws": 100,
+        }
+    )
 
 
 @pytest.mark.live_solve
 def test_weak_flexible_certification_samples_the_import():
-    report = _run(certifiable_weak_network(), _weak_pack(),
-                  stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
+    report = _run(
+        certifiable_weak_network(),
+        _weak_pack(),
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+    )
     cert = report.sections["certification"].payload
     assert cert["import_model"] in ("sampled_unit", "zonal")
     assert cert["import_firmness"] != "planning_limit_only"
@@ -209,13 +224,15 @@ def test_weak_flexible_certification_samples_the_import():
 
 @pytest.mark.live_solve
 def test_fmea_top_ranks_the_import_link_once_by_its_class_b_row():
-    report = _run(certifiable_weak_network(), _weak_pack(),
-                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"))
+    report = _run(
+        certifiable_weak_network(),
+        _weak_pack(),
+        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
+    )
     sec = report.sections["fmea_top"].payload
     # Merge 2026-09-28: Class-B ranking in ``rows``, class A in ``class_a``.
     modes = sec["rows"] + sec["class_a"]["rows"]
-    link_rows = [m for m in modes if m["name"] in ("import_poc",
-                                                   "link:import_poc")]
+    link_rows = [m for m in modes if m["name"] in ("import_poc", "link:import_poc")]
     assert len(link_rows) == 1
     assert link_rows[0]["failure_class"] == "B"
     assert sec["class_a"]["import_link_ranking"] == {"import_poc": "class_b"}
@@ -223,16 +240,18 @@ def test_fmea_top_ranks_the_import_link_once_by_its_class_b_row():
 
 @pytest.mark.live_solve
 def test_fmea_top_keeps_the_class_a_link_row_when_class_b_cannot_run():
-    report = _run(certifiable_weak_network(), _weak_pack(),
-                  stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-                  budget=2)
+    report = _run(
+        certifiable_weak_network(),
+        _weak_pack(),
+        stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
+        budget=2,
+    )
     sec = report.sections["fmea_top"].payload
     # Merge 2026-09-28: the Class-B sweep that does not fit is withheld (P12,
     # not_established); the class-A block still ranks the Link — once.
     assert report.completeness["fmea_top"] == "not_established"
     assert sec["rows"] == []
-    link_rows = [m for m in sec["class_a"]["rows"]
-                 if m["component_class"] == "Link"]
+    link_rows = [m for m in sec["class_a"]["rows"] if m["component_class"] == "Link"]
     assert len(link_rows) == 1
     row = link_rows[0]
     assert row["failure_class"] == "A" and row["name"] == "import_poc"
@@ -246,11 +265,15 @@ def test_off_grid_islanded_hub_certification_is_unchanged():
         _islanded_hub_with_grid_behind_poc,
         _off_grid_pack,
     )
-    report = _run(_islanded_hub_with_grid_behind_poc(), _off_grid_pack(),
-                  stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
+
+    report = _run(
+        _islanded_hub_with_grid_behind_poc(),
+        _off_grid_pack(),
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+    )
     cert = report.sections["certification"].payload
     assert cert["import_model"] == "islanded"
-    assert cert["verdict"] == "fail"   # P11 vocabulary (merge 2026-09-28)
+    assert cert["verdict"] == "fail"  # P11 vocabulary (merge 2026-09-28)
 
 
 def test_islanded_certify_network_link_has_no_occurrence_data():

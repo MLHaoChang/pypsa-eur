@@ -20,6 +20,7 @@ cover from the other units. Without the refresh the rerun checks the old
 The solve here is ``optimize`` with the project's sidecar and applied cuts,
 saved to the project, which the solve queue does in the app.
 """
+
 import json
 import threading
 
@@ -35,7 +36,7 @@ from tests.test_island_rows import _BESS, _a, _genset
 
 user_and_db = _ces.user_and_db
 SETTINGS = {"k": 1, "invest": False}
-pytestmark = pytest.mark.slow                  # a campus Run with the island checks per trial
+pytestmark = pytest.mark.slow  # a campus Run with the island checks per trial
 
 
 def _network():
@@ -43,14 +44,32 @@ def _network():
     n.set_snapshots(pd.date_range("2030-07-01", periods=2, freq="h"))
     n.add("Bus", "grid", v_nom=110.0)
     n.add("Bus", "mv", v_nom=20.0)
-    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=500.0, marginal_cost=50.0)
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="grid",
+        p_nom=500.0,
+        marginal_cost=50.0,
+    )
     n.add("Link", "grid_import", bus0="grid", bus1="mv", p_nom=60.0, efficiency=1.0)
     n.links["eh_role"] = ["grid_import"]
     n.add("Load", "dc_load", bus="mv", p_set=20.0)
     n.add("Generator", "pv", bus="mv", carrier="solar", p_nom=8.0)
-    n.add("Generator", "g", bus="mv", carrier="diesel", p_nom=15.0, marginal_cost=1000.0)
-    n.add("StorageUnit", "bess", bus="mv", carrier="battery", p_nom_extendable=True, p_nom_min=10.0,
-          capital_cost=100.0, max_hours=2.0, cyclic_state_of_charge=True)
+    n.add(
+        "Generator", "g", bus="mv", carrier="diesel", p_nom=15.0, marginal_cost=1000.0
+    )
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="mv",
+        carrier="battery",
+        p_nom_extendable=True,
+        p_nom_min=10.0,
+        capital_cost=100.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=True,
+    )
     n.buses["eh_poc"] = [True, False]
     n.buses["eh_sk_mva"] = [2000.0, float("nan")]
     n.optimize(solver_name="highs")
@@ -58,12 +77,31 @@ def _network():
 
 
 def _sidecar():
-    limits = {"rocof_hz_per_s": _a(1.0), "f_min_hz": _a(47.5), "f_max_hz": _a(51.5), "qss_band_hz": _a(1.0)}
-    return {"units": {"bess": dict(_BESS), "dc_load": {"kind": "load", "critical": True},
-                      "g": _genset(spinning=True, p_min_pu=_a(0.3))},
-            "requirements": {"bridge_s": _a(1.0), "sustained_h": _a(1.0), "rocof_window_ms": _a(500.0),
-                             "gfm_margin": _a(0.0), "scenarios": ["seamless"], "genset_redundancy_n": _a(0),
-                             "frequency_limits": {"transition": dict(limits), "steady_island": dict(limits)}}}
+    limits = {
+        "rocof_hz_per_s": _a(1.0),
+        "f_min_hz": _a(47.5),
+        "f_max_hz": _a(51.5),
+        "qss_band_hz": _a(1.0),
+    }
+    return {
+        "units": {
+            "bess": dict(_BESS),
+            "dc_load": {"kind": "load", "critical": True},
+            "g": _genset(spinning=True, p_min_pu=_a(0.3)),
+        },
+        "requirements": {
+            "bridge_s": _a(1.0),
+            "sustained_h": _a(1.0),
+            "rocof_window_ms": _a(500.0),
+            "gfm_margin": _a(0.0),
+            "scenarios": ["seamless"],
+            "genset_redundancy_n": _a(0),
+            "frequency_limits": {
+                "transition": dict(limits),
+                "steady_island": dict(limits),
+            },
+        },
+    }
 
 
 @pytest.fixture
@@ -86,14 +124,17 @@ def _solve(project):
     n = pypsa.Network(str(d / "network.nc"))
     island = load_island_config(d / "island_config.json")
     island["cuts"] = load_applied_cuts(d)
-    assert n.optimize(solver_name="highs", extra_functionality=island_extra_functionality(island)) == \
-        ("ok", "optimal")
+    assert n.optimize(
+        solver_name="highs", extra_functionality=island_extra_functionality(island)
+    ) == ("ok", "optimal")
     n.export_to_netcdf(str(d / "network.nc"))
     return float(n.objective)
 
 
 def _loop(project, rerun):
-    return cic.apply_loop(project, solve=_solve, rerun=rerun, stop_event=threading.Event())
+    return cic.apply_loop(
+        project, solve=_solve, rerun=rerun, stop_event=threading.Event()
+    )
 
 
 def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
@@ -112,7 +153,9 @@ def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
     bess = {r["field"]: r for r in trial["refreshed"] if r.get("unit") == "BESS"}
     assert bess["p_mw"]["from"] == pytest.approx(10.0) and bess["p_mw"]["to"] > 300.0
     left = cic.get_cuts(hub)["proposed"]
-    assert {(r["hour"], r["event"]) for r in left} == {(0, "E3")}    # only the trip no cut can fix
+    assert {(r["hour"], r["event"]) for r in left} == {
+        (0, "E3")
+    }  # only the trip no cut can fix
     assert not any(r["applicable"] for r in left)
     assert trial["verdict"] == "fails at 1 hour"
 
@@ -126,5 +169,5 @@ def test_without_the_refresh_the_loop_does_not_get_there(hub, monkeypatch):
     assert out["trials"][0]["refreshed"] == []
     assert out["stopped"] != "all pass"
     left = cic.get_cuts(hub)["proposed"]
-    assert {r["hour"] for r in left} == {0, 1}                      # nothing fixed in the campus check
-    assert any(r["applicable"] for r in left)                       # the same cuts, again
+    assert {r["hour"] for r in left} == {0, 1}  # nothing fixed in the campus check
+    assert any(r["applicable"] for r in left)  # the same cuts, again

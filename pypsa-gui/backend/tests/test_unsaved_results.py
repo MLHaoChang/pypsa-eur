@@ -18,6 +18,7 @@ written against the mechanism would have passed on that broken design.
 
 See docs/superpowers/specs/2026-08-27-unsaved-results-visibility-design.md.
 """
+
 from __future__ import annotations
 
 from tests.conftest import build_network
@@ -30,15 +31,21 @@ def _undo_info(client) -> dict:
     return r.json()
 
 
-def test_a_completed_solve_marks_the_project_unsaved(client, install_network, session_state):
+def test_a_completed_solve_marks_the_project_unsaved(
+    client, install_network, session_state
+):
     """The defect: results exist, nothing is saved, and depth cannot see it."""
     install_network(build_network())
 
     before = _undo_info(client)
-    assert before["unsaved"] is False, "precondition: freshly installed network is clean"
+    assert before["unsaved"] is False, (
+        "precondition: freshly installed network is clean"
+    )
 
     s = _run_and_join(client, session_state)
-    assert s["status"] == "completed", f"status={s['status']} condition={s['condition']}"
+    assert s["status"] == "completed", (
+        f"status={s['status']} condition={s['condition']}"
+    )
 
     after = _undo_info(client)
     assert after["unsaved"] is True, (
@@ -65,7 +72,9 @@ def test_undo_depth_still_cannot_see_the_solve(client, install_network, session_
     assert info["unsaved"] is True
 
 
-def test_saving_clears_the_unsaved_flag(client, install_network, session_state, tmp_path):
+def test_saving_clears_the_unsaved_flag(
+    client, install_network, session_state, tmp_path
+):
     """Clear iff the operation leaves memory equal to disk. Save does."""
     install_network(build_network())
     _run_and_join(client, session_state)

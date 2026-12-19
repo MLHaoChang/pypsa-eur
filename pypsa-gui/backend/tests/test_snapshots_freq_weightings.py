@@ -9,6 +9,7 @@ whatever the frequency, so a 15-minute axis counted every quarter-hour as a
 full hour: energy KPIs, annualised capex (via n.nyears) and every weighted sum
 came out 4× too large. Weights are in HOURS; this pins that.
 """
+
 from __future__ import annotations
 
 import io
@@ -27,17 +28,27 @@ from tests.fixtures.investment_case.edge_15min import (
 
 
 def _set(client, freq, **extra):
-    body = {"start": "2030-01-01 00:00", "end": "2030-01-01 23:59", "freq": freq, **extra}
+    body = {
+        "start": "2030-01-01 00:00",
+        "end": "2030-01-01 23:59",
+        "freq": freq,
+        **extra,
+    }
     return client.post("/api/network/snapshots", json=body)
 
 
-@pytest.mark.parametrize("freq,hours,count", [
-    ("15min", 0.25, 96),
-    ("30min", 0.5, 48),
-    ("h", 1.0, 24),
-    ("3h", 3.0, 8),
-])
-def test_weightings_are_the_step_length_in_hours(client, install_network, freq, hours, count):
+@pytest.mark.parametrize(
+    "freq,hours,count",
+    [
+        ("15min", 0.25, 96),
+        ("30min", 0.5, 48),
+        ("h", 1.0, 24),
+        ("3h", 3.0, 8),
+    ],
+)
+def test_weightings_are_the_step_length_in_hours(
+    client, install_network, freq, hours, count
+):
     install_network(build_network())
     r = _set(client, freq)
     assert r.status_code == 200, r.text
@@ -57,9 +68,15 @@ def test_an_explicit_weighting_still_wins(client, install_network):
 
 def test_multi_period_axis_gets_frequency_weights(client, install_network):
     install_network(build_network())
-    r = client.post("/api/network/snapshots/multi_period", json={
-        "periods": [2030, 2035], "start": "2030-01-01 00:00",
-        "end": "2030-01-01 23:45", "freq": "15min"})
+    r = client.post(
+        "/api/network/snapshots/multi_period",
+        json={
+            "periods": [2030, 2035],
+            "start": "2030-01-01 00:00",
+            "end": "2030-01-01 23:45",
+            "freq": "15min",
+        },
+    )
     assert r.status_code == 200, r.text
     df = pd.DataFrame(client.get("/api/network/snapshots").json()["weightings"])
     assert len(df) == 2 * 96
@@ -70,12 +87,30 @@ def test_switching_resolution_does_not_carry_the_old_weights(client, install_net
     """An hourly axis's 1.0 weights re-broadcast onto a 15-minute axis would
     put 1.0 on every :00 quarter-hour — 4× too much there, 1× elsewhere."""
     install_network(build_network())
-    assert client.post("/api/network/snapshots/multi_period", json={
-        "periods": [2030], "start": "2030-01-01 00:00", "end": "2030-01-01 23:00",
-        "freq": "h"}).status_code == 200
-    assert client.post("/api/network/snapshots/multi_period", json={
-        "periods": [2030], "start": "2030-01-01 00:00", "end": "2030-01-01 23:45",
-        "freq": "15min"}).status_code == 200
+    assert (
+        client.post(
+            "/api/network/snapshots/multi_period",
+            json={
+                "periods": [2030],
+                "start": "2030-01-01 00:00",
+                "end": "2030-01-01 23:00",
+                "freq": "h",
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/network/snapshots/multi_period",
+            json={
+                "periods": [2030],
+                "start": "2030-01-01 00:00",
+                "end": "2030-01-01 23:45",
+                "freq": "15min",
+            },
+        ).status_code
+        == 200
+    )
     df = pd.DataFrame(client.get("/api/network/snapshots").json()["weightings"])
     assert np.allclose(df["objective"].astype(float), 0.25)
 
@@ -122,7 +157,9 @@ def test_fixture_solves_fast_and_carrier_energy_is_power_times_quarter_hours():
 
     rows = compute_carrier_kpis(n, result_df=plain)["rows"]
     solar = next(r for r in rows if r.get("carrier") == "solar")
-    assert solar["energy_mwh"] == pytest.approx(float(n.generators_t.p["pv"].sum() * 0.25), rel=1e-9)
+    assert solar["energy_mwh"] == pytest.approx(
+        float(n.generators_t.p["pv"].sum() * 0.25), rel=1e-9
+    )
 
 
 # ── WP1.0 review round 1 (FAIL) — regressions ────────────────────────────────
@@ -148,24 +185,36 @@ def test_multi_period_extension_pads_with_the_step_not_one(client, install_netwo
     """#2: a flat 15-min day extended to a two-day 15-min multi-period axis."""
     install_network(build_network())
     assert _set(client, "15min").status_code == 200
-    r = client.post("/api/network/snapshots/multi_period", json={
-        "periods": [2030, 2035], "start": "2030-01-01 00:00",
-        "end": "2030-01-02 23:45", "freq": "15min"})
+    r = client.post(
+        "/api/network/snapshots/multi_period",
+        json={
+            "periods": [2030, 2035],
+            "start": "2030-01-01 00:00",
+            "end": "2030-01-02 23:45",
+            "freq": "15min",
+        },
+    )
     assert r.status_code == 200, r.text
     w = _weights(client)
     assert len(w) == 2 * 192
     assert sorted(w["objective"].astype(float).unique()) == [0.25]
 
 
-def test_an_hourly_upload_is_held_across_a_15min_axis(client, install_network, session_ctx):
+def test_an_hourly_upload_is_held_across_a_15min_axis(
+    client, install_network, session_ctx
+):
     """#4: hourly p_set on a 15-min axis must not be 3/4 NaN."""
     import pypsa
 
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01 00:00", periods=24, freq="h"))
     n.add("Bus", "B1")
-    n.add("Load", "L1", bus="B1",
-          p_set=pd.Series(np.arange(24, dtype=float) + 100.0, index=n.snapshots))
+    n.add(
+        "Load",
+        "L1",
+        bus="B1",
+        p_set=pd.Series(np.arange(24, dtype=float) + 100.0, index=n.snapshots),
+    )
     n.add("Generator", "gas", bus="B1", p_nom=500.0, marginal_cost=50.0)
     install_network(n)
     assert _set(client, "15min").status_code == 200
@@ -187,7 +236,9 @@ def test_a_gappy_15min_axis_is_still_refused_by_sample_weeks(client, install_net
     assert body["sample_weeks_reason"] == "not_supported_for_freq"
 
 
-def test_sample_weeks_refusal_detail_is_readable_by_the_frontend(client, install_network):
+def test_sample_weeks_refusal_detail_is_readable_by_the_frontend(
+    client, install_network
+):
     """#6: the frontend's formatApiDetail reads `message` from an object."""
     install_network(build_edge_15min())
     r = client.post("/api/network/snapshots/sample_weeks", json={"n_weeks": 1})
@@ -224,8 +275,12 @@ def test_limited_foresight_aggregation_counts_steps_not_hours_and_keeps_hours():
     n.add("Bus", "b")
     rng = np.random.default_rng(3)
     n.add("Load", "l", bus="b", p_set=pd.Series(rng.uniform(10, 50, len(mi)), index=mi))
-    cfg = types.SimpleNamespace(lf_k_periods=2, lf_period_length_h=168,
-                                lf_cluster_method="hierarchical", lf_include_extreme=False)
+    cfg = types.SimpleNamespace(
+        lf_k_periods=2,
+        lf_period_length_h=168,
+        lf_cluster_method="hierarchical",
+        lf_include_extreme=False,
+    )
     res = T.aggregate_period_snapshots(n, 2035, cfg)
     period_hours = 4 * 7 * 24.0
     assert res.weights.sum() == pytest.approx(period_hours)
@@ -258,8 +313,12 @@ def test_aggregation_cache_sees_a_weight_edit():
     n.add("Bus", "b")
     rng = np.random.default_rng(4)
     n.add("Load", "l", bus="b", p_set=pd.Series(rng.uniform(10, 50, len(mi)), index=mi))
-    cfg = types.SimpleNamespace(lf_k_periods=2, lf_period_length_h=168,
-                                lf_cluster_method="hierarchical", lf_include_extreme=False)
+    cfg = types.SimpleNamespace(
+        lf_k_periods=2,
+        lf_period_length_h=168,
+        lf_cluster_method="hierarchical",
+        lf_include_extreme=False,
+    )
     first = T.aggregate_period_snapshots(n, 2035, cfg)
     assert first.weights.sum() == pytest.approx(2.0 * 4 * 7 * 24)
     n.snapshot_weightings.loc[:, :] = 1.0
@@ -282,8 +341,12 @@ def test_a_calendar_frequency_leaves_no_old_weight_behind(client, install_networ
     """Re-review C3: `W`/`MS` has no fixed step; overlapping rows must not
     keep a previously-set weight while new rows get PyPSA's 1.0."""
     install_network(build_network())
-    body = {"start": "2030-01-01 00:00", "end": "2030-03-31 00:00", "freq": "h",
-            "weightings": 52.14}
+    body = {
+        "start": "2030-01-01 00:00",
+        "end": "2030-03-31 00:00",
+        "freq": "h",
+        "weightings": 52.14,
+    }
     assert client.post("/api/network/snapshots", json=body).status_code == 200
     body = {"start": "2030-01-01 00:00", "end": "2030-12-31 00:00", "freq": "MS"}
     assert client.post("/api/network/snapshots", json=body).status_code == 200

@@ -12,6 +12,7 @@ energy in MWh at any resolution).
 `tests/golden/fixture.py::_SOLVED`); callers get a COPY so a test cannot leak
 mutations into the next.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -21,7 +22,7 @@ import pypsa
 STEPS_PER_DAY = 96
 DAYS = 7
 HOURS_PER_STEP = 0.25
-START = "2030-01-07 00:00"   # a Monday; winter so the evening peak is dark
+START = "2030-01-07 00:00"  # a Monday; winter so the evening peak is dark
 
 _SOLVED: pypsa.Network | None = None
 
@@ -32,7 +33,9 @@ def _profiles(idx: pd.DatetimeIndex) -> tuple[np.ndarray, np.ndarray]:
     pv = np.clip(np.sin((hour - 8.0) / 8.0 * np.pi), 0.0, None)
     pv[(hour < 8.0) | (hour > 16.0)] = 0.0
     # Site load (MW): 20 base, +25 evening peak 17:00–21:00, +5 daytime.
-    load = 20.0 + 5.0 * ((hour >= 8) & (hour < 17)) + 25.0 * ((hour >= 17) & (hour < 21))
+    load = (
+        20.0 + 5.0 * ((hour >= 8) & (hour < 17)) + 25.0 * ((hour >= 17) & (hour < 21))
+    )
     return pv, load.astype(float)
 
 
@@ -47,18 +50,54 @@ def build_edge_15min() -> pypsa.Network:
     n.add("Carrier", "grid")
     n.add("Carrier", "solar")
     n.add("Carrier", "battery")
-    n.add("Generator", "grid_supply", bus="grid", carrier="grid",
-          p_nom=200.0, marginal_cost=60.0)
-    n.add("Link", "import", bus0="grid", bus1="poc", p_nom=80.0,
-          eh_role="grid_import", carrier="AC")
-    n.add("Link", "poc_site", bus0="poc", bus1="site", p_nom=200.0,
-          p_min_pu=-1.0, carrier="AC")
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="grid",
+        p_nom=200.0,
+        marginal_cost=60.0,
+    )
+    n.add(
+        "Link",
+        "import",
+        bus0="grid",
+        bus1="poc",
+        p_nom=80.0,
+        eh_role="grid_import",
+        carrier="AC",
+    )
+    n.add(
+        "Link",
+        "poc_site",
+        bus0="poc",
+        bus1="site",
+        p_nom=200.0,
+        p_min_pu=-1.0,
+        carrier="AC",
+    )
     pv, load = _profiles(idx)
-    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=30.0,
-          p_max_pu=pv, marginal_cost=0.0)
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=10.0,
-          max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
-          cyclic_state_of_charge=True, marginal_cost=0.5)
+    n.add(
+        "Generator",
+        "pv",
+        bus="site",
+        carrier="solar",
+        p_nom=30.0,
+        p_max_pu=pv,
+        marginal_cost=0.0,
+    )
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=10.0,
+        max_hours=4.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+        marginal_cost=0.5,
+    )
     n.add("Load", "site_load", bus="site", p_set=load)
     return n
 

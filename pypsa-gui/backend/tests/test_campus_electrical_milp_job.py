@@ -20,6 +20,7 @@ Most tests replace the engine (``ce._milp_engine``) by a fake that runs the
 real least-cost pick and calls ``progress`` and ``should_stop`` like the
 loop, so they run in seconds. One test runs the real MILP on the mini hub.
 """
+
 import hashlib
 import threading
 import time
@@ -41,7 +42,9 @@ SETTINGS = {"k": 1, "pf": 0.95}
 def hub(user_and_db):  # noqa: F811
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Milp Hub")
-    hub_network(priced=True).export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
+    hub_network(priced=True).export_to_netcdf(
+        str(project_registry.ensure_project_dir(row) / "network.nc")
+    )
     ce.draft(row)
     return row
 
@@ -50,7 +53,9 @@ def hub(user_and_db):  # noqa: F811
 def other_hub(user_and_db):  # noqa: F811
     db, user = user_and_db
     row = project_registry.create_root(db, user, "Other Hub")
-    hub_network(priced=True).export_to_netcdf(str(project_registry.ensure_project_dir(row) / "network.nc"))
+    hub_network(priced=True).export_to_netcdf(
+        str(project_registry.ensure_project_dir(row) / "network.nc")
+    )
     ce.draft(row)
     return row
 
@@ -87,6 +92,7 @@ class FakeEngine:
 
     def __call__(self, run_dir, library, *, progress, should_stop, **kw):
         from gridspine.drivers import campus_study as cs
+
         self.calls.append({"run_dir": run_dir, "library": library, **kw})
         lock = ce._netcdf_lock()
         self.netcdf_free = lock.acquire(blocking=False)
@@ -104,18 +110,58 @@ class FakeEngine:
             if self.fail and i == 1:
                 raise RuntimeError("the MILP solver gave up")
             # the trial's own cost is not the best so far: the record must carry the best
-            rows.append({"iteration": i, "cost": c8 - i + 0.5, "feasible": True, "accepted": True})
-            progress(i, 20, {"cost": c8 - i + 0.5, "feasible": True, "accepted": True, "best_cost": c8 - i,
-                             "c8_cost": c8, "delta": 1.0, "choice": "x"})
+            rows.append(
+                {
+                    "iteration": i,
+                    "cost": c8 - i + 0.5,
+                    "feasible": True,
+                    "accepted": True,
+                }
+            )
+            progress(
+                i,
+                20,
+                {
+                    "cost": c8 - i + 0.5,
+                    "feasible": True,
+                    "accepted": True,
+                    "best_cost": c8 - i,
+                    "c8_cost": c8,
+                    "delta": 1.0,
+                    "choice": "x",
+                },
+            )
         best = c8 - (len(rows) - 1)
-        (run_dir / cs.MILP_HISTORY_CSV).write_text(pd.DataFrame(rows).to_csv(index=False))
-        (run_dir / cs.MILP_COMPARISON_CSV).write_text(pd.DataFrame([
-            {"need": "transformer X", "c8_choice": "1 x A", "milp_choice": "1 x B",
-             "c8_annualised_eur_per_a": c8, "milp_annualised_eur_per_a": best}]).to_csv(index=False))
+        (run_dir / cs.MILP_HISTORY_CSV).write_text(
+            pd.DataFrame(rows).to_csv(index=False)
+        )
+        (run_dir / cs.MILP_COMPARISON_CSV).write_text(
+            pd.DataFrame(
+                [
+                    {
+                        "need": "transformer X",
+                        "c8_choice": "1 x A",
+                        "milp_choice": "1 x B",
+                        "c8_annualised_eur_per_a": c8,
+                        "milp_annualised_eur_per_a": best,
+                    }
+                ]
+            ).to_csv(index=False)
+        )
         fallback = None if best < c8 else "no AC-feasible point is cheaper than C8's"
-        out.update(fallback=fallback, summary={
-            "method": "milp", "fallback": fallback is not None, "reason": fallback or "", "stop": stop,
-            "c8_cost": c8, "milp_cost": best, "c8_feasible": True, "iterations": len(rows) - 1})
+        out.update(
+            fallback=fallback,
+            summary={
+                "method": "milp",
+                "fallback": fallback is not None,
+                "reason": fallback or "",
+                "stop": stop,
+                "c8_cost": c8,
+                "milp_cost": best,
+                "c8_feasible": True,
+                "iterations": len(rows) - 1,
+            },
+        )
         return out
 
 
@@ -141,16 +187,27 @@ def finish(project, engine=None, steps=10):
 
 
 def digests(d):
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(d.iterdir()) if p.is_file()}
+    return {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(d.iterdir())
+        if p.is_file()
+    }
 
 
 # ── start, status, the one-job slot ─────────────────────────────────────────
 
-def test_start_answers_a_running_record_without_the_thread_or_the_event(hub, monkeypatch):
+
+def test_start_answers_a_running_record_without_the_thread_or_the_event(
+    hub, monkeypatch
+):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
     rec = ce.start_milp_job(hub, SETTINGS)
-    assert rec["state"] == "running" and rec["started_at"] > 0 and rec["finished_at"] is None
+    assert (
+        rec["state"] == "running"
+        and rec["started_at"] > 0
+        and rec["finished_at"] is None
+    )
     assert {"iteration", "max_iter", "best_cost", "c8_cost", "message"} <= set(rec)
     assert "thread" not in rec and "stop_event" not in rec
     lc = ce.get_state(hub)["results"]["investment"]
@@ -158,7 +215,11 @@ def test_start_answers_a_running_record_without_the_thread_or_the_event(hub, mon
     assert rec["c8_cost"] == pytest.approx(c8)
     wait_until(lambda: record_of(hub)["iteration"] == 0)
     status = ce.milp_job_status(hub)
-    assert status["state"] == "running" and status["iteration"] == 0 and status["max_iter"] == 20
+    assert (
+        status["state"] == "running"
+        and status["iteration"] == 0
+        and status["max_iter"] == 20
+    )
     assert status["best_cost"] == pytest.approx(c8)
     assert "thread" not in status and "stop_event" not in status
     engine.step.release()
@@ -167,15 +228,25 @@ def test_start_answers_a_running_record_without_the_thread_or_the_event(hub, mon
     finish(hub, engine)
     done = ce.milp_job_status(hub)
     assert done["state"] == "done" and done["finished_at"] >= done["started_at"]
-    assert done["iteration"] == 2 and done["best_cost"] == pytest.approx(c8 - 2) and done["stop"] == "converged"
+    assert (
+        done["iteration"] == 2
+        and done["best_cost"] == pytest.approx(c8 - 2)
+        and done["stop"] == "converged"
+    )
 
 
 def test_the_status_of_a_project_that_never_ran_the_job_is_none(hub):
     assert ce.milp_job_status(hub) is None
-    assert ce.get_state(hub)["milp"] == {"status": None, "results": None, "stale": False}
+    assert ce.get_state(hub)["milp"] == {
+        "status": None,
+        "results": None,
+        "stale": False,
+    }
 
 
-def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(hub, other_hub, monkeypatch):
+def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(
+    hub, other_hub, monkeypatch
+):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
     ce.start_milp_job(hub, SETTINGS)
@@ -187,15 +258,23 @@ def test_a_second_job_is_refused_for_this_project_and_any_other_while_one_runs(h
     finish(hub, engine)
     engine2 = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine2)
-    assert ce.start_milp_job(other_hub, SETTINGS)["state"] == "running"      # the slot is free again
+    assert (
+        ce.start_milp_job(other_hub, SETTINGS)["state"] == "running"
+    )  # the slot is free again
     finish(other_hub)
     assert ce.milp_job_status(other_hub)["state"] == "done"
-    assert ce.milp_job_status(hub)["state"] == "done"                        # each project keeps its own record
+    assert (
+        ce.milp_job_status(hub)["state"] == "done"
+    )  # each project keeps its own record
 
 
 def test_the_job_refuses_settings_that_do_not_invest_and_bad_settings(hub, monkeypatch):
     monkeypatch.setattr(ce, "_milp_engine", FakeEngine())
-    for bad, match in (({"invest": False}, "invest"), ({"k": 0}, "k"), ({"profile": "nowhere"}, "nowhere")):
+    for bad, match in (
+        ({"invest": False}, "invest"),
+        ({"k": 0}, "k"),
+        ({"profile": "nowhere"}, "nowhere"),
+    ):
         with pytest.raises(HTTPException) as exc:
             ce.start_milp_job(hub, {**SETTINGS, **bad})
         assert exc.value.status_code == 422 and match in exc.value.detail
@@ -212,6 +291,7 @@ def test_a_failed_least_cost_run_frees_the_slot_and_leaves_no_record(hub, monkey
 
 
 # ── the least-cost run first, then a separate run directory ─────────────────
+
 
 def test_the_least_cost_run_is_made_first_when_there_is_none(hub, monkeypatch):
     engine = FakeEngine(iterations=1)
@@ -231,12 +311,20 @@ def test_the_summary_is_written_whole_never_truncated_in_place(hub, monkeypatch)
     from services import atomic_io
 
     atomic, real_atomic = [], atomic_io.atomic_write_text
-    monkeypatch.setattr(atomic_io, "atomic_write_text", lambda path, text, *a, **k: (
-        atomic.append(Path(path).name), real_atomic(path, text, *a, **k))[1])
+    monkeypatch.setattr(
+        atomic_io,
+        "atomic_write_text",
+        lambda path, text, *a, **k: (
+            atomic.append(Path(path).name),
+            real_atomic(path, text, *a, **k),
+        )[1],
+    )
     real_write = Path.write_text
 
     def write_text(self, *a, **k):
-        assert self.name != ce.MILP_SUMMARY_FILE, "the summary must not be truncated in place"
+        assert self.name != ce.MILP_SUMMARY_FILE, (
+            "the summary must not be truncated in place"
+        )
         return real_write(self, *a, **k)
 
     monkeypatch.setattr(Path, "write_text", write_text)
@@ -248,7 +336,9 @@ def test_the_summary_is_written_whole_never_truncated_in_place(hub, monkeypatch)
     assert ce.MILP_SUMMARY_FILE in atomic
 
 
-def test_a_fresh_least_cost_run_with_the_same_settings_is_reused_and_otherwise_rerun(hub, monkeypatch):
+def test_a_fresh_least_cost_run_with_the_same_settings_is_reused_and_otherwise_rerun(
+    hub, monkeypatch
+):
     ce.run(hub, SETTINGS)
     runs = []
     real_run = ce.run
@@ -270,8 +360,11 @@ def test_a_fresh_least_cost_run_with_the_same_settings_is_reused_and_otherwise_r
     assert len(runs) == 2
 
 
-def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub, monkeypatch):
+def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(
+    hub, monkeypatch
+):
     from gridspine.drivers import campus_study as cs
+
     ce.run(hub, SETTINGS)
     run = ce.campus_dir(hub) / "run"
     before = digests(run)
@@ -282,17 +375,29 @@ def test_the_job_writes_into_run_milp_and_never_touches_the_least_cost_files(hub
     assert digests(run) == before
     milp = ce.campus_dir(hub) / ce.MILP_SUBDIR
     assert engine.calls[0]["run_dir"] == milp
-    for name in (cs.INVESTMENT_CSV, cs.COST_CSV, cs.COMPLIANCE_INVESTED_CSV, cs.MILP_HISTORY_CSV,
-                 cs.MILP_COMPARISON_CSV, ce.MILP_SUMMARY_FILE):
+    for name in (
+        cs.INVESTMENT_CSV,
+        cs.COST_CSV,
+        cs.COMPLIANCE_INVESTED_CSV,
+        cs.MILP_HISTORY_CSV,
+        cs.MILP_COMPARISON_CSV,
+        ce.MILP_SUMMARY_FILE,
+    ):
         assert (milp / name).is_file(), name
     # the MILP buys from the library the least-cost run used, with its settings
     assert engine.calls[0]["library"] == milp / ce.USED_LIBRARY_FILE
-    assert (milp / ce.USED_LIBRARY_FILE).read_bytes() == (run / ce.USED_LIBRARY_FILE).read_bytes()
+    assert (milp / ce.USED_LIBRARY_FILE).read_bytes() == (
+        run / ce.USED_LIBRARY_FILE
+    ).read_bytes()
     kw = engine.calls[0]
-    assert kw["pf"] == 0.95 and kw["profile"] == "eu_rfg_dcc_ce" and kw["pcc_switchgear"] is True
+    assert (
+        kw["pf"] == 0.95
+        and kw["profile"] == "eu_rfg_dcc_ce"
+        and kw["pcc_switchgear"] is True
+    )
     assert kw["pcc_tap_control"] == "campus"
     assert kw["criteria"].margin == 0.2 and kw["criteria"].n_minus_1 is True
-    assert engine.netcdf_free is True                         # the thread never holds the NetCDF lock
+    assert engine.netcdf_free is True  # the thread never holds the NetCDF lock
 
 
 def test_the_operator_owned_pcc_switchgear_setting_reaches_the_milp(hub, monkeypatch):
@@ -313,6 +418,7 @@ def test_who_moves_the_pcc_taps_reaches_the_milp(hub, monkeypatch):
 
 # ── cancel ──────────────────────────────────────────────────────────────────
 
+
 def test_cancel_ends_the_job_as_cancelled_and_keeps_its_best_result(hub, monkeypatch):
     engine = FakeEngine(iterations=5)
     monkeypatch.setattr(ce, "_milp_engine", engine)
@@ -323,14 +429,23 @@ def test_cancel_ends_the_job_as_cancelled_and_keeps_its_best_result(hub, monkeyp
     assert out == {"state": "running", "cancelling": True}
     finish(hub, engine, steps=1)
     status = ce.milp_job_status(hub)
-    assert status["state"] == "cancelled" and status["stop"] == "cancelled" and status["iteration"] == 1
+    assert (
+        status["state"] == "cancelled"
+        and status["stop"] == "cancelled"
+        and status["iteration"] == 1
+    )
     milp = ce.get_state(hub)["milp"]
     assert milp["results"]["stop"] == "cancelled"
     assert milp["results"]["summary"]["iterations"] == 1
     c8 = milp["results"]["summary"]["c8_cost"]
-    assert milp["results"]["summary"]["milp_cost"] == pytest.approx(c8 - 1)         # the best so far
+    assert milp["results"]["summary"]["milp_cost"] == pytest.approx(
+        c8 - 1
+    )  # the best so far
     assert [r["iteration"] for r in milp["results"]["history"]] == [0, 1]
-    assert ce.cancel_milp_job(hub) == {"state": "cancelled", "cancelling": False}  # idempotent once ended
+    assert ce.cancel_milp_job(hub) == {
+        "state": "cancelled",
+        "cancelling": False,
+    }  # idempotent once ended
 
 
 def test_cancel_without_a_job_is_404(hub):
@@ -348,8 +463,11 @@ def test_a_failed_job_leaves_no_results_and_frees_the_slot(hub, monkeypatch):
     assert status["state"] == "failed" and "gave up" in status["error"]
     assert ce.get_state(hub)["milp"]["results"] is None
     from gridspine.drivers import campus_study as cs
+
     milp = ce.campus_dir(hub) / ce.MILP_SUBDIR
-    assert not (milp / cs.INVESTMENT_CSV).exists() and not (milp / cs.COST_CSV).exists()   # no half a result
+    assert (
+        not (milp / cs.INVESTMENT_CSV).exists() and not (milp / cs.COST_CSV).exists()
+    )  # no half a result
     engine2 = FakeEngine(iterations=1)
     monkeypatch.setattr(ce, "_milp_engine", engine2)
     assert ce.start_milp_job(hub, SETTINGS)["state"] == "running"
@@ -372,7 +490,10 @@ def test_a_new_job_clears_the_previous_results_until_it_has_its_own(hub, monkeyp
 
 # ── the state: results beside the least-cost ones, and staleness ────────────
 
-def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monkeypatch):
+
+def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(
+    hub, monkeypatch
+):
     engine = FakeEngine()
     monkeypatch.setattr(ce, "_milp_engine", engine)
     ce.start_milp_job(hub, SETTINGS)
@@ -383,16 +504,29 @@ def test_the_state_carries_the_milp_results_beside_the_least_cost_ones(hub, monk
     m = state["milp"]
     assert m["status"]["state"] == "done" and m["stale"] is False
     res = m["results"]
-    assert set(res) == {"investment", "cost", "compliance_invested", "history", "comparison", "summary",
-                        "fallback", "stop", "taps"}
-    assert res["taps"] == []             # plan C15: the tap table, empty: the drafted hub has no tap data
+    assert set(res) == {
+        "investment",
+        "cost",
+        "compliance_invested",
+        "history",
+        "comparison",
+        "summary",
+        "fallback",
+        "stop",
+        "taps",
+    }
+    assert (
+        res["taps"] == []
+    )  # plan C15: the tap table, empty: the drafted hub has no tap data
     assert res["investment"] and res["cost"] and res["compliance_invested"]
     assert [r["iteration"] for r in res["history"]] == [0, 1, 2]
     assert res["comparison"][0]["milp_choice"] == "1 x B"
     assert res["fallback"] is None and res["stop"] == "converged"
     assert res["summary"]["milp_cost"] == pytest.approx(res["summary"]["c8_cost"] - 2)
     # the least-cost results are still the least-cost run's
-    assert state["results"]["investment"] == ce._read_csv(ce.campus_dir(hub) / "run" / "campus_investment.csv")
+    assert state["results"]["investment"] == ce._read_csv(
+        ce.campus_dir(hub) / "run" / "campus_investment.csv"
+    )
 
 
 def test_a_fallback_reaches_the_state_with_its_reason(hub, monkeypatch):
@@ -401,7 +535,10 @@ def test_a_fallback_reaches_the_state_with_its_reason(hub, monkeypatch):
     ce.start_milp_job(hub, SETTINGS)
     finish(hub)
     res = ce.get_state(hub)["milp"]["results"]
-    assert res["fallback"] == "no AC-feasible point is cheaper than C8's" and res["summary"]["fallback"] is True
+    assert (
+        res["fallback"] == "no AC-feasible point is cheaper than C8's"
+        and res["summary"]["fallback"] is True
+    )
 
 
 @pytest.fixture
@@ -423,11 +560,14 @@ def test_the_milp_turns_stale_when_the_campus_changes(milp_done):
 
 def test_the_milp_turns_stale_when_the_library_changes(milp_done):
     from tests.test_campus_electrical_service import library_with, scaled_capex
+
     ce.save_library(milp_done, library_with(scaled_capex(2.0)))
     assert ce.get_state(milp_done)["milp"]["stale"] is True
 
 
-def test_the_milp_turns_stale_when_the_least_cost_run_is_made_again_with_other_settings(milp_done):
+def test_the_milp_turns_stale_when_the_least_cost_run_is_made_again_with_other_settings(
+    milp_done,
+):
     ce.run(milp_done, {**SETTINGS, "margin": 0.3})
     state = ce.get_state(milp_done)
     assert state["stale"] is False and state["milp"]["stale"] is True
@@ -438,11 +578,14 @@ def test_the_milp_stays_fresh_when_the_least_cost_run_is_made_again_alike(milp_d
     assert ce.get_state(milp_done)["milp"]["stale"] is False
 
 
-def test_the_milp_turns_stale_when_the_least_cost_run_is_made_again_alike_on_another_library(milp_done):
+def test_the_milp_turns_stale_when_the_least_cost_run_is_made_again_alike_on_another_library(
+    milp_done,
+):
     """The least-cost run is fresh again (made on the new library) and its
     settings are the job's: only the files the job was made from tell that
     the MILP bought from another library."""
     from tests.test_campus_electrical_service import library_with, scaled_capex
+
     ce.save_library(milp_done, library_with(scaled_capex(2.0)))
     ce.run(milp_done, SETTINGS)
     state = ce.get_state(milp_done)
@@ -458,16 +601,27 @@ def test_the_milp_job_refuses_a_project_of_another_kind(user_and_db):  # noqa: F
     import uuid
     from db.models import Project
     from services import gridspine_service as gs
+
     db, user = user_and_db
-    created = gs.create_study(db, user, "Planning Study", config={"hours": 24, "k": 1, "window": 24, "overlap": 0})
+    created = gs.create_study(
+        db,
+        user,
+        "Planning Study",
+        config={"hours": 24, "k": 1, "window": 24, "overlap": 0},
+    )
     study = db.get(Project, uuid.UUID(created["id"]))
-    for action in (lambda p: ce.start_milp_job(p, {}), ce.milp_job_status, ce.cancel_milp_job):
+    for action in (
+        lambda p: ce.start_milp_job(p, {}),
+        ce.milp_job_status,
+        ce.cancel_milp_job,
+    ):
         with pytest.raises(HTTPException) as exc:
             action(study)
         assert exc.value.status_code == 409
 
 
 # ── one real MILP on the mini hub ───────────────────────────────────────────
+
 
 def test_the_real_milp_runs_as_a_job_on_the_mini_hub(hub):
     t0 = time.time()
@@ -479,27 +633,47 @@ def test_the_real_milp_runs_as_a_job_on_the_mini_hub(hub):
     assert status["state"] == "done", status
     res = ce.get_state(hub)["milp"]["results"]
     assert res["stop"] in ("converged", "stalled", "delta_floor", "max_iter")
-    assert res["history"][0]["iteration"] == 0 and status["iteration"] == res["history"][-1]["iteration"]
+    assert (
+        res["history"][0]["iteration"] == 0
+        and status["iteration"] == res["history"][-1]["iteration"]
+    )
     assert res["summary"]["milp_cost"] <= res["summary"]["c8_cost"] + 1e-6
     # the default profile sets no Q band and no power-factor limit: those rows are unknown, never pass
-    new = [r for r in res["compliance_invested"] if r["check"] in ("pcc_q_band", "pcc_power_factor")]
+    new = [
+        r
+        for r in res["compliance_invested"]
+        if r["check"] in ("pcc_q_band", "pcc_power_factor")
+    ]
     assert len(new) == 2 and {r["status_with_measures"] for r in new} == {"unknown"}
     judged = [r for r in res["compliance_invested"] if r not in new]
     assert set(r["status_with_measures"] for r in judged) <= {"pass", "not_rated"}
-    print(f"\nreal MILP job on the mini hub: {elapsed:.1f} s, {status['iteration']} iteration(s), stop {res['stop']}")
+    print(
+        f"\nreal MILP job on the mini hub: {elapsed:.1f} s, {status['iteration']} iteration(s), stop {res['stop']}"
+    )
 
 
 # ── the copilot's read (campus_get_milp) ────────────────────────────────────
 
-def test_the_copilots_read_carries_the_status_the_summary_and_the_caveats(hub, monkeypatch):
+
+def test_the_copilots_read_carries_the_status_the_summary_and_the_caveats(
+    hub, monkeypatch
+):
     empty = ce.get_milp(hub)
-    assert empty["status"] is None and empty["summary"] is None and empty["stale"] is False
+    assert (
+        empty["status"] is None and empty["summary"] is None and empty["stale"] is False
+    )
     engine = FakeEngine(iterations=2)
     monkeypatch.setattr(ce, "_milp_engine", engine)
     ce.start_milp_job(hub, SETTINGS)
     finish(hub, engine)
     out = ce.get_milp(hub)
     assert out["status"]["state"] == "done" and "thread" not in out["status"]
-    assert out["summary"]["iterations"] == 1 and out["stop"] == "converged" and out["fallback"] is None
+    assert (
+        out["summary"]["iterations"] == 1
+        and out["stop"] == "converged"
+        and out["fallback"] is None
+    )
     assert out["comparison"][0]["milp_choice"] == "1 x B" and out["stale"] is False
-    assert any("inverter" in n for n in out["notes"]) and any("reference values, not quotes" in n for n in out["notes"])
+    assert any("inverter" in n for n in out["notes"]) and any(
+        "reference values, not quotes" in n for n in out["notes"]
+    )

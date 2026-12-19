@@ -33,6 +33,7 @@ reaches `max_solves`. At budget_solves 2 it solves `base` alone, stops at
 `n1_generation`, flags `budget_exhausted` and selects nothing. The mutation
 lifts the budget to 10: every scenario runs and `n1_generation` is selected.
 """
+
 import pytest
 
 from services import chat_tools
@@ -46,8 +47,8 @@ HOURS_PER_YEAR = 8760.0
 Q_BASE, Q_PEAKER, Q_SPARE = 0.05, 0.10, 0.05
 PEAKER_MC, SPARE_MC = 300.0, 180.0
 LOAD_MW, BASE_MW = 100.0, 60.0
-STAGES = ['apply_pack', 'ens_solve', 'redundancy', 'mc_certify']
-MC = {'draws': 200, 'seed': 7}
+STAGES = ["apply_pack", "ens_solve", "redundancy", "mc_certify"]
+MC = {"draws": 200, "seed": 7}
 
 
 def ens_plan_lole() -> float:
@@ -61,62 +62,89 @@ def finalist_lole() -> float:
 
 
 def certify(seam, target_lole_h: float, **extra) -> dict:
-    return run_study(seam, islanded_certify_network(), stages=STAGES,
-                     pack_overrides={'ens_cap_permyriad': 2000, 'target_lole_h': target_lole_h},
-                     mc=MC, **extra)
+    return run_study(
+        seam,
+        islanded_certify_network(),
+        stages=STAGES,
+        pack_overrides={"ens_cap_permyriad": 2000, "target_lole_h": target_lole_h},
+        mc=MC,
+        **extra,
+    )
 
 
 def test_the_certification_oracle_by_hand():
     assert ens_plan_lole() == pytest.approx(1270.2)
     assert finalist_lole() == pytest.approx(479.61)
-    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=3.0)[0] == 'fail'
-    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=ens_plan_lole())[0] == 'inconclusive'
-    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=HOURS_PER_YEAR)[0] == 'pass'
+    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=3.0)[0] == "fail"
+    assert (
+        certification_verdict(lole_ci=(1155.0, 1414.0), target_h=ens_plan_lole())[0]
+        == "inconclusive"
+    )
+    assert (
+        certification_verdict(lole_ci=(1155.0, 1414.0), target_h=HOURS_PER_YEAR)[0]
+        == "pass"
+    )
 
 
-@pytest.mark.parametrize('target, verdict', [(3.0, 'fail'), (round(ens_plan_lole(), 1), 'inconclusive'),
-                                             (HOURS_PER_YEAR, 'pass')],
-                         ids=['fail_3h', 'inconclusive_copt', 'pass_8760h'])
-def test_certification_covers_the_ens_plan_and_the_finalist_is_disclosed_uncertified(seam, target, verdict):
+@pytest.mark.parametrize(
+    "target, verdict",
+    [
+        (3.0, "fail"),
+        (round(ens_plan_lole(), 1), "inconclusive"),
+        (HOURS_PER_YEAR, "pass"),
+    ],
+    ids=["fail_3h", "inconclusive_copt", "pass_8760h"],
+)
+def test_certification_covers_the_ens_plan_and_the_finalist_is_disclosed_uncertified(
+    seam, target, verdict
+):
     sections = certify(seam, target)
-    cert = sections['certification']
-    assert cert['status'] == 'ok', cert
-    p = cert['payload']
-    assert p['horizon_years'] == 1.0
-    assert p['target_lole_h_per_horizon'] == pytest.approx(target * p['horizon_years'])
-    lo, hi = p['lole_ci']
+    cert = sections["certification"]
+    assert cert["status"] == "ok", cert
+    p = cert["payload"]
+    assert p["horizon_years"] == 1.0
+    assert p["target_lole_h_per_horizon"] == pytest.approx(target * p["horizon_years"])
+    lo, hi = p["lole_ci"]
     # The ENS plan's two-unit LOLE is inside the CI; the finalist's three-unit LOLE is not.
-    assert lo <= ens_plan_lole() <= hi, p['lole_ci']
-    assert not lo <= finalist_lole() <= hi, p['lole_ci']
-    expected = 'pass' if hi <= target else 'fail' if lo > target else 'inconclusive'
-    assert (p['verdict'], expected) == (verdict, verdict)
-    report = chat_tools.get_adequacy_results('eh_reference_design')
-    assert (report.get('result') or report)['certified'] is (verdict == 'pass')
+    assert lo <= ens_plan_lole() <= hi, p["lole_ci"]
+    assert not lo <= finalist_lole() <= hi, p["lole_ci"]
+    expected = "pass" if hi <= target else "fail" if lo > target else "inconclusive"
+    assert (p["verdict"], expected) == (verdict, verdict)
+    report = chat_tools.get_adequacy_results("eh_reference_design")
+    assert (report.get("result") or report)["certified"] is (verdict == "pass")
 
-    table = chat_tools.get_adequacy_results('eh_redundancy')
-    assert table['finalists_mc_certified'] is False
-    assert 'not each finalist' in table['finalists_mc_note']
-    selected = table['selection']['selected']
-    assert table['selection']['selected_id'] == 'n1_generation'
-    [spare] = selected['applied']
-    assert spare['name'] == 'eh_spare_gen' and spare['marginal_cost'] == SPARE_MC
-    base_cost = next(o['cost_at_target_eur'] for o in table['options'] if o['scenario_id'] == 'base')
+    table = chat_tools.get_adequacy_results("eh_redundancy")
+    assert table["finalists_mc_certified"] is False
+    assert "not each finalist" in table["finalists_mc_note"]
+    selected = table["selection"]["selected"]
+    assert table["selection"]["selected_id"] == "n1_generation"
+    [spare] = selected["applied"]
+    assert spare["name"] == "eh_spare_gen" and spare["marginal_cost"] == SPARE_MC
+    base_cost = next(
+        o["cost_at_target_eur"] for o in table["options"] if o["scenario_id"] == "base"
+    )
     spare_mw = LOAD_MW - BASE_MW
-    assert selected['cost_at_target_eur'] == pytest.approx(
-        base_cost - (PEAKER_MC - SPARE_MC) * spare_mw * HOURS_PER_YEAR
-        + spare_mw * spare['annualised_cost_eur_per_mw_yr'], rel=1e-9)
+    assert selected["cost_at_target_eur"] == pytest.approx(
+        base_cost
+        - (PEAKER_MC - SPARE_MC) * spare_mw * HOURS_PER_YEAR
+        + spare_mw * spare["annualised_cost_eur_per_mw_yr"],
+        rel=1e-9,
+    )
 
 
-@pytest.mark.parametrize('budget', [2, 10], ids=['budget_2', 'budget_10'])
+@pytest.mark.parametrize("budget", [2, 10], ids=["budget_2", "budget_10"])
 def test_a_redundancy_compare_cut_by_the_budget_selects_nothing(seam, budget):
     certify(seam, 3.0, budget_solves=budget)
-    table = chat_tools.get_adequacy_results('eh_redundancy')
+    table = chat_tools.get_adequacy_results("eh_redundancy")
     if budget == 2:
-        assert table['solves_attempted'] == budget - 1
-        assert table['budget_exhausted'] is True
-        assert [o['scenario_id'] for o in table['options']] == ['base']
-        assert table['selection'] is None
-        assert table['selection_error'] == 'budget_solves exhausted before every option was solved'
+        assert table["solves_attempted"] == budget - 1
+        assert table["budget_exhausted"] is True
+        assert [o["scenario_id"] for o in table["options"]] == ["base"]
+        assert table["selection"] is None
+        assert (
+            table["selection_error"]
+            == "budget_solves exhausted before every option was solved"
+        )
     else:
-        assert table['budget_exhausted'] is False
-        assert table['selection']['selected_id'] == 'n1_generation'
+        assert table["budget_exhausted"] is False
+        assert table["selection"]["selected_id"] == "n1_generation"

@@ -4,6 +4,7 @@ computed ON DEMAND from the current network — no solve required, zero LP
 solves involved. 204 when the network has no occurrence-bearing electrical
 generators (nothing to convolve).
 """
+
 from __future__ import annotations
 
 import copy
@@ -49,7 +50,7 @@ def test_endpoint_serves_metrics_and_ranked_modes():
     names = [r["name"] for r in out["per_mode"]]
     assert set(names) == {"thermal1", "thermal2"}
     assert out["fleet"]["units"] == 2
-    assert out["fleet"]["must_take"] == 1          # the wind farm
+    assert out["fleet"]["must_take"] == 1  # the wind farm
     # Phase 12c-pre: no unit carries a profile into the fleet here, so the
     # disclosure is empty and the sentence absent — the shape is present.
     assert out["fleet"]["profile_units"] == []
@@ -58,8 +59,10 @@ def test_endpoint_serves_metrics_and_ranked_modes():
     # VoLL comes from the live solver config; default config has voll=0 →
     # the € fields are not priced (None, never €0: template-e2e 08, GK B Q1),
     # ΔEUE still ranks, and the payload says VOLL is not set.
-    assert all(r["criticality_eur_per_year"] is None and r["severity_eur"] is None
-               for r in out["per_mode"])
+    assert all(
+        r["criticality_eur_per_year"] is None and r["severity_eur"] is None
+        for r in out["per_mode"]
+    )
     assert all(r["delta_eue_mwh"] is not None for r in out["per_mode"])
     # The configured value, as before: the FMEA tab's "unpriced ranking"
     # warning reads it.
@@ -77,7 +80,9 @@ def test_a_set_voll_prices_the_modes():
     try:
         out = R.get_copt()
         assert out["voll_eur_per_mwh"] == 1000.0
-        assert all(isinstance(r["criticality_eur_per_year"], float) for r in out["per_mode"])
+        assert all(
+            isinstance(r["criticality_eur_per_year"], float) for r in out["per_mode"]
+        )
         assert not [a for a in out["assumptions"] if a["key"] == "voll"]
     finally:
         PyPSAService.get_solver_state()["solver_config"].voll = 0.0
@@ -100,22 +105,32 @@ def test_the_worksheet_prices_and_ranks_sweep_rows_only_with_a_voll():
     from services.adequacy.copt_endpoint import build_fmea_modes_payload
 
     def sweep_row(mode_id, criticality):
-        return {"failure_mode": {"mode_id": mode_id, "severity_eur": criticality,
-                                 "criticality_eur_per_year": criticality},
-                "delta_eue_mwh": 1.0}
+        return {
+            "failure_mode": {
+                "mode_id": mode_id,
+                "severity_eur": criticality,
+                "criticality_eur_per_year": criticality,
+            },
+            "delta_eue_mwh": 1.0,
+        }
 
-    sweep = {"status": "done",
-             "rows": [sweep_row("A_low", 5.0), sweep_row("Z_high", 5e9)]}
+    sweep = {
+        "status": "done",
+        "rows": [sweep_row("A_low", 5.0), sweep_row("Z_high", 5e9)],
+    }
     cfg = copy.copy(PyPSAService.get_solver_state()["solver_config"])
 
     def modes(voll):
         cfg.voll = voll
-        return build_fmea_modes_payload(_network(), cfg, sweep_record=sweep,
-                                        get_lock=PyPSAService.get_lock)["per_mode"]
+        return build_fmea_modes_payload(
+            _network(), cfg, sweep_record=sweep, get_lock=PyPSAService.get_lock
+        )["per_mode"]
 
     priced = modes(1000.0)
     assert priced[0]["mode_id"] == "Z_high"
     assert all(isinstance(r["criticality_eur_per_year"], float) for r in priced)
     unpriced = modes(0.0)
-    assert all(r["criticality_eur_per_year"] is None and r["severity_eur"] is None
-               for r in unpriced)
+    assert all(
+        r["criticality_eur_per_year"] is None and r["severity_eur"] is None
+        for r in unpriced
+    )

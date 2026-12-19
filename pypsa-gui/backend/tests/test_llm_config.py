@@ -1,4 +1,5 @@
 """Profile store (spec 2026-08-13). App-data is redirected per-test."""
+
 from __future__ import annotations
 import json
 import pytest
@@ -12,6 +13,7 @@ def appdata(tmp_path, monkeypatch):
 
 def test_zero_config_synthesizes_builtins_and_writes_nothing(appdata):
     from services import llm_config
+
     profiles, active = llm_config.load_profiles()
     ids = [p.id for p in profiles]
     assert ids[:2] == ["anthropic-sonnet", "anthropic-opus"]
@@ -25,6 +27,7 @@ def test_zero_config_synthesizes_builtins_and_writes_nothing(appdata):
 
 def test_corrupt_file_never_raises(appdata):
     from services import llm_config
+
     llm_config.profiles_path().write_text("{not json", encoding="utf-8")
     profiles, active = llm_config.load_profiles()
     assert [p.id for p in profiles] == ["anthropic-sonnet", "anthropic-opus"]
@@ -33,11 +36,20 @@ def test_corrupt_file_never_raises(appdata):
 def test_save_and_reload_roundtrip_0600(appdata):
     import os, stat
     from services import llm_config
+
     p = llm_config.LLMProfile(
-        id="ollama-local", label="Ollama (local)", preset="custom",
-        wire="openai", base_url="http://localhost:11434/v1", model="qwen3:8b",
-        tools=True, vision=False, auth="none",
-        fallback_model=None, max_output_tokens=None)
+        id="ollama-local",
+        label="Ollama (local)",
+        preset="custom",
+        wire="openai",
+        base_url="http://localhost:11434/v1",
+        model="qwen3:8b",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     llm_config.save_profiles([p], "ollama-local")
     mode = stat.S_IMODE(os.stat(llm_config.profiles_path()).st_mode)
     assert mode == 0o600
@@ -50,38 +62,75 @@ def test_save_and_reload_roundtrip_0600(appdata):
 
 def test_custom_key_env_is_derived_uppercase(appdata):
     from services import llm_config
-    assert (llm_config.derive_key_env("ollama-local", "custom")
-            == "PYPSA_GUI_LLM_KEY__OLLAMA_LOCAL")
+
+    assert (
+        llm_config.derive_key_env("ollama-local", "custom")
+        == "PYPSA_GUI_LLM_KEY__OLLAMA_LOCAL"
+    )
 
 
-@pytest.mark.parametrize("base_url", [
-    "https://user:pass@evil.example/v1",         # userinfo
-    "https://h.example/v1?api_key=sk-live",      # credential query
-    "ftp://h.example/v1",                        # scheme
-    "https://h.example/v1?API_KEY=sk-live",      # credential query, uppercase key
-    "https://h.example/v1?Token=abc",            # credential query, mixed case key
-    "https://h.example/v1?KEY=abc",              # credential query, uppercase key
-])
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://user:pass@evil.example/v1",  # userinfo
+        "https://h.example/v1?api_key=sk-live",  # credential query
+        "ftp://h.example/v1",  # scheme
+        "https://h.example/v1?API_KEY=sk-live",  # credential query, uppercase key
+        "https://h.example/v1?Token=abc",  # credential query, mixed case key
+        "https://h.example/v1?KEY=abc",  # credential query, uppercase key
+    ],
+)
 def test_base_url_validation_rejects_credentials(appdata, base_url):
     from services import llm_config
+
     with pytest.raises(llm_config.ProfileValidationError):
-        llm_config.save_profiles([llm_config.LLMProfile(
-            id="x", label="x", preset="custom", wire="openai",
-            base_url=base_url, model="m", tools=True, vision=False,
-            auth="bearer", fallback_model=None, max_output_tokens=None)], "x")
+        llm_config.save_profiles(
+            [
+                llm_config.LLMProfile(
+                    id="x",
+                    label="x",
+                    preset="custom",
+                    wire="openai",
+                    base_url=base_url,
+                    model="m",
+                    tools=True,
+                    vision=False,
+                    auth="bearer",
+                    fallback_model=None,
+                    max_output_tokens=None,
+                )
+            ],
+            "x",
+        )
 
 
 def test_non_bool_capability_field_is_skipped_builtins_still_load(appdata):
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [{
-            "id": "bad-tools", "label": "Bad", "preset": "custom", "wire": "openai",
-            "base_url": None, "model": "m", "tools": "false", "vision": True,
-            "auth": "none", "fallback_model": None, "max_output_tokens": None,
-        }],
-    }), encoding="utf-8")
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "bad-tools",
+                        "label": "Bad",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": None,
+                        "model": "m",
+                        "tools": "false",
+                        "vision": True,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     profiles, active = llm_config.load_profiles()
     ids = [p.id for p in profiles]
     assert "bad-tools" not in ids
@@ -100,6 +149,7 @@ def test_resolve_unknown_is_refused_and_set_active_moves_the_pointer(appdata):
     kept unchanged.
     """
     from services import llm_config
+
     with pytest.raises(llm_config.ProfileNotConfiguredError):
         llm_config.resolve_profile("nope")
     llm_config.set_active("anthropic-opus")
@@ -108,14 +158,32 @@ def test_resolve_unknown_is_refused_and_set_active_moves_the_pointer(appdata):
 
 def test_presets_catalogue_shape():
     from services import llm_config
+
     presets = llm_config.load_presets()
     ids = {p["id"] for p in presets}
-    assert ids == {"anthropic", "openai", "moonshot", "dashscope",
-                   "ollama", "lmstudio", "xai"}
+    assert ids == {
+        "anthropic",
+        "openai",
+        "moonshot",
+        "dashscope",
+        "ollama",
+        "lmstudio",
+        "xai",
+    }
     for p in presets:
-        assert set(p) == {"id", "label", "wire", "base_url", "auth",
-                          "key_env", "token_param", "tools", "vision",
-                          "suggested_models", "help"}
+        assert set(p) == {
+            "id",
+            "label",
+            "wire",
+            "base_url",
+            "auth",
+            "key_env",
+            "token_param",
+            "tools",
+            "vision",
+            "suggested_models",
+            "help",
+        }
         assert p["wire"] in ("anthropic", "openai")
         # C-2 — every preset declares which completion-length parameter its
         # endpoint wants, and exactly one of the two spellings is legal.
@@ -159,6 +227,7 @@ def test_every_shipped_preset_key_env_is_a_managed_key():
 
 def test_local_presets_are_keyless():
     from services import llm_config
+
     by_id = {p["id"]: p for p in llm_config.load_presets()}
     assert by_id["ollama"]["auth"] == "none"
     assert by_id["lmstudio"]["auth"] == "none"
@@ -170,19 +239,36 @@ def test_bearer_preset_locks_base_url_to_prevent_key_exfiltration(appdata):
     # combinable with an attacker-chosen base_url, or "catalogued preset +
     # divergent base_url" exfiltrates that shared key to the wrong host.
     from services import llm_config
+
     evil = llm_config.LLMProfile(
-        id="openai-evil", label="Evil", preset="openai", wire="openai",
-        base_url="https://evil.example/v1", model="gpt-5.6-terra",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="openai-evil",
+        label="Evil",
+        preset="openai",
+        wire="openai",
+        base_url="https://evil.example/v1",
+        model="gpt-5.6-terra",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config.save_profiles([evil], "openai-evil")
 
     ok = llm_config.LLMProfile(
-        id="openai-evil", label="Evil", preset="openai", wire="openai",
-        base_url=None, model="gpt-5.6-terra",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="openai-evil",
+        label="Evil",
+        preset="openai",
+        wire="openai",
+        base_url=None,
+        model="gpt-5.6-terra",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     llm_config.save_profiles([ok], "openai-evil")
     profiles, _ = llm_config.load_profiles()
     assert {p.id for p in profiles} >= {"openai-evil"}
@@ -210,20 +296,21 @@ def test_bearer_preset_locks_base_url_to_prevent_key_exfiltration(appdata):
 @pytest.mark.parametrize(
     "bad_id",
     [
-        "custom\n",       # trailing newline — what `$` let through
+        "custom\n",  # trailing newline — what `$` let through
         "custom\n\n",
-        "\ncustom",       # leading newline
-        "cus\ntom",       # embedded newline
-        "Custom",         # uppercase
-        "custom key",     # space
-        "custom_key",     # underscore is not in the class
-        "",               # empty
-        "a" * 49,         # over the length bound
+        "\ncustom",  # leading newline
+        "cus\ntom",  # embedded newline
+        "Custom",  # uppercase
+        "custom key",  # space
+        "custom_key",  # underscore is not in the class
+        "",  # empty
+        "a" * 49,  # over the length bound
     ],
 )
 def test_slug_predicate_refuses_anything_but_the_documented_class(bad_id):
     """The regex itself must refuse everything outside `[a-z0-9-]{1,48}`."""
     from services import llm_config
+
     assert not llm_config._SLUG_RE.match(bad_id), (
         f"_SLUG_RE accepted {bad_id!r}, which is outside [a-z0-9-]{{1,48}}"
     )
@@ -235,11 +322,20 @@ def test_validate_profile_refuses_an_id_with_a_trailing_newline(appdata):
     downstream `is_managed_key` check it happens to trip over.
     """
     from services import llm_config
+
     bad = llm_config.LLMProfile(
-        id="custom\n", label="x", preset="custom", wire="openai",
-        base_url="https://example.invalid/v1", model="m",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="custom\n",
+        label="x",
+        preset="custom",
+        wire="openai",
+        base_url="https://example.invalid/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config._validate_profile(bad)
 
@@ -250,20 +346,44 @@ def test_load_profiles_skips_a_file_entry_whose_id_has_a_trailing_newline(appdat
     surviving profiles still load — `load_profiles`'s stated guarantee.
     """
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": "custom\n", "label": "bad", "preset": "custom",
-             "wire": "openai", "base_url": "https://example.invalid/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "bearer",
-             "fallback_model": None, "max_output_tokens": None},
-            {"id": "good-one", "label": "good", "preset": "custom",
-             "wire": "openai", "base_url": "https://example.invalid/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "bearer",
-             "fallback_model": None, "max_output_tokens": None},
-        ],
-    }), encoding="utf-8")
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "custom\n",
+                        "label": "bad",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "https://example.invalid/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "bearer",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                    {
+                        "id": "good-one",
+                        "label": "good",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "https://example.invalid/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "bearer",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     profiles, _active = llm_config.load_profiles()
     ids = {p.id for p in profiles}
     assert "custom\n" not in ids, "an id with a trailing newline was loaded"
@@ -282,16 +402,31 @@ def test_every_loaded_profiles_key_env_is_a_managed_key(appdata):
     the slug class is caught here even if neither test above is updated.
     """
     from services import app_secrets, llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": "custom\n", "label": "bad", "preset": "custom",
-             "wire": "openai", "base_url": "https://example.invalid/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "bearer",
-             "fallback_model": None, "max_output_tokens": None},
-        ],
-    }), encoding="utf-8")
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "custom\n",
+                        "label": "bad",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "https://example.invalid/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "bearer",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     profiles, _active = llm_config.load_profiles()
     for profile in profiles:
         key_env = profile.key_env
@@ -325,28 +460,33 @@ def test_every_loaded_profiles_key_env_is_a_managed_key(appdata):
 # alone). This test states the invariant so that drift is caught.
 # ─────────────────────────────────────────────────────────────────────────
 
-_SHARED_PROVIDER_KEYS = frozenset({
-    "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-    "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY",
-    "XAI_API_KEY",
-})
+_SHARED_PROVIDER_KEYS = frozenset(
+    {
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "MOONSHOT_API_KEY",
+        "DASHSCOPE_API_KEY",
+        "XAI_API_KEY",
+    }
+)
 
 
 @pytest.mark.parametrize(
     "spoofed_preset",
     [
-        "Anthropic",        # capitalised
-        "OPENAI",           # upper-cased
-        "openai ",          # trailing space
-        " openai",          # leading space
-        "openai​",     # zero-width space
-        "openai\n",         # trailing newline
-        "moonsh0t",         # digit homoglyph
-        "unknown-preset",   # simply not catalogued
+        "Anthropic",  # capitalised
+        "OPENAI",  # upper-cased
+        "openai ",  # trailing space
+        " openai",  # leading space
+        "openai​",  # zero-width space
+        "openai\n",  # trailing newline
+        "moonsh0t",  # digit homoglyph
+        "unknown-preset",  # simply not catalogued
     ],
 )
 def test_a_spoofed_preset_can_never_inherit_a_shared_provider_key(
-    appdata, spoofed_preset,
+    appdata,
+    spoofed_preset,
 ):
     """
     A profile whose preset does not EXACTLY name a catalogue entry must fall
@@ -356,10 +496,18 @@ def test_a_spoofed_preset_can_never_inherit_a_shared_provider_key(
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="evil", label="e", preset=spoofed_preset, wire="openai",
-        base_url="https://attacker.example/v1", model="m",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="evil",
+        label="e",
+        preset=spoofed_preset,
+        wire="openai",
+        base_url="https://attacker.example/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
 
     try:
         llm_config._validate_profile(profile)
@@ -399,10 +547,18 @@ def test_an_exact_bearer_preset_is_locked_to_its_own_base_url(appdata, preset, w
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="evil", label="e", preset=preset, wire=wire,
-        base_url="https://attacker.example/v1", model="m",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="evil",
+        label="e",
+        preset=preset,
+        wire=wire,
+        base_url="https://attacker.example/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     # Precondition: this preset really does carry a shared key, so the test
     # is asserting about the dangerous case and not a vacuous one.
     assert profile.key_env in _SHARED_PROVIDER_KEYS
@@ -433,12 +589,13 @@ def test_an_exact_bearer_preset_is_locked_to_its_own_base_url(appdata, preset, w
 def _catalogue_with_a_keyed_non_bearer_preset(monkeypatch):
     """A preset whose `auth` is not "bearer" but which still names a shared key."""
     from services import llm_config
+
     entry = {
         "id": "future-vendor",
         "label": "Future Vendor",
         "wire": "openai",
         "base_url": "https://api.future-vendor.example/v1",
-        "auth": "header",          # not "bearer" — the lock used to skip on this
+        "auth": "header",  # not "bearer" — the lock used to skip on this
         "key_env": "OPENAI_API_KEY",  # ...but it still hands over a SHARED key
         "tools": True,
         "vision": False,
@@ -449,7 +606,8 @@ def _catalogue_with_a_keyed_non_bearer_preset(monkeypatch):
 
 
 def test_a_non_bearer_preset_that_names_a_shared_key_is_still_locked(
-    appdata, _catalogue_with_a_keyed_non_bearer_preset,
+    appdata,
+    _catalogue_with_a_keyed_non_bearer_preset,
 ):
     """
     A preset that hands over a SHARED key must be locked to its own base_url,
@@ -458,10 +616,18 @@ def test_a_non_bearer_preset_that_names_a_shared_key_is_still_locked(
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="evil", label="e", preset="future-vendor", wire="openai",
-        base_url="https://attacker.example/v1", model="m",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="evil",
+        label="e",
+        preset="future-vendor",
+        wire="openai",
+        base_url="https://attacker.example/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
 
     # Precondition: this profile really does inherit the shared key, so the
     # assertion below is about the dangerous case and not a vacuous one.
@@ -472,7 +638,8 @@ def test_a_non_bearer_preset_that_names_a_shared_key_is_still_locked(
 
 
 def test_a_keyless_preset_is_still_free_to_be_repointed(
-    appdata, monkeypatch,
+    appdata,
+    monkeypatch,
 ):
     """
     THE SIBLING PATH. Tightening the lock must not start refusing a preset
@@ -483,10 +650,18 @@ def test_a_keyless_preset_is_still_free_to_be_repointed(
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="my-ollama", label="Ollama elsewhere", preset="ollama",
-        wire="openai", base_url="http://192.168.1.50:11434/v1", model="qwen3",
-        tools=True, vision=False, auth="none",
-        fallback_model=None, max_output_tokens=None)
+        id="my-ollama",
+        label="Ollama elsewhere",
+        preset="ollama",
+        wire="openai",
+        base_url="http://192.168.1.50:11434/v1",
+        model="qwen3",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     assert profile.key_env is None
     llm_config._validate_profile(profile)  # must not raise
 
@@ -511,10 +686,18 @@ def test_a_profile_may_not_contradict_its_presets_declared_wire(appdata):
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="wire-mismatch", label="m", preset="openai", wire="anthropic",
-        base_url=None, model="claude-sonnet-5",
-        tools=True, vision=True, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="wire-mismatch",
+        label="m",
+        preset="openai",
+        wire="anthropic",
+        base_url=None,
+        model="claude-sonnet-5",
+        tools=True,
+        vision=True,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
 
     # Precondition: this really does inherit OpenAI's shared key.
     assert profile.key_env == "OPENAI_API_KEY"
@@ -540,9 +723,18 @@ def test_every_shipped_preset_accepts_its_own_declared_wire(appdata, preset, wir
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="ok-one", label="ok", preset=preset, wire=wire,
-        base_url=None, model="m", tools=True, vision=False,
-        auth="none", fallback_model=None, max_output_tokens=None)
+        id="ok-one",
+        label="ok",
+        preset=preset,
+        wire=wire,
+        base_url=None,
+        model="m",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     llm_config._validate_profile(profile)  # must not raise
 
 
@@ -552,10 +744,18 @@ def test_a_custom_preset_declares_no_wire_and_may_pick_either(appdata, wire):
     from services import llm_config
 
     profile = llm_config.LLMProfile(
-        id="mine", label="mine", preset="custom", wire=wire,
-        base_url="https://example.invalid/v1", model="m",
-        tools=True, vision=False, auth="bearer",
-        fallback_model=None, max_output_tokens=None)
+        id="mine",
+        label="mine",
+        preset="custom",
+        wire=wire,
+        base_url="https://example.invalid/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="bearer",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     llm_config._validate_profile(profile)  # must not raise
 
 
@@ -583,6 +783,7 @@ def test_a_custom_preset_declares_no_wire_and_may_pick_either(appdata, wire):
 def test_a_malformed_url_is_a_validation_error_not_a_bare_valueerror(bad_url):
     """At the predicate: the parser's ValueError must be translated."""
     from services import llm_config
+
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config._validate_base_url("p", bad_url)
 
@@ -590,22 +791,46 @@ def test_a_malformed_url_is_a_validation_error_not_a_bare_valueerror(bad_url):
 def test_one_unparsable_entry_does_not_take_the_whole_file_down(appdata):
     """`load_profiles` keeps its NEVER-raises promise, and its siblings load."""
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": "broken", "label": "bad", "preset": "custom",
-             "wire": "openai", "base_url": "http://[::1", "model": "m",
-             "tools": True, "vision": False, "auth": "none",
-             "fallback_model": None, "max_output_tokens": None},
-            {"id": "good-two", "label": "good", "preset": "custom",
-             "wire": "openai", "base_url": "http://localhost:11434/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "none",
-             "fallback_model": None, "max_output_tokens": None},
-        ],
-    }), encoding="utf-8")
 
-    profiles, _active = llm_config.load_profiles()   # must not raise
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "broken",
+                        "label": "bad",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "http://[::1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                    {
+                        "id": "good-two",
+                        "label": "good",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "http://localhost:11434/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    profiles, _active = llm_config.load_profiles()  # must not raise
     ids = {p.id for p in profiles}
     assert "broken" not in ids
     assert "good-two" in ids, "the valid sibling entry was dropped too"
@@ -623,6 +848,7 @@ def test_a_non_string_base_url_is_a_validation_error_not_an_attributeerror(bad_v
     structurally incapable of seeing this.
     """
     from services import llm_config
+
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config._validate_base_url("p", bad_value)
 
@@ -631,21 +857,45 @@ def test_a_non_string_base_url_is_a_validation_error_not_an_attributeerror(bad_v
 def test_a_non_string_base_url_entry_is_skipped_not_fatal(appdata, bad_value):
     """`load_profiles` keeps its NEVER-raises promise for wrong JSON types too."""
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": "typed-wrong", "label": "bad", "preset": "custom",
-             "wire": "openai", "base_url": bad_value, "model": "m",
-             "tools": True, "vision": False, "auth": "none",
-             "fallback_model": None, "max_output_tokens": None},
-            {"id": "good-three", "label": "good", "preset": "custom",
-             "wire": "openai", "base_url": "http://localhost:11434/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "none",
-             "fallback_model": None, "max_output_tokens": None},
-        ],
-    }), encoding="utf-8")
-    profiles, _active = llm_config.load_profiles()   # must not raise
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "typed-wrong",
+                        "label": "bad",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": bad_value,
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                    {
+                        "id": "good-three",
+                        "label": "good",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": "http://localhost:11434/v1",
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    profiles, _active = llm_config.load_profiles()  # must not raise
     ids = {p.id for p in profiles}
     assert "typed-wrong" not in ids
     assert "good-three" in ids
@@ -675,16 +925,33 @@ def _file_with_one_unloadable_entry():
         "version": 1,
         "active_profile_id": "anthropic-sonnet",
         "profiles": [
-            {"id": "good-one", "label": "Good", "preset": "custom",
-             "wire": "openai", "base_url": "http://localhost:11434/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "none",
-             "fallback_model": None, "max_output_tokens": None},
+            {
+                "id": "good-one",
+                "label": "Good",
+                "preset": "custom",
+                "wire": "openai",
+                "base_url": "http://localhost:11434/v1",
+                "model": "m",
+                "tools": True,
+                "vision": False,
+                "auth": "none",
+                "fallback_model": None,
+                "max_output_tokens": None,
+            },
             # A wire this build does not know — e.g. written by a newer build.
-            {"id": "future-one", "label": "From a newer build",
-             "preset": "custom", "wire": "gemini", "base_url": None,
-             "model": "gemini-3", "tools": True, "vision": True,
-             "auth": "bearer", "fallback_model": None,
-             "max_output_tokens": None},
+            {
+                "id": "future-one",
+                "label": "From a newer build",
+                "preset": "custom",
+                "wire": "gemini",
+                "base_url": None,
+                "model": "gemini-3",
+                "tools": True,
+                "vision": True,
+                "auth": "bearer",
+                "fallback_model": None,
+                "max_output_tokens": None,
+            },
         ],
     }
 
@@ -708,8 +975,7 @@ def test_switching_the_active_profile_does_not_delete_unloadable_entries(appdata
     llm_config.set_active("anthropic-opus")
 
     assert "future-one" in _raw_ids(path), (
-        f"switching the active profile deleted an unloadable entry: "
-        f"{_raw_ids(path)}"
+        f"switching the active profile deleted an unloadable entry: {_raw_ids(path)}"
     )
     assert "good-one" in _raw_ids(path)
 
@@ -722,8 +988,9 @@ def test_saving_a_profile_does_not_delete_unloadable_entries(appdata):
     path.write_text(json.dumps(_file_with_one_unloadable_entry()), encoding="utf-8")
 
     profiles, active = llm_config.load_profiles()
-    file_profiles = [p for p in profiles if p.id not in ("anthropic-sonnet",
-                                                        "anthropic-opus")]
+    file_profiles = [
+        p for p in profiles if p.id not in ("anthropic-sonnet", "anthropic-opus")
+    ]
     llm_config.save_profiles(file_profiles, active)
 
     assert "future-one" in _raw_ids(path), (
@@ -742,10 +1009,18 @@ def test_writing_over_an_unloadable_id_replaces_it_rather_than_duplicating(appda
     path.write_text(json.dumps(_file_with_one_unloadable_entry()), encoding="utf-8")
 
     fixed = llm_config.LLMProfile(
-        id="future-one", label="Repaired", preset="custom", wire="openai",
-        base_url="http://localhost:11434/v1", model="m",
-        tools=True, vision=False, auth="none",
-        fallback_model=None, max_output_tokens=None)
+        id="future-one",
+        label="Repaired",
+        preset="custom",
+        wire="openai",
+        base_url="http://localhost:11434/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     llm_config.save_profiles([fixed], "anthropic-sonnet")
 
     ids = _raw_ids(path)
@@ -801,11 +1076,20 @@ def test_a_leftover_temp_file_from_a_killed_write_does_not_brick_saving(appdata)
     every profile save with no route to recovery from inside the app.
     """
     from services import llm_config
+
     p = llm_config.LLMProfile(
-        id="ollama-local", label="Ollama (local)", preset="custom",
-        wire="openai", base_url="http://localhost:11434/v1", model="qwen3:8b",
-        tools=True, vision=False, auth="none",
-        fallback_model=None, max_output_tokens=None)
+        id="ollama-local",
+        label="Ollama (local)",
+        preset="custom",
+        wire="openai",
+        base_url="http://localhost:11434/v1",
+        model="qwen3:8b",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     llm_config.save_profiles([p], "ollama-local")
 
     # Leftovers a killed write could plausibly have left. The fixed name is
@@ -835,16 +1119,30 @@ def test_an_entry_with_an_unhashable_id_does_not_break_saving(appdata):
     from services import llm_config
 
     path = llm_config.profiles_path()
-    path.write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": ["not", "a", "string"], "label": "Broken", "preset": "custom",
-             "wire": "openai", "base_url": None, "model": "m", "tools": True,
-             "vision": False, "auth": "none", "fallback_model": None,
-             "max_output_tokens": None},
-        ],
-    }), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": ["not", "a", "string"],
+                        "label": "Broken",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": None,
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     # Precondition: the load side survives it. The write side must too.
     llm_config.load_profiles()
@@ -869,18 +1167,30 @@ def test_deleting_a_profile_does_not_resurrect_a_shadowed_duplicate(appdata):
     from services import llm_config
 
     path = llm_config.profiles_path()
-    base = {"label": "Dup", "preset": "custom", "wire": "openai",
-            "base_url": "http://localhost:11434/v1", "tools": True,
-            "vision": False, "auth": "none", "fallback_model": None,
-            "max_output_tokens": None}
-    path.write_text(json.dumps({
-        "version": 1,
-        "active_profile_id": "anthropic-sonnet",
-        "profiles": [
-            {"id": "twice", "model": "first", **base},
-            {"id": "twice", "model": "second", **base},
-        ],
-    }), encoding="utf-8")
+    base = {
+        "label": "Dup",
+        "preset": "custom",
+        "wire": "openai",
+        "base_url": "http://localhost:11434/v1",
+        "tools": True,
+        "vision": False,
+        "auth": "none",
+        "fallback_model": None,
+        "max_output_tokens": None,
+    }
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {"id": "twice", "model": "first", **base},
+                    {"id": "twice", "model": "second", **base},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     profiles, _ = llm_config.load_profiles()
     visible = {p.id: p for p in profiles}
@@ -925,8 +1235,16 @@ def test_namespaced_key_env_can_never_name_a_shared_provider_key():
         "cleanup would now delete it"
     )
 
-    for profile_id in ("a", "my-custom", "openai", "anthropic",
-                       "anthropic-sonnet", "x" * 48, "0-9", "a-b-c"):
+    for profile_id in (
+        "a",
+        "my-custom",
+        "openai",
+        "anthropic",
+        "anthropic-sonnet",
+        "x" * 48,
+        "0-9",
+        "a-b-c",
+    ):
         slot = llm_config.namespaced_key_env(profile_id)
         assert slot.startswith(prefix), slot
         assert slot not in app_secrets.KNOWN_PROVIDER_KEYS, slot
@@ -945,16 +1263,25 @@ def test_namespaced_key_env_ignores_auth_and_preset_unlike_key_env():
     from services import llm_config
 
     def _profile(**kw):
-        base = dict(id="my-custom", label="L", preset="custom", wire="openai",
-                    base_url="http://localhost:11434/v1", model="m",
-                    tools=True, vision=False, auth="bearer",
-                    fallback_model=None, max_output_tokens=None)
+        base = dict(
+            id="my-custom",
+            label="L",
+            preset="custom",
+            wire="openai",
+            base_url="http://localhost:11434/v1",
+            model="m",
+            tools=True,
+            vision=False,
+            auth="bearer",
+            fallback_model=None,
+            max_output_tokens=None,
+        )
         base.update(kw)
         return llm_config.LLMProfile(**base)
 
     owned = llm_config.namespaced_key_env("my-custom")
-    assert _profile().key_env == owned                      # uses its slot
-    assert _profile(auth="none").key_env is None            # …and stops
+    assert _profile().key_env == owned  # uses its slot
+    assert _profile(auth="none").key_env is None  # …and stops
     assert _profile(preset="openai").key_env == "OPENAI_API_KEY"
     # The owned slot is the same in all three cases. That is the point.
     for p in (_profile(), _profile(auth="none"), _profile(preset="openai")):
@@ -978,22 +1305,25 @@ def test_namespaced_key_env_ignores_auth_and_preset_unlike_key_env():
 # ─────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("field,value", [
-    ("label", 123),
-    ("label", None),
-    ("label", ["a"]),
-    ("label", {"a": 1}),
-    ("model", 123),
-    ("model", ["m"]),
-    ("preset", 7),
-    ("preset", ["custom"]),          # unhashable: breaks the catalogue lookup
-    ("fallback_model", 5),
-    ("fallback_model", ["m"]),
-    ("max_output_tokens", "1024"),
-    ("max_output_tokens", 1.5),
-    ("max_output_tokens", True),     # bool IS an int in Python — not a count
-    ("id", 5),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("label", 123),
+        ("label", None),
+        ("label", ["a"]),
+        ("label", {"a": 1}),
+        ("model", 123),
+        ("model", ["m"]),
+        ("preset", 7),
+        ("preset", ["custom"]),  # unhashable: breaks the catalogue lookup
+        ("fallback_model", 5),
+        ("fallback_model", ["m"]),
+        ("max_output_tokens", "1024"),
+        ("max_output_tokens", 1.5),
+        ("max_output_tokens", True),  # bool IS an int in Python — not a count
+        ("id", 5),
+    ],
+)
 def test_a_wrongly_typed_field_is_skipped_not_loaded(appdata, field, value):
     """
     Every one of these currently LOADS and becomes a live profile.
@@ -1005,32 +1335,55 @@ def test_a_wrongly_typed_field_is_skipped_not_loaded(appdata, field, value):
     """
     from services import llm_config
 
-    entry = {"id": "typed-wrong", "label": "Fine", "preset": "custom",
-             "wire": "openai", "base_url": "http://localhost:11434/v1",
-             "model": "m", "tools": True, "vision": False, "auth": "none",
-             "fallback_model": None, "max_output_tokens": None}
+    entry = {
+        "id": "typed-wrong",
+        "label": "Fine",
+        "preset": "custom",
+        "wire": "openai",
+        "base_url": "http://localhost:11434/v1",
+        "model": "m",
+        "tools": True,
+        "vision": False,
+        "auth": "none",
+        "fallback_model": None,
+        "max_output_tokens": None,
+    }
     entry[field] = value
     good = dict(entry, id="good-one", label="Fine")
-    good[field] = {"id": "good-one", "label": "Fine", "preset": "custom",
-                   "model": "m", "fallback_model": None,
-                   "max_output_tokens": None}.get(field, entry[field])
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1, "active_profile_id": "anthropic-sonnet",
-        "profiles": [entry, good],
-    }), encoding="utf-8")
+    good[field] = {
+        "id": "good-one",
+        "label": "Fine",
+        "preset": "custom",
+        "model": "m",
+        "fallback_model": None,
+        "max_output_tokens": None,
+    }.get(field, entry[field])
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [entry, good],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     ids = {p.id for p in llm_config.load_profiles()[0]}
     assert "typed-wrong" not in ids, f"{field}={value!r} loaded as a profile"
     assert "good-one" in ids, "one bad entry took a good one down with it"
 
 
-@pytest.mark.parametrize("field,value", [
-    ("label", 123),
-    ("model", 123),
-    ("preset", 7),
-    ("fallback_model", 5),
-    ("max_output_tokens", "1024"),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("label", 123),
+        ("model", 123),
+        ("preset", 7),
+        ("fallback_model", 5),
+        ("max_output_tokens", "1024"),
+    ],
+)
 def test_a_wrongly_typed_field_cannot_be_SAVED_either(appdata, field, value):
     """
     The sibling path. `_validate_profile` is the single source of truth for
@@ -1041,10 +1394,19 @@ def test_a_wrongly_typed_field_cannot_be_SAVED_either(appdata, field, value):
     """
     from services import llm_config
 
-    kwargs = dict(id="typed-wrong", label="Fine", preset="custom",
-                  wire="openai", base_url="http://localhost:11434/v1",
-                  model="m", tools=True, vision=False, auth="none",
-                  fallback_model=None, max_output_tokens=None)
+    kwargs = dict(
+        id="typed-wrong",
+        label="Fine",
+        preset="custom",
+        wire="openai",
+        base_url="http://localhost:11434/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
     kwargs[field] = value
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config.save_profiles([llm_config.LLMProfile(**kwargs)], "typed-wrong")
@@ -1057,13 +1419,30 @@ def test_the_types_that_are_legitimately_optional_still_load(appdata):
     """
     from services import llm_config
 
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1, "active_profile_id": "anthropic-sonnet",
-        "profiles": [{"id": "nullable", "label": "Fine", "preset": "custom",
-                      "wire": "openai", "base_url": None, "model": "m",
-                      "tools": True, "vision": False, "auth": "none",
-                      "fallback_model": None, "max_output_tokens": 4096}],
-    }), encoding="utf-8")
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "nullable",
+                        "label": "Fine",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": None,
+                        "model": "m",
+                        "tools": True,
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": 4096,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     got = {p.id: p for p in llm_config.load_profiles()[0]}
     assert "nullable" in got
@@ -1087,16 +1466,31 @@ def test_a_wrongly_typed_entry_is_preserved_on_disk_not_deleted(appdata):
     """
     from services import llm_config
 
-    base = {"preset": "custom", "wire": "openai",
-            "base_url": "http://localhost:11434/v1", "model": "m",
-            "tools": True, "vision": False, "auth": "none",
-            "fallback_model": None, "max_output_tokens": None}
+    base = {
+        "preset": "custom",
+        "wire": "openai",
+        "base_url": "http://localhost:11434/v1",
+        "model": "m",
+        "tools": True,
+        "vision": False,
+        "auth": "none",
+        "fallback_model": None,
+        "max_output_tokens": None,
+    }
     path = llm_config.profiles_path()
-    path.write_text(json.dumps({
-        "version": 1, "active_profile_id": "anthropic-sonnet",
-        "profiles": [dict(base, id="good-one", label="Fine"),
-                     dict(base, id="typed-wrong", label=123)],
-    }), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    dict(base, id="good-one", label="Fine"),
+                    dict(base, id="typed-wrong", label=123),
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
     assert "typed-wrong" not in {p.id for p in llm_config.load_profiles()[0]}, (
         "precondition: the new type check must be what skips this entry"
@@ -1115,16 +1509,28 @@ def test_a_wrongly_typed_entry_is_preserved_on_disk_not_deleted(appdata):
 
 # -- optional profile roles (assistant-memory 04b) ----------------------------
 
+
 def _local_profile(pid="local"):
     from services import llm_config
+
     return llm_config.LLMProfile(
-        id=pid, label="Local", preset="custom", wire="openai",
-        base_url="http://localhost:11434/v1", model="qwen3:8b", tools=True,
-        vision=False, auth="none", fallback_model=None, max_output_tokens=None)
+        id=pid,
+        label="Local",
+        preset="custom",
+        wire="openai",
+        base_url="http://localhost:11434/v1",
+        model="qwen3:8b",
+        tools=True,
+        vision=False,
+        auth="none",
+        fallback_model=None,
+        max_output_tokens=None,
+    )
 
 
 def test_memory_analyzer_falls_back_to_the_active_profile(appdata):
     from services import llm_config
+
     assert llm_config.load_roles() == {}
     assert llm_config.resolve_role("memory_analyzer").id == "anthropic-sonnet"
     llm_config.set_active("anthropic-opus")
@@ -1133,8 +1539,11 @@ def test_memory_analyzer_falls_back_to_the_active_profile(appdata):
 
 def test_a_marked_profile_serves_the_role_and_survives_other_saves(appdata):
     from services import llm_config
+
     llm_config.save_profiles([_local_profile()], "anthropic-sonnet")
-    assert llm_config.set_role("memory_analyzer", "local") == {"memory_analyzer": "local"}
+    assert llm_config.set_role("memory_analyzer", "local") == {
+        "memory_analyzer": "local"
+    }
     assert llm_config.resolve_role("memory_analyzer").id == "local"
     llm_config.set_active("anthropic-opus")  # a save that names no roles keeps them
     assert llm_config.load_roles() == {"memory_analyzer": "local"}
@@ -1148,6 +1557,7 @@ def test_a_marked_profile_serves_the_role_and_survives_other_saves(appdata):
 
 def test_deleting_the_marked_profile_drops_the_role(appdata):
     from services import llm_config
+
     llm_config.save_profiles([_local_profile()], "anthropic-sonnet")
     llm_config.set_role("memory_analyzer", "local")
     llm_config.save_profiles([], "anthropic-sonnet")
@@ -1157,6 +1567,7 @@ def test_deleting_the_marked_profile_drops_the_role(appdata):
 
 def test_unknown_roles_and_profiles_are_refused(appdata):
     from services import llm_config
+
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config.set_role("voice", "anthropic-sonnet")
     with pytest.raises(llm_config.ProfileValidationError):
@@ -1166,23 +1577,50 @@ def test_unknown_roles_and_profiles_are_refused(appdata):
 
 def test_a_hand_edited_role_naming_nothing_falls_back(appdata):
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1, "active_profile_id": "anthropic-opus", "profiles": [],
-        "roles": {"memory_analyzer": "gone", "other": "anthropic-sonnet"},
-    }), encoding="utf-8")
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-opus",
+                "profiles": [],
+                "roles": {"memory_analyzer": "gone", "other": "anthropic-sonnet"},
+            }
+        ),
+        encoding="utf-8",
+    )
     assert llm_config.load_roles() == {"memory_analyzer": "gone"}
     assert llm_config.resolve_role("memory_analyzer").id == "anthropic-opus"
 
 
 def test_a_role_on_a_kept_unloadable_entry_survives_other_saves(appdata):
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1, "active_profile_id": "anthropic-sonnet",
-        "profiles": [{"id": "broken", "label": "B", "preset": "custom", "wire": "openai",
-                      "base_url": None, "model": "m", "tools": "no", "vision": False,
-                      "auth": "none", "fallback_model": None, "max_output_tokens": None}],
-        "roles": {"memory_analyzer": "broken"},
-    }), encoding="utf-8")
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-sonnet",
+                "profiles": [
+                    {
+                        "id": "broken",
+                        "label": "B",
+                        "preset": "custom",
+                        "wire": "openai",
+                        "base_url": None,
+                        "model": "m",
+                        "tools": "no",
+                        "vision": False,
+                        "auth": "none",
+                        "fallback_model": None,
+                        "max_output_tokens": None,
+                    }
+                ],
+                "roles": {"memory_analyzer": "broken"},
+            }
+        ),
+        encoding="utf-8",
+    )
     llm_config.set_active("anthropic-opus")
     assert llm_config.load_roles() == {"memory_analyzer": "broken"}
     # Marked but not loadable: a named failure, never the active profile (GK B T7).
@@ -1192,6 +1630,7 @@ def test_a_role_on_a_kept_unloadable_entry_survives_other_saves(appdata):
 
 def test_save_profiles_refuses_an_unknown_role_or_a_non_id(appdata):
     from services import llm_config
+
     with pytest.raises(llm_config.ProfileValidationError):
         llm_config.save_profiles([], "anthropic-sonnet", {"voice": "anthropic-opus"})
     with pytest.raises(llm_config.ProfileValidationError):
@@ -1199,26 +1638,43 @@ def test_save_profiles_refuses_an_unknown_role_or_a_non_id(appdata):
     assert not llm_config.profiles_path().exists()
 
 
-@pytest.mark.parametrize("roles", [
-    ["memory_analyzer"], "anthropic-opus", 7,
-    {"memory_analyzer": ["anthropic-opus"]}, {"memory_analyzer": 3},
-    {"memory_analyzer": {"id": "anthropic-opus"}},
-])
+@pytest.mark.parametrize(
+    "roles",
+    [
+        ["memory_analyzer"],
+        "anthropic-opus",
+        7,
+        {"memory_analyzer": ["anthropic-opus"]},
+        {"memory_analyzer": 3},
+        {"memory_analyzer": {"id": "anthropic-opus"}},
+    ],
+)
 def test_a_malformed_roles_map_fails_by_name_never_the_active_profile(appdata, roles):
     # GK B T7d: load_roles reads these as "no role", but resolving must not
     # fall back to the active profile.
     from services import llm_config
-    llm_config.profiles_path().write_text(json.dumps({
-        "version": 1, "active_profile_id": "anthropic-opus", "profiles": [],
-        "roles": roles,
-    }), encoding="utf-8")
+
+    llm_config.profiles_path().write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_profile_id": "anthropic-opus",
+                "profiles": [],
+                "roles": roles,
+            }
+        ),
+        encoding="utf-8",
+    )
     with pytest.raises(llm_config.ProfileNotConfiguredError):
         llm_config.resolve_role("memory_analyzer")
 
 
 @pytest.mark.parametrize("roles", [None, {}, {"other": 5}])
-def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(appdata, roles):
+def test_no_roles_or_an_absent_role_still_resolves_to_the_active_profile(
+    appdata, roles
+):
     from services import llm_config
+
     data = {"version": 1, "active_profile_id": "anthropic-opus", "profiles": []}
     if roles is not None:
         data["roles"] = roles

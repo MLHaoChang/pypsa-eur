@@ -23,6 +23,7 @@ The perfect-foresight control in each test is the point: it must agree on every
 surface, so a failure here is myopic-specific and not a change in the cost
 basis itself.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -65,17 +66,30 @@ def _analytic_network() -> pypsa.Network:
     n.add("Bus", "B")
     n.add("Carrier", "gas")
     n.add("Load", "L", bus="B", p_set=100.0)
-    n.add("Generator", "g", bus="B", carrier="gas", p_nom_extendable=True,
-          # Annual 100 x 8760 EUR/MW/yr: each period models one hour, so the
-          # LP charges 100 EUR/MW per period (capital_cost is annual and
-          # scaled by the modelled share of a year).
-          capital_cost=100.0 * 8760, marginal_cost=10.0, p_nom_max=10_000.0)
+    n.add(
+        "Generator",
+        "g",
+        bus="B",
+        carrier="gas",
+        p_nom_extendable=True,
+        # Annual 100 x 8760 EUR/MW/yr: each period models one hour, so the
+        # LP charges 100 EUR/MW per period (capital_cost is annual and
+        # scaled by the modelled share of a year).
+        capital_cost=100.0 * 8760,
+        marginal_cost=10.0,
+        p_nom_max=10_000.0,
+    )
     return n
 
 
 def _cfg(**kw) -> SolverConfig:
-    return SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
-                        investment_periods=PERIODS, voll=0.0, **kw)
+    return SolverConfig(
+        solve_strategy="myopic",
+        multi_investment_periods=True,
+        investment_periods=PERIODS,
+        voll=0.0,
+        **kw,
+    )
 
 
 def _solve_myopic(n: pypsa.Network, cfg: SolverConfig) -> tuple[str, str]:
@@ -88,8 +102,14 @@ def _solve_myopic(n: pypsa.Network, cfg: SolverConfig) -> tuple[str, str]:
         # the driver directly must do the same or the LP sees a different cost.
         with with_periodized_cost_defaults(n, cfg):
             status, condition, _ = _run_myopic_foresight(
-                n, cfg, lambda m: None, merged_solver_options={}, extra_fn=None,
-                tmp_log=tmp, stop_event=None, iteration_undo=[],
+                n,
+                cfg,
+                lambda m: None,
+                merged_solver_options={},
+                extra_fn=None,
+                tmp_log=tmp,
+                stop_event=None,
+                iteration_undo=[],
             )
         return status, condition
     finally:
@@ -166,9 +186,11 @@ def test_myopic_and_perfect_foresight_are_priced_on_the_same_basis():
     _solve_full(n_pf)
 
     assert float(n_my.generators.p_nom_opt.iloc[0]) == pytest.approx(
-        float(n_pf.generators.p_nom_opt.iloc[0]), rel=1e-6)
+        float(n_pf.generators.p_nom_opt.iloc[0]), rel=1e-6
+    )
     assert _compute_run_objective(n_my, cfg) == pytest.approx(
-        _compute_run_objective(n_pf, cfg), rel=1e-6)
+        _compute_run_objective(n_pf, cfg), rel=1e-6
+    )
 
 
 def test_limited_foresight_does_not_double_count_the_lookahead():

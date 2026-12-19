@@ -1,4 +1,5 @@
 """A4 — live network meta injected into the chat system prompt."""
+
 from __future__ import annotations
 
 import pandas as pd

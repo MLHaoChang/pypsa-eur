@@ -18,8 +18,12 @@ from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
 
 PROFILE = "carrier-energy/1"
-METRICS = ("carrier_generator_energy", "carrier_peak_generator_output",
-           "carrier_storage_discharged_energy", "carrier_storage_charged_energy")
+METRICS = (
+    "carrier_generator_energy",
+    "carrier_peak_generator_output",
+    "carrier_storage_discharged_energy",
+    "carrier_storage_charged_energy",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -50,8 +54,12 @@ def wind(baseline):
 
 
 # Energy 2*6 + 1*8 + 3*4 = 32 MWh; peak max(6, 8, 4) = 8 MW; no StorageUnits.
-WIND = {"carrier_generator_energy": 32, "carrier_peak_generator_output": 8,
-        "carrier_storage_discharged_energy": 0, "carrier_storage_charged_energy": 0}
+WIND = {
+    "carrier_generator_energy": 32,
+    "carrier_peak_generator_output": 8,
+    "carrier_storage_discharged_energy": 0,
+    "carrier_storage_charged_energy": 0,
+}
 
 
 @pytest.fixture
@@ -64,28 +72,52 @@ def battery(baseline):
     n.generators_t.p_max_pu = pd.DataFrame({"G1": [1, 0, 0]}, index=n.snapshots)
     n.snapshot_weightings.loc[:, "stores"] = [2, 1, 1]
     n.snapshot_weightings.loc[:, "generators"] = [3, 4, 5]
-    n.add("StorageUnit", "Battery", bus="B1", p_nom=10, max_hours=2, carrier="battery",
-          efficiency_store=0.8, efficiency_dispatch=0.5, state_of_charge_initial=0,
-          cyclic_state_of_charge=False)
+    n.add(
+        "StorageUnit",
+        "Battery",
+        bus="B1",
+        p_nom=10,
+        max_hours=2,
+        carrier="battery",
+        efficiency_store=0.8,
+        efficiency_dispatch=0.5,
+        state_of_charge_initial=0,
+        cyclic_state_of_charge=False,
+    )
     _solve(ctx)
     assert list(ctx.network.storage_units_t.p_store.Battery) == pytest.approx([5, 0, 0])
-    assert list(ctx.network.storage_units_t.p_dispatch.Battery) == pytest.approx([0, 2, 2])
+    assert list(ctx.network.storage_units_t.p_dispatch.Battery) == pytest.approx(
+        [0, 2, 2]
+    )
     return ctx
 
 
 # Store weights 2, 1, 1: charge 2*5 = 10 MWh; discharge 1*2 + 1*2 = 4 MWh.
-BATTERY = {"carrier_generator_energy": 0, "carrier_peak_generator_output": 0,
-           "carrier_storage_discharged_energy": 4, "carrier_storage_charged_energy": 10}
+BATTERY = {
+    "carrier_generator_energy": 0,
+    "carrier_peak_generator_output": 0,
+    "carrier_storage_discharged_energy": 4,
+    "carrier_storage_charged_energy": 10,
+}
 
 
 def scope(ctx, carrier, **options):
-    return {"version": 1, "profile": PROFILE, "project_id": ctx.project_uuid,
-            "entity_id": carrier, "retain": False, **options}
+    return {
+        "version": 1,
+        "profile": PROFILE,
+        "project_id": ctx.project_uuid,
+        "entity_id": carrier,
+        "retain": False,
+        **options,
+    }
 
 
 def run(checked, ctx, carrier, values, **options):
-    frames = checked.run(NumericalProvider(values), message="Check carrier results.",
-                         checked_scope=scope(ctx, carrier, **options))
+    frames = checked.run(
+        NumericalProvider(values),
+        message="Check carrier results.",
+        checked_scope=scope(ctx, carrier, **options),
+    )
     record = approval(frames)
     response = checked.client.get("/api/chat/answers/" + record["answer_id"])
     assert response.status_code == 200, response.text
@@ -111,20 +143,33 @@ def test_wind_carrier_energy_matches_the_hand_sum(wind, checked):
 
 def test_whole_message_grammar_selects_the_carrier_profile(wind, checked):
     ctx = _solve(wind)
-    frames = checked.run(NumericalProvider(WIND), message="Give me the key results for carrier wind")
+    frames = checked.run(
+        NumericalProvider(WIND), message="Give me the key results for carrier wind"
+    )
     assert approval(frames)["verdict"] == "passed"
-    assert assurance_scope.from_message("Show key results for carrier wind; from a to b", "p", {})[
-        "profile"] == PROFILE
+    assert (
+        assurance_scope.from_message(
+            "Show key results for carrier wind; from a to b", "p", {}
+        )["profile"]
+        == PROFILE
+    )
     assert ctx.project_uuid
 
 
-def test_battery_carrier_reads_split_storage_power_and_an_empty_generator_set(battery, checked):
+def test_battery_carrier_reads_split_storage_power_and_an_empty_generator_set(
+    battery, checked
+):
     frames, answer = run(checked, battery, "battery", BATTERY)
     assert answer["receipt"]["request_complete"], answer["receipt"]["result_slots"]
-    assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(BATTERY, rel=REL_TOLERANCE)
+    assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(
+        BATTERY, rel=REL_TOLERANCE
+    )
     text = public_text(frames)
     assert "0 generators and 1 storage unit of this carrier" in text
-    assert "Storage energy uses the store weights, and generator energy uses the generators' time-step weights" in text
+    assert (
+        "Storage energy uses the store weights, and generator energy uses the generators' time-step weights"
+        in text
+    )
     # Store weights 2, 1, 1 differ from generator weights 3, 4, 5.
     assert "Store and generator time-step weights differ in this window" in text
 
@@ -134,7 +179,11 @@ def test_simultaneous_charge_and_discharge_count_both_not_the_net(battery, check
     # Snapshot 1 (1 h): 8 + (0.8*5 - 4/0.5) = 4 MWh, the solved state; net p = -1.
     su.p_store.iloc[1, 0], su.p_dispatch.iloc[1, 0], su.p.iloc[1, 0] = 5, 4, -1
     # charge 2*5 + 1*5 = 15; discharge 1*4 + 1*2 = 6. The net would give 11 and 2.
-    values = {**BATTERY, "carrier_storage_discharged_energy": 6, "carrier_storage_charged_energy": 15}
+    values = {
+        **BATTERY,
+        "carrier_storage_discharged_energy": 6,
+        "carrier_storage_charged_energy": 15,
+    }
     _, answer = run(checked, battery, "battery", values)
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(values)
 
@@ -149,27 +198,45 @@ def test_a_carrier_link_is_disclosed_and_not_counted(wind, checked):
     frames, answer = run(checked, _solve(wind), "gas", zero)
     assert answer["receipt"]["request_complete"]
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(zero)
-    assert "1 generator and 0 storage units of this carrier are counted. 1 link and 0 stores of this carrier are excluded" in (
-        public_text(frames))
+    assert (
+        "1 generator and 0 storage units of this carrier are counted. 1 link and 0 stores of this carrier are excluded"
+        in (public_text(frames))
+    )
 
 
 def test_a_refused_storage_unit_leaves_the_generator_metrics_answered(wind, checked):
     n = wind.network
-    n.add("StorageUnit", "Pumped", bus="B1", p_nom=1, max_hours=2, carrier="wind",
-          cyclic_state_of_charge=True, marginal_cost=1000)
-    frames, answer = run(checked, _solve(wind), "wind", {m: WIND[m] for m in METRICS[:2]})
+    n.add(
+        "StorageUnit",
+        "Pumped",
+        bus="B1",
+        p_nom=1,
+        max_hours=2,
+        carrier="wind",
+        cyclic_state_of_charge=True,
+        marginal_cost=1000,
+    )
+    frames, answer = run(
+        checked, _solve(wind), "wind", {m: WIND[m] for m in METRICS[:2]}
+    )
     got = slots(answer)
     assert got["carrier_generator_energy"]["disposition"] == "answered"
     assert got["carrier_storage_charged_energy"]["disposition"] == "unavailable"
-    assert got["carrier_storage_charged_energy"]["reason"] == "invalid_or_missing_storage_trajectory"
+    assert (
+        got["carrier_storage_charged_energy"]["reason"]
+        == "invalid_or_missing_storage_trajectory"
+    )
 
 
-@pytest.mark.parametrize("case,reason", [
-    ("links_only", "carrier_outside_scope"),
-    ("ambiguous", "ambiguous_carrier"),
-    ("unknown", "unknown_carrier"),
-    ("case_variant", "unknown_carrier"),
-])
+@pytest.mark.parametrize(
+    "case,reason",
+    [
+        ("links_only", "carrier_outside_scope"),
+        ("ambiguous", "ambiguous_carrier"),
+        ("unknown", "unknown_carrier"),
+        ("case_variant", "unknown_carrier"),
+    ],
+)
 def test_unsupported_carriers_are_refused_by_name(wind, checked, case, reason):
     n = wind.network
     carrier = "wind"
@@ -184,8 +251,11 @@ def test_unsupported_carriers_are_refused_by_name(wind, checked, case, reason):
     else:
         carrier = "solar"
     ctx = _solve(wind)
-    frames = checked.run(NumericalProvider({}), message="Check carrier results.",
-                         checked_scope=scope(ctx, carrier))
+    frames = checked.run(
+        NumericalProvider({}),
+        message="Check carrier results.",
+        checked_scope=scope(ctx, carrier),
+    )
     record = approval(frames)
     receipt = record.get("receipt") or {}
     assert receipt.get("request_complete") is False
@@ -210,16 +280,27 @@ def test_new_profile_is_off_unless_listed(monkeypatch):
     monkeypatch.delenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES")
     assert not rollout.profile_enabled(PROFILE)
     assert rollout.profile_enabled("generator-dispatch/1")
-    monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", "generator-dispatch/1," + PROFILE)
+    monkeypatch.setenv(
+        "PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", "generator-dispatch/1," + PROFILE
+    )
     assert rollout.profile_enabled(PROFILE)
 
 
 def test_carrier_scope_refuses_a_cost_basis():
     with pytest.raises(ValueError, match="unsupported_carrier_cost_scope"):
-        assurance_scope.validate({"version": 1, "profile": PROFILE, "project_id": "p",
-                                  "entity_id": "wind", "cost_basis": {
-                                      "currency": "EUR", "price_year": 2026,
-                                      "annual_fixed_cost_fraction": 1}})
+        assurance_scope.validate(
+            {
+                "version": 1,
+                "profile": PROFILE,
+                "project_id": "p",
+                "entity_id": "wind",
+                "cost_basis": {
+                    "currency": "EUR",
+                    "price_year": 2026,
+                    "annual_fixed_cost_fraction": 1,
+                },
+            }
+        )
 
 
 def test_a_record_stored_by_masters_code_replays_with_its_own_text(wind, checked):
@@ -234,19 +315,31 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(wind, checked
     from services import assurance_records as records
 
     captured = json.loads(
-        (pathlib.Path(__file__).parent / "fixtures" / "aa53" / "carrier-energy-master.json").read_text()
+        (
+            pathlib.Path(__file__).parent
+            / "fixtures"
+            / "aa53"
+            / "carrier-energy-master.json"
+        ).read_text()
     )
     ctx = _solve(wind)
-    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
-        captured["project_id"], ctx.project_uuid
+    raw = (
+        json.dumps(captured["records"])
+        .replace(captured["owner_id"], records.actor_id())
+        .replace(captured["project_id"], ctx.project_uuid)
     )
     for record_id, record in json.loads(raw).items():
         record["expires_at"] = time.time() + 3600
         records.save(record, record_id)
     old_text = captured["records"][captured["answer_id"]]["text"]
-    assert "2 generators and 0 StorageUnits of this carrier; 0 Links" in old_text  # master's wording, kept
+    assert (
+        "2 generators and 0 StorageUnits of this carrier; 0 Links" in old_text
+    )  # master's wording, kept
     response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
     assert response.status_code == 200, response.text
     answer = response.json()
     assert answer["text"] == old_text
-    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()
+    assert (
+        answer["receipt"]["content_sha256"]
+        == hashlib.sha256(old_text.encode()).hexdigest()
+    )

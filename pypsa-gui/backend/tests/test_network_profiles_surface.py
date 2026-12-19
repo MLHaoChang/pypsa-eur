@@ -12,6 +12,7 @@ imports the handlers BY NAME and calls them in-process, so `routers.network`
 stays the import surface and re-exports them. `routers.network_profiles`
 never imports `routers.network` (would be a cycle).
 """
+
 from __future__ import annotations
 
 import ast
@@ -67,9 +68,7 @@ def test_the_router_still_exports_every_moved_name(name):
 @pytest.mark.parametrize("name", _MOVED)
 def test_a_moved_name_is_the_identical_object(name):
     svc = getattr(importlib.import_module(_ORIGIN), name)
-    assert getattr(NET, name) is svc, (
-        f"routers.network.{name} is not {_ORIGIN}.{name}"
-    )
+    assert getattr(NET, name) is svc, f"routers.network.{name} is not {_ORIGIN}.{name}"
 
 
 @pytest.mark.parametrize("name", _CHAT_TOOL_IMPORTS)
@@ -106,6 +105,7 @@ def test_the_crud_factory_still_exported_from_the_router():
         "_merge_partial_update",
     ]
     import services.network_crud as CRUD
+
     for name in stays:
         fn = getattr(NET, name, None)
         assert fn is not None, f"routers.network.{name} disappeared"
@@ -135,9 +135,13 @@ def test_push_undo_snapshot_moved_to_network_undo_after_this_phase():
 
 def test_the_profiles_router_is_included():
     """FastAPI only serves routes on an included router."""
-    src = pathlib.Path(__file__).resolve().parent.parent.joinpath(
-        "routers", "network.py"
-    ).read_text()
-    assert "include_router(_profiles_router)" in src or "include_router( _profiles_router)" in src, (
-        "routers.network must include the profiles router"
+    src = (
+        pathlib.Path(__file__)
+        .resolve()
+        .parent.parent.joinpath("routers", "network.py")
+        .read_text()
     )
+    assert (
+        "include_router(_profiles_router)" in src
+        or "include_router( _profiles_router)" in src
+    ), "routers.network must include the profiles router"

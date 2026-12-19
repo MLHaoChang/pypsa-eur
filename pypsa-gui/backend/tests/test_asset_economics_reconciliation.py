@@ -19,6 +19,7 @@ what made the first bullet read as settled.
 These tests pin the identity WITH its scope, in both directions, so the
 docstring cannot drift back.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -37,10 +38,26 @@ def _two_bus_network(*, line_capital_cost: float) -> pypsa.Network:
     n.add("Bus", "B0")
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add("Generator", "gas", bus="B0", carrier="gas",
-          p_nom=200.0, marginal_cost=50.0, capital_cost=100_000.0)
-    n.add("Line", "LN", bus0="B0", bus1="B1", x=0.1, r=0.01, s_nom=200.0,
-          carrier="AC", capital_cost=line_capital_cost)
+    n.add(
+        "Generator",
+        "gas",
+        bus="B0",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=50.0,
+        capital_cost=100_000.0,
+    )
+    n.add(
+        "Line",
+        "LN",
+        bus0="B0",
+        bus1="B1",
+        x=0.1,
+        r=0.01,
+        s_nom=200.0,
+        carrier="AC",
+        capital_cost=line_capital_cost,
+    )
     n.optimize(solver_name="highs")
     return n
 

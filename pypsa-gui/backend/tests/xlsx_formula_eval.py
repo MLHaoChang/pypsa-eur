@@ -19,11 +19,13 @@ Excel semantics kept on purpose:
 * Unary minus binds tighter than ``^`` (``-2^2 = 4`` in Excel), and ``^`` is
   left-associative.
 """
+
 from __future__ import annotations
 
 import re
 
-_TOKEN = re.compile(r"""
+_TOKEN = re.compile(
+    r"""
     \s*(?:
       (?P<num>\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)
     | (?P<ref>(?:'(?P<qsheet>[^']+)'!|(?P<sheet>[A-Za-z_][A-Za-z0-9_]*)!)?
@@ -31,7 +33,9 @@ _TOKEN = re.compile(r"""
               (?::\$?(?P<col2>[A-Z]{1,3})\$?(?P<row2>\d+))?)
     | (?P<func>[A-Z][A-Z0-9.]*)\(
     | (?P<op>[-+*/^(),])
-    )""", re.VERBOSE)
+    )""",
+    re.VERBOSE,
+)
 
 
 def excel_npv(rate: float, values: list[float]) -> float:
@@ -87,8 +91,11 @@ class FormulaEvaluator:
     # ── parsing ─────────────────────────────────────────────────────────
     def evaluate(self, text: str, sheet: str) -> float:
         # Re-entrant: a referenced formula cell is evaluated mid-parse.
-        saved = (getattr(self, "_tokens", None), getattr(self, "_pos", 0),
-                 getattr(self, "_sheet", None))
+        saved = (
+            getattr(self, "_tokens", None),
+            getattr(self, "_pos", 0),
+            getattr(self, "_sheet", None),
+        )
         self._tokens = self._tokenize(text)
         self._pos = 0
         self._sheet = sheet
@@ -120,7 +127,9 @@ class FormulaEvaluator:
         return out
 
     def _peek(self):
-        return self._tokens[self._pos] if self._pos < len(self._tokens) else (None, None)
+        return (
+            self._tokens[self._pos] if self._pos < len(self._tokens) else (None, None)
+        )
 
     def _take(self, kind=None, value=None):
         tok = self._peek()
@@ -199,7 +208,11 @@ class FormulaEvaluator:
         args = []
         while True:
             kind, val = self._peek()
-            nxt = self._tokens[self._pos + 1] if self._pos + 1 < len(self._tokens) else (None, None)
+            nxt = (
+                self._tokens[self._pos + 1]
+                if self._pos + 1 < len(self._tokens)
+                else (None, None)
+            )
             if kind == "ref" and nxt in (("op", ","), ("op", ")")):
                 self._take()
                 args.append(self._cells(val))

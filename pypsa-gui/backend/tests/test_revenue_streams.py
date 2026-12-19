@@ -4,6 +4,7 @@ grouped into rows, a financial PPA shown as its two legs (PPA sales = price × s
 its reference leg joins market sales). Every year the rows sum to the operating cash; nothing
 falls into "Other" without being named.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -31,7 +32,9 @@ def test_the_rows_sum_to_the_operating_cash_every_year(name):
     out = revenue_by_stream(op)
     rows = _rows(out)
     assert list(rows) == list(ROWS)
-    np.testing.assert_allclose(sum(rows.values()), op.revenue - op.costs, rtol=1e-12, atol=1e-9)
+    np.testing.assert_allclose(
+        sum(rows.values()), op.revenue - op.costs, rtol=1e-12, atol=1e-9
+    )
     np.testing.assert_allclose(out["total"]["values"], op.revenue - op.costs)
     assert out["other_keys"] == []
     assert out["years"] == [int(y) for y in op.tl.years]
@@ -46,9 +49,10 @@ def test_a_financial_ppa_shows_as_ppa_sales_and_market_sales():
     np.testing.assert_allclose(rows["ppa"][on], (TL.P * q * 1.02 ** (k - 1))[on])
     np.testing.assert_allclose(rows["merchant"][on], TL.REF * (TL.EXPORT - q))
     # The two rows are the PPA line and the export line, re-cut (no money moves).
-    np.testing.assert_allclose(rows["ppa"] + rows["merchant"],
-                               op.lines["contract:c1:ppa_energy"]
-                               + op.lines["export_price:export_price"])
+    np.testing.assert_allclose(
+        rows["ppa"] + rows["merchant"],
+        op.lines["contract:c1:ppa_energy"] + op.lines["export_price:export_price"],
+    )
 
 
 def test_a_physical_ppa_and_a_cfd_keep_their_lines_whole():
@@ -56,21 +60,33 @@ def test_a_physical_ppa_and_a_cfd_keep_their_lines_whole():
     op = _op(TL._case(TL._physical()))
     rows = _rows(revenue_by_stream(op))
     np.testing.assert_array_equal(rows["ppa"], op.lines["contract:c1:ppa_energy"])
-    np.testing.assert_array_equal(rows["merchant"], op.lines["export_price:export_price"])
+    np.testing.assert_array_equal(
+        rows["merchant"], op.lines["export_price:export_price"]
+    )
     op = _op(TL._case(_cfd()))
     rows = _rows(revenue_by_stream(op))
     np.testing.assert_array_equal(rows["cfd"], op.lines["contract:c:cfd_difference"])
-    np.testing.assert_array_equal(rows["merchant"], op.lines["export_price:export_price"])
+    np.testing.assert_array_equal(
+        rows["merchant"], op.lines["export_price:export_price"]
+    )
     assert not rows["ppa"].any()
 
 
 def test_a_line_with_no_row_is_named_in_other():
-    lease = TemplateLine("contract:l:lease_payment", "lease", -1000.0, CONTRACT_CLASS,
-                         indexation=0.0, contract_id="l")
+    lease = TemplateLine(
+        "contract:l:lease_payment",
+        "lease",
+        -1000.0,
+        CONTRACT_CLASS,
+        indexation=0.0,
+        contract_id="l",
+    )
     op = _op(TL._case(TL._physical() + (lease,)))
     out = revenue_by_stream(op)
     assert out["other_keys"] == ["contract:l:lease_payment"]
-    np.testing.assert_array_equal(_rows(out)["other"], op.lines["contract:l:lease_payment"])
+    np.testing.assert_array_equal(
+        _rows(out)["other"], op.lines["contract:l:lease_payment"]
+    )
 
 
 def test_replacements_are_shown_as_a_cost_below_the_total():
@@ -84,8 +100,10 @@ def test_no_operating_cash_no_rows():
     assert revenue_by_stream(_op(TL._case(TL._physical() + (none_line,)))) is None
 
 
-@pytest.mark.parametrize("stream,amount", [("certificates", 500.0), ("certificates", -500.0),
-                                           ("tax", -300.0)])
+@pytest.mark.parametrize(
+    "stream,amount",
+    [("certificates", 500.0), ("certificates", -500.0), ("tax", -300.0)],
+)
 def test_levies_and_certificates_are_not_grid_imports(stream, amount):
     """GK: a certificate (bought or sold) or a levy is no grid import; it is named in Other,
     and the rows still sum to the operating cash."""
@@ -95,4 +113,6 @@ def test_levies_and_certificates_are_not_grid_imports(stream, amount):
     rows = _rows(out)
     assert out["other_keys"] == [f"bill:{stream}"]
     assert not rows["grid_imports"].any()
-    np.testing.assert_allclose(sum(rows.values()), op.revenue - op.costs, rtol=1e-12, atol=1e-9)
+    np.testing.assert_allclose(
+        sum(rows.values()), op.revenue - op.costs, rtol=1e-12, atol=1e-9
+    )

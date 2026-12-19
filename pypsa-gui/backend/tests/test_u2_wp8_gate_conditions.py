@@ -18,6 +18,7 @@ Mutations: drop `load_inputs`' finance check → the route test red; drop the
 centre guard → the centre unit test red; drop `_require_engine` from
 `_price_bound` / the reference / `_bill_of` / `_case` → the matching Y2 test red.
 """
+
 from __future__ import annotations
 
 import types
@@ -26,24 +27,39 @@ import pytest
 
 from tests.test_study_tornado_routes import NO_PV_TOU, TOU_DC, _run
 
-STUDY_YEAR_TARIFF = {**TOU_DC, "currency_year": 2024}     # the study is 2020
+STUDY_YEAR_TARIFF = {**TOU_DC, "currency_year": 2024}  # the study is 2020
 
 
 # ── Y1 ────────────────────────────────────────────────────────────────────
 
+
 def test_a_finance_the_run_could_not_compile_is_refused_422_everywhere(
-        client, api_project, studies_on, fake):
+    client, api_project, studies_on, fake
+):
     name = "y1-mixed-years"
-    sid = _run(client, api_project, name,
-               intake={**NO_PV_TOU, "tariff": {"custom": STUDY_YEAR_TARIFF}})
+    sid = _run(
+        client,
+        api_project,
+        name,
+        intake={**NO_PV_TOU, "tariff": {"custom": STUDY_YEAR_TARIFF}},
+    )
     base = f"/api/projects/{name}/studies/{sid}"
     run = client.get(f"{base}/run").json()
-    refused = {oid: d.get("finance_unavailable") for oid, d in run["details"].items()
-               if oid != "none"}
+    refused = {
+        oid: d.get("finance_unavailable")
+        for oid, d in run["details"].items()
+        if oid != "none"
+    }
     assert refused and set(refused.values()) == {"currency_year_mixed"}, refused
-    for method, path in (("get", "/findings"), ("post", "/findings/tornado"),
-                         ("post", "/report"), ("get", "/options/bess_1h/case")):
-        r = getattr(client, method)(f"{base}{path}", **({"json": {}} if method == "post" else {}))
+    for method, path in (
+        ("get", "/findings"),
+        ("post", "/findings/tornado"),
+        ("post", "/report"),
+        ("get", "/options/bess_1h/case"),
+    ):
+        r = getattr(client, method)(
+            f"{base}{path}", **({"json": {}} if method == "post" else {})
+        )
         assert r.status_code == 422, (path, r.status_code, r.text)
         detail = r.json()["detail"]
         assert detail["error_kind"] == "currency_year_mixed", (path, detail)
@@ -53,13 +69,22 @@ def test_a_finance_the_run_could_not_compile_is_refused_422_everywhere(
 def _centre_ctx(**kw):
     from services.study import questions as Q
 
-    opt = types.SimpleNamespace(network=types.SimpleNamespace(), bill=object(),
-                                asset_economics=None)
+    opt = types.SimpleNamespace(
+        network=types.SimpleNamespace(), bill=object(), asset_economics=None
+    )
     return types.SimpleNamespace(
-        question=Q.BESS_AT_SITE, ledger=None, tariff=types.SimpleNamespace(currency_year=2020),
-        baseline_network=types.SimpleNamespace(snapshots=None), baseline_bill=object(),
-        options={"bess_2h": opt}, fidelity=None, export_series={"ref": "x"}, bundles={},
-        centre_cases={}, **kw)
+        question=Q.BESS_AT_SITE,
+        ledger=None,
+        tariff=types.SimpleNamespace(currency_year=2020),
+        baseline_network=types.SimpleNamespace(snapshots=None),
+        baseline_bill=object(),
+        options={"bess_2h": opt},
+        fidelity=None,
+        export_series={"ref": "x"},
+        bundles={},
+        centre_cases={},
+        **kw,
+    )
 
 
 def test_an_engine_refusal_at_the_centre_is_a_422_never_a_500(monkeypatch):
@@ -67,7 +92,9 @@ def test_an_engine_refusal_at_the_centre_is_a_422_never_a_500(monkeypatch):
     from services.study import findings as F
 
     def refuse(*a, **kw):
-        raise A.EngineRefused("lifetime_not_whole_years", "a lifetime must be whole years")
+        raise A.EngineRefused(
+            "lifetime_not_whole_years", "a lifetime must be whole years"
+        )
 
     monkeypatch.setattr(F, "_solver_config", lambda ctx, ledger, snapshots=None: "cfg")
     monkeypatch.setattr(F, "battery_size", lambda n: 0.5)
@@ -79,6 +106,7 @@ def test_an_engine_refusal_at_the_centre_is_a_422_never_a_500(monkeypatch):
 
 
 # ── Y2 ────────────────────────────────────────────────────────────────────
+
 
 def _no_fallback(monkeypatch):
     """
@@ -102,8 +130,16 @@ def test_a_price_bound_not_solved_on_the_engine_is_refused(monkeypatch):
     ctx = types.SimpleNamespace(ledger=None, export_series={"ref": "x"})
     n = types.SimpleNamespace(snapshots=None)
     with pytest.raises(F.VariantFailed) as exc:
-        F._price_bound(ctx, n, "bess_2h", "demand_charge_price", 1.0,
-                       lambda net, cfg, vid: net, "t0l", reference=False)
+        F._price_bound(
+            ctx,
+            n,
+            "bess_2h",
+            "demand_charge_price",
+            1.0,
+            lambda net, cfg, vid: net,
+            "t0l",
+            reference=False,
+        )
     assert exc.value.code == "variant_not_engine_solved"
 
 
@@ -111,8 +147,12 @@ def test_a_pv_only_reference_not_solved_on_the_engine_is_not_established(monkeyp
     from services.study import findings as F
 
     _no_fallback(monkeypatch)
-    centre = types.SimpleNamespace(status="ok", kpis=types.SimpleNamespace(npv=100.0),
-                                   currency_year=2020, engine="finance_engine")
+    centre = types.SimpleNamespace(
+        status="ok",
+        kpis=types.SimpleNamespace(npv=100.0),
+        currency_year=2020,
+        engine="finance_engine",
+    )
     seen = []
 
     def case(ctx, n, *a, **kw):
@@ -131,7 +171,7 @@ def test_a_pv_only_reference_not_solved_on_the_engine_is_not_established(monkeyp
     _cases, refs, _nets, [kw], _stopped = F._centre(ctx, lambda net, cfg, vid: solved)
     assert kw["reference_missing"] == "reference_variant_not_engine_solved"
     assert "reference_case" not in kw and refs == {}
-    assert not any(x is solved for x in seen)    # never valued
+    assert not any(x is solved for x in seen)  # never valued
 
 
 @pytest.mark.parametrize("seam", ["bill", "case"])
@@ -139,8 +179,9 @@ def test_the_fallback_seams_refuse_on_a_study_context(monkeypatch, seam):
     from services.study import findings as F
 
     _no_fallback(monkeypatch)
-    ctx = types.SimpleNamespace(ledger=None, export_series={"ref": "x"}, tariff=None,
-                                fidelity=None)
+    ctx = types.SimpleNamespace(
+        ledger=None, export_series={"ref": "x"}, tariff=None, fidelity=None
+    )
     n = types.SimpleNamespace(snapshots=None)
     with pytest.raises(F.VariantFailed) as exc:
         if seam == "bill":

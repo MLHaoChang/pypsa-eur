@@ -5,6 +5,7 @@ pydantic model is in the TS interface with the same optionality (a field with
 a default is optional in TS; a nullable field admits `null`), and TS carries
 no field the model lacks.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -14,16 +15,34 @@ import typing
 import pytest
 
 from models.finance import (
-    CashflowLine, DebtTranche, EligibilityRule, FinanceInputs, Incentive, Provenance, SolvePpa,
+    CashflowLine,
+    DebtTranche,
+    EligibilityRule,
+    FinanceInputs,
+    Incentive,
+    Provenance,
+    SolvePpa,
     TerminalValueRule,
 )
 
-TYPES_TS = pathlib.Path(__file__).resolve().parents[2] / "frontend" / "src" / "api" / "types.ts"
+TYPES_TS = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "src"
+    / "api"
+    / "types.ts"
+)
 
-PAIRS = [(FinanceInputs, "FinanceInputs"), (DebtTranche, "DebtTranche"),
-         (EligibilityRule, "EligibilityRule"), (Incentive, "Incentive"), (SolvePpa, "SolvePpa"),
-         (TerminalValueRule, "TerminalValueRule"), (CashflowLine, "CashflowLine"),
-         (Provenance, "CashflowProvenance")]
+PAIRS = [
+    (FinanceInputs, "FinanceInputs"),
+    (DebtTranche, "DebtTranche"),
+    (EligibilityRule, "EligibilityRule"),
+    (Incentive, "Incentive"),
+    (SolvePpa, "SolvePpa"),
+    (TerminalValueRule, "TerminalValueRule"),
+    (CashflowLine, "CashflowLine"),
+    (Provenance, "CashflowProvenance"),
+]
 
 
 def _ts_fields(name: str) -> dict[str, tuple[bool, str]]:
@@ -48,7 +67,8 @@ def test_the_ts_interface_mirrors_the_model(model, ts):
     fields = _ts_fields(ts)
     assert set(fields) == set(model.model_fields), (
         f"{ts}: TS only {sorted(set(fields) - set(model.model_fields))}, "
-        f"model only {sorted(set(model.model_fields) - set(fields))}")
+        f"model only {sorted(set(model.model_fields) - set(fields))}"
+    )
     for name, f in model.model_fields.items():
         optional, ts_type = fields[name]
         assert optional == (not f.is_required()), f"{ts}.{name}: optionality"
@@ -62,7 +82,9 @@ def test_a_ts_nullable_field_is_nullable_in_the_model(model, ts):
     the model refuses it."""
     for name, (_, ts_type) in _ts_fields(ts).items():
         if re.search(r"\bnull\b", ts_type):
-            assert _nullable(model.model_fields[name].annotation), f"{ts}.{name}: null in TS only"
+            assert _nullable(model.model_fields[name].annotation), (
+                f"{ts}.{name}: null in TS only"
+            )
 
 
 def _ts_union(name: str) -> set[str]:

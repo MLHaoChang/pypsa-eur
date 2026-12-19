@@ -76,7 +76,8 @@ def _system_text(call_kwargs: dict) -> str:
 
 
 def test_e2e_a4_live_network_meta_reaches_anthropic_system(
-    tmp_projects_dir, install_network,
+    tmp_projects_dir,
+    install_network,
 ):
     """A4: bound project meta is present in the SDK system prompt."""
     n = pypsa.Network()
@@ -98,7 +99,9 @@ def test_e2e_a4_live_network_meta_reaches_anthropic_system(
 
 
 def test_e2e_a7_per_turn_tool_result_budget_omits_later_tools(
-    tmp_projects_dir, install_network, monkeypatch,
+    tmp_projects_dir,
+    install_network,
+    monkeypatch,
 ):
     """A7: after the per-step char budget fills, later tool_results are stubs."""
     n = pypsa.Network()
@@ -126,10 +129,12 @@ def test_e2e_a7_per_turn_tool_result_budget_omits_later_tools(
         ],
         usage=_FakeUsage(input_tokens=20, output_tokens=10),
     )
-    client = FakeAnthropicClient([
-        (turn1_events, turn1_final),
-        _text_only_turn("summarized"),
-    ])
+    client = FakeAnthropicClient(
+        [
+            (turn1_events, turn1_final),
+            _text_only_turn("summarized"),
+        ]
+    )
     session = chat_service.ChatSession()
     events = list(chat_service.run_turn(session, "meta please", client=client))
 
@@ -152,7 +157,9 @@ def test_e2e_a7_per_turn_tool_result_budget_omits_later_tools(
 
 
 def test_e2e_a6_pairing_trim_then_run_turn_completes(
-    tmp_projects_dir, install_network, monkeypatch,
+    tmp_projects_dir,
+    install_network,
+    monkeypatch,
 ):
     """A6: over-cap history trims in pairs; a follow-up turn still completes."""
     n = pypsa.Network()
@@ -163,10 +170,12 @@ def test_e2e_a6_pairing_trim_then_run_turn_completes(
     session = chat_service.ChatSession()
     for i in range(30):
         session.append_history_message({"role": "user", "content": f"u{i}"})
-        session.append_history_message({
-            "role": "assistant",
-            "content": [{"type": "text", "text": f"a{i}"}],
-        })
+        session.append_history_message(
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": f"a{i}"}],
+            }
+        )
     assert len(session.messages) <= 10
     assert session.messages[0]["role"] == "user"
 
@@ -183,7 +192,10 @@ def test_e2e_a6_pairing_trim_then_run_turn_completes(
 
 
 def test_e2e_a8_opus_rate_limit_falls_back_through_run_turn(
-    tmp_projects_dir, fake_anthropic_module, install_network, monkeypatch,
+    tmp_projects_dir,
+    fake_anthropic_module,
+    install_network,
+    monkeypatch,
 ):
     """A8: exhausted Opus rate_limited retries → model_fallback + Sonnet success."""
     n = pypsa.Network()
@@ -210,7 +222,8 @@ def test_e2e_a8_opus_rate_limit_falls_back_through_run_turn(
 
 
 def test_e2e_a5_read_all_turns_locked_during_append(
-    tmp_projects_dir, monkeypatch,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """A5 smoke: concurrent read_all_turns during append_turn stays well-formed.
 

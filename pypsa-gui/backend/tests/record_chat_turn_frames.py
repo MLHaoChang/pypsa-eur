@@ -9,6 +9,7 @@ commit it.
 
     python -m tests.record_chat_turn_frames        # from pypsa-gui/backend
 """
+
 from __future__ import annotations
 
 import json
@@ -25,12 +26,18 @@ def main() -> int:
     # and its environment pinning, so recording runs THROUGH pytest rather than
     # standing the harness up a second time — a second copy would drift, which
     # is the failure `tests/qa_support.py` was written to avoid elsewhere.
-    code = pytest.main([
-        "-q", "-p", "no:warnings", "--no-header",
-        "tests/test_chat_turn_frame_contract.py::test_record",
-        "--record-chat-frames",
-        "-o", "python_files=test_*.py",
-    ])
+    code = pytest.main(
+        [
+            "-q",
+            "-p",
+            "no:warnings",
+            "--no-header",
+            "tests/test_chat_turn_frame_contract.py::test_record",
+            "--record-chat-frames",
+            "-o",
+            "python_files=test_*.py",
+        ]
+    )
     return int(code)
 
 

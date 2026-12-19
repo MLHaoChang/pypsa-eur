@@ -8,6 +8,7 @@ every category that applies to it shows real numbers rather than an empty
 panel. So these tests drive the real endpoint against a real HiGHS solve and
 assert on the payload.
 """
+
 import pandas as pd
 import pypsa
 import pytest
@@ -67,31 +68,90 @@ def build_multiclass_network(*, solve: bool = True) -> pypsa.Network:
     # total demand around noon — that is what drives the marginal price down
     # to zero for part of the day, and without a price swing the battery
     # never cycles and half these assertions would pass on empty results.
-    solar_pu = [0.0] * 6 + [0.15, 0.35, 0.6, 0.8, 0.95, 1.0,
-                            1.0, 0.95, 0.8, 0.6, 0.35, 0.15] + [0.0] * 6
-    n.add("Generator", "solar", bus="B1", carrier="solar", p_nom=700.0,
-          marginal_cost=0.0, capital_cost=60_000.0,
-          p_max_pu=pd.Series(solar_pu, index=sns))
-    n.add("Generator", "gas", bus="B1", carrier="gas", p_nom=500.0,
-          marginal_cost=80.0, capital_cost=100_000.0, efficiency=0.5)
+    solar_pu = (
+        [0.0] * 6
+        + [0.15, 0.35, 0.6, 0.8, 0.95, 1.0, 1.0, 0.95, 0.8, 0.6, 0.35, 0.15]
+        + [0.0] * 6
+    )
+    n.add(
+        "Generator",
+        "solar",
+        bus="B1",
+        carrier="solar",
+        p_nom=700.0,
+        marginal_cost=0.0,
+        capital_cost=60_000.0,
+        p_max_pu=pd.Series(solar_pu, index=sns),
+    )
+    n.add(
+        "Generator",
+        "gas",
+        bus="B1",
+        carrier="gas",
+        p_nom=500.0,
+        marginal_cost=80.0,
+        capital_cost=100_000.0,
+        efficiency=0.5,
+    )
 
     load_mw = [220.0 + 60.0 * (1 if 7 <= h <= 21 else 0) for h in range(24)]
     n.add("Load", "load_b2", bus="B2", p_set=pd.Series(load_mw, index=sns))
     n.add("Load", "load_b3", bus="B3", p_set=80.0)
     n.add("Load", "load_h2", bus="H2", p_set=8.0)
 
-    n.add("Line", "line_12", bus0="B1", bus1="B2", x=0.1, r=0.01, s_nom=600.0,
-          capital_cost=1_000.0)
-    n.add("Transformer", "trafo_23", bus0="B2", bus1="B3", x=0.1, r=0.01,
-          s_nom=250.0, capital_cost=2_000.0)
+    n.add(
+        "Line",
+        "line_12",
+        bus0="B1",
+        bus1="B2",
+        x=0.1,
+        r=0.01,
+        s_nom=600.0,
+        capital_cost=1_000.0,
+    )
+    n.add(
+        "Transformer",
+        "trafo_23",
+        bus0="B2",
+        bus1="B3",
+        x=0.1,
+        r=0.01,
+        s_nom=250.0,
+        capital_cost=2_000.0,
+    )
 
-    n.add("StorageUnit", "battery", bus="B2", p_nom=80.0, max_hours=4.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95, marginal_cost=0.5,
-          capital_cost=20_000.0, cyclic_state_of_charge=True)
-    n.add("Link", "electrolyser", bus0="B1", bus1="H2", carrier="hydrogen",
-          p_nom=60.0, efficiency=0.7, marginal_cost=0.2, capital_cost=15_000.0)
-    n.add("Store", "h2_store", bus="H2", e_nom=400.0, e_cyclic=True,
-          capital_cost=500.0, marginal_cost=0.1)
+    n.add(
+        "StorageUnit",
+        "battery",
+        bus="B2",
+        p_nom=80.0,
+        max_hours=4.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        marginal_cost=0.5,
+        capital_cost=20_000.0,
+        cyclic_state_of_charge=True,
+    )
+    n.add(
+        "Link",
+        "electrolyser",
+        bus0="B1",
+        bus1="H2",
+        carrier="hydrogen",
+        p_nom=60.0,
+        efficiency=0.7,
+        marginal_cost=0.2,
+        capital_cost=15_000.0,
+    )
+    n.add(
+        "Store",
+        "h2_store",
+        bus="H2",
+        e_nom=400.0,
+        e_cyclic=True,
+        capital_cost=500.0,
+        marginal_cost=0.1,
+    )
 
     if solve:
         n.optimize(solver_name="highs")
@@ -123,7 +183,9 @@ def test_the_network_actually_uses_every_component(multiclass):
     assert n.storage_units_t.p_store["battery"].sum() > 0, "battery never charged"
     assert n.links_t.p0["electrolyser"].sum() > 0, "electrolyser never ran"
     assert n.lines_t.p0["line_12"].abs().sum() > 0, "line carried no flow"
-    assert n.transformers_t.p0["trafo_23"].abs().sum() > 0, "transformer carried no flow"
+    assert n.transformers_t.p0["trafo_23"].abs().sum() > 0, (
+        "transformer carried no flow"
+    )
     assert n.stores_t.e["h2_store"].abs().sum() > 0, "store never held energy"
     assert n.generators_t.p["gas"].sum() > 0, "gas never ran"
 
@@ -134,11 +196,19 @@ def test_every_asset_lists_and_resolves_its_categories(client, multiclass, cls):
     body = _get(client, cls, name, category="summary")
     by_id = {c["id"]: c for c in body["categories"]}
     assert [c["id"] for c in body["categories"]] == [
-        "summary", "capacity", "dispatch", "storage",
-        "loadflow", "prices", "economics", "emissions"]
+        "summary",
+        "capacity",
+        "dispatch",
+        "storage",
+        "loadflow",
+        "prices",
+        "economics",
+        "emissions",
+    ]
     for cat in POPULATED[cls]:
-        assert by_id[cat]["status"] == "ok", \
+        assert by_id[cat]["status"] == "ok", (
             f"{cls}/{cat} is {by_id[cat]['status']}: {by_id[cat].get('reason')}"
+        )
     # Whatever is not ok must say why — a greyed tab with no reason is the
     # exact failure this feature exists to prevent.
     for cat, entry in by_id.items():
@@ -164,8 +234,9 @@ def test_every_populated_category_returns_real_numbers(client, multiclass, cls):
         for col in series:
             values = body["series"][col]
             assert len(values) == len(body["index"])
-            assert any(v is not None for v in values), \
+            assert any(v is not None for v in values), (
                 f"{cls}/{cat}/{col} is entirely null"
+            )
 
 
 @pytest.mark.parametrize("cls", list(ASSETS))
@@ -179,18 +250,20 @@ def test_summary_carries_headline_kpis_from_the_other_tabs(client, multiclass, c
         if row["status"] == "ok":
             assert "value" in row, f"{cls} headline {row['id']} is ok with no value"
         else:
-            assert row.get("reason"), f"{cls} headline {row['id']} greyed with no reason"
+            assert row.get("reason"), (
+                f"{cls} headline {row['id']} greyed with no reason"
+            )
     # At least one must have actually computed, or the tab is still empty.
-    assert any(r["status"] == "ok" for r in headline), \
+    assert any(r["status"] == "ok" for r in headline), (
         f"{cls} headline KPIs are all unavailable"
+    )
     # And they must come from more than one source tab — the whole point is
     # aggregating across categories, not restating one of them.
     ok_cats = {r["category"] for r in headline if r["status"] == "ok"}
     assert len(ok_cats) >= 2, f"{cls} headline draws from only {ok_cats}"
 
 
-def test_headline_ids_are_absent_from_the_summary_category_itself(
-        client, multiclass):
+def test_headline_ids_are_absent_from_the_summary_category_itself(client, multiclass):
     """
     Headlines are lifted from OTHER categories. If one ever landed in
     `summary` itself it would render twice on the same tab.
@@ -204,8 +277,10 @@ def test_headline_ids_are_absent_from_the_summary_category_itself(
 
 # ── Item 8: a bus must show voltage, load, generation, prices, capacity ─────
 
+
 def test_bus_reports_generation_load_and_capacity_matching_the_network(
-        client, multiclass):
+    client, multiclass
+):
     n = multiclass
     body = _get(client, "Bus", "B1", category="dispatch")
     gen = body["series"]["bus_generation"]
@@ -225,8 +300,7 @@ def test_bus_reports_generation_load_and_capacity_matching_the_network(
 def test_bus_load_matches_the_loads_attached_to_it(client, multiclass):
     n = multiclass
     body = _get(client, "Bus", "B2", category="dispatch")
-    assert body["series"]["bus_load"] == pytest.approx(
-        n.loads_t.p["load_b2"].tolist())
+    assert body["series"]["bus_load"] == pytest.approx(n.loads_t.p["load_b2"].tolist())
     # …and only those: B3's load must not leak into B2's total.
     assert body["scalars"]["bus_peak_load"] == pytest.approx(280.0)
 
@@ -250,12 +324,17 @@ def test_bus_load_flow_is_blocked_on_ac_pf_not_missing(client, multiclass):
 
 # ── Item 6: lines and transformers must have a populated load-flow tab ──────
 
-@pytest.mark.parametrize("cls,name,attr", [
-    ("Line", "line_12", "lines_t"),
-    ("Transformer", "trafo_23", "transformers_t"),
-])
+
+@pytest.mark.parametrize(
+    "cls,name,attr",
+    [
+        ("Line", "line_12", "lines_t"),
+        ("Transformer", "trafo_23", "transformers_t"),
+    ],
+)
 def test_branch_load_flow_carries_flow_loading_and_losses(
-        client, multiclass, cls, name, attr):
+    client, multiclass, cls, name, attr
+):
     n = multiclass
     body = _get(client, cls, name, category="loadflow")
     frame = getattr(n, attr)
@@ -263,18 +342,19 @@ def test_branch_load_flow_carries_flow_loading_and_losses(
     assert body["series"]["p1"] == pytest.approx(frame.p1[name].tolist())
     # losses = p0 + p1, by PyPSA's "power into the branch at each end" sign.
     assert body["series"]["losses"] == pytest.approx(
-        (frame.p0[name] + frame.p1[name]).tolist())
+        (frame.p0[name] + frame.p1[name]).tolist()
+    )
 
     s_nom = float(n.df(cls).at[name, "s_nom_opt"])
     assert body["series"]["loading"] == pytest.approx(
-        (frame.p0[name].abs() / s_nom * 100.0).tolist())
+        (frame.p0[name].abs() / s_nom * 100.0).tolist()
+    )
     assert 0.0 <= body["scalars"]["max_loading"] <= 100.0 + 1e-6
     assert body["scalars"]["gross_transfer_mwh"] > 0
     assert body["scalars"]["mean_loading"] <= body["scalars"]["max_loading"]
 
 
-@pytest.mark.parametrize("cls,name", [
-    ("Line", "line_12"), ("Transformer", "trafo_23")])
+@pytest.mark.parametrize("cls,name", [("Line", "line_12"), ("Transformer", "trafo_23")])
 def test_branch_hours_metrics_sum_to_the_horizon(client, multiclass, cls, name):
     """
     Congested / reverse / idle hours are weighted hour-counts, not snapshot
@@ -288,15 +368,16 @@ def test_branch_hours_metrics_sum_to_the_horizon(client, multiclass, cls, name):
 
 # ── Item 7: links and storage must not come back empty ──────────────────────
 
-def test_link_dispatch_reports_throughput_and_realised_efficiency(
-        client, multiclass):
+
+def test_link_dispatch_reports_throughput_and_realised_efficiency(client, multiclass):
     n = multiclass
     body = _get(client, "Link", "electrolyser", category="dispatch")
     p0 = n.links_t.p0["electrolyser"]
     assert body["series"]["p0"] == pytest.approx(p0.tolist())
     # Delivery is sign-flipped p1 so it reads as a positive output.
     assert body["series"]["link_output"] == pytest.approx(
-        (-n.links_t.p1["electrolyser"]).tolist())
+        (-n.links_t.p1["electrolyser"]).tolist()
+    )
     s = body["scalars"]
     assert s["energy_in_mwh"] > 0
     assert s["energy_out_mwh"] > 0
@@ -315,7 +396,8 @@ def test_link_emissions_use_primary_energy_not_output(client, multiclass):
     n.carriers.loc["hydrogen", "co2_emissions"] = 0.1
     body = _get(client, "Link", "electrolyser", category="emissions")
     assert body["series"]["co2_rate"] == pytest.approx(
-        (n.links_t.p0["electrolyser"] * 0.1).tolist())
+        (n.links_t.p0["electrolyser"] * 0.1).tolist()
+    )
 
 
 def test_storage_unit_reports_state_of_charge_and_cycling(client, multiclass):
@@ -339,9 +421,11 @@ def test_storage_unit_dispatch_splits_charge_from_discharge(client, multiclass):
     n = multiclass
     body = _get(client, "StorageUnit", "battery", category="dispatch")
     assert body["series"]["p_dispatch"] == pytest.approx(
-        n.storage_units_t.p_dispatch["battery"].tolist())
+        n.storage_units_t.p_dispatch["battery"].tolist()
+    )
     assert body["series"]["p_store"] == pytest.approx(
-        n.storage_units_t.p_store["battery"].tolist())
+        n.storage_units_t.p_store["battery"].tolist()
+    )
     s = body["scalars"]
     assert s["energy_discharged_mwh"] > 0 and s["energy_charged_mwh"] > 0
     assert s["charge_hours"] + s["discharge_hours"] <= 24.0
@@ -354,8 +438,7 @@ def test_storage_unit_economics_buys_low_and_sells_high(client, multiclass):
     """
     s = _get(client, "StorageUnit", "battery", category="prices")["scalars"]
     assert s["capture_price"] is not None and s["charge_price"] is not None
-    assert s["captured_spread"] == pytest.approx(
-        s["capture_price"] - s["charge_price"])
+    assert s["captured_spread"] == pytest.approx(s["capture_price"] - s["charge_price"])
     assert s["captured_spread"] >= -1e-6
 
 
@@ -389,8 +472,7 @@ def test_a_lossless_cyclic_store_absorbs_nothing_net(client, multiclass):
 def test_load_shows_demand_and_cost(client, multiclass):
     n = multiclass
     body = _get(client, "Load", "load_b2", category="dispatch")
-    assert body["series"]["load_p"] == pytest.approx(
-        n.loads_t.p["load_b2"].tolist())
+    assert body["series"]["load_p"] == pytest.approx(n.loads_t.p["load_b2"].tolist())
     s = body["scalars"]
     assert s["peak_mw"] == pytest.approx(280.0)
     assert s["energy_mwh"] == pytest.approx(float(n.loads_t.p["load_b2"].sum()))
@@ -407,15 +489,14 @@ def test_load_demand_is_visible_before_a_solve(client, install_network):
     """
     install_network(build_multiclass_network(solve=False))
     body = _get(client, "Load", "load_b2", category="dispatch")
-    assert body["series"]["load_p"][:8] == pytest.approx(
-        [220.0] * 7 + [280.0])
+    assert body["series"]["load_p"][:8] == pytest.approx([220.0] * 7 + [280.0])
     assert body["scalars"]["peak_mw"] == pytest.approx(280.0)
 
 
 # ── AC power flow: the one path that needs stage 2 ──────────────────────────
 
-def test_ac_pf_lights_up_bus_voltage_and_branch_reactive_power(
-        client, install_network):
+
+def test_ac_pf_lights_up_bus_voltage_and_branch_reactive_power(client, install_network):
     """
     Runs a REAL `n.pf()` on a purely-AC network and stamps the result exactly
     the way ac_pf_service does, so the `source_override='ac_pf'` path is
@@ -429,8 +510,7 @@ def test_ac_pf_lights_up_bus_voltage_and_branch_reactive_power(
     n.add("Bus", "A", v_nom=380.0, carrier="AC")
     n.add("Bus", "B", v_nom=380.0, carrier="AC")
     n.add("Line", "AB", bus0="A", bus1="B", x=0.1, r=0.01, s_nom=500.0)
-    n.add("Generator", "g", bus="A", p_nom=400.0, marginal_cost=50.0,
-          control="Slack")
+    n.add("Generator", "g", bus="A", p_nom=400.0, marginal_cost=50.0, control="Slack")
     n.add("Load", "l", bus="B", p_set=200.0, q_set=40.0)
     n.optimize(solver_name="highs")
     install_network(n)
@@ -444,7 +524,8 @@ def test_ac_pf_lights_up_bus_voltage_and_branch_reactive_power(
         lf = next(c for c in body["categories"] if c["id"] == "loadflow")
         assert lf["status"] == "ok"
         assert body["series"]["bus_v_mag_pu"] == pytest.approx(
-            n.buses_t.v_mag_pu["B"].tolist())
+            n.buses_t.v_mag_pu["B"].tolist()
+        )
         assert body["scalars"]["bus_v_min"] > 0
 
         line = _get(client, "Line", "AB", category="loadflow", source="ac_pf")

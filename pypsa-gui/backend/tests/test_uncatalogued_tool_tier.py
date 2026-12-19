@@ -12,6 +12,7 @@ any card (issue 04 S4a: it has no required guard), and it gets the
 parallel-destructive refusal. A tool that IS in the catalogue keeps the tier
 its marker states (`test_every_tool_safety_marker_resolves_to_known_tier`).
 """
+
 from __future__ import annotations
 
 import pytest
@@ -51,7 +52,9 @@ def test_a_handler_without_a_declaration_is_denied_before_any_card(monkeypatch, 
     from services import chat_tools
 
     ran = []
-    monkeypatch.setitem(chat_tools.DISPATCHERS, UNKNOWN, lambda **kw: ran.append(kw) or {"ok": True})
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, UNKNOWN, lambda **kw: ran.append(kw) or {"ok": True}
+    )
     session = ChatSession(model="m", owner_user_id="u1")
     tu = {"type": "tool_use", "id": "tu_1", "name": UNKNOWN, "input": {"x": 1}}
     seen = list(_dispatch_real_tool_call(session, tu, [], guided=guided))
@@ -60,14 +63,25 @@ def test_a_handler_without_a_declaration_is_denied_before_any_card(monkeypatch, 
     assert "tool_pending_confirmation" not in kinds
     (error,) = [p for e, p in seen if e == "tool_error"]
     assert error["error_kind"] == "required_guard_failed"
-    assert error["_outcome"] == {"version": 2, "outcome": "denied",
-                                 "reason": "required_guard_failed"}
+    assert error["_outcome"] == {
+        "version": 2,
+        "outcome": "denied",
+        "reason": "required_guard_failed",
+    }
     assert ran == []
 
 
 def test_an_unknown_name_beside_a_destructive_call_is_refused_as_parallel():
-    calls = [{"tool_use_id": "a", "name": "delete_component",
-              "safety_tier": confirm._safety_tier_for("delete_component")},
-             {"tool_use_id": "b", "name": UNKNOWN,
-              "safety_tier": confirm._safety_tier_for(UNKNOWN)}]
+    calls = [
+        {
+            "tool_use_id": "a",
+            "name": "delete_component",
+            "safety_tier": confirm._safety_tier_for("delete_component"),
+        },
+        {
+            "tool_use_id": "b",
+            "name": UNKNOWN,
+            "safety_tier": confirm._safety_tier_for(UNKNOWN),
+        },
+    ]
     assert confirm.find_parallel_destructive(calls)

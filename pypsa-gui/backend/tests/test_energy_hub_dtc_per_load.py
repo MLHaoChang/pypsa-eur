@@ -7,6 +7,7 @@ result twice" cannot detect an arbitrary split. These tests instead pin the
 priority rule: on a shared bus short by X MWh, non-critical Loads are shed
 first and critical unserved = max(0, X − non-critical demand).
 """
+
 from __future__ import annotations
 
 import queue
@@ -20,7 +21,7 @@ from models.energy_hub import DtcConfig
 from services.adequacy import dtc as D
 from services.solver_service import SolverConfig
 
-H = 2                  # snapshots, weight 1 → MWh = 2 × MW
+H = 2  # snapshots, weight 1 → MWh = 2 × MW
 
 
 def _shared_bus(local_mw: float) -> pypsa.Network:
@@ -35,26 +36,52 @@ def _shared_bus(local_mw: float) -> pypsa.Network:
     n.add("Bus", "grid", carrier="AC")
     n.add("Load", "hospital", bus="hub", p_set=30.0)
     n.add("Load", "offices", bus="hub", p_set=50.0)
-    n.add("Generator", "local", bus="hub", carrier="gas", p_nom=local_mw,
-          marginal_cost=80.0)
-    n.add("Generator", "remote", bus="grid", carrier="gas", p_nom=500.0,
-          marginal_cost=10.0)
-    n.add("Link", "import_poc", bus0="grid", bus1="hub", p_nom=200.0,
-          efficiency=1.0, carrier="AC")
+    n.add(
+        "Generator",
+        "local",
+        bus="hub",
+        carrier="gas",
+        p_nom=local_mw,
+        marginal_cost=80.0,
+    )
+    n.add(
+        "Generator",
+        "remote",
+        bus="grid",
+        carrier="gas",
+        p_nom=500.0,
+        marginal_cost=10.0,
+    )
+    n.add(
+        "Link",
+        "import_poc",
+        bus0="grid",
+        bus1="hub",
+        p_nom=200.0,
+        efficiency=1.0,
+        carrier="AC",
+    )
     return n
 
 
 def _dtc(**kw) -> DtcConfig:
-    return DtcConfig(critical_load_ids=["hospital"],
-                     islanding_contingencies=["import_poc"], **kw)
+    return DtcConfig(
+        critical_load_ids=["hospital"], islanding_contingencies=["import_poc"], **kw
+    )
 
 
 def _stress(n, dtc, voll=3000.0):
     from services.pypsa_service import PyPSAService
+
     PyPSAService.set_network(n)
     return D.run_dtc_stress(
-        n, SolverConfig(voll=voll), lock=PyPSAService.get_lock(),
-        stop_event=threading.Event(), log_queue=queue.SimpleQueue(), dtc=dtc)
+        n,
+        SolverConfig(voll=voll),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        dtc=dtc,
+    )
 
 
 # ── contract ────────────────────────────────────────────────────────────────
@@ -72,12 +99,14 @@ def test_premium_is_not_a_solver_config_field():
     """R5: a SolverConfig field is settable by every solve request and saved
     project, so the premium must live elsewhere."""
     import dataclasses
+
     names = {f.name for f in dataclasses.fields(SolverConfig)}
     assert not any("premium" in n for n in names)
 
 
 def test_premium_scope_is_reset_after_use():
     from services.solver import assumptions as A
+
     assert A.current_voll_load_premium() == {}
     with A.voll_load_premium({"hospital": 1.05}):
         assert A.current_voll_load_premium() == {"hospital": 1.05}
@@ -108,12 +137,16 @@ def test_critical_loads_under_per_load():
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("local_mw,crit_mwh,noncrit_mwh", [
-    (40.0, 0.0, 40.0 * H),         # short 40 < offices 50 → hospital served
-    (10.0, 20.0 * H, 50.0 * H),    # short 70 → offices fully shed, hospital 20
-])
+@pytest.mark.parametrize(
+    "local_mw,crit_mwh,noncrit_mwh",
+    [
+        (40.0, 0.0, 40.0 * H),  # short 40 < offices 50 → hospital served
+        (10.0, 20.0 * H, 50.0 * H),  # short 70 → offices fully shed, hospital 20
+    ],
+)
 def test_per_load_sheds_noncritical_first_on_a_shared_bus(
-        local_mw, crit_mwh, noncrit_mwh):
+    local_mw, crit_mwh, noncrit_mwh
+):
     table = _stress(_shared_bus(local_mw), _dtc(attribution="per_load"))
     assert table["attribution"] == "per_load"
     assert "per_load_by_voll_priority" in table["honesty_notes"]
@@ -124,7 +157,8 @@ def test_per_load_sheds_noncritical_first_on_a_shared_bus(
     assert row["critical_unserved_mwh"] == pytest.approx(crit_mwh, abs=1e-4)
     assert row["noncritical_unserved_mwh"] == pytest.approx(noncrit_mwh, abs=1e-4)
     assert row["critical_unserved_by_load"] == pytest.approx(
-        {"hospital": crit_mwh}, abs=1e-4)
+        {"hospital": crit_mwh}, abs=1e-4
+    )
     assert row["critical_loads"] == ["hospital"]
     assert row["noncritical_loads"] == ["offices"]
 
@@ -165,8 +199,13 @@ def test_premium_does_not_leak_into_a_later_solve():
     PyPSAService.set_network(n2)
     pypsa.Network.add = spy
     try:
-        run_simulation(SolverConfig(voll=3000.0), n2, PyPSAService.get_lock(),
-                       threading.Event(), queue.SimpleQueue())
+        run_simulation(
+            SolverConfig(voll=3000.0),
+            n2,
+            PyPSAService.get_lock(),
+            threading.Event(),
+            queue.SimpleQueue(),
+        )
     finally:
         pypsa.Network.add = real_add
     flat = [float(x) for v in seen for x in (v if isinstance(v, list) else [v])]
@@ -198,15 +237,28 @@ def test_retained_demand_bus_aggregate_keeps_the_whole_bus():
 @pytest.mark.live_solve
 def test_planning_accepts_per_load_and_reports_it():
     from services.pypsa_service import PyPSAService
+
     n = _shared_bus(10.0)
-    n.add("Generator", "peaker", bus="hub", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=200.0, capital_cost=100.0,
-              marginal_cost=90.0)
+    n.add(
+        "Generator",
+        "peaker",
+        bus="hub",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_max=200.0,
+        capital_cost=100.0,
+        marginal_cost=90.0,
+    )
     PyPSAService.set_network(n)
     table = D.run_dtc_planning(
-        n, SolverConfig(voll=3000.0, ens_cap_permyriad=100.0),
-        lock=PyPSAService.get_lock(), stop_event=threading.Event(),
-        log_queue=queue.SimpleQueue(), dtc=_dtc(attribution="per_load"))
+        n,
+        SolverConfig(voll=3000.0, ens_cap_permyriad=100.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        dtc=_dtc(attribution="per_load"),
+    )
     assert table["attribution"] == "per_load"
     assert "per_load_by_voll_priority" not in table["honesty_notes"]
     assert "retained_critical_demand" in table["honesty_notes"]
@@ -229,19 +281,33 @@ def test_ens_solve_cost_is_unchanged_by_a_per_load_dtc_stage():
 
     def run(attribution):
         n = _shared_bus(10.0)
-        n.add("Generator", "peaker", bus="hub", carrier="gas", p_nom=0.0,
-              p_nom_extendable=True, p_nom_max=200.0, capital_cost=100.0,
-              marginal_cost=90.0)
+        n.add(
+            "Generator",
+            "peaker",
+            bus="hub",
+            carrier="gas",
+            p_nom=0.0,
+            p_nom_extendable=True,
+            p_nom_max=200.0,
+            capital_cost=100.0,
+            marginal_cost=90.0,
+        )
         n.links["eh_role"] = ""
         n.links.at["import_poc", "eh_role"] = "grid_import"
         PyPSAService.set_network(n)
-        pack = default_weak_flexible_pack().model_copy(update={
-            "availability": AvailabilityTarget(ens_cap_permyriad=100.0)})
+        pack = default_weak_flexible_pack().model_copy(
+            update={"availability": AvailabilityTarget(ens_cap_permyriad=100.0)}
+        )
         return S.run_eh_study(
-            n, pack, SC(voll=3000.0), lock=PyPSAService.get_lock(),
-            stop_event=threading.Event(), log_queue=queue.SimpleQueue(),
+            n,
+            pack,
+            SC(voll=3000.0),
+            lock=PyPSAService.get_lock(),
+            stop_event=threading.Event(),
+            log_queue=queue.SimpleQueue(),
             stages=["apply_pack", "ens_solve", "dtc_stress"],
-            dtc_config=_dtc(attribution=attribution))
+            dtc_config=_dtc(attribution=attribution),
+        )
 
     base, per_load = run("bus_aggregate_not_per_load"), run("per_load")
     assert per_load.sections["cost"].payload == base.sections["cost"].payload
@@ -252,10 +318,16 @@ def test_ens_solve_cost_is_unchanged_by_a_per_load_dtc_stage():
 
 def test_the_runner_accepts_per_load():
     from services.adequacy.eh_study_runner import _validate_dtc_config
+
     n = _shared_bus(10.0)
-    dtc = _validate_dtc_config({"critical_load_ids": ["hospital"],
-                                "islanding_contingencies": ["import_poc"],
-                                "attribution": "per_load"}, n)
+    dtc = _validate_dtc_config(
+        {
+            "critical_load_ids": ["hospital"],
+            "islanding_contingencies": ["import_poc"],
+            "attribution": "per_load",
+        },
+        n,
+    )
     assert dtc.attribution == "per_load"
 
 
@@ -274,14 +346,27 @@ def _lossy(eta: float) -> pypsa.Network:
         n.add("Bus", b, carrier="AC")
     n.add("Load", "hospital", bus="A", p_set=30.0)
     n.add("Load", "offices", bus="B", p_set=50.0)
-    n.add("Generator", "local", bus="B", carrier="gas", p_nom=40.0,
-          marginal_cost=80.0)
-    n.add("Generator", "remote", bus="grid", carrier="gas", p_nom=500.0,
-          marginal_cost=10.0)
-    n.add("Link", "feeder", bus0="B", bus1="A", p_nom=100.0, efficiency=eta,
-          carrier="AC")
-    n.add("Link", "import_poc", bus0="grid", bus1="B", p_nom=200.0,
-          efficiency=1.0, carrier="AC")
+    n.add("Generator", "local", bus="B", carrier="gas", p_nom=40.0, marginal_cost=80.0)
+    n.add(
+        "Generator",
+        "remote",
+        bus="grid",
+        carrier="gas",
+        p_nom=500.0,
+        marginal_cost=10.0,
+    )
+    n.add(
+        "Link", "feeder", bus0="B", bus1="A", p_nom=100.0, efficiency=eta, carrier="AC"
+    )
+    n.add(
+        "Link",
+        "import_poc",
+        bus0="grid",
+        bus1="B",
+        p_nom=200.0,
+        efficiency=1.0,
+        carrier="AC",
+    )
     return n
 
 
@@ -291,7 +376,7 @@ def test_a_lossy_path_can_invert_the_priority_and_is_flagged():
     costs more than shedding it. The table must say so, not claim priority."""
     table = _stress(_lossy(0.9), _dtc(attribution="per_load"))
     row = table["contingencies"][0]
-    assert row["critical_unserved_mwh"] > 0            # the inversion is real
+    assert row["critical_unserved_mwh"] > 0  # the inversion is real
     assert table["priority_exact"] is False
     assert table["priority_caveat_links"] == ["feeder"]
     assert "priority_may_invert_on_lossy_paths" in table["honesty_notes"]
@@ -302,8 +387,9 @@ def test_a_loss_free_network_is_flagged_exact():
     lossless = _stress(_lossy(1.0), _dtc(attribution="per_load"))
     assert lossless["priority_exact"] is True
     assert lossless["priority_caveat_links"] == []
-    assert lossless["contingencies"][0]["critical_unserved_mwh"] == \
-        pytest.approx(0.0, abs=1e-6)
+    assert lossless["contingencies"][0]["critical_unserved_mwh"] == pytest.approx(
+        0.0, abs=1e-6
+    )
     shared = _stress(_shared_bus(10.0), _dtc(attribution="per_load"))
     assert shared["priority_exact"] is True
     assert "priority_may_invert_on_lossy_paths" not in shared["honesty_notes"]
@@ -311,8 +397,9 @@ def test_a_loss_free_network_is_flagged_exact():
 
 def test_line_losses_make_the_priority_inexact():
     n = _shared_bus(10.0)
-    assert D._priority_caveats(n, SolverConfig(transmission_losses=True),
-                               exclude=set()) == (False, [], True)
+    assert D._priority_caveats(
+        n, SolverConfig(transmission_losses=True), exclude=set()
+    ) == (False, [], True)
     assert D._priority_caveats(n, SolverConfig(), exclude=set()) == (True, [], False)
 
 

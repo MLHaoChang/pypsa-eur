@@ -27,6 +27,7 @@ is what keeps that from being a theoretical trade.
 Found by an independent QA review, 2026-09-12. Server only: local mode has one
 identity, so the owner always matches.
 """
+
 import uuid as _uuid
 from datetime import datetime, timezone
 
@@ -46,15 +47,22 @@ def _other_org_user(auth_db):
     _engine, session_local = auth_db
     now = datetime.now(tz=timezone.utc)
     with session_local() as db:
-        org = Organization(id=_uuid.uuid4(), name=f"Org-{_uuid.uuid4().hex[:6]}",
-                           created_at=now)
-        u = User(id=_uuid.uuid4(), email=f"out-{_uuid.uuid4().hex[:6]}@example.com",
-                 password_hash=hash_password("irrelevant"), status="active",
-                 is_super_admin=False, created_at=now)
+        org = Organization(
+            id=_uuid.uuid4(), name=f"Org-{_uuid.uuid4().hex[:6]}", created_at=now
+        )
+        u = User(
+            id=_uuid.uuid4(),
+            email=f"out-{_uuid.uuid4().hex[:6]}@example.com",
+            password_hash=hash_password("irrelevant"),
+            status="active",
+            is_super_admin=False,
+            created_at=now,
+        )
         db.add_all([org, u])
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id, org_id=org.id,
-                            role="admin"))
+        db.add(
+            OrgMembership(id=_uuid.uuid4(), user_id=u.id, org_id=org.id, role="admin")
+        )
         db.commit()
         return u.id, session_local
 
@@ -64,7 +72,8 @@ def victim_session(seeded_identity):
     """A live session owned by the seeded user, with content to lose."""
     sid = f"victim-{_uuid.uuid4().hex[:8]}"
     sess = chat_service.get_or_create_session(
-        sid, owner_user_id=str(seeded_identity["user_id"]),
+        sid,
+        owner_user_id=str(seeded_identity["user_id"]),
     )
     sess.messages.clear()
     for i in range(4):
@@ -88,10 +97,13 @@ def test_an_outsider_cannot_rewind_someone_elses_session(outsider, victim_sessio
     404 would both break that contract and confirm the session exists.
     """
     before = len(victim_session.messages)
-    r = outsider.post(f"/api/chat/{victim_session.session_id}/rewind",
-                      json={"turns": 2})
-    unknown = outsider.post(f"/api/chat/definitely-no-such-session-{_uuid.uuid4().hex}/rewind",
-                            json={"turns": 2})
+    r = outsider.post(
+        f"/api/chat/{victim_session.session_id}/rewind", json={"turns": 2}
+    )
+    unknown = outsider.post(
+        f"/api/chat/definitely-no-such-session-{_uuid.uuid4().hex}/rewind",
+        json={"turns": 2},
+    )
     assert len(victim_session.messages) == before, (
         f"the outsider's rewind truncated the victim's conversation: {r.text[:200]}"
     )
@@ -104,7 +116,9 @@ def test_an_outsider_cannot_rewind_someone_elses_session(outsider, victim_sessio
 def test_an_outsider_cannot_abort_someone_elses_turn(outsider, victim_session):
     """Same contract as rewind: effect-free AND indistinguishable from unknown."""
     r = outsider.post(f"/api/chat/{victim_session.session_id}/abort")
-    unknown = outsider.post(f"/api/chat/definitely-no-such-session-{_uuid.uuid4().hex}/abort")
+    unknown = outsider.post(
+        f"/api/chat/definitely-no-such-session-{_uuid.uuid4().hex}/abort"
+    )
     assert not victim_session.abort_event.is_set(), (
         f"the outsider's abort set the victim's abort event: {r.text[:200]}"
     )
@@ -114,8 +128,9 @@ def test_an_outsider_cannot_abort_someone_elses_turn(outsider, victim_session):
     )
 
 
-def test_an_outsider_cannot_confirm_someone_elses_destructive_tool(outsider,
-                                                                   victim_session):
+def test_an_outsider_cannot_confirm_someone_elses_destructive_tool(
+    outsider, victim_session
+):
     """
     The most serious of the three: the confirmation IS the safety control for
     destructive tools, so supplying it for someone else's turn defeats the tier
@@ -142,11 +157,14 @@ def test_an_outsider_cannot_confirm_someone_elses_destructive_tool(outsider,
         from the ownership check rather than from token lookup.
     """
     pc = victim_session.issue_confirmation(
-        tool_name="delete_component", args={"name": "L1"},
+        tool_name="delete_component",
+        args={"name": "L1"},
         safety_tier="destructive",
     )
-    r = outsider.post(f"/api/chat/{victim_session.session_id}/confirm",
-                      json={"token": pc.token, "decision": "approve"})
+    r = outsider.post(
+        f"/api/chat/{victim_session.session_id}/confirm",
+        json={"token": pc.token, "decision": "approve"},
+    )
 
     assert pc.token in victim_session.pending_confirmations, (
         f"an outsider consumed the victim's pending confirmation: "
@@ -163,7 +181,9 @@ def test_an_outsider_cannot_confirm_someone_elses_destructive_tool(outsider,
 
 
 def test_the_owner_can_still_spend_a_token_an_outsider_was_refused(
-    client, outsider, victim_session,
+    client,
+    outsider,
+    victim_session,
 ):
     """
     The control for the test above, and the reason its 404 means something.
@@ -175,15 +195,20 @@ def test_the_owner_can_still_spend_a_token_an_outsider_was_refused(
     assertion the previous version of this file had no equivalent of.
     """
     pc = victim_session.issue_confirmation(
-        tool_name="delete_component", args={"name": "L1"},
+        tool_name="delete_component",
+        args={"name": "L1"},
         safety_tier="destructive",
     )
-    refused = outsider.post(f"/api/chat/{victim_session.session_id}/confirm",
-                            json={"token": pc.token, "decision": "approve"})
+    refused = outsider.post(
+        f"/api/chat/{victim_session.session_id}/confirm",
+        json={"token": pc.token, "decision": "approve"},
+    )
     assert refused.status_code == 404, refused.text[:200]
 
-    owned = client.post(f"/api/chat/{victim_session.session_id}/confirm",
-                        json={"token": pc.token, "decision": "approve"})
+    owned = client.post(
+        f"/api/chat/{victim_session.session_id}/confirm",
+        json={"token": pc.token, "decision": "approve"},
+    )
     assert owned.status_code == 200, (
         f"the owner could not spend a token that was supposedly still live, so "
         f"the outsider's 404 above proves nothing: {owned.status_code} "
@@ -196,8 +221,7 @@ def test_the_owner_can_still_rewind_and_abort(client, victim_session):
     """The guard must not lock a user out of their own session."""
     a = client.post(f"/api/chat/{victim_session.session_id}/abort")
     assert a.status_code == 200, f"owner refused on abort: {a.text[:200]}"
-    r = client.post(f"/api/chat/{victim_session.session_id}/rewind",
-                    json={"turns": 1})
+    r = client.post(f"/api/chat/{victim_session.session_id}/rewind", json={"turns": 1})
     assert r.status_code == 200, f"owner refused on rewind: {r.text[:200]}"
 
 
@@ -241,9 +265,7 @@ def test_the_stream_path_records_an_owner(client, seeded_identity, monkeypatch):
     # thing, which is the same lesson its own docstring records about the
     # version before that.
     sess = chat_service.get_session(sid)
-    assert sess is not None, (
-        "POST /stream did not create the session it was given"
-    )
+    assert sess is not None, "POST /stream did not create the session it was given"
     assert sess.owner_user_id == str(seeded_identity["user_id"]), (
         f"owner recorded as {sess.owner_user_id!r}, expected the caller; under "
         "fail-closed a missing or wrong owner locks the real owner out of "

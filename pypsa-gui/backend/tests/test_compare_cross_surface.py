@@ -11,6 +11,7 @@ task-5-6-report.md for the raw probe output) rather than guessing key names,
 and carries a `compared >= 1` (or equivalent) guard so a silent shape drift
 fails loudly instead of iterating zero times and passing vacuously.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -28,6 +29,7 @@ def golden(reset_backend):
 
 
 # ── Task 5: Capacity tab — CAPEX vs. periodized_capital_costs ──────────────
+
 
 def test_capacity_capex_agrees_with_periodized_capital_costs(golden):
     """
@@ -58,12 +60,14 @@ def test_capacity_capex_agrees_with_periodized_capital_costs(golden):
     # branch's capital cost is part of what the system costs. Omitting them
     # here was worth 7500 MEUR on this very fixture — see
     # tests/test_capex_line_inclusion_parity.py for the measurement.
-    for attr, nom, ext_only in (("generators", "p_nom", False),
-                                ("storage_units", "p_nom", False),
-                                ("stores", "e_nom", False),
-                                ("links", "p_nom", False),
-                                ("lines", "s_nom", False),
-                                ("transformers", "s_nom", False)):
+    for attr, nom, ext_only in (
+        ("generators", "p_nom", False),
+        ("storage_units", "p_nom", False),
+        ("stores", "e_nom", False),
+        ("links", "p_nom", False),
+        ("lines", "s_nom", False),
+        ("transformers", "s_nom", False),
+    ):
         df = getattr(golden, attr)
         for name in df.index:
             if ext_only and not bool(df.at[name, f"{nom}_extendable"]):
@@ -71,14 +75,18 @@ def test_capacity_capex_agrees_with_periodized_capital_costs(golden):
             # `fixed_cost` = annuitised investment + fixed O&M, the LP coefficient;
             # `capital_cost` alone is investment-only (see periodized_capital_costs).
             cc = pcc.get(attr, {}).get(name, {}).get("fixed_cost", 0.0)
-            opt = float(df.at[name, f"{nom}_opt"] if f"{nom}_opt" in df.columns
-                        else df.at[name, nom])
+            opt = float(
+                df.at[name, f"{nom}_opt"]
+                if f"{nom}_opt" in df.columns
+                else df.at[name, nom]
+            )
             expected += cc * opt * horizon_years
 
     assert tab_total_eur == pytest.approx(expected, rel=1e-6)
 
 
 # ── Task 6: Dispatch tab vs. /results/carrier_kpis ──────────────────────────
+
 
 def test_dispatch_agrees_with_carrier_kpis(golden):
     """
@@ -104,7 +112,8 @@ def test_dispatch_agrees_with_carrier_kpis(golden):
     # Shape check first — a silently-renamed top-level key would otherwise
     # make the loop below iterate zero times and pass vacuously.
     assert "rows" in kpis and kpis["rows"], (
-        "carrier_kpis returned nothing for a solved network")
+        "carrier_kpis returned nothing for a solved network"
+    )
     compared = 0
     for row in kpis["rows"]:
         if row.get("component") not in ("Generator", "StorageUnit"):
@@ -114,12 +123,15 @@ def test_dispatch_agrees_with_carrier_kpis(golden):
         if carrier not in disp.dispatch_gwh_by_carrier or energy_mwh is None:
             continue
         want_gwh = energy_mwh / 1000.0
-        assert disp.dispatch_gwh_by_carrier[carrier].total == pytest.approx(want_gwh, rel=1e-6)
+        assert disp.dispatch_gwh_by_carrier[carrier].total == pytest.approx(
+            want_gwh, rel=1e-6
+        )
         compared += 1
     assert compared >= 1, "no carrier compared — key names have drifted"
 
 
 # ── Task 8: Prices tab vs. /results/prices ──────────────────────────────────
+
 
 def test_prices_mean_agrees_with_results_prices(golden):
     """
@@ -155,12 +167,14 @@ def test_prices_mean_agrees_with_results_prices(golden):
     # make the weighted-mean computation below silently compare against an
     # empty or malformed matrix and pass vacuously.
     assert "data_adjusted" in resp and resp["data_adjusted"], (
-        "get_prices returned nothing for a solved network")
+        "get_prices returned nothing for a solved network"
+    )
     data_adj = np.asarray(resp["data_adjusted"], dtype=float)
     assert data_adj.shape == (len(golden.snapshots), len(golden.buses)), (
         f"unexpected /results/prices shape {data_adj.shape} for "
         f"{len(golden.snapshots)} snapshots x {len(golden.buses)} buses — "
-        "key names or payload shape have drifted")
+        "key names or payload shape have drifted"
+    )
 
     w = period_utils.snapshot_weights(golden, "objective")
     w_full = np.broadcast_to(np.asarray(w.values).reshape(-1, 1), data_adj.shape)
@@ -171,6 +185,7 @@ def test_prices_mean_agrees_with_results_prices(golden):
 
 
 # ── Task 9: Emissions tab vs. /results/emissions ────────────────────────────
+
 
 def test_emissions_agree_with_the_results_emissions_endpoint(golden):
     """
@@ -201,6 +216,7 @@ def test_emissions_agree_with_the_results_emissions_endpoint(golden):
 
 # ── Task 10: Economics tab vs. /results/asset_economics (suspect S3) ────────
 
+
 def test_compare_capex_agrees_with_asset_economics_per_carrier(golden):
     """
     `GET /results/asset_economics` (`R.get_asset_economics()`) returns a dict
@@ -229,12 +245,16 @@ def test_compare_capex_agrees_with_asset_economics_per_carrier(golden):
     for bucket in ("generators", "storage_units", "stores", "links"):
         for row in live.get(bucket, []) or []:
             c = str(row.get("carrier", "") or "").lower()
-            by_carrier[c] = by_carrier.get(c, 0.0) + float(row.get("fixed_cost_eur") or 0.0)
+            by_carrier[c] = by_carrier.get(c, 0.0) + float(
+                row.get("fixed_cost_eur") or 0.0
+            )
     compared = 0
     for carrier, e in econ.by_carrier.items():
         if carrier not in by_carrier:
             continue
-        assert e.capex_meur.total * 1e6 == pytest.approx(by_carrier[carrier], rel=1e-6), carrier
+        assert e.capex_meur.total * 1e6 == pytest.approx(
+            by_carrier[carrier], rel=1e-6
+        ), carrier
         compared += 1
     assert compared >= 1, "no carrier compared — asset_economics keys have drifted"
 
@@ -246,6 +266,7 @@ def test_compare_capex_agrees_with_asset_economics_per_carrier(golden):
 # docstring), so this reads live data from the SAME purpose-built local
 # network `test_compare_invariants.py`'s Task 11 identity tests use, rather
 # than `golden`.
+
 
 def test_curtailment_agrees_with_results_curtailment():
     """
@@ -282,14 +303,16 @@ def test_curtailment_agrees_with_results_curtailment():
     # otherwise make the weighted-sum computation below silently compare
     # against an empty or malformed matrix and pass vacuously.
     assert "data" in resp and resp["data"], (
-        "curtailment endpoint returned nothing for a solved, curtailing network")
+        "curtailment endpoint returned nothing for a solved, curtailing network"
+    )
     assert resp.get("columns"), f"no curtailable columns in response: {sorted(resp)}"
 
     data = np.asarray(resp["data"], dtype=float)
     assert data.shape == (len(n.snapshots), len(resp["columns"])), (
         f"unexpected /results/curtailment shape {data.shape} for "
         f"{len(n.snapshots)} snapshots x {len(resp['columns'])} curtailable "
-        "generators — key names or payload shape have drifted")
+        "generators — key names or payload shape have drifted"
+    )
 
     w = period_utils.snapshot_weights(n, "generators")
     w_full = np.broadcast_to(np.asarray(w.values).reshape(-1, 1), data.shape)
@@ -300,6 +323,7 @@ def test_curtailment_agrees_with_results_curtailment():
 
 
 # ── Task 14: Capacity vs. Economics total CAPEX (suspect S1) ────────────────
+
 
 def test_capacity_and_economics_agree_on_total_capex(golden):
     """
@@ -330,7 +354,8 @@ def test_capacity_and_economics_agree_on_total_capex(golden):
     cap_total = sum(c.total for c in s["capacity"].capex_meur_by_carrier.values())
     econ_total = sum(e.capex_meur.total for e in s["economics"].by_carrier.values())
     assert cap_total == pytest.approx(econ_total, rel=1e-6), (
-        f"Capacity tab {cap_total} M€ vs Economics tab {econ_total} M€")
+        f"Capacity tab {cap_total} M€ vs Economics tab {econ_total} M€"
+    )
 
 
 # ── Dispatch tab OPEX vs. Results cost_breakdown ────────────────────────────
@@ -358,7 +383,9 @@ def test_dispatch_opex_agrees_with_cost_breakdown(golden):
 
     s = cs.summarise(golden)
     dispatch_opex = s["dispatch"].opex_meur.total
-    econ_gen_cost = sum(e.gen_cost_meur.total for e in s["economics"].by_carrier.values())
+    econ_gen_cost = sum(
+        e.gen_cost_meur.total for e in s["economics"].by_carrier.values()
+    )
 
     payload = get_cost_breakdown()
     results_opex = float(payload["opex"]) / 1e6
@@ -400,9 +427,12 @@ def test_dispatch_opex_counts_storage_discharge_vom_like_economics():
     n.add("Carrier", "battery")
     n.add("Carrier", "h2")
     n.add(
-        "Generator", "gas",
-        bus="elec", carrier="gas",
-        p_nom=200.0, marginal_cost=50.0,
+        "Generator",
+        "gas",
+        bus="elec",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=50.0,
     )
     # The peak exceeds the gas plant's 200 MW, so the battery MUST charge in
     # the low hours and discharge into the peak — its VOM term is genuinely
@@ -410,22 +440,34 @@ def test_dispatch_opex_counts_storage_discharge_vom_like_economics():
     # runs gas and the battery sits idle, which the guard below catches.)
     n.add("Load", "L", bus="elec", p_set=[60.0, 60.0, 60.0, 60.0, 250.0, 250.0])
     n.add(
-        "StorageUnit", "bess",
-        bus="elec", carrier="battery",
-        p_nom=80.0, max_hours=4.0, marginal_cost=7.0,
-        efficiency_store=1.0, efficiency_dispatch=1.0,
+        "StorageUnit",
+        "bess",
+        bus="elec",
+        carrier="battery",
+        p_nom=80.0,
+        max_hours=4.0,
+        marginal_cost=7.0,
+        efficiency_store=1.0,
+        efficiency_dispatch=1.0,
     )
     n.add(
-        "Link", "electrolyzer",
-        bus0="elec", bus1="h2", carrier="h2",
-        p_nom=30.0, efficiency=0.7, marginal_cost=12.0,
+        "Link",
+        "electrolyzer",
+        bus0="elec",
+        bus1="h2",
+        carrier="h2",
+        p_nom=30.0,
+        efficiency=0.7,
+        marginal_cost=12.0,
     )
     n.add("Load", "HL", bus="h2", p_set=10.0)
     n.optimize(solver_name="highs")
 
     s = cs.summarise(n)
     dispatch_opex = s["dispatch"].opex_meur.total
-    econ_gen_cost = sum(e.gen_cost_meur.total for e in s["economics"].by_carrier.values())
+    econ_gen_cost = sum(
+        e.gen_cost_meur.total for e in s["economics"].by_carrier.values()
+    )
 
     # Guard against the vacuous case: if neither the battery nor the
     # electrolyzer actually ran, this network proves nothing.
@@ -509,10 +551,13 @@ def test_economics_revenue_agrees_with_asset_economics(golden):
 
 
 # ── Storage cycles: the two Compare-internal implementations ────────────────
-@pytest.mark.parametrize("solve_fixture", [
-    cln.solve_storage_cycling_flat_network,
-    cln.solve_storage_cycling_multi_network,
-])
+@pytest.mark.parametrize(
+    "solve_fixture",
+    [
+        cln.solve_storage_cycling_flat_network,
+        cln.solve_storage_cycling_multi_network,
+    ],
+)
 def test_dispatch_cycles_agree_with_the_cycling_block(solve_fixture):
     """
     Compare computes equivalent cycles TWICE: `_compute_dispatch_summary`'s

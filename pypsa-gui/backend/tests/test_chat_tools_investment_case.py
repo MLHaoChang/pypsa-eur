@@ -10,6 +10,7 @@ SAM's tax layers through the chat layer's test-only `_ic_solve_layers` hook
 (the runner's `layers` hook). Stored reports are assembled from the engine and
 put in the solver state directly.
 """
+
 from __future__ import annotations
 
 import copy
@@ -52,8 +53,15 @@ def _fake_build(monkeypatch, case_fn):
 
     calls: list[dict] = []
 
-    def factory(n, cfg, *, owner, lost_load, campus=None,   # IC G3 R-2: the campus source
-                growth_flags=()):                      # E1: the growth placeholders
+    def factory(
+        n,
+        cfg,
+        *,
+        owner,
+        lost_load,
+        campus=None,  # IC G3 R-2: the campus source
+        growth_flags=(),
+    ):  # E1: the growth placeholders
         calls.append({"owner": owner})
         return lambda: case_fn()
 
@@ -69,9 +77,14 @@ def _report(name="s2", *, layers=True, finance_digest=None, mutate=None) -> dict
 
     case = S.to_finance_case(name)
     result = run_case(case, layers=S.sam_tax_layers(name) if layers else None)
-    prov = {"inputs": {"finance": finance_digest}, "finance_case_hash": "h", "owner": case.owner}
-    rep = assemble_finance_sections(result, case, assumptions_hash="a" * 16, packs={},
-                                    provenance=prov).model_dump(mode="json")
+    prov = {
+        "inputs": {"finance": finance_digest},
+        "finance_case_hash": "h",
+        "owner": case.owner,
+    }
+    rep = assemble_finance_sections(
+        result, case, assumptions_hash="a" * 16, packs={}, provenance=prov
+    ).model_dump(mode="json")
     if mutate:
         mutate(rep)
     return rep
@@ -89,6 +102,7 @@ def store():
 
     def put(rep):
         st["investment_case_report"] = rep
+
     yield put
     st["investment_case_report"] = None
     st["investment_case"] = None
@@ -120,16 +134,26 @@ def _numbers(obj):
 
 
 def test_the_four_tools_are_registered_with_their_tiers_and_routes():
-    tiers = {"run_investment_case": "execution_long_running", "get_investment_case": "read",
-             "solve_ppa_price": "read", "explain_cashflow": "read"}
+    tiers = {
+        "run_investment_case": "execution_long_running",
+        "get_investment_case": "read",
+        "solve_ppa_price": "read",
+        "explain_cashflow": "read",
+    }
     for name, tier in tiers.items():
         assert name in chat_tools.DISPATCHERS
         assert safety_tier_for(name) == tier
-    assert TOOL_ROUTES["run_investment_case"] == [("POST", "/api/results/investment_case")]
-    assert ("GET", "/api/results/investment_case/report") in TOOL_ROUTES["get_investment_case"]
+    assert TOOL_ROUTES["run_investment_case"] == [
+        ("POST", "/api/results/investment_case")
+    ]
+    assert ("GET", "/api/results/investment_case/report") in TOOL_ROUTES[
+        "get_investment_case"
+    ]
     # No collision with the asset-sizing explainer.
-    assert chat_tools.DISPATCHERS["explain_investment"] is not chat_tools.DISPATCHERS[
-        "explain_cashflow"]
+    assert (
+        chat_tools.DISPATCHERS["explain_investment"]
+        is not chat_tools.DISPATCHERS["explain_cashflow"]
+    )
 
 
 def test_every_new_error_kind_is_in_the_manifest():
@@ -158,7 +182,13 @@ def test_summary_headlines_gate_completeness_and_staleness(solved, store):
     h = out["headlines"]
     assert isinstance(h["equity_post_tax_irr"], float)
     assert isinstance(h["min_dscr"], float)
-    assert set(out["completeness"]) == {"project", "debt", "tax", "participants", "gates"}
+    assert set(out["completeness"]) == {
+        "project",
+        "debt",
+        "tax",
+        "participants",
+        "gates",
+    }
     assert "wacc_vs_discount_rate_consistent" in out["wacc_gate"]
     assert out["cashflow_lines"] > 0
     assert _size(out) < _CAP
@@ -182,18 +212,28 @@ def test_the_summary_says_what_the_case_is_compared_with(solved, store):
     """Owner decision 2026-10-15: the assistant states the counterfactual's
     basis and its notes, and the island capability's break-even beside the
     NPV, as the card does."""
-    be = {"eur_per_year": 693523.0, "outage_hours_per_year": 4.0,
-          "outage_source": "utility outage log", "eur_per_outage_hour": 173380.75,
-          "islanded_mwh_per_year": 96.0, "eur_per_mwh_islanded": 7224.2,
-          "needs_outage_duration": False, "text": "t" * 2000}
+    be = {
+        "eur_per_year": 693523.0,
+        "outage_hours_per_year": 4.0,
+        "outage_source": "utility outage log",
+        "eur_per_outage_hour": 173380.75,
+        "islanded_mwh_per_year": 96.0,
+        "eur_per_mwh_islanded": 7224.2,
+        "needs_outage_duration": False,
+        "text": "t" * 2000,
+    }
 
     def site_today(rep):
         p = rep["sections"]["project"]["payload"]
-        p["counterfactual"] = {**(p.get("counterfactual") or {}),
-                               "present": True, "counterfactual_basis": "site_today",
-                               "basis": "the site as it stands today",
-                               "notes": ["n" * 900] * 9}
+        p["counterfactual"] = {
+            **(p.get("counterfactual") or {}),
+            "present": True,
+            "counterfactual_basis": "site_today",
+            "basis": "the site as it stands today",
+            "notes": ["n" * 900] * 9,
+        }
         p["island_breakeven"] = be
+
     store(_report(mutate=site_today))
     out = _tool("get_investment_case")
     cf = out["counterfactual"]
@@ -203,10 +243,13 @@ def test_the_summary_says_what_the_case_is_compared_with(solved, store):
     ib = out["island_breakeven"]
     assert ib["eur_per_year"] == 693523.0 and ib["eur_per_outage_hour"] == 173380.75
     assert ib["eur_per_mwh_islanded"] == 7224.2 and len(ib["text"]) <= 300
-    assert ib["outage_source"] == "utility outage log" and ib["needs_outage_duration"] is False
+    assert (
+        ib["outage_source"] == "utility outage log"
+        and ib["needs_outage_duration"] is False
+    )
     assert _size(out) < _CAP
 
-    store(_report())                         # no break-even: the key is absent, not a 0
+    store(_report())  # no break-even: the key is absent, not a 0
     assert "island_breakeven" not in _tool("get_investment_case")
 
 
@@ -222,6 +265,7 @@ def test_the_summary_stays_under_the_cap_with_long_user_text(solved, store):
             rep["completeness"][name] = "not_established"
         g = rep["sections"]["gates"]["payload"]
         g["assets_with_other_rates"] = ["A" * 3000] * 50
+
     store(_report(mutate=bloat))
     out = _tool("get_investment_case")
     assert _size(out) < _CAP
@@ -241,6 +285,7 @@ def test_cashflow_pages_cover_every_line_once_and_cut_ids(solved, store):
             ln["provenance"]["contract_id"] = "K" * 400
             ln["provenance"]["source_id"] = "S" * 400
             ln["asset"] = "A" * 400
+
     rep = _report(mutate=long_ids)
     store(rep)
     first = _tool("get_investment_case", detail="cashflows")
@@ -264,8 +309,9 @@ def test_cashflow_pages_cover_every_line_once_and_cut_ids(solved, store):
     years = [r["year"] for r in seen]
     assert years == sorted(years)
     # Deterministic: the same page twice is the same page.
-    assert _tool("get_investment_case", detail="cashflows", page=2) == \
-        _tool("get_investment_case", detail="cashflows", page=2)
+    assert _tool("get_investment_case", detail="cashflows", page=2) == _tool(
+        "get_investment_case", detail="cashflows", page=2
+    )
     past = _tool("get_investment_case", detail="cashflows", page=pages + 1)
     assert past["items"] == [] and past["has_more"] is False
 
@@ -275,27 +321,37 @@ def test_cashflow_pages_never_read_as_summing_to_an_unknown_cash(solved, store):
     so the page says the equity cash is not established and which lines are,
     and does not claim the lines sum to it; a NaN amount reads "not
     established" (F4), never NaN or 0."""
+
     def unknown(rep):
         p = rep["sections"]["project"]
         p["status"], p["note"] = "not_established", "line_not_established:fuel"
         rep["completeness"]["project"] = "not_established"
         p["payload"]["cash"]["equity_post_tax"] = None
-        p["payload"]["operating_status"] = {"operating": "not_established", "capex": "ok"}
-        first = min(rep["cashflow_lines"], key=lambda ln: ln["year"])   # on page 1
+        p["payload"]["operating_status"] = {
+            "operating": "not_established",
+            "capex": "ok",
+        }
+        first = min(rep["cashflow_lines"], key=lambda ln: ln["year"])  # on page 1
         first["amount"] = float("nan")
+
     store(_report(mutate=unknown))
     out = _tool("get_investment_case", detail="cashflows")
     assert out["equity_post_tax_cash"] == "not established"
     assert "line_not_established:fuel" in out["lines_not_established"]
     assert "operating:operating" in out["lines_not_established"]
-    assert "NOT established" in out["basis"] and "sum to the post-tax" not in out["basis"]
+    assert (
+        "NOT established" in out["basis"] and "sum to the post-tax" not in out["basis"]
+    )
     assert [r["amount"] for r in out["items"]].count("not established") == 1
-    json.dumps(out, allow_nan=False)                    # strict JSON: no NaN reaches the model
+    json.dumps(out, allow_nan=False)  # strict JSON: no NaN reaches the model
     assert _tool("explain_cashflow")["equity_irr"]["status"] == "not_established"
     # An established case says so, and the lines sum to it.
     store(_report())
     ok = _tool("get_investment_case", detail="cashflows")
-    assert ok["equity_post_tax_cash"] == "established" and "lines_not_established" not in ok
+    assert (
+        ok["equity_post_tax_cash"] == "established"
+        and "lines_not_established" not in ok
+    )
     assert "sum to the post-tax equity cash" in ok["basis"]
 
 
@@ -317,7 +373,9 @@ def s1b(solved, monkeypatch):
     case = S.to_finance_case("s1b", solve=True)
     holder = {"case": case}
     holder["calls"] = _fake_build(monkeypatch, lambda: holder["case"])
-    monkeypatch.setattr(chat_tools, "_ic_solve_layers", lambda c: S.sam_tax_layers("s1b"))
+    monkeypatch.setattr(
+        chat_tools, "_ic_solve_layers", lambda c: S.sam_tax_layers("s1b")
+    )
     _put_finance(S.to_finance_case("s2").inputs.model_dump(mode="json"))
     yield holder
     _put_finance(None)
@@ -332,17 +390,33 @@ def test_solve_ppa_price_matches_the_engine(s1b, store):
     assert ref["solve_ppa_status"] == "ok"
     out = _tool("solve_ppa_price", target_irr=sp.target_irr, target_year=sp.target_year)
     assert out["status"] == "ok"
-    assert out["solved_ppa_price_per_mwh"] == pytest.approx(ref["solved_ppa_price"], abs=1e-4)
-    assert out["equity_post_tax_irr_at_target_year"] == pytest.approx(sp.target_irr, abs=1e-6)
+    assert out["solved_ppa_price_per_mwh"] == pytest.approx(
+        ref["solved_ppa_price"], abs=1e-4
+    )
+    assert out["equity_post_tax_irr_at_target_year"] == pytest.approx(
+        sp.target_irr, abs=1e-6
+    )
     assert out["contract_id"] == "ppa" and out["stored_inputs_changed"] is False
     assert out["money_year"] == ref["solved_ppa_price_money_year"]
     # Another target: the engine on the same case with that target.
-    other = dataclasses.replace(case, inputs=case.inputs.model_copy(update={
-        "solve_ppa": sp.model_copy(update={"target_irr": sp.target_irr + 0.02})}))
+    other = dataclasses.replace(
+        case,
+        inputs=case.inputs.model_copy(
+            update={
+                "solve_ppa": sp.model_copy(update={"target_irr": sp.target_irr + 0.02})
+            }
+        ),
+    )
     ref2 = solve_ppa(other, layers=S.sam_tax_layers("s1b"))
-    out2 = _tool("solve_ppa_price", target_irr=sp.target_irr + 0.02,
-                 target_year=sp.target_year, contract_id="ppa")
-    assert out2["solved_ppa_price_per_mwh"] == pytest.approx(ref2["solved_ppa_price"], abs=1e-4)
+    out2 = _tool(
+        "solve_ppa_price",
+        target_irr=sp.target_irr + 0.02,
+        target_year=sp.target_year,
+        contract_id="ppa",
+    )
+    assert out2["solved_ppa_price_per_mwh"] == pytest.approx(
+        ref2["solved_ppa_price"], abs=1e-4
+    )
     assert out2["solved_ppa_price_per_mwh"] > out["solved_ppa_price_per_mwh"]
 
 
@@ -360,17 +434,29 @@ def test_solve_ppa_price_solves_the_last_runs_owner(s1b, store):
     st["investment_case"] = {"status": "done", "owner": "dev_A"}
     _tool("solve_ppa_price", target_irr=sp.target_irr, target_year=sp.target_year)
     assert s1b["calls"][-1]["owner"] == "dev_A"
-    _tool("solve_ppa_price", target_irr=sp.target_irr, target_year=sp.target_year, owner="dev_C")
+    _tool(
+        "solve_ppa_price",
+        target_irr=sp.target_irr,
+        target_year=sp.target_year,
+        owner="dev_C",
+    )
     assert s1b["calls"][-1]["owner"] == "dev_C"
     with pytest.raises(HTTPException) as exc:
-        _tool("solve_ppa_price", target_irr=sp.target_irr, target_year=sp.target_year, owner=" ")
+        _tool(
+            "solve_ppa_price",
+            target_irr=sp.target_irr,
+            target_year=sp.target_year,
+            owner=" ",
+        )
     assert exc.value.detail["error_kind"] == "investment_case_request_invalid"
 
 
 def test_an_unknown_solve_status_is_not_reported_as_no_root(s1b, store, monkeypatch):
     import services.finance.engine as E
 
-    monkeypatch.setattr(E, "solve_ppa", lambda *a, **k: {"solve_ppa_status": "some_future_status"})
+    monkeypatch.setattr(
+        E, "solve_ppa", lambda *a, **k: {"solve_ppa_status": "some_future_status"}
+    )
     sp = s1b["case"].inputs.solve_ppa
     with pytest.raises(HTTPException) as exc:
         _tool("solve_ppa_price", target_irr=sp.target_irr, target_year=sp.target_year)
@@ -383,8 +469,14 @@ def test_an_ambiguous_irr_is_its_own_refusal(s1b, store, monkeypatch):
     the case's own is refused as `solve_ppa_irr_ambiguous`, its IRR in `code`."""
     import services.finance.engine as E
 
-    monkeypatch.setattr(E, "solve_ppa", lambda *a, **k: {
-        "solve_ppa_status": "solve_ppa_irr_ambiguous:-0.10539", "solved_ppa_price": None})
+    monkeypatch.setattr(
+        E,
+        "solve_ppa",
+        lambda *a, **k: {
+            "solve_ppa_status": "solve_ppa_irr_ambiguous:-0.10539",
+            "solved_ppa_price": None,
+        },
+    )
     sp = s1b["case"].inputs.solve_ppa
     with pytest.raises(HTTPException) as exc:
         _tool("solve_ppa_price", target_irr=sp.target_irr, target_year=sp.target_year)
@@ -403,22 +495,32 @@ def test_solve_ppa_price_never_mutates_the_stored_inputs(s1b, store):
     _tool("solve_ppa_price", target_irr=0.2, target_year=5)
     assert st["solver_config"].finance == fin_before
     assert st["investment_case_report"] == rep_before
-    assert case.inputs.solve_ppa.model_dump() == sp_before     # the built case untouched
+    assert case.inputs.solve_ppa.model_dump() == sp_before  # the built case untouched
 
 
 def _with_ppa(case, **changes):
-    temps = tuple(dataclasses.replace(t, lines=tuple(
-        dataclasses.replace(ln, **changes) if ln.key == "ppa" else ln for ln in t.lines))
-        for t in case.templates)
+    temps = tuple(
+        dataclasses.replace(
+            t,
+            lines=tuple(
+                dataclasses.replace(ln, **changes) if ln.key == "ppa" else ln
+                for ln in t.lines
+            ),
+        )
+        for t in case.templates
+    )
     return dataclasses.replace(case, templates=temps)
 
 
-@pytest.mark.parametrize("changes,kind", [
-    ({"amount": -1000.0}, "solve_ppa_not_owner_sold"),
-    ({"esc_class": "ppa"}, "solve_ppa_not_linear"),
-    ({"changes_dispatch": True}, "solve_ppa_needs_redispatch"),
-    ({"price": None}, "solve_ppa_price_unknown"),
-])
+@pytest.mark.parametrize(
+    "changes,kind",
+    [
+        ({"amount": -1000.0}, "solve_ppa_not_owner_sold"),
+        ({"esc_class": "ppa"}, "solve_ppa_not_linear"),
+        ({"changes_dispatch": True}, "solve_ppa_needs_redispatch"),
+        ({"price": None}, "solve_ppa_price_unknown"),
+    ],
+)
 def test_the_c9_refusals_come_back_as_error_kinds(s1b, changes, kind):
     s1b["case"] = _with_ppa(s1b["case"], **changes)
     with pytest.raises(HTTPException) as exc:
@@ -436,9 +538,14 @@ def test_an_unknown_contract_is_not_found(s1b):
 def test_no_root_keeps_its_reason_in_code(s1b, monkeypatch):
     import services.finance.engine as E
 
-    monkeypatch.setattr(E, "solve_ppa", lambda case, pack=None, layers=None: {
-        "solved_ppa_price": None,
-        "solve_ppa_status": "solve_ppa_no_root:target_met_at_zero_price"})
+    monkeypatch.setattr(
+        E,
+        "solve_ppa",
+        lambda case, pack=None, layers=None: {
+            "solved_ppa_price": None,
+            "solve_ppa_status": "solve_ppa_no_root:target_met_at_zero_price",
+        },
+    )
     with pytest.raises(HTTPException) as exc:
         _tool("solve_ppa_price", target_irr=0.1, target_year=10)
     assert exc.value.detail["error_kind"] == "solve_ppa_no_root"
@@ -451,8 +558,12 @@ def test_an_adapter_refusal_is_investment_case_refused(s1b, monkeypatch):
 
     def refuse():
         raise FinanceRefused("template_not_annual", "stated by the test")
-    monkeypatch.setattr(R, "_ic_build_case",
-                        lambda n, cfg, *, owner, lost_load, campus=None, growth_flags=(): refuse)
+
+    monkeypatch.setattr(
+        R,
+        "_ic_build_case",
+        lambda n, cfg, *, owner, lost_load, campus=None, growth_flags=(): refuse,
+    )
     with pytest.raises(HTTPException) as exc:
         _tool("solve_ppa_price", target_irr=0.1, target_year=10)
     assert exc.value.detail["error_kind"] == "investment_case_refused"
@@ -480,14 +591,18 @@ def test_solve_ppa_needs_a_solve_and_finance_inputs(install_network, monkeypatch
 # ── explain_cashflow ────────────────────────────────────────────────────────
 
 
-def test_explain_cashflow_attributes_the_equity_npv_and_the_min_dscr_year(solved, store):
+def test_explain_cashflow_attributes_the_equity_npv_and_the_min_dscr_year(
+    solved, store
+):
     from services.finance.investment_case_runner import finance_digest
 
     fin = S.to_finance_case("s2").inputs.model_dump(mode="json")
     _put_finance(fin)
     try:
         # The report's provenance names the stored inputs: the cost of equity is known.
-        rep = _report(finance_digest=finance_digest(_sim_state()["solver_config"].finance))
+        rep = _report(
+            finance_digest=finance_digest(_sim_state()["solver_config"].finance)
+        )
         store(rep)
         out = _tool("explain_cashflow")
     finally:
@@ -500,21 +615,27 @@ def test_explain_cashflow_attributes_the_equity_npv_and_the_min_dscr_year(solved
     assert eq["status"] == "ok" and eq["reconciles"] is True
     # The stream PVs sum to the post-tax equity NPV at the cost of equity.
     assert eq["sum_of_stream_pvs"] == pytest.approx(p["equity_post_tax_npv"], abs=0.05)
-    assert eq["equity_post_tax_npv_at_rate"] == pytest.approx(p["equity_post_tax_npv"], abs=0.01)
+    assert eq["equity_post_tax_npv_at_rate"] == pytest.approx(
+        p["equity_post_tax_npv"], abs=0.01
+    )
     pvs = [abs(r["pv"]) for r in eq["by_stream"]]
     assert pvs == sorted(pvs, reverse=True)
     assert {"ppa_settlement", "capex"} <= {r["stream"] for r in eq["by_stream"]}
-    assert all(r["effect_on_irr"] in ("raises", "lowers", "none") for r in eq["by_stream"])
+    assert all(
+        r["effect_on_irr"] in ("raises", "lowers", "none") for r in eq["by_stream"]
+    )
     assert not any("tax:tax" in r["stream"] for r in eq["by_stream"])
     # The min-DSCR year: argmin of the debt payload's DSCR; CFADS reconciles.
     d = rep["sections"]["debt"]["payload"]
     dscr = [(v, i) for i, v in enumerate(d["dscr"]) if v is not None]
-    vmin = min(w for w, _ in dscr)                       # a tie: the earliest year (review F3)
+    vmin = min(w for w, _ in dscr)  # a tie: the earliest year (review F3)
     v, i = next((w, j) for w, j in dscr if abs(w - vmin) <= 1e-9 * max(1.0, vmin))
     m = out["min_dscr_year"]
     assert m["status"] == "ok" and m["year"] == p["years"][i]
     assert m["dscr"] == pytest.approx(v, abs=1e-4)
-    assert m["years_at_min"] == sum(1 for w, _ in dscr if abs(w - v) <= 1e-9 * max(1.0, v))
+    assert m["years_at_min"] == sum(
+        1 for w, _ in dscr if abs(w - v) <= 1e-9 * max(1.0, v)
+    )
     assert m["cfads_reconciles"] is True
     assert m["service"]["total"] == pytest.approx(d["service"][i], abs=0.01)
     assert m["by_tranche"]
@@ -522,8 +643,9 @@ def test_explain_cashflow_attributes_the_equity_npv_and_the_min_dscr_year(solved
 
 
 def test_explain_cashflow_falls_back_to_the_irr_when_the_inputs_moved_on(solved, store):
-    def older_report(rep):          # before the payload recorded the cost of equity
+    def older_report(rep):  # before the payload recorded the cost of equity
         rep["sections"]["project"]["payload"].pop("cost_of_equity", None)
+
     store(_report(finance_digest="no-longer-stored", mutate=older_report))
     out = _tool("explain_cashflow", detail="full")
     assert out["rate"]["basis"].startswith("equity_post_tax_irr")
@@ -547,12 +669,25 @@ def test_explain_cashflow_takes_the_counterfactual_from_its_lines_once():
     from services.finance.report import assemble_finance_sections
     from tests.test_finance_engine import LAYER, _case
 
-    cf = (Template(first_year=2031, lines=(TemplateLine("bill", "energy_import", -100.0, "tariff",
-                                                        source="counterfactual",
-                                                        source_id="bill"),)),)
+    cf = (
+        Template(
+            first_year=2031,
+            lines=(
+                TemplateLine(
+                    "bill",
+                    "energy_import",
+                    -100.0,
+                    "tariff",
+                    source="counterfactual",
+                    source_id="bill",
+                ),
+            ),
+        ),
+    )
     case = _case(cf=cf)
-    rep = assemble_finance_sections(run_case(case, layers=LAYER), case, assumptions_hash="a" * 16,
-                                    packs={}).model_dump(mode="json")
+    rep = assemble_finance_sections(
+        run_case(case, layers=LAYER), case, assumptions_hash="a" * 16, packs={}
+    ).model_dump(mode="json")
     out = _ic_equity_attribution(rep, 0.09, 50)
     assert out["reconciles"] is True, out["max_yearly_residual"]
     avoided = [x for x in out["by_stream"] if x["stream"] == _IC_AVOIDED]
@@ -580,8 +715,9 @@ def _wait(timeout=30.0) -> dict:
     raise AssertionError("investment case did not settle")
 
 
-def test_run_investment_case_is_campaign_gated_and_charges_nothing(solved, store,
-                                                                    monkeypatch):
+def test_run_investment_case_is_campaign_gated_and_charges_nothing(
+    solved, store, monkeypatch
+):
     calls = _fake_build(monkeypatch, lambda: S.to_finance_case("s2"))
     _put_finance(S.to_finance_case("s2").inputs.model_dump(mode="json"))
     try:
@@ -599,8 +735,9 @@ def test_run_investment_case_is_campaign_gated_and_charges_nothing(solved, store
         _put_finance(None)
 
 
-def test_a_refused_start_burns_nothing_and_maps_its_code(install_network, store,
-                                                         monkeypatch):
+def test_a_refused_start_burns_nothing_and_maps_its_code(
+    install_network, store, monkeypatch
+):
     _fake_build(monkeypatch, lambda: S.to_finance_case("s2"))
     install_network(build_network(), name="chat_ic_unsolved")
     C.start("value the BESS")
@@ -630,8 +767,10 @@ def test_a_busy_mesh_is_investment_case_busy(solved, store, monkeypatch):
     _fake_build(monkeypatch, lambda: S.to_finance_case("s2"))
     _put_finance(S.to_finance_case("s2").inputs.model_dump(mode="json"))
     try:
-        for name, kw in (("run_investment_case", {}),
-                         ("solve_ppa_price", {"target_irr": 0.1, "target_year": 5})):
+        for name, kw in (
+            ("run_investment_case", {}),
+            ("solve_ppa_price", {"target_irr": 0.1, "target_year": 5}),
+        ):
             with pytest.raises(HTTPException) as exc:
                 _tool(name, **kw)
             assert exc.value.status_code == 409

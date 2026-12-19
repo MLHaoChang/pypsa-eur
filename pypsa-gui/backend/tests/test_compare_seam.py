@@ -8,6 +8,7 @@ network, and assert identical pydantic payloads.
 
 Written before `services/compare/` existed; red on `ModuleNotFoundError`.
 """
+
 from __future__ import annotations
 
 import json
@@ -60,28 +61,40 @@ def test_dispatch(golden):
     )
 
 
-@pytest.mark.parametrize("name,module", [
-    ("_compute_loading_summary", "services.compare.loading"),
-    ("_compute_prices_summary", "services.compare.prices"),
-    ("_compute_emissions_summary", "services.compare.emissions"),
-    ("_compute_curtailment_summary", "services.compare.curtailment"),
-    ("_compute_storage_cycling_summary", "services.compare.storage_cycling"),
-])
+@pytest.mark.parametrize(
+    "name,module",
+    [
+        ("_compute_loading_summary", "services.compare.loading"),
+        ("_compute_prices_summary", "services.compare.prices"),
+        ("_compute_emissions_summary", "services.compare.emissions"),
+        ("_compute_curtailment_summary", "services.compare.curtailment"),
+        ("_compute_storage_cycling_summary", "services.compare.storage_cycling"),
+    ],
+)
 def test_pure_summaries(golden, name, module):
     import importlib
 
     svc = getattr(importlib.import_module(module), name)
-    assert _canon(getattr(CMP, name)(golden, P, True, True)) == _canon(svc(golden, P, True, True))
+    assert _canon(getattr(CMP, name)(golden, P, True, True)) == _canon(
+        svc(golden, P, True, True)
+    )
 
 
 @pytest.mark.parametrize("prices_from_state", [True, False])
 def test_economics(golden, prices_from_state):
     from services.compare.economics import _compute_economics_summary
 
-    a = CMP._compute_economics_summary(golden, P, True, True, prices_from_state=prices_from_state)
+    a = CMP._compute_economics_summary(
+        golden, P, True, True, prices_from_state=prices_from_state
+    )
     b = _compute_economics_summary(
-        golden, P, True, True, prices_from_state=prices_from_state,
-        cfg=_cfg(), result_df=R._result_df,
+        golden,
+        P,
+        True,
+        True,
+        prices_from_state=prices_from_state,
+        cfg=_cfg(),
+        result_df=R._result_df,
     )
     assert _canon(a) == _canon(b)
 
@@ -109,6 +122,8 @@ def test_the_engine_runs_with_no_router_state_at_all(golden):
         multi_investment_periods=True,
         investment_periods=P,
     )
-    b = _compute_economics_summary(golden, P, True, True, prices_from_state=False, cfg=cfg)
+    b = _compute_economics_summary(
+        golden, P, True, True, prices_from_state=False, cfg=cfg
+    )
     a = CMP._compute_economics_summary(golden, P, True, True, prices_from_state=False)
     assert _canon(a) == _canon(b)

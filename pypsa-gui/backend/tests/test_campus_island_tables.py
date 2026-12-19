@@ -3,6 +3,7 @@ I3a of the campus island plan: the campus run writes the island hourly
 tables beside ``campus_hourly.csv`` when the project has an island sidecar
 (owner option A, 2026-10-13: gridspine's contracts, pypsa-gui's values).
 """
+
 import json
 
 import pandas as pd
@@ -21,19 +22,33 @@ from tests import test_campus_electrical_service as _ces
 from tests.test_island_rows import _BESS, _a
 
 H = _ces.H
-hub, user_and_db = _ces.hub, _ces.user_and_db          # the campus service's fixtures
+hub, user_and_db = _ces.hub, _ces.user_and_db  # the campus service's fixtures
 
 
 def _sidecar(project, **req):
-    cfg = {"units": {"bess": dict(_BESS), "dc_load": {"kind": "load", "critical": True}},
-           "requirements": {"bridge_s": _a(1.0), "sustained_h": _a(1.0),
-                            "rocof_window_ms": _a(500.0), "gfm_margin": _a(0.0),
-                            "scenarios": ["seamless"], **req,
-                            "frequency_limits": {
-                                s: {"rocof_hz_per_s": _a(1.0), "f_min_hz": _a(47.5),
-                                    "f_max_hz": _a(51.5), "qss_band_hz": _a(1.0)}
-                                for s in ("transition", "steady_island")}}}
-    (project_registry.project_dir(project) / "island_config.json").write_text(json.dumps(cfg))
+    cfg = {
+        "units": {"bess": dict(_BESS), "dc_load": {"kind": "load", "critical": True}},
+        "requirements": {
+            "bridge_s": _a(1.0),
+            "sustained_h": _a(1.0),
+            "rocof_window_ms": _a(500.0),
+            "gfm_margin": _a(0.0),
+            "scenarios": ["seamless"],
+            **req,
+            "frequency_limits": {
+                s: {
+                    "rocof_hz_per_s": _a(1.0),
+                    "f_min_hz": _a(47.5),
+                    "f_max_hz": _a(51.5),
+                    "qss_band_hz": _a(1.0),
+                }
+                for s in ("transition", "steady_island")
+            },
+        },
+    }
+    (project_registry.project_dir(project) / "island_config.json").write_text(
+        json.dumps(cfg)
+    )
 
 
 def _run(project):
@@ -65,7 +80,7 @@ def test_a_project_without_a_sidecar_gets_no_island_tables_and_loses_stale_ones(
 
 
 def test_a_sidecar_that_does_not_validate_is_refused_with_its_reason(hub):
-    _sidecar(hub, scenarios=["ups_bridged"])          # ups_bridged needs pickup_blocks
+    _sidecar(hub, scenarios=["ups_bridged"])  # ups_bridged needs pickup_blocks
     with pytest.raises(HTTPException) as exc:
         _run(hub)
     assert exc.value.status_code == 422 and "pickup_blocks" in exc.value.detail

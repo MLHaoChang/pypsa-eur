@@ -5,22 +5,30 @@ Empty input is ``None`` (the writer then omits the figure with a sentence),
 never a blank axis; and the same input renders to the same bytes so a
 re-export of an unchanged report does not churn the project directory.
 """
+
 from __future__ import annotations
 
 from services.reports import figures as FIG
 
 
 def _top(n: int) -> list[dict]:
-    return [{
-        "rank": i + 1, "name": f"unit{i}", "failure_class": "A" if i % 2 else "B",
-        "criticality_eur_per_year": float(1000 * (n - i)),
-    } for i in range(n)]
+    return [
+        {
+            "rank": i + 1,
+            "name": f"unit{i}",
+            "failure_class": "A" if i % 2 else "B",
+            "criticality_eur_per_year": float(1000 * (n - i)),
+        }
+        for i in range(n)
+    ]
 
 
 def test_empty_input_is_none_not_a_blank_chart():
     assert FIG.fmea_pareto_png([]) is None
     assert FIG.fmea_pareto_png(None) is None
-    assert FIG.fmea_pareto_png([{"name": "x", "criticality_eur_per_year": None}]) is None
+    assert (
+        FIG.fmea_pareto_png([{"name": "x", "criticality_eur_per_year": None}]) is None
+    )
 
 
 def test_pareto_returns_png_bytes():
@@ -41,17 +49,32 @@ def test_pareto_caps_rows_at_top_n():
 
 # --- WP4: frontier -----------------------------------------------------------
 
+
 def _frontier_points() -> list[dict]:
     """Same shape the writer's fixture uses (copied, not imported)."""
     return [
-        {"target_permyriad": 40.0, "status": "ok", "period_basis": "single_period",
-         "point": {"cap_mwh": 3960.0, "achieved_ens_mwh": 3900.0,
-                   "achieved_shed_hours": 60.0,
-                   "total_system_cost_eur": 900_000.0}},
-        {"target_permyriad": 10.0, "status": "ok", "period_basis": "single_period",
-         "point": {"cap_mwh": 990.0, "achieved_ens_mwh": 816.75,
-                   "achieved_shed_hours": 12.5,
-                   "total_system_cost_eur": 1_234_567.89}},
+        {
+            "target_permyriad": 40.0,
+            "status": "ok",
+            "period_basis": "single_period",
+            "point": {
+                "cap_mwh": 3960.0,
+                "achieved_ens_mwh": 3900.0,
+                "achieved_shed_hours": 60.0,
+                "total_system_cost_eur": 900_000.0,
+            },
+        },
+        {
+            "target_permyriad": 10.0,
+            "status": "ok",
+            "period_basis": "single_period",
+            "point": {
+                "cap_mwh": 990.0,
+                "achieved_ens_mwh": 816.75,
+                "achieved_shed_hours": 12.5,
+                "total_system_cost_eur": 1_234_567.89,
+            },
+        },
         {"target_permyriad": 2.5, "status": "infeasible", "point": None},
     ]
 
@@ -59,12 +82,19 @@ def _frontier_points() -> list[dict]:
 def test_frontier_empty_or_no_ok_point_is_none():
     assert FIG.frontier_png([], None) is None
     assert FIG.frontier_png(None, None) is None
-    only_bad = [{"target_permyriad": 5.0, "status": "infeasible", "point": None},
-                {"target_permyriad": 1.0, "status": "error", "point": None}]
+    only_bad = [
+        {"target_permyriad": 5.0, "status": "infeasible", "point": None},
+        {"target_permyriad": 1.0, "status": "error", "point": None},
+    ]
     assert FIG.frontier_png(only_bad, None) is None
     # An "ok" point without a finite cost is not plottable either.
-    nan_cost = [{"target_permyriad": 5.0, "status": "ok",
-                 "point": {"total_system_cost_eur": float("nan")}}]
+    nan_cost = [
+        {
+            "target_permyriad": 5.0,
+            "status": "ok",
+            "point": {"total_system_cost_eur": float("nan")},
+        }
+    ]
     assert FIG.frontier_png(nan_cost, 0) is None
 
 
@@ -82,7 +112,9 @@ def test_frontier_tolerates_a_missing_or_out_of_range_knee():
 
 
 def test_frontier_is_deterministic_for_the_same_input():
-    assert FIG.frontier_png(_frontier_points(), 1) == FIG.frontier_png(_frontier_points(), 1)
+    assert FIG.frontier_png(_frontier_points(), 1) == FIG.frontier_png(
+        _frontier_points(), 1
+    )
 
 
 def test_frontier_with_an_infeasible_point_in_the_middle_still_renders():
@@ -97,11 +129,16 @@ def test_frontier_with_an_infeasible_point_in_the_middle_still_renders():
 
 # --- WP4: capacity mix -------------------------------------------------------
 
+
 def test_capacity_mix_empty_or_nothing_positive_is_none():
     assert FIG.capacity_mix_png({}) is None
     assert FIG.capacity_mix_png(None) is None
-    assert FIG.capacity_mix_png({"gas": 0.0, "wind": -1.0, "solar": float("nan"),
-                                 "coal": None}) is None
+    assert (
+        FIG.capacity_mix_png(
+            {"gas": 0.0, "wind": -1.0, "solar": float("nan"), "coal": None}
+        )
+        is None
+    )
 
 
 def test_capacity_mix_returns_png_bytes():
@@ -116,8 +153,16 @@ def test_capacity_mix_is_deterministic_for_the_same_input():
 
 
 def test_capacity_rows_sort_descending_and_drop_unplottable_entries():
-    rows = FIG._capacity_rows({"wind": 25.0, "gas": 100.0, "solar": 0.0,
-                               "coal": -3.0, "oil": float("inf"), "nuclear": "7"})
+    rows = FIG._capacity_rows(
+        {
+            "wind": 25.0,
+            "gas": 100.0,
+            "solar": 0.0,
+            "coal": -3.0,
+            "oil": float("inf"),
+            "nuclear": "7",
+        }
+    )
     assert rows == [("gas", 100.0), ("wind", 25.0), ("nuclear", 7.0)]
 
 

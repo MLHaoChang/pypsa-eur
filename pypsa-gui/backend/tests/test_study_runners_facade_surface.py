@@ -9,6 +9,7 @@ Pins three contracts the lifts must not silently undo:
 3. The POST handlers stay thin — mesh refuse + runner call — so the FMEA
    controllers cannot quietly grow back into the results router.
 """
+
 from __future__ import annotations
 
 import ast
@@ -75,14 +76,18 @@ def _handler_loc(name: str) -> int:
 
 
 @pytest.mark.parametrize(
-    "name", ["post_mc", "post_frontier", "post_fmea_sweep", "post_eh_study",
-             "post_investment_case"],
+    "name",
+    [
+        "post_mc",
+        "post_frontier",
+        "post_fmea_sweep",
+        "post_eh_study",
+        "post_investment_case",
+    ],
 )
 def test_post_handlers_stay_thin(name: str):
     loc = _handler_loc(name)
-    assert loc <= _MAX_HANDLER_LOC, (
-        f"{name} is {loc} lines (cap {_MAX_HANDLER_LOC})"
-    )
+    assert loc <= _MAX_HANDLER_LOC, f"{name} is {loc} lines (cap {_MAX_HANDLER_LOC})"
 
 
 def test_runners_export_start_functions():

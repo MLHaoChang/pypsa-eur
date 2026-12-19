@@ -14,6 +14,7 @@ instance, so an ORG admin has no authority over it. Both conftest identities
 are org admins with `is_super_admin=False`, which is precisely the tier that
 must be refused — a test using only `client` would pass against no gate at all.
 """
+
 from __future__ import annotations
 
 import os
@@ -62,7 +63,9 @@ def _seed_super_admin(session_local, org_id):
         )
         db.add(user)
         db.flush()
-        db.add(OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role="admin"))
+        db.add(
+            OrgMembership(id=uuid.uuid4(), user_id=user.id, org_id=org_id, role="admin")
+        )
         db.commit()
         return user.id
 
@@ -146,7 +149,10 @@ def test_delete_forgets_the_key(super_admin_client):
     response = super_admin_client.delete(ENDPOINT)
     assert response.status_code == 200, response.text
     assert response.json()["configured"] is False
-    assert super_admin_client.get("/api/chat/health").json()["anthropic_api_key_present"] is False
+    assert (
+        super_admin_client.get("/api/chat/health").json()["anthropic_api_key_present"]
+        is False
+    )
 
 
 @pytest.mark.parametrize("bad", ["", "   ", "sk-ant-with\nnewline"])

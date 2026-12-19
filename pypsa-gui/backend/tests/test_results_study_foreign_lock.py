@@ -29,6 +29,7 @@ uuid is None, which the gate correctly skips. Patching
 reach the real middleware and produce a real 409. Nothing about the gate itself
 is stubbed.
 """
+
 import types
 import uuid as _uuid
 from datetime import datetime, timezone
@@ -69,31 +70,41 @@ def foreign_locked_project(_auth_db, seeded_identity, monkeypatch):
         )
         db.add(holder)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=holder.id,
-                             org_id=seeded_identity["org_id"], role="admin"))
-        db.add(Project(
-            id=project_id,
-            org_id=seeded_identity["org_id"],
-            name=f"Locked-{project_id.hex[:6]}",
-            created_by=holder.id,
-            storage_path=f"irrelevant/{project_id.hex}",
-            created_at=now,
-            updated_at=now,
-        ))
+        db.add(
+            OrgMembership(
+                id=_uuid.uuid4(),
+                user_id=holder.id,
+                org_id=seeded_identity["org_id"],
+                role="admin",
+            )
+        )
+        db.add(
+            Project(
+                id=project_id,
+                org_id=seeded_identity["org_id"],
+                name=f"Locked-{project_id.hex[:6]}",
+                created_by=holder.id,
+                storage_path=f"irrelevant/{project_id.hex}",
+                created_at=now,
+                updated_at=now,
+            )
+        )
         db.commit()
         # The lock belongs to the holder, NOT to the client's seeded user.
         assert project_locks.acquire_lock(db, project_id, holder.id) is not None
 
     monkeypatch.setattr(
-        PyPSAService, "get_active_context",
+        PyPSAService,
+        "get_active_context",
         classmethod(lambda cls: types.SimpleNamespace(project_uuid=str(project_id))),
     )
     return project_id
 
 
 @pytest.mark.parametrize("study", _STUDY_STARTS)
-def test_a_non_holder_cannot_start_a_study(study, _auth_db, seeded_identity,
-                                           foreign_locked_project):
+def test_a_non_holder_cannot_start_a_study(
+    study, _auth_db, seeded_identity, foreign_locked_project
+):
     """The defect: each of these re-solved the holder's network unchallenged."""
     _engine, session_local = _auth_db
     with TestClient(main.app) as c:
@@ -112,8 +123,9 @@ def test_a_non_holder_cannot_start_a_study(study, _auth_db, seeded_identity,
 
 
 @pytest.mark.parametrize("study", _STUDY_STARTS)
-def test_an_abort_is_not_gated(study, _auth_db, seeded_identity,
-                               foreign_locked_project):
+def test_an_abort_is_not_gated(
+    study, _auth_db, seeded_identity, foreign_locked_project
+):
     """
     Aborts stay reachable: stopping work writes nothing, and gating them would
     let a foreign lock trap a running study with no way to stop it. Any status
@@ -133,8 +145,9 @@ def test_an_abort_is_not_gated(study, _auth_db, seeded_identity,
         )
 
 
-def test_reads_under_the_gated_prefix_are_untouched(_auth_db, seeded_identity,
-                                                    foreign_locked_project):
+def test_reads_under_the_gated_prefix_are_untouched(
+    _auth_db, seeded_identity, foreign_locked_project
+):
     """
     Mutation target (M3). Widening the gate's prefix to `/api/results/` brought
     48 GET routes under it, and the gate is supposed to apply to WRITES only —

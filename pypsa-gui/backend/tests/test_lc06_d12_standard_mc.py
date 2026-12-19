@@ -27,6 +27,7 @@ The mean of the estimates was 1928.1 h, and their spread (sd 15.0 h) matched
 the reported SEM (13.2 h). The CI is honest and the estimator unbiased. The CI
 is the only tolerance: no other slack is added.
 """
+
 import time
 
 import pandas as pd
@@ -39,48 +40,73 @@ from tests.test_workflow_tools import helpers_state  # noqa: F401
 
 HOURS = 8760
 LOAD_CYCLE = [50.0, 70.0, 90.0]
-UNITS = {'G60': (60.0, 0.1, 50.0), 'G40': (40.0, 0.2, 40.0)}    # p_nom MW, q, MTTR h
+UNITS = {"G60": (60.0, 0.1, 50.0), "G40": (40.0, 0.2, 40.0)}  # p_nom MW, q, MTTR h
 SEED, DRAWS, COV_TARGET = 1, 500, 0.04
 HALF_WIDTH_SHARE = 0.10
 
 
 def network() -> pypsa.Network:
     n = pypsa.Network()
-    n.set_snapshots(pd.date_range('2030-01-01', periods=HOURS, freq='h'))
-    n.add('Bus', 'B', v_nom=20.0)
-    n.add('Carrier', 'gas')
+    n.set_snapshots(pd.date_range("2030-01-01", periods=HOURS, freq="h"))
+    n.add("Bus", "B", v_nom=20.0)
+    n.add("Carrier", "gas")
     for name, (p_nom, q, mttr) in UNITS.items():
-        n.add('Generator', name, bus='B', carrier='gas', p_nom=p_nom,
-              outage_rate_value=q, outage_rate_basis='EFORd', mttr_hours=mttr)
-    n.add('Load', 'Demand', bus='B', p_set=LOAD_CYCLE * (HOURS // len(LOAD_CYCLE)))
+        n.add(
+            "Generator",
+            name,
+            bus="B",
+            carrier="gas",
+            p_nom=p_nom,
+            outage_rate_value=q,
+            outage_rate_basis="EFORd",
+            mttr_hours=mttr,
+        )
+    n.add("Load", "Demand", bus="B", p_set=LOAD_CYCLE * (HOURS // len(LOAD_CYCLE)))
     return n
 
 
 def copt_oracle(n: pypsa.Network) -> tuple[float, float]:
     """Exact LOLE (h) and EUE (MWh) from the network's own inputs."""
-    (c1, q1), (c2, q2) = ((g.p_nom, g.outage_rate_value) for g in n.generators.itertuples())
-    states = [(c1 + c2, (1 - q1) * (1 - q2)), (c1, (1 - q1) * q2), (c2, q1 * (1 - q2)), (0.0, q1 * q2)]
+    (c1, q1), (c2, q2) = (
+        (g.p_nom, g.outage_rate_value) for g in n.generators.itertuples()
+    )
+    states = [
+        (c1 + c2, (1 - q1) * (1 - q2)),
+        (c1, (1 - q1) * q2),
+        (c2, q1 * (1 - q2)),
+        (0.0, q1 * q2),
+    ]
     assert sum(p for _c, p in states) == pytest.approx(1.0, abs=1e-15)
     w = n.snapshot_weightings.generators
-    load = n.loads_t.p_set['Demand']
+    load = n.loads_t.p_set["Demand"]
     lole = sum(w[h] * sum(p for c, p in states if c < load[h]) for h in n.snapshots)
-    eue = sum(w[h] * sum(p * max(load[h] - c, 0.0) for c, p in states) for h in n.snapshots)
+    eue = sum(
+        w[h] * sum(p * max(load[h] - c, 0.0) for c, p in states) for h in n.snapshots
+    )
     return lole, eue
 
 
 def run_mc(**args) -> dict:
-    frames = list(chat_service._dispatch_real_tool_call(
-        chat_tools._CHAT_SESSION.get(),
-        {'id': f'lc06-d12-{time.monotonic_ns()}', 'name': 'run_mc_study', 'input': args}, []))
-    assert not [d for e, d in frames if e == 'tool_error'], frames
+    frames = list(
+        chat_service._dispatch_real_tool_call(
+            chat_tools._CHAT_SESSION.get(),
+            {
+                "id": f"lc06-d12-{time.monotonic_ns()}",
+                "name": "run_mc_study",
+                "input": args,
+            },
+            [],
+        )
+    )
+    assert not [d for e, d in frames if e == "tool_error"], frames
     deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
-        out = chat_tools.get_adequacy_results('mc')
-        if out.get('status') != 'running':
-            assert out.get('status') == 'done' and out.get('error') is None, out
-            return out['result']
+        out = chat_tools.get_adequacy_results("mc")
+        if out.get("status") != "running":
+            assert out.get("status") == "done" and out.get("error") is None, out
+            return out["result"]
         time.sleep(0.2)
-    raise AssertionError('MC study did not finish')
+    raise AssertionError("MC study did not finish")
 
 
 @pytest.fixture
@@ -101,17 +127,22 @@ def test_the_oracle_is_the_hand_copt():
 
 def test_lole_contains_the_exact_copt_within_a_tight_ci(mc):
     (lole, _eue), result = mc
-    m = result['metrics']
-    lo, hi = m['lole_ci']
-    assert lo <= lole <= hi, (lole, m['lole_hours'], m['lole_ci'])
+    m = result["metrics"]
+    lo, hi = m["lole_ci"]
+    assert lo <= lole <= hi, (lole, m["lole_hours"], m["lole_ci"])
     assert (hi - lo) / 2 <= HALF_WIDTH_SHARE * lole, (hi - lo) / 2
-    assert m['time_basis'] == 'hours_per_year' and m['horizon_years'] == 1.0   # 8760 h: per year = per horizon
-    assert m['converged'] is True
-    assert m['n_samples'] >= DRAWS
-    assert {u['name']: u['rate_source'] for u in result['units_provenance']} == {'G60': 'asset', 'G40': 'asset'}
+    assert (
+        m["time_basis"] == "hours_per_year" and m["horizon_years"] == 1.0
+    )  # 8760 h: per year = per horizon
+    assert m["converged"] is True
+    assert m["n_samples"] >= DRAWS
+    assert {u["name"]: u["rate_source"] for u in result["units_provenance"]} == {
+        "G60": "asset",
+        "G40": "asset",
+    }
 
 
 def test_eue_contains_the_exact_copt(mc):
     (_lole, eue), result = mc
-    lo, hi = result['metrics']['eue_ci']
-    assert lo <= eue <= hi, (eue, result['metrics']['eue_mwh'], (lo, hi))
+    lo, hi = result["metrics"]["eue_ci"]
+    assert lo <= eue <= hi, (eue, result["metrics"]["eue_mwh"], (lo, hi))

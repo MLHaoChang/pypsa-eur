@@ -23,6 +23,7 @@ Three properties carry the risk, and each has its own section below:
     allocate directories; a unique index on `(org_id, storage_path)` covers all
     four by construction, and cannot drift the way four hand-written checks do.
 """
+
 from __future__ import annotations
 
 import os
@@ -61,6 +62,7 @@ def projects_root(tmp_path, monkeypatch):
 
 # ── storage_path_for ─────────────────────────────────────────────────────────
 
+
 def test_the_path_is_relative_and_readable():
     """Relative is the whole of E2: an absolute path bakes one machine's home
     directory into the row, so a restored backup or a synced checkout on a
@@ -83,7 +85,9 @@ def test_org_segment_true_puts_the_uuid_first():
 
 
 def test_forbidden_characters_never_reach_the_path():
-    rel = storage_path_for(_ORG, uuid.uuid4(), 'Study:1 <draft>', set(), org_segment=False)
+    rel = storage_path_for(
+        _ORG, uuid.uuid4(), "Study:1 <draft>", set(), org_segment=False
+    )
     assert rel == Path("Study_1 _draft_")
 
 
@@ -113,7 +117,10 @@ def test_a_name_that_sanitises_onto_another_projects_directory_is_suffixed():
 
 # ── taken_names ──────────────────────────────────────────────────────────────
 
-def test_taken_names_reads_directory_names_never_display_names(db_session, projects_root):
+
+def test_taken_names_reads_directory_names_never_display_names(
+    db_session, projects_root
+):
     """
     The row's `name` is "Study:1"; its DIRECTORY is "Study_1". If this returned
     display names, a later project literally named "Study_1" would see no
@@ -139,14 +146,19 @@ def test_taken_names_unions_the_filesystem(db_session, projects_root):
     assert taken_names(db_session, _ORG, False) == {"Abandoned Study"}
 
     rel = storage_path_for(
-        _ORG, uuid.uuid4(), "Abandoned Study",
-        taken_names(db_session, _ORG, False), org_segment=False,
+        _ORG,
+        uuid.uuid4(),
+        "Abandoned Study",
+        taken_names(db_session, _ORG, False),
+        org_segment=False,
     )
     assert rel == Path("Abandoned Study (2)")
     assert (orphan / "network.nc").read_text(encoding="utf-8") == "irreplaceable"
 
 
-def test_taken_names_scans_the_org_subtree_when_the_segment_is_on(db_session, projects_root):
+def test_taken_names_scans_the_org_subtree_when_the_segment_is_on(
+    db_session, projects_root
+):
     """With `org_segment=True` the siblings live one level down; scanning the
     root itself would find the org UUID directories and nothing else."""
     (projects_root / str(_ORG)).mkdir()
@@ -167,6 +179,7 @@ def test_taken_names_survives_a_missing_root(db_session, tmp_path, monkeypatch):
 
 
 # ── use_org_segment must agree with Task 1's gate ────────────────────────────
+
 
 @pytest.mark.parametrize("local", [True, False])
 def test_the_org_segment_and_the_unclaimed_gate_share_one_predicate(monkeypatch, local):
@@ -195,20 +208,32 @@ def test_the_org_segment_and_the_unclaimed_gate_share_one_predicate(monkeypatch,
 
 # ── Row creation ─────────────────────────────────────────────────────────────
 
+
 def _seed_project(db, *, name: str, storage_path: str, org_id=_ORG) -> Project:
     if db.get(Organization, org_id) is None:
         db.add(Organization(id=org_id, name=f"Org {org_id}", created_at=_now()))
         db.flush()
     user = db.scalar(sa.select(User).limit(1))
     if user is None:
-        user = User(id=uuid.uuid4(), email=f"{uuid.uuid4()}@example.com",
-                    password_hash=None, status="active", created_at=_now())
+        user = User(
+            id=uuid.uuid4(),
+            email=f"{uuid.uuid4()}@example.com",
+            password_hash=None,
+            status="active",
+            created_at=_now(),
+        )
         db.add(user)
         db.flush()
     project = Project(
-        id=uuid.uuid4(), org_id=org_id, name=name, created_by=user.id,
-        storage_path=storage_path, parent_project_id=None,
-        scenario_description=None, created_at=_now(), updated_at=_now(),
+        id=uuid.uuid4(),
+        org_id=org_id,
+        name=name,
+        created_by=user.id,
+        storage_path=storage_path,
+        parent_project_id=None,
+        scenario_description=None,
+        created_at=_now(),
+        updated_at=_now(),
     )
     db.add(project)
     db.commit()
@@ -231,6 +256,7 @@ def test_two_rows_in_one_org_cannot_share_a_storage_path(db_session, projects_ro
 
 # ── rename ───────────────────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def desktop_layout(monkeypatch):
     """
@@ -243,7 +269,9 @@ def desktop_layout(monkeypatch):
     assert not use_org_segment()
 
 
-def test_rename_moves_the_directory_and_rewrites_the_row(db_session, projects_root, desktop_layout):
+def test_rename_moves_the_directory_and_rewrites_the_row(
+    db_session, projects_root, desktop_layout
+):
     project = _seed_project(db_session, name="Old Name", storage_path="Old Name")
     old_dir = projects_root / "Old Name"
     old_dir.mkdir()
@@ -253,10 +281,14 @@ def test_rename_moves_the_directory_and_rewrites_the_row(db_session, projects_ro
 
     assert project.storage_path == "New Name"
     assert not old_dir.exists()
-    assert (projects_root / "New Name" / "network.nc").read_text(encoding="utf-8") == "payload"
+    assert (projects_root / "New Name" / "network.nc").read_text(
+        encoding="utf-8"
+    ) == "payload"
 
 
-def test_rename_onto_an_occupied_directory_allocates_a_free_name(db_session, projects_root, desktop_layout):
+def test_rename_onto_an_occupied_directory_allocates_a_free_name(
+    db_session, projects_root, desktop_layout
+):
     """
     An orphan directory holding someone's `network.nc` is NOT a reason to
     refuse the rename — `taken_names` unions the filesystem, so the rename
@@ -275,7 +307,9 @@ def test_rename_onto_an_occupied_directory_allocates_a_free_name(db_session, pro
 
     assert project.name == "Taken"
     assert project.storage_path == "Taken (2)"
-    assert (projects_root / "Taken (2)" / "network.nc").read_text(encoding="utf-8") == "mine"
+    assert (projects_root / "Taken (2)" / "network.nc").read_text(
+        encoding="utf-8"
+    ) == "mine"
     assert (orphan / "network.nc").read_text(encoding="utf-8") == "someone else's"
 
 
@@ -296,7 +330,9 @@ def owned_session(db_engine):
         yield session
 
 
-def test_rename_to_a_name_another_row_holds_is_409(owned_session, projects_root, desktop_layout):
+def test_rename_to_a_name_another_row_holds_is_409(
+    owned_session, projects_root, desktop_layout
+):
     """The pre-existing `UniqueConstraint("org_id","name")` handler. Its old
     comment claimed `storage_path` is UUID-keyed and does not move; E1 makes
     that false, but the handler itself is still exactly right."""
@@ -348,7 +384,9 @@ def test_rename_refuses_a_destination_that_appeared_after_allocation(
     assert project.name == "Old Name"
 
 
-def test_web_mode_renames_the_row_and_leaves_the_directory(db_session, projects_root, monkeypatch):
+def test_web_mode_renames_the_row_and_leaves_the_directory(
+    db_session, projects_root, monkeypatch
+):
     """
     **Web mode does not move the directory**, which is what it did before this
     phase, when `storage_path` was UUID-keyed.
@@ -429,7 +467,9 @@ def test_rename_rebinds_a_resident_context_that_is_not_the_active_one(
         PyPSAService.drop(key)
 
 
-def test_rename_compensates_the_row_when_the_move_fails(db_session, projects_root, desktop_layout, monkeypatch):
+def test_rename_compensates_the_row_when_the_move_fails(
+    db_session, projects_root, desktop_layout, monkeypatch
+):
     """
     The row is committed before the directory moves — there is no transaction
     spanning both. If the move fails the row must be put back, or it points at
@@ -454,7 +494,9 @@ def test_rename_compensates_the_row_when_the_move_fails(db_session, projects_roo
     assert project_registry.project_dir(project) == old_dir
 
 
-def test_a_no_op_rename_does_not_suffix_itself(db_session, projects_root, desktop_layout):
+def test_a_no_op_rename_does_not_suffix_itself(
+    db_session, projects_root, desktop_layout
+):
     """`taken` must exclude the project's OWN directory, or renaming a project
     to a name that sanitises to its current directory allocates ` (2)` and
     moves the data for no reason."""
@@ -505,13 +547,17 @@ def _insert(url, rows):
     try:
         with engine.begin() as conn:
             conn.execute(
-                sa.text("INSERT INTO organizations (id, name, created_at) "
-                        "VALUES (:i, 'Org', :t)"),
+                sa.text(
+                    "INSERT INTO organizations (id, name, created_at) "
+                    "VALUES (:i, 'Org', :t)"
+                ),
                 {"i": org_id, "t": _now().isoformat()},
             )
             conn.execute(
-                sa.text("INSERT INTO users (id, email, status, is_super_admin, created_at) "
-                        "VALUES (:i, :e, 'active', 0, :t)"),
+                sa.text(
+                    "INSERT INTO users (id, email, status, is_super_admin, created_at) "
+                    "VALUES (:i, :e, 'active', 0, :t)"
+                ),
                 {"i": user_id, "e": f"{user_id}@example.com", "t": _now().isoformat()},
             )
             for name, storage_path in rows:
@@ -520,8 +566,14 @@ def _insert(url, rows):
                         "INSERT INTO projects (id, org_id, name, created_by, storage_path,"
                         " created_at, updated_at) VALUES (:i, :o, :n, :u, :s, :t, :t)"
                     ),
-                    {"i": str(uuid.uuid4()), "o": org_id, "n": name, "u": user_id,
-                     "s": storage_path, "t": _now().isoformat()},
+                    {
+                        "i": str(uuid.uuid4()),
+                        "o": org_id,
+                        "n": name,
+                        "u": user_id,
+                        "s": storage_path,
+                        "t": _now().isoformat(),
+                    },
                 )
     finally:
         engine.dispose()
@@ -530,11 +582,14 @@ def _insert(url, rows):
 def test_0003_relativises_only_rows_under_the_root(tmp_path, projects_root):
     outside = tmp_path / "elsewhere" / "Legacy Project"
     url, cfg = _built_db(tmp_path, "0002_session_active_project")
-    _insert(url, [
-        ("under", str(projects_root / str(_ORG) / "abc")),
-        ("already-relative", "Belgium Grid"),
-        ("outside", str(outside)),
-    ])
+    _insert(
+        url,
+        [
+            ("under", str(projects_root / str(_ORG) / "abc")),
+            ("already-relative", "Belgium Grid"),
+            ("outside", str(outside)),
+        ],
+    )
 
     command.upgrade(cfg, "0003_relative_storage_path")
 
@@ -610,7 +665,9 @@ def test_0003_downgrade_re_absolutises_and_drops_the_index(tmp_path, projects_ro
     assert _rows(url)["under"] == f"{_ORG}/abc"
 
 
-def test_0003_does_not_treat_a_sibling_root_as_being_under_the_root(tmp_path, projects_root):
+def test_0003_does_not_treat_a_sibling_root_as_being_under_the_root(
+    tmp_path, projects_root
+):
     """
     `/x/Projects2` must not be rewritten as if it lived under `/x/Projects`.
     A naive `str.removeprefix` implementation passes every other test here.
@@ -631,9 +688,13 @@ def test_a_case_only_rename_is_not_refused(db_session, projects_root, desktop_la
     directory as occupied and 409'd. A user could not change the case of their
     own project name.
     """
-    project = _seed_project(db_session, name="Belgium Grid", storage_path="Belgium Grid")
+    project = _seed_project(
+        db_session, name="Belgium Grid", storage_path="Belgium Grid"
+    )
     (projects_root / "Belgium Grid").mkdir()
-    (projects_root / "Belgium Grid" / "network.nc").write_text("payload", encoding="utf-8")
+    (projects_root / "Belgium Grid" / "network.nc").write_text(
+        "payload", encoding="utf-8"
+    )
 
     project_registry.rename_project(db_session, project, "belgium grid")
 
@@ -663,7 +724,9 @@ def test_a_rename_is_refused_while_a_solve_holds_the_directory(
     `_rebind_resident_contexts` cannot reach that cache; refusing is the honest
     answer.
     """
-    project = _seed_project(db_session, name="Belgium Grid", storage_path="Belgium Grid")
+    project = _seed_project(
+        db_session, name="Belgium Grid", storage_path="Belgium Grid"
+    )
     old_dir = projects_root / "Belgium Grid"
     old_dir.mkdir()
     (old_dir / "network.nc").write_text("payload", encoding="utf-8")
@@ -685,10 +748,14 @@ def test_a_rename_is_refused_while_a_solve_holds_the_directory(
     assert (old_dir / "network.nc").read_text(encoding="utf-8") == "payload"
 
 
-def test_the_solve_guard_reads_the_real_queue(db_session, projects_root, desktop_layout):
+def test_the_solve_guard_reads_the_real_queue(
+    db_session, projects_root, desktop_layout
+):
     """The guard above is monkeypatched; this one drives the real predicate so
     a change to `list_jobs()`'s shape is caught."""
-    project = _seed_project(db_session, name="Belgium Grid", storage_path="Belgium Grid")
+    project = _seed_project(
+        db_session, name="Belgium Grid", storage_path="Belgium Grid"
+    )
     assert project_registry._queued_job_blocks_rename(project) is False
 
 
@@ -705,7 +772,9 @@ def test_the_solve_guard_refuses_against_a_REAL_queued_job(
     """
     from services.solve_queue import solve_queue
 
-    project = _seed_project(db_session, name="Belgium Grid", storage_path="Belgium Grid")
+    project = _seed_project(
+        db_session, name="Belgium Grid", storage_path="Belgium Grid"
+    )
     directory = projects_root / "Belgium Grid"
     directory.mkdir()
     (directory / "network.nc").write_text("payload", encoding="utf-8")
@@ -797,7 +866,8 @@ def test_rename_is_refused_during_a_queued_job_in_web_mode_too(
     from services import solve_queue as _sq
 
     monkeypatch.setattr(
-        _sq.solve_queue, "list_jobs",
+        _sq.solve_queue,
+        "list_jobs",
         lambda: [{"status": "running", "project_key": key}],
     )
 
@@ -830,7 +900,10 @@ def test_rename_is_allowed_in_web_mode_when_no_job_holds_the_project(
 # ── the path barrier: every allocation stays under projects_root ─────────────
 
 
-@pytest.mark.parametrize("hostile", ["..", "../Elsewhere", "../Projects-sibling", "/etc", "link", ".", "link/.."])
+@pytest.mark.parametrize(
+    "hostile",
+    ["..", "../Elsewhere", "../Projects-sibling", "/etc", "link", ".", "link/.."],
+)
 def test_an_allocation_outside_the_projects_root_is_refused(
     db_session, projects_root, monkeypatch, hostile
 ):
@@ -850,7 +923,10 @@ def test_an_allocation_outside_the_projects_root_is_refused(
         "error_kind": "invalid_project_folder",
         "message": f"'{hostile}' does not make a project folder name.",
     }
-    assert sorted(p.name for p in projects_root.parent.iterdir()) == ["Elsewhere", "Projects"]
+    assert sorted(p.name for p in projects_root.parent.iterdir()) == [
+        "Elsewhere",
+        "Projects",
+    ]
 
 
 def test_an_ordinary_name_still_allocates_under_the_root(db_session, projects_root):
@@ -874,7 +950,11 @@ def test_a_drive_root_projects_root_still_allocates_and_an_escape_is_refused(
     try:
         monkeypatch.setattr(storage_paths, "taken_names", lambda *a, **k: set())
         rel = storage_paths.allocate_storage_path(
-            db_session, _ORG, uuid.uuid4(), "zz-drive-root-project-xyz", org_segment=False
+            db_session,
+            _ORG,
+            uuid.uuid4(),
+            "zz-drive-root-project-xyz",
+            org_segment=False,
         )
         assert rel == Path("zz-drive-root-project-xyz")
         # An escape is still refused: a path that resolves to the root itself.

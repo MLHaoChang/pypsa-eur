@@ -31,6 +31,7 @@ figures and none is applied here. Treating 8736 h as "the year" is the
 convention the published numbers are stated in; deviating from it would move
 LOLE by 0.27%, comparable to the tolerance bands below.
 """
+
 from __future__ import annotations
 
 import math
@@ -132,11 +133,13 @@ def test_copt_reproduces_rts79_published_lole():
     assert len(load) == 8736
 
     res = _run_copt(units, load)
-    print(f"\n[RTS-79] LOLE = {res['lole_hours']:.6f} h/yr "
-          f"(published ~{RTS79_PUBLISHED_LOLE_H}); "
-          f"EUE = {res['eue_mwh']:.4f} MWh/yr "
-          f"(published ~{RTS79_PUBLISHED_EUE_MWH}); "
-          f"LOLP_max = {res['lolp_max']:.6f}; hours = {len(load)}")
+    print(
+        f"\n[RTS-79] LOLE = {res['lole_hours']:.6f} h/yr "
+        f"(published ~{RTS79_PUBLISHED_LOLE_H}); "
+        f"EUE = {res['eue_mwh']:.4f} MWh/yr "
+        f"(published ~{RTS79_PUBLISHED_EUE_MWH}); "
+        f"LOLP_max = {res['lolp_max']:.6f}; hours = {len(load)}"
+    )
 
     assert res["lole_hours"] == pytest.approx(RTS79_PUBLISHED_LOLE_H, rel=0.01)
     assert res["eue_mwh"] == pytest.approx(RTS79_PUBLISHED_EUE_MWH, rel=0.02)
@@ -176,11 +179,13 @@ def test_copt_reproduces_rbts_published_lole():
     assert len(load) == 8736
 
     res = _run_copt(units, load)
-    print(f"\n[RBTS]   LOLE = {res['lole_hours']:.6f} h/yr "
-          f"(published {RBTS_PUBLISHED_LOLE_H}); "
-          f"EUE = {res['eue_mwh']:.4f} MWh/yr "
-          f"(published {RBTS_PUBLISHED_EUE_MWH}); "
-          f"LOLP_max = {res['lolp_max']:.6f}; hours = {len(load)}")
+    print(
+        f"\n[RBTS]   LOLE = {res['lole_hours']:.6f} h/yr "
+        f"(published {RBTS_PUBLISHED_LOLE_H}); "
+        f"EUE = {res['eue_mwh']:.4f} MWh/yr "
+        f"(published {RBTS_PUBLISHED_EUE_MWH}); "
+        f"LOLP_max = {res['lolp_max']:.6f}; hours = {len(load)}"
+    )
 
     assert res["lole_hours"] == pytest.approx(RBTS_PUBLISHED_LOLE_H, rel=0.01)
     assert res["eue_mwh"] == pytest.approx(RBTS_PUBLISHED_EUE_MWH, rel=0.02)
@@ -327,8 +332,9 @@ def _run_mc(inputs: MC.MCInputs, *, draws: int, seed: int) -> tuple[dict, float]
     readable in the printout.
     """
     t0 = time.perf_counter()
-    res = MC.mc_adequacy(inputs, draws=draws, seed=seed, cov_target=0.0,
-                         max_draws=draws, batch=draws)
+    res = MC.mc_adequacy(
+        inputs, draws=draws, seed=seed, cov_target=0.0, max_draws=draws, batch=draws
+    )
     return res, time.perf_counter() - t0
 
 
@@ -354,12 +360,17 @@ def _mc_stats(res: dict, published_lole: float) -> dict:
     half_frac = half / published_lole
     # n scales as (half-width)^-2, so the budget for a 5% half-width is
     # n·(observed/0.05)^2 — reported, never used to weaken an assertion.
-    draws_for_5pct = (math.ceil(n * (half_frac / 0.05) ** 2)
-                      if half_frac > 0 else n)
+    draws_for_5pct = math.ceil(n * (half_frac / 0.05) ** 2) if half_frac > 0 else n
     dev = m - published_lole
     return {
-        "mean": m, "lo": lo, "hi": hi, "n": n, "half": half,
-        "half_frac": half_frac, "cov_mean": cov_mean, "cov_draw": cov_draw,
+        "mean": m,
+        "lo": lo,
+        "hi": hi,
+        "n": n,
+        "half": half,
+        "half_frac": half_frac,
+        "cov_mean": cov_mean,
+        "cov_draw": cov_draw,
         "draws_for_5pct": draws_for_5pct,
         "covers": lo <= published_lole <= hi,
         "dev": dev,
@@ -375,8 +386,14 @@ def _mc_stats(res: dict, published_lole: float) -> dict:
     }
 
 
-def _print_mc(tag: str, res: dict, st: dict, published_lole: float,
-              published_eue: float, wall: float) -> None:
+def _print_mc(
+    tag: str,
+    res: dict,
+    st: dict,
+    published_lole: float,
+    published_eue: float,
+    wall: float,
+) -> None:
     e_lo, e_hi = (float(x) for x in res["eue_ci"])
     print(
         f"\n[{tag} MC] LOLE = {st['mean']:.6f} h/yr  "
@@ -400,8 +417,9 @@ def _print_mc(tag: str, res: dict, st: dict, published_lole: float,
     )
 
 
-def _assert_mc_anchor(tag: str, st: dict, res: dict,
-                      lole_anchor: float, eue_anchor: float) -> None:
+def _assert_mc_anchor(
+    tag: str, st: dict, res: dict, lole_anchor: float, eue_anchor: float
+) -> None:
     """Exact-regression anchor on the seeded MC value (rel = 1e-9).
 
     NOT A PUBLISHED CLAIM: these are whatever `BENCH_SEED` produced at
@@ -416,17 +434,21 @@ def _assert_mc_anchor(tag: str, st: dict, res: dict,
     default budget, and skipping is announced rather than silent.
     """
     if BENCH_DRAWS != BENCH_DRAWS_DEFAULT:
-        print(f"          [anchor skipped] BENCH_DRAWS={BENCH_DRAWS} != the "
-              f"pinned {BENCH_DRAWS_DEFAULT}; the seeded value is budget-"
-              f"specific, so only the statistical clauses were checked.")
+        print(
+            f"          [anchor skipped] BENCH_DRAWS={BENCH_DRAWS} != the "
+            f"pinned {BENCH_DRAWS_DEFAULT}; the seeded value is budget-"
+            f"specific, so only the statistical clauses were checked."
+        )
         return
     assert st["mean"] == pytest.approx(lole_anchor, rel=1e-9), (
         f"{tag}: seeded MC LOLE moved from the pinned anchor "
         f"{lole_anchor!r} to {st['mean']!r} — the engine or the fixtures "
-        f"changed. Re-pin only with a recorded reason.")
+        f"changed. Re-pin only with a recorded reason."
+    )
     assert float(res["eue_mwh"]) == pytest.approx(eue_anchor, rel=1e-9), (
         f"{tag}: seeded MC EUE moved from the pinned anchor "
-        f"{eue_anchor!r} to {res['eue_mwh']!r}.")
+        f"{eue_anchor!r} to {res['eue_mwh']!r}."
+    )
 
 
 @pytest.mark.slow
@@ -475,31 +497,34 @@ def test_mc_reproduces_rts79_published_lole():
 
     res, wall = _run_mc(inputs, draws=BENCH_DRAWS, seed=BENCH_SEED)
     st = _mc_stats(res, RTS79_PUBLISHED_LOLE_H)
-    _print_mc("RTS-79", res, st, RTS79_PUBLISHED_LOLE_H,
-              RTS79_PUBLISHED_EUE_MWH, wall)
+    _print_mc("RTS-79", res, st, RTS79_PUBLISHED_LOLE_H, RTS79_PUBLISHED_EUE_MWH, wall)
 
-    assert res["n_samples"] == BENCH_DRAWS          # the budget was exact
+    assert res["n_samples"] == BENCH_DRAWS  # the budget was exact
     assert res["by_period"]["ALL"]["lole_hours"] == pytest.approx(st["mean"])
 
     # (a) coverage
     assert st["lo"] <= RTS79_PUBLISHED_LOLE_H <= st["hi"], (
         f"published {RTS79_PUBLISHED_LOLE_H} h outside the MC 95% CI "
-        f"[{st['lo']:.6f}, {st['hi']:.6f}] at n={st['n']}")
+        f"[{st['lo']:.6f}, {st['hi']:.6f}] at n={st['n']}"
+    )
     # (b) precision — HARD, no softening
     assert st["half_frac"] <= 0.05, (
         f"CI half-width {st['half']:.6f} h is {100 * st['half_frac']:.2f}% of "
         f"published, above the 5% criterion; ~{st['draws_for_5pct']} draws "
-        f"would be needed (CoV per draw {st['cov_draw']:.4f})")
+        f"would be needed (CoV per draw {st['cov_draw']:.4f})"
+    )
     # (c) belt and braces — the COPT band widened by the sampling error
     assert abs(st["dev"]) <= st["band"], (
         f"MC mean {st['mean']:.6f} h is {100 * st['dev_frac']:+.2f}% from "
         f"published ({st['z']:+.2f} standard errors) — outside the 1% "
         f"convention band widened by the 95% half-width "
-        f"(+/-{st['band']:.6f} h)")
+        f"(+/-{st['band']:.6f} h)"
+    )
 
     # (d) exact-regression anchor — see _assert_mc_anchor
-    _assert_mc_anchor("RTS-79", st, res,
-                      RTS79_MC_ANCHOR_LOLE_H, RTS79_MC_ANCHOR_EUE_MWH)
+    _assert_mc_anchor(
+        "RTS-79", st, res, RTS79_MC_ANCHOR_LOLE_H, RTS79_MC_ANCHOR_EUE_MWH
+    )
 
 
 @pytest.mark.slow
@@ -560,39 +585,43 @@ def test_mc_reproduces_rbts_published_lole():
 
     res, wall = _run_mc(inputs, draws=BENCH_DRAWS, seed=BENCH_SEED)
     st = _mc_stats(res, RBTS_PUBLISHED_LOLE_H)
-    _print_mc("RBTS", res, st, RBTS_PUBLISHED_LOLE_H,
-              RBTS_PUBLISHED_EUE_MWH, wall)
+    _print_mc("RBTS", res, st, RBTS_PUBLISHED_LOLE_H, RBTS_PUBLISHED_EUE_MWH, wall)
 
     assert res["n_samples"] == BENCH_DRAWS
 
     # (a) coverage — HARD
     assert st["lo"] <= RBTS_PUBLISHED_LOLE_H <= st["hi"], (
         f"published {RBTS_PUBLISHED_LOLE_H} h outside the MC 95% CI "
-        f"[{st['lo']:.6f}, {st['hi']:.6f}] at n={st['n']}")
+        f"[{st['lo']:.6f}, {st['hi']:.6f}] at n={st['n']}"
+    )
 
     # (b) precision — SOFTENED (see the docstring): reported, not asserted.
     # A branch that asserted the condition it just tested would be theatre;
     # what this prints is the measurement and the budget that would buy the
     # criterion, which is the finding.
     if st["half_frac"] <= 0.05:
-        print(f"          [not softened] RBTS half-width "
-              f"{100 * st['half_frac']:.2f}% MEETS the 5% criterion at "
-              f"n={st['n']} — the softening below was budget-driven and this "
-              f"budget removes it.")
+        print(
+            f"          [not softened] RBTS half-width "
+            f"{100 * st['half_frac']:.2f}% MEETS the 5% criterion at "
+            f"n={st['n']} — the softening below was budget-driven and this "
+            f"budget removes it."
+        )
     else:
-        print(f"          [SOFTENED] RBTS half-width "
-              f"{100 * st['half_frac']:.2f}% > 5% at n={st['n']}: a 5% "
-              f"half-width needs ~{st['draws_for_5pct']} draws "
-              f"({st['draws_for_5pct'] / st['n']:.1f}x this budget). Rerun "
-              f"with BENCH_DRAWS={st['draws_for_5pct']} to assert it.")
+        print(
+            f"          [SOFTENED] RBTS half-width "
+            f"{100 * st['half_frac']:.2f}% > 5% at n={st['n']}: a 5% "
+            f"half-width needs ~{st['draws_for_5pct']} draws "
+            f"({st['draws_for_5pct'] / st['n']:.1f}x this budget). Rerun "
+            f"with BENCH_DRAWS={st['draws_for_5pct']} to assert it."
+        )
 
     # (c) belt and braces — HARD (the COPT band widened by the sampling error)
     assert abs(st["dev"]) <= st["band"], (
         f"MC mean {st['mean']:.6f} h is {100 * st['dev_frac']:+.2f}% from "
         f"published ({st['z']:+.2f} standard errors) — outside the 1% "
         f"convention band widened by the 95% half-width "
-        f"(+/-{st['band']:.6f} h)")
+        f"(+/-{st['band']:.6f} h)"
+    )
 
     # (d) exact-regression anchor — the tripwire (a)/(c) are too loose to be
-    _assert_mc_anchor("RBTS", st, res,
-                      RBTS_MC_ANCHOR_LOLE_H, RBTS_MC_ANCHOR_EUE_MWH)
+    _assert_mc_anchor("RBTS", st, res, RBTS_MC_ANCHOR_LOLE_H, RBTS_MC_ANCHOR_EUE_MWH)

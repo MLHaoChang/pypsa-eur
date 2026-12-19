@@ -14,6 +14,7 @@ lock at all on the common path (a registry hit), the per-key entry is pruned
 once the last waiter leaves (it must not grow forever on a long-lived
 process), and a raise mid-body leaves neither a held lock nor a poisoned key.
 """
+
 from __future__ import annotations
 
 import threading
@@ -40,8 +41,10 @@ def _wait_until(pred, timeout: float = 60.0, interval: float = 0.05):
 def _wait_for_terminal(job_id, timeout: float = 90.0) -> dict:
     job_id = uuid.UUID(str(job_id))
     _wait_until(
-        lambda: (solve_queue.get_job(job_id) or {}).get("status")
-        in ("completed", "failed", "aborted", "interrupted"),
+        lambda: (
+            (solve_queue.get_job(job_id) or {}).get("status")
+            in ("completed", "failed", "aborted", "interrupted")
+        ),
         timeout=timeout,
         interval=0.2,
     )
@@ -150,7 +153,9 @@ def test_hydrate_or_adopt_leaves_no_lock_held_and_no_key_poisoned_after_a_raise(
         with PyPSAService.hydrate_or_adopt(key) as resident:
             assert resident is None
             raise RuntimeError("boom")
-    assert key not in PyPSAService._hydrate_locks, "a raise left the key's lock entry behind"
+    assert key not in PyPSAService._hydrate_locks, (
+        "a raise left the key's lock entry behind"
+    )
 
     # The key is neither poisoned nor deadlocked: a fresh miss proceeds normally.
     with PyPSAService.hydrate_or_adopt(key) as resident:
@@ -159,8 +164,13 @@ def test_hydrate_or_adopt_leaves_no_lock_held_and_no_key_poisoned_after_a_raise(
 
 
 def test_activating_a_project_mid_queue_solve_does_not_fork_its_context(
-    client, install_network, tmp_projects_dir, project_storage_dir,
-    registry_key_for, session_ctx, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    project_storage_dir,
+    registry_key_for,
+    session_ctx,
+    monkeypatch,
 ):
     """
     The D-1 probe, end to end. X is saved and NOT resident; a queued solve is
@@ -187,7 +197,9 @@ def test_activating_a_project_mid_queue_solve_does_not_fork_its_context(
     entered = threading.Event()
     release = threading.Event()
 
-    def blocking_run_simulation(config, n, lock, stop_event, log_queue, state_update=None):
+    def blocking_run_simulation(
+        config, n, lock, stop_event, log_queue, state_update=None
+    ):
         log_queue.put("probe: dispatcher entered run_simulation")
         entered.set()
         assert release.wait(60), "the probe never released the dispatcher"
@@ -223,7 +235,9 @@ def test_activating_a_project_mid_queue_solve_does_not_fork_its_context(
     # asserts the binding without opening a stream that never ends.
     hist = client.get("/api/simulation/log_history").json()
     assert hist["running"] is True, hist
-    assert any("dispatcher entered run_simulation" in line for line in hist["lines"]), hist
+    assert any("dispatcher entered run_simulation" in line for line in hist["lines"]), (
+        hist
+    )
 
     release.set()
     done = _wait_for_terminal(job["id"])
@@ -240,8 +254,13 @@ def test_activating_a_project_mid_queue_solve_does_not_fork_its_context(
 
 
 def test_loading_a_project_mid_queue_solve_is_refused_and_does_not_fork_it(
-    client, install_network, tmp_projects_dir, project_storage_dir,
-    registry_key_for, session_ctx, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    project_storage_dir,
+    registry_key_for,
+    session_ctx,
+    monkeypatch,
 ):
     """
     The FIFTH registration path — `GET /api/projects/{name}`.
@@ -281,7 +300,9 @@ def test_loading_a_project_mid_queue_solve_is_refused_and_does_not_fork_it(
     entered = threading.Event()
     release = threading.Event()
 
-    def blocking_run_simulation(config, n, lock, stop_event, log_queue, state_update=None):
+    def blocking_run_simulation(
+        config, n, lock, stop_event, log_queue, state_update=None
+    ):
         log_queue.put("probe: dispatcher entered run_simulation")
         entered.set()
         assert release.wait(60), "the probe never released the dispatcher"

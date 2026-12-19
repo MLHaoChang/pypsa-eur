@@ -23,6 +23,7 @@ Two orderings inside that are load-bearing and neither is obvious:
 window, and `gui.py` — the one module that imports `webview` — stays a thin
 wiring layer over it.
 """
+
 from __future__ import annotations
 
 import logging
@@ -119,7 +120,9 @@ def test_a_backend_that_never_starts_is_REPORTED_not_left_on_the_splash():
     steps = [c for c in chain.calls if not c.startswith("progress:")]
     assert "report_failure" in steps
     assert "show_main_window" not in steps, "a window was opened onto a dead backend"
-    assert "destroy_splash" not in steps, "the splash went away with nothing to replace it"
+    assert "destroy_splash" not in steps, (
+        "the splash went away with nothing to replace it"
+    )
 
 
 def test_the_progress_stages_are_reported_in_order():
@@ -159,7 +162,9 @@ def test_file_logging_writes_somewhere_the_user_can_reach(tmp_path, monkeypatch)
 
     path = bootstrap.install_file_logging()
     try:
-        logging.getLogger("pypsa-gui.test").error("a message the user must be able to find")
+        logging.getLogger("pypsa-gui.test").error(
+            "a message the user must be able to find"
+        )
 
         assert path is not None and path.exists(), path
         assert "a message the user must be able to find" in path.read_text()
@@ -167,7 +172,9 @@ def test_file_logging_writes_somewhere_the_user_can_reach(tmp_path, monkeypatch)
         bootstrap.remove_file_logging()
 
 
-def test_installing_file_logging_twice_does_not_double_every_line(tmp_path, monkeypatch):
+def test_installing_file_logging_twice_does_not_double_every_line(
+    tmp_path, monkeypatch
+):
     """
     The shell installs this before `import main`, and a retry path could call
     it again. Two handlers on the root logger write every record twice, which
@@ -198,7 +205,7 @@ def test_logging_failure_does_not_stop_the_app_starting(tmp_path, monkeypatch):
     blocker.write_text("not a directory")
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(blocker / "appdata"))
 
-    assert bootstrap.install_file_logging() is None      # must not raise
+    assert bootstrap.install_file_logging() is None  # must not raise
 
 
 # ── what must NOT be imported ───────────────────────────────────────────────
@@ -211,7 +218,10 @@ def test_importing_the_launcher_pulls_in_no_gui_toolkit():
     which is every CI box.
     """
     result = subprocess.run(
-        [sys.executable, "-c", textwrap.dedent(f"""
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent(f"""
             import sys
             sys.path.insert(0, {str(_BACKEND)!r})
             from desktop import launcher, bootstrap  # noqa: F401
@@ -219,8 +229,11 @@ def test_importing_the_launcher_pulls_in_no_gui_toolkit():
             leaked = [m for m in sys.modules if m == "webview" or m.startswith("webview.")]
             assert not leaked, leaked
             print("CLEAN")
-        """)],
-        capture_output=True, text=True, timeout=300,
+        """),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -237,7 +250,10 @@ def test_importing_the_backend_resolves_no_windowing_toolkit():
     Subprocess, because `conftest` has already imported `main` in this one.
     """
     result = subprocess.run(
-        [sys.executable, "-c", textwrap.dedent(f"""
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent(f"""
             import sys
             sys.path.insert(0, {str(_BACKEND)!r})
             from desktop import launcher
@@ -252,8 +268,11 @@ def test_importing_the_backend_resolves_no_windowing_toolkit():
             found = [m for m in banned if m in sys.modules]
             assert not found, found
             print("CLEAN")
-        """)],
-        capture_output=True, text=True, timeout=600,
+        """),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -278,7 +297,9 @@ def _gui():
     try:
         from desktop import gui
     except ImportError as exc:  # pragma: no cover - environment defect
-        raise AssertionError(f"pywebview is missing from this environment: {exc}") from exc
+        raise AssertionError(
+            f"pywebview is missing from this environment: {exc}"
+        ) from exc
     return gui
 
 
@@ -300,8 +321,14 @@ class _Server:
 
 
 def _failing_state(sock, server=None):
-    return {"splash": _Splash(), "sock": sock, "server": server, "port": 51234,
-            "env": {}, "main_window": None}
+    return {
+        "splash": _Splash(),
+        "sock": sock,
+        "server": server,
+        "port": 51234,
+        "env": {},
+        "main_window": None,
+    }
 
 
 class _Splash:
@@ -322,8 +349,11 @@ def test_a_launch_that_raises_releases_the_listening_socket(monkeypatch):
     """
     gui = _gui()
     sock = _Sock()
-    monkeypatch.setattr(gui.launcher, "apply_environment",
-                        lambda env: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(
+        gui.launcher,
+        "apply_environment",
+        lambda env: (_ for _ in ()).throw(RuntimeError("boom")),
+    )
 
     gui._bootstrap(_failing_state(sock))
 
@@ -381,8 +411,10 @@ def test_the_splash_speaks_the_apps_own_brand_and_stays_self_contained():
     assert "#ff5252" in splash.HTML, "the splash is not using the brand red"
     assert "PyPSA" in splash.HTML
 
-    for forbidden in ("<link", "src=\"http", "src='http", "@import", "url(http"):
-        assert forbidden not in splash.HTML, f"the splash fetches something: {forbidden}"
+    for forbidden in ("<link", 'src="http', "src='http", "@import", "url(http"):
+        assert forbidden not in splash.HTML, (
+            f"the splash fetches something: {forbidden}"
+        )
 
     # The three hooks `gui.py` drives through `evaluate_js`. A redesign that
     # renames a hook fails here rather than at runtime on a user's machine,
@@ -402,7 +434,9 @@ def test_a_message_window_actually_contains_its_message():
     """
     from desktop import splash
 
-    out = splash.message_html("PyPSA GUI is already running", "Switch to the open window.")
+    out = splash.message_html(
+        "PyPSA GUI is already running", "Switch to the open window."
+    )
 
     assert "PyPSA GUI is already running" in out
     assert "Switch to the open window." in out
@@ -418,7 +452,9 @@ def test_a_message_window_escapes_what_it_is_given():
     """
     from desktop import splash
 
-    out = splash.message_html("Could not start", "Locking /tmp/<script>alert(1)</script> failed")
+    out = splash.message_html(
+        "Could not start", "Locking /tmp/<script>alert(1)</script> failed"
+    )
 
     assert "<script>alert(1)</script>" not in out
     assert "&lt;script&gt;" in out

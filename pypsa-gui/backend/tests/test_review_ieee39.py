@@ -20,6 +20,7 @@ networks had not:
        rate is TYPED 0 while carrying a profile was named on `/copt` (the
        rate-zero row note) but appeared in no `/mc` list at all.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -39,21 +40,28 @@ def _profiled(periods: int = 24) -> pypsa.Network:
     n.add("Bus", "b", carrier="AC")
     for c in ("gas", "wind", "hydro"):
         n.add("Carrier", c)
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=300.0,
-          marginal_cost=10.0, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=24.0)
-    n.add("Generator", "farm", bus="b", carrier="wind", p_nom=500.0,
-          marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=300.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
+    n.add("Generator", "farm", bus="b", carrier="wind", p_nom=500.0, marginal_cost=0.0)
     n.generators_t.p_max_pu["farm"] = np.linspace(0.1, 0.9, periods)
     n.add("Load", "l", bus="b", p_set=100.0)
     n.loads_t.p_set["l"] = np.full(periods, 100.0)
-    n.add("StorageUnit", "res", bus="b", carrier="hydro", p_nom=50.0,
-          max_hours=6.0)
+    n.add("StorageUnit", "res", bus="b", carrier="hydro", p_nom=50.0, max_hours=6.0)
     n.storage_units_t.inflow["res"] = np.full(periods, 7.0)
     return n
 
 
 # ── F2 ────────────────────────────────────────────────────────────────────
+
 
 def _ts_column(client, component: str, attribute: str, col: str):
     """One column of a time-varying table, as the ROUTE serves it."""
@@ -81,14 +89,14 @@ def test_a_full_row_PUT_keeps_the_components_time_series(client, install_network
     install_network(_profiled())
     before = client.get("/api/results/copt").json()
     assert before["metrics"]["eue_mwh"] > 0.0, (
-        "the fixture must shed something for the LOLE to be able to move")
+        "the fixture must shed something for the LOLE to be able to move"
+    )
     farm_before = _ts_column(client, "generators", "p_max_pu", "farm")
     load_before = _ts_column(client, "loads", "p_set", "l")
     inflow_before = _ts_column(client, "storage_units", "inflow", "res")
     assert farm_before and load_before and inflow_before
 
-    for path, key in (("generators", "farm"), ("loads", "l"),
-                      ("storage_units", "res")):
+    for path, key in (("generators", "farm"), ("loads", "l"), ("storage_units", "res")):
         rows = {r["name"]: r for r in client.get(f"/api/network/{path}").json()}
         r = client.put(f"/api/network/{path}/{key}", json=rows[key])
         assert r.status_code == 200, r.text
@@ -100,7 +108,8 @@ def test_a_full_row_PUT_keeps_the_components_time_series(client, install_network
     after = client.get("/api/results/copt").json()
     assert after["metrics"]["eue_mwh"] == pytest.approx(before["metrics"]["eue_mwh"])
     assert after["metrics"]["lole_hours"] == pytest.approx(
-        before["metrics"]["lole_hours"])
+        before["metrics"]["lole_hours"]
+    )
     assert after["fleet"]["must_take"] == before["fleet"]["must_take"]
 
 
@@ -110,8 +119,9 @@ def test_a_one_field_edit_keeps_the_profile_too(client, install_network):
     install_network(_profiled())
     before = _ts_column(client, "generators", "p_max_pu", "farm")
     rows = {r["name"]: r for r in client.get("/api/network/generators").json()}
-    r = client.put("/api/network/generators/farm",
-                   json=dict(rows["farm"], marginal_cost=0.5))
+    r = client.put(
+        "/api/network/generators/farm", json=dict(rows["farm"], marginal_cost=0.5)
+    )
     assert r.status_code == 200, r.text
     rows2 = {r["name"]: r for r in client.get("/api/network/generators").json()}
     assert rows2["farm"]["marginal_cost"] == pytest.approx(0.5)
@@ -139,8 +149,9 @@ def test_a_rename_carries_the_profile_to_the_new_name(client, install_network):
     install_network(_profiled())
     before = _ts_column(client, "generators", "p_max_pu", "farm")
     rows = {r["name"]: r for r in client.get("/api/network/generators").json()}
-    r = client.put("/api/network/generators/farm",
-                   json=dict(rows["farm"], name="farm_2"))
+    r = client.put(
+        "/api/network/generators/farm", json=dict(rows["farm"], name="farm_2")
+    )
     assert r.status_code == 200, r.text
 
     names = [g["name"] for g in client.get("/api/network/generators").json()]
@@ -169,6 +180,7 @@ def test_a_bus_rename_still_repoints_everything_attached(client, install_network
 
 
 # ── F6 / F7 ───────────────────────────────────────────────────────────────
+
 
 def test_a_negative_static_on_a_MUST_TAKE_farm_credits_zero(client, install_network):
     """★ F6. M2 clamped the fold, which is the occurrence-bearing branch of
@@ -209,23 +221,44 @@ def test_the_may_include_outages_sentence_skips_a_negative_static():
 
     n = _profiled(periods=4)
     n.generators_t.p_max_pu.drop(columns=["farm"], inplace=True)
-    n.add("Generator", "neg", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=9.0, p_max_pu=-0.2, outage_rate_value=0.1,
-          outage_rate_basis="EFORd", mttr_hours=24.0)
-    n.add("Generator", "half", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=9.0, p_max_pu=0.5, outage_rate_value=0.1,
-          outage_rate_basis="EFORd", mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "neg",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=9.0,
+        p_max_pu=-0.2,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
+    n.add(
+        "Generator",
+        "half",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=9.0,
+        p_max_pu=0.5,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     issues = V.__dict__["_check_profiled_occurrence_units"](n)
-    msg = " ".join(i.message for i in issues
-                   if i.code == "availability_may_include_outages")
+    msg = " ".join(
+        i.message for i in issues if i.code == "availability_may_include_outages"
+    )
     assert "half" in msg, msg
     assert "neg" not in msg, msg
 
 
 # ── F8 ────────────────────────────────────────────────────────────────────
 
-def test_a_typed_zero_unit_is_named_on_BOTH_payloads(client, install_network,
-                                                     session_state):
+
+def test_a_typed_zero_unit_is_named_on_BOTH_payloads(
+    client, install_network, session_state
+):
     """★ F8. M4 stopped `deterministic_units` claiming the flag for a unit
     whose rate the user simply TYPED as 0 — the right call, and on `/copt`
     the rate-zero row note still names it. `/mc` has no rows, so there the
@@ -268,8 +301,10 @@ def test_a_typed_zero_unit_is_named_on_BOTH_payloads(client, install_network,
 
 # ── F3 ────────────────────────────────────────────────────────────────────
 
+
 def test_the_frontier_record_states_the_margin_it_swept_under(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ F3. The frontier does NOT strip the reserve margin — a margin is a
     standing standard, not a swept one, and the phase-8 plan calls that
     right "but must be stated on the panel, or the curve reads as cost-vs-ε
@@ -294,7 +329,8 @@ def test_the_frontier_record_states_the_margin_it_swept_under(
     install_network(n)
     st = session_state(client)
     st["solver_config"] = dataclasses.replace(
-        st["solver_config"], voll=1000.0, reserve_margin=0.15)
+        st["solver_config"], voll=1000.0, reserve_margin=0.15
+    )
 
     r = client.post("/api/results/frontier", json={"targets_permyriad": [50.0]})
     assert r.status_code == 200, r.text
@@ -308,8 +344,7 @@ def test_the_frontier_record_states_the_margin_it_swept_under(
     assert body["reserve_margin"] == pytest.approx(0.15), body
 
     # …and it is null, not absent and not 0, when no standard is in force.
-    st["solver_config"] = dataclasses.replace(
-        st["solver_config"], reserve_margin=None)
+    st["solver_config"] = dataclasses.replace(st["solver_config"], reserve_margin=None)
     r = client.post("/api/results/frontier", json={"targets_permyriad": [50.0]})
     assert r.status_code == 200, r.text
     for _ in range(600):
@@ -322,8 +357,10 @@ def test_the_frontier_record_states_the_margin_it_swept_under(
 
 # ── N-h ───────────────────────────────────────────────────────────────────
 
+
 def test_a_unit_folded_to_zero_is_not_offered_as_an_ELCC_candidate(
-        client, install_network):
+    client, install_network
+):
     """★ N-h. `elcc_candidates` excluded a zero-capacity unit only when it
     carried a PROFILE, so a unit folded to 0 MW by a static `p_max_pu` of 0 —
     the ordinary "this unit is off for this study" idiom — was offered in the
@@ -335,13 +372,22 @@ def test_a_unit_folded_to_zero_is_not_offered_as_an_ELCC_candidate(
     """
     n = _profiled(periods=4)
     n.generators_t.p_max_pu.drop(columns=["farm"], inplace=True)
-    n.add("Generator", "off", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=9.0, p_max_pu=0.0, outage_rate_value=0.05,
-          outage_rate_basis="EFORd", mttr_hours=24.0)
+    n.add(
+        "Generator",
+        "off",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=9.0,
+        p_max_pu=0.0,
+        outage_rate_value=0.05,
+        outage_rate_basis="EFORd",
+        mttr_hours=24.0,
+    )
     install_network(n)
 
     assets = client.get("/api/results/mc/elcc_candidates").json()["assets"]
     names = [a["name"] for a in assets]
     assert "off" not in names, assets
-    assert "firm" in names                    # the priceable ones stay
+    assert "firm" in names  # the priceable ones stay
     assert all(a["nameplate_mw"] > 0.0 for a in assets), assets

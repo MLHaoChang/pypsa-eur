@@ -31,7 +31,7 @@ MUTANTS = {
     "no rows check": ("or rows != len(steps)", "or False"),
     "no mask length check": ("if len(mask) != (rows + 7) // 8:", "if False:"),
     "no stray-bit check": (
-        "if sum(certified) != sum(bin(octet).count(\"1\") for octet in mask) or not any(",
+        'if sum(certified) != sum(bin(octet).count("1") for octet in mask) or not any(',
         "if not any(",
     ),
 }
@@ -74,7 +74,16 @@ def main():
     for name, (old, new) in MUTANTS.items():
         first = FirstFailure()
         rc = pytest.main(
-            ["-q", "-p", "no:cacheprovider", "-W", "ignore", "-x", "--no-header", SUITE],
+            [
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "-W",
+                "ignore",
+                "-x",
+                "--no-header",
+                SUITE,
+            ],
             plugins=[Patch(old, new), first],
         )
         # Only a test failure kills; a collection or usage error proves nothing.

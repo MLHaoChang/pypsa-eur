@@ -18,6 +18,7 @@ that session is rejected by the provider.
 The transcript is also the wrong source mid-turn: it holds only completed
 turns, so rebuilding from it discards the in-flight one wholesale.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -40,11 +41,14 @@ def _seed_transcript(directory, session_id: str) -> None:
     path = directory / chat_service.CHAT_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps({
-            "session_id": session_id,
-            "user": "an earlier, completed turn",
-            "assistant": [{"type": "text", "text": "done"}],
-        }) + "\n",
+        json.dumps(
+            {
+                "session_id": session_id,
+                "user": "an earlier, completed turn",
+                "assistant": [{"type": "text", "text": "done"}],
+            }
+        )
+        + "\n",
         encoding="utf-8",
     )
 
@@ -57,10 +61,12 @@ def live_session(api_project, project_storage_dir):
     sess = chat_service.get_or_create_session(SESSION_ID)
     sess.messages.clear()
     sess.append_history_message({"role": "user", "content": "do the thing"})
-    sess.append_history_message({
-        "role": "assistant",
-        "content": [{"type": "tool_use", "id": "tu-1", "name": "x", "input": {}}],
-    })
+    sess.append_history_message(
+        {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "tu-1", "name": "x", "input": {}}],
+        }
+    )
     with sess._lock:
         sess._turn_in_flight = True
     try:
@@ -96,7 +102,8 @@ def test_the_tool_use_block_survives(client, live_session):
     client.get("/api/chat/history")
 
     blocks = [
-        b for m in live_session.messages
+        b
+        for m in live_session.messages
         if isinstance(m.get("content"), list)
         for b in m["content"]
         if isinstance(b, dict) and b.get("type") == "tool_use"

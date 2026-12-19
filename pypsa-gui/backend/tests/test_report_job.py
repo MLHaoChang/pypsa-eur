@@ -9,6 +9,7 @@ wrote it, keeps a failing section's code blocks with the failure in its note,
 honours the stop event between sections, and saves a new version on
 regenerate with every other section byte-identical.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,30 +33,64 @@ from services.reports.report_job import (
 )
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-_PROFILE = SimpleNamespace(id="fake-profile", model="fake-model", max_output_tokens=None)
+_PROFILE = SimpleNamespace(
+    id="fake-profile", model="fake-model", max_output_tokens=None
+)
 
 
 def _eh_report() -> dict:
     sections = empty_section_map(default="skipped")
-    sections["fmea_top"] = SectionState(status="ok", payload={
-        "top": [{"rank": 1, "mode_id": "gen:g:forced_outage",
-                 "component_class": "Generator", "name": "g",
-                 "failure_class": "A", "occurrence_per_year": 1.0,
-                 "occurrence_basis": "FOR", "severity_eur": 10.0,
-                 "criticality_eur_per_year": 10.0, "delta_eue_mwh": 0.5,
-                 "engine": "copt", "fidelity": "analytic_convolution"}],
-        "classes_included": ["A"], "note": "Link-primary residual risk",
-    })
-    sections["frontier"] = SectionState(status="ok", payload={
-        "points": [{"target_permyriad": 10.0, "status": "optimal",
-                    "point": {"total_system_cost_eur": 1_234_567.89,
-                              "achieved_ens_mwh": 1.0, "achieved_shed_hours": 2.0}}],
-        "knee_index": 0, "period_basis": "annual", "voll_eur_per_mwh": 150.0,
-    })
+    sections["fmea_top"] = SectionState(
+        status="ok",
+        payload={
+            "top": [
+                {
+                    "rank": 1,
+                    "mode_id": "gen:g:forced_outage",
+                    "component_class": "Generator",
+                    "name": "g",
+                    "failure_class": "A",
+                    "occurrence_per_year": 1.0,
+                    "occurrence_basis": "FOR",
+                    "severity_eur": 10.0,
+                    "criticality_eur_per_year": 10.0,
+                    "delta_eue_mwh": 0.5,
+                    "engine": "copt",
+                    "fidelity": "analytic_convolution",
+                }
+            ],
+            "classes_included": ["A"],
+            "note": "Link-primary residual risk",
+        },
+    )
+    sections["frontier"] = SectionState(
+        status="ok",
+        payload={
+            "points": [
+                {
+                    "target_permyriad": 10.0,
+                    "status": "optimal",
+                    "point": {
+                        "total_system_cost_eur": 1_234_567.89,
+                        "achieved_ens_mwh": 1.0,
+                        "achieved_shed_hours": 2.0,
+                    },
+                }
+            ],
+            "knee_index": 0,
+            "period_basis": "annual",
+            "voll_eur_per_mwh": 150.0,
+        },
+    )
     report = ReferenceDesignReport(
-        archetype="strong_grid", pack_hash="p", assumptions_hash="a",
-        sections=sections, ens_cap_permyriad=10.0, mc_lole_h=3.21,
-        cost_at_target_eur=1_234_567.89, period_basis="single_period",
+        archetype="strong_grid",
+        pack_hash="p",
+        assumptions_hash="a",
+        sections=sections,
+        ens_cap_permyriad=10.0,
+        mc_lole_h=3.21,
+        cost_at_target_eur=1_234_567.89,
+        period_basis="single_period",
     )
     return report.model_dump(mode="json")
 
@@ -67,21 +102,34 @@ def evidence():
 
 def _turn(payload: dict | str) -> dict:
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    return {"events": [LLMEvent(type="text_delta", text=text)],
-            "blocks": [{"type": "text", "text": text}]}
+    return {
+        "events": [LLMEvent(type="text_delta", text=text)],
+        "blocks": [{"type": "text", "text": text}],
+    }
 
 
 def _draft(section_id: str, *paragraphs: str, bullets: list[str] | None = None) -> dict:
-    return _turn({"section_id": section_id, "paragraphs": list(paragraphs),
-                  "bullets": bullets or []})
+    return _turn(
+        {
+            "section_id": section_id,
+            "paragraphs": list(paragraphs),
+            "bullets": bullets or [],
+        }
+    )
 
 
 def _job(tmp_path, evidence, provider, **kw):
     kw.setdefault("figure_pngs", {"fmea_pareto": _PNG})
     kw.setdefault("title", "Client report")
     return prepare_report_job(
-        project_name="demo", project_dir=tmp_path, evidence=evidence,
-        profile=_PROFILE, provider=provider, language="en", **kw)
+        project_name="demo",
+        project_dir=tmp_path,
+        evidence=evidence,
+        profile=_PROFILE,
+        provider=provider,
+        language="en",
+        **kw,
+    )
 
 
 def _by_id(doc):
@@ -90,13 +138,19 @@ def _by_id(doc):
 
 # ── the happy path ──────────────────────────────────────────────────────────
 
+
 def test_every_target_section_gets_prose_before_its_code_blocks(tmp_path, evidence):
-    provider = FakeProvider([
-        _draft(EXECUTIVE_SUMMARY_ID, "The plan meets 3.2 h/yr at 1,234,568 €.",
-               bullets=["MC LOLE 3.21 h/yr"]),
-        _draft("frontier", "The frontier has one point at 10 ‱."),   # document order
-        _draft("fmea_top", "One residual mode dominates: generator g, rank 1."),
-    ])
+    provider = FakeProvider(
+        [
+            _draft(
+                EXECUTIVE_SUMMARY_ID,
+                "The plan meets 3.2 h/yr at 1,234,568 €.",
+                bullets=["MC LOLE 3.21 h/yr"],
+            ),
+            _draft("frontier", "The frontier has one point at 10 ‱."),  # document order
+            _draft("fmea_top", "One residual mode dominates: generator g, rank 1."),
+        ]
+    )
     job = _job(tmp_path, evidence, provider)
     doc = run_report_job(job)
 
@@ -113,7 +167,9 @@ def test_every_target_section_gets_prose_before_its_code_blocks(tmp_path, eviden
         s = by_id[sid]
         assert s.source == "llm" and s.status == "ok", sid
         types = [b.type for b in s.blocks]
-        first_code = next(i for i, t in enumerate(types) if t not in ("paragraph", "bullets"))
+        first_code = next(
+            i for i, t in enumerate(types) if t not in ("paragraph", "bullets")
+        )
         assert types[0] == "paragraph"
         assert all(t in ("paragraph", "bullets") for t in types[:first_code]), types
         assert all(t not in ("paragraph", "bullets") for t in types[first_code:]), types
@@ -122,31 +178,46 @@ def test_every_target_section_gets_prose_before_its_code_blocks(tmp_path, eviden
     assert [b.type for b in fmea.blocks][1:] == ["table_ref", "figure_ref", "callout"]
     assert fmea.blocks[0].md == "One residual mode dominates: generator g, rank 1."
     summary = by_id[EXECUTIVE_SUMMARY_ID]
-    assert summary.blocks[1].type == "bullets" and summary.blocks[1].items == ["MC LOLE 3.21 h/yr"]
+    assert summary.blocks[1].type == "bullets" and summary.blocks[1].items == [
+        "MC LOLE 3.21 h/yr"
+    ]
     # The audit ran on the prose: the rounded LOLE and the cost verify.
     assert {v.path for v in summary.audit.verified} >= {
-        "/headline/mc_lole_h", "/headline/cost_at_target_eur"}
+        "/headline/mc_lole_h",
+        "/headline/cost_at_target_eur",
+    }
     assert summary.audit.unverified == []
     # Sections that were not targets stay code.
     assert by_id["pipeline"].source == "code"
-    assert by_id["certification"].source == "code" and by_id["certification"].status == "skipped"
+    assert (
+        by_id["certification"].source == "code"
+        and by_id["certification"].status == "skipped"
+    )
 
     # Saved: v1 + meta + the figure file, readable back.
     stored = store.load_report(tmp_path, doc.report_id)
     assert stored == doc
-    meta_raw = json.loads((tmp_path / "reports" / doc.report_id / "meta.json").read_text())
+    meta_raw = json.loads(
+        (tmp_path / "reports" / doc.report_id / "meta.json").read_text()
+    )
     assert meta_raw["mode"] == "generated" and meta_raw["profile_id"] == "fake-profile"
     assert meta_raw["generation"]["repairs"] == 0
     assert meta_raw["generation"]["prose_failures"] == []
-    assert (tmp_path / "reports" / doc.report_id / "figures" / "fmea_pareto.png").is_file()
+    assert (
+        tmp_path / "reports" / doc.report_id / "figures" / "fmea_pareto.png"
+    ).is_file()
 
 
-def test_the_fmea_top_slice_sent_to_the_provider_has_no_frontier_key(tmp_path, evidence):
-    provider = FakeProvider([
-        _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
-        _draft("frontier", "Frontier."),
-        _draft("fmea_top", "Modes."),
-    ])
+def test_the_fmea_top_slice_sent_to_the_provider_has_no_frontier_key(
+    tmp_path, evidence
+):
+    provider = FakeProvider(
+        [
+            _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
+            _draft("frontier", "Frontier."),
+            _draft("fmea_top", "Modes."),
+        ]
+    )
     run_report_job(_job(tmp_path, evidence, provider))
     assert len(provider.requests) == 3
     fmea_req = provider.requests[2]
@@ -163,20 +234,29 @@ def test_the_fmea_top_slice_sent_to_the_provider_has_no_frontier_key(tmp_path, e
 
 # ── failures, disclosures, repairs ──────────────────────────────────────────
 
-def test_a_report_kept_busy_fails_the_job_where_the_user_sees_it(tmp_path, evidence, monkeypatch):
+
+def test_a_report_kept_busy_fails_the_job_where_the_user_sees_it(
+    tmp_path, evidence, monkeypatch
+):
     """A bundle copy can keep a report past the writer's bound (study harness
     07e): the job ends `failed` with the reason, it neither hangs nor stays
     `running`."""
+
     def busy(*_a, **_k):
         raise store.ReportBusy("report 00000000000000aa is being written")
 
     monkeypatch.setattr(store, "create_report", busy)
-    provider = FakeProvider([
-        _draft(EXECUTIVE_SUMMARY_ID, "The plan meets 3.2 h/yr at 1,234,568 €.",
-               bullets=["MC LOLE 3.21 h/yr"]),
-        _draft("frontier", "The frontier has one point at 10 ‱."),
-        _draft("fmea_top", "One residual mode dominates: generator g, rank 1."),
-    ])
+    provider = FakeProvider(
+        [
+            _draft(
+                EXECUTIVE_SUMMARY_ID,
+                "The plan meets 3.2 h/yr at 1,234,568 €.",
+                bullets=["MC LOLE 3.21 h/yr"],
+            ),
+            _draft("frontier", "The frontier has one point at 10 ‱."),
+            _draft("fmea_top", "One residual mode dominates: generator g, rank 1."),
+        ]
+    )
     job = _job(tmp_path, evidence, provider)
     with pytest.raises(store.ReportBusy):
         run_report_job(job)
@@ -185,12 +265,18 @@ def test_a_report_kept_busy_fails_the_job_where_the_user_sees_it(tmp_path, evide
     assert job.record.get("finished_at")
 
 
-def test_a_failing_section_keeps_its_code_blocks_and_records_the_failure(tmp_path, evidence):
-    provider = FakeProvider([
-        _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
-        _turn("prose first"), _draft("frontier", "Frontier."),   # frontier: one repair
-        _turn("not json"), _turn("still not json"),   # fmea_top: two failures
-    ])
+def test_a_failing_section_keeps_its_code_blocks_and_records_the_failure(
+    tmp_path, evidence
+):
+    provider = FakeProvider(
+        [
+            _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
+            _turn("prose first"),
+            _draft("frontier", "Frontier."),  # frontier: one repair
+            _turn("not json"),
+            _turn("still not json"),  # fmea_top: two failures
+        ]
+    )
     job = _job(tmp_path, evidence, provider)
     doc = run_report_job(job)
     assert job.record["status"] == "done"
@@ -201,37 +287,52 @@ def test_a_failing_section_keeps_its_code_blocks_and_records_the_failure(tmp_pat
     assert fmea.note and "prose not established" in fmea.note
     assert "fake-profile" in fmea.note and "fake-model" in fmea.note
     assert by_id["frontier"].source == "llm"
-    meta_raw = json.loads((tmp_path / "reports" / doc.report_id / "meta.json").read_text())
+    meta_raw = json.loads(
+        (tmp_path / "reports" / doc.report_id / "meta.json").read_text()
+    )
     assert meta_raw["generation"]["repairs"] == 2
-    assert [f["section_id"] for f in meta_raw["generation"]["prose_failures"]] == ["fmea_top"]
+    assert [f["section_id"] for f in meta_raw["generation"]["prose_failures"]] == [
+        "fmea_top"
+    ]
     assert job.record["repairs"] == 2
     assert job.record["prose_failures"][0]["section_id"] == "fmea_top"
 
 
-def test_required_disclosures_stay_as_callouts_when_the_prose_omits_them(tmp_path, evidence):
+def test_required_disclosures_stay_as_callouts_when_the_prose_omits_them(
+    tmp_path, evidence
+):
     assert evidence.required_disclosures, "the fixture carries disclosures"
-    provider = FakeProvider([
-        _draft(EXECUTIVE_SUMMARY_ID, "A summary that repeats nothing."),
-        _draft("frontier", "Frontier."),
-        _draft("fmea_top", "Modes."),
-    ])
+    provider = FakeProvider(
+        [
+            _draft(EXECUTIVE_SUMMARY_ID, "A summary that repeats nothing."),
+            _draft("frontier", "Frontier."),
+            _draft("fmea_top", "Modes."),
+        ]
+    )
     doc = run_report_job(_job(tmp_path, evidence, provider))
     summary = _by_id(doc)[EXECUTIVE_SUMMARY_ID]
-    callouts = [b.text for b in summary.blocks if b.type == "callout" and b.kind == "disclosure"]
+    callouts = [
+        b.text for b in summary.blocks if b.type == "callout" and b.kind == "disclosure"
+    ]
     for line in evidence.required_disclosures:
         assert _plain_line(line) in callouts, line
     fmea = _by_id(doc)["fmea_top"]
-    assert any(b.type == "callout" and "Link-primary residual risk" in b.text
-               for b in fmea.blocks)
+    assert any(
+        b.type == "callout" and "Link-primary residual risk" in b.text
+        for b in fmea.blocks
+    )
 
 
 def test_a_provider_error_is_recorded_per_section_not_fatal(tmp_path, evidence):
     from services.llm_provider import ProviderError
-    provider = FakeProvider([
-        ProviderError("rate_limited", "slow down"),
-        _draft("frontier", "Frontier."),
-        _draft("fmea_top", "Modes."),
-    ])
+
+    provider = FakeProvider(
+        [
+            ProviderError("rate_limited", "slow down"),
+            _draft("frontier", "Frontier."),
+            _draft("fmea_top", "Modes."),
+        ]
+    )
     job = _job(tmp_path, evidence, provider)
     doc = run_report_job(job)
     assert job.record["status"] == "done"
@@ -241,6 +342,7 @@ def test_a_provider_error_is_recorded_per_section_not_fatal(tmp_path, evidence):
 
 
 # ── abort ───────────────────────────────────────────────────────────────────
+
 
 def test_abort_between_sections_leaves_later_sections_code_only(tmp_path, evidence):
     stop = threading.Event()
@@ -266,18 +368,28 @@ def test_abort_between_sections_leaves_later_sections_code_only(tmp_path, eviden
 
 # ── regenerate ──────────────────────────────────────────────────────────────
 
+
 def test_regenerate_one_section_bumps_the_version_and_leaves_the_rest_identical(
-        tmp_path, evidence):
-    provider = FakeProvider([
-        _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
-        _draft("frontier", "Frontier."),
-        _draft("fmea_top", "Modes."),
-    ])
+    tmp_path, evidence
+):
+    provider = FakeProvider(
+        [
+            _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
+            _draft("frontier", "Frontier."),
+            _draft("fmea_top", "Modes."),
+        ]
+    )
     v1 = run_report_job(_job(tmp_path, evidence, provider))
 
     provider2 = FakeProvider([_draft("fmea_top", "Modes, rewritten shorter.")])
-    job = _job(tmp_path, evidence, provider2, base_document=v1,
-               regenerate_section="fmea_top", instruction="shorter")
+    job = _job(
+        tmp_path,
+        evidence,
+        provider2,
+        base_document=v1,
+        regenerate_section="fmea_top",
+        instruction="shorter",
+    )
     v2 = run_report_job(job)
     assert job.record["status"] == "done" and job.record["version"] == 2
     assert v2.version == 2 and v2.report_id == v1.report_id
@@ -302,7 +414,10 @@ def test_an_unknown_section_is_refused_before_anything_runs(tmp_path, evidence):
 
 # ── the thread ──────────────────────────────────────────────────────────────
 
-def test_start_report_job_runs_on_a_daemon_thread_and_refuses_a_second(tmp_path, evidence):
+
+def test_start_report_job_runs_on_a_daemon_thread_and_refuses_a_second(
+    tmp_path, evidence
+):
     hold = threading.Event()
 
     class Holding(FakeProvider):
@@ -310,27 +425,49 @@ def test_start_report_job_runs_on_a_daemon_thread_and_refuses_a_second(tmp_path,
             hold.wait(timeout=10)
             yield from super().stream(request)
 
-    provider = Holding([
-        _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
-        _draft("frontier", "Frontier."),
-        _draft("fmea_top", "Modes."),
-    ])
+    provider = Holding(
+        [
+            _draft(EXECUTIVE_SUMMARY_ID, "Summary."),
+            _draft("frontier", "Frontier."),
+            _draft("fmea_top", "Modes."),
+        ]
+    )
     state: dict = {}
     lock = threading.Lock()
     report_id = start_report_job(
-        project_name="demo", project_dir=tmp_path, evidence=evidence,
-        figure_pngs={}, profile=_PROFILE, provider=provider, language="en",
-        sections=None, title="T", lock=lock, state=state)
+        project_name="demo",
+        project_dir=tmp_path,
+        evidence=evidence,
+        figure_pngs={},
+        profile=_PROFILE,
+        provider=provider,
+        language="en",
+        sections=None,
+        title="T",
+        lock=lock,
+        state=state,
+    )
     record = state["report_job"]
     try:
         assert record["status"] == "running" and record["report_id"] == report_id
         assert record["thread"].daemon and record["thread"].name == "report-generate"
-        assert record["profile_id"] == "fake-profile" and record["model"] == "fake-model"
+        assert (
+            record["profile_id"] == "fake-profile" and record["model"] == "fake-model"
+        )
         with pytest.raises(ReportJobInFlight):
             start_report_job(
-                project_name="demo", project_dir=tmp_path, evidence=evidence,
-                figure_pngs={}, profile=_PROFILE, provider=FakeProvider([]),
-                language="en", sections=None, title="T", lock=lock, state=state)
+                project_name="demo",
+                project_dir=tmp_path,
+                evidence=evidence,
+                figure_pngs={},
+                profile=_PROFILE,
+                provider=FakeProvider([]),
+                language="en",
+                sections=None,
+                title="T",
+                lock=lock,
+                state=state,
+            )
     finally:
         hold.set()
     record["thread"].join(timeout=10)
@@ -338,12 +475,26 @@ def test_start_report_job_runs_on_a_daemon_thread_and_refuses_a_second(tmp_path,
     assert record["version"] == 1
     assert store.load_report(tmp_path, report_id).mode == "generated"
     # A finished job frees the slot.
-    provider2 = FakeProvider([_draft(EXECUTIVE_SUMMARY_ID, "S."), _draft("frontier", "F."),
-                              _draft("fmea_top", "M.")])
+    provider2 = FakeProvider(
+        [
+            _draft(EXECUTIVE_SUMMARY_ID, "S."),
+            _draft("frontier", "F."),
+            _draft("fmea_top", "M."),
+        ]
+    )
     rid2 = start_report_job(
-        project_name="demo", project_dir=tmp_path, evidence=evidence,
-        figure_pngs={}, profile=_PROFILE, provider=provider2, language="en",
-        sections=None, title="T", lock=lock, state=state)
+        project_name="demo",
+        project_dir=tmp_path,
+        evidence=evidence,
+        figure_pngs={},
+        profile=_PROFILE,
+        provider=provider2,
+        language="en",
+        sections=None,
+        title="T",
+        lock=lock,
+        state=state,
+    )
     deadline = time.time() + 10
     while state["report_job"]["status"] == "running" and time.time() < deadline:
         time.sleep(0.01)

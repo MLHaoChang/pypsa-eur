@@ -12,6 +12,7 @@ that failure mode entirely.
 Composition is deliberately MODERATE: only shapes that have actually failed.
 It grows by incident, not by imagination.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -77,11 +78,17 @@ def build_golden_network() -> pypsa.Network:
     # directly and got NaN where they expected the config fallback to have
     # already run.
     n.add(
-        "Generator", "gas",
-        bus="elec_a", carrier="gas",
-        p_nom=100.0, p_nom_extendable=True, p_nom_max=1000.0,
+        "Generator",
+        "gas",
+        bus="elec_a",
+        carrier="gas",
+        p_nom=100.0,
+        p_nom_extendable=True,
+        p_nom_max=1000.0,
         marginal_cost=50.0,
-        overnight_cost=900_000.0, lifetime=25.0, fom_cost=GOLDEN_GAS_FOM,
+        overnight_cost=900_000.0,
+        lifetime=25.0,
+        fom_cost=GOLDEN_GAS_FOM,
         build_year=GOLDEN_PERIODS[0],
     )
     # --- the shape that works: capital_cost supplied directly, NOT extendable
@@ -95,34 +102,53 @@ def build_golden_network() -> pypsa.Network:
     # unchanged — only the size, so solar still can't be built/shrunk by the
     # LP and still exercises the direct-capital_cost shape.
     n.add(
-        "Generator", "solar",
-        bus="elec_b", carrier="solar",
-        p_nom=60.0, p_nom_extendable=False,
-        marginal_cost=0.0, capital_cost=27_500.0,
+        "Generator",
+        "solar",
+        bus="elec_b",
+        carrier="solar",
+        p_nom=60.0,
+        p_nom_extendable=False,
+        marginal_cost=0.0,
+        capital_cost=27_500.0,
         build_year=GOLDEN_PERIODS[0],
     )
     # --- direct capital_cost on a Line
     n.add(
-        "Line", "L_ab",
-        bus0="elec_a", bus1="elec_b",
-        s_nom=500.0, x=0.1, r=0.01,
+        "Line",
+        "L_ab",
+        bus0="elec_a",
+        bus1="elec_b",
+        s_nom=500.0,
+        x=0.1,
+        r=0.01,
         capital_cost=1_000_000.0,
     )
     # --- the class that was missing entirely
     n.add(
-        "Link", "electrolyzer",
-        bus0="elec_a", bus1="h2", carrier="H2",
+        "Link",
+        "electrolyzer",
+        bus0="elec_a",
+        bus1="h2",
+        carrier="H2",
         efficiency=0.7,
-        p_nom=50.0, p_nom_extendable=True, p_nom_max=500.0,
+        p_nom=50.0,
+        p_nom_extendable=True,
+        p_nom_max=500.0,
         marginal_cost=10.0,
-        overnight_cost=1_500_000.0, lifetime=20.0,
+        overnight_cost=1_500_000.0,
+        lifetime=20.0,
         build_year=GOLDEN_PERIODS[0],
     )
     # --- a genuinely zero-cost asset: zero must stay zero, not become "unset"
     n.add(
-        "StorageUnit", "bess",
-        bus="elec_b", p_nom=50.0, p_nom_extendable=False,
-        max_hours=4.0, capital_cost=0.0, marginal_cost=0.0,
+        "StorageUnit",
+        "bess",
+        bus="elec_b",
+        p_nom=50.0,
+        p_nom_extendable=False,
+        max_hours=4.0,
+        capital_cost=0.0,
+        marginal_cost=0.0,
     )
     # --- the shape IMPORTANT-1 found: overnight_cost-priced, but `lifetime`
     # left at PyPSA's own default of +inf instead of a real number (this is
@@ -143,8 +169,12 @@ def build_golden_network() -> pypsa.Network:
     # composition stays MODERATE.
     n.add("Bus", "iso_bus")
     n.add(
-        "Generator", "diesel_backup",
-        bus="iso_bus", carrier="diesel", p_nom=10.0, p_nom_extendable=False,
+        "Generator",
+        "diesel_backup",
+        bus="iso_bus",
+        carrier="diesel",
+        p_nom=10.0,
+        p_nom_extendable=False,
         marginal_cost=100.0,
         overnight_cost=800_000.0,
         # discount_rate and lifetime deliberately NOT passed: both stay at

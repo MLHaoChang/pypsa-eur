@@ -1,4 +1,5 @@
 """A6 — pairing-aware session message history trim."""
+
 from __future__ import annotations
 
 import collections
@@ -119,11 +120,13 @@ def test_string_content_is_promoted_to_a_marked_text_block():
     msgs = [_user("earlier turn"), _user("current")]
     out = chat_service._with_history_cache_breakpoint(msgs, 0)
 
-    assert out[0]["content"] == [{
-        "type": "text",
-        "text": "earlier turn",
-        "cache_control": {"type": "ephemeral"},
-    }]
+    assert out[0]["content"] == [
+        {
+            "type": "text",
+            "text": "earlier turn",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
     # The current turn is deliberately NOT marked.
     assert out[1]["content"] == "current"
 
@@ -163,9 +166,14 @@ def test_anchor_stays_on_history_while_the_tool_loop_appends():
 
     # Simulate two loop iterations appending to the same list.
     msgs.append(_assistant_with_tool("t1"))
-    msgs.append({"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": "t1", "content": "ok"},
-    ]})
+    msgs.append(
+        {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": "ok"},
+            ],
+        }
+    )
 
     out = chat_service._with_history_cache_breakpoint(msgs, anchor)
 

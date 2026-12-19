@@ -13,6 +13,7 @@ restore has since reverted, so a recomputation reads different loads and
 drifts from the standard the LP actually enforced. Every test here is written
 so that a recomputing implementation fails.
 """
+
 from __future__ import annotations
 
 import copy
@@ -37,25 +38,35 @@ URL = "/api/results/reserve_margin"
 SENTINEL = {
     "margin": 0.42,
     "horizon_wide": False,
-    "by_period": [{
-        "period": "2031",
-        "peak_mw": 12345.0,
-        "peak_snapshots": ["2031-07-04 17:00:00"],
-        "n_peak_hours": 1,
-        "required_mw": 17529.9,
-        "firm_mw": 17530.0,
-        "max_achievable_mw": 99999.0,
-        "max_achievable_unbounded": False,
-        "margin_achieved": 0.4201,
-        "met": True,
-        "binding": True,
-    }],
-    "assets": [{
-        "name": "ghost", "period": "2031", "kind": "generator",
-        "capacity_mw": 18452.6, "derate": 0.95, "basis": "EFORd",
-        "source": "asset", "extendable": False, "energy_limited": False,
-        "firm_mw": 17530.0,
-    }],
+    "by_period": [
+        {
+            "period": "2031",
+            "peak_mw": 12345.0,
+            "peak_snapshots": ["2031-07-04 17:00:00"],
+            "n_peak_hours": 1,
+            "required_mw": 17529.9,
+            "firm_mw": 17530.0,
+            "max_achievable_mw": 99999.0,
+            "max_achievable_unbounded": False,
+            "margin_achieved": 0.4201,
+            "met": True,
+            "binding": True,
+        }
+    ],
+    "assets": [
+        {
+            "name": "ghost",
+            "period": "2031",
+            "kind": "generator",
+            "capacity_mw": 18452.6,
+            "derate": 0.95,
+            "basis": "EFORd",
+            "source": "asset",
+            "extendable": False,
+            "energy_limited": False,
+            "firm_mw": 17530.0,
+        }
+    ],
     "derating_bases": {"EFORd": 1},
 }
 
@@ -73,6 +84,7 @@ def _run_and_join(client, session_state, timeout: float = 120.0) -> dict:
 
 # ── ★ 204 before any solve ────────────────────────────────────────────────
 
+
 def test_204_before_any_solve(client, install_network):
     """★ Bite: serve 200 with an empty body. 204 is the "never solved" signal
     the panel branches on; a 200 with a falsy body renders as a solve that
@@ -83,8 +95,9 @@ def test_204_before_any_solve(client, install_network):
     assert r.content == b""
 
 
-def test_configured_false_when_the_last_solve_set_no_margin(client, install_network,
-                                                           session_state):
+def test_configured_false_when_the_last_solve_set_no_margin(
+    client, install_network, session_state
+):
     """★ A margin left in state from a previous solve is a stale standard the
     next plan never met — the same republish-a-stale-report failure QA round 2
     found on the ENS cap. Since UX overhaul S2b a margin-less solve answers
@@ -92,7 +105,7 @@ def test_configured_false_when_the_last_solve_set_no_margin(client, install_netw
     stale payload must still never come back."""
     install_network(_network())
     session_state(client)["last_reserve_margin"] = copy.deepcopy(SENTINEL)
-    session_state(client)["solver_config"] = SolverConfig()   # no margin
+    session_state(client)["solver_config"] = SolverConfig()  # no margin
     _run_and_join(client, session_state)
     r = client.get(URL)
     assert r.status_code == 200, r.text
@@ -101,8 +114,8 @@ def test_configured_false_when_the_last_solve_set_no_margin(client, install_netw
 
 # ── ★ the persisted stash, never a recomputation ──────────────────────────
 
-def test_serves_the_persisted_payload_verbatim(client, install_network,
-                                               session_state):
+
+def test_serves_the_persisted_payload_verbatim(client, install_network, session_state):
     """★ [S6] The peaks are SOLVE-TIME truth. A post-solve recomputation reads
     the restored loads (the scalers are undone by then) and reports a standard
     the LP never enforced."""
@@ -118,6 +131,7 @@ def test_serves_the_persisted_payload_verbatim(client, install_network,
 
 
 # ── ★ amendment 6: `inf` is not JSON ──────────────────────────────────────
+
 
 def _unbounded_payload() -> dict:
     """A REAL payload carrying `inf`, built by the shipped wrapper.
@@ -141,12 +155,14 @@ def _unbounded_payload() -> dict:
     n, _lines = _apply(n, reserve_margin=MARGIN)
     stash = _stash(n)
     assert stash["periods"]["ALL"]["max_achievable_mw"] == float("inf"), (
-        "the fixture no longer produces the unbounded case it exists to pin")
+        "the fixture no longer produces the unbounded case it exists to pin"
+    )
     return reserve_margin_payload(n, stash)
 
 
 def test_an_unbounded_extendable_is_nulled_not_serialised_as_infinity(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """
     ★ Amendment 6 — an unbounded `p_nom_max` makes `max_achievable_mw` `inf`.
     Starlette dumps responses with `allow_nan=False`, so an untouched `inf`
@@ -169,16 +185,17 @@ def test_an_unbounded_extendable_is_nulled_not_serialised_as_infinity(
 
 # ── ★ end to end: solve → state → endpoint ────────────────────────────────
 
+
 def test_a_real_solve_serves_the_standard_it_enforced(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """The whole chain the panel depends on, through the worker that ships:
     the wrapper stashes, `run_simulation` emits into solver state like
     `last_lost_load`, and the endpoint serves it."""
     install_network(_network())
     session_state(client)["solver_config"] = SolverConfig(reserve_margin=MARGIN)
     state = _run_and_join(client, session_state)
-    assert state["status"] == "completed", (
-        state["status"], state.get("condition"))
+    assert state["status"] == "completed", (state["status"], state.get("condition"))
 
     body = client.get(URL).json()
     assert body["margin"] == pytest.approx(MARGIN)
@@ -191,14 +208,15 @@ def test_a_real_solve_serves_the_standard_it_enforced(
     assert row["binding"] is True and row["met"] is True
     assert row["n_peak_hours"] == len(row["peak_snapshots"])
     built = {a["name"]: a for a in body["assets"]}
-    assert built["peaker"]["capacity_mw"] == pytest.approx(
-        FORCED_PEAKER_MW, rel=1e-6)
+    assert built["peaker"]["capacity_mw"] == pytest.approx(FORCED_PEAKER_MW, rel=1e-6)
     assert built["peaker"]["firm_mw"] == pytest.approx(
-        GAS_DERATE * FORCED_PEAKER_MW, rel=1e-6)
+        GAS_DERATE * FORCED_PEAKER_MW, rel=1e-6
+    )
 
 
 def test_the_network_attribute_never_outlives_the_solve(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """`_reserve_margin_targets` is deleted like `_ens_cap_targets`: the
     endpoint reads STATE, so a lingering attribute could only ever be the next
     run's report reading this run's targets."""

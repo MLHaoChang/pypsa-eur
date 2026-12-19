@@ -24,6 +24,7 @@ The WP2 port of the pro forma's golden tests is
   read no network; a rate bound's WACC gate reads `differs` (accepted).
 * Gate C5 — the meter Links are IC's D11 non-investments.
 """
+
 from __future__ import annotations
 
 import json
@@ -70,22 +71,34 @@ _BUNDLES: dict = {}
 def _bundle(option: str):
     if option not in _BUNDLES:
         n, cfg, compiled, ledger = ic_case_option(option)
-        _BUNDLES[option] = _A().option_case(n, cfg, ledger, compiled=compiled,
-                                            option_id=option, study_id=sf.SITE_STUDY_ID,
-                                            fidelity="full_study")
+        _BUNDLES[option] = _A().option_case(
+            n,
+            cfg,
+            ledger,
+            compiled=compiled,
+            option_id=option,
+            study_id=sf.SITE_STUDY_ID,
+            fidelity="full_study",
+        )
     return _BUNDLES[option]
 
 
 def _with_row(ledger, key, value):
     """The ledger with one row's value replaced (validation bypassed: a null row)."""
-    rows = [r.model_copy(update={"value": value}) if r.key == key else r for r in ledger.rows]
+    rows = [
+        r.model_copy(update={"value": value}) if r.key == key else r
+        for r in ledger.rows
+    ]
     return ledger.model_copy(update={"rows": rows})
 
 
 # ── C1: the battery's two upfront parts ───────────────────────────────────
 
-@pytest.mark.parametrize("option,hours", [("bess_1h", 1.0), ("bess_2h", 2.0), ("bess_4h", 4.0),
-                                          ("bess_pv_2h", 2.0)])
+
+@pytest.mark.parametrize(
+    "option,hours",
+    [("bess_1h", 1.0), ("bess_2h", 2.0), ("bess_4h", 4.0), ("bess_pv_2h", 2.0)],
+)
 def test_the_pack_writes_the_battery_as_two_upfront_parts(option, hours):
     """
     C1 (§4.5): `packs.build_site_network` writes the battery through
@@ -104,7 +117,9 @@ def test_the_pack_writes_the_battery_as_two_upfront_parts(option, hours):
     row = n.storage_units.loc["battery"]
     want = packs.battery_capital_cost_eur_per_mw(led, hours)
     assert abs(row["capital_cost"] - want) <= 1e-9 * want
-    assert row["fom_cost"] == pytest.approx(packs.battery_fom_eur_per_mw(led), rel=1e-12)
+    assert row["fom_cost"] == pytest.approx(
+        packs.battery_fom_eur_per_mw(led), rel=1e-12
+    )
     assert math.isnan(row["overnight_cost"]) and row["lifetime"] == 25.0
     parts = access.upfront_parts(n, "StorageUnit", "battery")
     up = packs.battery_upfront_eur_per_mw(led, hours)
@@ -112,10 +127,16 @@ def test_the_pack_writes_the_battery_as_two_upfront_parts(option, hours):
     assert not any(p.derived_from_capital_cost for p in parts)
     assert parts[0].upfront_per_unit == pytest.approx(up["inverter"], rel=1e-12)
     assert parts[1].upfront_per_unit == pytest.approx(up["storage"], rel=1e-12)
-    assert sum(p.upfront_per_unit for p in parts) == pytest.approx(up["total"], rel=1e-12)
-    assert [p.lifetime for p in parts] == [v["battery_inverter_lifetime_years"],
-                                           v["battery_storage_lifetime_years"]]
-    assert parts[0].fom_share == pytest.approx(v["battery_inverter_fom_pct_per_year"] / 100.0)
+    assert sum(p.upfront_per_unit for p in parts) == pytest.approx(
+        up["total"], rel=1e-12
+    )
+    assert [p.lifetime for p in parts] == [
+        v["battery_inverter_lifetime_years"],
+        v["battery_storage_lifetime_years"],
+    ]
+    assert parts[0].fom_share == pytest.approx(
+        v["battery_inverter_fom_pct_per_year"] / 100.0
+    )
     assert n.meta[packs.PACK_META_KEY]["cost_basis"]["battery"] == "two_upfront_parts"
 
 
@@ -130,16 +151,29 @@ def test_the_parts_leave_the_lp_identical(option):
     StorageUnit (PyPSA then annuitises it over ONE lifetime) turns this red.
     """
     n = ic_case_option(option)[0]
-    assert abs(float(n.objective) - GOLDEN[option]["objective"]) \
+    assert (
+        abs(float(n.objective) - GOLDEN[option]["objective"])
         <= 1e-12 * GOLDEN[option]["objective"]
-    assert abs(float(n.storage_units.at["battery", "p_nom_opt"])
-               - GOLDEN[option]["battery_p_nom_mw"]) <= 1e-9
+    )
+    assert (
+        abs(
+            float(n.storage_units.at["battery", "p_nom_opt"])
+            - GOLDEN[option]["battery_p_nom_mw"]
+        )
+        <= 1e-9
+    )
     if GOLDEN[option]["pv_p_nom_mw"] is not None:
-        assert abs(float(n.generators.at["pv", "p_nom_opt"])
-                   - GOLDEN[option]["pv_p_nom_mw"]) <= 1e-9
+        assert (
+            abs(
+                float(n.generators.at["pv", "p_nom_opt"])
+                - GOLDEN[option]["pv_p_nom_mw"]
+            )
+            <= 1e-9
+        )
 
 
 # ── C4: the real pre-tax basis; rows 21-34 ────────────────────────────────
+
 
 def _money_year(ledger) -> int:
     """The money year of the pack the ledger was seeded from (its seed tariff's)."""
@@ -149,10 +183,17 @@ def _money_year(ledger) -> int:
 
 
 def _compile(ledger, owned=("battery", "grid_import", "grid_export"), **kw):
-    return _C().finance_from_ledger(ledger, model_year=sf.SITE_YEAR, owned_assets=owned,
-                                    tariff_meta={"currency": "EUR",
-                                                 "currency_year": _money_year(ledger),
-                                                 "tariff_id": "t"}, **kw)
+    return _C().finance_from_ledger(
+        ledger,
+        model_year=sf.SITE_YEAR,
+        owned_assets=owned,
+        tariff_meta={
+            "currency": "EUR",
+            "currency_year": _money_year(ledger),
+            "tariff_id": "t",
+        },
+        **kw,
+    )
 
 
 def test_the_finance_inputs_are_the_real_pre_tax_basis_from_rows_21_to_34():
@@ -173,14 +214,20 @@ def test_the_finance_inputs_are_the_real_pre_tax_basis_from_rows_21_to_34():
     led = _pack_ledger()
     fin = _compile(led, owned=("pv", "battery")).inputs
     assert fin.price_basis == "real" and fin.currency == "EUR"
-    assert fin.currency_year == _defaults().pack.finance.currency_year == _money_year(led)
+    assert (
+        fin.currency_year == _defaults().pack.finance.currency_year == _money_year(led)
+    )
     assert fin.escalation == {c: 0.0 for c in ESCALATION_CLASSES}
     assert fin.inflation is None
     assert fin.wacc_nominal == fin.cost_of_equity == 0.07
     assert fin.tax_pack_id is None and fin.incentives == [] and fin.debt == []
-    assert fin.financial_close == date(sf.SITE_YEAR - 1, 1, 1) and fin.capex_phasing == [1.0]
-    assert fin.cod_by_asset == {"pv": date(sf.SITE_YEAR, 1, 1),
-                                "battery": date(sf.SITE_YEAR, 1, 1)}
+    assert fin.financial_close == date(
+        sf.SITE_YEAR - 1, 1, 1
+    ) and fin.capex_phasing == [1.0]
+    assert fin.cod_by_asset == {
+        "pv": date(sf.SITE_YEAR, 1, 1),
+        "battery": date(sf.SITE_YEAR, 1, 1),
+    }
     assert fin.analysis_years == 25 and fin.contingency_share == 0.0
     assert fin.replacement_rule == "part_lifetimes" and fin.replacement_capex == []
     assert fin.terminal_value.method == "remaining_life_annuity"
@@ -204,8 +251,11 @@ def test_a_legacy_ledger_takes_the_guided_rules_disclosed():
     from services.study import library as L
     from services.study import questions as Q
 
-    want = _compile(L.seed_ledger(Q.BESS_AT_SITE, sf.site_intake(),
-                                  L.load_defaults(L.WP0_PACK_VERSION)))
+    want = _compile(
+        L.seed_ledger(
+            Q.BESS_AT_SITE, sf.site_intake(), L.load_defaults(L.WP0_PACK_VERSION)
+        )
+    )
     assert got.inputs == want.inputs
     assert got.notes == ("finance_rules_from_guided_defaults",)
     assert want.notes == ()
@@ -246,8 +296,11 @@ def test_the_wacc_gate_is_consistent_at_the_centre_and_post_tax_kpis_say_why():
     """
     b = _bundle("bess_2h")
     assert b.result.gate["wacc_vs_discount_rate_consistent"] is True
-    assert b.result.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok",
-                                     "inflation": "n/a"}
+    assert b.result.gate["legs"] == {
+        "discount_rate": "ok",
+        "asset_rates": "ok",
+        "inflation": "n/a",
+    }
     for k in ("project_post_tax_npv", "equity_post_tax_npv", "project_post_tax_irr"):
         assert b.result.metrics[k] is None
     assert b.result.sections["tax"] == "not_established"
@@ -265,15 +318,22 @@ def test_the_meter_links_are_d11_non_investments():
     """
     b = _bundle("bess_2h")
     assert [a.name for a in b.case.assets] == ["battery"]
-    assert {"meter_link_not_investment:grid_import",
-            "meter_link_not_investment:grid_export"} <= set(b.case.flags)
+    assert {
+        "meter_link_not_investment:grid_import",
+        "meter_link_not_investment:grid_export",
+    } <= set(b.case.flags)
     assert not [f for f in b.result.flags if f.startswith("asset_lifetime_unknown")]
     assert "meter_links_are_not_investments" in b.view.honesty_notes
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("key,code", [("contingency_share", "contingency_share_missing"),
-                                      ("escalation_tariff", "escalation_missing:tariff")])
+@pytest.mark.parametrize(
+    "key,code",
+    [
+        ("contingency_share", "contingency_share_missing"),
+        ("escalation_tariff", "escalation_missing:tariff"),
+    ],
+)
 def test_a_null_finance_row_is_the_engines_reason_never_a_zero(key, code):
     """
     Rows 23 and 24: a null row compiles to a missing input and the engine's
@@ -281,15 +341,28 @@ def test_a_null_finance_row_is_the_engines_reason_never_a_zero(key, code):
     escalation).
     """
     n, cfg, compiled, ledger = ic_case_option("bess_2h")
-    view = _A().option_case(n, cfg, _with_row(ledger, key, None), compiled=compiled,
-                            option_id="bess_2h", study_id=sf.SITE_STUDY_ID).view
+    view = (
+        _A()
+        .option_case(
+            n,
+            cfg,
+            _with_row(ledger, key, None),
+            compiled=compiled,
+            option_id="bess_2h",
+            study_id=sf.SITE_STUDY_ID,
+        )
+        .view
+    )
     assert view.status == "not_established" and view.kpis is None
     # The engine names the class and the line (`escalation_missing:tariff:bill:energy`).
-    assert any(c == f"engine_reason:{code}" or c.startswith(f"engine_reason:{code}:")
-               for c in view.honesty_notes), view.honesty_notes
+    assert any(
+        c == f"engine_reason:{code}" or c.startswith(f"engine_reason:{code}:")
+        for c in view.honesty_notes
+    ), view.honesty_notes
 
 
 # ── §4.6: NPV = LP saving × AF(r, H), on the live objectives ──────────────
+
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("option", OPTIONS)
@@ -302,13 +375,16 @@ def test_npv_is_the_live_lp_saving_annuitised(option):
     """
     n_none = ic_case_option("none")[0]
     n = ic_case_option(option)[0]
-    want = (float(n_none.objective) - float(n.objective)) * oracle.annuity_pv_factor(0.07, 25)
+    want = (float(n_none.objective) - float(n.objective)) * oracle.annuity_pv_factor(
+        0.07, 25
+    )
     got = _bundle(option).view.kpis.npv
     assert abs(got - want) <= 1e-6 * abs(want)
     assert set(_A().BY_CONSTRUCTION) <= set(_bundle(option).view.honesty_notes)
 
 
 # ── C5: CAPEX and RATE bounds from the one FinanceCase ────────────────────
+
 
 def _gs_bound_npv(option: str, key: str, value: float, kind: str) -> float:
     """
@@ -317,12 +393,18 @@ def _gs_bound_npv(option: str, key: str, value: float, kind: str) -> float:
     WP0 oracle of C5 — frozen in `tests/fixtures/u2_gs_bound_npvs.json`
     before U2 WP10 deleted the pro forma.
     """
-    [row] = [r for r in _GS_BOUNDS if (r["option"], r["kind"], r["key"]) == (option, kind, key)
-             and r["value"] == value]
+    [row] = [
+        r
+        for r in _GS_BOUNDS
+        if (r["option"], r["kind"], r["key"]) == (option, kind, key)
+        and r["value"] == value
+    ]
     return float(row["npv"])
 
 
-_GS_BOUNDS = json.loads((FIXTURES / "u2_gs_bound_npvs.json").read_text(encoding="utf-8"))["bounds"]
+_GS_BOUNDS = json.loads(
+    (FIXTURES / "u2_gs_bound_npvs.json").read_text(encoding="utf-8")
+)["bounds"]
 
 
 def _bounds(kind):
@@ -385,22 +467,30 @@ def test_a_capex_bound_moves_only_its_part():
     inv = _A().bound_case(b, {"battery_inverter_eur_per_kw": 300.0}, kind="capex")
     bat = {a.name: a for a in inv.case.assets}
     v0 = b.context["centre_values"]["battery_inverter_eur_per_kw"]
-    assert close(bat["battery"].parts[0].overnight_cost,
-                 centre["battery"].parts[0].overnight_cost * 300.0 / v0)
+    assert close(
+        bat["battery"].parts[0].overnight_cost,
+        centre["battery"].parts[0].overnight_cost * 300.0 / v0,
+    )
     assert bat["battery"].parts[1] == centre["battery"].parts[1]
     assert bat["pv"] == centre["pv"]
     sto = _A().bound_case(b, {"battery_storage_eur_per_kwh": 100.0}, kind="capex")
     bat_s = {a.name: a for a in sto.case.assets}
     assert bat_s["battery"].parts[0] == centre["battery"].parts[0]
     assert bat_s["pv"] == centre["pv"]
-    bat_fom = -next(ln.amount for t in b.case.templates for ln in t.lines
-                    if ln.key == "asset:fom:StorageUnit:battery")
+    bat_fom = -next(
+        ln.amount
+        for t in b.case.templates
+        for ln in t.lines
+        if ln.key == "asset:fom:StorageUnit:battery"
+    )
     fom = [v.years[1].opex_fixed for v in (b.view, inv.view, sto.view)]
     assert fom[2] == pytest.approx(fom[0], rel=1e-12)
     assert fom[1] - fom[0] == pytest.approx(bat_fom * (300.0 / v0 - 1.0), rel=1e-9)
 
 
-_CAPEX_PINS = json.loads((FIXTURES / "u2_capex_bound_pins.json").read_text(encoding="utf-8"))
+_CAPEX_PINS = json.loads(
+    (FIXTURES / "u2_capex_bound_pins.json").read_text(encoding="utf-8")
+)
 
 
 def _assert_same(got, want, path=""):
@@ -412,16 +502,25 @@ def _assert_same(got, want, path=""):
         assert len(got) == len(want), path
         for i, (g, w) in enumerate(zip(got, want)):
             _assert_same(g, w, f"{path}[{i}]")
-    elif isinstance(want, float) and not isinstance(got, bool) and isinstance(got, (int, float)):
+    elif (
+        isinstance(want, float)
+        and not isinstance(got, bool)
+        and isinstance(got, (int, float))
+    ):
         assert got == pytest.approx(want, rel=1e-12, abs=1e-9), path
     else:
         assert got == want, path
 
 
 @pytest.mark.live_solve
-@pytest.mark.parametrize("pin", _CAPEX_PINS["bounds"],
-                         ids=lambda p: f"{p['option']}-{'+'.join(sorted(p['variant']))}-"
-                                       f"{'-'.join(str(v) for _k, v in sorted(p['variant'].items()))}")
+@pytest.mark.parametrize(
+    "pin",
+    _CAPEX_PINS["bounds"],
+    ids=lambda p: (
+        f"{p['option']}-{'+'.join(sorted(p['variant']))}-"
+        f"{'-'.join(str(v) for _k, v in sorted(p['variant'].items()))}"
+    ),
+)
 def test_the_capex_bound_figures_did_not_move(pin):
     """
     IC engine ask 2: the tornado's CAPEX-bound figures (KPIs, every year,
@@ -429,15 +528,24 @@ def test_the_capex_bound_figures_did_not_move(pin):
     stay put after the switch to `scale_capex(case, f, asset=, part=)`.
     """
     bound = _A().bound_case(_bundle(pin["option"]), pin["variant"], kind="capex")
-    got = {"kpis": bound.view.kpis.model_dump(mode="json"),
-           "years": [y.model_dump(mode="json") for y in bound.view.years],
-           "assets": [{"name": a.name, "overnight_cost": a.overnight_cost,
-                       "parts": [[p.name, p.overnight_cost] for p in a.parts]}
-                      for a in bound.case.assets]}
+    got = {
+        "kpis": bound.view.kpis.model_dump(mode="json"),
+        "years": [y.model_dump(mode="json") for y in bound.view.years],
+        "assets": [
+            {
+                "name": a.name,
+                "overnight_cost": a.overnight_cost,
+                "parts": [[p.name, p.overnight_cost] for p in a.parts],
+            }
+            for a in bound.case.assets
+        ],
+    }
     _assert_same(got, {k: pin[k] for k in ("kpis", "years", "assets")})
 
 
 def test_a_price_row_is_not_a_bound_case():
     """A price bound re-dispatches (`option_case` on the variant network)."""
     with pytest.raises(_A().EngineRefused):
-        _A().bound_case(_A().CaseBundle(view=None, case=object()), {"x": 1.0}, kind="price")
+        _A().bound_case(
+            _A().CaseBundle(view=None, case=object()), {"x": 1.0}, kind="price"
+        )

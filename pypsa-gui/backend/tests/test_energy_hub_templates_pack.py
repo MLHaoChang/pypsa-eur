@@ -14,6 +14,7 @@ investment candidate of the Energy Hub templates is priced from the generic defa
 
 Written red first: the templates carried annualised literals.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -39,7 +40,9 @@ PRICED = {
 
 
 def _eh():
-    spec = importlib.util.spec_from_file_location("_eh_templates_pack", TEMPLATES / "eh_templates.py")
+    spec = importlib.util.spec_from_file_location(
+        "_eh_templates_pack", TEMPLATES / "eh_templates.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -52,7 +55,10 @@ def eh():
 
 @pytest.fixture(scope="module")
 def nets(eh):
-    return {tid: eh.BUILDERS[tid]() for tid in ("eh_datacenter", "eh_h2_hub", "eh_microgrid")}
+    return {
+        tid: eh.BUILDERS[tid]()
+        for tid in ("eh_datacenter", "eh_h2_hub", "eh_microgrid")
+    }
 
 
 @pytest.fixture(scope="module")
@@ -67,7 +73,9 @@ def _v(pack, key):
 
 
 def test_the_templates_name_the_pack_they_are_priced_from(eh, pack):
-    assert eh.TEMPLATE_PACK_VERSION == "2026-12-07"    # 2026-10-26 (money-year 01), then DC study chain 02's CCGT, 42's SCGT, 03's fuel cells
+    assert (
+        eh.TEMPLATE_PACK_VERSION == "2026-12-07"
+    )  # 2026-10-26 (money-year 01), then DC study chain 02's CCGT, 42's SCGT, 03's fuel cells
     assert pack.version == eh.TEMPLATE_PACK_VERSION
 
 
@@ -81,24 +89,31 @@ def test_each_candidate_is_priced_from_the_pack(key, nets, pack):
     if tech == "battery":
         from services.solver.periodized_costs import _annuity
 
-        power, energy = _v(pack, "battery.power.overnight"), _v(pack, "battery.energy.overnight")
+        power, energy = (
+            _v(pack, "battery.power.overnight"),
+            _v(pack, "battery.energy.overnight"),
+        )
         assert row["inv_power_overnight"] == pytest.approx(power)
         assert row["inv_energy_overnight"] == pytest.approx(energy)
         assert row["inv_power_lifetime"] == _v(pack, "battery.power.lifetime")
         assert row["inv_energy_lifetime"] == _v(pack, "battery.energy.lifetime")
-        want = (power * _annuity(rate, row["inv_power_lifetime"])
-                + energy * row["max_hours"] * _annuity(rate, row["inv_energy_lifetime"]))
+        want = power * _annuity(rate, row["inv_power_lifetime"]) + energy * row[
+            "max_hours"
+        ] * _annuity(rate, row["inv_energy_lifetime"])
         assert row["capital_cost"] == pytest.approx(want, rel=1e-12)
-        assert row["fom_cost"] == pytest.approx(power * _v(pack, "battery.power.fom_share"))
+        assert row["fom_cost"] == pytest.approx(
+            power * _v(pack, "battery.power.fom_share")
+        )
         assert math.isnan(row["overnight_cost"])
         return
     overnight = _v(pack, f"{tech}.investment.overnight")
-    if comp == "links":                       # p_nom is the input; the pack prices the output
+    if comp == "links":  # p_nom is the input; the pack prices the output
         overnight *= row["efficiency"]
     assert row["overnight_cost"] == pytest.approx(overnight, rel=1e-12)
     assert row["lifetime"] == _v(pack, f"{tech}.investment.lifetime")
     assert row["fom_cost"] == pytest.approx(
-        overnight * _v(pack, f"{tech}.investment.fom_share"), rel=1e-12)
+        overnight * _v(pack, f"{tech}.investment.fom_share"), rel=1e-12
+    )
 
 
 def test_no_annualised_literal_is_left_on_a_candidate(nets):
@@ -115,7 +130,9 @@ def test_every_extendable_asset_of_a_template_is_priced(nets):
             df = getattr(n, comp)
             col = "e_nom_extendable" if comp == "stores" else "p_nom_extendable"
             for name in df.index[df[col].astype(bool)]:
-                assert (tid, comp, name) in PRICED, f"{tid}: extendable {comp} {name} not pack-priced"
+                assert (tid, comp, name) in PRICED, (
+                    f"{tid}: extendable {comp} {name} not pack-priced"
+                )
 
 
 def test_each_candidate_carries_its_pack_provenance(nets, pack):
@@ -126,6 +143,7 @@ def test_each_candidate_carries_its_pack_provenance(nets, pack):
     source = f"{pack.pack_id}@{pack.version}#{pack.hash[:16]}"
     for (tid, comp, name), tech in PRICED.items():
         got = provenance.get(nets[tid], cls[comp], name)
-        assert got and all(e["status"] == "default" and e["source"] == source
-                           for e in got.values()), (tid, name, got)
+        assert got and all(
+            e["status"] == "default" and e["source"] == source for e in got.values()
+        ), (tid, name, got)
         assert "capital_cost" not in got

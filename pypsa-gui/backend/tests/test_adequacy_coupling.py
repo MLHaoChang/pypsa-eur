@@ -20,6 +20,7 @@ network where shedding is economic at a loose cap, so iterate 0 misses the
 MC's own LOLE target and only a genuinely different — and strictly more
 expensive — plan can meet it.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -41,22 +42,26 @@ from services.adequacy.coupling import (
 
 # ── scripted fakes ────────────────────────────────────────────────────────
 
-_SOLVE_KEYS = ("status", "condition", "cost_eur", "ens_mwh", "cap_mwh",
-               "binding")
+_SOLVE_KEYS = ("status", "condition", "cost_eur", "ens_mwh", "cap_mwh", "binding")
 
 
 def _solve_result(**kw) -> dict:
     """A `SolveResult` with the frontier's read-out defaults: an optimal
     solve whose cap is slack (`binding="voll"`)."""
-    base = {"status": "ok", "condition": None, "cost_eur": 1000.0,
-            "ens_mwh": 500.0, "cap_mwh": 500.0, "binding": "voll",
-            "report": {"engine": "lp_proxy", "fidelity": "deterministic_scenario"}}
+    base = {
+        "status": "ok",
+        "condition": None,
+        "cost_eur": 1000.0,
+        "ens_mwh": 500.0,
+        "cap_mwh": 500.0,
+        "binding": "voll",
+        "report": {"engine": "lp_proxy", "fidelity": "deterministic_scenario"},
+    }
     base.update({k: v for k, v in kw.items() if k in _SOLVE_KEYS})
     return base
 
 
-def _metrics(lole: float, *, ci=None, eue=None, n_samples=200,
-             event_h=None) -> dict:
+def _metrics(lole: float, *, ci=None, eue=None, n_samples=200, event_h=None) -> dict:
     """`mc.mc_adequacy`'s dict. The keys the spec's `mc` block does NOT list
     (`converged`, `time_basis`, `resolution_floor_h`, `warning`) are present
     on purpose: the controller must project, not forward."""
@@ -64,8 +69,7 @@ def _metrics(lole: float, *, ci=None, eue=None, n_samples=200,
     eue = float(eue if eue is not None else lole * 100.0)
     return {
         "lole_hours": lole,
-        "lole_ci": tuple(ci) if ci is not None else (max(0.0, lole - 0.1),
-                                                    lole + 0.1),
+        "lole_ci": tuple(ci) if ci is not None else (max(0.0, lole - 0.1), lole + 0.1),
         "eue_mwh": eue,
         "eue_ci": (max(0.0, eue - 10.0), eue + 10.0),
         "by_period": {"ALL": {"lole_hours": lole, "eue_mwh": eue}},
@@ -103,7 +107,8 @@ class Fake:
             return self.steps[i]
         assert self.tail is not None, (
             f"solve_at called {i + 1} times but the script has "
-            f"{len(self.steps)} steps and no tail")
+            f"{len(self.steps)} steps and no tail"
+        )
         return self.tail
 
     def solve_at(self, eps: float) -> dict:
@@ -117,20 +122,25 @@ class Fake:
     def _hash_of_pending(self) -> str:
         assert self._optimal, (
             "the plan hash was asked for after a NON-OPTIMAL solve — "
-            "`p_nom_opt` still holds the previous plan there")
+            "`p_nom_opt` still holds the previous plan there"
+        )
         return str(self._pending["hash"])
 
     def evaluate(self):
         h = self._hash_of_pending()
         self.eval_hashes.append(h)
         step = self._pending
-        return h, _metrics(step["lole"], ci=step.get("ci"),
-                           n_samples=step.get("n_samples", 200),
-                           event_h=step.get("event_h"))
+        return h, _metrics(
+            step["lole"],
+            ci=step.get("ci"),
+            n_samples=step.get("n_samples", 200),
+            event_h=step.get("event_h"),
+        )
 
     def probing_evaluate(self):
         """The same `evaluate`, carrying the optional cheap plan-hash probe
         (see the module docstring in `coupling.py` on the adjudication)."""
+
         def _call():
             return self.evaluate()
 
@@ -157,12 +167,18 @@ class _StopAfter:
 
 
 def _run(fake, *, target, eps0=100.0, max_solves=8, **kw) -> dict:
-    return run_coupling_loop(fake.solve_at, fake.evaluate,
-                             target_lole_h=target, eps0=eps0,
-                             max_solves=max_solves, **kw)
+    return run_coupling_loop(
+        fake.solve_at,
+        fake.evaluate,
+        target_lole_h=target,
+        eps0=eps0,
+        max_solves=max_solves,
+        **kw,
+    )
 
 
 # ── ★ the cheap case ──────────────────────────────────────────────────────
+
 
 def test_a_met_first_iterate_costs_exactly_one_solve_and_one_evaluation():
     """★ Spec §2 rule 1. The user's current cap may already meet the target;
@@ -172,8 +188,10 @@ def test_a_met_first_iterate_costs_exactly_one_solve_and_one_evaluation():
 
     BROKEN VARIANT (bite): always tighten once before testing the verdict.
     """
-    fake = Fake([{"hash": "A", "lole": 1.0, "cost_eur": 1000.0}],
-                tail={"hash": "B", "lole": 0.5, "cost_eur": 9000.0})
+    fake = Fake(
+        [{"hash": "A", "lole": 1.0, "cost_eur": 1000.0}],
+        tail={"hash": "B", "lole": 0.5, "cost_eur": 9000.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0)
 
     assert res["status"] == "met"
@@ -187,6 +205,7 @@ def test_a_met_first_iterate_costs_exactly_one_solve_and_one_evaluation():
 
 # ── ★ the informed jump ───────────────────────────────────────────────────
 
+
 def test_the_tightening_step_uses_the_slack_the_solve_just_reported():
     """★ Spec §2, plan [B4]. With a high VoLL the cap is SLACK — the plan
     sheds 10 MWh against a 500 MWh ceiling — so a blind ÷4 spends four or five
@@ -196,10 +215,24 @@ def test_the_tightening_step_uses_the_slack_the_solve_just_reported():
     BROKEN VARIANT (bite): `eps_next = eps / 4` — the second solve lands on
     25.0 instead of 0.5.
     """
-    fake = Fake([{"hash": "A", "lole": 9.0, "ens_mwh": 10.0, "cap_mwh": 1000.0,
-                  "binding": "voll"}],
-                tail={"hash": "B", "lole": 8.0, "ens_mwh": 10.0,
-                      "cap_mwh": 1000.0, "binding": "voll"})
+    fake = Fake(
+        [
+            {
+                "hash": "A",
+                "lole": 9.0,
+                "ens_mwh": 10.0,
+                "cap_mwh": 1000.0,
+                "binding": "voll",
+            }
+        ],
+        tail={
+            "hash": "B",
+            "lole": 8.0,
+            "ens_mwh": 10.0,
+            "cap_mwh": 1000.0,
+            "binding": "voll",
+        },
+    )
     _run(fake, target=3.0, eps0=100.0, max_solves=2)
 
     assert len(fake.eps_calls) == 2
@@ -213,15 +246,33 @@ def test_the_tightening_step_uses_the_slack_the_solve_just_reported():
 
 _REUSE_SCRIPT = [
     # cap slack, plan A, misses
-    {"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "ens_mwh": 400.0,
-     "cap_mwh": 1000.0, "binding": "voll"},
+    {
+        "hash": "A",
+        "lole": 5.0,
+        "cost_eur": 1000.0,
+        "ens_mwh": 400.0,
+        "cap_mwh": 1000.0,
+        "binding": "voll",
+    },
     # the cap moved but the PLAN did not — same hash, so the MC is known
-    {"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "ens_mwh": 400.0,
-     "cap_mwh": 1000.0, "binding": "voll"},
+    {
+        "hash": "A",
+        "lole": 5.0,
+        "cost_eur": 1000.0,
+        "ens_mwh": 400.0,
+        "cap_mwh": 1000.0,
+        "binding": "voll",
+    },
     # a DIFFERENT plan at exactly the same cost — the v1 design's
     # false positive, which must still be evaluated
-    {"hash": "B", "lole": 4.0, "cost_eur": 1000.0, "ens_mwh": 400.0,
-     "cap_mwh": 1000.0, "binding": "voll"},
+    {
+        "hash": "B",
+        "lole": 4.0,
+        "cost_eur": 1000.0,
+        "ens_mwh": 400.0,
+        "cap_mwh": 1000.0,
+        "binding": "voll",
+    },
 ]
 
 
@@ -261,8 +312,13 @@ def test_the_optional_hash_probe_skips_the_evaluation_outright():
     iterate 2 as well and `eval_hashes` loses "B".
     """
     fake = Fake(_REUSE_SCRIPT)
-    res = run_coupling_loop(fake.solve_at, fake.probing_evaluate(),
-                            target_lole_h=3.0, eps0=100.0, max_solves=3)
+    res = run_coupling_loop(
+        fake.solve_at,
+        fake.probing_evaluate(),
+        target_lole_h=3.0,
+        eps0=100.0,
+        max_solves=3,
+    )
     rows = res["iterations"]
 
     assert fake.probe_calls == ["A", "A", "B"]
@@ -275,6 +331,7 @@ def test_the_optional_hash_probe_skips_the_evaluation_outright():
 
 # ── ★ infeasibility is monotone; other failures are not ───────────────────
 
+
 def test_the_first_infeasible_solve_stops_the_tightening():
     """★ Spec §2, plan [S1]. The ε-feasible sets are NESTED (F(ε′) ⊆ F(ε) for
     ε′ < ε), so the first infeasible ε proves every tighter ε infeasible:
@@ -286,10 +343,19 @@ def test_the_first_infeasible_solve_stops_the_tightening():
     BROKEN VARIANT (bite): keep tightening past the infeasible iterate.
     """
     fake = Fake(
-        [{"hash": "A", "lole": 5.0},
-         {"status": "warning", "condition": "infeasible or unbounded",
-          "cost_eur": None, "ens_mwh": None, "cap_mwh": None, "binding": None}],
-        tail={"hash": "B", "lole": 4.0})
+        [
+            {"hash": "A", "lole": 5.0},
+            {
+                "status": "warning",
+                "condition": "infeasible or unbounded",
+                "cost_eur": None,
+                "ens_mwh": None,
+                "cap_mwh": None,
+                "binding": None,
+            },
+        ],
+        tail={"hash": "B", "lole": 4.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
     rows = res["iterations"]
 
@@ -299,7 +365,7 @@ def test_the_first_infeasible_solve_stops_the_tightening():
     assert rows[1]["mc"] is None
     assert rows[1]["solve_status"] == "warning"
     assert rows[1]["condition"] == "infeasible or unbounded"
-    assert fake.eval_hashes == ["A"]        # the infeasible iterate: never
+    assert fake.eval_hashes == ["A"]  # the infeasible iterate: never
     assert res["final"] is None
     assert res["eps_star"] is None
 
@@ -315,11 +381,20 @@ def test_a_time_limit_is_not_unreachability_and_does_not_stop_the_loop():
     BROKEN VARIANT (bite): treat any non-optimal status as infeasible.
     """
     fake = Fake(
-        [{"hash": "A", "lole": 5.0},
-         {"status": "warning", "condition": "time_limit — solver stopped early",
-          "cost_eur": None, "ens_mwh": None, "cap_mwh": None, "binding": None},
-         {"hash": "B", "lole": 2.0, "cost_eur": 1500.0}],
-        tail={"hash": "B", "lole": 2.0, "cost_eur": 1500.0})
+        [
+            {"hash": "A", "lole": 5.0},
+            {
+                "status": "warning",
+                "condition": "time_limit — solver stopped early",
+                "cost_eur": None,
+                "ens_mwh": None,
+                "cap_mwh": None,
+                "binding": None,
+            },
+            {"hash": "B", "lole": 2.0, "cost_eur": 1500.0},
+        ],
+        tail={"hash": "B", "lole": 2.0, "cost_eur": 1500.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=4)
     rows = res["iterations"]
 
@@ -333,6 +408,7 @@ def test_a_time_limit_is_not_unreachability_and_does_not_stop_the_loop():
 
 # ── ★ the energy floor ────────────────────────────────────────────────────
 
+
 def test_a_miss_at_the_energy_floor_is_unreachable():
     """★ Spec §2's floor clause, plan [S3]. The stopping floor is expressed in
     ENERGY, not in ε: once the cap is under a megawatt-hour the constrained
@@ -342,10 +418,24 @@ def test_a_miss_at_the_energy_floor_is_unreachable():
     BROKEN VARIANT (bite): report `met` at the floor — the verdict then
     asserts a standard the evaluated plan demonstrably failed.
     """
-    fake = Fake([{"hash": "A", "lole": 5.0, "ens_mwh": 0.4, "cap_mwh": 0.5,
-                  "binding": "system_cap"}],
-                tail={"hash": "B", "lole": 5.0, "ens_mwh": 0.4,
-                      "cap_mwh": 0.5, "binding": "system_cap"})
+    fake = Fake(
+        [
+            {
+                "hash": "A",
+                "lole": 5.0,
+                "ens_mwh": 0.4,
+                "cap_mwh": 0.5,
+                "binding": "system_cap",
+            }
+        ],
+        tail={
+            "hash": "B",
+            "lole": 5.0,
+            "ens_mwh": 0.4,
+            "cap_mwh": 0.5,
+            "binding": "system_cap",
+        },
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
 
     assert res["iterations"][0]["cap_mwh"] < ENERGY_FLOOR_MWH
@@ -356,6 +446,7 @@ def test_a_miss_at_the_energy_floor_is_unreachable():
 
 
 # ── ★ the budget ──────────────────────────────────────────────────────────
+
 
 def test_the_budget_is_never_overrun_and_nothing_met_leaves_final_none():
     """★ Spec §2's budget clause. Solves — not evaluations — are the wall
@@ -391,21 +482,25 @@ def test_a_budget_spent_refining_still_reports_the_best_verified_iterate():
     refinement probe at 2000.0 € wins over the 1500.0 € plan that met first.
     """
     fake = Fake(
-        [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0},
-         {"hash": "B", "lole": 2.0, "cost_eur": 1500.0}],
-        tail={"hash": "C", "lole": 2.5, "cost_eur": 2000.0})
+        [
+            {"hash": "A", "lole": 5.0, "cost_eur": 1000.0},
+            {"hash": "B", "lole": 2.0, "cost_eur": 1500.0},
+        ],
+        tail={"hash": "C", "lole": 2.5, "cost_eur": 2000.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
     rows = res["iterations"]
 
     assert res["solves_used"] == 3
     assert len(rows) == 3
-    assert rows[2]["mc"]["lole_hours"] == 2.5          # the refinement probe
+    assert rows[2]["mc"]["lole_hours"] == 2.5  # the refinement probe
     assert res["final"] is rows[1], res["final"]
     assert res["eps_star"] == 25.0
     assert res["status"] == "met"
 
 
 # ── ★ refinement ──────────────────────────────────────────────────────────
+
 
 def test_refinement_stops_when_the_midpoint_reproduces_the_met_plan():
     """★ Spec §2's refinement clause, plan [S4]. Once a looser cap yields the
@@ -418,10 +513,12 @@ def test_refinement_stops_when_the_midpoint_reproduces_the_met_plan():
     burns its whole eight-solve budget.
     """
     fake = Fake(
-        [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "binding": "system_cap"},
-         {"hash": "B", "lole": 2.0, "cost_eur": 1500.0, "binding": "system_cap"}],
-        tail={"hash": "B", "lole": 2.0, "cost_eur": 1500.0,
-              "binding": "system_cap"})
+        [
+            {"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "binding": "system_cap"},
+            {"hash": "B", "lole": 2.0, "cost_eur": 1500.0, "binding": "system_cap"},
+        ],
+        tail={"hash": "B", "lole": 2.0, "cost_eur": 1500.0, "binding": "system_cap"},
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
 
     assert fake.eps_calls == [100.0, 25.0, pytest.approx(50.0)]
@@ -462,12 +559,14 @@ def _clamped_fake() -> "Fake":
     """The plateau test's own bracket — a miss at 100 and a met at 25, whose
     midpoint reproduces the met plan — so the clamped tests below differ from
     it in the LEVER and in nothing else."""
-    step = {"hash": "B", "lole": 2.0, "cost_eur": 1500.0,
-            "binding": "system_cap"}
+    step = {"hash": "B", "lole": 2.0, "cost_eur": 1500.0, "binding": "system_cap"}
     return Fake(
-        [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "binding": "system_cap"},
-         dict(step)],
-        tail=dict(step))
+        [
+            {"hash": "A", "lole": 5.0, "cost_eur": 1000.0, "binding": "system_cap"},
+            dict(step),
+        ],
+        tail=dict(step),
+    )
 
 
 def test_a_clamped_midpoint_is_not_solved_at_all():
@@ -490,12 +589,13 @@ def test_a_clamped_midpoint_is_not_solved_at_all():
     fake = _clamped_fake()
     solve_at = _Clamping(fake, at=60.0)
 
-    res = run_coupling_loop(solve_at, fake.evaluate, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
+    res = run_coupling_loop(
+        solve_at, fake.evaluate, target_lole_h=3.0, eps0=100.0, max_solves=8
+    )
 
     # The midpoint 50 of the bracket (25, 100) was never asked for.
     assert solve_at.asked == [100.0, 25.0]
-    assert fake.eps_calls == [100.0, 60.0]          # …and 25 SOLVED at 60
+    assert fake.eps_calls == [100.0, 60.0]  # …and 25 SOLVED at 60
     assert res["solves_used"] == 2
     assert res["status"] == "met"
     assert res["final"]["eps_permyriad"] == pytest.approx(25.0)
@@ -516,11 +616,12 @@ def test_without_the_probe_the_clamped_midpoint_still_costs_a_solve():
     solve_at = _Clamping(fake, at=60.0, probe=False)
     assert not hasattr(solve_at, "solved_value")
 
-    res = run_coupling_loop(solve_at, fake.evaluate, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
+    res = run_coupling_loop(
+        solve_at, fake.evaluate, target_lole_h=3.0, eps0=100.0, max_solves=8
+    )
 
     assert solve_at.asked == [100.0, 25.0, pytest.approx(50.0)]
-    assert fake.eps_calls == [100.0, 60.0, 60.0]    # the same margin, twice
+    assert fake.eps_calls == [100.0, 60.0, 60.0]  # the same margin, twice
     assert res["solves_used"] == 3
     assert res["status"] == "met"
 
@@ -539,8 +640,9 @@ def test_a_probe_that_raises_falls_back_to_solving():
 
     solve_at.solved_value = _boom
 
-    res = run_coupling_loop(solve_at, fake.evaluate, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
+    res = run_coupling_loop(
+        solve_at, fake.evaluate, target_lole_h=3.0, eps0=100.0, max_solves=8
+    )
 
     assert solve_at.asked == [100.0, 25.0, pytest.approx(50.0)]
     assert res["solves_used"] == 3
@@ -548,6 +650,7 @@ def test_a_probe_that_raises_falls_back_to_solving():
 
 
 # ── ★ the stopping band ───────────────────────────────────────────────────
+
 
 def test_met_is_lole_verdict_and_the_interval_only_reports_confidence():
     """★ Spec §2's band, plan [S11], as adequacy loops 04 (GK A (25)) amends
@@ -559,8 +662,10 @@ def test_met_is_lole_verdict_and_the_interval_only_reports_confidence():
     BROKEN VARIANT (bite): require `lole_ci[1] <= target` for `met` — the run
     below keeps tightening past an iterate that already meets the standard.
     """
-    fake = Fake([{"hash": "A", "lole": 2.9, "ci": (1.0, 4.0), "event_h": 0.1}],
-                tail={"hash": "B", "lole": 1.0, "ci": (0.5, 1.5)})
+    fake = Fake(
+        [{"hash": "A", "lole": 2.9, "ci": (1.0, 4.0), "event_h": 0.1}],
+        tail={"hash": "B", "lole": 1.0, "ci": (0.5, 1.5)},
+    )
     res = _run(fake, target=3.0, eps0=100.0)
 
     assert res["status"] == "met"
@@ -568,12 +673,14 @@ def test_met_is_lole_verdict_and_the_interval_only_reports_confidence():
     assert res["confident"] is False
     assert res["iterations"][0]["mc"]["goal"]["verdict"] == "pass"
 
-    tight = Fake([{"hash": "A", "lole": 2.0, "ci": (1.5, 2.5)}],
-                 tail={"hash": "B", "lole": 1.0})
+    tight = Fake(
+        [{"hash": "A", "lole": 2.0, "ci": (1.5, 2.5)}], tail={"hash": "B", "lole": 1.0}
+    )
     assert _run(tight, target=3.0, eps0=100.0)["confident"] is True
 
 
 # ── ★ abort ───────────────────────────────────────────────────────────────
+
 
 def test_an_abort_between_iterates_keeps_what_it_had():
     """★ Spec §2's abort clause, plan [S8]. The study runs for minutes; a user
@@ -595,6 +702,7 @@ def test_an_abort_between_iterates_keeps_what_it_had():
 
 # ── ★ the ≤ 0 sentinel ────────────────────────────────────────────────────
 
+
 def test_the_step_never_reaches_the_no_target_sentinel():
     """★ Spec §2, plan [S3]. `_wrap_with_ens_cap` reads `permyriad <= 0` as NO
     TARGET and returns the LOOSEST plan — so a controller that steps to 0
@@ -605,10 +713,24 @@ def test_the_step_never_reaches_the_no_target_sentinel():
     BROKEN VARIANT (bite): allow 0 — drop the `EPS_FLOOR_PERMYRIAD` clamp on
     the step (and the `eps > 0` assertion that backs it up).
     """
-    fake = Fake([{"hash": "A", "lole": 5.0, "ens_mwh": 0.0, "cap_mwh": 1000.0,
-                  "binding": "voll"}],
-                tail={"hash": "B", "lole": 5.0, "ens_mwh": 0.0,
-                      "cap_mwh": 1000.0, "binding": "voll"})
+    fake = Fake(
+        [
+            {
+                "hash": "A",
+                "lole": 5.0,
+                "ens_mwh": 0.0,
+                "cap_mwh": 1000.0,
+                "binding": "voll",
+            }
+        ],
+        tail={
+            "hash": "B",
+            "lole": 5.0,
+            "ens_mwh": 0.0,
+            "cap_mwh": 1000.0,
+            "binding": "voll",
+        },
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
 
     assert fake.eps_calls, "the loop never solved at all"
@@ -630,21 +752,30 @@ def test_a_nonpositive_eps0_is_clamped_before_the_first_solve():
 
 # ── the observer hook ─────────────────────────────────────────────────────
 
+
 def test_on_iteration_sees_every_completed_row_once_in_order():
     """Spec §2, plan [S6]. The panel's mid-run table is built from this hook,
     so a row the controller keeps but does not announce is a row the user
     never sees — and that includes the FAILED and the PLATEAU iterates, which
     are the two the user most wants an explanation for."""
     seen: list[dict] = []
-    fake = Fake([
-        {"hash": "A", "lole": 5.0, "ens_mwh": 400.0, "cap_mwh": 1000.0},
-        {"hash": "A", "lole": 5.0, "ens_mwh": 400.0, "cap_mwh": 1000.0},
-        {"status": "warning", "condition": "numerical trouble",
-         "cost_eur": None, "ens_mwh": None, "cap_mwh": None, "binding": None},
-        {"hash": "B", "lole": 2.0, "cost_eur": 1500.0},
-    ], tail={"hash": "B", "lole": 2.0, "cost_eur": 1500.0})
-    res = _run(fake, target=3.0, eps0=100.0, max_solves=4,
-               on_iteration=seen.append)
+    fake = Fake(
+        [
+            {"hash": "A", "lole": 5.0, "ens_mwh": 400.0, "cap_mwh": 1000.0},
+            {"hash": "A", "lole": 5.0, "ens_mwh": 400.0, "cap_mwh": 1000.0},
+            {
+                "status": "warning",
+                "condition": "numerical trouble",
+                "cost_eur": None,
+                "ens_mwh": None,
+                "cap_mwh": None,
+                "binding": None,
+            },
+            {"hash": "B", "lole": 2.0, "cost_eur": 1500.0},
+        ],
+        tail={"hash": "B", "lole": 2.0, "cost_eur": 1500.0},
+    )
+    res = _run(fake, target=3.0, eps0=100.0, max_solves=4, on_iteration=seen.append)
 
     assert len(seen) == 4
     assert all(a is b for a, b in zip(seen, res["iterations"]))
@@ -656,6 +787,7 @@ def test_a_broken_observer_does_not_destroy_the_study():
     """The hook belongs to the route's storage. A minutes-long study must not
     be thrown away because the record it is being appended to misbehaved —
     the failure is logged and the answer still comes back."""
+
     def _boom(_row):
         raise RuntimeError("the record went away")
 
@@ -667,16 +799,19 @@ def test_a_broken_observer_does_not_destroy_the_study():
 
 # ── failures of the callables themselves ──────────────────────────────────
 
+
 def test_an_evaluate_that_raises_is_a_loop_failure():
     """Spec §2: `evaluate` raising is a loop failure — the restore stays the
     route's job. The iterate that broke is kept (with `mc: null` and the
     reason on `condition`) rather than vanishing."""
+
     def _boom():
         raise RuntimeError("the MC snapshot found nothing to sample")
 
     fake = Fake([{"hash": "A", "lole": 1.0}], tail={"hash": "A", "lole": 1.0})
-    res = run_coupling_loop(fake.solve_at, _boom, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
+    res = run_coupling_loop(
+        fake.solve_at, _boom, target_lole_h=3.0, eps0=100.0, max_solves=8
+    )
 
     assert res["status"] == "failed"
     assert res["solves_used"] == 1
@@ -694,10 +829,11 @@ def test_metrics_the_loop_cannot_read_are_a_loop_failure_not_a_stack_trace():
     fake = Fake([{"hash": "A", "lole": 1.0}], tail={"hash": "A", "lole": 1.0})
 
     def _junk():
-        return "A", {"lole_ci": (0.0, 1.0)}          # no lole_hours at all
+        return "A", {"lole_ci": (0.0, 1.0)}  # no lole_hours at all
 
-    res = run_coupling_loop(fake.solve_at, _junk, target_lole_h=3.0,
-                            eps0=100.0, max_solves=8)
+    res = run_coupling_loop(
+        fake.solve_at, _junk, target_lole_h=3.0, eps0=100.0, max_solves=8
+    )
     assert res["status"] == "failed"
     assert res["iterations"][0]["mc"] is None
     assert "unusable metrics" in res["iterations"][0]["condition"]
@@ -707,20 +843,21 @@ def test_a_solve_at_that_raises_is_a_loop_failure_too():
     """`solve_at` is specified never to raise (failures surface as
     status/condition), but a controller that takes that on faith turns a
     solver-process death into a stack trace out of a worker thread."""
+
     def _boom(_eps):
         raise RuntimeError("solver process died")
 
-    def _never():                                         # pragma: no cover
+    def _never():  # pragma: no cover
         raise AssertionError("evaluate must not run for a failed solve")
 
-    res = run_coupling_loop(_boom, _never, target_lole_h=3.0, eps0=100.0,
-                            max_solves=8)
+    res = run_coupling_loop(_boom, _never, target_lole_h=3.0, eps0=100.0, max_solves=8)
     assert res["status"] == "failed"
     assert res["solves_used"] == 1
     assert res["iterations"][0]["mc"] is None
 
 
 # ── the serialised shapes ─────────────────────────────────────────────────
+
 
 def test_the_rows_and_the_result_carry_exactly_the_spec_keys():
     """The route serialises these VERBATIM, so an extra key is a payload
@@ -731,19 +868,42 @@ def test_the_rows_and_the_result_carry_exactly_the_spec_keys():
     fake = Fake([{"hash": "A", "lole": 1.0}], tail={"hash": "A", "lole": 1.0})
     res = _run(fake, target=3.0, eps0=100.0)
 
-    assert set(res) == {"status", "iterations", "final", "nearest",
-                        "confident", "eps_star", "solves_used"}
+    assert set(res) == {
+        "status",
+        "iterations",
+        "final",
+        "nearest",
+        "confident",
+        "eps_star",
+        "solves_used",
+    }
     row = res["iterations"][0]
-    assert set(row) == {"eps_permyriad", "solve_status", "condition",
-                        "cost_eur", "ens_mwh", "cap_mwh", "binding",
-                        "plateau", "mc"}
-    assert set(row["mc"]) == {"engine", "fidelity", "lole_hours", "lole_ci",
-                              "eue_mwh", "eue_ci", "n_samples", "event_h",
-                              "by_period", "goal"}
+    assert set(row) == {
+        "eps_permyriad",
+        "solve_status",
+        "condition",
+        "cost_eur",
+        "ens_mwh",
+        "cap_mwh",
+        "binding",
+        "plateau",
+        "mc",
+    }
+    assert set(row["mc"]) == {
+        "engine",
+        "fidelity",
+        "lole_hours",
+        "lole_ci",
+        "eue_mwh",
+        "eue_ci",
+        "n_samples",
+        "event_h",
+        "by_period",
+        "goal",
+    }
     assert row["mc"]["engine"] == "mc"
     assert row["mc"]["fidelity"] == "sequential_mc"
-    assert row["mc"]["by_period"] == {"ALL": {"lole_hours": 1.0,
-                                              "eue_mwh": 100.0}}
+    assert row["mc"]["by_period"] == {"ALL": {"lole_hours": 1.0, "eue_mwh": 100.0}}
     assert row["mc"]["lole_ci"] == [pytest.approx(0.9), pytest.approx(1.1)]
 
 
@@ -779,14 +939,23 @@ def _live_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=pd.Series(LOADS, index=n.snapshots))
-    n.add("Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW,
-          marginal_cost=10.0)
-    n.add("Generator", "peak", bus="b", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=40.0,
-          # Annual; the model covers len(LOADS) x WEIGHT hours of a year, so
-          # the LP charges 400 k€/MW for them (capital_cost is annual and
-          # scaled by the modelled share of a year).
-          capital_cost=400_000.0 * 8760 / (len(LOADS) * WEIGHT), marginal_cost=250.0)
+    n.add(
+        "Generator", "cheap", bus="b", carrier="gas", p_nom=CHEAP_MW, marginal_cost=10.0
+    )
+    n.add(
+        "Generator",
+        "peak",
+        bus="b",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_max=40.0,
+        # Annual; the model covers len(LOADS) x WEIGHT hours of a year, so
+        # the LP charges 400 k€/MW for them (capital_cost is annual and
+        # scaled by the modelled share of a year).
+        capital_cost=400_000.0 * 8760 / (len(LOADS) * WEIGHT),
+        marginal_cost=250.0,
+    )
     return n
 
 
@@ -828,15 +997,21 @@ def test_the_live_loop_lands_a_met_plan_that_costs_strictly_more():
 
     def solve_at(eps: float) -> dict:
         sink: dict = {}
-        _solve_once(dataclasses.replace(cfg, ens_cap_permyriad=eps), n, lock,
-                    log_q, sink)
+        _solve_once(
+            dataclasses.replace(cfg, ens_cap_permyriad=eps), n, lock, log_q, sink
+        )
         status = sink.get("_status")
         rep = sink.get("adequacy_report") if status in ("ok", "optimal") else None
         if not rep:
-            return {"status": status or "failed",
-                    "condition": sink.get("_condition"), "cost_eur": None,
-                    "ens_mwh": None, "cap_mwh": None, "binding": None,
-                    "report": None}
+            return {
+                "status": status or "failed",
+                "condition": sink.get("_condition"),
+                "cost_eur": None,
+                "ens_mwh": None,
+                "cap_mwh": None,
+                "binding": None,
+                "report": None,
+            }
         sysblk = rep["target"]["system"]
         return {
             "status": "ok",
@@ -850,25 +1025,30 @@ def test_the_live_loop_lands_a_met_plan_that_costs_strictly_more():
 
     def evaluate():
         inputs = snapshot_inputs(n, keep_zero_capacity=True)
-        return (_plan_hash(inputs),
-                mc_adequacy(inputs, draws=DRAWS, seed=SEED, max_draws=DRAWS))
+        return (
+            _plan_hash(inputs),
+            mc_adequacy(inputs, draws=DRAWS, seed=SEED, max_draws=DRAWS),
+        )
 
-    res = run_coupling_loop(solve_at, evaluate, target_lole_h=5.0, eps0=5000.0,
-                            max_solves=6)
+    res = run_coupling_loop(
+        solve_at, evaluate, target_lole_h=5.0, eps0=5000.0, max_solves=6
+    )
 
     rows = res["iterations"]
     assert rows[0]["mc"] is not None
     assert rows[0]["mc"]["lole_hours"] > 5.0, rows[0]["mc"]
     assert res["status"] == "met", [
-        (r["eps_permyriad"], r["solve_status"],
-         r["mc"] and r["mc"]["lole_hours"]) for r in rows]
+        (r["eps_permyriad"], r["solve_status"], r["mc"] and r["mc"]["lole_hours"])
+        for r in rows
+    ]
     final = res["final"]
     assert final is not None
     assert final["mc"]["lole_hours"] <= 5.0
     assert res["solves_used"] >= 2
     assert final["cost_eur"] > rows[0]["cost_eur"], (
         f"the verdict flipped without buying anything: "
-        f"{rows[0]['cost_eur']} -> {final['cost_eur']}")
+        f"{rows[0]['cost_eur']} -> {final['cost_eur']}"
+    )
     assert math.isfinite(res["eps_star"]) and res["eps_star"] > 0
     # every solve the loop paid for is on the record
     assert len(rows) == res["solves_used"]
@@ -877,15 +1057,25 @@ def test_the_live_loop_lands_a_met_plan_that_costs_strictly_more():
 
 # ── adequacy loops 04: a not-confident estimate is not a pass ──────────────
 
+
 def test_a_not_confident_iterate_keeps_the_search_going():
     """GK A (25): the loop keeps searching on not_confident (not a relabel).
     lole 2.9 against 3.0 with the interval straddling and one sampled hour
     worth 0.2 h is not a pass; the next, tighter iterate is.
 
     BROKEN VARIANT (bite): read the mean alone — stops at one solve."""
-    fake = Fake([{"hash": "A", "lole": 2.9, "ci": (1.0, 4.0), "event_h": 0.2,
-                  "cost_eur": 100.0}],
-                tail={"hash": "B", "lole": 1.0, "ci": (0.5, 1.5), "cost_eur": 200.0})
+    fake = Fake(
+        [
+            {
+                "hash": "A",
+                "lole": 2.9,
+                "ci": (1.0, 4.0),
+                "event_h": 0.2,
+                "cost_eur": 100.0,
+            }
+        ],
+        tail={"hash": "B", "lole": 1.0, "ci": (0.5, 1.5), "cost_eur": 200.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0)
 
     assert res["iterations"][0]["mc"]["goal"]["verdict"] == "not_confident"
@@ -901,10 +1091,19 @@ def test_the_cheapest_not_confident_iterate_never_beats_a_dearer_pass():
 
     BROKEN VARIANT (bite): verify on `lole_hours <= target` — final would be
     the cheaper not-confident plan."""
-    fake = Fake([{"hash": "A", "lole": 2.9, "ci": (1.0, 4.0), "event_h": 0.2,
-                  "cost_eur": 100.0},
-                 {"hash": "B", "lole": 1.0, "ci": (0.5, 1.5), "cost_eur": 200.0}],
-                tail={"hash": "B", "lole": 1.0, "ci": (0.5, 1.5), "cost_eur": 200.0})
+    fake = Fake(
+        [
+            {
+                "hash": "A",
+                "lole": 2.9,
+                "ci": (1.0, 4.0),
+                "event_h": 0.2,
+                "cost_eur": 100.0,
+            },
+            {"hash": "B", "lole": 1.0, "ci": (0.5, 1.5), "cost_eur": 200.0},
+        ],
+        tail={"hash": "B", "lole": 1.0, "ci": (0.5, 1.5), "cost_eur": 200.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=8)
 
     assert res["status"] == "met"
@@ -916,8 +1115,16 @@ def test_only_not_confident_iterates_read_not_confident_never_met():
     """D3/D4: with no pass, a held not-confident iterate makes the status
     "not_confident" — not met, not budget_exhausted — `final` is None and the
     iterate is reported as `nearest`, with the draws that would settle it."""
-    fake = Fake([], tail={"hash": "A", "lole": 2.9, "ci": (1.0, 4.0),
-                          "event_h": 0.2, "n_samples": 500})
+    fake = Fake(
+        [],
+        tail={
+            "hash": "A",
+            "lole": 2.9,
+            "ci": (1.0, 4.0),
+            "event_h": 0.2,
+            "n_samples": 500,
+        },
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
 
     assert res["status"] == "not_confident"
@@ -934,8 +1141,7 @@ def test_only_not_confident_iterates_read_not_confident_never_met():
 
 def test_a_miss_only_run_is_not_relabelled_not_confident():
     """A run whose iterates all miss keeps its old verdict."""
-    fake = Fake([], tail={"hash": "A", "lole": 5.0, "ci": (4.0, 6.0),
-                          "event_h": 0.2})
+    fake = Fake([], tail={"hash": "A", "lole": 5.0, "ci": (4.0, 6.0), "event_h": 0.2})
     res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
     assert res["status"] != "not_confident"
     assert res["nearest"] is None
@@ -946,14 +1152,19 @@ def test_an_abort_after_a_not_confident_iterate_stays_aborted():
     or a failure keeps its own status.
     BROKEN VARIANT (bite): drop the status test from the relabel."""
     stop = threading.Event()
-    fake = Fake([], tail={"hash": "A", "lole": 2.9, "ci": (1.0, 4.0),
-                          "event_h": 0.2})
+    fake = Fake([], tail={"hash": "A", "lole": 2.9, "ci": (1.0, 4.0), "event_h": 0.2})
 
     def on_iteration(_row):
         stop.set()
 
-    res = _run(fake, target=3.0, eps0=100.0, max_solves=5,
-               stop_event=stop, on_iteration=on_iteration)
+    res = _run(
+        fake,
+        target=3.0,
+        eps0=100.0,
+        max_solves=5,
+        stop_event=stop,
+        on_iteration=on_iteration,
+    )
     assert res["status"] == "aborted"
     assert res["nearest"] is None and res["final"] is None
 
@@ -962,10 +1173,24 @@ def test_nearest_is_the_cheapest_not_confident_iterate():
     """D4: `nearest` is picked like `final`, by cost, the looser ε breaking
     ties. Here the tighter iterate is the cheaper one.
     BROKEN VARIANT (bite): ignore cost — the looser, dearer one is picked."""
-    fake = Fake([{"hash": "A", "lole": 2.9, "ci": (1.0, 4.0), "event_h": 0.2,
-                  "cost_eur": 300.0}],
-                tail={"hash": "B", "lole": 2.8, "ci": (1.0, 4.0),
-                      "event_h": 0.3, "cost_eur": 100.0})
+    fake = Fake(
+        [
+            {
+                "hash": "A",
+                "lole": 2.9,
+                "ci": (1.0, 4.0),
+                "event_h": 0.2,
+                "cost_eur": 300.0,
+            }
+        ],
+        tail={
+            "hash": "B",
+            "lole": 2.8,
+            "ci": (1.0, 4.0),
+            "event_h": 0.3,
+            "cost_eur": 100.0,
+        },
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
     assert res["status"] == "not_confident"
     assert res["nearest"]["cost_eur"] == 100.0
@@ -978,9 +1203,12 @@ def test_a_met_iterate_whose_cost_was_not_established_never_beats_a_priced_one()
 
     BROKEN VARIANT (bite): read the null cost as 0.0 — B would win as `final`."""
     fake = Fake(
-        [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0},
-         {"hash": "B", "lole": 2.0, "cost_eur": None}],
-        tail={"hash": "C", "lole": 2.5, "cost_eur": 2000.0})
+        [
+            {"hash": "A", "lole": 5.0, "cost_eur": 1000.0},
+            {"hash": "B", "lole": 2.0, "cost_eur": None},
+        ],
+        tail={"hash": "C", "lole": 2.5, "cost_eur": 2000.0},
+    )
     res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
     rows = res["iterations"]
 

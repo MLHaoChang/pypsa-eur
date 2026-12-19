@@ -19,6 +19,7 @@ per commit and worker count (``GRIDSPINE_WORKERS``), e.g.
 The conftest pins ``GRIDSPINE_WORKERS`` to 1; the count here is read from
 ``CAMPUS_EQUIV_WORKERS`` (default 1) so the run says which it used.
 """
+
 import json
 import os
 import shutil
@@ -34,8 +35,12 @@ from tests import test_campus_electrical_service as _ces
 
 user_and_db = _ces.user_and_db
 OUT = os.environ.get("CAMPUS_EQUIV_OUT")
-pytestmark = [pytest.mark.slow,
-              pytest.mark.skipif(not OUT, reason="set CAMPUS_EQUIV_OUT to write the runs to compare")]
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(
+        not OUT, reason="set CAMPUS_EQUIV_OUT to write the runs to compare"
+    ),
+]
 
 
 def _run_and_copy(row, d, name, monkeypatch):
@@ -45,6 +50,7 @@ def _run_and_copy(row, d, name, monkeypatch):
 
     def progress(stage, done, total):
         times.append((stage, round(time.time() - t0, 1)))
+
     ce.run(row, {}, progress=progress)
     run_dir = ce.campus_dir(row) / "run"
     t1 = time.time()

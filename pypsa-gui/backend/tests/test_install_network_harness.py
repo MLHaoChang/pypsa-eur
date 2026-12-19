@@ -7,6 +7,7 @@ previous install, the next project save writes that project's profiles into
 `user_ts.json` and the reload re-applies them onto the new network (a 384-
 snapshot network came back with 1,344 snapshots in the Phase 1 gate probe).
 """
+
 from __future__ import annotations
 
 import pandas as pd

@@ -17,6 +17,7 @@ The repair is an explicit override rather than writing the snapshot into the
 live context: the user may have edited their config after enqueueing, and that
 edit is theirs to keep. Only the FILE has to match the solve.
 """
+
 from __future__ import annotations
 
 import json
@@ -46,17 +47,26 @@ def _saved_config(directory) -> dict:
 def test_the_override_is_what_lands_on_disk(bound):
     # What the JOB solved with — the enqueue-time snapshot.
     solved_with = SolverConfig(voll=2222.0)
-    _save_context(bound["ctx"], bound["name"], force=True,
-                  storage_dir=bound["dir"], solver_config_override=solved_with)
+    _save_context(
+        bound["ctx"],
+        bound["name"],
+        force=True,
+        storage_dir=bound["dir"],
+        solver_config_override=solved_with,
+    )
     assert _saved_config(bound["dir"])["voll"] == 2222.0, (
         "the solve was saved beside a config that did not produce it"
     )
 
 
 def test_the_override_does_not_disturb_the_live_context(bound):
-    _save_context(bound["ctx"], bound["name"], force=True,
-                  storage_dir=bound["dir"],
-                  solver_config_override=SolverConfig(voll=2222.0))
+    _save_context(
+        bound["ctx"],
+        bound["name"],
+        force=True,
+        storage_dir=bound["dir"],
+        solver_config_override=SolverConfig(voll=2222.0),
+    )
     assert bound["ctx"].solver_state["solver_config"].voll == 1111.0, (
         "persisting the job's config overwrote the user's own config"
     )
@@ -64,6 +74,5 @@ def test_the_override_does_not_disturb_the_live_context(bound):
 
 def test_without_an_override_the_context_config_is_saved(bound):
     # The control: every ordinary save must behave exactly as before.
-    _save_context(bound["ctx"], bound["name"], force=True,
-                  storage_dir=bound["dir"])
+    _save_context(bound["ctx"], bound["name"], force=True, storage_dir=bound["dir"])
     assert _saved_config(bound["dir"])["voll"] == 1111.0

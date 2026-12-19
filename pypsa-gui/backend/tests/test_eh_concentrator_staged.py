@@ -11,6 +11,7 @@ The planning solves go through `run_simulation`, the way the app runs them. Most
 20 minutes), as the acceptance's budget check. The investment case (ticket 11) and the motor start (ticket 12) are not
 here.
 """
+
 from __future__ import annotations
 
 import json
@@ -60,8 +61,14 @@ def _plan(key: str, years=YEARS, edit=None):
         n = PyPSAService.get_network()
         state: dict = {}
         t0 = time.monotonic()
-        status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
-                                      state_update=lambda **k: state.update(k))
+        status, cond = run_simulation(
+            cfg,
+            n,
+            PyPSAService.get_lock(),
+            threading.Event(),
+            queue.SimpleQueue(),
+            state_update=lambda **k: state.update(k),
+        )
         assert status in ("ok", "optimal"), (status, cond)
         _PLANS[key] = (n, state, time.monotonic() - t0)
     return _PLANS[key]
@@ -69,11 +76,15 @@ def _plan(key: str, years=YEARS, edit=None):
 
 def _no_candidates(kinds):
     def edit(n):
-        for comp, prefix, kind in (("Generator", "pv_new", "pv"), ("StorageUnit", "bess_new", "bess"),
-                                   ("Store", "coarse_ore_stockpile_new", "pile")):
+        for comp, prefix, kind in (
+            ("Generator", "pv_new", "pv"),
+            ("StorageUnit", "bess_new", "bess"),
+            ("Store", "coarse_ore_stockpile_new", "pile"),
+        ):
             if kind in kinds:
                 df = n.static(comp)
                 n.remove(comp, [a for a in df.index if a.startswith(prefix)])
+
     return edit
 
 
@@ -113,11 +124,17 @@ def test_each_period_is_one_chronological_year(n0):
 
 def test_the_flowsheet_draws_its_feed_on_bus2_and_its_power_on_bus0(n0):
     L = n0.links
-    for unit, out, feed, kwh in (("crusher", "ore_fine", "ore_rom", C.CRUSH_KWH_T),
-                                 ("mill_1", "slurry", "ore_fine", C.GRIND_KWH_T),
-                                 ("mill_3", "slurry", "ore_fine", C.GRIND_KWH_T),
-                                 ("flotation", "concentrate", "slurry", C.FLOT_KWH_T)):
-        assert (L.at[unit, "bus0"], L.at[unit, "bus1"], L.at[unit, "bus2"]) == ("site", out, feed)
+    for unit, out, feed, kwh in (
+        ("crusher", "ore_fine", "ore_rom", C.CRUSH_KWH_T),
+        ("mill_1", "slurry", "ore_fine", C.GRIND_KWH_T),
+        ("mill_3", "slurry", "ore_fine", C.GRIND_KWH_T),
+        ("flotation", "concentrate", "slurry", C.FLOT_KWH_T),
+    ):
+        assert (L.at[unit, "bus0"], L.at[unit, "bus1"], L.at[unit, "bus2"]) == (
+            "site",
+            out,
+            feed,
+        )
         assert bool(L.at[unit, "eh_process"])
         assert L.at[unit, "efficiency2"] == pytest.approx(-1000.0 / kwh)
         assert L.at[unit, "specific_energy_kwh_per_t"] == kwh
@@ -126,11 +143,15 @@ def test_the_flowsheet_draws_its_feed_on_bus2_and_its_power_on_bus0(n0):
     assert C.MASS_PULL == pytest.approx(0.0189, abs=5e-5)
     assert C.bond_kwh_t() == pytest.approx(8.3, abs=0.05)
     assert L.at["mill_1", "p_nom"] == pytest.approx(8.8)
-    assert (L.at["crusher", "criticality_tier"], L.at["mill_1", "criticality_tier"]) == \
-        ("process_flexible", "process_critical")
+    assert (
+        L.at["crusher", "criticality_tier"],
+        L.at["mill_1", "criticality_tier"],
+    ) == ("process_flexible", "process_critical")
 
 
-def test_the_mills_and_flotation_are_fixed_size_committable_units_with_their_restart(n0):
+def test_the_mills_and_flotation_are_fixed_size_committable_units_with_their_restart(
+    n0,
+):
     for m in MILLS:
         row = n0.links.loc[m]
         assert bool(row.committable) and not bool(row.p_nom_extendable)
@@ -168,7 +189,9 @@ def test_the_connection_is_non_firm_in_2027_and_firm_after(n0):
     assert by.max().to_dict() == pytest.approx({2027: 25.0, 2030: 25.0, 2035: 35.0})
     assert by.min().to_dict() == pytest.approx({2027: 15.0, 2030: 25.0, 2035: 35.0})
     assert int((cap.loc[2027] < 25.0 - 1e-9).sum()) == 300
-    assert n0.buses.at["grid", "eh_sk_mva"] == 150.0 and bool(n0.buses.at["grid", "eh_poc"])
+    assert n0.buses.at["grid", "eh_sk_mva"] == 150.0 and bool(
+        n0.buses.at["grid", "eh_poc"]
+    )
 
 
 def test_pv_and_bess_are_candidates_per_period_priced_from_the_pack(n0):
@@ -187,8 +210,11 @@ def test_the_week_build_is_refused_with_the_shed_named():
     from services.validation_service import validate_for_run
 
     week = C.build_eh_concentrator_staged(T, time_base="week")
-    issues = [i for i in validate_for_run(week, SolverConfig(**T.solver_config(TID)))
-              if i.code == "inventory_cadence_needs_year"]
+    issues = [
+        i
+        for i in validate_for_run(week, SolverConfig(**T.solver_config(TID)))
+        if i.code == "inventory_cadence_needs_year"
+    ]
     assert [(i.severity, i.name) for i in issues] == [("error", "concentrate_shed")]
 
 
@@ -203,15 +229,35 @@ def test_every_ledger_row_is_demo_or_sourced():
     ledger = T.TEMPLATE_META[TID]["ledger"]
     # The assumed rows are the reliability goal the Goal card and the study use (template-e2e 41) and the
     # connection ramp limit the study basis reads (DC 40c R4); every other row is demo or sourced.
-    assert {r["source"] for r in ledger if r["item"] not in ("lole_goal", "connection_ramp")} <= {"demo", "sourced"}
+    assert {
+        r["source"] for r in ledger if r["item"] not in ("lole_goal", "connection_ramp")
+    } <= {"demo", "sourced"}
     assert [r["source"] for r in ledger if r["item"] == "lole_goal"] == ["assumed"]
-    assert [r["source"] for r in ledger if r["item"] == "connection_ramp"] == ["assumed"]
+    assert [r["source"] for r in ledger if r["item"] == "connection_ramp"] == [
+        "assumed"
+    ]
     items = {r["item"] for r in ledger}
-    for item in ("ore feed (mine)", "grinding specific energy (Bond)", "crushing", "flotation", "site services",
-                 "mill lines", "crusher capacity", "coarse-ore stockpile", "mill p_min_pu, min up / min down",
-                 "flotation p_min_pu", "mass pull to concentrate", "shipments", "concentrate shed",
-                 "lost-production value (__lost_concentrate)", "grid connection", "PoC fault level",
-                 "PV, BESS candidates", "tariff, finance", "unit commitment in planning"):
+    for item in (
+        "ore feed (mine)",
+        "grinding specific energy (Bond)",
+        "crushing",
+        "flotation",
+        "site services",
+        "mill lines",
+        "crusher capacity",
+        "coarse-ore stockpile",
+        "mill p_min_pu, min up / min down",
+        "flotation p_min_pu",
+        "mass pull to concentrate",
+        "shipments",
+        "concentrate shed",
+        "lost-production value (__lost_concentrate)",
+        "grid connection",
+        "PoC fault level",
+        "PV, BESS candidates",
+        "tariff, finance",
+        "unit commitment in planning",
+    ):
         assert item in items, item
 
 
@@ -221,7 +267,11 @@ def test_the_commercial_and_finance_blocks_are_the_industrial_presets():
     cfg = T.solver_config(TID)
     assert cfg["commercial"]["import_tariff"]["id"] == S.SITE_TARIFF["id"]
     assert cfg["finance"]["wacc_nominal"] == S.DISCOUNT_RATE
-    assert set(cfg["finance"]["cod_by_asset"]) >= {"mill_1", "mill_3", "concentrate_shed"}
+    assert set(cfg["finance"]["cod_by_asset"]) >= {
+        "mill_1",
+        "mill_3",
+        "concentrate_shed",
+    }
     assert cfg["finance"]["cod_by_asset"]["mill_3"] == "2035-01-01"
 
 
@@ -230,13 +280,17 @@ def test_the_sidecars_are_current():
     out = TPL_DIR / TID
     meta = json.loads((out / T.META_FILE).read_text())
     assert meta == json.loads(json.dumps(T.template_meta(TID)))
-    assert json.loads((out / T.SOLVER_FILE).read_text()) == json.loads(json.dumps(T.solver_config(TID)))
+    assert json.loads((out / T.SOLVER_FILE).read_text()) == json.loads(
+        json.dumps(T.solver_config(TID))
+    )
 
 
 def test_the_assistant_lists_the_template():
     from harness import catalogue
 
-    tool = next(t for t in catalogue.TOOLS if t["name"] == "create_project_from_template")
+    tool = next(
+        t for t in catalogue.TOOLS if t["name"] == "create_project_from_template"
+    )
     assert TID in tool["input_schema"]["properties"]["template_id"]["enum"]
     assert TID in tool["description"]
 
@@ -252,8 +306,13 @@ def test_create_project_from_template_creates_it(client, tmp_projects_dir, bound
         d = network_lengths.active_project_dir()
     n = pypsa.Network(str(d / "network.nc"))
     # The project is the template's default build: the window (template-e2e 09 (b)).
-    assert list(n.investment_periods) == list(YEARS) and len(n.snapshots) == 3 * C.WINDOW_HOURS
-    assert n.meta["time_base"] == "window"  # GK A (41) N2: the saved network keeps its marker
+    assert (
+        list(n.investment_periods) == list(YEARS)
+        and len(n.snapshots) == 3 * C.WINDOW_HOURS
+    )
+    assert (
+        n.meta["time_base"] == "window"
+    )  # GK A (41) N2: the saved network keeps its marker
     meta = json.loads((d / T.META_FILE).read_text())
     assert meta["id"] == TID
     assert "non-firm envelope in the window" in [r["item"] for r in meta["ledger"]]
@@ -271,17 +330,27 @@ def test_auto_plans_the_year_base_as_a_plain_lp_and_puts_the_units_back(n0):
     m = n0.copy()
     undo = process_uc.relax_for_plan(m, cfg)
     units = [*MILLS, *C.FLOTATION]
-    assert not m.links.loc[units, "committable"].any() and (m.links.loc[units, "p_min_pu"] == 0).all()
+    assert (
+        not m.links.loc[units, "committable"].any()
+        and (m.links.loc[units, "p_min_pu"] == 0).all()
+    )
     undo()
     undo()
     assert m.links.loc[units, "committable"].all()
-    assert m.links.loc[units, "p_min_pu"].to_dict() == n0.links.loc[units, "p_min_pu"].to_dict()
+    assert (
+        m.links.loc[units, "p_min_pu"].to_dict()
+        == n0.links.loc[units, "p_min_pu"].to_dict()
+    )
 
 
-def test_the_check_takes_one_week_per_season_on_the_year_and_the_first_week_otherwise(n0):
+def test_the_check_takes_one_week_per_season_on_the_year_and_the_first_week_otherwise(
+    n0,
+):
     starts = [h for h, _ in process_uc._windows(n0, 2030)]
     assert starts == [14 * 24, 105 * 24, 196 * 24, 287 * 24]
-    assert {pd.Timestamp(sns[0][1]).month for _, sns in process_uc._windows(n0, 2030)} == {1, 4, 7, 10}
+    assert {
+        pd.Timestamp(sns[0][1]).month for _, sns in process_uc._windows(n0, 2030)
+    } == {1, 4, 7, 10}
     week = C.build_eh_concentrator_staged(T, time_base="week")
     assert not process_uc.is_year_base(week)
     assert [(h, len(s)) for h, s in process_uc._windows(week, 2027)] == [(0, 168)]
@@ -290,7 +359,9 @@ def test_the_check_takes_one_week_per_season_on_the_year_and_the_first_week_othe
 def test_every_period_checks_a_week_that_holds_a_load_out(n0):
     ship = n0.loads_t.p_set["shipments"]
     for y in YEARS:
-        loading = [bool((ship.loc[sns] > 0).any()) for _, sns in process_uc._windows(n0, y)]
+        loading = [
+            bool((ship.loc[sns] > 0).any()) for _, sns in process_uc._windows(n0, y)
+        ]
         assert any(loading), y
 
 
@@ -300,7 +371,9 @@ def test_every_period_checks_a_week_that_holds_a_load_out(n0):
 @pytest.mark.live_solve
 def test_2027_plans_plain_and_checks_four_weeks_binary(reset_backend):
     n, state, _ = _plan("2027", years=(2027,))
-    assert bool(n.links.at["mill_1", "committable"]), "the units' commitment is put back after the plan"
+    assert bool(n.links.at["mill_1", "committable"]), (
+        "the units' commitment is put back after the plan"
+    )
     check = state["last_process_uc_check"]
     assert check["status"] == "ok", check["message"]
     rows = check["periods"]
@@ -325,12 +398,16 @@ def _assert_mass_balance(n) -> None:
     conc = -p1[list(C.FLOTATION)].sum(axis=1)
     shipped = n.loads_t.p["shipments"]
     lost = n.generators_t.p["__lost_concentrate"]
-    pile = n.stores_t.p[[s for s in n.stores.index if s.startswith("coarse_ore_stockpile")]].sum(axis=1)
+    pile = n.stores_t.p[
+        [s for s in n.stores.index if s.startswith("coarse_ore_stockpile")]
+    ].sum(axis=1)
     shed = n.stores_t.p["concentrate_shed"]
     scale = _by_period(mined).max()
     # Ore in = Σ crusher (its feed on bus2).
     assert _by_period(mined - p2["crusher"]).abs().max() < 1e-6 * scale
-    assert p2["crusher"].to_numpy() == pytest.approx(1250.0 * p0["crusher"].to_numpy(), abs=1e-6)
+    assert p2["crusher"].to_numpy() == pytest.approx(
+        1250.0 * p0["crusher"].to_numpy(), abs=1e-6
+    )
     # Crusher = Σ mills + Δ stockpile (a store's p is its discharge).
     assert _by_period(crushed - drawn + pile).abs().max() < 1e-6 * scale
     assert milled.to_numpy() == pytest.approx(drawn.to_numpy(), abs=1e-6)
@@ -338,7 +415,9 @@ def _assert_mass_balance(n) -> None:
     assert _by_period(conc - C.MASS_PULL * milled).abs().max() < 1e-6 * scale
     # Shipments = production + lost − Δ shed.
     assert _by_period(shipped - conc - lost - shed).abs().max() < 1e-6 * scale
-    assert p0["mill_1"].to_numpy() == pytest.approx(C.GRIND_KWH_T / 1000.0 * (-p1["mill_1"]).to_numpy(), abs=1e-6)
+    assert p0["mill_1"].to_numpy() == pytest.approx(
+        C.GRIND_KWH_T / 1000.0 * (-p1["mill_1"]).to_numpy(), abs=1e-6
+    )
 
 
 @pytest.mark.live_solve
@@ -346,12 +425,15 @@ def test_the_shed_fills_for_21_days_and_drops_at_each_vessel(reset_backend):
     n, _, _ = _plan("2027", years=(2027,))
     e = n.stores_t.e["concentrate_shed"].loc[2027].to_numpy()
     loading = C.shipments_profile() > 0
-    de = np.diff(e, prepend=e[-1])          # cyclic: the first hour follows the last
+    de = np.diff(e, prepend=e[-1])  # cyclic: the first hour follows the last
     assert (de[~loading] >= -1e-6).all(), "between vessels the shed only fills"
     for k in range(C.VESSELS):
         end = (k + 1) * C.SHIP_CYCLE_H
         before, after = e[end - C.SHIP_LOAD_H - 1], e[end - 1]
-        assert before - after > 0.9 * C.vessel_t(2027) - C.SHIP_LOAD_H * C.conc_tph(2027) * 1.4
+        assert (
+            before - after
+            > 0.9 * C.vessel_t(2027) - C.SHIP_LOAD_H * C.conc_tph(2027) * 1.4
+        )
     assert e.max() > C.vessel_t(2027) * 0.9
 
 
@@ -366,7 +448,9 @@ def test_in_the_curtailment_hours_import_is_at_most_the_envelope(reset_backend):
 
 
 @pytest.mark.live_solve
-def test_2027_with_every_candidate_off_loses_concentrate_and_a_bess_lowers_it(reset_backend):
+def test_2027_with_every_candidate_off_loses_concentrate_and_a_bess_lowers_it(
+    reset_backend,
+):
     from services.results.process_view import compute_process_view
 
     bare, _, _ = _bare()
@@ -385,7 +469,9 @@ def test_2027_with_every_candidate_off_loses_concentrate_and_a_bess_lowers_it(re
     years = float(bare.investment_period_weightings.at[2027, "years"])
     expect = _by_period(feed - bare.generators_t.p["mine"])[2027] * years
     assert expect > 0
-    assert unmined[next(k for k in unmined if "2027" in str(k))] == pytest.approx(expect, rel=1e-6)
+    assert unmined[next(k for k in unmined if "2027" in str(k))] == pytest.approx(
+        expect, rel=1e-6
+    )
     assert view["concentrate"]["lost"]["by_period"]
 
 
@@ -402,7 +488,7 @@ def test_2027_with_every_candidate_at_pack_price(reset_backend):
     }
     # The plan meets the curtailment with PV: no BESS, no pile extension, and (within the LP's tolerance) no
     # concentrate lost. Measured: 40 MW PV (the cap), 0 BESS, 0 t pile, about 0 t lost.
-    assert built["pv_mw"] == pytest.approx(C.PV_MAX_MW, rel=1e-3)          # at its cap
+    assert built["pv_mw"] == pytest.approx(C.PV_MAX_MW, rel=1e-3)  # at its cap
     assert built["bess_mw"] == pytest.approx(0.0, abs=1e-3)
     assert built["pile_t"] == pytest.approx(0.0, abs=1e-3)
     assert built["lost_t"] < 1.0
@@ -414,7 +500,9 @@ def test_2027_with_every_candidate_at_pack_price(reset_backend):
 def _bare():
     """2027 with every candidate off (PV, BESS, the pile extension): the 15 MW event cannot run both mill
     lines."""
-    return _plan("2027-bare", years=(2027,), edit=_no_candidates({"pv", "bess", "pile"}))
+    return _plan(
+        "2027-bare", years=(2027,), edit=_no_candidates({"pv", "bess", "pile"})
+    )
 
 
 def _january(n, edit=None):
@@ -475,8 +563,11 @@ def test_dropping_the_restart_time_never_raises_the_lost_tonnes(reset_backend):
         def edit(m):
             for e in edits:
                 e(m)
+
         m, sns = _january(n, edit)
-        return float(m.generators_t.p["__lost_concentrate"].loc[sns].sum()), float(m.objective)
+        return float(m.generators_t.p["__lost_concentrate"].loc[sns].sum()), float(
+            m.objective
+        )
 
     def no_restart(m):
         m.links.loc[MILLS, "min_down_time"] = 0
@@ -484,7 +575,10 @@ def test_dropping_the_restart_time_never_raises_the_lost_tonnes(reset_backend):
     def no_headroom(m):
         m.links.loc[MILLS, "p_nom"] = C.FEED_TPH[2027] / 2 * C.GRIND_KWH_T / 1000.0
 
-    for base, relaxed in ((lost(), lost(no_restart)), (lost(no_headroom), lost(no_headroom, no_restart))):
+    for base, relaxed in (
+        (lost(), lost(no_restart)),
+        (lost(no_headroom), lost(no_headroom, no_restart)),
+    ):
         tol = gap * max(base[1], relaxed[1]) / C.LOST_EUR_PER_T
         assert relaxed[0] <= base[0] + tol, (relaxed, base, tol)
 
@@ -495,8 +589,10 @@ def test_dropping_the_restart_time_never_raises_the_lost_tonnes(reset_backend):
 # About 20 min on 4 cores, so CI skips it; the timing is ledgered under "solver".
 @pytest.mark.slow
 @pytest.mark.live_solve
-@pytest.mark.skipif(os.environ.get("PYPSA_GUI_YEAR_BUDGET_LIVE") != "1",
-                    reason="Explicit year-budget live opt-in required (about 20 min)")
+@pytest.mark.skipif(
+    os.environ.get("PYPSA_GUI_YEAR_BUDGET_LIVE") != "1",
+    reason="Explicit year-budget live opt-in required (about 20 min)",
+)
 def test_the_three_period_year_solves_within_the_budget(reset_backend):
     import resource
 
@@ -506,11 +602,15 @@ def test_the_three_period_year_solves_within_the_budget(reset_backend):
     own_gb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20
     worker_gb = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20
     workers = state["last_process_uc_check"]["workers"] or 0
-    print(f"year budget: {seconds:.0f} s; peak {own_gb:.2f} GB in the plan's process, {worker_gb:.2f} GB in the "
-          f"largest of {workers} check workers, at most {own_gb + workers * worker_gb:.2f} GB together")
+    print(
+        f"year budget: {seconds:.0f} s; peak {own_gb:.2f} GB in the plan's process, {worker_gb:.2f} GB in the "
+        f"largest of {workers} check workers, at most {own_gb + workers * worker_gb:.2f} GB together"
+    )
     assert seconds <= BUDGET_S, f"{seconds:.0f} s"
     check = state["last_process_uc_check"]
-    assert [r["period"] for r in check["periods"]] == [y for y in YEARS for _ in range(4)]
+    assert [r["period"] for r in check["periods"]] == [
+        y for y in YEARS for _ in range(4)
+    ]
     assert check["status"] == "ok", check["message"]
     shed = _by_period(n.stores_t.p["concentrate_shed"])
     scale = _by_period(n.loads_t.p["shipments"]).max()

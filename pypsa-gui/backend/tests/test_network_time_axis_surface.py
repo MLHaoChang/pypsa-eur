@@ -30,6 +30,7 @@ name grep suggests ~45 files import `set_snapshots`; almost all of those are
 `n.set_snapshots(...)`, the pypsa Network method. The real count, by AST, is
 one.)
 """
+
 from __future__ import annotations
 
 import ast
@@ -67,7 +68,9 @@ _MOVED = [
 
 # Imported by name from services/chat_tools.py, which calls them in-process.
 # Breaking any of these breaks the chat tool layer, not just an HTTP route.
-_CHAT_TOOL_IMPORTS = [n for n in _MOVED if n not in ("set_timeseries", "_ATTR_TO_CLASS")]
+_CHAT_TOOL_IMPORTS = [
+    n for n in _MOVED if n not in ("set_timeseries", "_ATTR_TO_CLASS")
+]
 
 
 @pytest.mark.parametrize("name", _MOVED)
@@ -98,7 +101,9 @@ def test_chat_tools_can_still_import_each_handler(name):
     """
     module = importlib.import_module("routers.network")
     fn = getattr(module, name, None)
-    assert callable(fn), f"chat_tools imports {name} from routers.network; it is not callable"
+    assert callable(fn), (
+        f"chat_tools imports {name} from routers.network; it is not callable"
+    )
 
 
 def test_the_moved_module_never_imports_back_from_the_router():
@@ -108,7 +113,9 @@ def test_the_moved_module_never_imports_back_from_the_router():
     cycle, and a cycle deferred into a function body is still a cycle. It moved
     to `services/transient_rows.py` instead, which both import from.
     """
-    path = pathlib.Path(__file__).resolve().parent.parent / (_ORIGIN.replace(".", "/") + ".py")
+    path = pathlib.Path(__file__).resolve().parent.parent / (
+        _ORIGIN.replace(".", "/") + ".py"
+    )
     assert path.is_file(), f"{_ORIGIN} does not exist yet"
     pat = re.compile(r"^\s*(from\s+routers\.network\b|import\s+routers\.network\b)")
     offenders = [
@@ -127,10 +134,16 @@ def test_the_crud_factory_still_exported_from_the_router():
     Scope guard updated for the CRUD-factory lift: helpers may live in
     services.network_crud, but routers.network must still re-export them.
     """
-    stays = ["_serialize_component", "_get_component", "_create_component",
-             "_update_component", "_delete_component", "_merge_partial_update",
-             ]
+    stays = [
+        "_serialize_component",
+        "_get_component",
+        "_create_component",
+        "_update_component",
+        "_delete_component",
+        "_merge_partial_update",
+    ]
     import services.network_crud as CRUD
+
     for name in stays:
         fn = getattr(NET, name, None)
         assert fn is not None, f"routers.network.{name} disappeared"
@@ -189,7 +202,7 @@ def test_no_network_route_wildcards_its_first_segment():
         for path in _iter_route_paths(route):
             if not path.startswith(prefix):
                 continue
-            first = path[len(prefix):].split("/", 1)[0]
+            first = path[len(prefix) :].split("/", 1)[0]
             if "{" in first:
                 offenders.append(path)
     assert not offenders, (

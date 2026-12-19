@@ -1,4 +1,5 @@
 """Unit tests for compare_scenarios + enriched ui_open_panel."""
+
 from __future__ import annotations
 
 import pathlib
@@ -38,12 +39,16 @@ def test_compare_scenarios_headlines_and_delta(monkeypatch):
                 "is_multi_period": False,
                 "periods": [],
                 "capacity": {
-                    "capacity_mw_by_carrier": {"gas": {"total": 100.0, "by_period": {}}},
+                    "capacity_mw_by_carrier": {
+                        "gas": {"total": 100.0, "by_period": {}}
+                    },
                     "capex_meur_by_carrier": {"gas": {"total": 10.0, "by_period": {}}},
                     "new_capex_meur_by_carrier": {},
                 },
                 "dispatch": {
-                    "dispatch_gwh_by_carrier": {"gas": {"total": 50.0, "by_period": {}}},
+                    "dispatch_gwh_by_carrier": {
+                        "gas": {"total": 50.0, "by_period": {}}
+                    },
                     "opex_meur": {"total": 5.0, "by_period": {}},
                     "total_load_gwh": {"total": 60.0, "by_period": {}},
                 },
@@ -66,7 +71,9 @@ def test_compare_scenarios_headlines_and_delta(monkeypatch):
         }
 
     monkeypatch.setattr(chat_tools, "get_project_results_summary", fake_summary)
-    out = chat_tools.compare_scenarios("A", "B", focus="capacity", open_compare_rail=True)
+    out = chat_tools.compare_scenarios(
+        "A", "B", focus="capacity", open_compare_rail=True
+    )
     assert out["a"]["capacity_mw_total"] == 100.0
     assert out["b"]["capacity_mw_total"] == 120.0
     assert out["delta_b_minus_a"]["capacity_mw_total"] == 20.0
@@ -91,6 +98,7 @@ def test_compare_scenarios_headlines_null_when_one_side_unavailable(monkeypatch)
     `None` and its delta must be suppressed) — see the "every branch needs
     its pair" rule.
     """
+
     def fake_summary(name: str):
         if name == "A":
             return {
@@ -159,6 +167,7 @@ def test_compare_scenarios_in_dispatchers():
 
 def test_ui_open_panel_project_picker_in_enum():
     from services.chat_tools_schema import SAFETY_PANEL_ENUM
+
     assert "project_picker" in SAFETY_PANEL_ENUM
     assert "new_project" in SAFETY_PANEL_ENUM
     ev = chat_tools.ui_open_panel(panel_id="project_picker")

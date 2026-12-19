@@ -8,6 +8,7 @@ Pins three contracts the lift must not silently undo:
 3. The GET handlers stay thin — network/state + payload builder + HTTP map —
    so the COPT controller cannot quietly grow back into the results router.
 """
+
 from __future__ import annotations
 
 import ast
@@ -54,9 +55,7 @@ def _handler_loc(name: str) -> int:
 @pytest.mark.parametrize("name", ["get_copt", "get_fmea_modes"])
 def test_get_handlers_stay_thin(name: str):
     loc = _handler_loc(name)
-    assert loc <= _MAX_HANDLER_LOC, (
-        f"{name} is {loc} lines (cap {_MAX_HANDLER_LOC})"
-    )
+    assert loc <= _MAX_HANDLER_LOC, f"{name} is {loc} lines (cap {_MAX_HANDLER_LOC})"
 
 
 def test_builders_are_defined_in_the_endpoint_module():

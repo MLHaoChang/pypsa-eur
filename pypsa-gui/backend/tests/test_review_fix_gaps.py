@@ -34,6 +34,7 @@ Bites (verified red against the named removal):
 * F3 — drop the enqueue gate → 200 queued; drop the dispatcher check → the
   job runs to `completed` under the live study.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -51,6 +52,7 @@ from tests.test_study_mesh_claim import _drain, _slow_sweep, _voll
 
 
 # ── F1 ────────────────────────────────────────────────────────────────────
+
 
 def test_elcc_candidates_refuses_a_bad_outage_rate_as_422(client, install_network):
     """★ F1. Same walk, same answer as `/copt`: 422 naming the unit.
@@ -78,6 +80,7 @@ def test_elcc_candidates_refuses_a_bad_outage_rate_as_422(client, install_networ
 class _HeldSave:
     def __init__(self, monkeypatch, hold_at: int):
         import routers.projects as RP
+
         self.real = RP._refuse_save_during_study
         self.calls = 0
         self.hold_at = hold_at
@@ -86,7 +89,7 @@ class _HeldSave:
 
         def gate(ctx):
             self.calls += 1
-            self.real(ctx)                     # the real refusal, every time
+            self.real(ctx)  # the real refusal, every time
             if self.calls == hold_at:
                 self.reached.set()
                 self.release.wait(timeout=15.0)
@@ -96,9 +99,10 @@ class _HeldSave:
 
 def _mutating_sweep(p_nom_before, mutated):
     # `restore_base`: the runner passes False since template-e2e 59 (2).
-    def run(n_, lock, cfg, *, stop_event=None, final_state_update=None,
-            restore_base=True):
-        n_.generators["p_nom"] = 4321.0        # lock-free, like sweep.py
+    def run(
+        n_, lock, cfg, *, stop_event=None, final_state_update=None, restore_base=True
+    ):
+        n_.generators["p_nom"] = 4321.0  # lock-free, like sweep.py
         mutated.set()
         for _ in range(100):
             if stop_event is not None and stop_event.is_set():
@@ -106,11 +110,13 @@ def _mutating_sweep(p_nom_before, mutated):
             time.sleep(0.05)
         n_.generators["p_nom"] = p_nom_before
         return [], {"base_restored": True, "base_restore_status": "ok"}
+
     return run
 
 
 def _saved_p_nom(nc_path):
     import pypsa
+
     saved = pypsa.Network()
     PyPSAService.import_network_from_netcdf(saved, nc_path)
     return float(saved.generators["p_nom"].iloc[0])
@@ -118,18 +124,22 @@ def _saved_p_nom(nc_path):
 
 def _racy_project(client, api_project, session_state, project_storage_dir):
     import pathlib
+
     demo = api_project("racy")
     assert client.get(f"/api/projects/{demo}").status_code == 200
     st = session_state(client)
     _voll(st)
     nc_path = pathlib.Path(project_storage_dir(demo)) / "network.nc"
     gens = client.get("/api/network/generators").json()
-    gens = gens if isinstance(gens, list) else gens.get("items") or gens.get("generators")
+    gens = (
+        gens if isinstance(gens, list) else gens.get("items") or gens.get("generators")
+    )
     return demo, st, nc_path, float(gens[0]["p_nom"])
 
 
 def test_a_study_starting_after_the_early_gate_is_caught_in_the_lock(
-        client, api_project, session_state, project_storage_dir, monkeypatch):
+    client, api_project, session_state, project_storage_dir, monkeypatch
+):
     """★ F2a. The save is held AFTER its pre-lock early gate (call 2). A
     study then publishes and mutates. The in-lock re-check (call 3) must
     refuse: 409, and the pre-study `p_nom` stays on disk.
@@ -140,13 +150,15 @@ def test_a_study_starting_after_the_early_gate_is_caught_in_the_lock(
     import services.adequacy.sweep as SW
 
     demo, st, nc_path, p_nom_before = _racy_project(
-        client, api_project, session_state, project_storage_dir)
+        client, api_project, session_state, project_storage_dir
+    )
     mutated = threading.Event()
     monkeypatch.setattr(SW, "run_class_b_sweep", _mutating_sweep(p_nom_before, mutated))
     held = _HeldSave(monkeypatch, hold_at=2)
     out: dict = {}
     t_save = threading.Thread(
-        target=lambda: out.update(save=client.post(f"/api/projects/{demo}?force=true")))
+        target=lambda: out.update(save=client.post(f"/api/projects/{demo}?force=true"))
+    )
     t_save.start()
     try:
         assert held.reached.wait(timeout=10.0)
@@ -164,7 +176,8 @@ def test_a_study_starting_after_the_early_gate_is_caught_in_the_lock(
 
 
 def test_a_study_cannot_publish_while_a_save_is_exporting(
-        client, api_project, session_state, project_storage_dir, monkeypatch):
+    client, api_project, session_state, project_storage_dir, monkeypatch
+):
     """★ F2b. The save is held INSIDE the mutation lock, after its re-check
     (call 3) — the export is about to run. A study POST arriving now must
     BLOCK on that lock (its record stays unpublished) until the save has
@@ -177,25 +190,30 @@ def test_a_study_cannot_publish_while_a_save_is_exporting(
     import services.adequacy.sweep as SW
 
     demo, st, nc_path, p_nom_before = _racy_project(
-        client, api_project, session_state, project_storage_dir)
+        client, api_project, session_state, project_storage_dir
+    )
     mutated = threading.Event()
     monkeypatch.setattr(SW, "run_class_b_sweep", _mutating_sweep(p_nom_before, mutated))
     held = _HeldSave(monkeypatch, hold_at=3)
     out: dict = {}
     t_save = threading.Thread(
-        target=lambda: out.update(save=client.post(f"/api/projects/{demo}?force=true")))
+        target=lambda: out.update(save=client.post(f"/api/projects/{demo}?force=true"))
+    )
     t_save.start()
     t_study = None
     try:
         assert held.reached.wait(timeout=10.0)
         t_study = threading.Thread(
-            target=lambda: out.update(study=client.post(
-                "/api/results/fmea_sweep", json={"scenarios": []})))
+            target=lambda: out.update(
+                study=client.post("/api/results/fmea_sweep", json={"scenarios": []})
+            )
+        )
         t_study.start()
         # The publish must be waiting on the mutation lock the save holds.
         time.sleep(0.5)
-        assert not record_is_running(st.get("fmea_sweep")), \
+        assert not record_is_running(st.get("fmea_sweep")), (
             "study published while a save held the mutation lock"
+        )
         assert not mutated.is_set()
         held.release.set()
         t_save.join(timeout=30.0)
@@ -211,8 +229,10 @@ def test_a_study_cannot_publish_while_a_save_is_exporting(
 
 # ── F3 ────────────────────────────────────────────────────────────────────
 
+
 def test_enqueue_refuses_while_a_study_runs_on_the_resident_project(
-        client, api_project, session_state):
+    client, api_project, session_state
+):
     """★ F3a. `POST /simulation/queue` answers 409 with the study's sentence
     when the project is resident with a live study.
 
@@ -230,8 +250,7 @@ def test_enqueue_refuses_while_a_study_runs_on_the_resident_project(
         assert "abort" in r.json()["detail"].lower()
 
 
-def test_dispatcher_refuses_the_claim_under_a_live_study(tmp_projects_dir,
-                                                          monkeypatch):
+def test_dispatcher_refuses_the_claim_under_a_live_study(tmp_projects_dir, monkeypatch):
     """★ F3b. A study that starts AFTER enqueue: the dispatcher refuses at
     its claim, records the job `failed` with the study named, and never
     calls `run_simulation` on the study's network.
@@ -255,8 +274,7 @@ def test_dispatcher_refuses_the_claim_under_a_live_study(tmp_projects_dir,
     monkeypatch.setattr(SS, "run_simulation", fake_run)
     try:
         with _FakeStudy(ctx.solver_state, "mc"):
-            job = SQ.solve_queue.enqueue("bg", project_key="bg-key",
-                                         storage_dir=None)
+            job = SQ.solve_queue.enqueue("bg", project_key="bg-key", storage_dir=None)
             for _ in range(200):
                 j = SQ.solve_queue.get_job(job.id)
                 if j["status"] in ("completed", "failed", "aborted"):
@@ -307,8 +325,8 @@ class _LockProxy:
 
 
 def test_dispatcher_check_and_claim_are_one_lock_hold(
-        client, install_network, tmp_projects_dir, session_state, session_ctx,
-        monkeypatch):
+    client, install_network, tmp_projects_dir, session_state, session_ctx, monkeypatch
+):
     """★ F3c (fix review, second pass, P7). The dispatcher's study check and
     its claim must be ONE acquisition of the state lock: with two, a study
     POST landing between them was admitted and the queued solve then ran on
@@ -353,7 +371,8 @@ def test_dispatcher_check_and_claim_are_one_lock_hold(
         proxy.go.set()
         done = _wait_for_terminal(r.json()["id"], timeout=30)
         assert not (rs.status_code == 200 and ran["n"] == 1), (
-            "study admitted in the gap AND the queued solve ran on its network")
+            "study admitted in the gap AND the queued solve ran on its network"
+        )
         # With one hold the claim is visible in the gap: the study is refused
         # and the solve completes.
         assert rs.status_code == 409, rs.text

@@ -11,6 +11,7 @@ energy through storage. ``objective`` and ``generators`` keep the scale factor;
 they turn the sampled hours into a year. Matches the Energy Hub template fix
 (S0, #135) and the limited-foresight fix (#96).
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -31,8 +32,15 @@ def _annual_hourly_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Generator", "g", bus="B", carrier="gas", p_nom=100.0, marginal_cost=10.0)
     n.add("Load", "L", bus="B", p_set=50.0)
-    n.add("StorageUnit", "bat", bus="B", p_nom=10.0, max_hours=4.0,
-          efficiency_store=0.9, efficiency_dispatch=0.9)
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="B",
+        p_nom=10.0,
+        max_hours=4.0,
+        efficiency_store=0.9,
+        efficiency_dispatch=0.9,
+    )
     return n
 
 
@@ -44,8 +52,9 @@ def sampled(client, install_network):
         previous = dict(_user_ts)
         _user_ts[("loads", "p_set", "L")] = pd.Series(50.0, index=n.snapshots)
     try:
-        r = client.post("/api/network/snapshots/sample_weeks",
-                        json={"n_weeks": 1, "seed": 42})
+        r = client.post(
+            "/api/network/snapshots/sample_weeks", json={"n_weeks": 1, "seed": 42}
+        )
         assert r.status_code == 200, r.text
         yield n, r.json()
     finally:
@@ -57,10 +66,14 @@ def sampled(client, install_network):
 def test_objective_and_generators_carry_the_scale_factor(sampled):
     n, body = sampled
     sw = n.snapshot_weightings
-    expected = pd.concat([
-        pd.Series(w["weight"], index=pd.date_range(w["start"], periods=168, freq="h"))
-        for w in body["weeks"]
-    ]).sort_index()
+    expected = pd.concat(
+        [
+            pd.Series(
+                w["weight"], index=pd.date_range(w["start"], periods=168, freq="h")
+            )
+            for w in body["weeks"]
+        ]
+    ).sort_index()
     for col in ("objective", "generators"):
         assert sw[col].to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-4), col
     assert (sw["objective"] > 1.0).all()
@@ -84,6 +97,7 @@ def test_one_discharging_snapshot_lowers_soc_by_p_over_eta(sampled):
     su = n.storage_units.loc["bat"]
     elapsed_h = float(n.snapshot_weightings["stores"].iloc[1])
     p, soc_prev = 5.0, 40.0
-    soc = soc_prev + elapsed_h * (su.efficiency_store * 0.0
-                                  - p / su.efficiency_dispatch)
+    soc = soc_prev + elapsed_h * (
+        su.efficiency_store * 0.0 - p / su.efficiency_dispatch
+    )
     assert soc_prev - soc == pytest.approx(p * 1.0 / 0.9)

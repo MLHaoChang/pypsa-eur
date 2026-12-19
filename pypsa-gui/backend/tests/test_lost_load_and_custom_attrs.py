@@ -14,6 +14,7 @@ Regression tests for two defects found while assessing the FMEA/adequacy work.
    is remove+add, any partial PUT that didn't happen to resend the custom
    column silently reset it.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -26,11 +27,18 @@ import routers.network as NET
 
 # ── Defect 2: custom columns survive a partial update ──────────────────────
 
+
 def _net_with_custom_col() -> pypsa.Network:
     n = pypsa.Network()
     n.add("Bus", "b", carrier="AC")
-    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0,
-          curtailment_cost=42.0)
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        p_nom=100.0,
+        marginal_cost=10.0,
+        curtailment_cost=42.0,
+    )
     return n
 
 
@@ -52,8 +60,7 @@ def test_merge_partial_update_preserves_custom_columns():
 def test_merge_partial_update_still_lets_caller_override_custom_column():
     """Preserving must not shadow an explicitly submitted value."""
     n = _net_with_custom_col()
-    merged = NET._merge_partial_update(n, "generators", "g",
-                                       {"curtailment_cost": 7.0})
+    merged = NET._merge_partial_update(n, "generators", "g", {"curtailment_cost": 7.0})
     assert merged["curtailment_cost"] == 7.0
 
 
@@ -66,8 +73,8 @@ def test_merge_partial_update_keeps_standard_columns():
 
 # ── Defect 1: lost-load cost reaches the economics payload ─────────────────
 
-VOLL = 3000.0          # EUR/MWh
-SHED_MW = 2.0          # per snapshot, on the one bus
+VOLL = 3000.0  # EUR/MWh
+SHED_MW = 2.0  # per snapshot, on the one bus
 N_SNAPSHOTS = 4
 
 
@@ -76,8 +83,7 @@ def _solved_net() -> pypsa.Network:
     n.set_snapshots(pd.date_range("2030-01-01", periods=N_SNAPSHOTS, freq="h"))
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=10.0)
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=100.0,
-          marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=100.0, marginal_cost=10.0)
     # Minimal "solved" dispatch so has_solve=True is honest.
     n.generators_t.p = pd.DataFrame(10.0, index=n.snapshots, columns=["g"])
     n.generators["p_nom_opt"] = 100.0
@@ -105,7 +111,11 @@ def _lost_load_meur(result) -> float:
 def test_economics_summary_counts_lost_load_when_capture_supplied():
     n = _solved_net()
     result = CMP._compute_economics_summary(
-        n, [], False, True, prices_from_state=False,
+        n,
+        [],
+        False,
+        True,
+        prices_from_state=False,
         lost_load_cap=_capture(),
     )
     expected_meur = SHED_MW * N_SNAPSHOTS * VOLL / 1e6
@@ -119,7 +129,12 @@ def test_economics_summary_reports_zero_without_capture():
     """No capture (solved without VOLL, or nothing shed) => no cost."""
     n = _solved_net()
     result = CMP._compute_economics_summary(
-        n, [], False, True, prices_from_state=False, lost_load_cap=None,
+        n,
+        [],
+        False,
+        True,
+        prices_from_state=False,
+        lost_load_cap=None,
     )
     assert _lost_load_meur(result) == pytest.approx(0.0)
 
@@ -134,6 +149,10 @@ def test_network_meta_is_not_a_capture_source():
     n = _solved_net()
     n.meta = {"last_lost_load": _capture()}
     result = CMP._compute_economics_summary(
-        n, [], False, True, prices_from_state=False,
+        n,
+        [],
+        False,
+        True,
+        prices_from_state=False,
     )
     assert _lost_load_meur(result) == pytest.approx(0.0)

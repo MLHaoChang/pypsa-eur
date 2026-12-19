@@ -21,6 +21,7 @@ helper is applied to every download route, so if it reshaped ordinary headers
 this change would be a behaviour change for every user rather than a fix for a
 hostile edge case.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -81,8 +82,13 @@ def test_the_quoted_filename_is_exactly_one_quoted_string(name):
 
 @pytest.mark.parametrize(
     "name",
-    ["report.xlsx", "load_profiles_template.xlsx", "My Project.pypsaproj.zip",
-     "generator_G1_p_max_pu_template.xlsx", "a-b_c.1.csv"],
+    [
+        "report.xlsx",
+        "load_profiles_template.xlsx",
+        "My Project.pypsaproj.zip",
+        "generator_G1_p_max_pu_template.xlsx",
+        "a-b_c.1.csv",
+    ],
 )
 def test_a_plain_name_is_byte_identical_to_the_old_format(name):
     """

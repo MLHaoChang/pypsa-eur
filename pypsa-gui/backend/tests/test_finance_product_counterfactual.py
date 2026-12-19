@@ -10,6 +10,7 @@ one delta. The report splits that delta out of the incremental operating cash, a
 The live checks plan 2027 alone (about a minute each, as in `test_eh_concentrator_staged`). The case's value flows and
 CODs are trimmed to that horizon's rows: mill 3 and flotation 3 (built 2035) are dropped from the network.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -36,7 +37,9 @@ def _first_year_only(n) -> None:
     for comp in ("Link", "Generator", "Store", "StorageUnit"):
         df = n.static(comp)
         if "build_year" in df.columns:
-            n.remove(comp, [a for a in df.index if (df.at[a, "build_year"] or 0) > YEAR])
+            n.remove(
+                comp, [a for a in df.index if (df.at[a, "build_year"] or 0) > YEAR]
+            )
 
 
 def _bare(n) -> None:
@@ -49,10 +52,13 @@ def _cfg(n):
     from services.solver_service import SolverConfig
 
     raw = T.solver_config(TID)
-    raw["finance"]["cod_by_asset"] = {a: d for a, d in raw["finance"]["cod_by_asset"].items()
-                                      if int(d[:4]) <= YEAR}
+    raw["finance"]["cod_by_asset"] = {
+        a: d for a, d in raw["finance"]["cod_by_asset"].items() if int(d[:4]) <= YEAR
+    }
     vf = raw["commercial"]["value_flows"]
-    vf["asset_owners"] = [a for a in vf["asset_owners"] if a["asset_id"] in n.static(a["component"]).index]
+    vf["asset_owners"] = [
+        a for a in vf["asset_owners"] if a["asset_id"] in n.static(a["component"]).index
+    ]
     return SolverConfig(**raw)
 
 
@@ -69,7 +75,11 @@ def _case(key: str, *, baseline: bool = True):
         from services.results import baseline as Bl
         from services.results.finance_case import baseline_plan, build_finance_case
 
-        n, state, _ = S._plan(f"g2p11-{key}", years=(YEAR,), edit=_bare if key == "bare" else _first_year_only)
+        n, state, _ = S._plan(
+            f"g2p11-{key}",
+            years=(YEAR,),
+            edit=_bare if key == "bare" else _first_year_only,
+        )
         cfg = _cfg(n)
         base = None
         if baseline:
@@ -78,8 +88,14 @@ def _case(key: str, *, baseline: bool = True):
             Bl.clear_cache()
             base = Bl.solve_baseline(n, cfg, plan)
             Bl.clear_cache()
-        case = build_finance_case(n, cfg, FinanceInputs.model_validate(cfg.finance), result_df=R._result_df,
-                                  lost_load=state.get("last_lost_load"), baseline=base)
+        case = build_finance_case(
+            n,
+            cfg,
+            FinanceInputs.model_validate(cfg.finance),
+            result_df=R._result_df,
+            lost_load=state.get("last_lost_load"),
+            baseline=base,
+        )
         _CASES[ck] = (n, case, run_case(case))
     return _CASES[ck]
 
@@ -91,6 +107,7 @@ def _block(case, result) -> dict:
 
 
 # ── the template: the PoC meter is the connection, not an asset ─────────────────────────────────────────────────────
+
 
 def test_the_poc_meter_is_untyped_and_skipped_as_a_meter():
     """`grid_import` is not typed as existing (overnight 0), so the case skips it as an uncosted meter instead of
@@ -111,6 +128,7 @@ def test_the_poc_meter_is_untyped_and_skipped_as_a_meter():
 
 # ── the connection envelope the network carries but the agreement does not ──────────────────────────────────────────
 
+
 def test_the_envelope_flag_fires_for_2027_only():
     """2027's PoC `p_max_pu` dips to the 15 MW envelope (it varies within the period); 2030 and 2035 sit at 1.
     On the year build: the default window holds no envelope event (template-e2e 09 (b))."""
@@ -119,7 +137,9 @@ def test_the_envelope_flag_fires_for_2027_only():
     n = C.build_eh_concentrator_staged(T, time_base="year")
     parsed = types.SimpleNamespace(poc_link="grid_import", connection=None)
     assert _envelope_flags(n, parsed) == [f"connection_envelope_network_only:{YEAR}"]
-    firm = types.SimpleNamespace(poc_link="grid_import", connection=types.SimpleNamespace(kind="firm"))
+    firm = types.SimpleNamespace(
+        poc_link="grid_import", connection=types.SimpleNamespace(kind="firm")
+    )
     assert _envelope_flags(n, firm) == [f"connection_envelope_network_only:{YEAR}"]
 
 
@@ -135,28 +155,42 @@ def test_the_envelope_flag_is_quiet_for_a_constant_cap_or_a_non_firm_agreement()
     from services.results.finance_case import _envelope_flags
 
     n = C.build_eh_concentrator_staged(T, time_base="year")
-    non_firm = types.SimpleNamespace(poc_link="grid_import",
-                                     connection=types.SimpleNamespace(kind="non_firm_dynamic"))
+    non_firm = types.SimpleNamespace(
+        poc_link="grid_import",
+        connection=types.SimpleNamespace(kind="non_firm_dynamic"),
+    )
     assert _envelope_flags(n, non_firm) == []
     # A constant staged cap (2027's 25 MW of 35 all year) is energisation, not an envelope.
     pu = n.links_t.p_max_pu["grid_import"]
     at = n.snapshots.get_level_values(0) == YEAR
     n.links_t.p_max_pu.loc[at, "grid_import"] = float(pu[at].max())
-    assert _envelope_flags(n, types.SimpleNamespace(poc_link="grid_import", connection=None)) == []
+    assert (
+        _envelope_flags(
+            n, types.SimpleNamespace(poc_link="grid_import", connection=None)
+        )
+        == []
+    )
 
 
 # ── the case against the site today ─────────────────────────────────────────────────────────────────────────────────
 
+
 @pytest.mark.live_solve
-def test_with_no_candidates_the_case_computes_at_npv_0_and_no_lost_tonne_delta(reset_backend):
+def test_with_no_candidates_the_case_computes_at_npv_0_and_no_lost_tonne_delta(
+    reset_backend,
+):
     n, case, result = _case("bare")
     assert "counterfactual_basis:site_today" in case.flags
     assert not [f for f in case.flags if f.startswith("counterfactual_not_established")]
     assert result.metrics["project_pre_tax_npv"] == pytest.approx(0.0, abs=0.5)
     block = _block(case, result)
     (row,) = block["lost_product"]
-    assert row["counterfactual_per_year"] > 1.0                  # the site today loses concentrate in 2027 ...
-    assert row["delta_per_year"] == pytest.approx(0.0, abs=1e-6)  # ... and so does the plan with nothing to build
+    assert (
+        row["counterfactual_per_year"] > 1.0
+    )  # the site today loses concentrate in 2027 ...
+    assert row["delta_per_year"] == pytest.approx(
+        0.0, abs=1e-6
+    )  # ... and so does the plan with nothing to build
     assert np.allclose(block["incremental_split"]["lost_production"], 0.0, atol=1e-6)
 
 
@@ -166,12 +200,25 @@ def test_the_split_reconciles_to_the_incremental_cash_per_year(reset_backend):
     assert not [f for f in case.flags if f.startswith("counterfactual_not_established")]
     assert result.metrics["project_pre_tax_npv"] is not None
     block = _block(case, result)
-    sp = {k: np.asarray(v) for k, v in block["incremental_split"].items() if k != "energy_bill_streams"}
-    np.testing.assert_allclose(sp["energy_bill"] + sp["lost_production"] + sp["other"],
-                               result.op_incremental["net"], rtol=0, atol=1e-6)
-    assert np.abs(sp["energy_bill"]).max() > 1.0                 # PV cuts the bill ...
-    assert np.abs(sp["lost_production"]).max() > 1.0             # ... and the 2027 lost concentrate
-    assert set(block["incremental_split"]["energy_bill_streams"]) >= {"energy_import", "network_energy"}
+    sp = {
+        k: np.asarray(v)
+        for k, v in block["incremental_split"].items()
+        if k != "energy_bill_streams"
+    }
+    np.testing.assert_allclose(
+        sp["energy_bill"] + sp["lost_production"] + sp["other"],
+        result.op_incremental["net"],
+        rtol=0,
+        atol=1e-6,
+    )
+    assert np.abs(sp["energy_bill"]).max() > 1.0  # PV cuts the bill ...
+    assert (
+        np.abs(sp["lost_production"]).max() > 1.0
+    )  # ... and the 2027 lost concentrate
+    assert set(block["incremental_split"]["energy_bill_streams"]) >= {
+        "energy_import",
+        "network_energy",
+    }
 
 
 @pytest.mark.live_solve
@@ -193,11 +240,13 @@ def test_the_lost_product_is_per_year_of_its_period_in_the_bus_unit(reset_backen
     Bl.clear_cache()
     hand = float((base.generators_t.p["__lost_concentrate"].to_numpy() * w).sum())
     assert row["counterfactual_per_year"] == pytest.approx(hand, rel=1e-9)
-    assert row["delta_per_year"] < -1.0                          # the plan loses less than the site today
+    assert row["delta_per_year"] < -1.0  # the plan loses less than the site today
     # The money is that quantity at the ledgered value, in the first operating year (no escalation yet).
     lp = np.asarray(_block(case, result)["incremental_split"]["lost_production"])
     first = int(np.flatnonzero(np.abs(lp) > 0)[0])
-    assert lp[first] == pytest.approx(-row["delta_per_year"] * C.LOST_EUR_PER_T, rel=1e-6)
+    assert lp[first] == pytest.approx(
+        -row["delta_per_year"] * C.LOST_EUR_PER_T, rel=1e-6
+    )
 
 
 @pytest.mark.live_solve
@@ -208,17 +257,30 @@ def test_a_shortfall_only_change_moves_the_lost_production_line_alone(reset_back
     n, case, result = _case("all")
 
     def doubled(t):
-        return dataclasses.replace(t, lines=tuple(
-            dataclasses.replace(ln, amount=2.0 * ln.amount) if ln.stream == "lost_production" else ln
-            for ln in t.lines))
+        return dataclasses.replace(
+            t,
+            lines=tuple(
+                dataclasses.replace(ln, amount=2.0 * ln.amount)
+                if ln.stream == "lost_production"
+                else ln
+                for ln in t.lines
+            ),
+        )
 
-    other = dataclasses.replace(case, counterfactual=tuple(doubled(t) for t in case.counterfactual))
-    a, b = _block(case, result)["incremental_split"], _block(other, run_case(other))["incremental_split"]
+    other = dataclasses.replace(
+        case, counterfactual=tuple(doubled(t) for t in case.counterfactual)
+    )
+    a, b = (
+        _block(case, result)["incremental_split"],
+        _block(other, run_case(other))["incremental_split"],
+    )
     np.testing.assert_allclose(b["energy_bill"], a["energy_bill"], rtol=0, atol=1e-9)
     np.testing.assert_allclose(b["other"], a["other"], rtol=0, atol=1e-6)
     moved = np.asarray(b["lost_production"]) - np.asarray(a["lost_production"])
     assert np.abs(moved).max() > 1.0
-    np.testing.assert_allclose(moved, np.asarray(b["net"]) - np.asarray(a["net"]), rtol=0, atol=1e-6)
+    np.testing.assert_allclose(
+        moved, np.asarray(b["net"]) - np.asarray(a["net"]), rtol=0, atol=1e-6
+    )
 
 
 @pytest.mark.live_solve
@@ -230,7 +292,10 @@ def test_the_envelope_flag_reaches_the_notes_and_leaves_the_npv(reset_backend):
     assert flag in case.flags
     assert any("non-firm envelope in 2027" in t for t in _block(case, result)["notes"])
     quiet = dataclasses.replace(case, flags=tuple(f for f in case.flags if f != flag))
-    assert run_case(quiet).metrics["project_pre_tax_npv"] == result.metrics["project_pre_tax_npv"]
+    assert (
+        run_case(quiet).metrics["project_pre_tax_npv"]
+        == result.metrics["project_pre_tax_npv"]
+    )
 
 
 @pytest.mark.live_solve

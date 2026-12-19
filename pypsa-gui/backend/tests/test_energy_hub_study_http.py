@@ -7,6 +7,7 @@ mesh registration under ``STUDY_KEYS``, abort via ``_abort_study``.
 Driven over the authenticated TestClient. ``run_eh_study`` is stubbed so the
 suite stays fast; the sync driver already has live-solve coverage.
 """
+
 from __future__ import annotations
 
 import threading
@@ -35,8 +36,7 @@ def _network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "g", bus="b", carrier="gas", p_nom=120.0,
-          marginal_cost=10.0)
+    n.add("Generator", "g", bus="b", carrier="gas", p_nom=120.0, marginal_cost=10.0)
     return n
 
 
@@ -55,8 +55,11 @@ def _fake_running(state: dict, key: str):
     t = threading.Thread(target=release.wait, daemon=True, name=f"fake-{key}")
     t.start()
     state[key] = {
-        "status": "running", "error": None, "started_at": time.time(),
-        "thread": t, "stop_event": threading.Event(),
+        "status": "running",
+        "error": None,
+        "started_at": time.time(),
+        "thread": t,
+        "stop_event": threading.Event(),
     }
     try:
         yield
@@ -69,9 +72,12 @@ def _fake_running(state: dict, key: str):
 def _stub_report(*, archetype: str = "strong_grid") -> ReferenceDesignReport:
     from models.energy_hub import EHStudyPipeline
     from services.adequacy.eh_report import assemble_reference_design_report
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     return assemble_reference_design_report(
         archetype=archetype,
         pack_hash=pack.archetype + "-stub",
@@ -94,9 +100,11 @@ def _install_stub(monkeypatch, *, delay: float = 0.0, hold=None):
             time.sleep(delay)
         if stop is not None and stop.is_set():
             report = _stub_report(archetype=pack.archetype)
-            report = report.model_copy(update={
-                "pipeline": report.pipeline.model_copy(update={"aborted": True}),
-            })
+            report = report.model_copy(
+                update={
+                    "pipeline": report.pipeline.model_copy(update={"aborted": True}),
+                }
+            )
         else:
             report = _stub_report(archetype=pack.archetype)
         if store is not None:
@@ -108,6 +116,7 @@ def _install_stub(monkeypatch, *, delay: float = 0.0, hold=None):
     # where the runner will bind it if already imported.
     try:
         import services.adequacy.eh_study_runner as runner
+
         monkeypatch.setattr(runner, "run_eh_study", fake, raising=False)
     except ImportError:
         pass
@@ -135,7 +144,8 @@ def test_get_eh_study_is_204_before_any_run(client, install_network):
 
 
 def test_post_without_archetype_takes_the_goal_default(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     # W3b-R: an omitted site type is the project's goal; with none stored
     # and no template that is the default, and the run names its source.
     _install_stub(monkeypatch)
@@ -148,12 +158,15 @@ def test_post_without_archetype_takes_the_goal_default(
 
 
 def test_post_without_archetype_takes_the_stored_goal(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     from tests.test_energy_hub_mvp_b import _weak_mvp_b_network
 
     _install_stub(monkeypatch)
     # A weak-grid study needs the network's connection limit (template-e2e 02c).
-    _setup(client, install_network, _weak_mvp_b_network(), site_archetype="weak_flexible")
+    _setup(
+        client, install_network, _weak_mvp_b_network(), site_archetype="weak_flexible"
+    )
     r = client.post(STUDY_URL, json={"stages": ["apply_pack", "ens_solve", "assemble"]})
     assert r.status_code == 200, r.text
     assert r.json()["archetype"] == "weak_flexible"
@@ -161,8 +174,13 @@ def test_post_without_archetype_takes_the_stored_goal(
     _poll(client)
 
     # An explicit archetype wins for that run and is named an override.
-    r = client.post(STUDY_URL, json={"archetype": "strong_grid",
-                                     "stages": ["apply_pack", "ens_solve", "assemble"]})
+    r = client.post(
+        STUDY_URL,
+        json={
+            "archetype": "strong_grid",
+            "stages": ["apply_pack", "ens_solve", "assemble"],
+        },
+    )
     assert r.status_code == 200, r.text
     assert r.json()["archetype"] == "strong_grid"
     assert r.json()["goal_sources"]["site_archetype"] == "override"
@@ -176,15 +194,17 @@ def test_post_refuses_unknown_archetype(client, install_network):
     assert "archetype" in r.json()["detail"].lower()
 
 
-def test_post_starts_study_and_persists_report(
-        client, install_network, monkeypatch):
+def test_post_starts_study_and_persists_report(client, install_network, monkeypatch):
     _install_stub(monkeypatch)
     _setup(client, install_network)
 
-    r = client.post(STUDY_URL, json={
-        "archetype": "strong_grid",
-        "stages": ["apply_pack", "ens_solve", "assemble"],
-    })
+    r = client.post(
+        STUDY_URL,
+        json={
+            "archetype": "strong_grid",
+            "stages": ["apply_pack", "ens_solve", "assemble"],
+        },
+    )
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "running"
     assert r.json()["study"] == "eh_study"
@@ -202,7 +222,8 @@ def test_post_starts_study_and_persists_report(
 
 
 def test_abort_is_idempotent_and_404s_only_with_no_record(
-        client, install_network, session_state, monkeypatch):
+    client, install_network, session_state, monkeypatch
+):
     _setup(client, install_network)
     r = client.post(ABORT_URL)
     assert r.status_code == 404, r.text
@@ -229,12 +250,15 @@ def test_eh_study_is_registered_in_the_shared_mesh():
     from services import study_state
 
     assert "eh_study" in study_state.STUDY_KEYS
-    assert "energy hub" in study_state.STUDY_LABELS["eh_study"].lower() \
+    assert (
+        "energy hub" in study_state.STUDY_LABELS["eh_study"].lower()
         or "eh" in study_state.STUDY_LABELS["eh_study"].lower()
+    )
 
 
 def test_409_mesh_covers_eh_study_both_directions(
-        client, install_network, session_state, monkeypatch):
+    client, install_network, session_state, monkeypatch
+):
     _install_stub(monkeypatch)
     _setup(client, install_network)
     st = session_state(client)
@@ -251,8 +275,7 @@ def test_409_mesh_covers_eh_study_both_directions(
         assert r.status_code == 409, r.text
 
 
-def test_get_stays_serialisable_while_running(
-        client, install_network, session_state):
+def test_get_stays_serialisable_while_running(client, install_network, session_state):
     _setup(client, install_network)
     st = session_state(client)
     with _fake_running(st, "eh_study"):
@@ -266,6 +289,7 @@ def test_get_stays_serialisable_while_running(
 
 def test_handlers_and_request_model_on_router_surface():
     import routers.results as R
+
     assert hasattr(R, "post_eh_study")
     assert hasattr(R, "get_eh_study")
     assert hasattr(R, "post_eh_study_abort")
@@ -280,8 +304,12 @@ def test_runner_exports_start_and_never_imports_routers():
     runner = importlib.import_module("services.adequacy.eh_study_runner")
     assert callable(runner.start_eh_study)
 
-    path = (pathlib.Path(__file__).resolve().parent.parent
-            / "services" / "adequacy" / "eh_study_runner.py")
+    path = (
+        pathlib.Path(__file__).resolve().parent.parent
+        / "services"
+        / "adequacy"
+        / "eh_study_runner.py"
+    )
     tree = ast.parse(path.read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:

@@ -6,6 +6,7 @@ unreachable. Eviction already writes its victims back before dropping them
 (test_eviction.py::test_save_before_drop_persists_victim); a displaced context
 has the same fate and must get the same treatment.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -48,9 +49,9 @@ def test_displaced_context_is_persisted_before_it_becomes_unreachable(tmp_projec
     # own context for the same Project and registers it. A is now unreachable —
     # its edit must have reached disk first.
     a = _bound_ctx("A", bus="A_BUS")
-    _save_context(a, "A", expect="A")          # baseline on disk
+    _save_context(a, "A", expect="A")  # baseline on disk
     PyPSAService.register("org:A", a)
-    a.network.add("Bus", "DISPLACED_MARKER")   # unsaved edit
+    a.network.add("Bus", "DISPLACED_MARKER")  # unsaved edit
 
     second = _bound_ctx("A", bus="A_BUS")
     PyPSAService.register("org:A", second)
@@ -107,20 +108,22 @@ def test_reregistering_an_evicted_key_does_not_double_save(cap2, tmp_projects_di
     _save_context(a, "A", expect="A")
     PyPSAService.register("A", a)
     a.last_interacted_at = 1.0
-    a.network.add("Bus", "EVICT_MARKER")   # unsaved; the eviction save must persist it
+    a.network.add("Bus", "EVICT_MARKER")  # unsaved; the eviction save must persist it
 
     b = _bound_ctx("B", bus="B_BUS")
     PyPSAService.register("B", b)
     b.last_interacted_at = 2.0
     c = _bound_ctx("C", bus="C_BUS")
-    evicted = PyPSAService.register("C", c)   # over cap2 -> "A" (LRU) evicted
+    evicted = PyPSAService.register("C", c)  # over cap2 -> "A" (LRU) evicted
     assert evicted == ["A"]
     assert PyPSAService.get_context("A") is None
 
     path = tmp_projects_dir / "A" / "network.nc"
     after_eviction = pypsa.Network()
     after_eviction.import_from_netcdf(str(path))
-    assert "EVICT_MARKER" in after_eviction.buses.index  # the legitimate eviction save landed
+    assert (
+        "EVICT_MARKER" in after_eviction.buses.index
+    )  # the legitimate eviction save landed
 
     # Simulate the disk changing again AFTER the eviction save and BEFORE the
     # re-registration below — a fingerprint that a stale-`prior` double-save
@@ -128,7 +131,7 @@ def test_reregistering_an_evicted_key_does_not_double_save(cap2, tmp_projects_di
     after_eviction.add("Bus", "POST_EVICT_MARKER")
     after_eviction.export_to_netcdf(str(path))
 
-    a2 = _bound_ctx("A", bus="A_BUS")   # a fresh session's context for the same key
+    a2 = _bound_ctx("A", bus="A_BUS")  # a fresh session's context for the same key
     PyPSAService.register("A", a2)
 
     assert PyPSAService.get_context("A") is a2

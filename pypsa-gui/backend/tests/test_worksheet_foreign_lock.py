@@ -24,6 +24,7 @@ bundle export and snapshot.
 Found by an independent QA review, 2026-09-12. Server only: `_check_project_lock`
 early-returns in local mode, so the desktop build is unaffected.
 """
+
 import uuid as _uuid
 from datetime import datetime, timezone
 
@@ -52,8 +53,14 @@ def same_org_other_user(_auth_db, seeded_identity):
         )
         db.add(u)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id,
-                             org_id=seeded_identity["org_id"], role="admin"))
+        db.add(
+            OrgMembership(
+                id=_uuid.uuid4(),
+                user_id=u.id,
+                org_id=seeded_identity["org_id"],
+                role="admin",
+            )
+        )
         db.commit()
         uid = u.id
     with TestClient(main.app) as c:
@@ -67,8 +74,7 @@ def _is_lock_refusal(r) -> bool:
     return isinstance(detail, dict) and detail.get("error_kind") == "project_locked"
 
 
-def test_the_controls_really_are_lock_checked(client, api_project,
-                                              same_org_other_user):
+def test_the_controls_really_are_lock_checked(client, api_project, same_org_other_user):
     """
     Guard on the guard. If layout/uploads ever stop being lock-checked, the
     subject assertions below would still pass while proving nothing — so the
@@ -79,14 +85,21 @@ def test_the_controls_really_are_lock_checked(client, api_project,
 
     b = same_org_other_user
     layout = b.put(f"/api/projects/{name}/layout", json={"nodes": {}})
-    upload = b.post(f"/api/projects/{name}/uploads",
-                    files={"file": ("a.csv", b"x,y\n1,2\n", "text/csv")})
-    assert _is_lock_refusal(layout), f"layout control: {layout.status_code} {layout.text[:160]}"
-    assert _is_lock_refusal(upload), f"uploads control: {upload.status_code} {upload.text[:160]}"
+    upload = b.post(
+        f"/api/projects/{name}/uploads",
+        files={"file": ("a.csv", b"x,y\n1,2\n", "text/csv")},
+    )
+    assert _is_lock_refusal(layout), (
+        f"layout control: {layout.status_code} {layout.text[:160]}"
+    )
+    assert _is_lock_refusal(upload), (
+        f"uploads control: {upload.status_code} {upload.text[:160]}"
+    )
 
 
-def test_worksheet_put_is_refused_under_a_foreign_lock(client, api_project,
-                                                       same_org_other_user):
+def test_worksheet_put_is_refused_under_a_foreign_lock(
+    client, api_project, same_org_other_user
+):
     name = api_project("wslock-ws")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
@@ -102,13 +115,16 @@ def test_worksheet_put_is_refused_under_a_foreign_lock(client, api_project,
 
 
 def test_stress_scenarios_put_is_refused_under_a_foreign_lock(
-    client, api_project, same_org_other_user,
+    client,
+    api_project,
+    same_org_other_user,
 ):
     name = api_project("wslock-ss")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
     r = same_org_other_user.put(
-        f"/api/projects/{name}/stress_scenarios", json={"scenarios": []},
+        f"/api/projects/{name}/stress_scenarios",
+        json={"scenarios": []},
     )
     assert _is_lock_refusal(r), (
         f"a non-holder replaced the stress scenarios: {r.status_code} {r.text[:200]}"
@@ -120,15 +136,17 @@ def test_the_holder_can_still_write_both(client, api_project):
     name = api_project("wslock-holder")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
-    ws = client.put(f"/api/projects/{name}/worksheet",
-                    json={"manual_rows": [], "overlays": {}})
+    ws = client.put(
+        f"/api/projects/{name}/worksheet", json={"manual_rows": [], "overlays": {}}
+    )
     ss = client.put(f"/api/projects/{name}/stress_scenarios", json={"scenarios": []})
     assert ws.status_code == 200, f"holder refused on worksheet: {ws.text[:200]}"
     assert ss.status_code == 200, f"holder refused on stress_scenarios: {ss.text[:200]}"
 
 
-def test_an_unlocked_project_is_writable_and_stays_unlocked(client, api_project,
-                                                            same_org_other_user):
+def test_an_unlocked_project_is_writable_and_stays_unlocked(
+    client, api_project, same_org_other_user
+):
     """
     Check-only, not acquire: writing a sidecar on a FREE project must not claim
     the lock, or a passive write would leave a 120s claim behind that outlives
@@ -141,8 +159,9 @@ def test_an_unlocked_project_is_writable_and_stays_unlocked(client, api_project,
     # on a defect — worth the explicit step here.
     assert client.delete(f"/api/projects/{name}/lock").status_code in (200, 204)
 
-    r = same_org_other_user.put(f"/api/projects/{name}/worksheet",
-                                json={"manual_rows": [], "overlays": {}})
+    r = same_org_other_user.put(
+        f"/api/projects/{name}/worksheet", json={"manual_rows": [], "overlays": {}}
+    )
     assert r.status_code == 200, f"free project refused: {r.text[:200]}"
     # The original holder-less state must survive: `client` can still take it.
     assert client.post(f"/api/projects/{name}/lock").status_code == 200, (
@@ -156,7 +175,9 @@ def test_an_unlocked_project_is_writable_and_stays_unlocked(client, api_project,
 
 
 def test_asset_health_put_is_refused_under_a_foreign_lock(
-    client, api_project, same_org_other_user,
+    client,
+    api_project,
+    same_org_other_user,
 ):
     """
     The sweep that added the two checks above stopped one handler short.
@@ -176,11 +197,11 @@ def test_asset_health_put_is_refused_under_a_foreign_lock(
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
 
     r = same_org_other_user.put(
-        f"/api/projects/{name}/asset_health", json={"entries": []},
+        f"/api/projects/{name}/asset_health",
+        json={"entries": []},
     )
     assert _is_lock_refusal(r), (
-        f"a non-holder replaced the asset-health ledger: "
-        f"{r.status_code} {r.text[:200]}"
+        f"a non-holder replaced the asset-health ledger: {r.status_code} {r.text[:200]}"
     )
 
 

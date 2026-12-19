@@ -18,6 +18,7 @@ list unchanged (a snapshot of `master` below). Pure functions are re-exported
 router state are wrapped instead — the router name is a thin function that
 resolves the state and calls the service, whose signature is a superset.
 """
+
 import importlib
 import inspect
 import pathlib
@@ -49,9 +50,22 @@ _SURFACE: dict[str, list[str]] = {
     "_compute_loading_summary": ["n", "periods", "is_multi", "has_solve"],
     "_compute_prices_summary": ["n", "periods", "is_multi", "has_solve"],
     "_compute_emissions_summary": ["n", "periods", "is_multi", "has_solve"],
-    "_compute_economics_summary": ["n", "periods", "is_multi", "has_solve", "prices_from_state", "lost_load_cap"],
+    "_compute_economics_summary": [
+        "n",
+        "periods",
+        "is_multi",
+        "has_solve",
+        "prices_from_state",
+        "lost_load_cap",
+    ],
     "_compute_curtailment_summary": ["n", "periods", "is_multi", "has_solve"],
-    "_compute_lost_load_summary": ["project_dir", "n", "periods", "is_multi", "has_solve"],
+    "_compute_lost_load_summary": [
+        "project_dir",
+        "n",
+        "periods",
+        "is_multi",
+        "has_solve",
+    ],
     "_compute_storage_cycling_summary": ["n", "periods", "is_multi", "has_solve"],
 }
 
@@ -78,16 +92,33 @@ _REEXPORTED: dict[str, str] = {
 # router name -> (service module, service name, extra keyword-only params)
 _WRAPPED: dict[str, tuple[str, str, list[str]]] = {
     "_periodized_lookup": ("services.compare.support", "_periodized_lookup", ["cfg"]),
-    "_compute_capacity_summary": ("services.compare.capacity", "_compute_capacity_summary", ["cfg"]),
-    "_compute_dispatch_summary": ("services.compare.dispatch", "_compute_dispatch_summary", ["cfg"]),
-    "_compute_economics_summary": ("services.compare.economics", "_compute_economics_summary", ["cfg", "result_df"]),
-    "_compute_lost_load_summary": ("services.compare.lost_load", "compute_lost_load_summary", []),
+    "_compute_capacity_summary": (
+        "services.compare.capacity",
+        "_compute_capacity_summary",
+        ["cfg"],
+    ),
+    "_compute_dispatch_summary": (
+        "services.compare.dispatch",
+        "_compute_dispatch_summary",
+        ["cfg"],
+    ),
+    "_compute_economics_summary": (
+        "services.compare.economics",
+        "_compute_economics_summary",
+        ["cfg", "result_df"],
+    ),
+    "_compute_lost_load_summary": (
+        "services.compare.lost_load",
+        "compute_lost_load_summary",
+        [],
+    ),
 }
 
 
 def _positional(fn) -> list[str]:
     return [
-        p.name for p in inspect.signature(fn).parameters.values()
+        p.name
+        for p in inspect.signature(fn).parameters.values()
         if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
 
@@ -133,8 +164,17 @@ def test_the_lost_load_service_takes_the_capture_not_a_directory():
     """
     from services.compare.lost_load import compute_lost_load_summary
 
-    assert _positional(compute_lost_load_summary) == ["cap", "n", "periods", "is_multi", "has_solve"]
-    assert not hasattr(importlib.import_module("services.compare.lost_load"), "_compute_lost_load_summary")
+    assert _positional(compute_lost_load_summary) == [
+        "cap",
+        "n",
+        "periods",
+        "is_multi",
+        "has_solve",
+    ]
+    assert not hasattr(
+        importlib.import_module("services.compare.lost_load"),
+        "_compute_lost_load_summary",
+    )
 
 
 def test_services_compare_never_imports_routers():
@@ -147,13 +187,23 @@ def test_services_compare_never_imports_routers():
         for i, line in enumerate(p.read_text().splitlines(), 1)
         if pat.match(line)
     ]
-    assert not offenders, "services/compare imports a router:\n  " + "\n  ".join(offenders)
+    assert not offenders, "services/compare imports a router:\n  " + "\n  ".join(
+        offenders
+    )
 
 
 def test_the_package_reexports_nothing():
     import ast
 
-    init = pathlib.Path(__file__).resolve().parent.parent / "services" / "compare" / "__init__.py"
-    stmts = [type(s).__name__ for s in ast.parse(init.read_text()).body
-             if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+    init = (
+        pathlib.Path(__file__).resolve().parent.parent
+        / "services"
+        / "compare"
+        / "__init__.py"
+    )
+    stmts = [
+        type(s).__name__
+        for s in ast.parse(init.read_text()).body
+        if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))
+    ]
     assert stmts == [], f"services/compare/__init__.py contains {stmts}"

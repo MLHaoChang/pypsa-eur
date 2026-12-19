@@ -135,15 +135,28 @@ def test_section_peak_is_checked_over_every_load_and_step(loads, harness):
         "steps": 3,
     }
     assert record["facts"] == [
-        {"path": "/peak", "entity_id": "electricity", "metric": "peak",
-         "value": PEAK, "unit": "MW"},
-        {"path": "/mean", "entity_id": "electricity", "metric": "mean",
-         "value": MEAN, "unit": "MW"},
+        {
+            "path": "/peak",
+            "entity_id": "electricity",
+            "metric": "peak",
+            "value": PEAK,
+            "unit": "MW",
+        },
+        {
+            "path": "/mean",
+            "entity_id": "electricity",
+            "metric": "mean",
+            "value": MEAN,
+            "unit": "MW",
+        },
     ]
     # The model sees the certified aggregate, not the unchecked step values.
     shown = aggregate_result(frames)["result"]
     assert (shown["peak"], shown["mean"], shown["loads"], shown["steps"]) == (
-        PEAK, MEAN, 2, 3,
+        PEAK,
+        MEAN,
+        2,
+        3,
     )
     assert "values" not in shown
 
@@ -181,15 +194,28 @@ def test_peak_past_the_truncated_result_is_the_global_peak(loads, harness):
 @pytest.mark.parametrize(
     ("change", "args", "gap"),
     [
-        (lambda n: n.add("Load", "L3", bus="B1", p_set=7), SECTION,
-         "1 of 3 loads have no profile"),
-        (lambda n: n.loads_t.p_set.__setitem__("L2", [1.0, math.nan, 5.0]), SECTION,
-         "1 missing or non-finite step"),
-        (lambda n: n.loads_t.p_set.__setitem__("L2", [1.0, math.inf, 5.0]), SECTION,
-         "1 missing or non-finite step"),
-        (lambda n: n.loads_t.p_set.__setitem__(
-            "L2", pd.Series(["1", "4", "5"], index=n.snapshots, dtype=object)),
-         SECTION, "a step that is not a number"),
+        (
+            lambda n: n.add("Load", "L3", bus="B1", p_set=7),
+            SECTION,
+            "1 of 3 loads have no profile",
+        ),
+        (
+            lambda n: n.loads_t.p_set.__setitem__("L2", [1.0, math.nan, 5.0]),
+            SECTION,
+            "1 missing or non-finite step",
+        ),
+        (
+            lambda n: n.loads_t.p_set.__setitem__("L2", [1.0, math.inf, 5.0]),
+            SECTION,
+            "1 missing or non-finite step",
+        ),
+        (
+            lambda n: n.loads_t.p_set.__setitem__(
+                "L2", pd.Series(["1", "4", "5"], index=n.snapshots, dtype=object)
+            ),
+            SECTION,
+            "a step that is not a number",
+        ),
         (lambda n: None, {"names": "L1,L9"}, "no load named L9"),
         (lambda n: None, {"section": "heat"}, "no loads"),
     ],
@@ -250,8 +276,16 @@ def test_a_member_off_the_network_snapshots_is_refused(
         {"period": 2026},
     ],
     ids=[
-        "both", "duplicate", "padded", "empty-name", "number", "null-section",
-        "empty-section", "blank-section", "empty-names", "extra",
+        "both",
+        "duplicate",
+        "padded",
+        "empty-name",
+        "number",
+        "null-section",
+        "empty-section",
+        "blank-section",
+        "empty-names",
+        "extra",
     ],
 )
 def test_inexact_args_are_refused_before_the_handler(loads, harness, monkeypatch, args):
@@ -316,8 +350,10 @@ def test_facts_equal_the_handlers_shown_values_bit_for_bit(loads, harness):
     "change",
     [
         lambda n: n.loads_t.p_set.__setitem__("L1", [5.0, 4.0, 2.0]),
-        lambda n: (n.add("Load", "L3", bus="B1"),
-                   n.loads_t.p_set.__setitem__("L3", [0.0, 0.0, 0.0])),
+        lambda n: (
+            n.add("Load", "L3", bus="B1"),
+            n.loads_t.p_set.__setitem__("L3", [0.0, 0.0, 0.0]),
+        ),
         lambda n: n.loads.__setitem__("bus", ["H", "B1", "H"]),
     ],
     ids=["edit", "member-added", "member-moved"],
@@ -355,6 +391,7 @@ def test_the_source_digest_covers_the_target_set(loads):
     with records.network_guard():
         before = records.aggregate_source(ctx, SECTION)[0]
         assert records.aggregate_source(ctx, {"names": "L1,L2"})[0] != before
-        assert records.aggregate_source(ctx, {"names": "L2,L1"})[0] != (
-            records.aggregate_source(ctx, {"names": "L1,L2"})[0]
+        assert (
+            records.aggregate_source(ctx, {"names": "L2,L1"})[0]
+            != (records.aggregate_source(ctx, {"names": "L1,L2"})[0])
         )

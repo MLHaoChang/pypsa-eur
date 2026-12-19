@@ -14,6 +14,7 @@ hide:
     pending record written at turn start closed that; since issue 13 part b
     it is the session event log's `turn/start` (see the note at the end).
 """
+
 from __future__ import annotations
 
 import json
@@ -46,7 +47,8 @@ def _make_bound_ctx(name: str, projects_dir: pathlib.Path) -> ProjectContext:
 
 
 def test_read_all_turns_with_gap_counts_the_lines_it_skipped(
-    tmp_projects_dir, monkeypatch,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """
     A torn line between two good ones yields two turns AND a gap count of 1.
@@ -56,6 +58,7 @@ def test_read_all_turns_with_gap_counts_the_lines_it_skipped(
     unfixed code.
     """
     from routers import projects as projects_router
+
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("gapproj", tmp_projects_dir)
@@ -63,9 +66,12 @@ def test_read_all_turns_with_gap_counts_the_lines_it_skipped(
     assert path is not None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps({"user": "first"}) + "\n"
-        + '{"user": "torn half of a rec'  + "\n"
-        + json.dumps({"user": "third"}) + "\n",
+        json.dumps({"user": "first"})
+        + "\n"
+        + '{"user": "torn half of a rec'
+        + "\n"
+        + json.dumps({"user": "third"})
+        + "\n",
         encoding="utf-8",
     )
 
@@ -76,10 +82,12 @@ def test_read_all_turns_with_gap_counts_the_lines_it_skipped(
 
 
 def test_read_all_turns_with_gap_reports_zero_on_a_clean_transcript(
-    tmp_projects_dir, monkeypatch,
+    tmp_projects_dir,
+    monkeypatch,
 ):
     """A healthy file must not report a gap — no false 'history damaged' banner."""
     from routers import projects as projects_router
+
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     ctx = _make_bound_ctx("cleanproj", tmp_projects_dir)
@@ -93,13 +101,17 @@ def test_read_all_turns_with_gap_reports_zero_on_a_clean_transcript(
 
 
 def test_chat_history_surfaces_the_gap_count(
-    install_network, tmp_projects_dir, monkeypatch, client,
+    install_network,
+    tmp_projects_dir,
+    monkeypatch,
+    client,
 ):
     """
     GET /history must report `history_gap` so the panel can tell the user its
     transcript is incomplete rather than quietly rendering a shorter one.
     """
     from routers import projects as projects_router
+
     monkeypatch.setattr(projects_router, "PROJECTS_DIR", tmp_projects_dir)
 
     n = pypsa.Network()
@@ -108,12 +120,14 @@ def test_chat_history_surfaces_the_gap_count(
     (tmp_projects_dir / "GapHistory").mkdir(exist_ok=True)
 
     from services.pypsa_service import PyPSAService
+
     ctx = PyPSAService.get_active_context()
     path = chat_service.get_persist_path(ctx)
     assert path is not None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps({"session_id": "s1", "user": "kept", "model": "m"}) + "\n"
+        json.dumps({"session_id": "s1", "user": "kept", "model": "m"})
+        + "\n"
         + "{not json at all\n",
         encoding="utf-8",
     )

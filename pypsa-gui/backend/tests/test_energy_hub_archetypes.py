@@ -6,6 +6,7 @@ Plan: docs/superpowers/plans/2026-09-14-eh-reference-design-gaps.md Phase 1
 
 No SCR. Import overlays only + SolverConfig patch + DSR double-count preflight.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -35,11 +36,25 @@ def _hub_network(*, eh_role: bool = True) -> pypsa.Network:
     n.add("Bus", "grid", carrier="AC")
     n.add("Bus", "hub", carrier="AC")
     n.add("Load", "demand", bus="hub", p_set=40.0)
-    n.add("Generator", "grid_supply", bus="grid", carrier="gas",
-          p_nom=200.0, marginal_cost=5.0)
-    n.add("Generator", "hub_peak", bus="hub", carrier="gas",
-          p_nom=10.0, marginal_cost=80.0, p_nom_extendable=True,
-          p_nom_max=100.0, capital_cost=50.0)
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=5.0,
+    )
+    n.add(
+        "Generator",
+        "hub_peak",
+        bus="hub",
+        carrier="gas",
+        p_nom=10.0,
+        marginal_cost=80.0,
+        p_nom_extendable=True,
+        p_nom_max=100.0,
+        capital_cost=50.0,
+    )
     kwargs = dict(bus0="grid", bus1="hub", p_nom=100.0, efficiency=1.0)
     if eh_role:
         kwargs["eh_role"] = "grid_import"
@@ -62,8 +77,9 @@ def test_select_import_links_by_carrier_fallback():
     n = _hub_network(eh_role=False)
     # PyPSA default link carrier is often empty; set explicitly.
     n.links.at["import", "carrier"] = "AC"
-    assert A.select_import_links(
-        n, ImportOverlaySpec(import_carriers=["AC"])) == ["import"]
+    assert A.select_import_links(n, ImportOverlaySpec(import_carriers=["AC"])) == [
+        "import"
+    ]
 
 
 def test_strong_grid_apply_is_noop_and_undo_safe():
@@ -96,12 +112,14 @@ def test_energy_import_field_is_power_only_on_apply():
     test_energy_hub_import_energy_cap.py); apply itself stays power-only and
     adds no GlobalConstraint row."""
     n = _hub_network()
-    pack = default_weak_flexible_pack().model_copy(update={
-        "import_overlay": ImportOverlaySpec(
-            import_p_nom_mw=40.0,
-            import_energy_mwh_per_year=1000.0,
-        ),
-    })
+    pack = default_weak_flexible_pack().model_copy(
+        update={
+            "import_overlay": ImportOverlaySpec(
+                import_p_nom_mw=40.0,
+                import_energy_mwh_per_year=1000.0,
+            ),
+        }
+    )
     result = A.apply_archetype_pack_detailed(n, pack)
     assert not any("reserved" in w for w in result.warnings)
     assert float(n.links.at["import", "p_nom"]) == 40.0
@@ -114,8 +132,15 @@ def test_energy_import_field_is_power_only_on_apply():
 def test_weak_flexible_splits_import_p_nom():
     n = _hub_network()
     # Second import link sharing the role.
-    n.add("Link", "import_b", bus0="grid", bus1="hub", p_nom=80.0,
-          efficiency=1.0, eh_role="grid_import")
+    n.add(
+        "Link",
+        "import_b",
+        bus0="grid",
+        bus1="hub",
+        p_nom=80.0,
+        efficiency=1.0,
+        eh_role="grid_import",
+    )
     pack = default_weak_flexible_pack()
     assert pack.import_overlay.import_p_nom_mw == 50.0
     undo = A.apply_archetype_pack(n, pack)
@@ -140,8 +165,10 @@ def test_solver_config_patch_from_strong_grid_pack():
     pack = default_strong_grid_pack()
     patch = A.solver_config_patch(pack)
     assert patch["ens_cap_permyriad"] == 10.0
-    assert "dsr_price_eur_per_mwh" not in patch or patch.get(
-        "dsr_price_eur_per_mwh", 0) == 0
+    assert (
+        "dsr_price_eur_per_mwh" not in patch
+        or patch.get("dsr_price_eur_per_mwh", 0) == 0
+    )
 
 
 def test_solver_config_patch_dsr_opt_in_requires_buses():
@@ -149,13 +176,16 @@ def test_solver_config_patch_dsr_opt_in_requires_buses():
     without an explicit bus list; helper returns warnings instead."""
     pack = default_weak_flexible_pack()
     assert pack.dsr_opt_in is True
-    patch, warnings = A.solver_config_patch_with_preflight(
-        pack, network=_hub_network())
+    patch, warnings = A.solver_config_patch_with_preflight(pack, network=_hub_network())
     # Without caller-supplied dsr_buses, DSR stays off and a warning fires.
     assert patch.get("dsr_price_eur_per_mwh", 0) == 0
-    assert any("dsr" in w.lower() or "double" in w.lower()
-               or "opt-in" in w.lower() or "bus" in w.lower()
-               for w in warnings)
+    assert any(
+        "dsr" in w.lower()
+        or "double" in w.lower()
+        or "opt-in" in w.lower()
+        or "bus" in w.lower()
+        for w in warnings
+    )
 
 
 def test_dsr_double_count_preflight_when_buses_host_links():
@@ -201,14 +231,23 @@ def test_strong_grid_ens_cap_binds_on_mini_network():
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=load_mw)
-    n.add("Generator", "cheap", bus="b", carrier="gas",
-          p_nom=cheap_mw, marginal_cost=10.0)
-    n.add("Generator", "backup", bus="b", carrier="gas",
-          p_nom=load_mw - cheap_mw, marginal_cost=backup_mc)
+    n.add(
+        "Generator", "cheap", bus="b", carrier="gas", p_nom=cheap_mw, marginal_cost=10.0
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="b",
+        carrier="gas",
+        p_nom=load_mw - cheap_mw,
+        marginal_cost=backup_mc,
+    )
 
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=cap_permyriad),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=cap_permyriad),
+        }
+    )
     undo = A.apply_archetype_pack(n, pack)
     patch = A.solver_config_patch(pack)
     assert patch["ens_cap_permyriad"] == cap_permyriad
@@ -218,8 +257,12 @@ def test_strong_grid_ens_cap_binds_on_mini_network():
     cfg = SolverConfig(voll=voll, ens_cap_permyriad=patch["ens_cap_permyriad"])
     try:
         status, condition = run_simulation(
-            cfg, n, PyPSAService.get_lock(), threading.Event(),
-            queue.SimpleQueue(), state_update=lambda **kw: sink.update(kw),
+            cfg,
+            n,
+            PyPSAService.get_lock(),
+            threading.Event(),
+            queue.SimpleQueue(),
+            state_update=lambda **kw: sink.update(kw),
         )
     finally:
         undo()
@@ -251,8 +294,12 @@ def test_off_grid_and_weak_packs_still_solve_after_overlay():
         )
         try:
             status, condition = run_simulation(
-                cfg, n, PyPSAService.get_lock(), threading.Event(),
-                queue.SimpleQueue(), state_update=lambda **kw: None,
+                cfg,
+                n,
+                PyPSAService.get_lock(),
+                threading.Event(),
+                queue.SimpleQueue(),
+                state_update=lambda **kw: None,
             )
         finally:
             undo()

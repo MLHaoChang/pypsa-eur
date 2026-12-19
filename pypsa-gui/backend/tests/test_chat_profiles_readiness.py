@@ -12,6 +12,7 @@ only when no user resolves — an anonymous hosted caller, or a local-mode
 database whose identity was never seeded. The frontend falls back to
 `/health`'s `chat_ready` in that case (spec §3.1 "Local mode").
 """
+
 from __future__ import annotations
 
 import os
@@ -40,9 +41,17 @@ def _isolated(tmp_path, monkeypatch):
 
 def _profile(pid: str, *, auth: str, wire: str = "openai") -> llm_config.LLMProfile:
     return llm_config.LLMProfile(
-        id=pid, label=pid.title(), preset="custom", wire=wire,
-        base_url="http://127.0.0.1:1/v1", model="m", tools=True, vision=False,
-        auth=auth, fallback_model=None, max_output_tokens=None,
+        id=pid,
+        label=pid.title(),
+        preset="custom",
+        wire=wire,
+        base_url="http://127.0.0.1:1/v1",
+        model="m",
+        tools=True,
+        vision=False,
+        auth=auth,
+        fallback_model=None,
+        max_output_tokens=None,
     )
 
 
@@ -72,7 +81,9 @@ def test_a_bearer_profile_without_its_key_is_not_ready(client, monkeypatch):
 
 def test_an_auth_none_profile_is_ready(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    llm_config.save_profiles([_profile("local", auth="none")], llm_config.BUILTIN_SONNET_ID)
+    llm_config.save_profiles(
+        [_profile("local", auth="none")], llm_config.BUILTIN_SONNET_ID
+    )
     body = client.get("/api/chat/profiles").json()
     assert _by_id(body)["local"]["chat_ready"] is True
 
@@ -109,8 +120,12 @@ def test_health_key_set_is_unchanged(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     body = client.get("/api/chat/health").json()
     assert set(body) == {
-        "ok", "anthropic_api_key_present", "default_model",
-        "confirmation_ttl_seconds", "active_profile", "chat_ready",
+        "ok",
+        "anthropic_api_key_present",
+        "default_model",
+        "confirmation_ttl_seconds",
+        "active_profile",
+        "chat_ready",
     }
     assert set(body["active_profile"]) == {"id", "label", "wire"}
 
@@ -121,7 +136,8 @@ def test_profiles_refuse_a_caller_with_no_user(anon_client):
 
 
 def test_local_mode_seeds_its_identity_at_startup_so_profiles_answer(
-        _auth_db, monkeypatch, tmp_path):
+    _auth_db, monkeypatch, tmp_path
+):
     """Spec review condition 11, re-verified: the spec says `/profiles`
     answers 401 in local mode. It does not — `main.lifespan` runs
     `local_mode.ensure_local_identity` at startup and the middleware injects
@@ -151,7 +167,9 @@ def test_profiles_in_local_mode_answer_with_readiness(_auth_db, monkeypatch, tmp
 
     monkeypatch.setenv("PYPSAGUI_LOCAL_MODE", "1")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    llm_config.save_profiles([_profile("local", auth="none")], llm_config.BUILTIN_SONNET_ID)
+    llm_config.save_profiles(
+        [_profile("local", auth="none")], llm_config.BUILTIN_SONNET_ID
+    )
     _engine, session_local = _auth_db
     with session_local() as db:
         local_mode.ensure_local_identity(db)

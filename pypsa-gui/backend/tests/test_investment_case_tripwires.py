@@ -21,6 +21,7 @@ a module in a docstring is not an offender.
 Packages that do not exist yet are skipped individually; `services/finance`
 exists from WP0.2 on, so the test can never pass vacuously.
 """
+
 from __future__ import annotations
 
 import ast
@@ -69,7 +70,11 @@ def _imports(path: pathlib.Path) -> list[tuple[int, str]]:
             else:
                 # Resolve `from ..x import y` against the file's package, so a
                 # relative import cannot slip past (gate assessor, P0 #1).
-                up = pkg[: len(pkg) - (node.level - 1)] if node.level - 1 <= len(pkg) else []
+                up = (
+                    pkg[: len(pkg) - (node.level - 1)]
+                    if node.level - 1 <= len(pkg)
+                    else []
+                )
                 base = ".".join(up + ([node.module] if node.module else []))
             if not base:
                 # `from ... import routers` climbs to the top level: the
@@ -83,8 +88,12 @@ def _imports(path: pathlib.Path) -> list[tuple[int, str]]:
 
 
 def _forbidden(mod: str, extra: tuple[str, ...] = ()) -> bool:
-    return any(mod == p.rstrip(".") or mod.startswith(p if p.endswith(".") else p + ".")
-               or mod == p for p in (*FORBIDDEN_PREFIXES, *extra))
+    return any(
+        mod == p.rstrip(".")
+        or mod.startswith(p if p.endswith(".") else p + ".")
+        or mod == p
+        for p in (*FORBIDDEN_PREFIXES, *extra)
+    )
 
 
 def _package_files(name: str) -> list[pathlib.Path]:
@@ -106,7 +115,9 @@ def test_ic_packages_never_import_routers_or_the_solver(name):
         pytest.skip(f"services/{name}/ does not exist yet")
     offenders = [
         f"{p.relative_to(_SERVICES.parent)}:{ln}: {mod}"
-        for p in files for ln, mod in _imports(p) if _forbidden(mod, EXTRA_FORBIDDEN.get(name, ()))
+        for p in files
+        for ln, mod in _imports(p)
+        if _forbidden(mod, EXTRA_FORBIDDEN.get(name, ()))
     ]
     assert not offenders, "forbidden imports:\n  " + "\n  ".join(offenders)
 
@@ -118,18 +129,23 @@ def test_ic_package_inits_are_docstring_only(name):
         pytest.skip(f"services/{name}/ does not exist yet")
     for init in inits:
         body = ast.parse(init.read_text()).body
-        assert len(body) == 1 and isinstance(body[0], ast.Expr) \
-            and isinstance(body[0].value, ast.Constant) \
-            and isinstance(body[0].value.value, str), (
-                f"{init.relative_to(_SERVICES.parent)} must contain a docstring only")
+        assert (
+            len(body) == 1
+            and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+            and isinstance(body[0].value.value, str)
+        ), f"{init.relative_to(_SERVICES.parent)} must contain a docstring only"
 
 
 @pytest.mark.parametrize("mod", IC_RESULTS_MODULES)
 def test_ic_results_modules_never_import_routers(mod):
     path = _SERVICES / "results" / f"{mod}.py"
     assert path.is_file(), path
-    offenders = [f"{ln}: {m}" for ln, m in _imports(path)
-                 if m == "routers" or m.startswith("routers.")]
+    offenders = [
+        f"{ln}: {m}"
+        for ln, m in _imports(path)
+        if m == "routers" or m.startswith("routers.")
+    ]
     assert not offenders, offenders
 
 
@@ -139,12 +155,17 @@ def test_ic_results_public_functions_are_defined_in_their_module(mod):
     import inspect
 
     m = importlib.import_module(f"services.results.{mod}")
-    public = [f for n, f in inspect.getmembers(m, inspect.isfunction)
-              if not n.startswith("_") and f.__module__ == m.__name__]
+    public = [
+        f
+        for n, f in inspect.getmembers(m, inspect.isfunction)
+        if not n.startswith("_") and f.__module__ == m.__name__
+    ]
     assert public, f"{mod} exposes no public function"
     for n, f in inspect.getmembers(m, inspect.isfunction):
         if n.startswith("compute_"):
-            assert f.__module__ == m.__name__, f"{n} is re-exported, not defined, in {mod}"
+            assert f.__module__ == m.__name__, (
+                f"{n} is re-exported, not defined, in {mod}"
+            )
 
 
 def test_the_detector_catches_what_it_claims_to(tmp_path):
@@ -168,7 +189,6 @@ def test_the_detector_catches_what_it_claims_to(tmp_path):
     assert not any(m.startswith("services.period_utils") for m in hits)
 
 
-
 def test_the_detector_resolves_relative_imports():
     """Gate assessor P0 #1: `from ..solver_service import X` inside
     services/finance/ must be flagged, not skipped as level != 0."""
@@ -183,7 +203,9 @@ def test_the_detector_resolves_relative_imports():
         hits = [m for m in mods if _forbidden(m)]
         assert "services.solver_service" in hits
         assert "routers" in hits
-        assert "services.finance.report" in mods and not _forbidden("services.finance.report")
+        assert "services.finance.report" in mods and not _forbidden(
+            "services.finance.report"
+        )
     finally:
         probe.unlink()
 
@@ -196,16 +218,26 @@ def test_importing_the_finance_package_never_loads_the_solve_stack():
     import subprocess
     import sys
 
-    mods = sorted(".".join(p.relative_to(_BACKEND).with_suffix("").parts).removesuffix(".__init__")
-                  for p in _package_files("finance"))
-    code = ("import importlib, sys\n"
-            f"for m in {mods!r}: importlib.import_module(m)\n"
-            "roots = ('services.solver_service', 'services.solver', 'services.results', 'routers')\n"
-            "bad = sorted(m for m in sys.modules if any(m == r or m.startswith(r + '.') "
-            "for r in roots))\n"
-            "print(','.join(bad))\n")
-    res = subprocess.run([sys.executable, "-c", code], cwd=_BACKEND, capture_output=True,
-                         text=True, timeout=120)
+    mods = sorted(
+        ".".join(p.relative_to(_BACKEND).with_suffix("").parts).removesuffix(
+            ".__init__"
+        )
+        for p in _package_files("finance")
+    )
+    code = (
+        "import importlib, sys\n"
+        f"for m in {mods!r}: importlib.import_module(m)\n"
+        "roots = ('services.solver_service', 'services.solver', 'services.results', 'routers')\n"
+        "bad = sorted(m for m in sys.modules if any(m == r or m.startswith(r + '.') "
+        "for r in roots))\n"
+        "print(','.join(bad))\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=_BACKEND,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert res.returncode == 0, res.stderr[-2000:]
     assert res.stdout.strip() == "", f"loaded transitively: {res.stdout.strip()}"
-

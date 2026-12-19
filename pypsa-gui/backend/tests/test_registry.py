@@ -10,6 +10,7 @@ exercise the data structure directly so the mechanics are verified before B6
 The autouse `reset_backend` fixture (conftest) clears `_contexts` + resets
 `_active` around every test, so registrations here can't bleed across tests.
 """
+
 from __future__ import annotations
 
 import pypsa
@@ -92,7 +93,9 @@ def test_get_active_id_none_when_unbound():
     assert PyPSAService.get_active_id() is None
 
 
-def test_delete_project_evicts_resident_context(client, install_network, registry_key_for):
+def test_delete_project_evicts_resident_context(
+    client, install_network, registry_key_for
+):
     """
     Deleting a project must ALSO evict its resident context.
 
@@ -111,9 +114,12 @@ def test_delete_project_evicts_resident_context(client, install_network, registr
     n = pypsa.Network()
     n.add("Bus", "ghost_bus", v_nom=380.0)
     install_network(n, name="ghost_probe")
-    assert client.post(
-        "/api/projects/ghost_probe", params={"force": True, "rebind": True}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/ghost_probe", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
 
     key = registry_key_for("ghost_probe")
     assert client.post("/api/projects/ghost_probe/activate").status_code == 200
@@ -129,15 +135,20 @@ def test_delete_project_evicts_resident_context(client, install_network, registr
     assert PyPSAService.get_context(key) is None
 
 
-def test_delete_project_eviction_is_safe_for_never_resident_names(client, install_network):
+def test_delete_project_eviction_is_safe_for_never_resident_names(
+    client, install_network
+):
     """
     `drop` is a no-op for a key that was never registered — deleting a project
     that was never activated must not raise.
     """
     install_network(_bus_network(), name="never_resident")
-    assert client.post(
-        "/api/projects/never_resident", params={"force": True, "rebind": True}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/never_resident", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     PyPSAService._contexts.clear()
 
     out = client.delete("/api/projects/never_resident", params={"cascade": True})

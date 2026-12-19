@@ -9,6 +9,7 @@ marker has to go (the WP's acceptance is "the WP2 targets go green").
 
 ``WP0`` is the frozen pre-U2 record (``tests/fixtures/u2_pre_numbers.json``).
 """
+
 from __future__ import annotations
 
 import json
@@ -25,8 +26,12 @@ SEEDS = (DE, TOU)
 SIX = ("energy", "demand", "capacity", "fixed", "network", "export_credit")
 
 # A study-shaped fake ref for in-memory binds (no Library, no org).
-FAKE_REF = {"id": "decision-study:fake:" + "5" * 32 + ":export", "version": 1,
-            "hash": "f" * 64, "source": "decision_study"}
+FAKE_REF = {
+    "id": "decision-study:fake:" + "5" * 32 + ":export",
+    "version": 1,
+    "hash": "f" * 64,
+    "source": "decision_study",
+}
 
 
 def legacy_ledger(name: str = "de"):
@@ -38,13 +43,17 @@ def legacy_ledger(name: str = "de"):
     """
     from models.study import AssumptionsLedger
 
-    data = json.loads((FIXTURES / "legacy_study_library.json").read_text(encoding="utf-8"))
+    data = json.loads(
+        (FIXTURES / "legacy_study_library.json").read_text(encoding="utf-8")
+    )
     return AssumptionsLedger.model_validate(data["ledgers"][name])
 
 
 def pending(wp: str, why: str = ""):
     """The target waits for ``wp`` (strict xfail: it must fail until then)."""
-    return pytest.mark.xfail(strict=True, reason=f"U2 {wp}: {why or 'seam not built yet'}")
+    return pytest.mark.xfail(
+        strict=True, reason=f"U2 {wp}: {why or 'seam not built yet'}"
+    )
 
 
 def close(got, want, *, rel: float = 1e-9, abs_: float = 1e-9) -> bool:
@@ -103,19 +112,23 @@ def golden_dispatch(option: str):
 #: the golden dispatch is the engine's, which ties differently under the flat
 #: DE energy price, so the TOU seed's energy line moves; `lp_degenerate_
 #: dispatch_ties`).
-SEED_DELTAS_TEST = ("test_u2_pre_numbers_recorded.py::"
-                    "test_both_seed_bills_on_the_golden_dispatch_reproduce")
+SEED_DELTAS_TEST = (
+    "test_u2_pre_numbers_recorded.py::"
+    "test_both_seed_bills_on_the_golden_dispatch_reproduce"
+)
 
 
 def wp0_seed_bill(tid: str, option: str) -> dict:
     """WP0's seed bill of `tid` on `option`'s golden dispatch, its recorded deltas applied."""
     out = json.loads(json.dumps(WP0["seed_bills"][tid][option]))
-    rows = json.loads((FIXTURES / "u2_deltas.json").read_text(encoding="utf-8"))["deltas"]
+    rows = json.loads((FIXTURES / "u2_deltas.json").read_text(encoding="utf-8"))[
+        "deltas"
+    ]
     prefix = f"seed_bills.{tid}.{option}."
     for r in rows:
         if r.get("test") != SEED_DELTAS_TEST or not r["figure"].startswith(prefix):
             continue
-        *parents, leaf = r["figure"][len(prefix):].split(".")
+        *parents, leaf = r["figure"][len(prefix) :].split(".")
         node = out
         for k in parents:
             node = node[k]
@@ -125,6 +138,7 @@ def wp0_seed_bill(tid: str, option: str) -> dict:
 
 
 # ── WP6: the guided option on the engine's LP, in process ────────────────
+
 
 def ic_solve(net, cfg, _variant_id=None):
     """
@@ -137,8 +151,9 @@ def ic_solve(net, cfg, _variant_id=None):
 
     from services.solver_service import run_simulation
 
-    status, condition = run_simulation(cfg, net, threading.RLock(), threading.Event(),
-                                       queue.SimpleQueue())
+    status, condition = run_simulation(
+        cfg, net, threading.RLock(), threading.Event(), queue.SimpleQueue()
+    )
     assert (status, condition) == ("ok", "optimal"), (status, condition)
     return net
 
@@ -154,7 +169,9 @@ def bound_option(intake, ledger, option_id: str, library, *, question=None):
 
     kw = {} if question is None else {"question": question}
     n = packs.build_site_network(intake, ledger, option_id, library=library, **kw)
-    c = packs.option_commercial(intake, ledger, library, n.snapshots, export_series=FAKE_REF)
+    c = packs.option_commercial(
+        intake, ledger, library, n.snapshots, export_series=FAKE_REF
+    )
     price = float(c.tariff_meta["export_price_per_mwh"])
     return n, packs.bind_option(n, c, resolve_ref=flat_resolver(price, n.snapshots))
 
@@ -182,6 +199,7 @@ def ic_site_option(option_id: str, ledger=None):
 
 
 # ── WP7: the option's fork as the engine-valued case reads it ──────────────
+
 
 def ic_case_option(option: str):
     """

@@ -27,6 +27,7 @@ assumptions turned out to be wrong once run:
     real check — kept for class coverage (Generator vs Link), not because
     `gas` is weak.
 """
+
 from __future__ import annotations
 
 from typing import Any, Callable
@@ -74,8 +75,12 @@ def _gas_expected_capex(n) -> float:
     )
     # `gas` carries fixed O&M (gf.GOLDEN_GAS_FOM): the fixed cost the LP paid
     # is investment + FOM, so every surface must report that sum.
-    rate = oracle.fixed_cost_rate(rate, oracle.fom_per_horizon(
-        float(n.generators.at["gas", "fom_cost"]), gf.SNAPSHOTS_PER_PERIOD))
+    rate = oracle.fixed_cost_rate(
+        rate,
+        oracle.fom_per_horizon(
+            float(n.generators.at["gas", "fom_cost"]), gf.SNAPSHOTS_PER_PERIOD
+        ),
+    )
     return oracle.horizon_capex(
         rate, float(n.generators.at["gas", "p_nom_opt"]), gf.GOLDEN_YEARS
     )
@@ -159,7 +164,9 @@ def test_cost_breakdown_agrees_with_asset_economics_on_solar(golden):
     assert solar_capex != 0.0  # guards against a silently-all-zero payload
 
 
-def test_line_capex_agrees_with_the_oracle_across_cost_breakdown_and_asset_costs(golden):
+def test_line_capex_agrees_with_the_oracle_across_cost_breakdown_and_asset_costs(
+    golden,
+):
     """
     asset_economics never reports Line at all (see
     `coverage.EXCLUSIONS[("asset_economics", "Line")]`), so
@@ -176,7 +183,8 @@ def test_line_capex_agrees_with_the_oracle_across_cost_breakdown_and_asset_costs
     n = golden
     expected = oracle.horizon_capex(
         rate_per_mw=oracle.capital_cost_per_horizon(
-            float(n.lines.at["L_ab", "capital_cost"]), gf.SNAPSHOTS_PER_PERIOD),
+            float(n.lines.at["L_ab", "capital_cost"]), gf.SNAPSHOTS_PER_PERIOD
+        ),
         p_nom_opt=float(n.lines.at["L_ab", "s_nom_opt"]),
         years=gf.GOLDEN_YEARS,
     )
@@ -279,12 +287,16 @@ def test_compare_capacity_agrees_with_asset_economics(golden):
 
     n = golden
     summary = _compute_capacity_summary(
-        n, periods=list(gf.GOLDEN_PERIODS), is_multi=True, has_solve=True,
+        n,
+        periods=list(gf.GOLDEN_PERIODS),
+        is_multi=True,
+        has_solve=True,
     )
 
     expected_solar_total_eur = oracle.horizon_capex(
         rate_per_mw=oracle.capital_cost_per_horizon(
-            float(n.generators.at["solar", "capital_cost"]), gf.SNAPSHOTS_PER_PERIOD),
+            float(n.generators.at["solar", "capital_cost"]), gf.SNAPSHOTS_PER_PERIOD
+        ),
         p_nom_opt=float(n.generators.at["solar", "p_nom_opt"]),
         years=gf.GOLDEN_YEARS,
     )
@@ -298,19 +310,26 @@ def test_compare_capacity_agrees_with_asset_economics(golden):
         lifetime=float(n.generators.at["gas", "lifetime"]),
         snapshots_per_period=gf.SNAPSHOTS_PER_PERIOD,
     )
-    delta = (
-        float(n.generators.at["gas", "p_nom_opt"])
-        - float(n.generators.at["gas", "p_nom"])
+    delta = float(n.generators.at["gas", "p_nom_opt"]) - float(
+        n.generators.at["gas", "p_nom"]
     )
     assert delta > 0.0  # guards against a silently-zero comparison
-    expected_new_gas_eur = oracle.fixed_cost_rate(
-        annual_rate, oracle.fom_per_horizon(
-            float(n.generators.at["gas", "fom_cost"]), gf.SNAPSHOTS_PER_PERIOD)) * delta
+    expected_new_gas_eur = (
+        oracle.fixed_cost_rate(
+            annual_rate,
+            oracle.fom_per_horizon(
+                float(n.generators.at["gas", "fom_cost"]), gf.SNAPSHOTS_PER_PERIOD
+            ),
+        )
+        * delta
+    )
     new_gas_meur = summary.new_capex_meur_by_carrier["gas"].total
     assert new_gas_meur * 1e6 == pytest.approx(expected_new_gas_eur, rel=1e-6)
 
 
-def _find_component_capex(cost_breakdown: dict, component_class: str, name: str) -> float:
+def _find_component_capex(
+    cost_breakdown: dict, component_class: str, name: str
+) -> float:
     """
     Pull one asset's CAPEX out of /results/cost_breakdown.
 
@@ -379,9 +398,15 @@ def test_asset_detail_capex_agrees_with_asset_economics(golden):
     electrolyzer = next(r for r in ae["links"] if r["name"] == "electrolyzer")
 
     detail = AR.get_asset_results(
-        component_class="Link", name="electrolyzer", category="capacity",
-        source="lopf", from_=None, to=None, period=None,
-        mode="chronological", metrics="",
+        component_class="Link",
+        name="electrolyzer",
+        category="capacity",
+        source="lopf",
+        from_=None,
+        to=None,
+        period=None,
+        mode="chronological",
+        metrics="",
     )
     capex = _find_metric(detail, "capex_annual")
 
@@ -398,10 +423,12 @@ Adapter = Callable[[Any], dict[tuple[str, str], float]]
 def _from_asset_economics(_n) -> dict[tuple[str, str], float]:
     payload = R.get_asset_economics()
     out: dict[tuple[str, str], float] = {}
-    for key, cls in (("generators", "Generator"),
-                     ("storage_units", "StorageUnit"),
-                     ("stores", "Store"),
-                     ("links", "Link")):
+    for key, cls in (
+        ("generators", "Generator"),
+        ("storage_units", "StorageUnit"),
+        ("stores", "Store"),
+        ("links", "Link"),
+    ):
         for row in payload.get(key, []):
             out[(cls, row["name"])] = float(row["fixed_cost_eur"])
     return out
@@ -724,7 +751,11 @@ def test_the_frontend_payload_fixture_is_current(golden):
     payload = R.get_asset_economics()
     dest = (
         pathlib.Path(__file__).resolve().parents[2]
-        / "frontend" / "src" / "pages" / "results" / "__fixtures__"
+        / "frontend"
+        / "src"
+        / "pages"
+        / "results"
+        / "__fixtures__"
         / "asset-economics.golden.json"
     )
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -796,8 +827,12 @@ def test_a_genuine_zero_is_not_reported_as_unresolvable(golden):
     assert float(golden.storage_units.at["bess", "capital_cost"]) == 0.0
     assert float(golden.generators.at["solar", "capital_cost"]) != 0.0
 
-    bess_ctx = C.build_ctx(golden, "StorageUnit", "bess", source="lopf", sns=golden.snapshots)
-    solar_ctx = C.build_ctx(golden, "Generator", "solar", source="lopf", sns=golden.snapshots)
+    bess_ctx = C.build_ctx(
+        golden, "StorageUnit", "bess", source="lopf", sns=golden.snapshots
+    )
+    solar_ctx = C.build_ctx(
+        golden, "Generator", "solar", source="lopf", sns=golden.snapshots
+    )
 
     assert C.gen_capex_unresolved_reason(bess_ctx) is None
     assert C.gen_capex_unresolved_reason(solar_ctx) is None
@@ -845,12 +880,20 @@ def test_an_unresolved_capex_reaches_the_asset_results_endpoint_as_a_reason(gold
         investment_periods=list(gf.GOLDEN_PERIODS),
     )
 
-    for category, metric_id in (("capacity", "capex_annual"),
-                                 ("economics", "fixed_cost_eur")):
+    for category, metric_id in (
+        ("capacity", "capex_annual"),
+        ("economics", "fixed_cost_eur"),
+    ):
         detail = AR.get_asset_results(
-            component_class="Generator", name="gas", category=category,
-            source="lopf", from_=None, to=None, period=None,
-            mode="chronological", metrics="",
+            component_class="Generator",
+            name="gas",
+            category=category,
+            source="lopf",
+            from_=None,
+            to=None,
+            period=None,
+            mode="chronological",
+            metrics="",
         )
         row = next(m for m in detail["metrics"] if m["id"] == metric_id)
 
@@ -862,7 +905,9 @@ def test_an_unresolved_capex_reaches_the_asset_results_endpoint_as_a_reason(gold
         assert metric_id not in detail.get("scalars", {})
 
 
-def test_a_blank_lifetime_falls_back_to_the_config_default_like_discount_rate_does(golden):
+def test_a_blank_lifetime_falls_back_to_the_config_default_like_discount_rate_does(
+    golden,
+):
     """
     IMPORTANT-1 (final review, 2026-08-03): `capex_unresolved_reason` mirrored
     `discount_rate`'s solver-config fallback but never had one for `lifetime`
@@ -884,8 +929,9 @@ def test_a_blank_lifetime_falls_back_to_the_config_default_like_discount_rate_do
 
     assert golden.generators.at["diesel_backup", "lifetime"] == float("inf")
 
-    ctx = C.build_ctx(golden, "Generator", "diesel_backup", source="lopf",
-                       sns=golden.snapshots)
+    ctx = C.build_ctx(
+        golden, "Generator", "diesel_backup", source="lopf", sns=golden.snapshots
+    )
     assert C.gen_capex_unresolved_reason(ctx) is None
 
 
@@ -919,9 +965,15 @@ def test_a_blank_lifetime_reaches_the_asset_results_endpoint_as_ok(golden):
         ("economics", "fixed_cost_eur", annual * 15.0),
     ):
         detail = AR.get_asset_results(
-            component_class="Generator", name="diesel_backup", category=category,
-            source="lopf", from_=None, to=None, period=None,
-            mode="chronological", metrics="",
+            component_class="Generator",
+            name="diesel_backup",
+            category=category,
+            source="lopf",
+            from_=None,
+            to=None,
+            period=None,
+            mode="chronological",
+            metrics="",
         )
         row = next(m for m in detail["metrics"] if m["id"] == metric_id)
 

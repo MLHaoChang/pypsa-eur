@@ -19,6 +19,7 @@ Plus the write-path contract: store + meta entry, `_t` reapply, changelog,
 dispatch invalidation, overwrite semantics, and undo restoring the prior
 state — including a network-native profile when no user entry existed.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -77,6 +78,7 @@ def _ctx():
 
 # ── flat snapshot alignment ─────────────────────────────────────────────────
 
+
 def test_exact_year_aligns_by_timestamp():
     n = _net(year=2024)
     series, meta = _weather(year=2024)
@@ -86,7 +88,9 @@ def test_exact_year_aligns_by_timestamp():
     assert out["tiled"] is False
     stored = _user_ts[KEY]
     pd.testing.assert_series_equal(
-        stored.sort_index(), series.sort_index(), check_names=False,
+        stored.sort_index(),
+        series.sort_index(),
+        check_names=False,
     )
     col = n.generators_t.p_max_pu["Solar"]
     assert len(col) == 8784
@@ -99,8 +103,8 @@ def test_exact_year_aligns_by_timestamp():
 
 
 def test_leap_source_on_nonleap_target_drops_feb29():
-    n = _net(year=2025)                      # non-leap target
-    series, meta = _weather(year=2024)       # leap weather year, 8784 h
+    n = _net(year=2025)  # non-leap target
+    series, meta = _weather(year=2024)  # leap weather year, 8784 h
     out = assign_profile(_ctx(), "Solar", series, meta)
     assert out["hours"] == 8760
     assert out["leap_day"] == "dropped"
@@ -118,11 +122,11 @@ def test_leap_source_on_nonleap_target_drops_feb29():
 
 
 def test_nonleap_source_on_leap_target_refuses():
-    _net(year=2024)                          # leap target
-    series, meta = _weather(year=2025)       # non-leap weather year
+    _net(year=2024)  # leap target
+    series, meta = _weather(year=2025)  # non-leap weather year
     with pytest.raises(LeapYearMismatchError, match="Feb 29"):
         assign_profile(_ctx(), "Solar", series, meta)
-    assert KEY not in _user_ts               # a refused apply writes nothing
+    assert KEY not in _user_ts  # a refused apply writes nothing
     assert KEY not in _user_ts_meta
 
 
@@ -136,10 +140,15 @@ def test_partial_year_snapshots_take_the_weather_years_same_hours():
     n.add("Generator", "Solar", bus="B1", carrier="solar", p_nom=100.0)
     series, meta = _weather(year=2024)
     out = assign_profile(_ctx(), "Solar", series, meta)
-    assert out["window"] == {"first": "2024-01-01 00:00:00",
-                             "last": "2024-01-31 23:00:00", "hours": 744, "runs": 1}
+    assert out["window"] == {
+        "first": "2024-01-01 00:00:00",
+        "last": "2024-01-31 23:00:00",
+        "hours": 744,
+        "runs": 1,
+    }
     assert float(_user_ts[KEY].loc["2024-01-15T12:00"]) == float(
-        series.loc["2024-01-15T12:00"])
+        series.loc["2024-01-15T12:00"]
+    )
 
 
 def test_subhourly_snapshots_refuse():
@@ -172,10 +181,13 @@ def test_segmented_snapshots_are_a_window_of_two_runs():
 
 # ── multi-investment-period tiling (owner ruling D7=B) ──────────────────────
 
+
 def test_multi_period_tiling_applies_leap_rules_per_period():
     n = PyPSAService.get_network()
     idx2030 = pd.date_range("2030-01-01T00:00", "2030-12-31T23:00", freq="h")  # 8760
-    idx2032 = pd.date_range("2032-01-01T00:00", "2032-12-31T23:00", freq="h")  # 8784, leap
+    idx2032 = pd.date_range(
+        "2032-01-01T00:00", "2032-12-31T23:00", freq="h"
+    )  # 8784, leap
     mi = _build_period_multiindex([2030, 2032], [idx2030, idx2032])
     n.set_snapshots(mi)
     n.add("Bus", "B1", x=13.4, y=52.5)
@@ -191,14 +203,16 @@ def test_multi_period_tiling_applies_leap_rules_per_period():
     assert isinstance(stored.index, pd.MultiIndex)
     s2030 = stored.loc[2030]
     s2032 = stored.loc[2032]
-    assert len(s2030) == 8760      # Feb 29 dropped in the non-leap period
-    assert len(s2032) == 8784      # kept in the leap period
+    assert len(s2030) == 8760  # Feb 29 dropped in the non-leap period
+    assert len(s2032) == 8784  # kept in the leap period
 
     # Both periods carry identical month-day-hour values for common hours.
     ts_common = ("06-01T12:00",)
-    assert float(s2030.loc[pd.Timestamp(f"2030-{ts_common[0]}")]) == float(
-        s2032.loc[pd.Timestamp(f"2032-{ts_common[0]}")]
-    ) == float(series.loc[pd.Timestamp(f"2024-{ts_common[0]}")])
+    assert (
+        float(s2030.loc[pd.Timestamp(f"2030-{ts_common[0]}")])
+        == float(s2032.loc[pd.Timestamp(f"2032-{ts_common[0]}")])
+        == float(series.loc[pd.Timestamp(f"2024-{ts_common[0]}")])
+    )
     # The leap period keeps the weather year's Feb 29 values.
     assert float(s2032.loc[pd.Timestamp("2032-02-29T10:00")]) == float(
         series.loc[pd.Timestamp("2024-02-29T10:00")]
@@ -233,6 +247,7 @@ def test_multi_period_with_leap_target_period_and_nonleap_source_refuses():
 
 
 # ── carrier / component validation (spec §4: refuse at apply) ───────────────
+
 
 def test_non_wind_solar_carrier_refused():
     _net(year=2024, name="CCGT", carrier="gas")
@@ -284,11 +299,13 @@ def test_non_finite_values_are_refused():
 
 # ── write-path contract ─────────────────────────────────────────────────────
 
+
 def test_assign_clears_dispatch():
     n = _net(year=2024)
     # Fake a fresh solve on this topology.
     n.generators_t.p = pd.DataFrame(
-        {"Solar": np.zeros(len(n.snapshots))}, index=n.snapshots,
+        {"Solar": np.zeros(len(n.snapshots))},
+        index=n.snapshots,
     )
     assert dispatch_status(n) == "fresh"
     series, meta = _weather(year=2024)
@@ -304,7 +321,9 @@ def test_changelog_records_the_apply():
     assign_profile(_ctx(), "Solar", series, meta)
     new = [e for e in change_log_service.get_all() if e["id"] not in before]
     assert any(
-        e["action"] == "timeseries" and "Solar" in e["name"] and "2024" in e["description"]
+        e["action"] == "timeseries"
+        and "Solar" in e["name"]
+        and "2024" in e["description"]
         for e in new
     ), f"no apply changelog entry in {new}"
 
@@ -331,13 +350,18 @@ def test_undo_restores_the_network_native_profile():
     series, meta = _weather(year=2024)
     assign_profile(_ctx(), "Solar", series, meta)
     assert KEY in _user_ts and KEY in _user_ts_meta
-    assert float(PyPSAService.get_network().generators_t.p_max_pu["Solar"].iloc[0]) != 0.42
+    assert (
+        float(PyPSAService.get_network().generators_t.p_max_pu["Solar"].iloc[0]) != 0.42
+    )
 
     apply_undo()
     n2 = PyPSAService.get_network()
     # The generated record is gone; the undo snapshot's backup seeded the
     # native column, which carries the network's own record (RP-14).
-    assert _user_ts_meta.get(KEY) == {"provenance": "network_native", "source": "network"}
+    assert _user_ts_meta.get(KEY) == {
+        "provenance": "network_native",
+        "source": "network",
+    }
     restored = n2.generators_t.p_max_pu["Solar"]
     assert (restored == 0.42).all(), "the network-native profile must come back"
     # Whatever the store holds after the restore (the undo payload's backup
@@ -349,8 +373,10 @@ def test_undo_restores_the_network_native_profile():
 
 # ── C2: daily / weekly sources (aggregate-at-generation, upsample-at-apply) ──
 
-def _weather_res(technology: str = "solar", year: int = 2024,
-                 resolution: str = "daily"):
+
+def _weather_res(
+    technology: str = "solar", year: int = 2024, resolution: str = "daily"
+):
     result = generate_profile(
         points=[("site", 13.4, 52.5)],
         technology=technology,
@@ -372,9 +398,9 @@ def test_daily_upsample_holds_the_day_mean_for_24_hours():
     stored = _user_ts[KEY]
     # Every hour of a day carries that day's mean of the hourly source.
     day = pd.Timestamp("2024-03-05")
-    day_hours = stored.loc[day:day + pd.Timedelta(hours=23)]
+    day_hours = stored.loc[day : day + pd.Timedelta(hours=23)]
     assert (day_hours == day_hours.iloc[0]).all()
-    expected = hourly.loc[day:day + pd.Timedelta(hours=23)].mean()
+    expected = hourly.loc[day : day + pd.Timedelta(hours=23)].mean()
     assert abs(float(day_hours.iloc[0]) - float(expected)) < 1e-12
     assert _user_ts_meta[KEY]["resolution"] == "daily"
 
@@ -433,7 +459,7 @@ def test_weekly_same_year_applies_step_hold():
     # every one of those hours holds the week's mean.
     wk = float(weekly.loc[pd.Timestamp("2023-06-05")])
     week_hours = stored.loc[
-        pd.Timestamp("2023-06-05T00:00"):pd.Timestamp("2023-06-11T23:00")
+        pd.Timestamp("2023-06-05T00:00") : pd.Timestamp("2023-06-11T23:00")
     ]
     assert len(week_hours) == 168
     assert (week_hours == wk).all()
@@ -526,14 +552,15 @@ def test_unstated_basis_with_a_commercial_timezone_reads_snapshots_as_utc():
 
 def test_a_berlin_wall_clock_shifts_the_series_by_the_utc_offset():
     n, series, meta = _flat()
-    out = assign_profile(_ctx(), "Solar", series, meta,
-                         time_basis="Europe/Berlin")
+    out = assign_profile(_ctx(), "Solar", series, meta, time_basis="Europe/Berlin")
     col = n.generators_t.p_max_pu["Solar"]
     # CET (+1 h) in January, CEST (+2 h) in July
     assert float(col.loc[pd.Timestamp("2025-01-15T13:00")]) == float(
-        series.loc[pd.Timestamp("2025-01-15T12:00")])
+        series.loc[pd.Timestamp("2025-01-15T12:00")]
+    )
     assert float(col.loc[pd.Timestamp("2025-07-15T14:00")]) == float(
-        series.loc[pd.Timestamp("2025-07-15T12:00")])
+        series.loc[pd.Timestamp("2025-07-15T12:00")]
+    )
     assert out["time_basis"] == "Europe/Berlin"
     assert out["warnings"] == []
     assert _user_ts_meta[KEY]["time_basis"] == "Europe/Berlin"
@@ -544,7 +571,8 @@ def test_local_new_year_midnight_wraps_to_the_weather_years_last_hour():
     assign_profile(_ctx(), "Solar", series, meta, time_basis="Europe/Berlin")
     col = n.generators_t.p_max_pu["Solar"]
     assert float(col.loc[pd.Timestamp("2025-01-01T00:00")]) == float(
-        series.loc[pd.Timestamp("2025-12-31T23:00")])
+        series.loc[pd.Timestamp("2025-12-31T23:00")]
+    )
 
 
 def test_dst_hours_take_the_mean_or_the_next_valid_hour():
@@ -552,22 +580,24 @@ def test_dst_hours_take_the_mean_or_the_next_valid_hour():
     assign_profile(_ctx(), "Solar", series, meta, time_basis="Europe/Berlin")
     col = n.generators_t.p_max_pu["Solar"]
     # 2025-10-26 02:00 Berlin happens twice: 00:00 and 01:00 UTC → mean
-    both = series.loc[pd.Timestamp("2025-10-26T00:00"):
-                      pd.Timestamp("2025-10-26T01:00")].mean()
+    both = series.loc[
+        pd.Timestamp("2025-10-26T00:00") : pd.Timestamp("2025-10-26T01:00")
+    ].mean()
     assert float(col.loc[pd.Timestamp("2025-10-26T02:00")]) == pytest.approx(
-        float(both))
+        float(both)
+    )
     # 2025-03-30 02:00 Berlin never happens: the next valid hour, 03:00
     # CEST = 01:00 UTC
     assert float(col.loc[pd.Timestamp("2025-03-30T02:00")]) == float(
-        series.loc[pd.Timestamp("2025-03-30T01:00")])
+        series.loc[pd.Timestamp("2025-03-30T01:00")]
+    )
 
 
 def test_an_unknown_time_basis_is_a_typed_refusal():
     _net(year=2025)
     series, meta = _weather(year=2025)
     with pytest.raises(InvalidTimeBasisError, match="Mars/Olympus"):
-        assign_profile(_ctx(), "Solar", series, meta,
-                       time_basis="Mars/Olympus")
+        assign_profile(_ctx(), "Solar", series, meta, time_basis="Mars/Olympus")
     assert KEY not in _user_ts_meta
 
 
@@ -600,11 +630,13 @@ def test_weekly_partial_first_week_holds_the_prior_mondays_mean():
     assign_profile(_ctx(), "Solar", weekly, meta)
     stored = _user_ts[KEY]
     first = float(weekly.loc[pd.Timestamp("2022-12-26")])
-    jan1 = stored.loc[pd.Timestamp("2023-01-01T00:00"):
-                      pd.Timestamp("2023-01-01T23:00")]
+    jan1 = stored.loc[
+        pd.Timestamp("2023-01-01T00:00") : pd.Timestamp("2023-01-01T23:00")
+    ]
     assert len(jan1) == 24 and (jan1 == first).all()
     assert float(stored.loc[pd.Timestamp("2023-01-02T00:00")]) == float(
-        weekly.loc[pd.Timestamp("2023-01-02")])
+        weekly.loc[pd.Timestamp("2023-01-02")]
+    )
 
 
 def test_a_coarse_profile_records_that_the_time_basis_was_not_re_binned():

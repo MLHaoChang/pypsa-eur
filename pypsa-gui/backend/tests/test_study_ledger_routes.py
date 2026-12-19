@@ -8,6 +8,7 @@ the foreign lock, the auth-mode refusal runs as a router dependency AND inside
 the handler body (SB-3). The ledger lives on the study record and the
 maturity badge is recomputed from it on every PUT.
 """
+
 from __future__ import annotations
 
 import csv
@@ -40,8 +41,11 @@ def _edits(ledger, keys=KEY_DRIVERS, factor=1.1):
     # A row with no value is not applicable under this tariff and not
     # editable (gate S4 [S5] made `energy_price_level` one on a single-band
     # tariff), as the library test's `_customise_key_drivers` already skips.
-    return [{"key": k, "value": rows[k]["value"] * factor,
-             "unit": rows[k]["unit"]} for k in keys if rows[k]["value"] is not None]
+    return [
+        {"key": k, "value": rows[k]["value"] * factor, "unit": rows[k]["unit"]}
+        for k in keys
+        if rows[k]["value"] is not None
+    ]
 
 
 # A study on a tariff the user supplied: the only kind that can reach
@@ -50,12 +54,16 @@ USER_BODY = {**BODY, "intake": {**BODY["intake"], "tariff": {"custom": USER_TARI
 
 
 def _sidecar(project_storage_dir, name, sid):
-    return json.loads((project_storage_dir(name) / "studies" / f"{sid}.json")
-                      .read_text(encoding="utf-8"))
+    return json.loads(
+        (project_storage_dir(name) / "studies" / f"{sid}.json").read_text(
+            encoding="utf-8"
+        )
+    )
 
 
-def test_get_seeds_a_ledger_without_storing_it(client, api_project, studies_on,
-                                              project_storage_dir):
+def test_get_seeds_a_ledger_without_storing_it(
+    client, api_project, studies_on, project_storage_dir
+):
     name = api_project("led-get")
     s = _create(client, name)
     r = client.get(_url(name, s["study_id"]))
@@ -71,8 +79,9 @@ def test_get_seeds_a_ledger_without_storing_it(client, api_project, studies_on,
     assert _sidecar(project_storage_dir, name, s["study_id"])["ledger"] is None
 
 
-def test_put_stores_edits_and_recomputes_maturity(client, api_project, studies_on,
-                                                  project_storage_dir):
+def test_put_stores_edits_and_recomputes_maturity(
+    client, api_project, studies_on, project_storage_dir
+):
     name = api_project("led-put")
     s = _create(client, name, USER_BODY)
     sid = s["study_id"]
@@ -92,9 +101,16 @@ def test_put_stores_edits_and_recomputes_maturity(client, api_project, studies_o
     assert row["changed_by"] is not None and row["changed_at"] is not None
 
     # Upload the load (per-step PATCH), then a PUT recomputes to feasibility.
-    assert client.patch(f"/api/projects/{name}/studies/{sid}", json={
-        "step": "load", "intake": {"load": {"source": "upload", "file_id": "f1"}},
-    }).status_code == 200
+    assert (
+        client.patch(
+            f"/api/projects/{name}/studies/{sid}",
+            json={
+                "step": "load",
+                "intake": {"load": {"source": "upload", "file_id": "f1"}},
+            },
+        ).status_code
+        == 200
+    )
     r = client.put(_url(name, sid), json={"rows": []})
     assert r.status_code == 200, r.text
     assert r.json()["maturity"]["class"] == "feasibility", r.json()["maturity"]
@@ -106,8 +122,9 @@ def test_put_stores_edits_and_recomputes_maturity(client, api_project, studies_o
     assert client.get(_url(name, sid)).json()["stored"] is True
 
 
-def test_an_intake_patch_moves_a_stored_ledgers_maturity(client, api_project,
-                                                        studies_on):
+def test_an_intake_patch_moves_a_stored_ledgers_maturity(
+    client, api_project, studies_on
+):
     """The badge reads the load too: uploading it moves the stored maturity."""
     name = api_project("led-patch")
     s = _create(client, name, USER_BODY)
@@ -116,37 +133,57 @@ def test_an_intake_patch_moves_a_stored_ledgers_maturity(client, api_project,
     assert client.put(_url(name, sid), json={"rows": _edits(seeded)}).status_code == 200
     item = f"/api/projects/{name}/studies/{sid}"
     assert client.get(item).json()["maturity"]["class"] == "screening"
-    r = client.patch(item, json={"step": "load",
-                                 "intake": {"load": {"source": "upload"}}})
+    r = client.patch(
+        item, json={"step": "load", "intake": {"load": {"source": "upload"}}}
+    )
     assert r.status_code == 200, r.text
     assert r.json()["maturity"]["class"] == "feasibility"
     assert client.get(item).json()["maturity"]["reasons"] == []
 
 
-def test_put_refuses_a_wrong_unit_and_stores_nothing(client, api_project,
-                                                    studies_on, project_storage_dir):
+def test_put_refuses_a_wrong_unit_and_stores_nothing(
+    client, api_project, studies_on, project_storage_dir
+):
     name = api_project("led-unit")
     s = _create(client, name)
     before = _sidecar(project_storage_dir, name, s["study_id"])
-    r = client.put(_url(name, s["study_id"]), json={"rows": [
-        {"key": "battery_storage_eur_per_kwh", "value": 150.0, "unit": "EUR/MWh"}]})
+    r = client.put(
+        _url(name, s["study_id"]),
+        json={
+            "rows": [
+                {
+                    "key": "battery_storage_eur_per_kwh",
+                    "value": 150.0,
+                    "unit": "EUR/MWh",
+                }
+            ]
+        },
+    )
     assert r.status_code == 422, r.text
     assert "battery_storage_eur_per_kwh" in r.text
-    r = client.put(_url(name, s["study_id"]), json={"rows": [
-        {"key": "battery_storage_eur_per_kwh", "value": 150.0}]})
+    r = client.put(
+        _url(name, s["study_id"]),
+        json={"rows": [{"key": "battery_storage_eur_per_kwh", "value": 150.0}]},
+    )
     assert r.status_code == 422, r.text
     assert _sidecar(project_storage_dir, name, s["study_id"]) == before
 
 
-def test_put_reseed_follows_the_intake_and_keeps_user_rows(client, api_project,
-                                                          studies_on):
+def test_put_reseed_follows_the_intake_and_keeps_user_rows(
+    client, api_project, studies_on
+):
     name = api_project("led-reseed")
     s = _create(client, name)
     sid = s["study_id"]
     seeded = client.get(_url(name, sid)).json()["ledger"]
     client.put(_url(name, sid), json={"rows": _edits(seeded, ["discount_rate"])})
-    client.patch(f"/api/projects/{name}/studies/{sid}", json={
-        "step": "tariff", "intake": {"tariff": {"tariff_id": "tou_reference_illustrative"}}})
+    client.patch(
+        f"/api/projects/{name}/studies/{sid}",
+        json={
+            "step": "tariff",
+            "intake": {"tariff": {"tariff_id": "tou_reference_illustrative"}},
+        },
+    )
     r = client.put(_url(name, sid), json={"reseed": True})
     assert r.status_code == 200, r.text
     rows = {x["key"]: x for x in r.json()["ledger"]["rows"]}
@@ -178,20 +215,24 @@ def test_unknown_study_is_404(client, api_project, studies_on):
 
 
 def test_non_member_gets_404_and_the_sidecar_is_unchanged(
-        client, other_org_client, api_project, studies_on, project_storage_dir):
+    client, other_org_client, api_project, studies_on, project_storage_dir
+):
     name = api_project("led-tenant")
     s = _create(client, name)
     sidecar = project_storage_dir(name) / "studies" / f"{s['study_id']}.json"
     before = sidecar.read_bytes()
-    for r in (other_org_client.get(_url(name, s["study_id"])),
-              other_org_client.put(_url(name, s["study_id"]), json={"rows": []}),
-              other_org_client.get(_url(name, s["study_id"], "ledger.csv"))):
+    for r in (
+        other_org_client.get(_url(name, s["study_id"])),
+        other_org_client.put(_url(name, s["study_id"]), json={"rows": []}),
+        other_org_client.get(_url(name, s["study_id"], "ledger.csv")),
+    ):
         assert r.status_code == 404, (r.request.method, r.request.url, r.text)
     assert sidecar.read_bytes() == before
 
 
-def test_put_is_refused_under_a_foreign_lock(client, api_project, studies_on,
-                                             same_org_other_user):
+def test_put_is_refused_under_a_foreign_lock(
+    client, api_project, studies_on, same_org_other_user
+):
     name = api_project("led-lock")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
     s = _create(client, name)
@@ -212,7 +253,8 @@ def test_the_ledger_handlers_refuse_when_called_as_plain_functions(monkeypatch):
     calls = {
         "get": lambda: studies_router.get_ledger("x", project=project),
         "put": lambda: studies_router.put_ledger(
-            "x", studies_router.LedgerPut(), project=project, db=None, user=None),
+            "x", studies_router.LedgerPut(), project=project, db=None, user=None
+        ),
         "csv": lambda: studies_router.get_ledger_csv("x", project=project),
     }
     for label, call in calls.items():
@@ -224,39 +266,62 @@ def test_the_ledger_handlers_refuse_when_called_as_plain_functions(monkeypatch):
 
 # ── gate S2 binding conditions, through the routes ────────────────────────
 
-def test_an_illustrative_tariff_keeps_the_route_badge_at_screening(client, api_project,
-                                                                   studies_on):
+
+def test_an_illustrative_tariff_keeps_the_route_badge_at_screening(
+    client, api_project, studies_on
+):
     """BC-S2-1: every key driver re-entered and the load uploaded, on the seed tariff."""
     name = api_project("led-illus")
     sid = _create(client, name)["study_id"]
-    client.patch(f"/api/projects/{name}/studies/{sid}",
-                 json={"step": "load", "intake": {"load": {"source": "upload"}}})
+    client.patch(
+        f"/api/projects/{name}/studies/{sid}",
+        json={"step": "load", "intake": {"load": {"source": "upload"}}},
+    )
     seeded = client.get(_url(name, sid)).json()["ledger"]
     r = client.put(_url(name, sid), json={"rows": _edits(seeded, factor=1.0)})
     assert r.status_code == 200, r.text
     assert r.json()["maturity"]["class"] == "screening"
     assert r.json()["maturity"]["reasons"] == [
-        "tariff: de_industrial_illustrative (illustrative, library)"]
+        "tariff: de_industrial_illustrative (illustrative, library)"
+    ]
 
 
 #: The money year a new study's ledger is seeded in: the pinned pack's.
 PIN_YEAR = str(lib.load_defaults().pack.finance.currency_year)
 
 
-@pytest.mark.parametrize("edit,needles", [
-    # BC-S2-2: a row MVP-1 does not use.
-    ({"key": "battery_storage_degradation_calendar_pct_per_year", "value": 2.0,
-      "unit": "%/year"}, ["battery_storage_degradation_calendar_pct_per_year",
-                         "not_used_in_mvp1"]),
-    # BC-S2-3: outside the physical domain.
-    ({"key": "battery_inverter_efficiency", "value": 96.0, "unit": "per unit"},
-     ["battery_inverter_efficiency", "(0, 1]"]),
-    # BC-S2-4: another currency year.
-    ({"key": "battery_storage_eur_per_kwh", "value": 150.0, "unit": "EUR/kWh",
-      "currency_year": 2026}, ["battery_storage_eur_per_kwh", "2026", PIN_YEAR]),
-])
-def test_put_refuses_and_names_the_row_and_the_reason(client, api_project, studies_on,
-                                                      project_storage_dir, edit, needles):
+@pytest.mark.parametrize(
+    "edit,needles",
+    [
+        # BC-S2-2: a row MVP-1 does not use.
+        (
+            {
+                "key": "battery_storage_degradation_calendar_pct_per_year",
+                "value": 2.0,
+                "unit": "%/year",
+            },
+            ["battery_storage_degradation_calendar_pct_per_year", "not_used_in_mvp1"],
+        ),
+        # BC-S2-3: outside the physical domain.
+        (
+            {"key": "battery_inverter_efficiency", "value": 96.0, "unit": "per unit"},
+            ["battery_inverter_efficiency", "(0, 1]"],
+        ),
+        # BC-S2-4: another currency year.
+        (
+            {
+                "key": "battery_storage_eur_per_kwh",
+                "value": 150.0,
+                "unit": "EUR/kWh",
+                "currency_year": 2026,
+            },
+            ["battery_storage_eur_per_kwh", "2026", PIN_YEAR],
+        ),
+    ],
+)
+def test_put_refuses_and_names_the_row_and_the_reason(
+    client, api_project, studies_on, project_storage_dir, edit, needles
+):
     name = api_project("led-refuse")
     sid = _create(client, name)["study_id"]
     before = _sidecar(project_storage_dir, name, sid)
@@ -268,41 +333,73 @@ def test_put_refuses_and_names_the_row_and_the_reason(client, api_project, studi
 
 
 def test_put_refuses_a_demand_charge_on_a_tariff_without_one_and_reset_restores(
-        client, api_project, studies_on):
+    client, api_project, studies_on
+):
     """BC-S2-2 through the route, and the `reset` that clears a flagged row."""
     name = api_project("led-tou")
     sid = _create(client, name)["study_id"]
     item = f"/api/projects/{name}/studies/{sid}"
     seeded = client.get(_url(name, sid)).json()["ledger"]
-    assert client.put(_url(name, sid), json={
-        "rows": _edits(seeded, ["demand_charge_price"])}).status_code == 200
-    client.patch(item, json={"step": "tariff", "intake": {
-        "tariff": {"tariff_id": "tou_reference_illustrative"}}})
+    assert (
+        client.put(
+            _url(name, sid), json={"rows": _edits(seeded, ["demand_charge_price"])}
+        ).status_code
+        == 200
+    )
+    client.patch(
+        item,
+        json={
+            "step": "tariff",
+            "intake": {"tariff": {"tariff_id": "tou_reference_illustrative"}},
+        },
+    )
     r = client.put(_url(name, sid), json={"reseed": True})
     row = {x["key"]: x for x in r.json()["ledger"]["rows"]}["demand_charge_price"]
     assert row["status"] == "needs_attention"
     # The flagged row cannot be typed over: it must be reset first.
-    r = client.put(_url(name, sid), json={"rows": [
-        {"key": "demand_charge_price", "value": 5000.0, "unit": "EUR/MW/month"}]})
+    r = client.put(
+        _url(name, sid),
+        json={
+            "rows": [
+                {"key": "demand_charge_price", "value": 5000.0, "unit": "EUR/MW/month"}
+            ]
+        },
+    )
     assert r.status_code == 422, r.text
     assert "reset" in r.json()["detail"]
     r = client.put(_url(name, sid), json={"reset": ["demand_charge_price"]})
     assert r.status_code == 200, r.text
     row = {x["key"]: x for x in r.json()["ledger"]["rows"]}["demand_charge_price"]
-    assert (row["value"], row["provenance"], row["status"]) == (None, "library", "default")
-    r = client.put(_url(name, sid), json={"rows": [
-        {"key": "demand_charge_price", "value": 5000.0, "unit": "EUR/MW/month"}]})
+    assert (row["value"], row["provenance"], row["status"]) == (
+        None,
+        "library",
+        "default",
+    )
+    r = client.put(
+        _url(name, sid),
+        json={
+            "rows": [
+                {"key": "demand_charge_price", "value": 5000.0, "unit": "EUR/MW/month"}
+            ]
+        },
+    )
     assert r.status_code == 422, r.text
     assert "demand_charge_price" in r.json()["detail"]
     assert "no demand charge" in r.json()["detail"]
 
 
-def test_a_study_currency_year_other_than_the_ledgers_is_named(client, api_project,
-                                                               studies_on):
+def test_a_study_currency_year_other_than_the_ledgers_is_named(
+    client, api_project, studies_on
+):
     """BC-S2-4: the study's stated year and the ledger's differ; the ledger says so."""
     name = api_project("led-cy")
     sid = _create(client, name)["study_id"]
-    assert client.patch(f"/api/projects/{name}/studies/{sid}",
-                        json={"settings": {"currency_year": 2026}}).status_code == 200
+    assert (
+        client.patch(
+            f"/api/projects/{name}/studies/{sid}",
+            json={"settings": {"currency_year": 2026}},
+        ).status_code
+        == 200
+    )
     notes = client.get(_url(name, sid)).json()["ledger"]["honesty_notes"]
     assert [n for n in notes if "2026" in n and PIN_YEAR in n], notes

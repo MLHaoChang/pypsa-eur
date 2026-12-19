@@ -45,7 +45,9 @@ def lock_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def session_local(db_engine, monkeypatch, lock_env):
-    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
+    testing_session_local = sessionmaker(
+        autocommit=False, autoflush=False, bind=db_engine
+    )
     monkeypatch.setattr(db_session_module, "SessionLocal", testing_session_local)
     return testing_session_local
 
@@ -111,9 +113,7 @@ def _create_project(
     # `taken=set()` is sound here and only here: `UniqueConstraint(org_id,
     # name)` already makes every project in one org distinctly named, and no
     # two names in this module sanitise alike.
-    relative = storage_path_for(
-        org.id, project_id, name, taken=set(), org_segment=True
-    )
+    relative = storage_path_for(org.id, project_id, name, taken=set(), org_segment=True)
     storage_path = get_settings().projects_root / relative
     _seed_network(storage_path)
     with session_local() as db:
@@ -137,7 +137,9 @@ def _create_project(
 @contextlib.contextmanager
 def _client_for(email: str):
     with TestClient(main.app) as client:
-        response = client.post("/api/auth/login", json={"email": email, "password": "secret-pass"})
+        response = client.post(
+            "/api/auth/login", json={"email": email, "password": "secret-pass"}
+        )
         assert response.status_code == 200, response.text
         # Step 0a: state-changing routes require the double-submit CSRF token.
         client.headers["X-CSRF-Token"] = response.json()["csrf_token"]
@@ -193,7 +195,9 @@ def test_locks_are_scoped_per_project_node(session_local):
     _add_membership(session_local, user_id=user_a.id, org_id=org.id, role="admin")
     _add_membership(session_local, user_id=user_b.id, org_id=org.id, role="admin")
     root = _create_project(session_local, org=org, creator=user_a, name="Root")
-    child = _create_project(session_local, org=org, creator=user_a, name="Child", parent=root)
+    child = _create_project(
+        session_local, org=org, creator=user_a, name="Child", parent=root
+    )
 
     with session_local() as db:
         root_lock = acquire_lock(db, root.id, user_a.id)
@@ -202,6 +206,7 @@ def test_locks_are_scoped_per_project_node(session_local):
         assert child_lock is not None
         assert root_lock.project_id == root.id
         assert child_lock.project_id == child.id
+
 
 def test_lock_endpoints_surface_holder_and_allow_release(session_local):
     org = _create_org(session_local)
@@ -220,7 +225,9 @@ def test_lock_endpoints_surface_holder_and_allow_release(session_local):
         }
 
         with session_local() as db:
-            lock_before = db.scalar(select(ProjectLock).where(ProjectLock.project_id == project.id))
+            lock_before = db.scalar(
+                select(ProjectLock).where(ProjectLock.project_id == project.id)
+            )
             assert lock_before is not None
             first_expiry = lock_before.expires_at
 
@@ -232,7 +239,9 @@ def test_lock_endpoints_surface_holder_and_allow_release(session_local):
         }
 
         with session_local() as db:
-            lock_after = db.scalar(select(ProjectLock).where(ProjectLock.project_id == project.id))
+            lock_after = db.scalar(
+                select(ProjectLock).where(ProjectLock.project_id == project.id)
+            )
             assert lock_after is not None
             assert lock_after.expires_at > first_expiry
 
@@ -302,13 +311,16 @@ def test_acquire_lock_returns_none_on_insert_race(session_local, monkeypatch):
     assert result is None
 
     with session_local() as db:
-        current = db.scalar(select(ProjectLock).where(ProjectLock.project_id == project.id))
+        current = db.scalar(
+            select(ProjectLock).where(ProjectLock.project_id == project.id)
+        )
         assert current is not None
         assert current.holder_user_id == user_a.id
 
 
 def test_acquire_lock_returns_the_lock_when_the_same_user_won_the_insert_race(
-        session_local, monkeypatch):
+    session_local, monkeypatch
+):
     """A tab's lock claim racing the same user's first write on a fresh project
     (both insert; one hits IntegrityError) is not contention: the caller holds
     the lock, so it gets it back, its TTL refreshed. A 409 here opened a new
@@ -322,8 +334,14 @@ def test_acquire_lock_returns_the_lock_when_the_same_user_won_the_insert_race(
     soon = _now() + timedelta(seconds=5)
 
     with session_local() as db:
-        db.add(ProjectLock(project_id=project.id, holder_user_id=user_a.id,
-                           acquired_at=_now(), expires_at=soon))
+        db.add(
+            ProjectLock(
+                project_id=project.id,
+                holder_user_id=user_a.id,
+                acquired_at=_now(),
+                expires_at=soon,
+            )
+        )
         db.commit()
 
     monkeypatch.setattr(project_locks, "_prune_expired", lambda db, project_id: None)
@@ -334,7 +352,9 @@ def test_acquire_lock_returns_the_lock_when_the_same_user_won_the_insert_race(
         assert project_locks._as_utc(result.expires_at) > soon
 
     with session_local() as db:
-        rows = db.scalars(select(ProjectLock).where(ProjectLock.project_id == project.id)).all()
+        rows = db.scalars(
+            select(ProjectLock).where(ProjectLock.project_id == project.id)
+        ).all()
         assert [r.holder_user_id for r in rows] == [user_a.id]
 
 
@@ -353,7 +373,10 @@ def test_logout_releases_all_project_locks(session_local):
             held_before = db.scalars(
                 select(ProjectLock).where(ProjectLock.holder_user_id == user.id)
             ).all()
-            assert {lock.project_id for lock in held_before} == {project_a.id, project_b.id}
+            assert {lock.project_id for lock in held_before} == {
+                project_a.id,
+                project_b.id,
+            }
 
         logout_response = client.post("/api/auth/logout")
         assert logout_response.status_code == 200, logout_response.text
@@ -431,7 +454,9 @@ def test_enforce_reacquires_after_expiry(session_local):
         row.expires_at = datetime.now(tz=timezone.utc) - timedelta(seconds=1)
         db.commit()
         db_project = db.get(Project, project.id)
-        _enforce_project_lock(db, db_project, user_a)  # expired lock pruned, A takes over
+        _enforce_project_lock(
+            db, db_project, user_a
+        )  # expired lock pruned, A takes over
         assert project_locks.get_lock(db, project.id).holder_user_id == user_a.id
 
 
@@ -523,7 +548,9 @@ def test_put_map_layout_checks_the_lock_without_acquiring_it(session_local):
 
     with session_local() as db:
         assert project_locks.get_lock(db, project.id) is None
-        put_map_layout(project.name, dict(_EMPTY_MAP_LAYOUT), db=db, user=db.get(User, user_a.id))
+        put_map_layout(
+            project.name, dict(_EMPTY_MAP_LAYOUT), db=db, user=db.get(User, user_a.id)
+        )
         assert project_locks.get_lock(db, project.id) is None, (
             "put_map_layout must not become the lock holder"
         )
@@ -545,7 +572,12 @@ def test_put_map_layout_409s_under_a_foreign_lock(session_local):
     with session_local() as db:
         assert project_locks.acquire_lock(db, project.id, user_b.id) is not None
         with pytest.raises(HTTPException) as exc:
-            put_map_layout(project.name, dict(_EMPTY_MAP_LAYOUT), db=db, user=db.get(User, user_a.id))
+            put_map_layout(
+                project.name,
+                dict(_EMPTY_MAP_LAYOUT),
+                db=db,
+                user=db.get(User, user_a.id),
+            )
         assert exc.value.status_code == 409
         assert exc.value.detail["error_kind"] == "project_locked"
         assert "lock" in exc.value.detail
@@ -632,6 +664,7 @@ def test_serialize_project_lock_returns_none_on_db_error(session_local, monkeypa
 # a 120 s claim behind. So the assertion that matters is the NEGATIVE one:
 # after a permitted call, no lock exists.
 
+
 def test_check_project_lock_does_not_acquire_on_a_free_project(session_local):
     """The sibling-path assertion: permitted, and NO lock created."""
     from routers.projects import _check_project_lock
@@ -643,7 +676,7 @@ def test_check_project_lock_does_not_acquire_on_a_free_project(session_local):
     project = _create_project(session_local, org=org, creator=user_a, name="FreeCheck")
 
     with session_local() as db:
-        _check_project_lock(db, project, user_a)   # must not raise
+        _check_project_lock(db, project, user_a)  # must not raise
         assert get_lock(db, project.id) is None, (
             "check-only must not ACQUIRE — acquiring here would let a passive "
             "upload or layout flush claim an idle project and keep renewing it"
@@ -683,7 +716,7 @@ def test_check_project_lock_passes_the_holders_own_lock(session_local):
 
     with session_local() as db:
         assert acquire_lock(db, project.id, holder.id) is not None
-        _check_project_lock(db, project, holder)   # must not raise
+        _check_project_lock(db, project, holder)  # must not raise
 
 
 def test_put_sites_409s_under_a_foreign_lock(session_local):
@@ -699,11 +732,16 @@ def test_put_sites_409s_under_a_foreign_lock(session_local):
 
     doc = {
         "version": 1,
-        "sites": [{
-            "id": "s1", "name": "S", "buses": [],
-            "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
-            "origin": {"lng": 0.005, "lat": 0.003}, "placements": {},
-        }],
+        "sites": [
+            {
+                "id": "s1",
+                "name": "S",
+                "buses": [],
+                "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
+                "origin": {"lng": 0.005, "lat": 0.003},
+                "placements": {},
+            }
+        ],
     }
     org = _create_org(session_local)
     user_a = _create_user(session_local, email="a@example.com")
@@ -719,7 +757,10 @@ def test_put_sites_409s_under_a_foreign_lock(session_local):
         assert exc.value.status_code == 409
         assert exc.value.detail["error_kind"] == "project_locked"
         # Reads are never gated.
-        assert get_sites(project.name, db=db, user=db.get(User, user_a.id)) == {"version": 1, "sites": []}
+        assert get_sites(project.name, db=db, user=db.get(User, user_a.id)) == {
+            "version": 1,
+            "sites": [],
+        }
         # And the write never became the lock holder.
         assert project_locks.get_lock(db, project.id).holder_user_id == user_b.id
 
@@ -728,19 +769,33 @@ def test_site_context_writes_409_under_a_foreign_lock(session_local, monkeypatch
     """POST/DELETE `/sites/{id}/context` are lock-CHECKED like `put_sites`; GET is not."""
     from fastapi import HTTPException
 
-    from routers.projects import delete_site_context, fetch_site_context, get_site_context, put_sites
+    from routers.projects import (
+        delete_site_context,
+        fetch_site_context,
+        get_site_context,
+        put_sites,
+    )
     from services import project_locks, site_context as sc
 
     doc = {
         "version": 1,
-        "sites": [{
-            "id": "s1", "name": "S", "buses": [],
-            "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
-            "origin": {"lng": 0.005, "lat": 0.003}, "placements": {},
-        }],
+        "sites": [
+            {
+                "id": "s1",
+                "name": "S",
+                "buses": [],
+                "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
+                "origin": {"lng": 0.005, "lat": 0.003},
+                "placements": {},
+            }
+        ],
     }
     calls = []
-    monkeypatch.setattr(sc, "fetch_context", lambda boundary, **kw: calls.append(boundary) or {"version": 1})
+    monkeypatch.setattr(
+        sc,
+        "fetch_context",
+        lambda boundary, **kw: calls.append(boundary) or {"version": 1},
+    )
     org = _create_org(session_local)
     user_a = _create_user(session_local, email="a@example.com")
     user_b = _create_user(session_local, email="b@example.com")
@@ -776,19 +831,30 @@ def test_site_thumbnail_put_409s_under_a_foreign_lock(session_local):
 
     doc = {
         "version": 1,
-        "sites": [{
-            "id": "s1", "name": "S", "buses": [],
-            "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
-            "origin": {"lng": 0.005, "lat": 0.003}, "placements": {},
-        }],
+        "sites": [
+            {
+                "id": "s1",
+                "name": "S",
+                "buses": [],
+                "boundary": [[0.0, 0.0], [0.01, 0.0], [0.01, 0.01]],
+                "origin": {"lng": 0.005, "lat": 0.003},
+                "placements": {},
+            }
+        ],
     }
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
     def request_with(body: bytes) -> Request:
         async def receive():
             return {"type": "http.request", "body": body, "more_body": False}
-        scope = {"type": "http", "method": "PUT", "path": "/", "query_string": b"",
-                 "headers": [(b"content-type", b"image/png")]}
+
+        scope = {
+            "type": "http",
+            "method": "PUT",
+            "path": "/",
+            "query_string": b"",
+            "headers": [(b"content-type", b"image/png")],
+        }
         return Request(scope, receive)
 
     org = _create_org(session_local)
@@ -803,7 +869,9 @@ def test_site_thumbnail_put_409s_under_a_foreign_lock(session_local):
         put_sites(project.name, doc, db=db, user=a)
         assert project_locks.acquire_lock(db, project.id, user_b.id) is not None
         with pytest.raises(HTTPException) as exc:
-            asyncio.run(put_site_thumbnail(project.name, "s1", request_with(png), db=db, user=a))
+            asyncio.run(
+                put_site_thumbnail(project.name, "s1", request_with(png), db=db, user=a)
+            )
         assert exc.value.status_code == 409
         assert exc.value.detail["error_kind"] == "project_locked"
         # Nothing was written, reads are not gated, and the lock holder is unchanged.

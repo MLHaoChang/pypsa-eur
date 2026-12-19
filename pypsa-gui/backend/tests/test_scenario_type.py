@@ -12,6 +12,7 @@ Three things need pinning and none of them is the column itself:
   * the LEGACY READ path, because a bundle exported before this change still
     carries the tag inline and must import with its category intact.
 """
+
 import importlib.util
 import pathlib
 
@@ -27,6 +28,7 @@ from routers.projects import (
 
 
 # ── the decoder ──────────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize(
     "description, expected",
@@ -53,7 +55,10 @@ def test_split_legacy_tag(description, expected):
 
 
 def test_multiline_description_survives_the_split():
-    assert _split_legacy_tag("[stress] line one\nline two") == ("stress", "line one\nline two")
+    assert _split_legacy_tag("[stress] line one\nline two") == (
+        "stress",
+        "line one\nline two",
+    )
 
 
 def test_meta_prefers_the_explicit_column_over_an_inline_tag():
@@ -72,6 +77,7 @@ def test_meta_falls_back_to_the_inline_tag_for_an_old_bundle():
 
 
 # ── validation at the edge ───────────────────────────────────────────────────
+
 
 def test_scenario_type_is_normalised():
     assert _validated_scenario_type("  STRESS ") == "stress"
@@ -101,13 +107,16 @@ def test_a_still_tagged_description_is_refused_and_says_what_to_send():
 
 
 def test_prose_that_merely_starts_with_a_bracket_is_accepted():
-    assert _reject_legacy_tag("[draft] cut the gas fleet") == "[draft] cut the gas fleet"
+    assert (
+        _reject_legacy_tag("[draft] cut the gas fleet") == "[draft] cut the gas fleet"
+    )
 
 
 # ── the migration ────────────────────────────────────────────────────────────
 # Driven directly against a SQLite table rather than through alembic's runner:
 # the backfill is the part that can silently do nothing, and this exercises the
 # real `upgrade`/`downgrade` bodies against real rows.
+
 
 @pytest.fixture
 def migration_module():
@@ -116,7 +125,9 @@ def migration_module():
     # revision's module name starts with a digit.
     path = (
         pathlib.Path(__file__).resolve().parents[1]
-        / "alembic" / "versions" / "0004_scenario_type.py"
+        / "alembic"
+        / "versions"
+        / "0004_scenario_type.py"
     )
     spec = importlib.util.spec_from_file_location("_mig_0004", path)
     module = importlib.util.module_from_spec(spec)
@@ -131,7 +142,7 @@ def _seed(conn):
     rows = [
         ("a", "[stress] cold winter"),
         ("b", "[scenario]"),
-        ("c", "[draft] cut the gas fleet"),   # prose — must be left alone
+        ("c", "[draft] cut the gas fleet"),  # prose — must be left alone
         ("d", "plain notes"),
         ("e", None),
     ]
@@ -207,9 +218,7 @@ def test_downgrade_restores_the_prefix_before_dropping_the_column(migration_modu
         _run(migration_module, "upgrade", conn)
         _run(migration_module, "downgrade", conn)
         rows = dict(
-            conn.exec_driver_sql(
-                "SELECT id, scenario_description FROM projects"
-            ).all()
+            conn.exec_driver_sql("SELECT id, scenario_description FROM projects").all()
         )
         columns = {
             c[1] for c in conn.exec_driver_sql("PRAGMA table_info(projects)").all()
@@ -237,7 +246,9 @@ def test_downgrade_refuses_to_overflow_the_declared_column_width(migration_modul
             "CREATE TABLE projects (id TEXT PRIMARY KEY, scenario_description TEXT,"
             " scenario_type TEXT)"
         )
-        conn.exec_driver_sql("INSERT INTO projects VALUES ('long', ?, 'stress')", (at_limit,))
+        conn.exec_driver_sql(
+            "INSERT INTO projects VALUES ('long', ?, 'stress')", (at_limit,)
+        )
         conn.exec_driver_sql("INSERT INTO projects VALUES ('short', 'ok', 'stress')")
         _run(migration_module, "downgrade", conn)
         rows = dict(
@@ -245,8 +256,8 @@ def test_downgrade_refuses_to_overflow_the_declared_column_width(migration_modul
         )
 
     assert len(rows["long"]) <= 500
-    assert rows["long"] == at_limit          # the prose is untouched
-    assert rows["short"] == "[stress] ok"    # the ordinary row still round-trips
+    assert rows["long"] == at_limit  # the prose is untouched
+    assert rows["short"] == "[stress] ok"  # the ordinary row still round-trips
 
 
 def test_a_category_the_old_format_cannot_hold_is_dropped_not_mangled(migration_module):
@@ -293,7 +304,11 @@ def test_the_valid_set_names_sensitivity_in_the_refusal():
 
 
 def test_legacy_sensitivity_tag_is_lifted_like_the_others():
-    assert _split_legacy_tag("[sensitivity] capex +20%") == ("sensitivity", "capex +20%")
-    assert _scenario_fields_from_meta(
-        {"scenario_description": "[sensitivity] x"}
-    ) == {"scenario_type": "sensitivity", "scenario_description": "x"}
+    assert _split_legacy_tag("[sensitivity] capex +20%") == (
+        "sensitivity",
+        "capex +20%",
+    )
+    assert _scenario_fields_from_meta({"scenario_description": "[sensitivity] x"}) == {
+        "scenario_type": "sensitivity",
+        "scenario_description": "x",
+    }

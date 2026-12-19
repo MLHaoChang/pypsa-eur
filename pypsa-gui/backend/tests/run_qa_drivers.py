@@ -29,6 +29,7 @@ Usage::
 
 Exit code is 0 only when every driver run exits 0.
 """
+
 from __future__ import annotations
 
 import os
@@ -75,8 +76,7 @@ def main() -> int:
         )
         return 1
 
-    print(f"Running {len(drivers) - len(_EXCLUDED)} qa_*.py drivers "
-          f"from {_BACKEND}\n")
+    print(f"Running {len(drivers) - len(_EXCLUDED)} qa_*.py drivers from {_BACKEND}\n")
     # `qa_phase4_compare` boots its own uvicorn and solves a scenario first, so
     # it is the slow one (~30s). It used to be excluded for needing an operator's
     # server; it self-hosts now.
@@ -93,7 +93,10 @@ def main() -> int:
         started = time.monotonic()
         proc = subprocess.run(
             [sys.executable, str(path)],
-            cwd=_BACKEND, capture_output=True, text=True, env=env,
+            cwd=_BACKEND,
+            capture_output=True,
+            text=True,
+            env=env,
         )
         elapsed = time.monotonic() - started
         ok = proc.returncode == 0
@@ -115,8 +118,10 @@ def main() -> int:
                 if not lines:
                     continue
                 elided = max(0, len(lines) - 40)
-                print(f"        --- {label}"
-                      + (f" (last 40 of {len(lines)} lines)" if elided else ""))
+                print(
+                    f"        --- {label}"
+                    + (f" (last 40 of {len(lines)} lines)" if elided else "")
+                )
                 for line in lines[-40:]:
                     print(f"        | {line}")
 

@@ -9,6 +9,7 @@ Data only until the sensitivities slice (S5): nothing lists or applies them yet.
   the whole reference (id, version, hash) is written; the cheap-battery parts re-derive the
   capital cost through the asset form; the tight connection caps the export at 55 MW.
 """
+
 from __future__ import annotations
 
 import copy
@@ -34,16 +35,30 @@ def test_every_change_passes_the_contracts_rules():
         for ch in case["changes"]:
             assert set(ch) == {"path", "value_type", "old", "new"}
             for side in ("old", "new"):
-                X._validate_change({"path": ch["path"], "value_type": ch["value_type"],
-                                    "value": ch[side]})
+                X._validate_change(
+                    {
+                        "path": ch["path"],
+                        "value_type": ch["value_type"],
+                        "value": ch[side],
+                    }
+                )
             assert ch["old"] != ch["new"]
 
 
 def test_the_shipped_file_is_the_templates_own():
-    assert json.loads((TPL_DIR / TID / T.CASES_FILE).read_text()) == json.loads(json.dumps(DOC))
+    assert json.loads((TPL_DIR / TID / T.CASES_FILE).read_text()) == json.loads(
+        json.dumps(DOC)
+    )
     assert [c["id"] for c in DOC["cases"]] == [
-        "low_price", "cannibalised", "ppa_price_minus_10", "merchant_heavy", "longer_ppa",
-        "cheap_battery", "tight_connection", "faster_degradation"]
+        "low_price",
+        "cannibalised",
+        "ppa_price_minus_10",
+        "merchant_heavy",
+        "longer_ppa",
+        "cheap_battery",
+        "tight_connection",
+        "faster_degradation",
+    ]
 
 
 # ── on a created project ────────────────────────────────────────────────────
@@ -60,7 +75,10 @@ def _resolve(client, path: str):
     if head == "commercial":
         node = client.get("/api/simulation/solver_config").json()["commercial"]
         if rest[0] == "contracts":
-            node, rest = next(c for c in node["contracts"] if c["id"] == rest[1]), rest[2:]
+            node, rest = (
+                next(c for c in node["contracts"] if c["id"] == rest[1]),
+                rest[2:],
+            )
         for k in rest:
             node = node[k]
         return node
@@ -77,18 +95,24 @@ def _resolve(client, path: str):
 T_PATHS = {"Link": "links", "StorageUnit": "storage_units", "Generator": "generators"}
 
 
-def test_every_path_resolves_and_every_old_is_the_projects_value(client, tmp_projects_dir,
-                                                                  bound_ctx):
+def test_every_path_resolves_and_every_old_is_the_projects_value(
+    client, tmp_projects_dir, bound_ctx
+):
     from services import network_lengths
 
     _create(client)
     for cid, ch in CHANGES:
         got = _resolve(client, ch["path"])
-        assert got == pytest.approx(ch["old"]) if ch["value_type"] == "number" \
-            else got == ch["old"], (cid, ch["path"], got)
+        assert (
+            got == pytest.approx(ch["old"])
+            if ch["value_type"] == "number"
+            else got == ch["old"]
+        ), (cid, ch["path"], got)
     with bound_ctx(client):
         project_dir = network_lengths.active_project_dir()
-    assert json.loads((project_dir / T.CASES_FILE).read_text()) == json.loads(json.dumps(DOC))
+    assert json.loads((project_dir / T.CASES_FILE).read_text()) == json.loads(
+        json.dumps(DOC)
+    )
 
 
 def _resolve_ref(series: list[dict], ref: dict, new_id: str) -> dict:
@@ -111,15 +135,22 @@ def test_a_series_change_writes_the_whole_library_reference(client, tmp_projects
         after = _resolve_ref(series, before, ch["new"])
         (entry,) = [s for s in series if s["id"] == ch["new"]]
         assert (after["id"], after["version"], after["hash"]) == (
-            entry["id"], entry["version"], entry["hash"])
-        assert after["hash"] != before["hash"]                 # never the id alone
+            entry["id"],
+            entry["version"],
+            entry["hash"],
+        )
+        assert after["hash"] != before["hash"]  # never the id alone
     with pytest.raises(LookupError):
         _resolve_ref(series, com["export_price_ref"], "no_such_series")
     with pytest.raises(LookupError):
-        _resolve_ref(series + [dict(series[0])], com["export_price_ref"], series[0]["id"])
+        _resolve_ref(
+            series + [dict(series[0])], com["export_price_ref"], series[0]["id"]
+        )
 
 
-def test_the_cheap_battery_rederives_the_capital_cost(client, tmp_projects_dir, bound_ctx):
+def test_the_cheap_battery_rederives_the_capital_cost(
+    client, tmp_projects_dir, bound_ctx
+):
     """Applied through the asset form (S5's route for these attributes): capital_cost after the
     update equals `derive.apply_parts` of the new parts."""
     import pypsa
@@ -129,17 +160,27 @@ def test_the_cheap_battery_rederives_the_capital_cost(client, tmp_projects_dir, 
 
     _create(client)
     (cheap,) = [c for c in DOC["cases"] if c["id"] == "cheap_battery"]
-    row = next(r for r in client.get("/api/network/storage_units").json() if r["name"] == "bess")
+    row = next(
+        r
+        for r in client.get("/api/network/storage_units").json()
+        if r["name"] == "bess"
+    )
     new = {ch["path"].rsplit(".", 1)[1]: ch["new"] for ch in cheap["changes"]}
     body = {k: v for k, v in row.items() if not k.endswith("_opt")} | new
     assert client.put("/api/network/storage_units/bess", json=body).status_code == 200
-    got = next(r for r in client.get("/api/network/storage_units").json() if r["name"] == "bess")
+    got = next(
+        r
+        for r in client.get("/api/network/storage_units").json()
+        if r["name"] == "bess"
+    )
     with bound_ctx(client):
         ref = copy.deepcopy(PyPSAService.get_network())
     rate = float(client.get("/api/simulation/solver_config").json()["discount_rate"])
     ref.storage_units.loc["bess", "capital_cost"] = float("nan")
     derive.apply_parts(ref, "StorageUnit", "bess", new, discount_rate=rate)
-    assert got["capital_cost"] == pytest.approx(float(ref.storage_units.at["bess", "capital_cost"]))
+    assert got["capital_cost"] == pytest.approx(
+        float(ref.storage_units.at["bess", "capital_cost"])
+    )
     assert got["capital_cost"] == pytest.approx(row["capital_cost"] * 0.7, rel=0.05)
     assert isinstance(ref, pypsa.Network)
 

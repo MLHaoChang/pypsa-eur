@@ -5,6 +5,7 @@ they print is a frontend constant that mirrors `MAX_LOOP_SOLVES` in
 one number drift; this pins them equal, the way `brand.theme.test.ts` pins
 the theme tokens.
 """
+
 from __future__ import annotations
 
 import re
@@ -15,8 +16,7 @@ from services.adequacy.coupling import MAX_LOOP_SOLVES
 # One frontend constant since master's merge: `api/simulation.ts` exports it
 # and both loop panels import it.
 _LOOP_PANEL = (
-    Path(__file__).resolve().parents[2]
-    / "frontend" / "src" / "api" / "simulation.ts"
+    Path(__file__).resolve().parents[2] / "frontend" / "src" / "api" / "simulation.ts"
 )
 
 

@@ -15,6 +15,7 @@ hole, minting owner-less trips the fail-closed rule, not minting breaks
 rehydration. All three were answers to "whose is THIS session"; the fix is to
 stop asking that of a session that was never the caller's.
 """
+
 from __future__ import annotations
 
 import json
@@ -28,7 +29,11 @@ from routers import chat as chat_router
 from services import chat_service
 from services.pypsa_service import PyPSAService
 from tests.test_chat_e2e import (
-    FakeAnthropicClient, _FakeFinalMessage, _FakeUsage, _text_block, _text_event,
+    FakeAnthropicClient,
+    _FakeFinalMessage,
+    _FakeUsage,
+    _text_block,
+    _text_event,
 )
 
 ALICE = "11111111-1111-4111-8111-111111111111"
@@ -40,8 +45,13 @@ def _actor(user_id: str):
 
 
 def _turn(session_id: str, text: str, author: str | None) -> dict:
-    rec = {"ts": 1.0, "session_id": session_id, "model": chat_service.DEFAULT_MODEL,
-           "user": text, "assistant": [{"type": "text", "text": "ok"}]}
+    rec = {
+        "ts": 1.0,
+        "session_id": session_id,
+        "model": chat_service.DEFAULT_MODEL,
+        "user": text,
+        "assistant": [{"type": "text", "text": "ok"}],
+    }
     if author is not None:
         rec[chat_service.TURN_AUTHOR_KEY] = author
     return rec
@@ -64,7 +74,8 @@ def server_mode(monkeypatch):
 
 def _history(user_id: str | None) -> dict:
     return chat_router.chat_history(
-        limit=200, actor=_actor(user_id) if user_id else None)
+        limit=200, actor=_actor(user_id) if user_id else None
+    )
 
 
 def test_each_user_gets_their_own_session(project, server_mode):
@@ -112,13 +123,13 @@ def test_a_colleagues_authored_turn_outranks_no_legacy_one(project, server_mode)
 
 
 def test_a_session_registered_to_someone_else_is_neither_returned_nor_rebuilt(
-    project, server_mode,
+    project,
+    server_mode,
 ):
     """Defence in depth: the transcript says Alice, the registry says Bob (a
     forged or legacy record). Handing it back would get Alice a 403; and
     rebuilding it would overwrite Bob's live session from Alice's GET."""
-    bobs, _ = chat_service.get_or_create_session_reporting(
-        "s-x", owner_user_id=BOB)
+    bobs, _ = chat_service.get_or_create_session_reporting("s-x", owner_user_id=BOB)
     bobs.append_history_message({"role": "user", "content": "bob's live context"})
     chat_service.append_turn(project, _turn("s-x", "alice, supposedly", ALICE))
 
@@ -136,10 +147,14 @@ def test_the_author_does_not_reach_the_wire(project, server_mode):
 def test_a_turn_records_its_author(project):
     """The write side — without it, every turn would read as legacy."""
     session = chat_service.ChatSession(owner_user_id=ALICE)
-    client = FakeAnthropicClient([
-        ([_text_event("hi")],
-         _FakeFinalMessage(content=[_text_block("hi")], usage=_FakeUsage())),
-    ])
+    client = FakeAnthropicClient(
+        [
+            (
+                [_text_event("hi")],
+                _FakeFinalMessage(content=[_text_block("hi")], usage=_FakeUsage()),
+            ),
+        ]
+    )
     list(chat_service.run_turn(session, "hello", client=client))
 
     path = chat_service.get_persist_path(project)

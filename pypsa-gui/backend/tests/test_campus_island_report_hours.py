@@ -15,6 +15,7 @@ columns are not the contract's is listed there too, never shown.
 The files here are written by hand, to the contracts' column tuples, so
 each expectation is exact.
 """
+
 import json
 
 import pandas as pd
@@ -42,7 +43,9 @@ def _run_dir(project):
 
 
 def _write(run, fname, columns, rows=()):
-    pd.DataFrame([dict(zip(columns, r)) for r in rows], columns=list(columns)).to_csv(run / fname, index=False)
+    pd.DataFrame([dict(zip(columns, r)) for r in rows], columns=list(columns)).to_csv(
+        run / fname, index=False
+    )
 
 
 def _row(columns, **values):
@@ -54,29 +57,51 @@ def _static(run, flow_rows=(), relay_rows=(), summary=None):
     for name, columns in IH.TABLES:
         rows = {"flow": flow_rows, "relays": relay_rows}.get(name, ())
         _write(run, cs.ISLAND_STATIC_CSV[name], columns, rows)
-    s = {"label": IH.LABEL, "ledger": ["sc: a ledger line", IH.CASE_NOTE],
-         "models": {cs.ISLAND_STATIC_CSV[n]: IH.MODELS[n] for n, _ in IH.TABLES},
-         "island_hours": [[0, 3]], "not_viable_hours": [], "gate_failing_hours": [],
-         "blind_relay_hours": [[0, 3, "islanding", "R1"]], "blind_earth_relay_hours": [],
-         "earth_lost_hours": [], "not_determinable_hours": []}
+    s = {
+        "label": IH.LABEL,
+        "ledger": ["sc: a ledger line", IH.CASE_NOTE],
+        "models": {cs.ISLAND_STATIC_CSV[n]: IH.MODELS[n] for n, _ in IH.TABLES},
+        "island_hours": [[0, 3]],
+        "not_viable_hours": [],
+        "gate_failing_hours": [],
+        "blind_relay_hours": [[0, 3, "islanding", "R1"]],
+        "blind_earth_relay_hours": [],
+        "earth_lost_hours": [],
+        "not_determinable_hours": [],
+    }
     s.update(summary or {})
     (run / cs.ISLAND_STATIC_SUMMARY_JSON).write_text(json.dumps(s))
     return s
 
 
-_FREQ = ((cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS), (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
-         (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS), (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
-         (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS), (cs.FREQ_UPS_CSV, F.UPS_COLUMNS))
+_FREQ = (
+    (cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS),
+    (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS),
+    (cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS),
+    (cs.FREQ_BRIDGE_CSV, F.BRIDGE_COLUMNS),
+    (cs.FREQ_PLANNED_CSV, F.PLANNED_COLUMNS),
+    (cs.FREQ_UPS_CSV, F.UPS_COLUMNS),
+)
 
 
 def _freq(run, e1_rows=(), event_rows=(), summary=None):
     for fname, columns in _FREQ:
-        rows = {cs.FREQ_E1_HOURLY_CSV: e1_rows, cs.FREQ_EVENTS_CSV: event_rows}.get(fname, ())
+        rows = {cs.FREQ_E1_HOURLY_CSV: e1_rows, cs.FREQ_EVENTS_CSV: event_rows}.get(
+            fname, ()
+        )
         _write(run, fname, columns, rows)
-    s = {"label": F.LABEL, "ledger": ["frequency: a ledger line"], "scenarios": ["seamless"],
-         "island_hours": [[0, 3]], "every_hour_e1": True, "failing_hours": [[0, 3]],
-         "bridge_failing_hours": [], "planned_infeasible_hours": [], "e1_failing_hours": [[0, 3], [0, 7]],
-         "e1_failing_not_selected": [[0, 7]]}
+    s = {
+        "label": F.LABEL,
+        "ledger": ["frequency: a ledger line"],
+        "scenarios": ["seamless"],
+        "island_hours": [[0, 3]],
+        "every_hour_e1": True,
+        "failing_hours": [[0, 3]],
+        "bridge_failing_hours": [],
+        "planned_infeasible_hours": [],
+        "e1_failing_hours": [[0, 3], [0, 7]],
+        "e1_failing_not_selected": [[0, 7]],
+    }
     s.update(summary or {})
     (run / cs.FREQ_SUMMARY_JSON).write_text(json.dumps(s))
     return s
@@ -110,56 +135,103 @@ def test_every_static_table_is_shown_with_the_contract_columns_and_its_model(sav
 
 def test_a_static_row_resting_on_an_assumed_input_is_marked(saved):
     cols = IH.FLOW_COLUMNS
-    _static(_run_dir(saved), flow_rows=[
-        _row(cols, period=0, hour=3, viable=True, reason="", df_hz=-0.1, gate_ok=True,
-             assumed="g.droop_pct; bess.i_max_pu"),
-        _row(cols, period=0, hour=5, viable=False, reason="no grid-forming unit", gate_ok=True, assumed=""),
-    ])
+    _static(
+        _run_dir(saved),
+        flow_rows=[
+            _row(
+                cols,
+                period=0,
+                hour=3,
+                viable=True,
+                reason="",
+                df_hz=-0.1,
+                gate_ok=True,
+                assumed="g.droop_pct; bess.i_max_pu",
+            ),
+            _row(
+                cols,
+                period=0,
+                hour=5,
+                viable=False,
+                reason="no grid-forming unit",
+                gate_ok=True,
+                assumed="",
+            ),
+        ],
+    )
     flow = _tables(island_report(saved))["static_flow"]
     assert flow["assumed_rows"] == [0]
     at = {c: i for i, c in enumerate(flow["columns"])}
     assert flow["rows"][0][at["assumed"]] == "g.droop_pct; bess.i_max_pu"
     assert flow["rows"][1][at["viable"]] is False
     assert flow["rows"][1][at["reason"]] == "no grid-forming unit"
-    assert flow["rows"][1][at["df_hz"]] is None             # an empty cell reads as None, not NaN
+    assert flow["rows"][1][at["df_hz"]] is None  # an empty cell reads as None, not NaN
 
 
 def test_a_file_off_the_contract_is_listed_missing_and_not_shown(saved):
     run = _run_dir(saved)
     _static(run)
-    _write(run, cs.ISLAND_STATIC_CSV["relays"], ("period", "hour", "relay"), [(0, 3, "R1")])
+    _write(
+        run, cs.ISLAND_STATIC_CSV["relays"], ("period", "hour", "relay"), [(0, 3, "R1")]
+    )
     report = island_report(saved)
     assert "static_relays" not in _tables(report)
-    assert f"{cs.ISLAND_STATIC_CSV['relays']} (columns differ from the contract)" in report["missing"]
+    assert (
+        f"{cs.ISLAND_STATIC_CSV['relays']} (columns differ from the contract)"
+        in report["missing"]
+    )
     assert "static_flow" in _tables(report)
 
 
-@pytest.mark.parametrize("fname, columns, table", [
-    (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS, "freq_events"),
-    (cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS, "freq_e1_hourly"),
-])
-def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved, fname, columns, table):
+@pytest.mark.parametrize(
+    "fname, columns, table",
+    [
+        (cs.FREQ_EVENTS_CSV, F.EVENT_COLUMNS, "freq_events"),
+        (cs.FREQ_E1_HOURLY_CSV, F.E1_HOURLY_COLUMNS, "freq_e1_hourly"),
+    ],
+)
+def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(
+    saved, fname, columns, table
+):
     # a run made before the trip floor (#269) has no trip_s, which sat next to collapse_s mid-header: it reads as
     # empty, and the report says the run predates the floor so an empty trip_s is not read as "no trip"
     run = _run_dir(saved)
     _freq(run)
     old = [c for c in columns if c != "trip_s"]
-    assert old.index("collapse_s") + 1 < len(old)                      # trip_s was in the middle, not at the end
-    _write(run, fname, old, [_row(old, period=0, hour=3, scenario="seamless", event="E1", ok=False)])
+    assert old.index("collapse_s") + 1 < len(
+        old
+    )  # trip_s was in the middle, not at the end
+    _write(
+        run,
+        fname,
+        old,
+        [_row(old, period=0, hour=3, scenario="seamless", event="E1", ok=False)],
+    )
     report = island_report(saved)
     shown = _tables(report)[table]
-    assert shown["columns"] == list(columns) and not any("columns differ" in m for m in report["missing"])
+    assert shown["columns"] == list(columns) and not any(
+        "columns differ" in m for m in report["missing"]
+    )
     assert shown["rows"][0][list(columns).index("trip_s")] is None
-    assert f"{fname} written before the trip floor: re-run for trip times" in report["missing"]
+    assert (
+        f"{fname} written before the trip floor: re-run for trip times"
+        in report["missing"]
+    )
     # a current file carries no such note, and any other difference is still off the contract
     _freq(run)
     assert not any("trip floor" in m for m in island_report(saved)["missing"])
     _write(run, fname, old[:-1], [])
-    assert f"{fname} (columns differ from the contract)" in island_report(saved)["missing"]
+    assert (
+        f"{fname} (columns differ from the contract)" in island_report(saved)["missing"]
+    )
 
 
-def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(saved):
-    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]})
+def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(
+    saved,
+):
+    _static(
+        _run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]}
+    )
     t = _tables(island_report(saved))["static_summary"]
     assert t["model"] == IH.LABEL
     assert t["columns"] == ["item", "value"]
@@ -189,9 +261,27 @@ def test_every_frequency_table_is_shown_with_the_frequency_model(saved):
 
 def test_the_every_hour_e1_table_holds_its_failing_rows_only(saved):
     cols = F.E1_HOURLY_COLUMNS
-    _freq(_run_dir(saved), e1_rows=[
-        _row(cols, period=0, hour=h, scenario="seamless", event="E1", direction="up", ok=ok, nadir_hz=nadir)
-        for h, ok, nadir in ((1, True, 49.6), (3, False, 47.1), (7, False, 47.3), (9, True, 49.8))])
+    _freq(
+        _run_dir(saved),
+        e1_rows=[
+            _row(
+                cols,
+                period=0,
+                hour=h,
+                scenario="seamless",
+                event="E1",
+                direction="up",
+                ok=ok,
+                nadir_hz=nadir,
+            )
+            for h, ok, nadir in (
+                (1, True, 49.6),
+                (3, False, 47.1),
+                (7, False, 47.3),
+                (9, True, 49.8),
+            )
+        ],
+    )
     t = _tables(island_report(saved))["freq_e1_hourly"]
     at = {c: i for i, c in enumerate(t["columns"])}
     assert [r[at["hour"]] for r in t["rows"]] == [3, 7]
@@ -199,21 +289,38 @@ def test_the_every_hour_e1_table_holds_its_failing_rows_only(saved):
     assert "2 of 4" in t["title"]
 
 
-def test_the_every_hour_e1_table_shows_the_worst_failing_rows_of_a_year(saved, monkeypatch):
+def test_the_every_hour_e1_table_shows_the_worst_failing_rows_of_a_year(
+    saved, monkeypatch
+):
     import services.campus_island_report as R
 
     monkeypatch.setattr(R, "E1_ROWS_SHOWN", 3)
     cols = F.E1_HOURLY_COLUMNS
     worst = {1: 0.1, 3: 0.5, 5: 0.2, 7: float("inf"), 9: 0.3, 11: 0.05}
-    _freq(_run_dir(saved), e1_rows=[
-        _row(cols, period=0, hour=h, scenario="seamless", event="E1", direction="up", ok=h % 2 == 0, nadir_hz=47.0,
-             worst=worst.get(h, 0.0))
-        for h in range(12)])
+    _freq(
+        _run_dir(saved),
+        e1_rows=[
+            _row(
+                cols,
+                period=0,
+                hour=h,
+                scenario="seamless",
+                event="E1",
+                direction="up",
+                ok=h % 2 == 0,
+                nadir_hz=47.0,
+                worst=worst.get(h, 0.0),
+            )
+            for h in range(12)
+        ],
+    )
     t = _tables(island_report(saved))["freq_e1_hourly"]
     at = {c: i for i, c in enumerate(t["columns"])}
     assert [r[at["hour"]] for r in t["rows"]] == [7, 3, 9]
-    assert "6 of 12 rows; the 3 worst by exceedance shown, all of them in the run's campus_freq_e1_hourly.csv" \
+    assert (
+        "6 of 12 rows; the 3 worst by exceedance shown, all of them in the run's campus_freq_e1_hourly.csv"
         in t["title"]
+    )
 
 
 def test_the_frequency_summary_names_what_fails(saved):
@@ -235,7 +342,9 @@ def test_every_table_names_its_group_in_the_plan_order(saved):
     _static(run)
     _freq(run)
     reason = ISLAND_CRITERIA[0][0]
-    pd.DataFrame({"period": [0], "hour": [3], "reasons": [reason]}).to_csv(run / cs.SELECTED_CSV, index=False)
+    pd.DataFrame({"period": [0], "hour": [3], "reasons": [reason]}).to_csv(
+        run / cs.SELECTED_CSV, index=False
+    )
     tables = island_report(saved)["tables"]
     groups = [t["group"] for t in tables]
     order = ["inputs", "study", "hours", "static", "frequency"]
@@ -250,11 +359,26 @@ def test_an_infinite_value_reads_as_inf_text_so_the_payload_is_strict_json(saved
     run = _run_dir(saved)
     _freq(run)
     cols = F.BRIDGE_COLUMNS
-    _write(run, cs.FREQ_BRIDGE_CSV, cols, [_row(cols, period=0, hour=3, scenario="seamless", unit="ups",
-                                                    kind="ups", ok=True, autonomy_s=float("inf"),
-                                                    needed_s=-float("inf"))])
+    _write(
+        run,
+        cs.FREQ_BRIDGE_CSV,
+        cols,
+        [
+            _row(
+                cols,
+                period=0,
+                hour=3,
+                scenario="seamless",
+                unit="ups",
+                kind="ups",
+                ok=True,
+                autonomy_s=float("inf"),
+                needed_s=-float("inf"),
+            )
+        ],
+    )
     report = island_report(saved)
-    json.dumps(report, allow_nan=False)                    # what the route does
+    json.dumps(report, allow_nan=False)  # what the route does
     t = _tables(report)["freq_bridge"]
     at = {c: i for i, c in enumerate(t["columns"])}
     assert t["rows"][0][at["autonomy_s"]] == "inf"
@@ -268,32 +392,90 @@ def test_no_title_model_or_missing_item_carries_an_internal_plan_tag(saved):
     _static(run)
     _freq(run)
     report = island_report(saved)
-    shown = [t["title"] for t in report["tables"]] + [t["model"] for t in report["tables"]] + report["missing"]
+    shown = (
+        [t["title"] for t in report["tables"]]
+        + [t["model"] for t in report["tables"]]
+        + report["missing"]
+    )
     assert not [s for s in shown if re.search(r"\((I\d|Q\d)", s)]
 
 
 # SH 40: a row at an hour whose solved tie is open was not run; its ok is
 # shown as what it means, it is neither a failing nor a passing row.
 
+
 def test_a_tie_open_row_reads_not_applicable_in_the_e1_and_event_tables(saved):
     cols, ecols = F.E1_HOURLY_COLUMNS, F.EVENT_COLUMNS
-    _freq(_run_dir(saved), e1_rows=[
-        _row(cols, period=0, hour=1, scenario="seamless", event="E1", direction="import", ok=None,
-             binding=F.TIE_OPEN_NA),
-        _row(cols, period=0, hour=3, scenario="seamless", event="E1", direction="import", ok=False, nadir_hz=47.1),
-        _row(cols, period=0, hour=5, scenario="seamless", event="E1", direction="import", ok=True, nadir_hz=49.9)],
+    _freq(
+        _run_dir(saved),
+        e1_rows=[
+            _row(
+                cols,
+                period=0,
+                hour=1,
+                scenario="seamless",
+                event="E1",
+                direction="import",
+                ok=None,
+                binding=F.TIE_OPEN_NA,
+            ),
+            _row(
+                cols,
+                period=0,
+                hour=3,
+                scenario="seamless",
+                event="E1",
+                direction="import",
+                ok=False,
+                nadir_hz=47.1,
+            ),
+            _row(
+                cols,
+                period=0,
+                hour=5,
+                scenario="seamless",
+                event="E1",
+                direction="import",
+                ok=True,
+                nadir_hz=49.9,
+            ),
+        ],
         event_rows=[
-        _row(ecols, period=0, hour=1, scenario="seamless", event="E1", ok=None, binding=F.TIE_OPEN_NA),
-        _row(ecols, period=0, hour=1, scenario="seamless", event="E2", ok=True, nadir_hz=49.5)],
-        summary={"tie_open_hours": [[0, 1]], "e1_bridge_note": None})
+            _row(
+                ecols,
+                period=0,
+                hour=1,
+                scenario="seamless",
+                event="E1",
+                ok=None,
+                binding=F.TIE_OPEN_NA,
+            ),
+            _row(
+                ecols,
+                period=0,
+                hour=1,
+                scenario="seamless",
+                event="E2",
+                ok=True,
+                nadir_hz=49.5,
+            ),
+        ],
+        summary={"tie_open_hours": [[0, 1]], "e1_bridge_note": None},
+    )
     tables = _tables(island_report(saved))
     t = tables["freq_e1_hourly"]
     at = {c: i for i, c in enumerate(t["columns"])}
-    assert [(r[at["hour"]], r[at["ok"]]) for r in t["rows"]] == [(3, False), (1, "not applicable: tie open")]
+    assert [(r[at["hour"]], r[at["ok"]]) for r in t["rows"]] == [
+        (3, False),
+        (1, "not applicable: tie open"),
+    ]
     assert "1 of 3 rows; 1 not applicable: tie open, not judged" in t["title"]
     ev = tables["freq_events"]
     at = {c: i for i, c in enumerate(ev["columns"])}
-    assert [(r[at["event"]], r[at["ok"]]) for r in ev["rows"]] == [("E1", "not applicable: tie open"), ("E2", True)]
+    assert [(r[at["event"]], r[at["ok"]]) for r in ev["rows"]] == [
+        ("E1", "not applicable: tie open"),
+        ("E2", True),
+    ]
     rows = {r[0]: r[1] for r in tables["freq_summary"]["rows"] if r[0] != "ledger"}
     assert rows["tie_open_hours"] == "p0 h1"
 
@@ -301,7 +483,11 @@ def test_a_tie_open_row_reads_not_applicable_in_the_e1_and_event_tables(saved):
 def test_every_island_hour_tie_open_is_said_in_the_frequency_summary(saved):
     note = "not evaluated (tie open on every island hour)"
     _freq(_run_dir(saved), summary={"tie_open_hours": [[0, 3]], "e1_bridge_note": note})
-    rows = {r[0]: r[1] for r in _tables(island_report(saved))["freq_summary"]["rows"] if r[0] != "ledger"}
+    rows = {
+        r[0]: r[1]
+        for r in _tables(island_report(saved))["freq_summary"]["rows"]
+        if r[0] != "ledger"
+    }
     assert rows["e1_bridge_note"] == note
 
 
@@ -312,12 +498,16 @@ def test_a_frequency_summary_from_before_the_tie_state_shows_no_tie_rows(saved):
 
 
 #: GK A R3: the text a load flow's CSV carries in ``cable_r_basis`` once a cable has r_basis.
-CABLE_R_BASIS = ("conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
-                 "upper bound at light load")
+CABLE_R_BASIS = (
+    "conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
+    "upper bound at light load"
+)
 #: ... and the sentence the report shows for it (house style).
-CABLE_R_SENTENCE = ("Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin "
-                    "effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the "
-                    "losses and voltage drop are an upper bound.")
+CABLE_R_SENTENCE = (
+    "Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin "
+    "effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the "
+    "losses and voltage drop are an upper bound."
+)
 
 
 def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(saved):
@@ -325,7 +515,14 @@ def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(save
     table without it gets no key, and a non-flow table with it stays off the contract."""
     run = _run_dir(saved)
     cols = IH.FLOW_COLUMNS
-    _static(run, flow_rows=[_row(cols, period=0, hour=3, viable=True, reason="", gate_ok=True, assumed="")])
+    _static(
+        run,
+        flow_rows=[
+            _row(
+                cols, period=0, hour=3, viable=True, reason="", gate_ok=True, assumed=""
+            )
+        ],
+    )
     plain = _tables(island_report(saved))
     assert not [t["id"] for t in plain.values() if "cable_r_basis" in t]
     for name in ("flow", "flow_units", "flow_bus", "flow_branch", "sc"):
@@ -336,13 +533,24 @@ def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(save
     tables = _tables(report)
     flow = tables["static_flow"]
     assert flow["cable_r_basis"] == CABLE_R_SENTENCE
-    assert flow["columns"] == list(cols) and flow["rows"] == plain["static_flow"]["rows"]
+    assert (
+        flow["columns"] == list(cols) and flow["rows"] == plain["static_flow"]["rows"]
+    )
     # a header-only flow table has no sentence to show
-    assert all("cable_r_basis" not in tables[f"static_{n}"] for n in ("flow_units", "flow_bus", "flow_branch"))
+    assert all(
+        "cable_r_basis" not in tables[f"static_{n}"]
+        for n in ("flow_units", "flow_bus", "flow_branch")
+    )
     assert "static_sc" not in tables
-    assert f"{cs.ISLAND_STATIC_CSV['sc']} (columns differ from the contract)" in report["missing"]
-    assert not any(cs.ISLAND_STATIC_CSV[n] in m for n in ("flow", "flow_units", "flow_bus", "flow_branch")
-                   for m in report["missing"])
+    assert (
+        f"{cs.ISLAND_STATIC_CSV['sc']} (columns differ from the contract)"
+        in report["missing"]
+    )
+    assert not any(
+        cs.ISLAND_STATIC_CSV[n] in m
+        for n in ("flow", "flow_units", "flow_bus", "flow_branch")
+        for m in report["missing"]
+    )
 
 
 def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved):
@@ -350,9 +558,23 @@ def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved
     basis through as ``cable_r_basis``; another frequency table with it stays off the contract."""
     run = _run_dir(saved)
     _freq(run)
-    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
-           [_row(F.LOSSES_COLUMNS, period=0, hour=3, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
-                 import_lossless_mw=0.5, losses_mw=0.02)])
+    _write(
+        run,
+        cs.FREQ_LOSSES_CSV,
+        F.LOSSES_COLUMNS,
+        [
+            _row(
+                F.LOSSES_COLUMNS,
+                period=0,
+                hour=3,
+                i4_viable=True,
+                i4_reason="",
+                dp_ac_mw=1.0,
+                import_lossless_mw=0.5,
+                losses_mw=0.02,
+            )
+        ],
+    )
     plain = _tables(island_report(saved))
     assert "cable_r_basis" not in plain["freq_losses"]
     for fname in (cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV):
@@ -362,16 +584,22 @@ def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved
     tables = _tables(report)
     losses = tables["freq_losses"]
     assert losses["cable_r_basis"] == CABLE_R_SENTENCE
-    assert losses["columns"] == list(F.LOSSES_COLUMNS) and losses["rows"] == plain["freq_losses"]["rows"]
+    assert (
+        losses["columns"] == list(F.LOSSES_COLUMNS)
+        and losses["rows"] == plain["freq_losses"]["rows"]
+    )
     assert "freq_bridge" not in tables
-    assert f"{cs.FREQ_BRIDGE_CSV} (columns differ from the contract)" in report["missing"]
-
+    assert (
+        f"{cs.FREQ_BRIDGE_CSV} (columns differ from the contract)" in report["missing"]
+    )
 
 
 #: GK A W1: a basis text stored before a wording change, which ``display_note`` does not read.
 OLD_CABLE_R_BASIS = "conductor R at 90 °C (assumed), AC 50 Hz; upper bound"
 #: ... and the line the report shows for any such text (UX 2: no raw string, no file the app cannot give).
-CABLE_R_UNREAD = "Cable resistance basis: this run recorded it in a form this version cannot show."
+CABLE_R_UNREAD = (
+    "Cable resistance basis: this run recorded it in a form this version cannot show."
+)
 CABLE_R_SENTENCE_60 = CABLE_R_SENTENCE.replace("50 Hz", "60 Hz")
 
 
@@ -379,9 +607,24 @@ def _losses_basis(saved, cells):
     """The losses table's basis line for a losses file whose rows carry ``cells``."""
     run = _run_dir(saved)
     _freq(run)
-    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
-           [_row(F.LOSSES_COLUMNS, period=0, hour=h, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
-                 import_lossless_mw=0.5, losses_mw=0.02) for h in range(len(cells))])
+    _write(
+        run,
+        cs.FREQ_LOSSES_CSV,
+        F.LOSSES_COLUMNS,
+        [
+            _row(
+                F.LOSSES_COLUMNS,
+                period=0,
+                hour=h,
+                i4_viable=True,
+                i4_reason="",
+                dp_ac_mw=1.0,
+                import_lossless_mw=0.5,
+                losses_mw=0.02,
+            )
+            for h in range(len(cells))
+        ],
+    )
     path = run / cs.FREQ_LOSSES_CSV
     pd.read_csv(path).assign(cable_r_basis=cells).to_csv(path, index=False)
     return _tables(island_report(saved))["freq_losses"].get("cable_r_basis")
@@ -391,31 +634,67 @@ def test_a_recorded_cable_r_basis_the_version_does_not_read_keeps_a_plain_line(s
     """LG-05 (GK A W1): a stored run keeps its basis line after a wording change,
     and the raw string never reaches the card."""
     run = _run_dir(saved)
-    _static(run, flow_rows=[_row(IH.FLOW_COLUMNS, period=0, hour=3, viable=True, reason="", gate_ok=True,
-                                 assumed="")])
+    _static(
+        run,
+        flow_rows=[
+            _row(
+                IH.FLOW_COLUMNS,
+                period=0,
+                hour=3,
+                viable=True,
+                reason="",
+                gate_ok=True,
+                assumed="",
+            )
+        ],
+    )
     path = run / cs.ISLAND_STATIC_CSV["flow"]
     pd.read_csv(path).assign(cable_r_basis=OLD_CABLE_R_BASIS).to_csv(path, index=False)
-    assert _tables(island_report(saved))["static_flow"]["cable_r_basis"] == CABLE_R_UNREAD
+    assert (
+        _tables(island_report(saved))["static_flow"]["cable_r_basis"] == CABLE_R_UNREAD
+    )
 
 
-def test_a_losses_file_mixing_50_and_60_hz_shows_both_sentences_in_first_seen_order(saved):
+def test_a_losses_file_mixing_50_and_60_hz_shows_both_sentences_in_first_seen_order(
+    saved,
+):
     """LG-05 (GK A W1, N2): each recorded text reads on its own, once, in the order first seen."""
-    assert _losses_basis(saved, [CABLE_R_BASIS.replace("50 Hz", "60 Hz"), CABLE_R_BASIS,
-                                 CABLE_R_BASIS.replace("50 Hz", "60 Hz")]) == f"{CABLE_R_SENTENCE_60} {CABLE_R_SENTENCE}"
+    assert (
+        _losses_basis(
+            saved,
+            [
+                CABLE_R_BASIS.replace("50 Hz", "60 Hz"),
+                CABLE_R_BASIS,
+                CABLE_R_BASIS.replace("50 Hz", "60 Hz"),
+            ],
+        )
+        == f"{CABLE_R_SENTENCE_60} {CABLE_R_SENTENCE}"
+    )
 
 
-def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_plain_line(saved):
+def test_a_losses_file_mixing_read_and_unread_texts_shows_the_sentences_and_the_plain_line(
+    saved,
+):
     """LG-05 (GK A W1): an unread text beside read ones still adds the plain line, once."""
-    assert _losses_basis(saved, [CABLE_R_BASIS, OLD_CABLE_R_BASIS, CABLE_R_BASIS.replace("50 Hz", "60 Hz"),
-                                 "another old wording"]) == " ".join(
-        [CABLE_R_SENTENCE, CABLE_R_SENTENCE_60, CABLE_R_UNREAD])
+    assert _losses_basis(
+        saved,
+        [
+            CABLE_R_BASIS,
+            OLD_CABLE_R_BASIS,
+            CABLE_R_BASIS.replace("50 Hz", "60 Hz"),
+            "another old wording",
+        ],
+    ) == " ".join([CABLE_R_SENTENCE, CABLE_R_SENTENCE_60, CABLE_R_UNREAD])
 
 
-@pytest.mark.parametrize("cells, line", [
-    ([None, "  "], None),                                 # empty and whitespace-only cells hold no text
-    ([None, CABLE_R_BASIS], CABLE_R_SENTENCE),
-    ([7, None], CABLE_R_UNREAD),                          # a non-string value is a text it does not read
-])
+@pytest.mark.parametrize(
+    "cells, line",
+    [
+        ([None, "  "], None),  # empty and whitespace-only cells hold no text
+        ([None, CABLE_R_BASIS], CABLE_R_SENTENCE),
+        ([7, None], CABLE_R_UNREAD),  # a non-string value is a text it does not read
+    ],
+)
 def test_only_an_empty_basis_cell_counts_as_no_basis(saved, cells, line):
     """LG-05 (GK A W1): only an empty cell is no basis; any other value is shown."""
     assert _losses_basis(saved, cells) == line

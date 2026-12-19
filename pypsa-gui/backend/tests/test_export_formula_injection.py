@@ -207,8 +207,23 @@ def test_a_legacy_sheet_workbook_strips_only_the_escape_quote(client, session_ct
 
 @pytest.mark.parametrize(
     "raw",
-    ["=1+1", "+1+cmd", "-2+3+cmd", "@SUM(A1)", "\t=1", "\r=1", "=", "-",
-     "-5", "+3.2", "plain", "", 7, -3.5, None],
+    [
+        "=1+1",
+        "+1+cmd",
+        "-2+3+cmd",
+        "@SUM(A1)",
+        "\t=1",
+        "\r=1",
+        "=",
+        "-",
+        "-5",
+        "+3.2",
+        "plain",
+        "",
+        7,
+        -3.5,
+        None,
+    ],
 )
 def test_chat_csv_cell_escapes_like_the_io_export(raw):
     from services.chat_tools import _inert_csv_cell
@@ -231,11 +246,15 @@ def _use_network(monkeypatch, rio, n):
     monkeypatch.setattr(rio.PyPSAService, "get_network", staticmethod(lambda: n))
     # AA 39: the exports read the network through the context's write epoch.
     ctx = SimpleNamespace(network=n, write_epoch=WriteEpoch())
-    monkeypatch.setattr(rio.PyPSAService, "get_active_context", staticmethod(lambda: ctx))
+    monkeypatch.setattr(
+        rio.PyPSAService, "get_active_context", staticmethod(lambda: ctx)
+    )
     monkeypatch.setattr(rio.change_log_service, "log", lambda *a, **k: None)
 
 
-def test_excel_export_real_child_round_trips_escaping_and_leaves_no_temp(monkeypatch, tmp_path):
+def test_excel_export_real_child_round_trips_escaping_and_leaves_no_temp(
+    monkeypatch, tmp_path
+):
     """Issue 09: the real spawn child writes the workbook; EXPORT-INJECT-1 still holds."""
     import tempfile
 
@@ -245,7 +264,13 @@ def test_excel_export_real_child_round_trips_escaping_and_leaves_no_temp(monkeyp
     r = client.get("/export/excel")
     assert r.status_code == 200
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
-    cells = {str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None}
+    cells = {
+        str(c.value)
+        for ws in wb
+        for row in ws.iter_rows()
+        for c in row
+        if c.value is not None
+    }
     assert "'" + BAD in cells and BAD not in cells
     assert list(tmp_path.iterdir()) == []
 
@@ -261,19 +286,32 @@ def test_excel_child_failure_paths(monkeypatch, tmp_path, caplog):
 
     from tests import _excel_child_stubs as stubs
 
-    for target, kind in ((stubs.raises, "excel_export_failed"), (stubs.exits, "excel_export_failed")):
+    for target, kind in (
+        (stubs.raises, "excel_export_failed"),
+        (stubs.exits, "excel_export_failed"),
+    ):
         monkeypatch.setattr(rio, "_excel_child", target)
         r = client.get("/export/excel")
         assert r.status_code == 500
         d = r.json()["detail"]
-        assert d["error_kind"] == kind and "Traceback" not in d["message"] and "boom" not in d["message"]
+        assert (
+            d["error_kind"] == kind
+            and "Traceback" not in d["message"]
+            and "boom" not in d["message"]
+        )
     assert "boom" in caplog.text
     monkeypatch.setattr(rio, "_excel_child", stubs.hangs)
     monkeypatch.setattr(rio, "EXCEL_EXPORT_SECONDS", 1.0)
     r = client.get("/export/excel")
     d = r.json()["detail"]
-    assert r.status_code == 500 and d["error_kind"] == "excel_export_timeout" and "1 s" in d["message"]
-    assert [c for c in multiprocessing.active_children() if c.name == "excel-export"] == []
+    assert (
+        r.status_code == 500
+        and d["error_kind"] == "excel_export_timeout"
+        and "1 s" in d["message"]
+    )
+    assert [
+        c for c in multiprocessing.active_children() if c.name == "excel-export"
+    ] == []
     assert list(tmp_path.iterdir()) == []
 
 

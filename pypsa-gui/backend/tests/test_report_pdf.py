@@ -9,6 +9,7 @@ container's `soffice` cannot load a `.docx` (a known limitation), so the
 success path is pinned with a fake that writes the `.pdf` the real binary
 would, and the failure path with a fake that exits non-zero.
 """
+
 from __future__ import annotations
 
 import subprocess
@@ -19,8 +20,13 @@ import pytest
 from services.reports import pdf
 
 
-def _fake_run(*, returncode: int = 0, stderr: str = "", write: bool = True,
-              payload: bytes = b"%PDF-1.4\n%fake\n"):
+def _fake_run(
+    *,
+    returncode: int = 0,
+    stderr: str = "",
+    write: bool = True,
+    payload: bytes = b"%PDF-1.4\n%fake\n",
+):
     calls: list[dict] = []
 
     def run(args, **kwargs):
@@ -39,11 +45,17 @@ def _fake_run(*, returncode: int = 0, stderr: str = "", write: bool = True,
 def test_pdf_available_follows_which(monkeypatch):
     monkeypatch.setattr(pdf.shutil, "which", lambda cmd: None)
     assert pdf.pdf_available() is False and pdf.soffice_binary() is None
-    monkeypatch.setattr(pdf.shutil, "which",
-                        lambda cmd: "/usr/bin/soffice" if cmd == "soffice" else None)
+    monkeypatch.setattr(
+        pdf.shutil,
+        "which",
+        lambda cmd: "/usr/bin/soffice" if cmd == "soffice" else None,
+    )
     assert pdf.pdf_available() is True and pdf.soffice_binary() == "/usr/bin/soffice"
-    monkeypatch.setattr(pdf.shutil, "which",
-                        lambda cmd: "/opt/libreoffice" if cmd == "libreoffice" else None)
+    monkeypatch.setattr(
+        pdf.shutil,
+        "which",
+        lambda cmd: "/opt/libreoffice" if cmd == "libreoffice" else None,
+    )
     assert pdf.pdf_available() is True and pdf.soffice_binary() == "/opt/libreoffice"
 
 
@@ -60,13 +72,18 @@ def test_convert_runs_headless_and_returns_the_pdf_bytes(monkeypatch):
     assert "--outdir" in args and args[-1].endswith(".docx")
     assert call.get("capture_output") is True and call.get("timeout")
     # The temporary directory is gone afterwards.
-    assert not Path(args[-1]).exists() and not Path(args[args.index("--outdir") + 1]).exists()
+    assert (
+        not Path(args[-1]).exists()
+        and not Path(args[args.index("--outdir") + 1]).exists()
+    )
 
 
 def test_convert_raises_with_the_stderr_head_on_a_non_zero_exit(monkeypatch):
     monkeypatch.setattr(pdf.shutil, "which", lambda cmd: "/usr/bin/soffice")
     noisy = "Error: source file could not be loaded\n" + "x" * 2000
-    monkeypatch.setattr(pdf.subprocess, "run", _fake_run(returncode=1, stderr=noisy, write=False))
+    monkeypatch.setattr(
+        pdf.subprocess, "run", _fake_run(returncode=1, stderr=noisy, write=False)
+    )
     with pytest.raises(pdf.PdfConversionError) as exc:
         pdf.convert_docx_to_pdf(b"PK\x03\x04")
     msg = str(exc.value)
@@ -88,8 +105,12 @@ def test_the_error_line_on_stdout_leads_the_reason(monkeypatch):
 
     def run(args, **kwargs):
         return subprocess.CompletedProcess(
-            args, 0, stdout="Error: source file could not be loaded\n",
-            stderr="Warning: failed to launch javaldx - java may not function correctly\n")
+            args,
+            0,
+            stdout="Error: source file could not be loaded\n",
+            stderr="Warning: failed to launch javaldx - java may not function correctly\n",
+        )
+
     monkeypatch.setattr(pdf.subprocess, "run", run)
     with pytest.raises(pdf.PdfConversionError) as exc:
         pdf.convert_docx_to_pdf(b"PK\x03\x04")
@@ -107,6 +128,7 @@ def test_convert_raises_when_soffice_is_not_on_path_or_times_out(monkeypatch):
 
     def slow(args, **kwargs):
         raise subprocess.TimeoutExpired(args, kwargs.get("timeout", 0))
+
     monkeypatch.setattr(pdf.subprocess, "run", slow)
     with pytest.raises(pdf.PdfConversionError) as exc:
         pdf.convert_docx_to_pdf(b"PK\x03\x04", timeout=1)
@@ -125,11 +147,22 @@ def test_the_real_binary_answers_pdf_bytes_or_a_conversion_error():
     from services.reports.docx_writer import render_document_docx
 
     doc = ReportDocument(
-        report_id="0123456789abcdef", version=1, title="PDF probe",
-        created_at="2026-09-29T00:00:00+00:00", evidence_hash="0" * 64,
+        report_id="0123456789abcdef",
+        version=1,
+        title="PDF probe",
+        created_at="2026-09-29T00:00:00+00:00",
+        evidence_hash="0" * 64,
         mode="evidence_only",
-        sections=[Section(section_id="s", heading="S", source="code", status="ok",
-                          blocks=[Paragraph(md="One line.")])])
+        sections=[
+            Section(
+                section_id="s",
+                heading="S",
+                source="code",
+                status="ok",
+                blocks=[Paragraph(md="One line.")],
+            )
+        ],
+    )
     blob = render_document_docx(doc, figure_bytes={})
     try:
         out = pdf.convert_docx_to_pdf(blob, timeout=180)

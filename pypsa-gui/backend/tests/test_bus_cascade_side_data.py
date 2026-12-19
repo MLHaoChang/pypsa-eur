@@ -16,6 +16,7 @@ by the solver for an asset that no longer exists.
 These tests pin the cleanup on the cascade path and, as a control, on the
 plain path it was supposed to match.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -50,7 +51,10 @@ def _seed_side_data(n) -> None:
         _user_ts[("generators", "p_max_pu", "G")] = pd.Series(0.5, index=n.snapshots)
         _user_ts[("loads", "p_set", "L")] = pd.Series(50.0, index=n.snapshots)
     vintage_service.set_bounds_for_asset(
-        n, "Generator", "G", {2030: {"p_nom_min": 10.0, "p_nom_max": 200.0}},
+        n,
+        "Generator",
+        "G",
+        {2030: {"p_nom_min": 10.0, "p_nom_max": 200.0}},
     )
 
 

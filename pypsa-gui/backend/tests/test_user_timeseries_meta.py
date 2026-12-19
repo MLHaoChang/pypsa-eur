@@ -14,6 +14,7 @@ version — in a store parallel to `_user_ts`, keyed identically
   * stay per-project — the tenancy property the series store already pins
     (``tests/test_user_ts_tenancy.py``).
 """
+
 from __future__ import annotations
 
 import json
@@ -168,7 +169,7 @@ def test_explicit_store_pairs_with_its_owner_by_identity():
     assert payload["$meta"]["generators"]["p_max_pu"]["Solar"] == META
     _restore_user_ts({})
     assert dict(_user_ts_meta) == {}
-    _restore_user_ts(payload, store=ctx.user_ts)     # no meta_store passed
+    _restore_user_ts(payload, store=ctx.user_ts)  # no meta_store passed
     assert dict(_user_ts_meta) == {KEY: META}
 
 

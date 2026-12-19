@@ -8,6 +8,7 @@ P3 the impedance rescale card, P4 the destructive reset unbinding the acting
 session as the route does, P5 the upstream timeouts staying inside the
 per-tool deadline, P6 a non-member caller getting the route's refusal.
 """
+
 from __future__ import annotations
 
 import functools
@@ -29,7 +30,11 @@ TOOLS = {
     "set_project_sites": "write",
     "fetch_site_context": "write",
 }
-NETWORK_EDITS = {"derive_lengths_from_geometry", "rescale_line_impedances", "reset_network"}
+NETWORK_EDITS = {
+    "derive_lengths_from_geometry",
+    "rescale_line_impedances",
+    "reset_network",
+}
 
 
 @pytest.fixture
@@ -44,7 +49,17 @@ def grid(install_network):
     n = pypsa.Network()
     for bus in ("B1", "B2"):
         n.add("Bus", bus, v_nom=110)
-    n.add("Line", "L1", bus0="B1", bus1="B2", r=0.1, x=12.1, b=0.0002, s_nom=300, length=10)
+    n.add(
+        "Line",
+        "L1",
+        bus0="B1",
+        bus1="B2",
+        r=0.1,
+        x=12.1,
+        b=0.0002,
+        s_nom=300,
+        length=10,
+    )
     install_network(n, name=None)
     return n
 
@@ -83,8 +98,11 @@ def test_the_network_edits_are_lock_gated_and_undo_captured_like_the_middleware(
     gated = chat_tools._lock_gated_tool_names()
     for name in TOOLS:
         ((method, path),) = catalogue.TOOL_ROUTES[name][:1]
-        middleware_snapshots = (method != "GET" and path.startswith(main._UNDO_PREFIXES)
-                                and path not in main._UNDO_EXCLUDE)
+        middleware_snapshots = (
+            method != "GET"
+            and path.startswith(main._UNDO_PREFIXES)
+            and path not in main._UNDO_EXCLUDE
+        )
         assert (name in chat_tools.UNDO_CAPTURED_TOOLS) == middleware_snapshots, name
         assert (name in gated) == (name in NETWORK_EDITS), name
         assert catalogue.tool_edits_network(name) == (name in NETWORK_EDITS), name
@@ -92,19 +110,26 @@ def test_the_network_edits_are_lock_gated_and_undo_captured_like_the_middleware(
 
 
 def test_the_view_enum_lists_exactly_the_routed_views():
-    props = next(t for t in catalogue.TOOLS if t["name"] == "get_asset_reference")["input_schema"]["properties"]
+    props = next(t for t in catalogue.TOOLS if t["name"] == "get_asset_reference")[
+        "input_schema"
+    ]["properties"]
     assert props["view"]["enum"] == list(chat_tools._ASSET_REFERENCE_VIEWS)
-    assert len(catalogue.TOOL_ROUTES["get_asset_reference"]) == len(chat_tools._ASSET_REFERENCE_VIEWS)
+    assert len(catalogue.TOOL_ROUTES["get_asset_reference"]) == len(
+        chat_tools._ASSET_REFERENCE_VIEWS
+    )
 
 
 # ── asset reference ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("view, handler, args", [
-    ("asset_costs", "get_asset_costs", ()),
-    ("asset_schema", "get_asset_schema", ("Generator",)),
-    ("attribute_catalog", "get_attribute_catalog", ("Generator",)),
-])
+@pytest.mark.parametrize(
+    "view, handler, args",
+    [
+        ("asset_costs", "get_asset_costs", ()),
+        ("asset_schema", "get_asset_schema", ("Generator",)),
+        ("attribute_catalog", "get_attribute_catalog", ("Generator",)),
+    ],
+)
 def test_each_view_reaches_its_route(monkeypatch, view, handler, args):
     from routers import network as R
 
@@ -116,10 +141,15 @@ def test_each_view_reaches_its_route(monkeypatch, view, handler, args):
 
 def test_the_real_asset_reads_and_their_refusals(grid):
     assert "assets" in chat_tools.get_asset_reference("asset_costs")
-    assert chat_tools.get_asset_reference("attribute_catalog", "Line")["component"] == "Line"
+    assert (
+        chat_tools.get_asset_reference("attribute_catalog", "Line")["component"]
+        == "Line"
+    )
     assert chat_tools.get_asset_reference("asset_schema", "Line")
-    for call in (lambda: chat_tools.get_asset_reference("everything"),
-                 lambda: chat_tools.get_asset_reference("asset_schema")):
+    for call in (
+        lambda: chat_tools.get_asset_reference("everything"),
+        lambda: chat_tools.get_asset_reference("asset_schema"),
+    ):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.detail["error_kind"] == "invalid_tool_args"
@@ -142,12 +172,15 @@ def test_geocode_passes_the_query_and_the_routes_refusals(monkeypatch):
     from services import geocode
 
     seen: list[str] = []
-    monkeypatch.setattr(geocode, "search", lambda q: seen.append(q) or [{"lat": 1.0, "lon": 2.0}])
+    monkeypatch.setattr(
+        geocode, "search", lambda q: seen.append(q) or [{"lat": 1.0, "lon": 2.0}]
+    )
     assert chat_tools.geocode_place("  Berlin  ") == [{"lat": 1.0, "lon": 2.0}]
     assert seen == ["Berlin"]
 
     def unset(q):
         raise geocode.GeocoderUnset("No geocoder is configured.")
+
     monkeypatch.setattr(geocode, "search", unset)
     with pytest.raises(HTTPException) as exc:
         chat_tools.geocode_place("Berlin")
@@ -188,23 +221,36 @@ def test_the_rescale_card_shows_each_lines_old_and_new_values(grid):
 def test_the_rescale_writes_exactly_the_values_sent_and_never_defaults(grid):
     from services.pypsa_service import PyPSAService
 
-    out = chat_tools.rescale_line_impedances([{"name": "L1", "r": 0.2, "x": 24.2, "b": 0.0004}])
+    out = chat_tools.rescale_line_impedances(
+        [{"name": "L1", "r": 0.2, "x": 24.2, "b": 0.0004}]
+    )
     assert out == {"updated": 1, "skipped": []}
     line = PyPSAService.get_network().lines.loc["L1"]
-    assert (line.r, line.x, line.b) == (pytest.approx(0.2), pytest.approx(24.2), pytest.approx(0.0004))
-    with pytest.raises(HTTPException) as exc:  # ImpedanceRescaleRequest: no defaulted value
+    assert (line.r, line.x, line.b) == (
+        pytest.approx(0.2),
+        pytest.approx(24.2),
+        pytest.approx(0.0004),
+    )
+    with pytest.raises(
+        HTTPException
+    ) as exc:  # ImpedanceRescaleRequest: no defaulted value
         chat_tools.rescale_line_impedances([{"name": "L1", "r": 0.3}])
     assert exc.value.status_code == 422
     with pytest.raises(HTTPException) as exc:
-        edit_card.preview("rescale_line_impedances", {"lines": [{"name": "L1", "r": 0.3}]},
-                          with_state=False)
+        edit_card.preview(
+            "rescale_line_impedances",
+            {"lines": [{"name": "L1", "r": 0.3}]},
+            with_state=False,
+        )
     assert exc.value.detail["error_kind"] == "invalid_edit_value"
 
 
 # ── reset (P4) ──────────────────────────────────────────────────────────────
 
 
-def test_a_chat_reset_unbinds_the_acting_session_as_the_route_does(client, api_project, _auth_db):
+def test_a_chat_reset_unbinds_the_acting_session_as_the_route_does(
+    client, api_project, _auth_db
+):
     from services.auth_service import resolve_session_row
     from settings import get_settings
 
@@ -238,7 +284,9 @@ def test_reset_needs_an_acting_user():
 # ── project sites ───────────────────────────────────────────────────────────
 
 
-def test_the_site_document_round_trips_and_a_missing_context_is_404(client, api_project):
+def test_the_site_document_round_trips_and_a_missing_context_is_404(
+    client, api_project
+):
     name = api_project("b1-sites")
     doc = chat_tools.get_project_sites(name)["sites"]
     assert chat_tools.set_project_sites(name, doc) is not None
@@ -261,11 +309,15 @@ def test_fetch_site_context_reaches_its_route(client, api_project, monkeypatch):
     assert calls == [("fetch_site_context", (name, "s1"))]
 
 
-@pytest.mark.parametrize("call", [
-    lambda p: chat_tools.get_project_sites(p),
-    lambda p: chat_tools.set_project_sites(p, {}),
-    lambda p: chat_tools.fetch_site_context(p, "s1"),
-], ids=["get_project_sites", "set_project_sites", "fetch_site_context"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda p: chat_tools.get_project_sites(p),
+        lambda p: chat_tools.set_project_sites(p, {}),
+        lambda p: chat_tools.fetch_site_context(p, "s1"),
+    ],
+    ids=["get_project_sites", "set_project_sites", "fetch_site_context"],
+)
 def test_a_non_member_gets_the_routes_refusal(client, api_project, call, request):
     name = api_project("b1-sites-acl")
     request.getfixturevalue("outsider")

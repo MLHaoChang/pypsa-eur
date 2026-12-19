@@ -12,6 +12,7 @@ break, 4 TOC field, 5/7/9/11 Heading 1 ("1 Executive Summary",
 "5 Lorem ipsum"; ``body_start_index == 5``; header "ACME Energy
 Consulting", footer "Confidential".
 """
+
 from __future__ import annotations
 
 import copy
@@ -55,12 +56,17 @@ from services.reports.template_untagged import (
 )
 
 _BUILD = Path(__file__).resolve().parent / "fixtures" / "report_templates" / "_build.py"
-_BASE = {"model": "test-model", "max_tokens": 1024,
-         "system_blocks": prompts.system_blocks()}
+_BASE = {
+    "model": "test-model",
+    "max_tokens": 1024,
+    "system_blocks": prompts.system_blocks(),
+}
 
 
 def _load_builder():
-    spec = importlib.util.spec_from_file_location("report_template_fixtures_wp10", _BUILD)
+    spec = importlib.util.spec_from_file_location(
+        "report_template_fixtures_wp10", _BUILD
+    )
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -76,12 +82,20 @@ def corporate(tmp_path_factory) -> bytes:
 
 def _png_1x1() -> bytes:
     def chunk(kind: bytes, body: bytes) -> bytes:
-        return (struct.pack(">I", len(body)) + kind + body
-                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
+        return (
+            struct.pack(">I", len(body))
+            + kind
+            + body
+            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+        )
 
     ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
-            + chunk(b"IDAT", zlib.compress(b"\x00\x80")) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(b"\x00\x80"))
+        + chunk(b"IEND", b"")
+    )
 
 
 _PNG = _png_1x1()
@@ -94,66 +108,116 @@ def _document(*, unverified: list[str] | None = None) -> ReportDocument:
     is skipped, ``cost`` is not established and matches no heading.
     """
     return ReportDocument(
-        report_id="0123456789abcdef", version=2, title="Client study report",
-        created_at="2026-09-28T10:00:00+00:00", evidence_hash="c" * 64,
-        profile_id="local-llama", model="llama-3.1-8b", mode="generated",
+        report_id="0123456789abcdef",
+        version=2,
+        title="Client study report",
+        created_at="2026-09-28T10:00:00+00:00",
+        evidence_hash="c" * 64,
+        profile_id="local-llama",
+        model="llama-3.1-8b",
+        mode="generated",
         sections=[
-            Section(section_id="executive_summary", heading="Executive summary",
-                    source="code", status="ok", blocks=[
-                        Callout(kind="gap", text="the demand profile is frozen"),
-                        Callout(kind="disclosure", text="excludes load-shedding cost"),
-                        TableRef(table_id="headline"),
-                    ]),
-            Section(section_id="target",
-                    heading="Availability target and achieved adequacy",
-                    source="llm", status="ok",
-                    blocks=[Paragraph(md="The target is met.")]),
-            Section(section_id="certification", heading="Certification",
-                    source="code", status="skipped", note="budget exhausted",
-                    blocks=[Callout(kind="not_established",
-                                    text="this section was not run in this study "
-                                         "(budget exhausted).")]),
-            Section(section_id="cost", heading="Cost at target",
-                    source="code", status="not_established",
-                    note="no cost stage ran", blocks=[]),
-            Section(section_id="fmea_top", heading="Residual failure modes",
-                    source="llm", status="ok",
-                    audit=SectionAudit(unverified=unverified or []),
-                    blocks=[
-                        Paragraph(md="The **top mode** is *backup* at `100,000 €/yr` "
-                                     "([source](https://example.org/x))."),
-                        Bullets(items=["first point", "second point"]),
-                        TableRef(table_id="fmea_top", caption="Ranked modes"),
-                        FigureRef(figure_id="fmea_pareto", caption="Pareto"),
-                        Field(key="Engine", value="copt"),
-                        TableRef(table_id="does_not_exist"),
-                    ]),
+            Section(
+                section_id="executive_summary",
+                heading="Executive summary",
+                source="code",
+                status="ok",
+                blocks=[
+                    Callout(kind="gap", text="the demand profile is frozen"),
+                    Callout(kind="disclosure", text="excludes load-shedding cost"),
+                    TableRef(table_id="headline"),
+                ],
+            ),
+            Section(
+                section_id="target",
+                heading="Availability target and achieved adequacy",
+                source="llm",
+                status="ok",
+                blocks=[Paragraph(md="The target is met.")],
+            ),
+            Section(
+                section_id="certification",
+                heading="Certification",
+                source="code",
+                status="skipped",
+                note="budget exhausted",
+                blocks=[
+                    Callout(
+                        kind="not_established",
+                        text="this section was not run in this study "
+                        "(budget exhausted).",
+                    )
+                ],
+            ),
+            Section(
+                section_id="cost",
+                heading="Cost at target",
+                source="code",
+                status="not_established",
+                note="no cost stage ran",
+                blocks=[],
+            ),
+            Section(
+                section_id="fmea_top",
+                heading="Residual failure modes",
+                source="llm",
+                status="ok",
+                audit=SectionAudit(unverified=unverified or []),
+                blocks=[
+                    Paragraph(
+                        md="The **top mode** is *backup* at `100,000 €/yr` "
+                        "([source](https://example.org/x))."
+                    ),
+                    Bullets(items=["first point", "second point"]),
+                    TableRef(table_id="fmea_top", caption="Ranked modes"),
+                    FigureRef(figure_id="fmea_pareto", caption="Pareto"),
+                    Field(key="Engine", value="copt"),
+                    TableRef(table_id="does_not_exist"),
+                ],
+            ),
         ],
         tables={
-            "headline": Table(table_id="headline", columns=["Item", "Value"],
-                              rows=[["MC LOLE (h/yr)", "not established"],
-                                    ["Cost at target", "1,234,568 €"]],
-                              caption="Headline results"),
-            "fmea_top": Table(table_id="fmea_top",
-                              columns=["Rank", "Name", "Criticality"],
-                              rows=[["1", "backup", "100,000 €/yr"],
-                                    ["2", "import", "25,000 €/yr"],
-                                    ["3", "spare", "not established"]]),
+            "headline": Table(
+                table_id="headline",
+                columns=["Item", "Value"],
+                rows=[
+                    ["MC LOLE (h/yr)", "not established"],
+                    ["Cost at target", "1,234,568 €"],
+                ],
+                caption="Headline results",
+            ),
+            "fmea_top": Table(
+                table_id="fmea_top",
+                columns=["Rank", "Name", "Criticality"],
+                rows=[
+                    ["1", "backup", "100,000 €/yr"],
+                    ["2", "import", "25,000 €/yr"],
+                    ["3", "spare", "not established"],
+                ],
+            ),
         },
-        figures={"fmea_pareto": Figure(figure_id="fmea_pareto",
-                                       png_file="figures/fmea_pareto.png",
-                                       caption="criticality by mode")},
+        figures={
+            "fmea_pareto": Figure(
+                figure_id="fmea_pareto",
+                png_file="figures/fmea_pareto.png",
+                caption="criticality by mode",
+            )
+        },
     )
 
 
 def _body_children(data: bytes) -> list:
     d = Document(io.BytesIO(data))
-    return [c for c in d.element.body.iterchildren()
-            if isinstance(c.tag, str) and not c.tag.endswith("}sectPr")]
+    return [
+        c
+        for c in d.element.body.iterchildren()
+        if isinstance(c.tag, str) and not c.tag.endswith("}sectPr")
+    ]
 
 
 def _child_texts(children) -> list[str]:
     from docx.oxml.ns import qn as _qn
+
     out = []
     for c in children:
         if c.tag == _qn("w:p"):
@@ -170,8 +234,10 @@ def _bookmarks(data: bytes) -> list[str]:
 
 def _paragraph_styles(data: bytes) -> list[tuple[str, str]]:
     d = Document(io.BytesIO(data))
-    return [(p.style.name if p.style is not None else "", merged_paragraph_text(p))
-            for p in d.paragraphs]
+    return [
+        (p.style.name if p.style is not None else "", merged_paragraph_text(p))
+        for p in d.paragraphs
+    ]
 
 
 def _entry(plan: MappingPlan, index: int) -> MappingEntry:
@@ -181,8 +247,10 @@ def _entry(plan: MappingPlan, index: int) -> MappingEntry:
 
 
 def _turn(text: str) -> dict:
-    return {"events": [LLMEvent(type="text_delta", text=text)],
-            "blocks": [{"type": "text", "text": text}]}
+    return {
+        "events": [LLMEvent(type="text_delta", text=text)],
+        "blocks": [{"type": "text", "text": text}],
+    }
 
 
 # ── default_mapping ──────────────────────────────────────────────────────
@@ -220,7 +288,8 @@ def test_default_mapping_on_the_corporate_fixture(corporate):
     covered = [s for e in plan.entries for s in e.section_ids]
     covered += [i["section_id"] for i in plan.inserted]
     assert sorted(covered + plan.unmapped_sections) == sorted(
-        s.section_id for s in doc.sections)
+        s.section_id for s in doc.sections
+    )
     assert len(covered) == len(set(covered))
 
 
@@ -238,9 +307,9 @@ def test_default_mapping_fills_the_cover_placeholders(corporate):
 def test_default_mapping_renames_a_near_match_and_uses_synonyms(corporate):
     outline = read_template(corporate)
     outline = outline.model_copy(deep=True)
-    outline.headings[1].text = "1 Summary"                      # synonym
-    outline.headings[3].text = "3 Availability targets"         # near match
-    outline.headings[4].text = "4 Residual failure mode"        # near match
+    outline.headings[1].text = "1 Summary"  # synonym
+    outline.headings[3].text = "3 Availability targets"  # near match
+    outline.headings[4].text = "4 Residual failure mode"  # near match
     doc = _document()
     plan = default_mapping(outline, doc)
     assert _entry(plan, 5).section_ids == ["executive_summary"]
@@ -300,6 +369,7 @@ def test_render_reopens_and_keeps_the_cover_and_toc_byte_identical(corporate, re
     before = _body_children(corporate)
     after = _body_children(data)
     from lxml import etree
+
     for i in range(5):
         assert etree.tostring(before[i]) == etree.tostring(after[i]), i
     assert _child_texts(after[:5]) == _child_texts(before[:5])
@@ -308,12 +378,16 @@ def test_render_reopens_and_keeps_the_cover_and_toc_byte_identical(corporate, re
 def test_render_rebuilds_the_body_with_the_templates_heading_style(rendered):
     data, _ = rendered
     styles = _paragraph_styles(data)
-    body = [(s, t) for s, t in styles if t.strip()][3:]   # after cover + TOC
+    body = [(s, t) for s, t in styles if t.strip()][3:]  # after cover + TOC
     headings = [(s, t) for s, t in body if s.startswith("Heading")]
     assert headings[0] == ("Heading 1", "1 Executive Summary")
     texts = [t for _, t in headings]
-    assert texts[:4] == ["1 Executive Summary", "2 Introduction",
-                         "3 Availability Target", "4 Residual Failure Modes"]
+    assert texts[:4] == [
+        "1 Executive Summary",
+        "2 Introduction",
+        "3 Availability Target",
+        "4 Residual Failure Modes",
+    ]
     assert "4.1 Critical components" in texts
     assert "Cost at target" in texts
     assert "5 Lorem ipsum" not in texts
@@ -372,8 +446,11 @@ def test_render_replaces_placeholders_on_the_cover_and_in_the_footer(corporate):
     outline = read_template(corporate)
     doc = _document()
     plan = default_mapping(outline, doc)
-    plan.placeholders = {"[Client name]": "ACME Grid Co", "<Date>": "2026-09-28",
-                         "Confidential": "Confidential — ACME Grid Co"}
+    plan.placeholders = {
+        "[Client name]": "ACME Grid Co",
+        "<Date>": "2026-09-28",
+        "Confidential": "Confidential — ACME Grid Co",
+    }
     data = render_untagged(doc, corporate, plan, figure_bytes={})
     texts = _child_texts(_body_children(data))
     assert texts[0] == "ACME Grid Co — Energy Hub Reference Design"
@@ -404,6 +481,7 @@ def test_render_replaces_a_placeholder_split_across_runs(corporate):
 
 def test_render_uses_the_templates_own_heading_style_name(corporate):
     from docx.enum.style import WD_STYLE_TYPE
+
     d = Document(io.BytesIO(corporate))
     chapter = d.styles.add_style("Chapter", WD_STYLE_TYPE.PARAGRAPH)
     chapter.base_style = d.styles["Heading 1"]
@@ -419,7 +497,11 @@ def test_render_uses_the_templates_own_heading_style_name(corporate):
     doc = _document()
     plan = default_mapping(outline, doc)
     data = render_untagged(doc, template, plan, figure_bytes={})
-    headings = [(s, t) for s, t in _paragraph_styles(data) if s in ("Chapter", "Heading 1", "Heading 2")]
+    headings = [
+        (s, t)
+        for s, t in _paragraph_styles(data)
+        if s in ("Chapter", "Heading 1", "Heading 2")
+    ]
     assert headings[0] == ("Chapter", "1 Executive Summary")
     # The inserted section takes the same top-level style.
     assert ("Chapter", "Cost at target") in headings
@@ -460,7 +542,7 @@ def test_render_never_loses_a_section_the_plan_forgot(corporate):
     outline = read_template(corporate)
     doc = _document()
     plan = default_mapping(outline, doc)
-    plan.inserted = []          # cost is now neither mapped nor listed
+    plan.inserted = []  # cost is now neither mapped nor listed
     data = render_untagged(doc, corporate, plan, figure_bytes={})
     assert "sec:cost" in _bookmarks(data)
 
@@ -468,9 +550,12 @@ def test_render_never_loses_a_section_the_plan_forgot(corporate):
 def test_render_without_toc_does_not_add_update_fields(corporate):
     d = Document(io.BytesIO(corporate))
     body = d.element.body
-    children = [c for c in body.iterchildren() if isinstance(c.tag, str)
-                and not c.tag.endswith("}sectPr")]
-    body.remove(children[4])            # the TOC field paragraph
+    children = [
+        c
+        for c in body.iterchildren()
+        if isinstance(c.tag, str) and not c.tag.endswith("}sectPr")
+    ]
+    body.remove(children[4])  # the TOC field paragraph
     buf = io.BytesIO()
     d.save(buf)
     template = buf.getvalue()
@@ -491,17 +576,43 @@ def test_render_without_toc_does_not_add_update_fields(corporate):
 def _model_plan() -> dict:
     return {
         "entries": [
-            {"heading_index": 5, "action": "keep", "new_text": None,
-             "section_ids": ["executive_summary"]},
+            {
+                "heading_index": 5,
+                "action": "keep",
+                "new_text": None,
+                "section_ids": ["executive_summary"],
+            },
             {"heading_index": 7, "action": "keep", "new_text": None, "section_ids": []},
-            {"heading_index": 9, "action": "rename", "new_text": "3 Availability target",
-             "section_ids": ["target"]},
-            {"heading_index": 11, "action": "keep", "new_text": None,
-             "section_ids": ["fmea_top"]},
-            {"heading_index": 13, "action": "drop", "new_text": None, "section_ids": []},
-            {"heading_index": 15, "action": "drop", "new_text": None, "section_ids": []},
-            {"heading_index": 99, "action": "keep", "new_text": None,
-             "section_ids": ["cost"]},
+            {
+                "heading_index": 9,
+                "action": "rename",
+                "new_text": "3 Availability target",
+                "section_ids": ["target"],
+            },
+            {
+                "heading_index": 11,
+                "action": "keep",
+                "new_text": None,
+                "section_ids": ["fmea_top"],
+            },
+            {
+                "heading_index": 13,
+                "action": "drop",
+                "new_text": None,
+                "section_ids": [],
+            },
+            {
+                "heading_index": 15,
+                "action": "drop",
+                "new_text": None,
+                "section_ids": [],
+            },
+            {
+                "heading_index": 99,
+                "action": "keep",
+                "new_text": None,
+                "section_ids": ["cost"],
+            },
         ],
         "inserted": [],
         "placeholders": {"[Client name]": "ACME Grid Co", "<Date>": "2026-09-28"},
@@ -514,8 +625,9 @@ def test_propose_mapping_returns_the_models_plan_sanitised(corporate):
     outline = read_template(corporate)
     doc = _document()
     provider = FakeProvider([_turn("```json\n" + json.dumps(_model_plan()) + "\n```")])
-    plan = propose_mapping(provider, base_request=_BASE, outline=outline, doc=doc,
-                           language="en")
+    plan = propose_mapping(
+        provider, base_request=_BASE, outline=outline, doc=doc, language="en"
+    )
     assert isinstance(plan, MappingPlan), plan
     assert len(provider.requests) == 1
     indices = [e.heading_index for e in plan.entries]
@@ -529,7 +641,10 @@ def test_propose_mapping_returns_the_models_plan_sanitised(corporate):
     assert plan.inserted[0]["after_heading_index"] == 11
     assert any("cost" in n for n in plan.notes)
     assert plan.unmapped_sections == ["certification"]
-    assert plan.placeholders == {"[Client name]": "ACME Grid Co", "<Date>": "2026-09-28"}
+    assert plan.placeholders == {
+        "[Client name]": "ACME Grid Co",
+        "<Date>": "2026-09-28",
+    }
     assert "from the model" in plan.notes
     # The request went out with no tools and the mapping message in the fence.
     req = provider.requests[0]
@@ -545,22 +660,30 @@ def test_propose_mapping_drops_unknown_sections_duplicates_and_bad_inserts(corpo
     raw = _model_plan()
     raw["entries"] = raw["entries"][:6]
     raw["entries"][0]["section_ids"] = ["executive_summary", "nope"]
-    raw["entries"][1]["section_ids"] = ["executive_summary"]        # duplicate
-    raw["entries"].append({"heading_index": 11, "action": "drop",
-                           "new_text": None, "section_ids": []})   # duplicate index
+    raw["entries"][1]["section_ids"] = ["executive_summary"]  # duplicate
+    raw["entries"].append(
+        {"heading_index": 11, "action": "drop", "new_text": None, "section_ids": []}
+    )  # duplicate index
     raw["inserted"] = [
-        {"after_heading_index": 15, "section_id": "cost", "heading": "Cost"},   # dropped anchor
+        {
+            "after_heading_index": 15,
+            "section_id": "cost",
+            "heading": "Cost",
+        },  # dropped anchor
         {"after_heading_index": 9, "section_id": "ghost", "heading": "Ghost"},
     ]
     raw["placeholders"] = {"[Client name]": "X", "[Nothing]": "Y"}
     raw["unmapped_sections"] = ["target", "ghost"]
     provider = FakeProvider([_turn(json.dumps(raw))])
-    plan = propose_mapping(provider, base_request=_BASE, outline=outline, doc=doc,
-                           language="en")
+    plan = propose_mapping(
+        provider, base_request=_BASE, outline=outline, doc=doc, language="en"
+    )
     assert isinstance(plan, MappingPlan), plan
     assert _entry(plan, 5).section_ids == ["executive_summary"]
     assert _entry(plan, 7).section_ids == []
-    assert _entry(plan, 11).action == "keep" and _entry(plan, 11).section_ids == ["fmea_top"]
+    assert _entry(plan, 11).action == "keep" and _entry(plan, 11).section_ids == [
+        "fmea_top"
+    ]
     assert [i["section_id"] for i in plan.inserted] == ["cost"]
     assert plan.inserted[0]["after_heading_index"] == 11
     assert plan.placeholders == {"[Client name]": "X"}
@@ -571,7 +694,8 @@ def test_propose_mapping_drops_unknown_sections_duplicates_and_bad_inserts(corpo
     covered = [s for e in plan.entries for s in e.section_ids]
     covered += [i["section_id"] for i in plan.inserted]
     assert sorted(covered + plan.unmapped_sections) == sorted(
-        s.section_id for s in doc.sections)
+        s.section_id for s in doc.sections
+    )
 
 
 def test_propose_mapping_rename_without_text_becomes_keep(corporate):
@@ -581,8 +705,9 @@ def test_propose_mapping_rename_without_text_becomes_keep(corporate):
     raw["entries"] = raw["entries"][:6]
     raw["entries"][2]["new_text"] = "  "
     provider = FakeProvider([_turn(json.dumps(raw))])
-    plan = propose_mapping(provider, base_request=_BASE, outline=outline, doc=doc,
-                           language="en")
+    plan = propose_mapping(
+        provider, base_request=_BASE, outline=outline, doc=doc, language="en"
+    )
     assert isinstance(plan, MappingPlan)
     assert _entry(plan, 9).action == "keep" and _entry(plan, 9).new_text is None
 
@@ -590,8 +715,9 @@ def test_propose_mapping_rename_without_text_becomes_keep(corporate):
 def test_propose_mapping_garbage_twice_is_a_section_failure(corporate):
     outline = read_template(corporate)
     provider = FakeProvider([_turn("nonsense " * 20), _turn("still nonsense")])
-    out = propose_mapping(provider, base_request=_BASE, outline=outline,
-                          doc=_document(), language="en")
+    out = propose_mapping(
+        provider, base_request=_BASE, outline=outline, doc=_document(), language="en"
+    )
     assert isinstance(out, SectionFailure), out
     assert out.reason and out.repairs == 1
     assert len(provider.requests) == 2
@@ -603,8 +729,9 @@ def test_propose_mapping_repairs_once_then_accepts(corporate):
     good = copy.deepcopy(_model_plan())
     good["entries"] = good["entries"][:6]
     provider = FakeProvider([_turn("here is my plan"), _turn(json.dumps(good))])
-    plan = propose_mapping(provider, base_request=_BASE, outline=outline, doc=doc,
-                          language="en")
+    plan = propose_mapping(
+        provider, base_request=_BASE, outline=outline, doc=doc, language="en"
+    )
     assert isinstance(plan, MappingPlan), plan
     assert len(provider.requests) == 2
     roles = [m["role"] for m in provider.requests[1].messages]
@@ -615,8 +742,9 @@ def test_propose_mapping_plan_renders(corporate):
     outline = read_template(corporate)
     doc = _document()
     provider = FakeProvider([_turn(json.dumps(_model_plan()))])
-    plan = propose_mapping(provider, base_request=_BASE, outline=outline, doc=doc,
-                           language="en")
+    plan = propose_mapping(
+        provider, base_request=_BASE, outline=outline, doc=doc, language="en"
+    )
     assert isinstance(plan, MappingPlan)
     data = render_untagged(doc, corporate, plan, figure_bytes={})
     texts = [t for _, t in _paragraph_styles(data)]
@@ -633,10 +761,18 @@ def test_mapping_user_message_carries_fence_outline_and_shape(corporate):
     doc = _document()
     msg = prompts.mapping_user_message(outline, doc, language="de")
     assert msg.count(_UNTRUSTED_OPEN) == 1 and msg.count(_UNTRUSTED_CLOSE) == 1
-    inside = msg[msg.index(_UNTRUSTED_OPEN):msg.index(_UNTRUSTED_CLOSE)]
-    for text in ("1 Executive Summary", "5 Lorem ipsum", "4.1 Critical components",
-                 "Heading 2", "[Client name]", "fmea_top", "certification",
-                 "skipped", "Residual failure modes"):
+    inside = msg[msg.index(_UNTRUSTED_OPEN) : msg.index(_UNTRUSTED_CLOSE)]
+    for text in (
+        "1 Executive Summary",
+        "5 Lorem ipsum",
+        "4.1 Critical components",
+        "Heading 2",
+        "[Client name]",
+        "fmea_top",
+        "certification",
+        "skipped",
+        "Residual failure modes",
+    ):
         assert text in inside, text
     assert '"body_start_index":5' in inside.replace(" ", "")
     assert '"has_toc":true' in inside.replace(" ", "")

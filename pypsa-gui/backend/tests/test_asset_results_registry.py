@@ -1,4 +1,5 @@
 """Registry + applicability invariants. Pure-Python: no network, no client."""
+
 import pytest
 
 from services.asset_results import applicability as ap
@@ -112,7 +113,8 @@ def test_resolve_metric_returns_na_for_a_class_the_metric_excludes():
 def test_resolve_metric_surfaces_the_first_unmet_precondition():
     status_metric = reg.metric_by_id("status")
     blocked = ap.Status(
-        "blocked", "unit commitment is not enabled on Gas 1",
+        "blocked",
+        "unit commitment is not enabled on Gas 1",
         ap.Remedy("open_properties", "Enable committable"),
     )
     st = ap.resolve_metric(status_metric, "Generator", {reg.REQ_COMMITTABLE: blocked})
@@ -139,8 +141,11 @@ def test_generator_loadflow_is_blocked_not_na_because_reactive_power_applies():
     `q` exists on a Generator but only in the AC PF snapshot, so the
     category is blocked until that stage runs — never n/a.
     """
-    blocked = ap.Status("blocked", "AC power flow has not been run",
-                        ap.Remedy("run_ac_pf", "Run AC power flow"))
+    blocked = ap.Status(
+        "blocked",
+        "AC power flow has not been run",
+        ap.Remedy("run_ac_pf", "Run AC power flow"),
+    )
     st = ap.resolve_category("loadflow", "Generator", {reg.REQ_AC_PF: blocked})
     assert st.status == "blocked"
     assert st.remedy.action == "run_ac_pf"
@@ -156,9 +161,13 @@ def test_a_reason_every_member_shares_beats_the_generic_one():
     carrier". The generic fallback would say "Link does not emit CO₂", which
     is wrong — a gas link emits plenty; this one just has no carrier attached.
     """
-    st = ap.resolve_category("emissions", "Link", {
-        reg.REQ_CO2: ap.Status("na", "Link has no carrier"),
-    })
+    st = ap.resolve_category(
+        "emissions",
+        "Link",
+        {
+            reg.REQ_CO2: ap.Status("na", "Link has no carrier"),
+        },
+    )
     assert st.status == "na"
     assert st.reason == "Link has no carrier"
     assert st.remedy is None
@@ -172,24 +181,30 @@ def test_resolve_category_is_ok_when_any_member_metric_is_ok():
 
 
 def test_resolve_category_is_blocked_when_no_member_is_ok():
-    blocked = ap.Status("blocked", "network has not been solved",
-                        ap.Remedy("run_simulation", "Run simulation"))
+    blocked = ap.Status(
+        "blocked",
+        "network has not been solved",
+        ap.Remedy("run_simulation", "Run simulation"),
+    )
     st = ap.resolve_category("dispatch", "Generator", {reg.REQ_DISPATCH: blocked})
     assert st.status == "blocked"
     assert st.remedy.action == "run_simulation"
 
 
-@pytest.mark.parametrize("cat,cls,needle", [
-    # Every pair here is one a real request actually reaches — see
-    # EXPECTED_EMPTY. A reason for a category the class DOES populate would
-    # be dead text no user can ever see.
-    ("storage", "Generator", "store energy"),
-    ("storage", "Bus", "store energy"),
-    ("dispatch", "Line", "dispatch"),
-    ("capacity", "Load", "capacity"),
-    ("emissions", "Load", "CO"),
-    ("emissions", "Transformer", "CO"),
-])
+@pytest.mark.parametrize(
+    "cat,cls,needle",
+    [
+        # Every pair here is one a real request actually reaches — see
+        # EXPECTED_EMPTY. A reason for a category the class DOES populate would
+        # be dead text no user can ever see.
+        ("storage", "Generator", "store energy"),
+        ("storage", "Bus", "store energy"),
+        ("dispatch", "Line", "dispatch"),
+        ("capacity", "Load", "capacity"),
+        ("emissions", "Load", "CO"),
+        ("emissions", "Transformer", "CO"),
+    ],
+)
 def test_category_na_reasons_are_specific(cat, cls, needle):
     assert needle in ap.category_na_reason(cat, cls)
 

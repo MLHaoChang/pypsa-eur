@@ -22,6 +22,7 @@ keeps the commercial config and its Library pins (no `library_issues`).
 Run: python tests/qa_commercial_lp.py   (from pypsa-gui/backend; also run by
 tests/run_qa_drivers.py).
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -54,16 +55,35 @@ PASS = 0
 FAIL = 0
 PROJECTS = ("_qa_commercial_de", "_qa_commercial_us", "_qa_commercial_de_imported")
 
-TOU = {"id": "energy_tou", "kind": "energy", "unit": "per_kwh", "periods": [
-    {"name": "night", "rate": 0.06, "start_hour": 0, "end_hour": 6},
-    {"name": "peak", "rate": 0.32, "start_hour": 17, "end_hour": 21},
-    {"name": "day", "rate": 0.18}]}
-DEMAND = {"id": "demand", "kind": "demand", "unit": "per_kw_month",
-          "periods": [{"name": "all", "rate": 14.0}], "measured_on": "import",
-          "ratchet": {"lookback_months": 11, "share": 0.8}}
-FEE = {"kind": "firm", "import_cap_mw": 70.0, "available_from": "2030-01-01",
-       "capacity_fee": {"id": "cap_fee", "kind": "capacity", "unit": "per_kw_year",
-                        "periods": [{"name": "all", "rate": 45.0}]}}
+TOU = {
+    "id": "energy_tou",
+    "kind": "energy",
+    "unit": "per_kwh",
+    "periods": [
+        {"name": "night", "rate": 0.06, "start_hour": 0, "end_hour": 6},
+        {"name": "peak", "rate": 0.32, "start_hour": 17, "end_hour": 21},
+        {"name": "day", "rate": 0.18},
+    ],
+}
+DEMAND = {
+    "id": "demand",
+    "kind": "demand",
+    "unit": "per_kw_month",
+    "periods": [{"name": "all", "rate": 14.0}],
+    "measured_on": "import",
+    "ratchet": {"lookback_months": 11, "share": 0.8},
+}
+FEE = {
+    "kind": "firm",
+    "import_cap_mw": 70.0,
+    "available_from": "2030-01-01",
+    "capacity_fee": {
+        "id": "cap_fee",
+        "kind": "capacity",
+        "unit": "per_kw_year",
+        "periods": [{"name": "all", "rate": 45.0}],
+    },
+}
 # 60 MW × 0.8 = 48 MW: above the fixture's actual peak, so the ratchet binds.
 HISTORY = {f"2029-{m:02d}": 60_000.0 for m in range(2, 13)}
 US_TZ = "America/New_York"
@@ -83,8 +103,13 @@ def _approx(a, b, rel=1e-6) -> bool:
 
 
 def _tariff(*items, jurisdiction: str = "DE") -> dict:
-    return {"id": "t", "name": "t", "jurisdiction": jurisdiction, "valid_from": "2029-01-01",
-            "items": list(items)}
+    return {
+        "id": "t",
+        "name": "t",
+        "jurisdiction": jurisdiction,
+        "valid_from": "2029-01-01",
+        "items": list(items),
+    }
 
 
 def _site(with_export: bool):
@@ -92,15 +117,30 @@ def _site(with_export: bool):
     n.generators.loc["grid_supply", "marginal_cost"] = 0.0
     n.generators.loc["pv", "p_nom"] = 90.0
     if with_export:
-        n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0, carrier="AC",
-              marginal_cost=0.5)
+        n.add(
+            "Link",
+            "export",
+            bus0="poc",
+            bus1="grid",
+            p_nom=80.0,
+            carrier="AC",
+            marginal_cost=0.5,
+        )
         n.generators.loc["grid_supply", "p_min_pu"] = -1.0
     return n
 
 
 def _links_snapshot(n):
-    return n.links[["p_nom", "p_nom_extendable", "p_nom_max", "capital_cost",
-                    "marginal_cost", "p_max_pu"]].copy(), n.links_t.marginal_cost.copy()
+    return n.links[
+        [
+            "p_nom",
+            "p_nom_extendable",
+            "p_nom_max",
+            "capital_cost",
+            "marginal_cost",
+            "p_max_pu",
+        ]
+    ].copy(), n.links_t.marginal_cost.copy()
 
 
 def _solve(cfg, label):
@@ -108,10 +148,19 @@ def _solve(cfg, label):
     ctx.solver_state["solver_config"] = cfg
     n = ctx.network
     sink: dict = {}
-    status, condition = run_simulation(cfg, n, ctx.mutation_lock, threading.Event(),
-                                       queue.SimpleQueue(),
-                                       state_update=lambda **kw: sink.update(kw))
-    _step(f"{label}: solve is optimal", status in ("ok", "optimal"), f"{status}/{condition}")
+    status, condition = run_simulation(
+        cfg,
+        n,
+        ctx.mutation_lock,
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: sink.update(kw),
+    )
+    _step(
+        f"{label}: solve is optimal",
+        status in ("ok", "optimal"),
+        f"{status}/{condition}",
+    )
     return n, sink
 
 
@@ -125,8 +174,9 @@ def _dispatch(n, utc: bool = False):
     (then the snapshots are UTC and the engine needs an aware index)."""
     exp = n.links_t.p0["export"].to_numpy() if "export" in n.links_t.p0.columns else 0.0
     idx = n.snapshots.tz_localize("UTC") if utc else n.snapshots
-    return pd.DataFrame({"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": exp},
-                        index=idx)
+    return pd.DataFrame(
+        {"import_mw": n.links_t.p0["import"].to_numpy(), "export_mw": exp}, index=idx
+    )
 
 
 def _reload_and_compare(name, cfg, cb_before, label):
@@ -136,12 +186,19 @@ def _reload_and_compare(name, cfg, cb_before, label):
     _step(f"{label}: project reloads", r.status_code == 200, str(r.status_code))
     ctx = qa_support.session_context()
     gap2, cb2 = _gap(ctx.network, ctx.solver_state["solver_config"])
-    _step(f"{label}: gap 0 after reload", gap2 is not None and abs(gap2) < 1e-6, f"{gap2}")
-    same = all(_approx((cb2["commercial"] or {}).get(k), v, 1e-9)
-               for k, v in (cb_before["commercial"] or {}).items()
-               if isinstance(v, float))
+    _step(
+        f"{label}: gap 0 after reload", gap2 is not None and abs(gap2) < 1e-6, f"{gap2}"
+    )
+    same = all(
+        _approx((cb2["commercial"] or {}).get(k), v, 1e-9)
+        for k, v in (cb_before["commercial"] or {}).items()
+        if isinstance(v, float)
+    )
     _step(f"{label}: commercial rows identical after reload", same)
-    _step(f"{label}: total identical after reload", _approx(cb2["total"], cb_before["total"], 1e-9))
+    _step(
+        f"{label}: total identical after reload",
+        _approx(cb2["total"], cb_before["total"], 1e-9),
+    )
 
 
 def scenario_de() -> None:
@@ -152,48 +209,92 @@ def scenario_de() -> None:
     qa_support.save_project(PROJECTS[0])
     idx = n0.snapshots.tz_localize("UTC")
     price = [40.0 + 30.0 * np.sin(i / 96 * 2 * np.pi) for i in range(len(idx))]
-    ref = client.post("/api/library/series", json={
-        "name": "qa_da_price", "timestamps": [t.isoformat() for t in idx], "values": price,
-        "meta": {"source": "qa driver"}}).json()
-    commercial = {"poc_link": "import", "export_link": "export", "export_price_ref": ref,
-                  "timezone": "UTC", "import_tariff": _tariff(TOU), "connection": FEE}
+    ref = client.post(
+        "/api/library/series",
+        json={
+            "name": "qa_da_price",
+            "timestamps": [t.isoformat() for t in idx],
+            "values": price,
+            "meta": {"source": "qa driver"},
+        },
+    ).json()
+    commercial = {
+        "poc_link": "import",
+        "export_link": "export",
+        "export_price_ref": ref,
+        "timezone": "UTC",
+        "import_tariff": _tariff(TOU),
+        "connection": FEE,
+    }
     r = client.put("/api/simulation/solver_config", json={"commercial": commercial})
-    _step("A: config route accepts and materialises the export price", r.status_code == 200,
-          r.text[:200])
+    _step(
+        "A: config route accepts and materialises the export price",
+        r.status_code == 200,
+        r.text[:200],
+    )
     cfg = qa_support.session_context().solver_state["solver_config"]
     before_links = _links_snapshot(qa_support.session_context().network)
     n, sink = _solve(cfg, "A")
     after_links = _links_snapshot(n)
-    _step("A: user's Links untouched after the solve",
-          before_links[0].equals(after_links[0]) and before_links[1].equals(after_links[1]))
-    billed = rate(_dispatch(n, utc=True), Tariff.model_validate(_tariff(TOU)), step_hours=0.25,
-                  timezone="UTC")
+    _step(
+        "A: user's Links untouched after the solve",
+        before_links[0].equals(after_links[0])
+        and before_links[1].equals(after_links[1]),
+    )
+    billed = rate(
+        _dispatch(n, utc=True),
+        Tariff.model_validate(_tariff(TOU)),
+        step_hours=0.25,
+        timezone="UTC",
+    )
     w = n.snapshot_weightings.objective
-    lp_energy = float((w * n.links_t.p0["import"] * n.links_t[L.ENERGY_PRICE_ATTR]["import"]).sum())
-    _step("A: LP TOU energy == billing engine", _approx(lp_energy, billed.per_item["energy_tou"]),
-          f"{lp_energy:.2f} vs {billed.per_item['energy_tou']:.2f}")
+    lp_energy = float(
+        (w * n.links_t.p0["import"] * n.links_t[L.ENERGY_PRICE_ATTR]["import"]).sum()
+    )
+    _step(
+        "A: LP TOU energy == billing engine",
+        _approx(lp_energy, billed.per_item["energy_tou"]),
+        f"{lp_energy:.2f} vs {billed.per_item['energy_tou']:.2f}",
+    )
     gap, cb = _gap(n, cfg)
     _step("A: objective gap 0", gap is not None and abs(gap) < 1e-6, f"{gap}")
     rows = cb["commercial"]
-    _step("A: capacity fee row reported", (rows.get("network_capacity") or 0) > 0,
-          f"{rows.get('network_capacity')}")
-    _step("A: export revenue row reported (negative cost)", (rows.get("energy_export") or 0) < 0,
-          f"{rows.get('energy_export')}")
-    _step("A: terms published", (sink.get("last_commercial_terms") or {}).get("poc_link") == "import")
+    _step(
+        "A: capacity fee row reported",
+        (rows.get("network_capacity") or 0) > 0,
+        f"{rows.get('network_capacity')}",
+    )
+    _step(
+        "A: export revenue row reported (negative cost)",
+        (rows.get("energy_export") or 0) < 0,
+        f"{rows.get('energy_export')}",
+    )
+    _step(
+        "A: terms published",
+        (sink.get("last_commercial_terms") or {}).get("poc_link") == "import",
+    )
     _reload_and_compare(PROJECTS[0], cfg, cb, "A")
 
     print("\n[A'] bundle export → import keeps bindings and Library pins")
     r = client.get(f"/api/projects/{PROJECTS[0]}/bundle")
     _step("A': bundle exported", r.status_code == 200)
-    r = client.post(f"/api/projects/import_bundle?name={PROJECTS[2]}",
-                    files={"file": ("b.zip", r.content, "application/zip")})
+    r = client.post(
+        f"/api/projects/import_bundle?name={PROJECTS[2]}",
+        files={"file": ("b.zip", r.content, "application/zip")},
+    )
     body = r.json() if r.status_code in (200, 201) else {}
     _step("A': bundle imported", r.status_code in (200, 201), r.text[:200])
-    _step("A': no library issues in the same org", body.get("library_issues") == [],
-          f"{body.get('library_issues')}")
+    _step(
+        "A': no library issues in the same org",
+        body.get("library_issues") == [],
+        f"{body.get('library_issues')}",
+    )
     cfg2 = qa_support.session_context().solver_state["solver_config"]
     carried = ((cfg2.commercial or {}).get("export_price_ref") or {}).get("hash")
-    _step("A': commercial config carried (same pinned Library version)", carried == ref["hash"])
+    _step(
+        "A': commercial config carried (same pinned Library version)",
+        carried == ref["hash"],
+    )
 
 
 def scenario_us() -> None:
@@ -207,38 +308,71 @@ def scenario_us() -> None:
     # B0: a demand charge (no binding ratchet) shaves the month's peak import,
     # which is what it bills; on this fixture it falls at New York midday.
     flat = {k: v for k, v in DEMAND.items() if k != "ratchet"}
-    n0, _ = _solve(SolverConfig(commercial={
-        "poc_link": "import", "timezone": US_TZ,
-        "import_tariff": _tariff(TOU, flat, jurisdiction="US")}), "B0")
+    n0, _ = _solve(
+        SolverConfig(
+            commercial={
+                "poc_link": "import",
+                "timezone": US_TZ,
+                "import_tariff": _tariff(TOU, flat, jurisdiction="US"),
+            }
+        ),
+        "B0",
+    )
     peak0 = float(n0.links_t.p0["import"].max())
-    _step("B0: monthly peak import shaved by the demand charge", peak0 < 0.99 * plain_peak,
-          f"{peak0:.2f} vs {plain_peak:.2f} MW")
+    _step(
+        "B0: monthly peak import shaved by the demand charge",
+        peak0 < 0.99 * plain_peak,
+        f"{peak0:.2f} vs {plain_peak:.2f} MW",
+    )
     tariff = _tariff(TOU, DEMAND, jurisdiction="US")
-    commercial = {"poc_link": "import", "import_tariff": tariff, "timezone": US_TZ,
-                  "meter_history_peaks_kw": HISTORY}
+    commercial = {
+        "poc_link": "import",
+        "import_tariff": tariff,
+        "timezone": US_TZ,
+        "meter_history_peaks_kw": HISTORY,
+    }
     r = client.put("/api/simulation/solver_config", json={"commercial": commercial})
     _step("B: config route accepts the US tariff", r.status_code == 200, r.text[:200])
     cfg = qa_support.session_context().solver_state["solver_config"]
     n, sink = _solve(cfg, "B")
-    billed = rate(_dispatch(n, utc=True), Tariff.model_validate(tariff), step_hours=0.25,
-                  timezone=US_TZ, meter_history=HISTORY)
+    billed = rate(
+        _dispatch(n, utc=True),
+        Tariff.model_validate(tariff),
+        step_hours=0.25,
+        timezone=US_TZ,
+        meter_history=HISTORY,
+    )
     peaks = n.meta[L.META_DEMAND]
     binding = [v for v in peaks.values() if v["billed_mw"] > v["peak_mw"] + 1e-6]
-    _step("B: the ratchet binds (billed above the actual peak)", bool(binding),
-          ", ".join(f"{v['month']} {v['billed_mw']:.2f} > {v['peak_mw']:.2f} MW" for v in binding))
+    _step(
+        "B: the ratchet binds (billed above the actual peak)",
+        bool(binding),
+        ", ".join(
+            f"{v['month']} {v['billed_mw']:.2f} > {v['peak_mw']:.2f} MW"
+            for v in binding
+        ),
+    )
     lp_demand = sum(v["eur_per_mw"] * v["billed_mw"] for v in peaks.values())
-    _step("B: LP demand charge == billing engine (ratcheted)",
-          _approx(lp_demand, billed.per_item["demand"]),
-          f"{lp_demand:.2f} vs {billed.per_item['demand']}")
+    _step(
+        "B: LP demand charge == billing engine (ratcheted)",
+        _approx(lp_demand, billed.per_item["demand"]),
+        f"{lp_demand:.2f} vs {billed.per_item['demand']}",
+    )
     w = n.snapshot_weightings.objective
-    lp_energy = float((w * n.links_t.p0["import"] * n.links_t[L.ENERGY_PRICE_ATTR]["import"]).sum())
-    _step("B: LP TOU energy == billing engine on the New York clock",
-          _approx(lp_energy, billed.per_item["energy_tou"]),
-          f"{lp_energy:.2f} vs {billed.per_item['energy_tou']:.2f}")
+    lp_energy = float(
+        (w * n.links_t.p0["import"] * n.links_t[L.ENERGY_PRICE_ATTR]["import"]).sum()
+    )
+    _step(
+        "B: LP TOU energy == billing engine on the New York clock",
+        _approx(lp_energy, billed.per_item["energy_tou"]),
+        f"{lp_energy:.2f} vs {billed.per_item['energy_tou']:.2f}",
+    )
     gap, cb = _gap(n, cfg)
     _step("B: objective gap 0", gap is not None and abs(gap) < 1e-6, f"{gap}")
-    _step("B: demand peaks in the published terms",
-          bool((sink.get("last_commercial_terms") or {}).get("demand_peaks")))
+    _step(
+        "B: demand peaks in the published terms",
+        bool((sink.get("last_commercial_terms") or {}).get("demand_peaks")),
+    )
     _reload_and_compare(PROJECTS[1], cfg, cb, "B")
 
 
@@ -248,8 +382,13 @@ def main() -> int:
             fn()
         except Exception as exc:  # noqa: BLE001 — a crashed scenario is a failure
             import traceback
+
             traceback.print_exc()
-            _step(f"{fn.__name__} ran without crashing", False, f"{type(exc).__name__}: {exc}")
+            _step(
+                f"{fn.__name__} ran without crashing",
+                False,
+                f"{type(exc).__name__}: {exc}",
+            )
     try:
         qa_support.delete_project(*PROJECTS)
     except Exception:  # noqa: BLE001

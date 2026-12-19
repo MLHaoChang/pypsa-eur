@@ -7,6 +7,7 @@ The recommender is replaced by a fast stand-in that writes what gridspine
 writes, so the queue, the claim and the persisted status are real while the
 search is not (``tests/gridspine/test_gfm_tuning.py`` covers it).
 """
+
 import json
 import os
 import time
@@ -21,19 +22,49 @@ from services import campus_island_tuning as cit
 from services import solve_queue as sq
 from tests.test_campus_run_queue import _clean_queue, _job, _wait, hub  # noqa: F401
 
-REC = {"label": "heuristic screening", "ledger": ["droop_pct 1-10 % (assumed)"],
-       "status": "not_achievable", "achievable": False, "changed": False,
-       "settings": {"bess_new_2030": {"model": "gfm_droop",
-                                      "current": {"droop_pct": 4.0, "tau_f_s": 0.1, "i_max_pu": 1.2},
-                                      "recommended": {"droop_pct": 2.0, "tau_f_s": 0.5,
-                                                      "i_max_pu": 1.2}}},
-       "cases": [{"key": "2030 h5 seamless E1", "ok_before": False, "binding_before": "rocof",
-                  "ok_after": False, "binding_after": "rocof"}],
-       "capacity": [{"case": "2030 h5 seamless E1", "kind": "inertia", "delta": 40.0,
-                     "unit": "MW·s", "binding": "rocof", "derivation": "f0·ΔP/RoCoF",
-                     "feasible": True, "note": ""}],
-       "comparison": [], "simulations": 32, "max_simulations": 400, "margin": 0.1,
-       "bounds": {}, "allow_i_max": False, "notes": [], "excluded": ["E4"]}
+REC = {
+    "label": "heuristic screening",
+    "ledger": ["droop_pct 1-10 % (assumed)"],
+    "status": "not_achievable",
+    "achievable": False,
+    "changed": False,
+    "settings": {
+        "bess_new_2030": {
+            "model": "gfm_droop",
+            "current": {"droop_pct": 4.0, "tau_f_s": 0.1, "i_max_pu": 1.2},
+            "recommended": {"droop_pct": 2.0, "tau_f_s": 0.5, "i_max_pu": 1.2},
+        }
+    },
+    "cases": [
+        {
+            "key": "2030 h5 seamless E1",
+            "ok_before": False,
+            "binding_before": "rocof",
+            "ok_after": False,
+            "binding_after": "rocof",
+        }
+    ],
+    "capacity": [
+        {
+            "case": "2030 h5 seamless E1",
+            "kind": "inertia",
+            "delta": 40.0,
+            "unit": "MW·s",
+            "binding": "rocof",
+            "derivation": "f0·ΔP/RoCoF",
+            "feasible": True,
+            "note": "",
+        }
+    ],
+    "comparison": [],
+    "simulations": 32,
+    "max_simulations": 400,
+    "margin": 0.1,
+    "bounds": {},
+    "allow_i_max": False,
+    "notes": [],
+    "excluded": ["E4"],
+}
 
 
 def _run_dir(project):
@@ -53,6 +84,7 @@ def fake_recommend(seen, *, fail=None):
             raise ce.ContractError(fail)
         (run_dir / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(REC))
         return REC
+
     return recommend
 
 
@@ -131,24 +163,40 @@ def test_a_collapse_on_disk_reads_back_as_null_not_a_500(hub):  # noqa: F811
     with null there, so the route can answer it."""
     _db, _user, project = hub
     _frequency_checked(project)
-    rec = {**REC, "capacity": [{**REC["capacity"][0], "delta": float("inf"), "feasible": False}],
-           "comparison": [{"unit": "bess_new_2030", "model": "gfm_droop", "worst_rocof_hz_per_s": float("inf"),
-                           "worst_nadir_hz": float("-inf"), "worst_rocof0_hz_per_s": 0.4, "ok": False,
-                           "note": None}]}
+    rec = {
+        **REC,
+        "capacity": [{**REC["capacity"][0], "delta": float("inf"), "feasible": False}],
+        "comparison": [
+            {
+                "unit": "bess_new_2030",
+                "model": "gfm_droop",
+                "worst_rocof_hz_per_s": float("inf"),
+                "worst_nadir_hz": float("-inf"),
+                "worst_rocof0_hz_per_s": 0.4,
+                "ok": False,
+                "note": None,
+            }
+        ],
+    }
     text = json.dumps(rec)
     assert "Infinity" in text
     (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(text)
     got = cit.get_settings(project)["recommendation"]
     json.dumps(got, allow_nan=False)
     assert got["capacity"][0]["delta"] is None
-    assert got["comparison"][0]["worst_rocof_hz_per_s"] is None and got["comparison"][0]["worst_nadir_hz"] is None
+    assert (
+        got["comparison"][0]["worst_rocof_hz_per_s"] is None
+        and got["comparison"][0]["worst_nadir_hz"] is None
+    )
 
 
 #: The live H2 hub run's recommendation as gridspine wrote it before the fix
 #: (Guided smoke 2026-10-16; master 622149df, k=3), trimmed to three
 #: collapsing cases, two passing ones and their capacity rows: ``Infinity``
 #: in capacity[].delta and comparison[].worst_rocof_hz_per_s / worst_nadir_hz.
-H2_PRE_FIX = Path(__file__).parent / "fixtures" / "gfm_settings_h2_collapse_pre_fix.json"
+H2_PRE_FIX = (
+    Path(__file__).parent / "fixtures" / "gfm_settings_h2_collapse_pre_fix.json"
+)
 
 
 def test_the_live_h2_collapse_reads_back_renders_and_answers_200(hub):  # noqa: F811
@@ -167,7 +215,9 @@ def test_the_live_h2_collapse_reads_back_renders_and_answers_200(hub):  # noqa: 
     rec = got["recommendation"]
     assert rec["status"] == "not_achievable"
     # what routers/campus_electrical.get_gfm_settings answers: it rendered a 500 before
-    body = json.loads(JSONResponse(content=got).body, parse_constant=lambda c: pytest.fail(c))
+    body = json.loads(
+        JSONResponse(content=got).body, parse_constant=lambda c: pytest.fail(c)
+    )
     assert body["recommendation"]["capacity"][0]["delta"] is None
     assert {c["worst_nadir_hz"] for c in body["recommendation"]["comparison"]} == {None}
     # the report reads the same get_settings (routers/reports.py) and names the collapse
@@ -210,6 +260,7 @@ def test_an_abort_mid_search_stops_it_and_writes_nothing(hub, monkeypatch):  # n
             sims.append(1)
             time.sleep(0.01)
         (run_dir / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(REC))
+
     monkeypatch.setattr(cit, "recommend", searching)
     job = cit.enqueue_settings(project, user)
     assert started.wait(10)
@@ -233,6 +284,7 @@ def test_a_second_job_while_one_is_queued_is_a_409(hub, monkeypatch):  # noqa: F
     def slow(run_dir, **kw):
         gate.wait(5)
         return fake_recommend([])(run_dir, **kw)
+
     monkeypatch.setattr(cit, "recommend", slow)
     first = cit.enqueue_settings(project, user)
     with pytest.raises(HTTPException) as exc:
@@ -245,7 +297,9 @@ def test_a_second_job_while_one_is_queued_is_a_409(hub, monkeypatch):  # noqa: F
 def test_a_failing_recommendation_is_a_failed_job_with_its_reason(hub, monkeypatch):  # noqa: F811
     _db, user, project = hub
     _frequency_checked(project)
-    monkeypatch.setattr(cit, "recommend", fake_recommend([], fail="the run has no island units"))
+    monkeypatch.setattr(
+        cit, "recommend", fake_recommend([], fail="the run has no island units")
+    )
     job = cit.enqueue_settings(project, user)
     assert _wait(lambda: _job(job["id"])["status"] == "failed")
     assert "the run has no island units" in _job(job["id"])["error"]
@@ -276,28 +330,39 @@ _BASE = "/api/campus-electrical/Router Hub/island/gfm-settings"
 
 def test_the_read_route_answers_the_settings(client, router_hub, monkeypatch):  # noqa: F811
     calls = []
-    monkeypatch.setattr(cit, "get_settings", lambda *a, **kw: calls.append((a, kw)) or {"ok": 1})
+    monkeypatch.setattr(
+        cit, "get_settings", lambda *a, **kw: calls.append((a, kw)) or {"ok": 1}
+    )
     resp = client.get(_BASE)
     assert resp.status_code == 200 and resp.json() == {"ok": 1}
-    (args, kw), = calls
+    ((args, kw),) = calls
     assert isinstance(args[0], Project) and args[0].name == "Router Hub" and kw == {}
 
 
 @pytest.mark.parametrize("body, allow", [(None, False), ({"allow_i_max": True}, True)])
-def test_the_start_route_queues_the_job(client, router_hub, seeded_identity, monkeypatch,  # noqa: F811
-                                        body, allow):
+def test_the_start_route_queues_the_job(
+    client,
+    router_hub,
+    seeded_identity,
+    monkeypatch,  # noqa: F811
+    body,
+    allow,
+):
     calls = []
-    monkeypatch.setattr(cit, "enqueue_settings", lambda *a, **kw: calls.append((a, kw)) or {"id": "j"})
+    monkeypatch.setattr(
+        cit, "enqueue_settings", lambda *a, **kw: calls.append((a, kw)) or {"id": "j"}
+    )
     resp = client.post(_BASE, json=body) if body is not None else client.post(_BASE)
     assert resp.status_code == 202, resp.text
     assert resp.json() == {"id": "j"}
-    (args, kw), = calls
+    ((args, kw),) = calls
     assert isinstance(args[0], Project) and args[1].id == seeded_identity["user_id"]
     assert kw == {"allow_i_max": allow}
 
 
 def test_the_start_is_refused_under_another_users_lock_and_the_read_is_not(
-        client, router_hub, same_org_other_user, monkeypatch):  # noqa: F811
+    client, router_hub, same_org_other_user, monkeypatch
+):  # noqa: F811
     monkeypatch.setattr(cit, "get_settings", lambda *a, **kw: {"ok": True})
     monkeypatch.setattr(cit, "enqueue_settings", lambda *a, **kw: {"ok": True})
     assert client.post("/api/projects/Router Hub/lock").status_code == 200
@@ -310,17 +375,21 @@ def test_the_start_is_refused_under_another_users_lock_and_the_read_is_not(
 
 def _set_island_constraints(project, on):
     from services import project_registry
+
     (project_registry.project_dir(project) / "solver_config.json").write_text(
-        json.dumps({"island_constraints": on}))
+        json.dumps({"island_constraints": on})
+    )
 
 
-def test_the_state_says_whether_the_hubs_island_rows_are_on_now_in_every_state(hub, monkeypatch):  # noqa: F811
-    """"Not achievable: capacity is needed" means nothing to a user who does not know the hub solve
+def test_the_state_says_whether_the_hubs_island_rows_are_on_now_in_every_state(
+    hub, monkeypatch
+):  # noqa: F811
+    """ "Not achievable: capacity is needed" means nothing to a user who does not know the hub solve
     ignores island constraints. The flag is read from the solver settings as they are now (the
     gatekeeper: it says "now", not "when the hub was last solved") and sits in every state."""
     _db, _user, project = hub
     _set_island_constraints(project, False)
-    assert cit.get_settings(project)["island_rows_now"] is False            # not_run
+    assert cit.get_settings(project)["island_rows_now"] is False  # not_run
     _set_island_constraints(project, True)
     assert cit.get_settings(project)["island_rows_now"] is True
 
@@ -335,6 +404,7 @@ def test_the_state_says_whether_the_hubs_island_rows_are_on_now_in_every_state(h
 def test_a_missing_solver_config_means_the_rows_are_off(hub):  # noqa: F811
     _db, _user, project = hub
     from services import project_registry
+
     _set_island_constraints(project, True)
     (project_registry.project_dir(project) / "solver_config.json").unlink()
     assert cit.get_settings(project)["island_rows_now"] is False
@@ -344,7 +414,7 @@ def test_a_stale_state_carries_the_flag_too(hub):  # noqa: F811
     _db, _user, project = hub
     (_run_dir(project) / ce.cs.GFM_SETTINGS_JSON).write_text(json.dumps(REC))
     time.sleep(0.02)
-    _frequency_checked(project)                      # the run's check is newer than the recommendation
+    _frequency_checked(project)  # the run's check is newer than the recommendation
     _set_island_constraints(project, True)
     out = cit.get_settings(project)
     assert out["state"] == "stale" and out["island_rows_now"] is True

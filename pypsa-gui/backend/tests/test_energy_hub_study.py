@@ -7,6 +7,7 @@ Plan: Phase 1.5
 Sync driver first (testable). HTTP start_* runner wires later like frontier_loop_runner.
 Report emission MUST go through assemble_reference_design_report only.
 """
+
 from __future__ import annotations
 
 import queue
@@ -36,10 +37,17 @@ def _ens_bind_network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC")
     n.add("Load", "l", bus="b", p_set=load_mw)
-    n.add("Generator", "cheap", bus="b", carrier="gas",
-          p_nom=cheap_mw, marginal_cost=10.0)
-    n.add("Generator", "backup", bus="b", carrier="gas",
-          p_nom=load_mw - cheap_mw, marginal_cost=200.0)
+    n.add(
+        "Generator", "cheap", bus="b", carrier="gas", p_nom=cheap_mw, marginal_cost=10.0
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="b",
+        carrier="gas",
+        p_nom=load_mw - cheap_mw,
+        marginal_cost=200.0,
+    )
     return n
 
 
@@ -60,9 +68,11 @@ def test_run_skips_optional_stages_as_skipped():
     from services.pypsa_service import PyPSAService
 
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
         n,
@@ -86,15 +96,21 @@ def test_run_marks_not_established_when_required_mc_missing():
     from services.pypsa_service import PyPSAService
 
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=1000.0, target_lole_h=3.0,
-            certification_metric="mc_lole"),
-        "mc_certify_required": True,
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=1000.0,
+                target_lole_h=3.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_certify_required": True,
+        }
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -115,12 +131,16 @@ def test_default_stages_never_leave_unimplemented_pending():
     from services.pypsa_service import PyPSAService
 
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -151,12 +171,26 @@ def test_abort_before_solve_restores_pack_and_flags_pipeline():
     n.add("Bus", "grid", carrier="AC")
     n.add("Bus", "hub", carrier="AC")
     n.add("Load", "demand", bus="hub", p_set=10.0)
-    n.add("Generator", "local", bus="hub", carrier="gas",
-          p_nom=50.0, marginal_cost=10.0)
-    n.add("Link", "import", bus0="grid", bus1="hub", p_nom=100.0,
-          efficiency=1.0, eh_role="grid_import")
-    n.add("Generator", "grid_supply", bus="grid", carrier="gas",
-          p_nom=100.0, marginal_cost=5.0)
+    n.add(
+        "Generator", "local", bus="hub", carrier="gas", p_nom=50.0, marginal_cost=10.0
+    )
+    n.add(
+        "Link",
+        "import",
+        bus0="grid",
+        bus1="hub",
+        p_nom=100.0,
+        efficiency=1.0,
+        eh_role="grid_import",
+    )
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=5.0,
+    )
 
     pack = default_off_grid_pack()
 
@@ -173,7 +207,9 @@ def test_abort_before_solve_restores_pack_and_flags_pipeline():
     stop = _Flip()
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=3000.0),
+        n,
+        pack,
+        SolverConfig(voll=3000.0),
         lock=PyPSAService.get_lock(),
         stop_event=stop,
         log_queue=queue.SimpleQueue(),
@@ -189,12 +225,16 @@ def test_mvp_a_strong_grid_study_binds_and_reports():
     from services.pypsa_service import PyPSAService
 
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -203,8 +243,10 @@ def test_mvp_a_strong_grid_study_binds_and_reports():
     assert report.archetype == "strong_grid"
     assert report.completeness["target"] == "ok"
     assert report.completeness["cost"] == "ok"
-    assert report.achieved_ens_permyriad is not None or report.sections[
-        "target"].payload is not None
+    assert (
+        report.achieved_ens_permyriad is not None
+        or report.sections["target"].payload is not None
+    )
 
 
 def test_fmea_top_skip_note_is_link_primary_residual_risk():
@@ -212,12 +254,16 @@ def test_fmea_top_skip_note_is_link_primary_residual_risk():
     from services.pypsa_service import PyPSAService
 
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),

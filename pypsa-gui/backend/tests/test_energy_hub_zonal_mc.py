@@ -10,6 +10,7 @@ hub receive ``min(link_up × cap, grid surplus)`` each hour. It lives in
 ``blocks_fn`` hook, so the single-area engine, ELCC and the coupling loops
 are untouched.
 """
+
 from __future__ import annotations
 
 import threading
@@ -29,8 +30,13 @@ SEED = 11
 DRAWS = 300
 
 
-def _weak(cap: float = 50.0, *, grid_q: float = 0.02, grid_p_nom: float = 200.0,
-          grid_load: float | None = None):
+def _weak(
+    cap: float = 50.0,
+    *,
+    grid_q: float = 0.02,
+    grid_p_nom: float = 200.0,
+    grid_load: float | None = None,
+):
     n = certifiable_weak_network()
     n.links.at["import_poc", "p_nom"] = cap
     n.generators.at["grid_supply", "outage_rate_value"] = grid_q
@@ -41,8 +47,9 @@ def _weak(cap: float = 50.0, *, grid_q: float = 0.02, grid_p_nom: float = 200.0,
 
 
 def _freeze(n, **kw):
-    return ST.freeze_fixed_plan(n, SolverConfig(voll=VOLL), threading.Lock(),
-                                overlay=OVERLAY, **kw)
+    return ST.freeze_fixed_plan(
+        n, SolverConfig(voll=VOLL), threading.Lock(), overlay=OVERLAY, **kw
+    )
 
 
 def _lole(res) -> float:
@@ -50,13 +57,20 @@ def _lole(res) -> float:
 
 
 def _zonal(frozen, **kw):
-    return Z.zonal_mc_adequacy(frozen.zonal_inputs, draws=DRAWS, seed=SEED,
-                               cov_target=0.0, max_draws=DRAWS, **kw)
+    return Z.zonal_mc_adequacy(
+        frozen.zonal_inputs,
+        draws=DRAWS,
+        seed=SEED,
+        cov_target=0.0,
+        max_draws=DRAWS,
+        **kw,
+    )
 
 
 def _v1(frozen, **kw):
-    return MC.mc_adequacy(frozen.mc_inputs, draws=DRAWS, seed=SEED,
-                          cov_target=0.0, max_draws=DRAWS, **kw)
+    return MC.mc_adequacy(
+        frozen.mc_inputs, draws=DRAWS, seed=SEED, cov_target=0.0, max_draws=DRAWS, **kw
+    )
 
 
 def test_auto_goes_zonal_when_the_grid_side_carries_occurrence_data():
@@ -134,8 +148,7 @@ def test_mc_adequacy_default_path_is_unchanged_by_the_hook():
     """``blocks_fn=None`` is the historic call — identical output."""
     frozen = _freeze(_weak(), import_model="sampled_unit")
     a = MC.mc_adequacy(frozen.mc_inputs, draws=DRAWS, seed=SEED)
-    b = MC.mc_adequacy(frozen.mc_inputs, draws=DRAWS, seed=SEED,
-                       blocks_fn=None)
+    b = MC.mc_adequacy(frozen.mc_inputs, draws=DRAWS, seed=SEED, blocks_fn=None)
     assert a == b
 
 

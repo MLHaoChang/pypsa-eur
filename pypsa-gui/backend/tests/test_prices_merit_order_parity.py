@@ -15,6 +15,7 @@ Flagged as a latent drift risk in
 `docs/superpowers/findings/2026-08-03-compare-tab-correctness.md`
 ("Known limitations") and left for a future pass. This is that pass.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -61,18 +62,27 @@ def subsidised_at_ceiling() -> pypsa.Network:
     n.add("Bus", "B")
     n.add("Carrier", "solar")
     n.add("Carrier", "gas")
-    n.add("Generator", "PV", bus="B", carrier="solar", p_nom=100.0,
-          marginal_cost=REAL_MC, curtailment_cost=SUBSIDY, p_max_pu=1.0)
-    n.add("Generator", "GAS", bus="B", carrier="gas", p_nom=100.0,
-          marginal_cost=80.0)
+    n.add(
+        "Generator",
+        "PV",
+        bus="B",
+        carrier="solar",
+        p_nom=100.0,
+        marginal_cost=REAL_MC,
+        curtailment_cost=SUBSIDY,
+        p_max_pu=1.0,
+    )
+    n.add("Generator", "GAS", bus="B", carrier="gas", p_nom=100.0, marginal_cost=80.0)
     n.add("Load", "L", bus="B", p_set=100.0)
 
     n.generators["p_nom_opt"] = 100.0
     # PV pinned AT its ceiling (p_max_pu 1.0 x p_nom_opt 100) in both snapshots.
     n.generators_t.p = pd.DataFrame(
-        {"PV": [100.0, 100.0], "GAS": [0.0, 0.0]}, index=sns)
+        {"PV": [100.0, 100.0], "GAS": [0.0, 0.0]}, index=sns
+    )
     n.buses_t.marginal_price = pd.DataFrame(
-        {"B": [DUAL_BELOW_EFFECTIVE, EFFECTIVE_LP_MC]}, index=sns)
+        {"B": [DUAL_BELOW_EFFECTIVE, EFFECTIVE_LP_MC]}, index=sns
+    )
     # `is_solved` is a read-only property deriving from the objective.
     n._objective = 0.0
 
@@ -125,7 +135,8 @@ def test_get_prices_adjusted_equals_the_shared_helper(subsidised_at_ceiling):
         t = subsidised_at_ceiling.snapshots[i]
         for j, bus in enumerate(buses):
             assert resp["data_adjusted"][i][j] == pytest.approx(
-                float(shared.at[t, bus])), (
+                float(shared.at[t, bus])
+            ), (
                 f"/results/prices and corrected_marginal_prices disagree at "
                 f"({t}, {bus}) — the merit-order correction has drifted"
             )

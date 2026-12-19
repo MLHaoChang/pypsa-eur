@@ -1,4 +1,5 @@
 """Structural invariants: additivity by metric kind, plus per-tab identities."""
+
 from __future__ import annotations
 
 import pytest
@@ -84,10 +85,14 @@ def test_every_extensive_metric_sums_across_periods(golden):
             judged, is_bad = _extensive_verdict(cpv)
             if judged and is_bad:
                 total_of_parts = sum(cpv.by_period.values())
-                bad.append(f"{tab}: {label} total={cpv.total!r} "
-                           f"sum(by_period)={total_of_parts!r}")
-    assert not bad, "extensive metrics whose periods do not sum to the total:\n  " \
+                bad.append(
+                    f"{tab}: {label} total={cpv.total!r} "
+                    f"sum(by_period)={total_of_parts!r}"
+                )
+    assert not bad, (
+        "extensive metrics whose periods do not sum to the total:\n  "
         + "\n  ".join(bad)
+    )
 
 
 # Tabs where every visited value is legitimately skipped by BOTH additivity
@@ -172,7 +177,8 @@ def test_the_walk_visits_a_meaningful_number_of_period_values(golden):
             judged_counts[tab] += judged
 
     unexpectedly_vacuous = {
-        tab: n for tab, n in judged_counts.items()
+        tab: n
+        for tab, n in judged_counts.items()
         if n == 0 and tab not in KNOWN_VACUOUS_TABS
     }
     assert not unexpectedly_vacuous, (
@@ -203,6 +209,7 @@ def test_no_intensive_metric_is_the_sum_of_its_periods(golden):
 
 # ── Task 5: Capacity tab — internal identity ────────────────────────────────
 
+
 def test_no_periods_installed_capacity_exceeds_the_total(golden):
     """
     Corrects `test_installed_capacity_total_is_at_least_the_sum_of_its_
@@ -229,7 +236,8 @@ def test_no_periods_installed_capacity_exceeds_the_total(golden):
         for period, value in cpv.by_period.items():
             assert value <= cpv.total * (1 + 1e-9), (
                 f"{carrier}[{period}]: in-service capacity {value} exceeds "
-                f"installed total {cpv.total}")
+                f"installed total {cpv.total}"
+            )
 
 
 def test_new_capacity_never_exceeds_installed_capacity(golden):
@@ -241,6 +249,7 @@ def test_new_capacity_never_exceeds_installed_capacity(golden):
 
 
 # ── Task 6: Dispatch tab — internal identity ────────────────────────────────
+
 
 def test_dispatch_energy_uses_the_generators_weighting_basis(golden):
     """
@@ -256,8 +265,9 @@ def test_dispatch_energy_uses_the_generators_weighting_basis(golden):
     expected_gwh = {}
     for gen in golden.generators.index:
         carrier = str(golden.generators.at[gen, "carrier"] or "unknown").lower()
-        expected_gwh[carrier] = expected_gwh.get(carrier, 0.0) + \
-            float((p[gen] * w).sum()) / 1e3
+        expected_gwh[carrier] = (
+            expected_gwh.get(carrier, 0.0) + float((p[gen] * w).sum()) / 1e3
+        )
     for carrier, want in expected_gwh.items():
         got = disp.dispatch_gwh_by_carrier.get(carrier)
         assert got is not None, f"carrier {carrier} missing from dispatch tab"
@@ -283,16 +293,19 @@ def test_dispatch_energy_uses_the_generators_weighting_basis(golden):
 # Prices tab were measured to need no change; see findings
 # docs/superpowers/findings/2026-08-03-compare-tab-correctness.md §S2).
 
+
 def test_binding_hours_never_exceed_the_horizon(golden):
     from services import period_utils
 
     loading = cs.summarise(golden)["loading"]
-    horizon_hours = float(period_utils.snapshot_weights(
-        golden, "generators", golden.snapshots).sum())
+    horizon_hours = float(
+        period_utils.snapshot_weights(golden, "generators", golden.snapshots).sum()
+    )
     for entry in loading.lines:
         assert entry.binding_hours.total <= horizon_hours * (1 + 1e-9), (
             f"{entry.name}: {entry.binding_hours.total} h binding of "
-            f"{horizon_hours} h horizon")
+            f"{horizon_hours} h horizon"
+        )
 
 
 def test_mean_loading_never_exceeds_peak_loading(golden):
@@ -313,6 +326,7 @@ def test_mean_loading_never_exceeds_peak_loading(golden):
 # brief), on a flat network so no `investment_period_weightings.years`
 # multiplier is in play — a clean 3x divergence between the two bases with
 # nothing else confounding it.
+
 
 @pytest.fixture()
 def weighting_basis_net(reset_backend):
@@ -364,7 +378,8 @@ def test_binding_hours_use_the_energy_basis_not_the_cost_basis(weighting_basis_n
     # COST basis it would be 3 x 1.0 = 3.0 h.
     assert l1.binding_hours.total == pytest.approx(9.0), (
         f"binding_hours={l1.binding_hours.total} h — expected the ENERGY "
-        f"basis (9.0 h); 3.0 h would mean the COST basis is still in use")
+        f"basis (9.0 h); 3.0 h would mean the COST basis is still in use"
+    )
 
 
 def test_mean_loading_is_invariant_to_the_weighting_basis(weighting_basis_net):
@@ -434,11 +449,13 @@ def test_price_statistics_are_invariant_to_the_weighting_basis_under_uniform_sca
 
 # ── Task 8: Prices tab — internal identity ──────────────────────────────────
 
+
 def test_the_duration_curve_is_monotonically_non_increasing(golden):
     curve = cs.summarise(golden)["prices"].duration_curve
     assert curve, "empty duration curve on a solved network"
-    assert all(curve[i] >= curve[i + 1] - 1e-9 for i in range(len(curve) - 1)), \
+    assert all(curve[i] >= curve[i + 1] - 1e-9 for i in range(len(curve) - 1)), (
         "duration curve is not sorted descending"
+    )
 
 
 def test_price_statistics_lie_inside_the_observed_range(golden):
@@ -446,10 +463,13 @@ def test_price_statistics_lie_inside_the_observed_range(golden):
     assert pr.min_price - 1e-9 <= pr.median_price.total <= pr.max_price + 1e-9
     assert pr.min_price - 1e-9 <= pr.mean_price.total <= pr.max_price + 1e-9
     for carrier, stats in pr.by_carrier_stats.items():
-        assert pr.min_price - 1e-9 <= stats.mean_price.total <= pr.max_price + 1e-9, carrier
+        assert pr.min_price - 1e-9 <= stats.mean_price.total <= pr.max_price + 1e-9, (
+            carrier
+        )
 
 
 # ── Task 9: Emissions tab — internal identity ───────────────────────────────
+
 
 def test_per_carrier_emissions_sum_to_the_total(golden):
     em = cs.summarise(golden)["emissions"]
@@ -498,6 +518,7 @@ def test_intensity_is_total_emissions_over_total_generator_dispatch(golden):
 
 # ── Task 10: Economics tab — the LCOE quotient (suspect S3) ─────────────────
 
+
 def test_lcoe_is_total_cost_over_total_energy(golden):
     """
     Suspect S3: `_compute_economics_summary`'s docstring says
@@ -521,12 +542,14 @@ def test_lcoe_is_total_cost_over_total_energy(golden):
     for carrier, e in econ.by_carrier.items():
         if e.dispatch_gwh.total <= 0:
             continue
-        expected = ((e.capex_meur.total + e.opex_meur.total) * 1e6) / \
-                   (e.dispatch_gwh.total * 1e3)
+        expected = ((e.capex_meur.total + e.opex_meur.total) * 1e6) / (
+            e.dispatch_gwh.total * 1e3
+        )
         assert e.lcoe_eur_per_mwh.total == pytest.approx(expected, rel=1e-6), (
             f"{carrier}: LCOE {e.lcoe_eur_per_mwh.total} != "
             f"(capex {e.capex_meur.total} + opex {e.opex_meur.total}) M€ / "
-            f"{e.dispatch_gwh.total} GWh")
+            f"{e.dispatch_gwh.total} GWh"
+        )
         checked += 1
     assert checked >= 1, "no carrier with positive dispatch — vacuous test"
 
@@ -545,6 +568,7 @@ def test_lcoe_is_total_cost_over_total_energy(golden):
 # load fixed below every snapshot's available power, with no storage/export
 # to absorb the surplus.
 
+
 @pytest.fixture()
 def curtailment_net(reset_backend):
     return cln.solve_curtailment_network()
@@ -553,7 +577,8 @@ def curtailment_net(reset_backend):
 def test_per_carrier_curtailment_sums_to_the_total(curtailment_net):
     cur = cs.summarise(curtailment_net)["curtailment"]
     assert cur.total_gwh.total > 0, (
-        "curtailment-forcing network produced no curtailment — fixture is broken")
+        "curtailment-forcing network produced no curtailment — fixture is broken"
+    )
     parts = sum(c.total for c in cur.by_carrier_gwh.values())
     assert parts == pytest.approx(cur.total_gwh.total, rel=1e-6)
 
@@ -586,6 +611,7 @@ def test_curtailment_rate_is_a_percentage_between_zero_and_one_hundred(curtailme
 # capture` in compare_local_networks.py documents and reproduces byte-for-
 # byte against `solver_service._capture_and_remove_slacks`).
 
+
 def _solved_lost_load(tmp_path):
     """
     Build a tiny 2-bus network + write a `results_state.pkl` VOLL capture
@@ -599,7 +625,8 @@ def _solved_lost_load(tmp_path):
 
     n = cln.build_lost_load_network()
     cln.write_lost_load_capture(
-        tmp_path, n,
+        tmp_path,
+        n,
         per_bus_mwh={"bus_elec": [10.0, 5.0, 0.0, 0.0], "bus_h2": [0.0, 0.0, 8.0, 2.0]},
         voll=3000.0,
     )
@@ -619,10 +646,12 @@ def test_per_bus_and_per_carrier_lost_load_agree_with_the_total(tmp_path):
     assert ll.available
     assert ll.by_bus, "no per-bus lost-load rows produced"
     assert ll.by_carrier, "no per-carrier lost-load rows produced"
-    assert sum(b.energy_mwh.total for b in ll.by_bus) == \
-        pytest.approx(ll.total_mwh.total, rel=1e-6)
-    assert sum(c.energy_mwh.total for c in ll.by_carrier) == \
-        pytest.approx(ll.total_mwh.total, rel=1e-6)
+    assert sum(b.energy_mwh.total for b in ll.by_bus) == pytest.approx(
+        ll.total_mwh.total, rel=1e-6
+    )
+    assert sum(c.energy_mwh.total for c in ll.by_carrier) == pytest.approx(
+        ll.total_mwh.total, rel=1e-6
+    )
 
 
 # ── Task 13: Storage cycling tab — oracle ────────────────────────────────────
@@ -643,6 +672,7 @@ def test_per_bus_and_per_carrier_lost_load_agree_with_the_total(tmp_path):
 # p_nom_opt × max_hours)". Code and UI already agree — 2× is CONFIRMED
 # correct (no fix needed), so the brief's oracle formula is used UNCHANGED
 # below.
+
 
 @pytest.fixture()
 def storage_cycling_flat(reset_backend):
@@ -675,7 +705,8 @@ def test_cycles_are_throughput_over_twice_the_energy_capacity(storage_cycling_fl
         expected = u.throughput_mwh.total / (2.0 * u.energy_mwh)
         assert u.cycles.total == pytest.approx(expected, rel=1e-6), (
             f"{u.name}: cycles {u.cycles.total} vs throughput "
-            f"{u.throughput_mwh.total} / (2 × {u.energy_mwh})")
+            f"{u.throughput_mwh.total} / (2 × {u.energy_mwh})"
+        )
         judged += 1
     assert judged >= 1, "no storage unit had positive energy capacity — vacuous"
     # Canary against a degenerate 0-cycles pass: the fixture is built so the
@@ -697,7 +728,9 @@ def test_horizon_cycles_are_the_average_of_periods_not_the_sum(storage_cycling_m
         if len(u.cycles.by_period) < 2:
             continue
         parts = list(u.cycles.by_period.values())
-        assert u.cycles.total == pytest.approx(sum(parts) / len(parts), rel=1e-6), u.name
+        assert u.cycles.total == pytest.approx(sum(parts) / len(parts), rel=1e-6), (
+            u.name
+        )
         judged += 1
     assert judged >= 1, "no storage unit had >= 2 periods of cycling — vacuous"
     # Canary: naive SUM would read 4.0 here; the correct AVERAGE is 2.0 — the

@@ -24,6 +24,7 @@ and return a dict literal. Returning the Pydantic model itself is always
 fine — serialisation carries every field, which is why `compare.py`'s own
 endpoints are not at risk and are not flagged.
 """
+
 from __future__ import annotations
 
 import ast
@@ -36,9 +37,12 @@ _BACKEND = pathlib.Path(__file__).resolve().parents[1]
 # assembly into `services/results/` and `services/compare/`. Scanning only
 # `routers/` would leave this guard looking at code that no longer builds the
 # response — it would pass while the flag it exists for was dropped.
-ROUTER_ROOTS = [_BACKEND / "routers", _BACKEND / "services" / "results",
-                _BACKEND / "services" / "compare"]
-ROUTERS = ROUTER_ROOTS[0]        # kept: other helpers below still read it
+ROUTER_ROOTS = [
+    _BACKEND / "routers",
+    _BACKEND / "services" / "results",
+    _BACKEND / "services" / "compare",
+]
+ROUTERS = ROUTER_ROOTS[0]  # kept: other helpers below still read it
 
 # The flag under test, plus the sibling that qualifies it (Task 7's lost-load
 # `captured`, and curtailment's `partial`). Any ONE of these present means the
@@ -76,7 +80,8 @@ def _dict_returns(fn: ast.AST) -> list[ast.Dict]:
 
 def _literal_keys(d: ast.Dict) -> set[str]:
     return {
-        k.value for k in d.keys
+        k.value
+        for k in d.keys
         if isinstance(k, ast.Constant) and isinstance(k.value, str)
     }
 
@@ -138,14 +143,14 @@ def test_the_conformance_check_actually_detects_a_drop():
     machinery over a synthetic module carrying the exact defect
     `get_economics_by_carrier` had, and requires that it be caught.
     """
-    source = '''
+    source = """
 def get_something():
     from routers.compare import _compute_economics_summary
     result = _compute_economics_summary(n, [], False, True)
     if not ready:
         return {}
     return {"by_carrier": {k: v.model_dump() for k, v in result.by_carrier.items()}}
-'''
+"""
     tree = ast.parse(source)
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef))
 
@@ -162,12 +167,15 @@ def get_something():
         )
 
 
-@pytest.mark.parametrize("shape,expected_clean", [
-    ('return {"available": False, "by_carrier": {}}', True),
-    ('return {"error": "boom", "trace": []}', True),
-    ('return {"by_carrier": {}}', False),
-    ('return {}', False),
-])
+@pytest.mark.parametrize(
+    "shape,expected_clean",
+    [
+        ('return {"available": False, "by_carrier": {}}', True),
+        ('return {"error": "boom", "trace": []}', True),
+        ('return {"by_carrier": {}}', False),
+        ("return {}", False),
+    ],
+)
 def test_conformance_matcher_classifies_each_return_shape(shape, expected_clean):
     """
     Pins the classifier per shape, so a future edit that loosens it — say,

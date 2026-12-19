@@ -11,6 +11,7 @@ Two things are load-bearing here and easy to get wrong:
     ranks dotenv ABOVE field defaults. Any test probing a DEFAULT must build
     `Settings(_env_file=None)`; `monkeypatch.delenv` alone does not reach it.
 """
+
 from pathlib import Path
 
 import pytest
@@ -71,7 +72,9 @@ def test_path_defaults_read_the_env_per_instantiation(monkeypatch, tmp_path):
     )
 
 
-@pytest.mark.parametrize("var", ["PYPSAGUI_APP_DATA_DIR", "LEGACY_ROOT", "FLAT_PROJECTS_ROOT"])
+@pytest.mark.parametrize(
+    "var", ["PYPSAGUI_APP_DATA_DIR", "LEGACY_ROOT", "FLAT_PROJECTS_ROOT"]
+)
 def test_conftest_pins_the_app_data_paths(var):
     """Without these pins the suite writes into the developer's real app-data dir."""
     import os

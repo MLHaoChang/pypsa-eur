@@ -8,6 +8,7 @@ between stages, its failure recorded. ``ce.run`` is replaced by a fast stand-in
 that walks the stages, so the dispatcher, the claim, the stop event and the
 persisted status are real while the study is not (its own tests cover it).
 """
+
 import time
 import uuid
 
@@ -51,6 +52,7 @@ def hub(_auth_db, seeded_identity):
 
 def fake_run(seen, *, fail=None, gate=None):
     """A stand-in for ``ce.run``: walks the stages, records what it got."""
+
     def run(project, settings, *, progress=None, should_stop=None):
         seen.append((project, settings))
         for i, name in enumerate(ce.RUN_STAGES):
@@ -59,10 +61,13 @@ def fake_run(seen, *, fail=None, gate=None):
             if should_stop is not None and should_stop():
                 raise ce.CampusRunAborted(f"aborted before {name}")
             if fail == name:
-                raise HTTPException(status_code=422, detail="the campus file names no PCC")
+                raise HTTPException(
+                    status_code=422, detail="the campus file names no PCC"
+                )
             progress(name, i, len(ce.RUN_STAGES))
         progress("done", len(ce.RUN_STAGES), len(ce.RUN_STAGES))
         return {}
+
     return run
 
 
@@ -70,7 +75,9 @@ def _job(job_id):
     return sq.solve_queue.get_job(uuid.UUID(job_id))
 
 
-def test_the_run_is_a_campus_job_with_its_settings_its_stage_and_its_row(hub, monkeypatch):
+def test_the_run_is_a_campus_job_with_its_settings_its_stage_and_its_row(
+    hub, monkeypatch
+):
     db, user, project = hub
     seen = []
     monkeypatch.setattr(ce, "run", fake_run(seen))
@@ -78,8 +85,12 @@ def test_the_run_is_a_campus_job_with_its_settings_its_stage_and_its_row(hub, mo
     assert job["kind"] == sq.KIND_CAMPUS and job["project_id"] == "Queue Hub"
     assert db.get(SolveJobRow, uuid.UUID(job["id"])).kind == sq.KIND_CAMPUS
     assert _wait(lambda: _job(job["id"])["status"] == "completed"), _job(job["id"])
-    (got, settings), = seen
-    assert settings["k"] == 2 and settings["pf"] == 0.95 and settings["profile"] == "eu_rfg_dcc_ce"
+    ((got, settings),) = seen
+    assert (
+        settings["k"] == 2
+        and settings["pf"] == 0.95
+        and settings["profile"] == "eu_rfg_dcc_ce"
+    )
     # the runner rebuilt the project from the job's authorized directory, not its name
     assert str(got.storage_path) == str(project_registry.project_dir(project))
     state = ce.run_job_state(project)
@@ -108,12 +119,14 @@ def test_an_abort_stops_the_run_between_stages(hub, monkeypatch):
     gate = threading.Event()
     monkeypatch.setattr(ce, "run", fake_run([], gate=gate))
     job = ce.enqueue_run(project, {}, user)
-    held = ce.RUN_STAGES[ce.RUN_STAGES.index("size") - 1]             # the stage the gate holds the run at
+    held = ce.RUN_STAGES[
+        ce.RUN_STAGES.index("size") - 1
+    ]  # the stage the gate holds the run at
     assert _wait(lambda: (ce.run_job_state(project) or {}).get("stage") == held)
     sq.solve_queue.abort(uuid.UUID(job["id"]))
     gate.set()
     assert _wait(lambda: _job(job["id"])["status"] == "aborted"), _job(job["id"])
-    assert ce.run_job_state(project)["stage"] == held                 # never reached "size"
+    assert ce.run_job_state(project)["stage"] == held  # never reached "size"
 
 
 def test_a_failing_run_is_a_failed_job_with_its_reason(hub, monkeypatch):

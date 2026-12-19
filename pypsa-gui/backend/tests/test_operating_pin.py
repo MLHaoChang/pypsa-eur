@@ -10,6 +10,7 @@ degenerate plan by more), so the solved IPP and ammonia cases check their legs i
 Regenerate (only after an intended cash change, with the gatekeeper):
 `OPERATING_PIN_WRITE=1 pytest tests/test_operating_pin.py`.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -32,10 +33,17 @@ GOLDEN = pathlib.Path(__file__).parent / "fixtures" / "operating_lines_pin.json"
 def lines_digest(case) -> dict:
     """{line key: sha256 of its float64 bytes, or None} and the case hash."""
     op = build_operating(case, build_timeline(case))
-    return {"case_hash": finance_case_hash(case),
-            "lines": {k: None if v is None else
-                      hashlib.sha256(np.ascontiguousarray(v, dtype=np.float64).tobytes())
-                      .hexdigest() for k, v in sorted(op.lines.items())}}
+    return {
+        "case_hash": finance_case_hash(case),
+        "lines": {
+            k: None
+            if v is None
+            else hashlib.sha256(
+                np.ascontiguousarray(v, dtype=np.float64).tobytes()
+            ).hexdigest()
+            for k, v in sorted(op.lines.items())
+        },
+    }
 
 
 def check(name: str, case) -> None:
@@ -49,19 +57,32 @@ def check(name: str, case) -> None:
 
 def _cfd():
     q = TL.SHARE * TL.GEN
-    return (TemplateLine("contract:c:cfd_difference", "cfd_settlement", (70.0 - TL.REF) * q,
-                         CONTRACT_CLASS, indexation=TL.INDEX, contract_id="c", price=70.0,
-                         price_qty_mwh=q),
-            TemplateLine("export_price:export_price", "energy_export", TL.REF * TL.EXPORT,
-                         "export"))
+    return (
+        TemplateLine(
+            "contract:c:cfd_difference",
+            "cfd_settlement",
+            (70.0 - TL.REF) * q,
+            CONTRACT_CLASS,
+            indexation=TL.INDEX,
+            contract_id="c",
+            price=70.0,
+            price_qty_mwh=q,
+        ),
+        TemplateLine(
+            "export_price:export_price", "energy_export", TL.REF * TL.EXPORT, "export"
+        ),
+    )
 
 
 def _escalating(case):
     """The same case with a moving market (export 3 %/yr) and degradation, so both legs and
     the degradation factor are exercised."""
-    fin = case.inputs.model_copy(update={
-        "escalation": {**case.inputs.escalation, "export": 0.03, "opex": 0.02},
-        "degradation_by_asset": {"pv": 0.005}})
+    fin = case.inputs.model_copy(
+        update={
+            "escalation": {**case.inputs.escalation, "export": 0.03, "opex": 0.02},
+            "degradation_by_asset": {"pv": 0.005},
+        }
+    )
     return case.__class__(**{**case.__dict__, "inputs": fin})
 
 

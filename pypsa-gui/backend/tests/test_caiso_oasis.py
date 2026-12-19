@@ -654,7 +654,7 @@ def test_a_missing_column_refusal_carries_the_columns_as_a_list(client, api_proj
     assert r.status_code == 422
     detail = r.json()["detail"]
     assert detail["kind"] == "caiso_missing_column"
-    assert detail["columns"] == ["XML_DATA_ITEM", "MW"]
+    assert detail["columns"] == ["XML_DATA_ITEM", "MW"]  # literal, REQUIRED order
     assert "XML_DATA_ITEM" in detail["message"]  # the message stays as it was
 
 
@@ -708,6 +708,8 @@ def test_a_landed_route_answer_names_the_series_readably(client, api_project):
     )
     assert r.status_code == 200, r.text
     assert r.json()["label"] == f"CAISO DAM LMP {NODE} (PT1H)"
+    stored = C.series_meta(parse(dam()), r.json()["fetched"])["label"]
+    assert r.json()["label"] == stored  # the one function that writes the meta
 
 
 def test_the_untrusted_input_bounds_are_the_stated_ones():

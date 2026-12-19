@@ -1,4 +1,5 @@
 """A7 — per-turn aggregate tool-result character budget."""
+
 from __future__ import annotations
 
 from services import chat_service

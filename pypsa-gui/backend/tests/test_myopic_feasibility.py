@@ -11,6 +11,7 @@ Regression for two masking bugs:
     failed window (never raises); the wrapper hardcoded ("ok","optimal"). The
     fix captures per-window failures via `_RollingWindowFailureCatcher`.
 """
+
 from __future__ import annotations
 
 import logging
@@ -40,20 +41,37 @@ def _two_period_network(load: float, gen_pnom: float) -> pypsa.Network:
     n.add("Load", "L", bus="B", p_set=load)
     # Non-extendable → every period has "no new extendable assets" → exercises
     # the operational-solve branch the fix added.
-    n.add("Generator", "g", bus="B", carrier="gas",
-          p_nom=gen_pnom, marginal_cost=50.0, p_nom_extendable=False)
+    n.add(
+        "Generator",
+        "g",
+        bus="B",
+        carrier="gas",
+        p_nom=gen_pnom,
+        marginal_cost=50.0,
+        p_nom_extendable=False,
+    )
     return n
 
 
 def _run_myopic(n: pypsa.Network):
-    cfg = SolverConfig(solve_strategy="myopic", multi_investment_periods=True,
-                       investment_periods=[2030, 2040], voll=0.0)
+    cfg = SolverConfig(
+        solve_strategy="myopic",
+        multi_investment_periods=True,
+        investment_periods=[2030, 2040],
+        voll=0.0,
+    )
     tmp = pathlib.Path(tempfile.mktemp(suffix=".log"))
     tmp.touch()
     try:
         return _run_myopic_foresight(
-            n, cfg, lambda m: None, merged_solver_options={}, extra_fn=None,
-            tmp_log=tmp, stop_event=None, iteration_undo=[],
+            n,
+            cfg,
+            lambda m: None,
+            merged_solver_options={},
+            extra_fn=None,
+            tmp_log=tmp,
+            stop_event=None,
+            iteration_undo=[],
         )
     finally:
         try:
@@ -96,7 +114,10 @@ def test_rolling_failure_catcher_captures_infeasible_windows():
     lg.addHandler(catcher)
     try:
         n.optimize.optimize_with_rolling_horizon(
-            horizon=4, overlap=1, solver_name="highs", log_to_console=False,
+            horizon=4,
+            overlap=1,
+            solver_name="highs",
+            log_to_console=False,
         )
     finally:
         lg.removeHandler(catcher)
@@ -112,15 +133,29 @@ def test_rolling_catcher_is_thread_scoped():
 
     # A record emitted from THIS thread is captured (LogRecord stamps .thread
     # with the creating thread's ident automatically).
-    same = logging.LogRecord("pypsa.optimization.abstract", logging.WARNING,
-                             "x", 0, fail_msg, ("warning", "infeasible"), None)
+    same = logging.LogRecord(
+        "pypsa.optimization.abstract",
+        logging.WARNING,
+        "x",
+        0,
+        fail_msg,
+        ("warning", "infeasible"),
+        None,
+    )
     catcher.emit(same)
     assert catcher.failures == [("warning", "infeasible")]
 
     # A record stamped with a DIFFERENT thread ident (a concurrent solve) is
     # ignored — no cross-attribution.
-    other = logging.LogRecord("pypsa.optimization.abstract", logging.WARNING,
-                              "x", 0, fail_msg, ("warning", "infeasible"), None)
+    other = logging.LogRecord(
+        "pypsa.optimization.abstract",
+        logging.WARNING,
+        "x",
+        0,
+        fail_msg,
+        ("warning", "infeasible"),
+        None,
+    )
     other.thread = catcher._tid + 1
     catcher.emit(other)
     assert len(catcher.failures) == 1, "captured a record from another thread"

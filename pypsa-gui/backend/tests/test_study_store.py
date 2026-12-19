@@ -6,6 +6,7 @@ The id is a uuid4 hex and nothing else: it is the only client input that
 reaches a path, so the store refuses any other shape as "not found" before it
 touches the disk.
 """
+
 from __future__ import annotations
 
 import json
@@ -21,9 +22,12 @@ NOW = datetime(2026, 9, 28, 12, 0, tzinfo=UTC)
 
 def _study(name="Site A", study_id=None):
     return DecisionStudy(
-        study_id=study_id or store.new_study_id(), name=name,
-        question_id="bess_site", base_project="p-uuid",
-        created_at=NOW, updated_at=NOW,
+        study_id=study_id or store.new_study_id(),
+        name=name,
+        question_id="bess_site",
+        base_project="p-uuid",
+        created_at=NOW,
+        updated_at=NOW,
     )
 
 
@@ -66,17 +70,25 @@ def test_load_roundtrips_and_list_returns_every_study(tmp_path):
     store.save_study(tmp_path, b)
     assert store.load_study(tmp_path, a.study_id) == a
     assert {s.study_id for s in store.list_studies(tmp_path)} == {
-        a.study_id, b.study_id}
+        a.study_id,
+        b.study_id,
+    }
 
 
 def test_list_is_empty_for_a_project_without_studies(tmp_path):
     assert store.list_studies(tmp_path) == []
 
 
-@pytest.mark.parametrize("bad", [
-    "../network", "0123", "X" * 32, "0123456789abcdef0123456789abcde/",
-    "0123456789ABCDEF0123456789ABCDEF",
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "../network",
+        "0123",
+        "X" * 32,
+        "0123456789abcdef0123456789abcde/",
+        "0123456789ABCDEF0123456789ABCDEF",
+    ],
+)
 def test_a_malformed_id_is_not_found_without_touching_disk(tmp_path, bad):
     with pytest.raises(store.StudyNotFound):
         store.load_study(tmp_path, bad)
@@ -105,7 +117,8 @@ def test_a_file_whose_id_disagrees_with_its_name_is_refused(tmp_path):
     store.save_study(tmp_path, a)
     other = store.new_study_id()
     (tmp_path / "studies" / f"{a.study_id}.json").rename(
-        tmp_path / "studies" / f"{other}.json")
+        tmp_path / "studies" / f"{other}.json"
+    )
     with pytest.raises(store.StudyUnreadable):
         store.load_study(tmp_path, other)
 
@@ -123,8 +136,16 @@ def test_an_oversized_study_is_refused_and_the_old_file_survives(tmp_path):
 # With the check in `store._path` removed, every other test in this file
 # stays green; these do not.
 
-TRAVERSAL_IDS = ["../metadata", "../../x", "STUDY-ID", "0123456789ABCDEF0123456789abcdef",
-                 "0123456789abcdef0123456789abcde", "", "a" * 33, "0123456789abcdef0123456789abcdef/x"]
+TRAVERSAL_IDS = [
+    "../metadata",
+    "../../x",
+    "STUDY-ID",
+    "0123456789ABCDEF0123456789abcdef",
+    "0123456789abcdef0123456789abcde",
+    "",
+    "a" * 33,
+    "0123456789abcdef0123456789abcdef/x",
+]
 
 
 @pytest.mark.parametrize("bad", TRAVERSAL_IDS)

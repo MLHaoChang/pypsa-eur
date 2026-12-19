@@ -9,6 +9,7 @@ end of ``ens_solve``), fills ``mc_lole_h`` and a ``certification`` section
 whose verdict fails on LOLE even when ENS is met. It solves nothing, so it
 charges nothing to the LP budget.
 """
+
 from __future__ import annotations
 
 import math
@@ -41,7 +42,9 @@ def _run(n, pack, *, stages, cfg=None, budget=30, store=None):
 
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n, pack, cfg or SolverConfig(voll=VOLL),
+        n,
+        pack,
+        cfg or SolverConfig(voll=VOLL),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -81,16 +84,17 @@ def test_mc_certify_is_implemented_in_the_driver():
     "ci,target,floor,expected",
     [
         ((0.5, 1.5), 3.0, None, "pass"),
-        ((2.0, 3.0), 3.0, None, "pass"),            # upper bound AT target
+        ((2.0, 3.0), 3.0, None, "pass"),  # upper bound AT target
         ((3.2, 3.9), 3.0, None, "fail"),
-        ((2.5, 3.5), 3.0, None, "inconclusive"),    # CI straddles
-        ((0.0, 0.1), 3.0, 5.0, "inconclusive"),     # below the resolution floor
-        ((0.5, 1.5), None, None, None),             # no target
+        ((2.5, 3.5), 3.0, None, "inconclusive"),  # CI straddles
+        ((0.0, 0.1), 3.0, 5.0, "inconclusive"),  # below the resolution floor
+        ((0.5, 1.5), None, None, None),  # no target
     ],
 )
 def test_certification_verdict_rule(ci, target, floor, expected):
     verdict, _note = S.certification_verdict(
-        lole_ci=ci, target_h=target, resolution_floor_h=floor)
+        lole_ci=ci, target_h=target, resolution_floor_h=floor
+    )
     assert verdict == expected
 
 
@@ -110,21 +114,26 @@ def test_off_grid_pack_certification_fails_on_lole_even_when_ens_met():
     n = islanded_certify_network()
     # Loose ENS cap (met by the LP) + a 3 h/yr LOLE target the MC cannot meet:
     # losing either unit sheds, so LOLE is hundreds of hours.
-    pack = default_off_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=2000.0, target_lole_h=3.0,
-            certification_metric="mc_lole"),
-        "levers": default_off_grid_pack().levers.model_copy(
-            update={"storage_duration": False}),
-        "mc_draws": 100,
-    })
+    pack = default_off_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=2000.0,
+                target_lole_h=3.0,
+                certification_metric="mc_lole",
+            ),
+            "levers": default_off_grid_pack().levers.model_copy(
+                update={"storage_duration": False}
+            ),
+            "mc_draws": 100,
+        }
+    )
     report = _run(n, pack, stages=("apply_pack", "ens_solve", "mc_certify", "assemble"))
     assert report.completeness["target"] == "ok"
     assert report.completeness["certification"] == "ok"
     assert report.mc_lole_h is not None and math.isfinite(report.mc_lole_h)
     assert report.mc_lole_h > 3.0
     sec = report.sections["certification"]
-    assert sec.payload["verdict"] == "fail"          # P11 vocabulary
+    assert sec.payload["verdict"] == "fail"  # P11 vocabulary
     assert "decision 2" in (sec.note or "")
     assert report.certified is False
     assert sec.payload["metric"] == "mc_lole"
@@ -142,12 +151,16 @@ def test_off_grid_pack_certification_fails_on_lole_even_when_ens_met():
 @pytest.mark.live_solve
 def test_weak_flexible_default_pipeline_certifies_with_loose_target():
     n = certifiable_weak_network()
-    pack = default_weak_flexible_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=10.0, target_lole_h=8760.0,
-            certification_metric="mc_lole"),
-        "mc_draws": 50,
-    })
+    pack = default_weak_flexible_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=10.0,
+                target_lole_h=8760.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_draws": 50,
+        }
+    )
     store: dict = {}
     report = _run(n, pack, stages=None, store=store)
     assert report.completeness["certification"] == "ok"
@@ -162,14 +175,22 @@ def test_weak_flexible_default_pipeline_certifies_with_loose_target():
 @pytest.mark.live_solve
 def test_certification_not_established_when_fleet_has_no_occurrence_data():
     n = no_occurrence_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=1000.0, target_lole_h=3.0,
-            certification_metric="mc_lole"),
-        "mc_certify_required": True,
-    })
-    report = _run(n, pack, stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
-                  cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=1000.0,
+                target_lole_h=3.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_certify_required": True,
+        }
+    )
+    report = _run(
+        n,
+        pack,
+        stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+        cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+    )
     assert report.completeness["target"] == "ok"
     assert report.completeness["certification"] == "not_established"
     assert report.mc_lole_h is None
@@ -183,11 +204,17 @@ def test_certification_not_established_when_fleet_has_no_occurrence_data():
 @pytest.mark.live_solve
 def test_certification_skipped_when_not_requested_and_not_required():
     n = no_occurrence_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
-    report = _run(n, pack, stages=("apply_pack", "ens_solve", "assemble"),
-                  cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
+    report = _run(
+        n,
+        pack,
+        stages=("apply_pack", "ens_solve", "assemble"),
+        cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+    )
     assert report.completeness["certification"] == "skipped"
     assert report.mc_lole_h is None
 
@@ -195,14 +222,22 @@ def test_certification_skipped_when_not_requested_and_not_required():
 @pytest.mark.live_solve
 def test_certification_not_established_when_required_but_not_requested():
     n = no_occurrence_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=1000.0, target_lole_h=3.0,
-            certification_metric="mc_lole"),
-        "mc_certify_required": True,
-    })
-    report = _run(n, pack, stages=("apply_pack", "ens_solve", "assemble"),
-                  cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0))
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=1000.0,
+                target_lole_h=3.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_certify_required": True,
+        }
+    )
+    report = _run(
+        n,
+        pack,
+        stages=("apply_pack", "ens_solve", "assemble"),
+        cfg=SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+    )
     assert report.completeness["certification"] == "not_established"
     assert "required" in (report.sections["certification"].note or "")
 
@@ -223,12 +258,12 @@ def test_no_stage_is_recorded_as_unimplemented_anymore():
 @pytest.mark.parametrize(
     "floor,n,target,expected",
     [
-        (52.1, 1, 3.0, 18),          # 52.1 / 3 = 17.37 → 18
-        (52.1, 2, 3.0, 35),          # w_min = floor·n = 104.2 h → 34.7 → 35
-        (6.0, 1, 3.0, 2),            # exact boundary: 6 / 3 = 2 draws
-        (1.0, 500, 3.0, 167),        # w_min 500 h → 166.7 → 167
-        (52.1, 1, 0.0, None),        # no draw count resolves a zero goal
-        (None, 1, 3.0, None),        # no floor → nothing to state
+        (52.1, 1, 3.0, 18),  # 52.1 / 3 = 17.37 → 18
+        (52.1, 2, 3.0, 35),  # w_min = floor·n = 104.2 h → 34.7 → 35
+        (6.0, 1, 3.0, 2),  # exact boundary: 6 / 3 = 2 draws
+        (1.0, 500, 3.0, 167),  # w_min 500 h → 166.7 → 167
+        (52.1, 1, 0.0, None),  # no draw count resolves a zero goal
+        (None, 1, 3.0, None),  # no floor → nothing to state
         (52.1, None, 3.0, None),
     ],
 )
@@ -246,34 +281,45 @@ def test_min_draws_resolves_the_target_exactly_at_the_boundary():
 
 def test_below_floor_note_names_the_floor_and_the_runs_needed():
     verdict, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=6.0, resolution_floor_h=104.2,
-        n_samples=1, horizon_years=2.0)
+        lole_ci=(0.0, 0.0),
+        target_h=6.0,
+        resolution_floor_h=104.2,
+        n_samples=1,
+        horizon_years=2.0,
+    )
     assert verdict == "inconclusive"
     # Per year: goal 3 h/yr, floor 52.1 h/yr at 1 draw; 104.2 / 6 → 18 draws.
-    assert note == ("target 3 h/yr is below the MC resolution floor 52.1 h/yr "
-                    "at 1 draw: at least 18 draws resolve it")
+    assert note == (
+        "target 3 h/yr is below the MC resolution floor 52.1 h/yr "
+        "at 1 draw: at least 18 draws resolve it"
+    )
 
 
 def test_below_floor_note_past_the_draws_cap_names_no_count():
     # template-e2e 42 (GK A nit on #1927): 168 / 0.01 → 16800 draws, past
     # the MC's 2000-draw cap, so the note names the cap, not the count.
     verdict, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=0.01, resolution_floor_h=168.0,
-        n_samples=1)
+        lole_ci=(0.0, 0.0), target_h=0.01, resolution_floor_h=168.0, n_samples=1
+    )
     assert verdict == "inconclusive"
-    assert note == ("target 0.01 h/yr is below the MC resolution floor "
-                    "168 h/yr at 1 draw: even 2000 draws (the most allowed) "
-                    "could not resolve it")
+    assert note == (
+        "target 0.01 h/yr is below the MC resolution floor "
+        "168 h/yr at 1 draw: even 2000 draws (the most allowed) "
+        "could not resolve it"
+    )
     assert "16800" not in note
     from services.adequacy.mc import MAX_DRAWS  # the figure is the MC's cap
 
     assert f"even {MAX_DRAWS} draws (the most allowed)" in note
 
 
-@pytest.mark.parametrize("floor,need,expected_tail", [
-    (2000.0, 2000, "at least 2000 draws resolve it"),
-    (2001.0, 2001, "even 2000 draws (the most allowed) could not resolve it"),
-])
+@pytest.mark.parametrize(
+    "floor,need,expected_tail",
+    [
+        (2000.0, 2000, "at least 2000 draws resolve it"),
+        (2001.0, 2001, "even 2000 draws (the most allowed) could not resolve it"),
+    ],
+)
 def test_below_floor_note_at_the_draws_cap_boundary(floor, need, expected_tail):
     # 2000 draws resolve a 1 h/yr goal on a 2000 h floor; 2001 needs one more.
     # The figure is the MC's own cap, so a cap change moves the note.
@@ -282,21 +328,25 @@ def test_below_floor_note_at_the_draws_cap_boundary(floor, need, expected_tail):
     assert MAX_DRAWS == 2000
     assert S.min_draws_to_resolve(floor, 1, 1.0) == need
     _v, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=1.0, resolution_floor_h=floor,
-        n_samples=1)
+        lole_ci=(0.0, 0.0), target_h=1.0, resolution_floor_h=floor, n_samples=1
+    )
     assert note.endswith(f"at 1 draw: {expected_tail}")
 
 
 def test_below_floor_note_for_a_zero_goal_says_no_draw_count_resolves_it():
     _v, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=0.0, resolution_floor_h=52.1, n_samples=1)
-    assert note == ("target 0 h/yr is below the MC resolution floor 52.1 h/yr "
-                    "at 1 draw: no draw count resolves a zero target")
+        lole_ci=(0.0, 0.0), target_h=0.0, resolution_floor_h=52.1, n_samples=1
+    )
+    assert note == (
+        "target 0 h/yr is below the MC resolution floor 52.1 h/yr "
+        "at 1 draw: no draw count resolves a zero target"
+    )
 
 
-@pytest.mark.parametrize("floor,n,target", [
-    (52.1, 1, None), (float("inf"), 1, 3.0), (52.1, 1, float("nan")),
-    (52.1, 1, -1.0)])
+@pytest.mark.parametrize(
+    "floor,n,target",
+    [(52.1, 1, None), (float("inf"), 1, 3.0), (52.1, 1, float("nan")), (52.1, 1, -1.0)],
+)
 def test_min_draws_has_no_answer_without_a_finite_positive_target(floor, n, target):
     assert S.min_draws_to_resolve(floor, n, target) is None
 
@@ -317,6 +367,7 @@ def test_one_draw_suffices_when_the_weight_is_under_the_target():
 
 def _weighted_network(hours: int = 168, weight: float = 1.0):
     import pypsa
+
     n = pypsa.Network()
     n.set_snapshots(range(hours))
     n.snapshot_weightings.loc[:, :] = weight
@@ -327,20 +378,28 @@ def _weighted_network(hours: int = 168, weight: float = 1.0):
 
 def _goal_pack(target, draws=500):
     from models.energy_hub import AvailabilityTarget, default_off_grid_pack
-    return default_off_grid_pack().model_copy(update={
-        "mc_draws": draws,
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=5000.0, target_lole_h=target,
-            certification_metric="mc_lole" if target is not None else "none")})
+
+    return default_off_grid_pack().model_copy(
+        update={
+            "mc_draws": draws,
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=5000.0,
+                target_lole_h=target,
+                certification_metric="mc_lole" if target is not None else "none",
+            ),
+        }
+    )
 
 
 # Owner decision on #1927: the start refuses only a goal that no draw count up
 # to the 2000-draw cap resolves; fewer requested draws still run (the verdict
 # names the floor and the fewest draws afterwards).
-CAP_REFUSAL = ("Simulation runs per check: the 0.01 h/yr goal cannot be decided. "
-               "A check that finds no shortfall cannot show it is met. Even "
-               "2000 runs (the most allowed) have a smallest step of 0.0261 "
-               "h/yr. Allow more shortfall in the goal.")
+CAP_REFUSAL = (
+    "Simulation runs per check: the 0.01 h/yr goal cannot be decided. "
+    "A check that finds no shortfall cannot show it is met. Even "
+    "2000 runs (the most allowed) have a smallest step of 0.0261 "
+    "h/yr. Allow more shortfall in the goal."
+)
 
 
 def test_runs_check_refuses_only_past_the_draw_cap():
@@ -383,11 +442,15 @@ def test_runs_check_ignores_zero_weight_snapshots():
 
 def test_below_floor_note_counts_one_draw_and_many_draws():
     """UX 3 on #1927: '1 draw', '18 draws' (the Expert panel shows this note)."""
-    _v, one = S.certification_verdict(lole_ci=(0.0, 0.0), target_h=3.0,
-                                      resolution_floor_h=52.1, n_samples=1)
-    _v, many = S.certification_verdict(lole_ci=(0.0, 0.0), target_h=3.0,
-                                       resolution_floor_h=52.1 / 18 * 1.5,
-                                       n_samples=18)
+    _v, one = S.certification_verdict(
+        lole_ci=(0.0, 0.0), target_h=3.0, resolution_floor_h=52.1, n_samples=1
+    )
+    _v, many = S.certification_verdict(
+        lole_ci=(0.0, 0.0),
+        target_h=3.0,
+        resolution_floor_h=52.1 / 18 * 1.5,
+        n_samples=18,
+    )
     assert "at 1 draw:" in one and "at 1 draws" not in one
     assert "at 18 draws:" in many
 
@@ -396,14 +459,19 @@ def test_below_floor_note_counts_one_draw_and_many_draws():
 #: (file attr, body key, item, note key, note for one item).
 _NOT_MODELLED = [
     pytest.param(
-        "CC_FILE", "groups",
+        "CC_FILE",
+        "groups",
         {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1},
-        "common_cause_note", "1 common-cause group stored, not modelled here",
+        "common_cause_note",
+        "1 common-cause group stored, not modelled here",
         id="groups",
     ),
     pytest.param(
-        "MW_FILE", "windows", {"component": "a", "start_h": 0, "end_h": 24},
-        "maintenance_note", "1 maintenance window stored, not modelled here",
+        "MW_FILE",
+        "windows",
+        {"component": "a", "start_h": 0, "end_h": 24},
+        "maintenance_note",
+        "1 maintenance window stored, not modelled here",
         id="windows",
     ),
     # A saved `[]` adds nothing (GK A (56) G7, GK B (100) 2).
@@ -424,21 +492,32 @@ def test_stored_ram_inputs_are_named_by_the_certification(
     from services.pypsa_service import PyPSAService
 
     n = certifiable_weak_network()
-    pack = default_weak_flexible_pack().model_copy(update={
-        "availability": AvailabilityTarget(
-            ens_cap_permyriad=10.0, target_lole_h=8760.0,
-            certification_metric="mc_lole"),
-        "mc_draws": 50,
-    })
+    pack = default_weak_flexible_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(
+                ens_cap_permyriad=10.0,
+                target_lole_h=8760.0,
+                certification_metric="mc_lole",
+            ),
+            "mc_draws": 50,
+        }
+    )
+
     def run():
         PyPSAService.set_network(n)
         ctx = PyPSAService.get_active_context()
         ctx.storage_dir = str(tmp_path)
         try:
             return S.run_eh_study(
-                n, pack, SolverConfig(voll=VOLL), lock=PyPSAService.get_lock(),
-                stop_event=threading.Event(), log_queue=queue.SimpleQueue(),
-                stages=None, budget_solves=30, source_ctx=ctx,
+                n,
+                pack,
+                SolverConfig(voll=VOLL),
+                lock=PyPSAService.get_lock(),
+                stop_event=threading.Event(),
+                log_queue=queue.SimpleQueue(),
+                stages=None,
+                budget_solves=30,
+                source_ctx=ctx,
             )
         finally:
             ctx.storage_dir = None

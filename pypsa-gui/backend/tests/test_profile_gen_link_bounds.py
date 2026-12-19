@@ -12,6 +12,7 @@ Link bounds act on p0 (the bus0 flow). Gatekeeper conditions (2026-10-20):
   * the must-run sink check follows a link's output: p0 x efficiency on
     bus1, and bus2/bus3 with their efficiencies.
 """
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -45,24 +46,44 @@ def _net(*, two_way=False, committable=False, sink_mw=50.0, eff=0.9):
     n.add("Bus", "E", carrier="AC")
     n.add("Bus", "H2", carrier="H2")
     n.add("Load", "offtake", bus="H2", p_set=sink_mw)
-    n.add("Link", "electrolyser", bus0="E", bus1="H2", p_nom=100.0,
-          efficiency=eff, p_min_pu=-1.0 if two_way else 0.0,
-          committable=committable)
+    n.add(
+        "Link",
+        "electrolyser",
+        bus0="E",
+        bus1="H2",
+        p_nom=100.0,
+        efficiency=eff,
+        p_min_pu=-1.0 if two_way else 0.0,
+        committable=committable,
+    )
     state = _ctx().solver_state.setdefault("solver_config", SimpleNamespace())
     state.commercial = {"poc_link": "grid_import", "export_link": None}
     return n
 
 
 def _gen(kind, params):
-    return generate_profile(points=["x"], technology=kind, params=params,
-                            year=2023, now=NOW, family="availability")
+    return generate_profile(
+        points=["x"],
+        technology=kind,
+        params=params,
+        year=2023,
+        now=NOW,
+        family="availability",
+    )
 
 
 def _apply(res, link="electrolyser"):
     ct, attr = default_target(res.meta, "links", None)
-    return assign_profile(_ctx(), link, res.series["x"], res.meta,
-                          component_type=ct, attribute=attr, time_basis="UTC",
-                          now=NOW)
+    return assign_profile(
+        _ctx(),
+        link,
+        res.series["x"],
+        res.meta,
+        component_type=ct,
+        attribute=attr,
+        time_basis="UTC",
+        now=NOW,
+    )
 
 
 def test_a_shutdown_window_lands_on_the_links_p_max_pu():
@@ -76,13 +97,20 @@ def test_a_shutdown_window_lands_on_the_links_p_max_pu():
 
 def test_a_shutdown_on_a_two_way_link_closes_both_directions():
     n = _net(two_way=True)
-    _apply(_gen("maintenance", {"windows": [{"from": "07-03", "to": "07-04",
-                                             "available": 0.0}]}))
+    _apply(
+        _gen(
+            "maintenance",
+            {"windows": [{"from": "07-03", "to": "07-04", "available": 0.0}]},
+        )
+    )
     lo = n.links_t.p_min_pu["electrolyser"]
     assert float(lo.loc["2023-07-03T12:00"]) == 0.0
     assert float(lo.loc["2023-07-05T12:00"]) == -1.0
     assert ("links", "p_min_pu", "electrolyser") in _user_ts
-    assert _user_ts_meta[("links", "p_min_pu", "electrolyser")]["companion_of"] == "p_max_pu"
+    assert (
+        _user_ts_meta[("links", "p_min_pu", "electrolyser")]["companion_of"]
+        == "p_max_pu"
+    )
 
 
 def test_a_floor_on_a_two_way_link_is_refused():
@@ -102,7 +130,10 @@ def test_a_committable_links_floor_is_a_min_stable_level():
     _net(committable=True)
     out = _apply(_gen("must_run", {"share": 0.3}))
     assert any(w.startswith(MIN_STABLE_WARNING) for w in out["warnings"])
-    assert _user_ts_meta[("links", "p_min_pu", "electrolyser")]["kind"] == "min_stable_level"
+    assert (
+        _user_ts_meta[("links", "p_min_pu", "electrolyser")]["kind"]
+        == "min_stable_level"
+    )
 
 
 def test_the_sink_check_follows_the_links_output_through_its_efficiency():
@@ -122,11 +153,23 @@ def test_a_floor_whose_output_the_bus_takes_does_not_warn():
 def test_a_link_p_min_pu_may_be_negative_within_minus_one():
     n = _net()
     s = pd.Series(-0.5, index=n.snapshots)
-    meta = {"family": "availability", "kind": "manual", "resolution": "hourly",
-            "target": ["links", "p_min_pu"]}
+    meta = {
+        "family": "availability",
+        "kind": "manual",
+        "resolution": "hourly",
+        "target": ["links", "p_min_pu"],
+    }
     n.links.loc["electrolyser", "p_min_pu"] = -1.0
-    out = assign_profile(_ctx(), "electrolyser", s, meta, component_type="links",
-                         attribute="p_min_pu", time_basis="UTC", now=NOW)
+    out = assign_profile(
+        _ctx(),
+        "electrolyser",
+        s,
+        meta,
+        component_type="links",
+        attribute="p_min_pu",
+        time_basis="UTC",
+        now=NOW,
+    )
     assert out["min"] == -0.5
 
 
@@ -158,7 +201,9 @@ def test_regenerating_a_two_way_shutdown_does_not_compound():
     assert (lo.to_numpy() == -hi.to_numpy()).all()
 
 
-def test_eh_ammonia_staged_2027_haber_bosch_floor_is_a_min_stable_level(install_network):
+def test_eh_ammonia_staged_2027_haber_bosch_floor_is_a_min_stable_level(
+    install_network,
+):
     # g2p-05 hand-off: the committable Haber-Bosch loop at p_min_pu 0.4 makes
     # 64 t/d while on, above the 2027 NH3 delivery of 50 t/d; the tank and the
     # stops absorb it, so its floor is a min stable level, never a hard
@@ -173,16 +218,26 @@ def test_eh_ammonia_staged_2027_haber_bosch_floor_is_a_min_stable_level(install_
     install_network(T.BUILDERS["eh_ammonia_staged"]())
     state = _ctx().solver_state.setdefault("solver_config", SimpleNamespace())
     state.commercial = {"poc_link": "grid_import", "export_link": None}
-    res = generate_profile(points=["x"], technology="must_run", params={"share": 0.4},
-                           year=2027, now=NOW, family="availability")
+    res = generate_profile(
+        points=["x"],
+        technology="must_run",
+        params={"share": 0.4},
+        year=2027,
+        now=NOW,
+        family="availability",
+    )
     out = _apply(res, link="haber_bosch")
     assert out["attribute"] == "p_min_pu"
     assert any(w.startswith(MIN_STABLE_WARNING) for w in out["warnings"])
     assert not any(w.startswith(MUST_RUN_SINK_WARNING) for w in out["warnings"])
-    assert _user_ts_meta[("links", "p_min_pu", "haber_bosch")]["kind"] == "min_stable_level"
+    assert (
+        _user_ts_meta[("links", "p_min_pu", "haber_bosch")]["kind"]
+        == "min_stable_level"
+    )
 
 
 # ── review round 2 (gatekeeper on #554) ─────────────────────────────────────
+
 
 def test_a_committable_link_whose_floor_crosses_its_shutdown_is_forced_off():
     from services.profile_gen.apply import BOUND_FORCES_OFF_WARNING
@@ -208,7 +263,7 @@ def test_an_output_on_bus2_that_overflows_it_warns_naming_bus2():
     n.add("Bus", "O2", carrier="O2")
     n.add("Load", "o2_offtake", bus="O2", p_set=5.0)
     n.links.at["electrolyser", "bus2"] = "O2"
-    n.links.at["electrolyser", "efficiency2"] = 0.5   # 0.8 x 100 x 0.5 = 40 MW
+    n.links.at["electrolyser", "efficiency2"] = 0.5  # 0.8 x 100 x 0.5 = 40 MW
     out = _apply(_gen("must_run", {"share": 0.8}))
     warn = [w for w in out["warnings"] if w.startswith(MUST_RUN_SINK_WARNING)]
     assert warn and "'O2'" in warn[0] and "40" in warn[0]
@@ -220,4 +275,7 @@ def test_an_all_zero_floor_is_not_labelled_a_min_stable_level():
     _net(committable=True)
     out = _apply(_gen("must_run", {"share": 0.0}))
     assert not any(w.startswith(MIN_STABLE_WARNING) for w in out["warnings"])
-    assert _user_ts_meta[("links", "p_min_pu", "electrolyser")].get("kind") != "min_stable_level"
+    assert (
+        _user_ts_meta[("links", "p_min_pu", "electrolyser")].get("kind")
+        != "min_stable_level"
+    )

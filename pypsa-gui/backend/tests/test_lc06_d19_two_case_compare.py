@@ -14,6 +14,7 @@ case low = 20 EUR/MWh · 5 MW · (3 + 3) h = 600 EUR, case high = 30 · 5 · 6
 Tolerance: ``rel=1e-9``; the LP optimum is a sum of six products the solver
 returns to its own precision, and the mutations move it by 100 EUR or more.
 """
+
 # ruff: noqa: F811 -- shared public harness fixtures
 import pandas as pd
 import pypsa
@@ -67,13 +68,24 @@ def _recorded(client, result, project):
     the case project (where the run lives) and downloaded."""
     session = ChatSession()
     chat_tools.set_chat_session(session)
-    engine.invoke(session, "activate_project", {"project_id": result["case_project_id"]},
-                  chat_tools.activate_project)
+    engine.invoke(
+        session,
+        "activate_project",
+        {"project_id": result["case_project_id"]},
+        chat_tools.activate_project,
+    )
     try:
         exported = chat_tools.export_run_evidence(run_id=result["run_id"])
-        response = client.get(chat_tools.get_file_delivery(exported["file_id"])["download_url"])
+        response = client.get(
+            chat_tools.get_file_delivery(exported["file_id"])["download_url"]
+        )
     finally:
-        engine.invoke(session, "activate_project", {"project_id": project}, chat_tools.activate_project)
+        engine.invoke(
+            session,
+            "activate_project",
+            {"project_id": project},
+            chat_tools.activate_project,
+        )
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -89,16 +101,22 @@ def test_two_weighted_cases_compare_their_own_solved_objectives(weighted, client
         assert result["objective"] == pytest.approx(hand(cost), rel=REL)
         evidence = _recorded(client, result, project)
         assert evidence["run_id"] == result["run_id"]
-        assert evidence["metrics"]["objective"] == {"value": pytest.approx(hand(cost), rel=REL), "unit": "EUR"}
+        assert evidence["metrics"]["objective"] == {
+            "value": pytest.approx(hand(cost), rel=REL),
+            "unit": "EUR",
+        }
     assert low_result["run_id"] != high_result["run_id"]
     assert low_result["job_id"] != high_result["job_id"]
 
     report = tool("compare_experiments", experiment_id=high, baseline_experiment_id=low)
     assert report["comparable"] and report["status"] == "completed"
     obj = report["deltas"]["objective"]
-    assert obj["case"]["value"] == pytest.approx(hand(30), rel=REL)               # 900
-    assert obj["baseline_case"]["value"] == pytest.approx(hand(20), rel=REL)      # 600
-    assert obj["delta"] == {"value": pytest.approx(hand(30) - hand(20), rel=REL), "unit": "EUR"}
+    assert obj["case"]["value"] == pytest.approx(hand(30), rel=REL)  # 900
+    assert obj["baseline_case"]["value"] == pytest.approx(hand(20), rel=REL)  # 600
+    assert obj["delta"] == {
+        "value": pytest.approx(hand(30) - hand(20), rel=REL),
+        "unit": "EUR",
+    }
     assert obj["delta_pct"] == pytest.approx(50.0, rel=REL)
     # Mutations: a unit weighting gives 300 - 200 = 100; the baseline's objective read
     # for both cases gives 0. Both miss 300 by 100 EUR or more.
@@ -108,12 +126,20 @@ def test_two_weighted_cases_compare_their_own_solved_objectives(weighted, client
     assert report["project_id"] == project and report["inputs_differ"]
 
     # The export downloads exactly the inspected report.
-    exported = tool("export_experiment_comparison", experiment_id=high, baseline_experiment_id=low,
-                    comparison_sha256=report["comparison_sha256"])
-    download = client.get(chat_tools.get_file_delivery(exported["file_id"])["download_url"])
+    exported = tool(
+        "export_experiment_comparison",
+        experiment_id=high,
+        baseline_experiment_id=low,
+        comparison_sha256=report["comparison_sha256"],
+    )
+    download = client.get(
+        chat_tools.get_file_delivery(exported["file_id"])["download_url"]
+    )
     assert download.status_code == 200, download.text
     assert download.json() == report
-    assert download.json()["deltas"]["objective"]["delta"]["value"] == pytest.approx(300.0, rel=REL)
+    assert download.json()["deltas"]["objective"]["delta"]["value"] == pytest.approx(
+        300.0, rel=REL
+    )
 
     # Two solves, no other work, and the baseline untouched.
     assert len(solve_queue.list_jobs()) == 2
@@ -125,5 +151,7 @@ def test_the_signed_delta_flips_with_the_order(weighted):
     high, _ = completed_case(30, "high")
     report = tool("compare_experiments", experiment_id=low, baseline_experiment_id=high)
     obj = report["deltas"]["objective"]
-    assert obj["delta"]["value"] == pytest.approx(hand(20) - hand(30), rel=REL)   # -300
-    assert obj["delta_pct"] == pytest.approx(-100.0 / 3.0, rel=1e-6)              # -300/900, rounded by the report
+    assert obj["delta"]["value"] == pytest.approx(hand(20) - hand(30), rel=REL)  # -300
+    assert obj["delta_pct"] == pytest.approx(
+        -100.0 / 3.0, rel=1e-6
+    )  # -300/900, rounded by the report

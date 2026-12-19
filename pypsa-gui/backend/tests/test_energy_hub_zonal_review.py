@@ -11,6 +11,7 @@ Findings from the PR #55 review pass that the automatic fixer skipped as
 3. A sampled Link plus a common-mode event, with no sampled grid, is
    labelled with both.
 """
+
 from __future__ import annotations
 
 import queue
@@ -29,8 +30,9 @@ OVERLAY = default_strong_grid_pack().import_overlay
 
 
 def _freeze(n, **kw):
-    return ST.freeze_fixed_plan(n, SolverConfig(voll=VOLL), threading.Lock(),
-                                overlay=OVERLAY, **kw)
+    return ST.freeze_fixed_plan(
+        n, SolverConfig(voll=VOLL), threading.Lock(), overlay=OVERLAY, **kw
+    )
 
 
 def test_a_bad_grid_side_rate_refuses_the_snapshot():
@@ -94,14 +96,20 @@ def test_fmea_top_ranks_the_link_when_the_hub_has_no_sampled_unit():
         n.generators.at[g, "outage_rate_value"] = np.nan
         n.generators.at[g, "mttr_hours"] = np.nan
     n.links.at["import_poc", "mttr_hours"] = np.nan
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=10.0)})
+    pack = default_strong_grid_pack().model_copy(
+        update={"availability": AvailabilityTarget(ens_cap_permyriad=10.0)}
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=VOLL), lock=PyPSAService.get_lock(),
-        stop_event=threading.Event(), log_queue=queue.SimpleQueue(),
+        n,
+        pack,
+        SolverConfig(voll=VOLL),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
         stages=("apply_pack", "ens_solve", "fmea_top", "assemble"),
-        budget_solves=30)
+        budget_solves=30,
+    )
     sec = report.sections["fmea_top"]
     assert report.completeness["fmea_top"] == "ok", sec.note
     # Merge 2026-09-28: the Class-B ranking is ``rows``. Under the P11

@@ -19,6 +19,7 @@ Decision-study routes (MVP-1 S1; review v1 B7, review v2 S3-v2 / S7-v2).
   replace the refusal through FastAPI's `dependency_overrides` — the "in
   tests" door, which no deployment can open.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -36,8 +37,11 @@ from routers import studies as studies_router
 from routers.deps import ProjectAccessDep
 from tests.conftest import attach_session, build_network
 
-BODY = {"question_id": "bess_site", "name": "Site A battery",
-        "intake": {"site": {"connection_mw": 5.0}}}
+BODY = {
+    "question_id": "bess_site",
+    "name": "Site A battery",
+    "intake": {"site": {"connection_mw": 5.0}},
+}
 
 
 @pytest.fixture
@@ -46,7 +50,9 @@ def studies_on(monkeypatch):
     main.app.dependency_overrides[dep] = lambda: None
     # The in-handler repeat of the same check (SB-3) looks the function up on
     # the module at call time; `Depends` captured the original above.
-    monkeypatch.setattr(studies_router, "require_decision_studies_enabled", lambda: None)
+    monkeypatch.setattr(
+        studies_router, "require_decision_studies_enabled", lambda: None
+    )
     try:
         yield
     finally:
@@ -71,8 +77,14 @@ def same_org_other_user(_auth_db, seeded_identity):
         )
         db.add(u)
         db.flush()
-        db.add(OrgMembership(id=_uuid.uuid4(), user_id=u.id,
-                             org_id=seeded_identity["org_id"], role="admin"))
+        db.add(
+            OrgMembership(
+                id=_uuid.uuid4(),
+                user_id=u.id,
+                org_id=seeded_identity["org_id"],
+                role="admin",
+            )
+        )
         db.commit()
         uid = u.id
     with TestClient(main.app) as c:
@@ -94,8 +106,10 @@ def _is_lock_refusal(r) -> bool:
 
 # ── create / read / list / patch / delete ────────────────────────────────
 
+
 def test_create_returns_201_and_writes_the_sidecar(
-        client, api_project, studies_on, project_row, project_storage_dir):
+    client, api_project, studies_on, project_row, project_storage_dir
+):
     name = api_project("st-create")
     s = _create(client, name)
     assert len(s["study_id"]) == 32
@@ -124,15 +138,20 @@ def test_patch_applies_one_step_and_persists(client, api_project, studies_on):
     name = api_project("st-patch")
     s = _create(client, name)
     url = f"/api/projects/{name}/studies/{s['study_id']}"
-    r = client.patch(url, json={"step": "load",
-                                "intake": {"load": {"source": "upload",
-                                                    "file_id": "f1"}}})
+    r = client.patch(
+        url,
+        json={
+            "step": "load",
+            "intake": {"load": {"source": "upload", "file_id": "f1"}},
+        },
+    )
     assert r.status_code == 200, r.text
     # Per-step apply merges the step's answers; earlier steps survive.
-    assert r.json()["intake"] == {"site": {"connection_mw": 5.0},
-                                  "load": {"source": "upload", "file_id": "f1"}}
-    r = client.patch(url, json={"name": "Renamed",
-                                "settings": {"currency_year": 2026}})
+    assert r.json()["intake"] == {
+        "site": {"connection_mw": 5.0},
+        "load": {"source": "upload", "file_id": "f1"},
+    }
+    r = client.patch(url, json={"name": "Renamed", "settings": {"currency_year": 2026}})
     assert r.status_code == 200, r.text
     got = client.get(url).json()
     assert got["name"] == "Renamed"
@@ -150,51 +169,60 @@ def test_patch_refuses_what_mvp1_cannot_honour(client, api_project, studies_on):
     name = api_project("st-patch-scope")
     s = _create(client, name)
     url = f"/api/projects/{name}/studies/{s['study_id']}"
-    for bad in ({"settings": {"basis": {"terms": "nominal", "tax": "pre",
-                                        "subsidy": "excl"}}},
-                {"settings": {"perspective": "investor"}},
-                {"study_id": "0" * 32},
-                {"option_projects": ["x"]}):
+    for bad in (
+        {"settings": {"basis": {"terms": "nominal", "tax": "pre", "subsidy": "excl"}}},
+        {"settings": {"perspective": "investor"}},
+        {"study_id": "0" * 32},
+        {"option_projects": ["x"]},
+    ):
         r = client.patch(url, json=bad)
         assert r.status_code == 422, (bad, r.status_code, r.text)
     assert client.get(url).json() == s
 
 
-def test_delete_removes_the_study(client, api_project, studies_on,
-                                  project_storage_dir):
+def test_delete_removes_the_study(client, api_project, studies_on, project_storage_dir):
     name = api_project("st-delete")
     s = _create(client, name)
     url = f"/api/projects/{name}/studies/{s['study_id']}"
     r = client.delete(url)
     assert r.status_code == 204, r.text
     assert client.get(url).status_code == 404
-    assert not (project_storage_dir(name) / "studies"
-                / f"{s['study_id']}.json").exists()
+    assert not (
+        project_storage_dir(name) / "studies" / f"{s['study_id']}.json"
+    ).exists()
 
 
 # ── authorisation: 404, never 403 ────────────────────────────────────────
 
-def test_non_member_gets_404_on_every_route(client, other_org_client,
-                                            api_project, studies_on,
-                                            project_storage_dir):
+
+def test_non_member_gets_404_on_every_route(
+    client, other_org_client, api_project, studies_on, project_storage_dir
+):
     name = api_project("st-tenant")
     s = _create(client, name)
     base = f"/api/projects/{name}/studies"
     item = f"{base}/{s['study_id']}"
     sidecar = project_storage_dir(name) / "studies" / f"{s['study_id']}.json"
     before = sidecar.read_bytes()
-    for r in (other_org_client.get(f"{base}/"),
-              other_org_client.post(f"{base}/", json=BODY),
-              other_org_client.get(item),
-              other_org_client.patch(item, json={"name": "pwned"}),
-              other_org_client.delete(item)):
-        assert r.status_code == 404, (r.request.method, r.request.url,
-                                      r.status_code, r.text)
+    for r in (
+        other_org_client.get(f"{base}/"),
+        other_org_client.post(f"{base}/", json=BODY),
+        other_org_client.get(item),
+        other_org_client.patch(item, json={"name": "pwned"}),
+        other_org_client.delete(item),
+    ):
+        assert r.status_code == 404, (
+            r.request.method,
+            r.request.url,
+            r.status_code,
+            r.text,
+        )
     assert sidecar.read_bytes() == before
 
 
-def test_a_foreign_study_id_is_404(client, api_project, studies_on,
-                                   project_storage_dir):
+def test_a_foreign_study_id_is_404(
+    client, api_project, studies_on, project_storage_dir
+):
     """
     A REAL study id from project A, addressed through project B that the
     same caller may see, resolves to nothing: the id is looked up only inside
@@ -218,9 +246,10 @@ def test_a_foreign_study_id_is_404(client, api_project, studies_on,
 
 # ── foreign lock ──────────────────────────────────────────────────────────
 
-def test_writes_are_refused_under_a_foreign_lock(client, api_project,
-                                                 studies_on,
-                                                 same_org_other_user):
+
+def test_writes_are_refused_under_a_foreign_lock(
+    client, api_project, studies_on, same_org_other_user
+):
     name = api_project("st-lock")
     assert client.post(f"/api/projects/{name}/lock").status_code == 200
     s = _create(client, name)  # the holder may write
@@ -236,7 +265,8 @@ def test_writes_are_refused_under_a_foreign_lock(client, api_project,
 
 
 def test_a_write_to_a_free_project_does_not_take_the_lock(
-        client, api_project, studies_on, same_org_other_user):
+    client, api_project, studies_on, same_org_other_user
+):
     name = api_project("st-lock-free")
     assert client.delete(f"/api/projects/{name}/lock").status_code in (200, 204)
     r = same_org_other_user.post(f"/api/projects/{name}/studies/", json=BODY)
@@ -246,8 +276,10 @@ def test_a_write_to_a_free_project_does_not_take_the_lock(
 
 # ── solver-in-flight gate (BC-3) ─────────────────────────────────────────
 
+
 def test_study_patch_succeeds_while_the_active_project_is_solving(
-        client, api_project, studies_on, session_ctx):
+    client, api_project, studies_on, session_ctx
+):
     name = api_project("st-solving")
     s = _create(client, name)
     item = f"/api/projects/{name}/studies/{s['study_id']}"
@@ -265,13 +297,15 @@ def test_study_patch_succeeds_while_the_active_project_is_solving(
     try:
         # Control: an ordinary /api/projects/ write IS gated right now, so the
         # assertion below is about the exemption, not an unarmed gate.
-        ctl = client.put(f"/api/projects/{name}/worksheet",
-                         json={"manual_rows": [], "overlays": {}})
+        ctl = client.put(
+            f"/api/projects/{name}/worksheet", json={"manual_rows": [], "overlays": {}}
+        )
         assert ctl.status_code == 409, ctl.text
         assert ctl.json().get("code") == "solver_in_flight"
 
-        r = client.patch(item, json={"step": "tariff",
-                                     "intake": {"tariff": {"seed": "ci"}}})
+        r = client.patch(
+            item, json={"step": "tariff", "intake": {"tariff": {"seed": "ci"}}}
+        )
         assert r.status_code == 200, r.text
         assert r.json()["intake"]["tariff"] == {"seed": "ci"}
     finally:
@@ -280,19 +314,22 @@ def test_study_patch_succeeds_while_the_active_project_is_solving(
         session_ctx(client).solver_state["thread"] = None
 
 
-@pytest.mark.parametrize("path,exempt", [
-    ("/api/projects/p/studies", True),
-    ("/api/projects/p/studies/", True),
-    ("/api/projects/p/studies/0123456789abcdef0123456789abcdef", True),
-    ("/api/projects/p/studiesx", False),
-    ("/api/projects/p/x/studies", False),
-    ("/api/projects/studies", False),
-    ("/api/projects/p", False),
-    ("/api/projects/p/worksheet", False),
-    ("/api/network/p/studies", False),
-    # Pre-existing behaviour, unchanged.
-    ("/api/projects/p/activate", True),
-])
+@pytest.mark.parametrize(
+    "path,exempt",
+    [
+        ("/api/projects/p/studies", True),
+        ("/api/projects/p/studies/", True),
+        ("/api/projects/p/studies/0123456789abcdef0123456789abcdef", True),
+        ("/api/projects/p/studiesx", False),
+        ("/api/projects/p/x/studies", False),
+        ("/api/projects/studies", False),
+        ("/api/projects/p", False),
+        ("/api/projects/p/worksheet", False),
+        ("/api/network/p/studies", False),
+        # Pre-existing behaviour, unchanged.
+        ("/api/projects/p/activate", True),
+    ],
+)
 def test_solver_blocking_exemption_is_anchored(path, exempt):
     assert main._solver_blocking_exempt(path) is exempt
 
@@ -305,14 +342,17 @@ def test_neither_prefix_list_names_the_study_routes():
 
 # ── route inventory ──────────────────────────────────────────────────────
 
+
 def test_every_study_handler_declares_project_access_dep():
     routes = [r for r in studies_router.router.routes if isinstance(r, APIRoute)]
     assert len(routes) >= 5, [r.path for r in routes]
     missing = [
         f"{sorted(r.methods)} {r.path} -> {r.endpoint.__name__}"
         for r in routes
-        if not any(p.default is ProjectAccessDep
-                   for p in inspect.signature(r.endpoint).parameters.values())
+        if not any(
+            p.default is ProjectAccessDep
+            for p in inspect.signature(r.endpoint).parameters.values()
+        )
     ]
     assert not missing, f"handlers without ProjectAccessDep: {missing}"
 
@@ -340,9 +380,11 @@ def test_study_router_is_mounted_under_the_project_path_with_the_fs_guard():
     for top in main.app.routes:
         for r in _effective_routes(top):
             path = getattr(r, "path_format", None) or getattr(r, "path", "")
-            if (isinstance(path, str)
-                    and path.startswith("/api/projects/{name}/studies")
-                    and getattr(r, "dependant", None) is not None):
+            if (
+                isinstance(path, str)
+                and path.startswith("/api/projects/{name}/studies")
+                and getattr(r, "dependant", None) is not None
+            ):
                 mounted.append((path, [d.call for d in r.dependant.dependencies]))
     assert len(mounted) >= 5, mounted
     gate = studies_router.require_decision_studies_enabled
@@ -355,17 +397,23 @@ def test_study_router_is_mounted_under_the_project_path_with_the_fs_guard():
 
 # ── auth-mode refusal (BC-6; the flag dropped in U3) ────────────────────
 
+
 def _all_routes(client, name):
     base = f"/api/projects/{name}/studies"
     item = f"{base}/{_uuid.uuid4().hex}"
-    return (client.get(f"{base}/"), client.post(f"{base}/", json=BODY),
-            client.get(item), client.patch(item, json={"name": "x"}),
-            client.delete(item))
+    return (
+        client.get(f"{base}/"),
+        client.post(f"{base}/", json=BODY),
+        client.get(item),
+        client.patch(item, json={"name": "x"}),
+        client.delete(item),
+    )
 
 
 @pytest.mark.parametrize("flag", [None, "1"])
-def test_auth_mode_refuses_unconditionally(client, api_project, monkeypatch,
-                                           project_storage_dir, flag):
+def test_auth_mode_refuses_unconditionally(
+    client, api_project, monkeypatch, project_storage_dir, flag
+):
     # The retired flag, if an operator still sets it, opens nothing.
     if flag is None:
         monkeypatch.delenv("PYPSAGUI_DECISION_STUDIES", raising=False)
@@ -411,16 +459,17 @@ def local_client(_auth_db, monkeypatch, tmp_path):
 
 def _local_project(local_client, install_network, name):
     install_network(build_network(), name=name)
-    r = local_client.post(f"/api/projects/{name}",
-                          params={"force": True, "rebind": True})
+    r = local_client.post(
+        f"/api/projects/{name}", params={"force": True, "rebind": True}
+    )
     assert r.status_code == 200, r.text
     return name
 
 
 @pytest.mark.parametrize("flag", [None, "0"])
-def test_local_mode_serves_the_routes_without_any_flag(local_client,
-                                                       install_network,
-                                                       monkeypatch, flag):
+def test_local_mode_serves_the_routes_without_any_flag(
+    local_client, install_network, monkeypatch, flag
+):
     """
     U3: the `PYPSAGUI_DECISION_STUDIES` flag is gone; unset or off, the
     desktop app serves the study routes.
@@ -433,11 +482,11 @@ def test_local_mode_serves_the_routes_without_any_flag(local_client,
     r = local_client.post(f"/api/projects/{name}/studies/", json=BODY)
     assert r.status_code == 201, r.text
     sid = r.json()["study_id"]
-    assert local_client.get(
-        f"/api/projects/{name}/studies/{sid}").status_code == 200
+    assert local_client.get(f"/api/projects/{name}/studies/{sid}").status_code == 200
 
 
 # ── Gate S1 binding conditions ─────────────────────────────────────────────
+
 
 def test_a_handler_called_as_a_plain_function_still_refuses_in_auth_mode(monkeypatch):
     """
@@ -455,10 +504,18 @@ def test_a_handler_called_as_a_plain_function_still_refuses_in_auth_mode(monkeyp
         "list": lambda: studies_router.list_studies(project=project),
         "get": lambda: studies_router.get_study("x", project=project),
         "create": lambda: studies_router.create_study(
-            studies_router.StudyCreate(**BODY), project=project, db=None, user=None),
+            studies_router.StudyCreate(**BODY), project=project, db=None, user=None
+        ),
         "patch": lambda: studies_router.patch_study(
-            "x", studies_router.StudyPatch(name="n"), project=project, db=None, user=None),
-        "delete": lambda: studies_router.delete_study("x", project=project, db=None, user=None),
+            "x",
+            studies_router.StudyPatch(name="n"),
+            project=project,
+            db=None,
+            user=None,
+        ),
+        "delete": lambda: studies_router.delete_study(
+            "x", project=project, db=None, user=None
+        ),
     }
     for label, call in calls.items():
         with pytest.raises(HTTPException) as exc:
@@ -468,7 +525,8 @@ def test_a_handler_called_as_a_plain_function_still_refuses_in_auth_mode(monkeyp
 
 
 def test_a_copied_record_drops_its_origin_fork_references(
-        client, api_project, studies_on, project_storage_dir):
+    client, api_project, studies_on, project_storage_dir
+):
     """
     SB-4. `option_projects` rides along with every copy of the sidecar
     (Save-As, scenarios, snapshots, bundle import). A record whose stored
@@ -481,10 +539,15 @@ def test_a_copied_record_drops_its_origin_fork_references(
 
     name = api_project("copied")
     now = datetime.now(tz=UTC)
-    s = DecisionStudy(study_id=store.new_study_id(), name="Origin's study",
-                      question_id="bess_site", base_project="not-this-project",
-                      option_projects=["fork-a", "fork-b"],
-                      created_at=now, updated_at=now)
+    s = DecisionStudy(
+        study_id=store.new_study_id(),
+        name="Origin's study",
+        question_id="bess_site",
+        base_project="not-this-project",
+        option_projects=["fork-a", "fork-b"],
+        created_at=now,
+        updated_at=now,
+    )
     store.save_study(project_storage_dir(name), s)
     r = client.get(f"/api/projects/{name}/studies/{s.study_id}")
     assert r.status_code == 200, r.text

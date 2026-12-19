@@ -130,7 +130,7 @@ describe('CaisoOasisPrices', () => {
       .toContain('missing the MW, NODE columns of an OASIS LMP file.')
   })
 
-  it('a missing-column refusal without a list still says columns are missing', async () => {
+  it('a missing-column refusal without a list shows the server message and names no column', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
       { kind: 'caiso_missing_column', message: 'The file has no NODE column.' } } } })
     show()
@@ -138,7 +138,7 @@ describe('CaisoOasisPrices', () => {
     fill()
     fireEvent.click(screen.getByTestId('caiso-add'))
     expect((await screen.findByTestId('caiso-refusal')).textContent)
-      .toContain('it is missing columns of an OASIS LMP file.')
+      .toBe('File: The file has no NODE column. Download the file again from OASIS and add it.')
   })
 
   it('a too-large upload shows the next step the server names', async () => {

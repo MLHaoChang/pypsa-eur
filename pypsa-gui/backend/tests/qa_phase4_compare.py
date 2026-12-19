@@ -57,6 +57,7 @@ session, no such project — instead of twenty identical connection errors.
 
 Run with `python tests/qa_phase4_compare.py` from pypsa-gui/backend.
 """
+
 from __future__ import annotations
 
 import concurrent.futures as _cf
@@ -84,8 +85,10 @@ BASE = os.environ.get("PYPSAGUI_QA_BASE", "")
 COOKIE = os.environ.get("PYPSAGUI_QA_COOKIE", "")
 
 SCENARIOS = [
-    s.strip() for s in
-    os.environ.get("PYPSAGUI_QA_SCENARIOS", "4_nodes_N-0,4_nodes_N-1").split(",")
+    s.strip()
+    for s in os.environ.get("PYPSAGUI_QA_SCENARIOS", "4_nodes_N-0,4_nodes_N-1").split(
+        ","
+    )
     if s.strip()
 ]
 
@@ -147,20 +150,36 @@ def _build_scenario_network():
 
     # 400 MW of solar against a 100 MW evening-weighted load: at midday the
     # array can make ~400 MW and nothing can absorb it, so it is curtailed.
-    n.add("Generator", "Solar", bus="B1", carrier="solar",
-          p_nom=400.0, marginal_cost=0.0, p_max_pu=solar_pu)
-    n.add("Generator", "Gas", bus="B1", carrier="gas",
-          p_nom=200.0, marginal_cost=80.0)
-    n.add("StorageUnit", "Bat", bus="B1", carrier="battery",
-          p_nom=50.0, max_hours=4.0, marginal_cost=0.0,
-          efficiency_store=0.95, efficiency_dispatch=0.95,
-          cyclic_state_of_charge=True)
+    n.add(
+        "Generator",
+        "Solar",
+        bus="B1",
+        carrier="solar",
+        p_nom=400.0,
+        marginal_cost=0.0,
+        p_max_pu=solar_pu,
+    )
+    n.add("Generator", "Gas", bus="B1", carrier="gas", p_nom=200.0, marginal_cost=80.0)
+    n.add(
+        "StorageUnit",
+        "Bat",
+        bus="B1",
+        carrier="battery",
+        p_nom=50.0,
+        max_hours=4.0,
+        marginal_cost=0.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+    )
 
     # Load: flat 60 MW with an evening peak the solar cannot serve directly,
     # which is what gives the battery a reason to cycle.
     load = np.full(24, 60.0)
     load[17:22] = 120.0
-    n.add("Load", "L1", bus="B1", p_set=pd.Series(np.tile(load, len(periods)), index=mi))
+    n.add(
+        "Load", "L1", bus="B1", p_set=pd.Series(np.tile(load, len(periods)), index=mi)
+    )
     return n
 
 
@@ -292,13 +311,17 @@ def check_curtailment(s: dict, name: str) -> list[str]:
     total = cur.get("total_gwh", {})
     sum_total = sum(v["total"] for v in by_c.values())
     if not _approx_eq(sum_total, total["total"], tol=0.5):
-        issues.append(f"Σ by_carrier_gwh ({sum_total:.2f}) ≠ total_gwh.total ({total['total']:.2f})")
+        issues.append(
+            f"Σ by_carrier_gwh ({sum_total:.2f}) ≠ total_gwh.total ({total['total']:.2f})"
+        )
     # Per-period sum.
     if total.get("by_period"):
         for p, total_p in total["by_period"].items():
             sum_p = sum(v["by_period"].get(p, 0.0) for v in by_c.values())
             if not _approx_eq(sum_p, total_p, tol=0.5):
-                issues.append(f"period {p}: Σ by_carrier ({sum_p:.2f}) ≠ total ({total_p:.2f})")
+                issues.append(
+                    f"period {p}: Σ by_carrier ({sum_p:.2f}) ≠ total ({total_p:.2f})"
+                )
     # Rate math sanity: 0 ≤ rate ≤ 100.
     sys_rate = cur.get("system_rate_pct", {})
     sr_total = sys_rate.get("total", 0)
@@ -312,7 +335,9 @@ def check_curtailment(s: dict, name: str) -> list[str]:
         for p, v in rate.get("by_period", {}).items():
             if not (0 <= v <= 100):
                 issues.append(f"rate_pct[{carrier}][{p}] out of [0, 100]: {v}")
-    print(f"  [{name}] curtailment: {len(by_c)} carriers, total {total['total']:.1f} GWh, system rate {sr_total:.2f}%")
+    print(
+        f"  [{name}] curtailment: {len(by_c)} carriers, total {total['total']:.1f} GWh, system rate {sr_total:.2f}%"
+    )
     return issues
 
 
@@ -353,7 +378,9 @@ def check_lost_load(s: dict, name: str) -> list[str]:
     energies = [b.get("energy_mwh", {}).get("total", 0) for b in by_bus]
     if energies != sorted(energies, reverse=True):
         issues.append("by_bus not sorted by energy desc")
-    print(f"  [{name}] lost_load: available=True, total {total_mwh:.1f} MWh @ {voll:.0f} €/MWh, {len(by_bus)} bus(es)")
+    print(
+        f"  [{name}] lost_load: available=True, total {total_mwh:.1f} MWh @ {voll:.0f} €/MWh, {len(by_bus)} bus(es)"
+    )
     return issues
 
 
@@ -390,13 +417,19 @@ def check_storage_cycling(s: dict, name: str, periods: list[int]) -> list[str]:
         pp = u.get("cycles", {}).get("by_period", {})
         unknown = set(pp.keys()) - period_strs
         if unknown:
-            issues.append(f"unit {u.get('name')}: cycles.by_period has unknown periods {unknown}")
+            issues.append(
+                f"unit {u.get('name')}: cycles.by_period has unknown periods {unknown}"
+            )
     for c, pv in by_carrier.items():
         pp = pv.get("by_period", {})
         unknown = set(pp.keys()) - period_strs
         if unknown:
-            issues.append(f"carrier {c}: cycles_by_carrier.by_period has unknown periods {unknown}")
-    print(f"  [{name}] storage_cycling: {len(by_unit)} unit(s), carriers={list(carriers_in_rollup)}")
+            issues.append(
+                f"carrier {c}: cycles_by_carrier.by_period has unknown periods {unknown}"
+            )
+    print(
+        f"  [{name}] storage_cycling: {len(by_unit)} unit(s), carriers={list(carriers_in_rollup)}"
+    )
     return issues
 
 
@@ -441,7 +474,7 @@ def run_concurrent_smoke() -> list[str]:
     issues: list[str] = []
     paths: list[tuple[str, str]] = []
     for proj in SCENARIOS:
-        paths.append((f"/projects/{proj}/compare-state",  proj + ":compare"))
+        paths.append((f"/projects/{proj}/compare-state", proj + ":compare"))
         paths.append((f"/projects/{proj}/results-summary", proj + ":results"))
     with _cf.ThreadPoolExecutor(max_workers=8) as ex:
         for round_i in range(5):
@@ -450,7 +483,9 @@ def run_concurrent_smoke() -> list[str]:
                 try:
                     fut.result(timeout=30)
                 except Exception as exc:
-                    issues.append(f"round {round_i + 1} {label}: {type(exc).__name__}: {exc}")
+                    issues.append(
+                        f"round {round_i + 1} {label}: {type(exc).__name__}: {exc}"
+                    )
     return issues
 
 
@@ -509,9 +544,18 @@ def main() -> int:
                 # None is allowed by Optional[…] but our compute functions
                 # always return an empty payload, never None. Flag so we
                 # notice if a code path slipped past.
-                failures.append(f"{name}: field '{k}' is None (expected populated/empty struct)")
+                failures.append(
+                    f"{name}: field '{k}' is None (expected populated/empty struct)"
+                )
         # Old fields still present.
-        for k in ("capacity", "dispatch", "loading", "prices", "emissions", "economics"):
+        for k in (
+            "capacity",
+            "dispatch",
+            "loading",
+            "prices",
+            "emissions",
+            "economics",
+        ):
             if k not in s:
                 failures.append(f"{name}: regression — old field '{k}' missing")
 

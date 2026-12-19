@@ -17,6 +17,7 @@ Strategy:
 Files written: a temp project dir under projects/_qa_roundtrip/. Cleaned up
 at the end. Test is hermetic — leaves no state in the live backend.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -66,6 +67,7 @@ def _crashed(label: str, exc: BaseException) -> None:
     """
     _step(f"{label} ran without crashing", False, f"{type(exc).__name__}: {exc}")
 
+
 def _approx(a: float, b: float, rel: float = 1e-6, abs_eps: float = 1e-6) -> bool:
     if abs(a - b) <= abs_eps:
         return True
@@ -75,26 +77,47 @@ def _approx(a: float, b: float, rel: float = 1e-6, abs_eps: float = 1e-6) -> boo
 
 
 _IC_REPORT = {
-    "case_id": "qa", "reference_design_id": None, "assumptions_hash": "0123456789abcdef",
-    "completeness": {k: "not_established" for k in (
-        "design", "commercial", "dispatch_modes", "participants", "project",
-        "debt", "tax", "tax_equity", "uncertainty", "gates")},
+    "case_id": "qa",
+    "reference_design_id": None,
+    "assumptions_hash": "0123456789abcdef",
+    "completeness": {
+        k: "not_established"
+        for k in (
+            "design",
+            "commercial",
+            "dispatch_modes",
+            "participants",
+            "project",
+            "debt",
+            "tax",
+            "tax_equity",
+            "uncertainty",
+            "gates",
+        )
+    },
 }
-_IC_BILLING = pd.DataFrame({"quantity": [1.0, 2.0], "amount": [0.1, 0.2]},
-                           index=pd.date_range("2025-01-01", periods=2, freq="15min"))
+_IC_BILLING = pd.DataFrame(
+    {"quantity": [1.0, 2.0], "amount": [0.1, 0.2]},
+    index=pd.date_range("2025-01-01", periods=2, freq="15min"),
+)
 _IC_TERMS = {"ic_peak_import": {"2025-01": 12.5}}
 
 
 def _assert_ic_result_state_round_trip() -> None:
     st = sim_router._state
-    _step("IC: investment_case_report restored",
-          st.get("investment_case_report", {}).get("case_id") == "qa",
-          repr(st.get("investment_case_report"))[:120])
+    _step(
+        "IC: investment_case_report restored",
+        st.get("investment_case_report", {}).get("case_id") == "qa",
+        repr(st.get("investment_case_report"))[:120],
+    )
     frames = st.get("billing_frames") or {}
     ok = "energy_tou" in frames and frames["energy_tou"].equals(_IC_BILLING)
     _step("IC: billing_frames restored (DataFrame through restricted unpickler)", ok)
-    _step("IC: last_commercial_terms restored",
-          st.get("last_commercial_terms") == _IC_TERMS, repr(st.get("last_commercial_terms")))
+    _step(
+        "IC: last_commercial_terms restored",
+        st.get("last_commercial_terms") == _IC_TERMS,
+        repr(st.get("last_commercial_terms")),
+    )
 
 
 def _library_ref():
@@ -104,14 +127,19 @@ def _library_ref():
     idx = pd.date_range("2025-01-01", periods=4, freq="h", tz="UTC")
     with qa_support.db_session() as db:
         return series_store.put_series(
-            db, qa_support.org_id(), "qa_export_price",
-            pd.Series([40.0, 41.0, 42.0, 43.0], index=idx), {"source": "qa driver"})
+            db,
+            qa_support.org_id(),
+            "qa_export_price",
+            pd.Series([40.0, 41.0, 42.0, 43.0], index=idx),
+            {"source": "qa driver"},
+        )
 
 
 def _load(name: str) -> dict:
     with qa_support.db_session() as db:
         return projects_router.load_project(
-            name, db=db, user=qa_support.user(), session=qa_support.session_row(db))
+            name, db=db, user=qa_support.user(), session=qa_support.session_row(db)
+        )
 
 
 def _assert_library_pins(cfg_before: SolverConfig, first_load: dict) -> None:
@@ -123,10 +151,16 @@ def _assert_library_pins(cfg_before: SolverConfig, first_load: dict) -> None:
     ref = cfg_before.commercial["export_price_ref"]
     side = qa_support.project_dir(PROJECT_NAME) / bundle_pins.SIDECAR_NAME
     pins = json.loads(side.read_text())["refs"] if side.exists() else None
-    _step("IC: library_refs.json pins the referenced version",
-          pins == [{"id": ref["id"], "version": ref["version"], "hash": ref["hash"]}], repr(pins))
-    _step("IC: intact Library reloads with no library issue",
-          first_load.get("library_issues") == [], repr(first_load.get("library_issues")))
+    _step(
+        "IC: library_refs.json pins the referenced version",
+        pins == [{"id": ref["id"], "version": ref["version"], "hash": ref["hash"]}],
+        repr(pins),
+    )
+    _step(
+        "IC: intact Library reloads with no library issue",
+        first_load.get("library_issues") == [],
+        repr(first_load.get("library_issues")),
+    )
     with qa_support.db_session() as db:
         db.query(LibraryItem).filter(LibraryItem.org_id == qa_support.org_id()).delete()
         db.commit()
@@ -136,12 +170,18 @@ def _assert_library_pins(cfg_before: SolverConfig, first_load: dict) -> None:
     # project-io 03: the save copied the series into the project, so a removed
     # Library item still serves its values and reloads as the copy-only notice
     # (its currency is read from the Library), not as 'missing'.
-    _step("IC: a removed Library item reloads as a library_copy_only notice",
-          [(i.get("code"), i.get("reason")) for i in issues]
-          == [("library_copy_only", "copy_only")], repr(issues))
+    _step(
+        "IC: a removed Library item reloads as a library_copy_only notice",
+        [(i.get("code"), i.get("reason")) for i in issues]
+        == [("library_copy_only", "copy_only")],
+        repr(issues),
+    )
     after = sim_router._state["solver_config"].commercial or {}
-    _step("IC: the config still names the pinned version (no silent substitution)",
-          after.get("export_price_ref") == ref, repr(after.get("export_price_ref")))
+    _step(
+        "IC: the config still names the pinned version (no silent substitution)",
+        after.get("export_price_ref") == ref,
+        repr(after.get("export_price_ref")),
+    )
 
 
 def _build_pre_save_state() -> SolverConfig:
@@ -160,23 +200,57 @@ def _build_pre_save_state() -> SolverConfig:
     n.add("Carrier", "solar", co2_emissions=0.0)
     n.add("Bus", "B1")
     n.add("Load", "L1", bus="B1", p_set=100.0)
-    n.add("Generator", "gas_gen", bus="B1", carrier="gas",
-          p_nom=200.0, marginal_cost=30.0, capital_cost=0.0, efficiency=0.5)
-    n.add("Generator", "solar_gen", bus="B1", carrier="solar",
-          p_nom=50.0, marginal_cost=0.0, capital_cost=10000.0,
-          p_nom_extendable=True, p_max_pu=1.0)
+    n.add(
+        "Generator",
+        "gas_gen",
+        bus="B1",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=30.0,
+        capital_cost=0.0,
+        efficiency=0.5,
+    )
+    n.add(
+        "Generator",
+        "solar_gen",
+        bus="B1",
+        carrier="solar",
+        p_nom=50.0,
+        marginal_cost=0.0,
+        capital_cost=10000.0,
+        p_nom_extendable=True,
+        p_max_pu=1.0,
+    )
 
     # Per-period CO2 cap (primary_energy with investment_period set).
-    n.add("GlobalConstraint", "co2_cap_2030",
-          type="primary_energy", carrier_attribute="co2_emissions",
-          sense="<=", constant=500.0, investment_period=2030)
+    n.add(
+        "GlobalConstraint",
+        "co2_cap_2030",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=500.0,
+        investment_period=2030,
+    )
     # Per-period fuel limit (operational_limit per carrier+period).
-    n.add("GlobalConstraint", "fuel_limit_gas_2025",
-          type="operational_limit", carrier="gas",
-          sense="<=", constant=1_000_000.0, investment_period=2025)
-    n.add("GlobalConstraint", "fuel_limit_gas_2030",
-          type="operational_limit", carrier="gas",
-          sense="<=", constant=800_000.0, investment_period=2030)
+    n.add(
+        "GlobalConstraint",
+        "fuel_limit_gas_2025",
+        type="operational_limit",
+        carrier="gas",
+        sense="<=",
+        constant=1_000_000.0,
+        investment_period=2025,
+    )
+    n.add(
+        "GlobalConstraint",
+        "fuel_limit_gas_2030",
+        type="operational_limit",
+        carrier="gas",
+        sense="<=",
+        constant=800_000.0,
+        investment_period=2030,
+    )
 
     PyPSAService.set_network(n)
 
@@ -214,25 +288,38 @@ def _wipe_in_memory() -> None:
 def _assert_cfg_round_trip(before: SolverConfig, after: SolverConfig) -> None:
     """Compare every dataclass field — scalar, dict, list."""
     from dataclasses import fields as _fields
+
     for f in _fields(SolverConfig):
         bv = getattr(before, f.name)
         av = getattr(after, f.name)
         if isinstance(bv, dict):
             ok = bv == av
-            _step(f"SolverConfig.{f.name} dict survives round-trip", ok,
-                  f"before={bv} after={av}" if not ok else None)
+            _step(
+                f"SolverConfig.{f.name} dict survives round-trip",
+                ok,
+                f"before={bv} after={av}" if not ok else None,
+            )
         elif isinstance(bv, float):
             ok = _approx(bv, av) if av is not None else False
-            _step(f"SolverConfig.{f.name} float survives round-trip", ok,
-                  f"before={bv} after={av}" if not ok else None)
+            _step(
+                f"SolverConfig.{f.name} float survives round-trip",
+                ok,
+                f"before={bv} after={av}" if not ok else None,
+            )
         elif isinstance(bv, list):
             ok = list(bv) == list(av or [])
-            _step(f"SolverConfig.{f.name} list survives round-trip", ok,
-                  f"before={bv} after={av}" if not ok else None)
+            _step(
+                f"SolverConfig.{f.name} list survives round-trip",
+                ok,
+                f"before={bv} after={av}" if not ok else None,
+            )
         else:
             ok = bv == av
-            _step(f"SolverConfig.{f.name} survives round-trip", ok,
-                  f"before={bv!r} after={av!r}" if not ok else None)
+            _step(
+                f"SolverConfig.{f.name} survives round-trip",
+                ok,
+                f"before={bv!r} after={av!r}" if not ok else None,
+            )
 
 
 def _assert_network_round_trip() -> None:
@@ -240,16 +327,25 @@ def _assert_network_round_trip() -> None:
     n = PyPSAService.get_network()
 
     # Carriers + co2_emissions.
-    _step("carrier 'gas' present",
-          "gas" in n.carriers.index, f"index={list(n.carriers.index)}")
+    _step(
+        "carrier 'gas' present",
+        "gas" in n.carriers.index,
+        f"index={list(n.carriers.index)}",
+    )
     if "gas" in n.carriers.index:
-        co2 = float(n.carriers.at["gas", "co2_emissions"]) if "co2_emissions" in n.carriers.columns else 0
+        co2 = (
+            float(n.carriers.at["gas", "co2_emissions"])
+            if "co2_emissions" in n.carriers.columns
+            else 0
+        )
         _step("carrier 'gas' co2_emissions = 0.2", _approx(co2, 0.2), f"got {co2}")
 
     # Investment periods + years weightings.
-    _step("investment_periods round-trip",
-          list(n.investment_periods) == [2025, 2030],
-          f"got {list(n.investment_periods)}")
+    _step(
+        "investment_periods round-trip",
+        list(n.investment_periods) == [2025, 2030],
+        f"got {list(n.investment_periods)}",
+    )
     try:
         ipw = n.investment_period_weightings
         years_2025 = float(ipw.at[2025, "years"]) if "years" in ipw.columns else 0
@@ -262,27 +358,48 @@ def _assert_network_round_trip() -> None:
     # Global constraints — count + per-row fields.
     gc = n.global_constraints
     expected_names = {"co2_cap_2030", "fuel_limit_gas_2025", "fuel_limit_gas_2030"}
-    _step("global_constraints all three rows present",
-          expected_names.issubset(set(gc.index)),
-          f"got {set(gc.index)}")
+    _step(
+        "global_constraints all three rows present",
+        expected_names.issubset(set(gc.index)),
+        f"got {set(gc.index)}",
+    )
     if "co2_cap_2030" in gc.index:
-        ip = gc.at["co2_cap_2030", "investment_period"] if "investment_period" in gc.columns else None
+        ip = (
+            gc.at["co2_cap_2030", "investment_period"]
+            if "investment_period" in gc.columns
+            else None
+        )
         cap = float(gc.at["co2_cap_2030", "constant"])
-        ca = str(gc.at["co2_cap_2030", "carrier_attribute"]) if "carrier_attribute" in gc.columns else ""
-        _step("co2_cap_2030 investment_period = 2030",
-              ip == 2030, f"got {ip}")
+        ca = (
+            str(gc.at["co2_cap_2030", "carrier_attribute"])
+            if "carrier_attribute" in gc.columns
+            else ""
+        )
+        _step("co2_cap_2030 investment_period = 2030", ip == 2030, f"got {ip}")
         _step("co2_cap_2030 constant = 500.0", _approx(cap, 500.0), f"got {cap}")
-        _step("co2_cap_2030 carrier_attribute = co2_emissions",
-              ca == "co2_emissions", f"got '{ca}'")
+        _step(
+            "co2_cap_2030 carrier_attribute = co2_emissions",
+            ca == "co2_emissions",
+            f"got '{ca}'",
+        )
     if "fuel_limit_gas_2025" in gc.index:
-        ip = gc.at["fuel_limit_gas_2025", "investment_period"] if "investment_period" in gc.columns else None
+        ip = (
+            gc.at["fuel_limit_gas_2025", "investment_period"]
+            if "investment_period" in gc.columns
+            else None
+        )
         cap = float(gc.at["fuel_limit_gas_2025", "constant"])
-        _step("fuel_limit_gas_2025 investment_period = 2025",
-              ip == 2025, f"got {ip}")
-        _step("fuel_limit_gas_2025 constant = 1e6", _approx(cap, 1_000_000.0), f"got {cap}")
+        _step("fuel_limit_gas_2025 investment_period = 2025", ip == 2025, f"got {ip}")
+        _step(
+            "fuel_limit_gas_2025 constant = 1e6",
+            _approx(cap, 1_000_000.0),
+            f"got {cap}",
+        )
     if "fuel_limit_gas_2030" in gc.index:
         cap = float(gc.at["fuel_limit_gas_2030", "constant"])
-        _step("fuel_limit_gas_2030 constant = 8e5", _approx(cap, 800_000.0), f"got {cap}")
+        _step(
+            "fuel_limit_gas_2030 constant = 8e5", _approx(cap, 800_000.0), f"got {cap}"
+        )
 
 
 def test_round_trip() -> None:
@@ -311,14 +428,17 @@ def test_round_trip() -> None:
     # signature says the argument was required.
     with qa_support.db_session() as db:
         summary = projects_router.load_project(
-            PROJECT_NAME, db=db, user=qa_support.user(),
+            PROJECT_NAME,
+            db=db,
+            user=qa_support.user(),
             session=qa_support.session_row(db),
         )
     # A dict, not the `ImportSummary` model: the route returns
     # `{**summary.model_dump(), "lock": lock_info}` so callers get the project
     # lock alongside the import counts.
-    print(f"  loaded project — {summary['buses']} buses, "
-          f"{summary['snapshots']} snapshots")
+    print(
+        f"  loaded project — {summary['buses']} buses, {summary['snapshots']} snapshots"
+    )
 
     cfg_after = sim_router._state["solver_config"]
     _assert_cfg_round_trip(cfg_before, cfg_after)
@@ -344,7 +464,9 @@ def main() -> int:
         test_round_trip()
     except Exception as e:
         _crashed("test", e)
-        import traceback; traceback.print_exc()
+        import traceback
+
+        traceback.print_exc()
     finally:
         _cleanup()
     print()

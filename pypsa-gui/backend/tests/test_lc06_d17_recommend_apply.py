@@ -35,6 +35,7 @@ makes the recommendation stale, and the refusal says so. An edit to another
 project's network refuses nothing. The HTTP apply requires the card's digest
 (ticket 29): with none it is a 422 and writes nothing.
 """
+
 from __future__ import annotations
 
 import json
@@ -71,7 +72,9 @@ def rocof0(h, f0=50.0):
 
 
 def settled(droop, f0=50.0):
-    return -LOAD / (d16.BESS_MW / (droop / 100.0 * f0) + GEN_MW / (GEN_DROOP / 100.0 * f0))
+    return -LOAD / (
+        d16.BESS_MW / (droop / 100.0 * f0) + GEN_MW / (GEN_DROOP / 100.0 * f0)
+    )
 
 
 def _sidecar():
@@ -109,12 +112,16 @@ class Hub:
 
     def files(self):
         """Each file's bytes and mtime: a refusal rewrites neither."""
-        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None
-                for p in (self.sidecar, self.campus, self.applied, self.study)}
+        return {
+            p.name: (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None
+            for p in (self.sidecar, self.campus, self.applied, self.study)
+        }
 
     def bess(self):
         side = json.loads(self.sidecar.read_text())["units"]["bess"]
-        block = yaml.safe_load(self.campus.read_text())["campus"]["units"]["BESS"]["island"]
+        block = yaml.safe_load(self.campus.read_text())["campus"]["units"]["BESS"][
+            "island"
+        ]
         return side, block
 
 
@@ -134,7 +141,11 @@ def hub(make_hub, user_and_db, client):
 
 
 def _typed(card):
-    return {r["field"]: r for r in card["rows"] if r["name"] == "BESS" and r["role"] == "typed"}
+    return {
+        r["field"]: r
+        for r in card["rows"]
+        if r["name"] == "BESS" and r["role"] == "typed"
+    }
 
 
 def _apply(digest):
@@ -158,7 +169,7 @@ def test_the_applied_card_is_read_back_and_the_restudy_runs_on_it(hub):
 
     card = chat_tools.campus_gfm_settings_card(P)
     sets = _typed(card)
-    assert set(sets) == {"droop_pct", "H_v_s"}                  # a VSM: no τ_f to set
+    assert set(sets) == {"droop_pct", "H_v_s"}  # a VSM: no τ_f to set
     for field, row in sets.items():
         lo, hi = BOUNDS[field]
         assert lo <= row["new"] <= hi
@@ -168,16 +179,18 @@ def test_the_applied_card_is_read_back_and_the_restudy_runs_on_it(hub):
     assert sets["droop_pct"]["old"] == DROOP0 and sets["H_v_s"]["old"] == H0
 
     out = _apply(card["digest"])
-    assert {(c["field"], c["to"]) for c in out["changes"]} == {(f, r["new"]) for f, r in sets.items()}
+    assert {(c["field"], c["to"]) for c in out["changes"]} == {
+        (f, r["new"]) for f, r in sets.items()
+    }
 
     # Read-back: both files carry exactly the card's values, tagged assumed.
     side, block = hub.bess()
     for field, row in sets.items():
         assert side[field] == {"value": row["new"], "source": "assumed"}
         assert block[field] == {"value": row["new"], "source": "assumed"}
-    assert not hub.study.is_file()                              # made with the old inputs
+    assert not hub.study.is_file()  # made with the old inputs
     applied = chat_tools.campus_island_gfm_settings(P)["applied"]
-    assert applied["hub_resolve_needed"] is False               # island rows off: no hub re-solve
+    assert applied["hub_resolve_needed"] is False  # island rows off: no hub re-solve
     assert {c["field"] for c in applied["changes"]} == set(sets)
 
     # The re-study runs on the applied values.
@@ -197,9 +210,19 @@ def test_without_the_restudy_the_old_figures_stand_and_no_study_is_made(hub):
     _apply(card["digest"])
     assert not hub.study.is_file()
     now = _e2(hub.client)
-    assert now["rocof0_hz_per_s"] == before["rocof0_hz_per_s"] == pytest.approx(rocof0(H0), abs=TOL)
-    assert now["df_qss_hz"] == before["df_qss_hz"] == pytest.approx(settled(DROOP0), abs=TOL)
-    assert chat_tools.campus_island_gfm_settings(P)["state"] != "ready"   # the campus file moved
+    assert (
+        now["rocof0_hz_per_s"]
+        == before["rocof0_hz_per_s"]
+        == pytest.approx(rocof0(H0), abs=TOL)
+    )
+    assert (
+        now["df_qss_hz"]
+        == before["df_qss_hz"]
+        == pytest.approx(settled(DROOP0), abs=TOL)
+    )
+    assert (
+        chat_tools.campus_island_gfm_settings(P)["state"] != "ready"
+    )  # the campus file moved
 
 
 # ── refusals: nothing written ───────────────────────────────────────────────
@@ -214,15 +237,17 @@ def _edit_network():
 def _assert_stale(exc, reason):
     detail = exc.value.detail
     assert exc.value.status_code == 409
-    assert isinstance(detail, dict) and detail.get("error_kind") == "edit_preview_stale", detail
-    assert reason in detail["message"], detail                  # the reason the user sees
+    assert (
+        isinstance(detail, dict) and detail.get("error_kind") == "edit_preview_stale"
+    ), detail
+    assert reason in detail["message"], detail  # the reason the user sees
 
 
 def test_a_network_edit_after_the_card_refuses_the_apply(hub):
     card = chat_tools.campus_gfm_settings_card(P)
     files = hub.files()
     _edit_network()
-    assert hub.files() == files                                 # the edit touches none of them
+    assert hub.files() == files  # the edit touches none of them
     with pytest.raises(Exception) as exc:
         _apply(card["digest"])
     # The recommendation went stale (ticket 28): the reason names the network, not "no recommendation".
@@ -267,7 +292,7 @@ def test_an_unsaved_network_edit_of_the_active_project_refuses_the_apply(hub):
     card = chat_tools.campus_gfm_settings_card(P)
     files, saved = hub.files(), _network_file(hub).read_bytes()
     chat_tools.update_component("Generator", "gen", {"marginal_cost": 400.0})
-    assert _network_file(hub).read_bytes() == saved             # not saved
+    assert _network_file(hub).read_bytes() == saved  # not saved
     assert chat_tools.campus_island_gfm_settings(P)["state"] == "ready"
     with pytest.raises(Exception) as exc:
         _apply(card["digest"])
@@ -281,14 +306,18 @@ def test_an_edit_to_another_active_project_does_not_refuse_the_apply(hub, user_a
     project, this refuses)."""
     db, user = user_and_db
     other = project_registry.create_root(db, user, "Other Hub")
-    d16._network(genset_mw=GEN_MW).export_to_netcdf(str(project_registry.ensure_project_dir(other) / "network.nc"))
+    d16._network(genset_mw=GEN_MW).export_to_netcdf(
+        str(project_registry.ensure_project_dir(other) / "network.nc")
+    )
     chat_tools.load_project("Other Hub")
     card = chat_tools.campus_gfm_settings_card(P)
     files = hub.files()
     chat_tools.update_component("Generator", "gen", {"marginal_cost": 400.0})
     _apply(card["digest"])
     side, _block = hub.bess()
-    assert {f: side[f]["value"] for f in _typed(card)} == {f: r["new"] for f, r in _typed(card).items()}
+    assert {f: side[f]["value"] for f in _typed(card)} == {
+        f: r["new"] for f, r in _typed(card).items()
+    }
     assert hub.files() != files
 
 
@@ -300,7 +329,7 @@ def test_a_digest_that_is_not_the_cards_refuses_the_apply(hub):
         _apply(wrong)
     _assert_stale(exc, "nothing was applied")
     assert hub.files() == files
-    _apply(card["digest"])                                      # the card's own digest applies
+    _apply(card["digest"])  # the card's own digest applies
     assert hub.files() != files
 
 
@@ -308,7 +337,9 @@ def test_the_http_apply_requires_the_cards_digest(hub):
     """Ticket 29: with no digest the route refuses (422), even on a ready recommendation."""
     files = hub.files()
     for kwargs in ({}, {"json": {}}):
-        resp = hub.client.post(f"/api/campus-electrical/{P}/island/gfm-settings/apply", **kwargs)
+        resp = hub.client.post(
+            f"/api/campus-electrical/{P}/island/gfm-settings/apply", **kwargs
+        )
         assert resp.status_code == 422, resp.text
     assert hub.files() == files
 
@@ -317,7 +348,10 @@ def test_the_http_apply_refuses_a_network_edit_after_the_card(hub):
     card = hub.client.get(f"/api/campus-electrical/{P}/island/gfm-settings/card").json()
     files = hub.files()
     _edit_network()
-    resp = hub.client.post(f"/api/campus-electrical/{P}/island/gfm-settings/apply", json={"digest": card["digest"]})
+    resp = hub.client.post(
+        f"/api/campus-electrical/{P}/island/gfm-settings/apply",
+        json={"digest": card["digest"]},
+    )
     assert resp.status_code == 409, resp.text
     assert resp.json()["detail"]["error_kind"] == "edit_preview_stale"
     assert hub.files() == files

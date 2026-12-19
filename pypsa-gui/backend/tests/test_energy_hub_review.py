@@ -7,6 +7,7 @@ verbatim — validated here against the tool schema AND, for run_eh_study,
 the study request's own validation — because the assistant is told to run
 an accepted action unchanged.
 """
+
 from __future__ import annotations
 
 import copy
@@ -27,13 +28,28 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
 def _report(**over) -> dict:
     base = {
-        "archetype": "weak_flexible", "pack_hash": "p", "assumptions_hash": "a",
-        "ens_cap_permyriad": 10.0, "achieved_ens_permyriad": 0.0,
-        "mc_lole_h": 12.4, "certified": False, "cost_at_target_eur": 3.7e7,
+        "archetype": "weak_flexible",
+        "pack_hash": "p",
+        "assumptions_hash": "a",
+        "ens_cap_permyriad": 10.0,
+        "achieved_ens_permyriad": 0.0,
+        "mc_lole_h": 12.4,
+        "certified": False,
+        "cost_at_target_eur": 3.7e7,
         "completeness": {"target": "ok", "certification": "ok"},
-        "sections": {"certification": {"status": "ok", "note": None, "payload": {
-            "verdict": "fail", "target_lole_h": 3.0, "lole_ci": [0.2, 0.3],
-            "draws": 500, "converged": True}}},
+        "sections": {
+            "certification": {
+                "status": "ok",
+                "note": None,
+                "payload": {
+                    "verdict": "fail",
+                    "target_lole_h": 3.0,
+                    "lole_ci": [0.2, 0.3],
+                    "draws": 500,
+                    "converged": True,
+                },
+            }
+        },
         "pipeline": {"solves_consumed": 25, "budget_solves": 60, "stages": []},
         "notes": [],
     }
@@ -41,9 +57,13 @@ def _report(**over) -> dict:
     return base
 
 
-RECORD = {"archetype": "weak_flexible", "budget_solves": 60,
-          "stages": None, "pack_overrides": {"import_p_nom_mw": 40.0},
-          "dtc_attribution": "per_load"}
+RECORD = {
+    "archetype": "weak_flexible",
+    "budget_solves": 60,
+    "stages": None,
+    "pack_overrides": {"import_p_nom_mw": 40.0},
+    "dtc_attribution": "per_load",
+}
 
 
 def _by_id(out, fid):
@@ -63,37 +83,54 @@ def test_a_failed_energy_limited_plan_is_high_with_a_tighter_replan():
     assert act["tool"] == "run_eh_study"
     po = act["args"]["pack_overrides"]
     assert po["ens_cap_permyriad"] == 2.5 and po["import_p_nom_mw"] == 40.0
-    assert act["args"]["dtc_attribution"] == "per_load"     # request preserved
+    assert act["args"]["dtc_attribution"] == "per_load"  # request preserved
     _validate_action(act)
 
 
 def test_inconclusive_offers_more_draws_and_no_target_offers_one():
     cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500}
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": cert}}), RECORD)
+    out = review_report(
+        _report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD
+    )
     act = _by_id(out, "certification_inconclusive")["actions"][0]
     assert act["args"]["mc"] == {"draws": 1000}
     _validate_action(act)
-    out = review_report(_report(certified=None, mc_lole_h=4.2, sections={
-        "certification": {"status": "ok", "payload": {"verdict": None,
-                                                      "target_lole_h": None}}}),
-        {"archetype": "strong_grid"})
+    out = review_report(
+        _report(
+            certified=None,
+            mc_lole_h=4.2,
+            sections={
+                "certification": {
+                    "status": "ok",
+                    "payload": {"verdict": None, "target_lole_h": None},
+                }
+            },
+        ),
+        {"archetype": "strong_grid"},
+    )
     act = _by_id(out, "certification_no_target")["actions"][0]
-    assert act["args"]["pack_overrides"] == {"target_lole_h": 3.0,
-                                             "certification_metric": "mc_lole"}
+    assert act["args"]["pack_overrides"] == {
+        "target_lole_h": 3.0,
+        "certification_metric": "mc_lole",
+    }
     _validate_action(act)
 
 
-@pytest.mark.parametrize("note,expect_tool", [
-    ("budget_solves exhausted before every contingency was solved", "run_eh_study"),
-    ("fmea_top needs VOLL > 0 (the session VOLL is 0)", "update_solver_config"),
-    ("tag at least one bus eh_critical — or pass dtc_config", None),
-    ("eh_sk_mva (and IBR capacity) required on ALL eh_poc buses", None),
-])
+@pytest.mark.parametrize(
+    "note,expect_tool",
+    [
+        ("budget_solves exhausted before every contingency was solved", "run_eh_study"),
+        ("fmea_top needs VOLL > 0 (the session VOLL is 0)", "update_solver_config"),
+        ("tag at least one bus eh_critical — or pass dtc_config", None),
+        ("eh_sk_mva (and IBR capacity) required on ALL eh_poc buses", None),
+    ],
+)
 def test_not_established_sections_get_a_reason_specific_recommendation(
-        note, expect_tool):
-    rep = _report(completeness={"target": "ok", "dtc": "not_established",
-                                "certification": "ok"})
+    note, expect_tool
+):
+    rep = _report(
+        completeness={"target": "ok", "dtc": "not_established", "certification": "ok"}
+    )
     rep["sections"]["dtc"] = {"status": "not_established", "note": note}
     f = _by_id(review_report(rep, RECORD), "not_established_dtc")
     assert f["evidence"]["note"] == note
@@ -106,27 +143,66 @@ def test_not_established_sections_get_a_reason_specific_recommendation(
 
 def test_dominant_mode_dtc_unserved_levers_and_caveats():
     rep = _report()
-    rep["sections"]["fmea_top"] = {"status": "ok", "payload": {"rows": [
-        {"name": "site_transformer", "criticality_eur_per_year": 7.9e6},
-        {"name": "grid_import", "criticality_eur_per_year": 5.9e5}]}}
-    rep["sections"]["dtc"] = {"status": "ok", "payload": {
-        "mode": "stress_fixed_plan", "priority_exact": False,
-        "priority_caveat_links": ["feeder"], "contingencies": [
-            {"contingency": "grid_import", "status": "ok",
-             "critical_unserved_mwh": 60.0, "noncritical_unserved_mwh": 20.0}]}}
-    rep["sections"]["levers"] = {"status": "ok", "payload": {"options": [
-        {"kind": "storage_duration", "value": 4, "unit": "h", "status": "ok",
-         "cost_at_target_eur": 900.0, "meets_target": True},
-        {"kind": "storage_duration", "value": 8, "unit": "h", "status": "ok",
-         "cost_at_target_eur": 800.0, "meets_target": True}]}}
-    rep["notes"] = ["weak_flexible pack has dsr_opt_in=True but no dsr_buses "
-                    "were supplied — DSR stays OFF"]
+    rep["sections"]["fmea_top"] = {
+        "status": "ok",
+        "payload": {
+            "rows": [
+                {"name": "site_transformer", "criticality_eur_per_year": 7.9e6},
+                {"name": "grid_import", "criticality_eur_per_year": 5.9e5},
+            ]
+        },
+    }
+    rep["sections"]["dtc"] = {
+        "status": "ok",
+        "payload": {
+            "mode": "stress_fixed_plan",
+            "priority_exact": False,
+            "priority_caveat_links": ["feeder"],
+            "contingencies": [
+                {
+                    "contingency": "grid_import",
+                    "status": "ok",
+                    "critical_unserved_mwh": 60.0,
+                    "noncritical_unserved_mwh": 20.0,
+                }
+            ],
+        },
+    }
+    rep["sections"]["levers"] = {
+        "status": "ok",
+        "payload": {
+            "options": [
+                {
+                    "kind": "storage_duration",
+                    "value": 4,
+                    "unit": "h",
+                    "status": "ok",
+                    "cost_at_target_eur": 900.0,
+                    "meets_target": True,
+                },
+                {
+                    "kind": "storage_duration",
+                    "value": 8,
+                    "unit": "h",
+                    "status": "ok",
+                    "cost_at_target_eur": 800.0,
+                    "meets_target": True,
+                },
+            ]
+        },
+    }
+    rep["notes"] = [
+        "weak_flexible pack has dsr_opt_in=True but no dsr_buses "
+        "were supplied — DSR stays OFF"
+    ]
     out = review_report(rep, RECORD)
     dom = _by_id(out, "fmea_dominant_mode")
     assert dom["evidence"]["mode"] == "site_transformer"
     assert dom["evidence"]["share"] == pytest.approx(0.93, abs=0.01)
     dtc = _by_id(out, "dtc_critical_unserved")
-    assert dtc["severity"] == "high" and dtc["evidence"]["critical_unserved_mwh"] == 60.0
+    assert (
+        dtc["severity"] == "high" and dtc["evidence"]["critical_unserved_mwh"] == 60.0
+    )
     assert _by_id(out, "levers_best_option")["evidence"]["value"] == 8
     assert _by_id(out, "dtc_priority_caveat")["evidence"]["lossy_links"] == ["feeder"]
     assert _by_id(out, "dsr_off")["severity"] == "low"
@@ -144,13 +220,40 @@ def test_levers_best_option_skips_a_row_the_pack_does_not_permit():
     """Te 49: the cheapest import_cap row sits above the connection's
     rating, so the finding names the cheapest permitted row instead."""
     rep = _report()
-    rep["sections"]["levers"] = {"status": "ok", "payload": {"options": [
-        {"kind": "import_cap", "value": 30, "unit": "MW", "status": "ok",
-         "cost_at_target_eur": 40e6, "meets_target": True, "exceeds_pack_cap": False},
-        {"kind": "import_cap", "value": 40, "unit": "MW", "status": "ok",
-         "cost_at_target_eur": 35e6, "meets_target": True, "exceeds_pack_cap": False},
-        {"kind": "import_cap", "value": 50, "unit": "MW", "status": "ok",
-         "cost_at_target_eur": 31.8e6, "meets_target": True, "exceeds_pack_cap": True}]}}
+    rep["sections"]["levers"] = {
+        "status": "ok",
+        "payload": {
+            "options": [
+                {
+                    "kind": "import_cap",
+                    "value": 30,
+                    "unit": "MW",
+                    "status": "ok",
+                    "cost_at_target_eur": 40e6,
+                    "meets_target": True,
+                    "exceeds_pack_cap": False,
+                },
+                {
+                    "kind": "import_cap",
+                    "value": 40,
+                    "unit": "MW",
+                    "status": "ok",
+                    "cost_at_target_eur": 35e6,
+                    "meets_target": True,
+                    "exceeds_pack_cap": False,
+                },
+                {
+                    "kind": "import_cap",
+                    "value": 50,
+                    "unit": "MW",
+                    "status": "ok",
+                    "cost_at_target_eur": 31.8e6,
+                    "meets_target": True,
+                    "exceeds_pack_cap": True,
+                },
+            ]
+        },
+    }
     best = _by_id(review_report(rep, RECORD), "levers_best_option")
     assert best["evidence"]["value"] == 40
     assert best["evidence"]["spread_eur"] == pytest.approx(5e6)
@@ -162,6 +265,7 @@ def test_tool_tiers_and_no_data(install_network):
     assert chat_service._safety_tier_for("get_eh_template") == "read"
     assert chat_service._safety_tier_for("put_stress_scenarios") == "write"
     from tests.test_energy_hub_frontier_fmea import _feeder_hub
+
     install_network(_feeder_hub())
     assert T.review_eh_study()["status"] == "no_data"
 
@@ -179,7 +283,7 @@ def test_feature_guide_index_tour_field_and_404():
 def test_prompt_carries_the_eh_workflow_both_modes():
     assert "review_eh_study" in chat_service._EH_GUIDE
     assert "OFFER" in chat_service._EH_GUIDE
-    assert "review_eh_study" not in chat_service._EH_GUIDE_FACTS   # tools-off
+    assert "review_eh_study" not in chat_service._EH_GUIDE_FACTS  # tools-off
     # P25 (guided-mode spec §6.3): the setup tool is offered in both modes,
     # tools-on only — a tools-off prompt names no tool.
     assert "suggest_eh_setup" in chat_service._EH_GUIDE
@@ -213,19 +317,26 @@ def _chat_poll(timeout=900.0):
 
 @pytest.mark.live_solve
 def test_review_then_apply_the_recommended_action_on_the_datacenter(
-        client, install_network):
+    client, install_network
+):
     sys.path.insert(0, str(BACKEND / "project_templates"))
     import eh_templates as TPL
+
     install_network(TPL.build_eh_datacenter())
     # The template's own VOLL: the study start refuses none (template-e2e 06).
     from services.pypsa_service import PyPSAService
-    PyPSAService.get_solver_state()["solver_config"].voll = \
-        TPL.solver_config("eh_datacenter")["voll"]
+
+    PyPSAService.get_solver_state()["solver_config"].voll = TPL.solver_config(
+        "eh_datacenter"
+    )["voll"]
     meta = TPL.TEMPLATE_META["eh_datacenter"]
     stages = ["apply_pack", "ens_solve", "mc_certify", "assemble"]
-    args = {"archetype": meta["recommended_archetype"], "stages": stages,
-            "pack_overrides": meta["pack_overrides"],
-            "dtc_attribution": meta["dtc_attribution"]}
+    args = {
+        "archetype": meta["recommended_archetype"],
+        "stages": stages,
+        "pack_overrides": meta["pack_overrides"],
+        "dtc_attribution": meta["dtc_attribution"],
+    }
     # the chat path end to end: run_eh_study → poll → review_eh_study
     T.run_eh_study(**args)
     assert _chat_poll()["status"] == "done"
@@ -233,7 +344,7 @@ def test_review_then_apply_the_recommended_action_on_the_datacenter(
     first = T.review_eh_study()
     fail = _by_id(first, "certification_fail")
     assert fail["evidence"]["lole_h_per_year"] > fail["evidence"]["target_lole_h"]
-    assert "outage" in fail["title"]                    # ENS already met
+    assert "outage" in fail["title"]  # ENS already met
     action = copy.deepcopy(fail["actions"][0])
     _validate_action(action)
     assert set(stages) <= set(action["args"]["stages"])  # request kept
@@ -246,14 +357,18 @@ def test_review_then_apply_the_recommended_action_on_the_datacenter(
     assert _chat_poll()["status"] == "done"
     second = T.review_eh_study()
     assert second["summary"]["completeness"]["dtc"] == "ok"
-    assert "dtc" not in first["summary"]["completeness"] or \
-        first["summary"]["completeness"]["dtc"] != "ok"
+    assert (
+        "dtc" not in first["summary"]["completeness"]
+        or first["summary"]["completeness"]["dtc"] != "ok"
+    )
 
 
 def test_get_eh_template_and_put_stress_scenarios_via_chat(tmp_path, monkeypatch):
     import types
+
     sys.path.insert(0, str(BACKEND / "project_templates"))
     import eh_templates as TPL
+
     # An AuthorizedProject carries a uuid; master's sidecar lock gate
     # (68e5f62c3) reads it. "u-1" is not a real uuid → no lock row, exactly
     # as master's own worksheet/stress handler tests construct it. This is
@@ -266,13 +381,23 @@ def test_get_eh_template_and_put_stress_scenarios_via_chat(tmp_path, monkeypatch
     TPL.write_sidecars(tmp_path, "eh_microgrid")
     assert T.get_eh_template("p")["recommended_archetype"] == "off_grid"
     reg = T.get_stress_scenarios("p")["scenarios"]
-    reg.append({"id": "storm", "kind": "parametric", "frequency_per_year": 0.1,
-                "renewable_availability_multiplier": 0.0})
-    assert [s["id"] for s in T.put_stress_scenarios("p", reg)["scenarios"]] == \
-        ["dunkelflaute", "heatwave", "storm"]
+    reg.append(
+        {
+            "id": "storm",
+            "kind": "parametric",
+            "frequency_per_year": 0.1,
+            "renewable_availability_multiplier": 0.0,
+        }
+    )
+    assert [s["id"] for s in T.put_stress_scenarios("p", reg)["scenarios"]] == [
+        "dunkelflaute",
+        "heatwave",
+        "storm",
+    ]
     with pytest.raises(HTTPException) as exc:
-        T.put_stress_scenarios("p", reg + [{"id": "bad", "kind": "parametric",
-                                            "frequency_per_year": 0}])
+        T.put_stress_scenarios(
+            "p", reg + [{"id": "bad", "kind": "parametric", "frequency_per_year": 0}]
+        )
     assert exc.value.status_code == 422
 
 
@@ -286,8 +411,10 @@ def test_an_outage_driven_fail_does_not_offer_a_no_op_ens_tightening():
     out = review_report(_report(achieved_ens_permyriad=0.0), RECORD)
     f = _by_id(out, "certification_fail")
     assert "outage" in f["recommendation"].lower()
-    assert not any("ens_cap_permyriad" in (a["args"].get("pack_overrides") or {})
-                   for a in f["actions"])
+    assert not any(
+        "ens_cap_permyriad" in (a["args"].get("pack_overrides") or {})
+        for a in f["actions"]
+    )
     assert f["actions"] and "dtc_planning" in f["actions"][0]["args"]["stages"]
     for a in f["actions"]:
         _validate_action(a)
@@ -303,12 +430,27 @@ def test_an_energy_limited_fail_still_offers_a_tighter_target():
 def test_rerun_actions_keep_mc_dsr_and_dtc_config():
     """BINDING 2: the record now carries mc / dsr_buses / dtc_config and
     every re-run action keeps them."""
-    record = {**RECORD, "mc": {"draws": 300, "seed": 3},
-              "dsr_buses": ["dc_mv"],
-              "dtc_config": {"critical_bus_ids": ["it_bus"],
-                             "islanding_contingencies": ["grid_import"]}}
-    rep = _report(sections={"certification": {"status": "ok", "payload": {
-        "verdict": "inconclusive", "target_lole_h": 3.0, "draws": 300}}})
+    record = {
+        **RECORD,
+        "mc": {"draws": 300, "seed": 3},
+        "dsr_buses": ["dc_mv"],
+        "dtc_config": {
+            "critical_bus_ids": ["it_bus"],
+            "islanding_contingencies": ["grid_import"],
+        },
+    }
+    rep = _report(
+        sections={
+            "certification": {
+                "status": "ok",
+                "payload": {
+                    "verdict": "inconclusive",
+                    "target_lole_h": 3.0,
+                    "draws": 300,
+                },
+            }
+        }
+    )
     act = _by_id(review_report(rep, record), "certification_inconclusive")["actions"][0]
     assert act["args"]["mc"] == {"draws": 600, "seed": 3}
     assert act["args"]["dsr_buses"] == ["dc_mv"]
@@ -316,9 +458,11 @@ def test_rerun_actions_keep_mc_dsr_and_dtc_config():
     _validate_action(act)
 
 
-def test_the_study_record_stores_the_whole_request(client, install_network,
-                                                   monkeypatch):
+def test_the_study_record_stores_the_whole_request(
+    client, install_network, monkeypatch
+):
     import threading
+
     reached = threading.Event()
 
     def fake_run(network, pack, cfg, **kw):
@@ -327,15 +471,25 @@ def test_the_study_record_stores_the_whole_request(client, install_network,
 
     monkeypatch.setattr("services.adequacy.eh_study.run_eh_study", fake_run)
     from tests.test_energy_hub_frontier_fmea import _feeder_hub
+
     install_network(_feeder_hub())
     # The study start refuses a missing VOLL (template-e2e 06).
     cfg = client.get("/api/simulation/solver_config").json()
-    assert client.put("/api/simulation/solver_config",
-                      json={**cfg, "voll": 5000.0}).status_code == 200
-    body = {"archetype": "weak_flexible", "mc": {"draws": 300, "seed": 3},
-            "dsr_buses": ["hub"],
-            "dtc_config": {"critical_bus_ids": ["hub"],
-                           "islanding_contingencies": ["import"]}}
+    assert (
+        client.put(
+            "/api/simulation/solver_config", json={**cfg, "voll": 5000.0}
+        ).status_code
+        == 200
+    )
+    body = {
+        "archetype": "weak_flexible",
+        "mc": {"draws": 300, "seed": 3},
+        "dsr_buses": ["hub"],
+        "dtc_config": {
+            "critical_bus_ids": ["hub"],
+            "islanding_contingencies": ["import"],
+        },
+    }
     assert client.post("/api/results/eh_study", json=body).status_code == 200
     assert reached.wait(10)
     rec = client.get("/api/results/eh_study").json()
@@ -348,15 +502,25 @@ def test_the_study_record_stores_the_whole_request(client, install_network,
 
 
 def _frontier_report(n_ok: int, knee: int = 0) -> dict:
-    pts = [{"target_permyriad": t, "status": "ok",
-            "point": {"total_system_cost_eur": c, "achieved_ens_mwh": e}}
-           for t, c, e in [(40.0, 1.0, 9.0), (20.0, 2.0, 5.0),
-                           (10.0, 3.0, 2.0)][:n_ok]]
+    pts = [
+        {
+            "target_permyriad": t,
+            "status": "ok",
+            "point": {"total_system_cost_eur": c, "achieved_ens_mwh": e},
+        }
+        for t, c, e in [(40.0, 1.0, 9.0), (20.0, 2.0, 5.0), (10.0, 3.0, 2.0)][:n_ok]
+    ]
     return {
-        "archetype": "strong_grid", "ens_cap_permyriad": 5.0,
+        "archetype": "strong_grid",
+        "ens_cap_permyriad": 5.0,
         "completeness": {"frontier": "ok"},
-        "sections": {"frontier": {"status": "ok", "note": None, "payload": {
-            "knee_index": knee, "points": pts}}},
+        "sections": {
+            "frontier": {
+                "status": "ok",
+                "note": None,
+                "payload": {"knee_index": knee, "points": pts},
+            }
+        },
     }
 
 
@@ -377,29 +541,41 @@ def test_review_reports_a_knee_from_three_points():
 # Island Microgrid: the hospital's only feeder is the one ranked Link, beside
 # three diesels in the class-A ranking. Hand check: 657,000 / (657,000 +
 # 3 × 302,114) = 42 % of all ranked risk, though 100 % of the Link risk.
-def _island_fmea_report(*, critical_feeder: bool = True,
-                        feeder_model: str = "composed"):
+def _island_fmea_report(
+    *, critical_feeder: bool = True, feeder_model: str = "composed"
+):
     rep = _report()
-    rep["sections"]["fmea_top"] = {"status": "ok", "payload": {
-        "rows": [{"name": "hospital_feeder",
-                  "criticality_eur_per_year": 657_000.0}],
-        "class_a": {"status": "ok", "rows": [
-            {"name": f"diesel_{i}", "criticality_eur_per_year": 302_114.0}
-            for i in (1, 2, 3)]}}}
-    cert = rep["sections"].setdefault("certification", {
-        "status": "ok", "payload": {}})
-    cert.setdefault("payload", {})["fleet_scope"] = {"critical_feeders": [
-        {"name": "hospital_feeder", "buses": ["hospital"],
-         "model": feeder_model}]
-        if critical_feeder else []}
+    rep["sections"]["fmea_top"] = {
+        "status": "ok",
+        "payload": {
+            "rows": [
+                {"name": "hospital_feeder", "criticality_eur_per_year": 657_000.0}
+            ],
+            "class_a": {
+                "status": "ok",
+                "rows": [
+                    {"name": f"diesel_{i}", "criticality_eur_per_year": 302_114.0}
+                    for i in (1, 2, 3)
+                ],
+            },
+        },
+    }
+    cert = rep["sections"].setdefault("certification", {"status": "ok", "payload": {}})
+    cert.setdefault("payload", {})["fleet_scope"] = {
+        "critical_feeders": [
+            {"name": "hospital_feeder", "buses": ["hospital"], "model": feeder_model}
+        ]
+        if critical_feeder
+        else []
+    }
     return rep
 
 
 def test_dominant_link_states_its_share_of_all_ranked_risk():
-    dom = _by_id(review_report(_island_fmea_report(), RECORD),
-                 "fmea_dominant_mode")
-    assert dom["title"] == ("hospital_feeder carries 100% of ranked Link risk "
-                            "(42% of all ranked risk)")
+    dom = _by_id(review_report(_island_fmea_report(), RECORD), "fmea_dominant_mode")
+    assert dom["title"] == (
+        "hospital_feeder carries 100% of ranked Link risk (42% of all ranked risk)"
+    )
     assert dom["evidence"]["share"] == pytest.approx(1.0)
     assert dom["evidence"]["share_of_all_ranked"] == pytest.approx(0.42, abs=0.005)
 
@@ -407,8 +583,7 @@ def test_dominant_link_states_its_share_of_all_ranked_risk():
 def test_a_critical_feeder_gets_a_feeder_remedy_not_generic_spare_capacity():
     # A spare unit or storage on the island cannot serve the hospital while
     # its only feeder is out: the remedy is a second feeder or local backup.
-    dom = _by_id(review_report(_island_fmea_report(), RECORD),
-                 "fmea_dominant_mode")
+    dom = _by_id(review_report(_island_fmea_report(), RECORD), "fmea_dominant_mode")
     rec = dom["recommendation"]
     assert "second feeder" in rec and "backup supply at hospital," in rec
     assert dom["evidence"]["feeds_critical_buses"] == ["hospital"]
@@ -417,17 +592,24 @@ def test_a_critical_feeder_gets_a_feeder_remedy_not_generic_spare_capacity():
 
 
 def test_a_dominant_link_that_feeds_no_critical_bus_keeps_the_redundancy_rerun():
-    dom = _by_id(review_report(_island_fmea_report(critical_feeder=False),
-                               RECORD), "fmea_dominant_mode")
+    dom = _by_id(
+        review_report(_island_fmea_report(critical_feeder=False), RECORD),
+        "fmea_dominant_mode",
+    )
     assert [a["tool"] for a in dom["actions"]] == ["run_eh_study"]
 
 
-@pytest.mark.parametrize("class_a", [
-    None,                                               # no class-A block
-    {"status": "not_established", "rows": []},          # ranking failed
-    {"status": "ok", "rows": [{"name": "diesel_1",
-                               "criticality_eur_per_year": float("nan")}]},
-])
+@pytest.mark.parametrize(
+    "class_a",
+    [
+        None,  # no class-A block
+        {"status": "not_established", "rows": []},  # ranking failed
+        {
+            "status": "ok",
+            "rows": [{"name": "diesel_1", "criticality_eur_per_year": float("nan")}],
+        },
+    ],
+)
 def test_share_of_all_ranked_is_none_when_it_cannot_be_stated(class_a):
     rep = _island_fmea_report()
     rep["sections"]["fmea_top"]["payload"]["class_a"] = class_a
@@ -446,8 +628,9 @@ def test_a_feeder_without_outage_data_keeps_the_generic_advice():
 
 def test_a_composed_feeder_that_is_not_the_dominant_link_keeps_the_generic_advice():
     rep = _island_fmea_report()
-    rep["sections"]["certification"]["payload"]["fleet_scope"][
-        "critical_feeders"][0]["name"] = "other_feeder"
+    rep["sections"]["certification"]["payload"]["fleet_scope"]["critical_feeders"][0][
+        "name"
+    ] = "other_feeder"
     dom = _by_id(review_report(rep, RECORD), "fmea_dominant_mode")
     assert [a["tool"] for a in dom["actions"]] == ["run_eh_study"]
     assert "second feeder" not in dom["recommendation"]
@@ -464,8 +647,9 @@ def test_no_certification_payload_keeps_the_generic_advice(cert):
 
 def test_a_feeder_row_without_buses_still_reads():
     rep = _island_fmea_report()
-    rep["sections"]["certification"]["payload"]["fleet_scope"][
-        "critical_feeders"][0]["buses"] = None
+    rep["sections"]["certification"]["payload"]["fleet_scope"]["critical_feeders"][0][
+        "buses"
+    ] = None
     dom = _by_id(review_report(rep, RECORD), "fmea_dominant_mode")
     assert "second feeder" in dom["recommendation"]
     assert dom["evidence"]["feeds_critical_buses"] == []
@@ -482,24 +666,32 @@ def test_zero_total_risk_has_no_share_of_all_ranked():
 
 def test_class_a_without_rows_counts_the_links_alone():
     rep = _island_fmea_report()
-    rep["sections"]["fmea_top"]["payload"]["class_a"] = {"status": "ok",
-                                                         "rows": None}
+    rep["sections"]["fmea_top"]["payload"]["class_a"] = {"status": "ok", "rows": None}
     dom = _by_id(review_report(rep, RECORD), "fmea_dominant_mode")
     assert dom["evidence"]["share_of_all_ranked"] == pytest.approx(1.0)
 
 
 # GK A F6': a pass withheld by a pocket's upper bound is not a sampling
 # question — the interval can sit under the goal — so no "more draws".
-_BOUND = {"pockets": [{"buses": ["it_bus"], "feeders": ["site_transformer"],
-                       "bound_h_per_year": 43.8}],
-          "chained": [], "target_h_per_year": 25.0}
+_BOUND = {
+    "pockets": [
+        {"buses": ["it_bus"], "feeders": ["site_transformer"], "bound_h_per_year": 43.8}
+    ],
+    "chained": [],
+    "target_h_per_year": 25.0,
+}
 
 
 def test_an_inconclusive_held_by_a_feeder_bound_names_the_feeder_not_draws():
-    cert = {"verdict": "inconclusive", "target_lole_h": 25.0, "draws": 200,
-            "feeder_bound": _BOUND}
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": cert}}), RECORD)
+    cert = {
+        "verdict": "inconclusive",
+        "target_lole_h": 25.0,
+        "draws": 200,
+        "feeder_bound": _BOUND,
+    }
+    out = review_report(
+        _report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD
+    )
     f = _by_id(out, "certification_inconclusive")
     assert f["actions"] == []
     assert "it_bus" in f["title"] and "site_transformer" in f["title"]
@@ -512,13 +704,27 @@ def test_an_inconclusive_held_by_a_feeder_bound_names_the_feeder_not_draws():
 
 def test_a_bound_held_by_a_feeder_without_data_asks_for_its_data():
     # GK R2: the unread rate is taken as certain; its data settles it.
-    fb = {"pockets": [{"buses": ["crit"], "feeders": ["crit_feeder"],
-                       "bound_h_per_year": 8760.0, "no_data": ["crit_feeder"]}],
-          "chained": [], "target_h_per_year": 3.0}
-    cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 200,
-            "feeder_bound": fb}
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": cert}}), RECORD)
+    fb = {
+        "pockets": [
+            {
+                "buses": ["crit"],
+                "feeders": ["crit_feeder"],
+                "bound_h_per_year": 8760.0,
+                "no_data": ["crit_feeder"],
+            }
+        ],
+        "chained": [],
+        "target_h_per_year": 3.0,
+    }
+    cert = {
+        "verdict": "inconclusive",
+        "target_lole_h": 3.0,
+        "draws": 200,
+        "feeder_bound": fb,
+    }
+    out = review_report(
+        _report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD
+    )
     f = _by_id(out, "certification_inconclusive")
     assert "Outage data for crit_feeder" in f["recommendation"]
     assert "not known" in f["recommendation"]
@@ -527,94 +733,125 @@ def test_a_bound_held_by_a_feeder_without_data_asks_for_its_data():
 
 def test_a_bounded_dominant_feeder_gets_the_feeder_remedy():
     rep = _island_fmea_report(feeder_model="unsampled")
-    rep["sections"]["certification"]["payload"]["fleet_scope"][
-        "critical_feeders"][0]["upper_bound"] = True
+    rep["sections"]["certification"]["payload"]["fleet_scope"]["critical_feeders"][0][
+        "upper_bound"
+    ] = True
     dom = _by_id(review_report(rep, RECORD), "fmea_dominant_mode")
     assert "second feeder" in dom["recommendation"] and dom["actions"] == []
 
 
 def _bound_review(verdict, fb):
-    cert = {"verdict": verdict, "target_lole_h": 25.0, "draws": 200,
-            "feeder_bound": fb}
-    return review_report(_report(sections={"certification": {
-        "status": "ok", "payload": cert}}), RECORD)
+    cert = {"verdict": verdict, "target_lole_h": 25.0, "draws": 200, "feeder_bound": fb}
+    return review_report(
+        _report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD
+    )
 
 
 def test_a_chained_feeder_alone_cannot_be_bounded():
-    f = _by_id(_bound_review("inconclusive", {"chained": ["mid_feeder"]}),
-               "certification_inconclusive")
+    f = _by_id(
+        _bound_review("inconclusive", {"chained": ["mid_feeder"]}),
+        "certification_inconclusive",
+    )
     assert f["title"] == "Certification not decided. mid_feeder cannot be bounded."
     assert f["actions"] == []
 
 
 def test_a_bound_with_missing_fields_still_reads():
     # Issue 21: a pocket with no recorded bound gives no number, never 0.
-    f = _by_id(_bound_review("inconclusive", {"pockets": [{}]}),
-               "certification_inconclusive")
-    assert f["title"] == ("Certification not decided. A must-stay-on bus could "
-                          "add more hours while its feeder is out. The study "
-                          "did not record a bound.")
+    f = _by_id(
+        _bound_review("inconclusive", {"pockets": [{}]}), "certification_inconclusive"
+    )
+    assert f["title"] == (
+        "Certification not decided. A must-stay-on bus could "
+        "add more hours while its feeder is out. The study "
+        "did not record a bound."
+    )
     assert "up to 0" not in f["title"]
 
 
 def _held_title(fb, mc_lole_h=10.49):
-    cert = {"verdict": "inconclusive", "target_lole_h": 25.0, "draws": 200,
-            "mc_lole_h": mc_lole_h, "feeder_bound": fb}
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": cert}}), RECORD)
+    cert = {
+        "verdict": "inconclusive",
+        "target_lole_h": 25.0,
+        "draws": 200,
+        "mc_lole_h": mc_lole_h,
+        "feeder_bound": fb,
+    }
+    out = review_report(
+        _report(sections={"certification": {"status": "ok", "payload": cert}}), RECORD
+    )
     return _by_id(out, "certification_inconclusive")["title"]
 
 
 def test_the_held_title_leads_with_the_expected_shortfall_then_the_unresolved_hours():
     # Issue 21: the Guided verdict's measure, not a single-outage cut-off.
     t = _held_title(_BOUND)
-    assert t == ("Certification not decided: about 10.5 h/yr of shortfall "
-                 "expected, under the 25 h/yr goal. it_bus could add up to "
-                 "43.8 h/yr while site_transformer is out. The study did not "
-                 "resolve these hours.")
+    assert t == (
+        "Certification not decided: about 10.5 h/yr of shortfall "
+        "expected, under the 25 h/yr goal. it_bus could add up to "
+        "43.8 h/yr while site_transformer is out. The study did not "
+        "resolve these hours."
+    )
     # UX (51) rule ah: the first sentence after the colon is the Guided
     # verdict's clause (headline.ts feederHeld) word for word.
     assert t.split(": ", 1)[1].split(". ")[0] == (
-        "about 10.5 h/yr of shortfall expected, under the 25 h/yr goal")
+        "about 10.5 h/yr of shortfall expected, under the 25 h/yr goal"
+    )
     assert "; " not in t
     assert "cut off" not in t
 
 
 def test_two_pockets_each_state_their_unresolved_hours():
-    fb = {"pockets": [_BOUND["pockets"][0],
-                      {"buses": ["ups_bus"], "feeders": ["ups_feeder"],
-                       "bound_h_per_year": 2.0}],
-          "chained": [], "target_h_per_year": 25.0}
+    fb = {
+        "pockets": [
+            _BOUND["pockets"][0],
+            {"buses": ["ups_bus"], "feeders": ["ups_feeder"], "bound_h_per_year": 2.0},
+        ],
+        "chained": [],
+        "target_h_per_year": 25.0,
+    }
     t = _held_title(fb, mc_lole_h=30.0)
-    assert t.startswith("Certification not decided: about 30.0 h/yr of shortfall "
-                        "expected, over the 25 h/yr goal. ")
+    assert t.startswith(
+        "Certification not decided: about 30.0 h/yr of shortfall "
+        "expected, over the 25 h/yr goal. "
+    )
     assert t.endswith(
         "it_bus could add up to 43.8 h/yr while site_transformer is out. "
         "ups_bus could add up to 2 h/yr while ups_feeder is out. The study "
-        "did not resolve these hours.")
+        "did not resolve these hours."
+    )
     assert t.count("did not resolve") == 1
     assert "; " not in t
 
 
 def test_a_pocket_without_a_bound_gives_no_number():
-    fb = {"pockets": [_BOUND["pockets"][0],
-                      {"buses": ["ups_bus"], "feeders": ["ups_feeder"]}],
-          "chained": [], "target_h_per_year": 25.0}
+    fb = {
+        "pockets": [
+            _BOUND["pockets"][0],
+            {"buses": ["ups_bus"], "feeders": ["ups_feeder"]},
+        ],
+        "chained": [],
+        "target_h_per_year": 25.0,
+    }
     t = _held_title(fb, mc_lole_h=0.01)
     assert "no shortfall expected, under the 25 h/yr goal" in t
     assert "it_bus could add up to 43.8 h/yr while site_transformer is out" in t
-    assert t.endswith("ups_bus could add more hours while ups_feeder is out. "
-                      "The study did not record a bound. The study did not "
-                      "resolve these hours.")
+    assert t.endswith(
+        "ups_bus could add more hours while ups_feeder is out. "
+        "The study did not record a bound. The study did not "
+        "resolve these hours."
+    )
     assert t.count("did not resolve") == 1
     assert "up to 0" not in t
 
 
 def test_a_held_title_without_an_expected_value_names_only_the_pocket():
     t = _held_title(_BOUND, mc_lole_h=None)
-    assert t == ("Certification not decided. it_bus could add up to 43.8 h/yr "
-                 "while site_transformer is out. The study did not resolve "
-                 "these hours.")
+    assert t == (
+        "Certification not decided. it_bus could add up to 43.8 h/yr "
+        "while site_transformer is out. The study did not resolve "
+        "these hours."
+    )
 
 
 def test_a_feeder_bound_on_a_pass_adds_no_inconclusive_finding():
@@ -626,19 +863,31 @@ def test_a_feeder_bound_on_a_pass_adds_no_inconclusive_finding():
 # settle it; the finding names the floor and Improve offers the fewest draws
 # that resolve the goal.
 def _floor_cert(**over):
-    return {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 1,
-            "n_samples": 1, "horizon_years": 1.0, "lole_ci": [0.0, 0.0],
-            "resolution_floor_h": 52.1, "below_floor": True, "min_draws": 18,
-            **over}
+    return {
+        "verdict": "inconclusive",
+        "target_lole_h": 3.0,
+        "draws": 1,
+        "n_samples": 1,
+        "horizon_years": 1.0,
+        "lole_ci": [0.0, 0.0],
+        "resolution_floor_h": 52.1,
+        "below_floor": True,
+        "min_draws": 18,
+        **over,
+    }
 
 
 def test_below_the_floor_offers_the_minimum_draws_not_double():
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert()}}), RECORD)
+    out = review_report(
+        _report(sections={"certification": {"status": "ok", "payload": _floor_cert()}}),
+        RECORD,
+    )
     f = _by_id(out, "certification_inconclusive")
-    assert f["title"] == ("Certification inconclusive: with 1 draw the "
-                          "smallest shortfall it can show is 52.1 h/yr, more "
-                          "than the 3 h/yr goal")
+    assert f["title"] == (
+        "Certification inconclusive: with 1 draw the "
+        "smallest shortfall it can show is 52.1 h/yr, more "
+        "than the 3 h/yr goal"
+    )
     assert "at least 18 draws" in f["recommendation"]
     assert "straddles" not in f["title"]
     act = f["actions"][0]
@@ -648,18 +897,34 @@ def test_below_the_floor_offers_the_minimum_draws_not_double():
 
 
 def test_below_the_floor_keeps_doubling_when_that_is_more():
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(draws=300, n_samples=300,
-                                               min_draws=320)}}), RECORD)
+    out = review_report(
+        _report(
+            sections={
+                "certification": {
+                    "status": "ok",
+                    "payload": _floor_cert(draws=300, n_samples=300, min_draws=320),
+                }
+            }
+        ),
+        RECORD,
+    )
     act = _by_id(out, "certification_inconclusive")["actions"][0]
     assert act["args"]["mc"] == {"draws": 600}
 
 
 def test_below_the_floor_clamps_the_offer_at_the_draw_cap():
     """GK A ask 2: doubling 1500 would pass the cap; the offer is exactly 2000."""
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(draws=1500, n_samples=1500,
-                                               min_draws=1600)}}), RECORD)
+    out = review_report(
+        _report(
+            sections={
+                "certification": {
+                    "status": "ok",
+                    "payload": _floor_cert(draws=1500, n_samples=1500, min_draws=1600),
+                }
+            }
+        ),
+        RECORD,
+    )
     act = _by_id(out, "certification_inconclusive")["actions"][0]
     assert act["args"]["mc"] == {"draws": 2000}
     assert act["effect"] == "set simulation runs per check to 2000 (was 1500)"
@@ -667,10 +932,20 @@ def test_below_the_floor_clamps_the_offer_at_the_draw_cap():
 
 @pytest.mark.parametrize("min_draws", [2001, None])
 def test_below_the_floor_beyond_the_draw_cap_offers_no_rerun(min_draws):
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(min_draws=min_draws,
-                                               target_lole_h=0.0 if min_draws is None else 3.0)}}),
-        RECORD)
+    out = review_report(
+        _report(
+            sections={
+                "certification": {
+                    "status": "ok",
+                    "payload": _floor_cert(
+                        min_draws=min_draws,
+                        target_lole_h=0.0 if min_draws is None else 3.0,
+                    ),
+                }
+            }
+        ),
+        RECORD,
+    )
     f = _by_id(out, "certification_inconclusive")
     assert f["actions"] == []
     assert "more draws do not" in f["recommendation"]
@@ -679,68 +954,142 @@ def test_below_the_floor_beyond_the_draw_cap_offers_no_rerun(min_draws):
 def test_the_straddle_finding_is_unchanged_when_not_below_the_floor():
     """GK A V4: a straddle (below_floor False or absent) keeps its words."""
     for extra in ({}, {"below_floor": False, "min_draws": None}):
-        cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500,
-                **extra}
-        f = _by_id(review_report(_report(sections={"certification": {
-            "status": "ok", "payload": cert}}), RECORD),
-            "certification_inconclusive")
-        assert f["title"] == ("Certification inconclusive: the LOLE interval "
-                              "straddles 3 h/yr")
+        cert = {"verdict": "inconclusive", "target_lole_h": 3.0, "draws": 500, **extra}
+        f = _by_id(
+            review_report(
+                _report(sections={"certification": {"status": "ok", "payload": cert}}),
+                RECORD,
+            ),
+            "certification_inconclusive",
+        )
+        assert f["title"] == (
+            "Certification inconclusive: the LOLE interval straddles 3 h/yr"
+        )
         assert f["recommendation"] == (
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
-            "draws narrow the interval; a slightly tighter plan moves it clear.")
+            "draws narrow the interval; a slightly tighter plan moves it clear."
+        )
         assert f["actions"][0]["effect"] == (
-            "re-run the MC with 1000 draws (was 500) to narrow the confidence "
-            "interval")
+            "re-run the MC with 1000 draws (was 500) to narrow the confidence interval"
+        )
 
 
 def test_below_the_floor_states_the_floor_per_year_on_a_longer_horizon():
     # 104.2 h over a 2-year horizon is 52.1 h/yr; no horizon reads as 1 year.
-    for extra, floor in (({"horizon_years": 2.0, "resolution_floor_h": 104.2}, "52.1"),
-                         ({"horizon_years": None}, "52.1")):
-        f = _by_id(review_report(_report(sections={"certification": {
-            "status": "ok", "payload": _floor_cert(**extra)}}), RECORD),
-            "certification_inconclusive")
+    for extra, floor in (
+        ({"horizon_years": 2.0, "resolution_floor_h": 104.2}, "52.1"),
+        ({"horizon_years": None}, "52.1"),
+    ):
+        f = _by_id(
+            review_report(
+                _report(
+                    sections={
+                        "certification": {
+                            "status": "ok",
+                            "payload": _floor_cert(**extra),
+                        }
+                    }
+                ),
+                RECORD,
+            ),
+            "certification_inconclusive",
+        )
         assert f"can show is {floor} h/yr" in f["title"], f["title"]
 
 
 def test_below_floor_flags_only_an_inconclusive_verdict():
-    out = review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(verdict="pass")}}), RECORD)
+    out = review_report(
+        _report(
+            sections={
+                "certification": {
+                    "status": "ok",
+                    "payload": _floor_cert(verdict="pass"),
+                }
+            }
+        ),
+        RECORD,
+    )
     assert all(f["id"] != "certification_inconclusive" for f in out["findings"])
 
 
 def test_a_boolean_min_draws_is_not_a_draw_count():
-    f = _by_id(review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(min_draws=True)}}), RECORD),
-        "certification_inconclusive")
+    f = _by_id(
+        review_report(
+            _report(
+                sections={
+                    "certification": {
+                        "status": "ok",
+                        "payload": _floor_cert(min_draws=True),
+                    }
+                }
+            ),
+            RECORD,
+        ),
+        "certification_inconclusive",
+    )
     assert f["actions"] == []
 
 
 def test_below_the_floor_reads_the_draws_it_ran():
     # The title counts the samples the MC drew; the action's "was" the draws asked.
     def finding(**over):
-        return _by_id(review_report(_report(sections={"certification": {
-            "status": "ok", "payload": _floor_cert(**over)}}), RECORD),
-            "certification_inconclusive")
+        return _by_id(
+            review_report(
+                _report(
+                    sections={
+                        "certification": {
+                            "status": "ok",
+                            "payload": _floor_cert(**over),
+                        }
+                    }
+                ),
+                RECORD,
+            ),
+            "certification_inconclusive",
+        )
+
     assert "with 3 draws the" in finding(n_samples=3)["title"]
     assert "with 1 draw the" in finding(n_samples=None)["title"]
     f = finding(draws=None, n_samples=500, min_draws=1200)
-    assert f["actions"][0]["effect"] == "set simulation runs per check to 1200 (was 500)"
+    assert (
+        f["actions"][0]["effect"] == "set simulation runs per check to 1200 (was 500)"
+    )
     assert "with 500 draws" in f["title"]
 
 
 def test_below_the_floor_at_the_draw_cap_still_offers_it():
-    act = _by_id(review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(min_draws=2000)}}), RECORD),
-        "certification_inconclusive")["actions"][0]
+    act = _by_id(
+        review_report(
+            _report(
+                sections={
+                    "certification": {
+                        "status": "ok",
+                        "payload": _floor_cert(min_draws=2000),
+                    }
+                }
+            ),
+            RECORD,
+        ),
+        "certification_inconclusive",
+    )["actions"][0]
     assert act["args"]["mc"] == {"draws": 2000}
 
 
 def test_below_the_floor_without_a_floor_value_does_not_raise():
-    f = _by_id(review_report(_report(sections={"certification": {
-        "status": "ok", "payload": _floor_cert(resolution_floor_h=None)}}), RECORD),
-        "certification_inconclusive")
+    f = _by_id(
+        review_report(
+            _report(
+                sections={
+                    "certification": {
+                        "status": "ok",
+                        "payload": _floor_cert(resolution_floor_h=None),
+                    }
+                }
+            ),
+            RECORD,
+        ),
+        "certification_inconclusive",
+    )
     assert f["title"].startswith("Certification inconclusive: with 1 draw")
 
 

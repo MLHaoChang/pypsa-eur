@@ -15,6 +15,7 @@ is why this is written as an allowlist test rather than a traversal test: the
 property worth pinning is "only a registered key reaches the join", not "this
 particular escape string fails".
 """
+
 from __future__ import annotations
 
 import pytest
@@ -22,14 +23,17 @@ import pytest
 from routers.projects import _TEMPLATE_DEFAULT_NAMES
 
 
-@pytest.mark.parametrize("unknown", [
-    "nope",
-    "3bus-",            # a near-miss on a real key
-    "..",
-    "%2e%2e",
-    "blank/../..",      # never reaches the route (no `/` match) — asserted anyway
-    "",
-])
+@pytest.mark.parametrize(
+    "unknown",
+    [
+        "nope",
+        "3bus-",  # a near-miss on a real key
+        "..",
+        "%2e%2e",
+        "blank/../..",  # never reaches the route (no `/` match) — asserted anyway
+        "",
+    ],
+)
 def test_an_unregistered_template_id_is_refused(client, unknown):
     resp = client.post(f"/api/projects/from_template/{unknown}")
     assert resp.status_code in (404, 405), resp.text

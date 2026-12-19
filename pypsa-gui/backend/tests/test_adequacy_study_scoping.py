@@ -25,6 +25,7 @@ Driven over the REAL HTTP stack, because the leak lives in the interaction
 between the project routes and the results routes — calling either in
 isolation cannot see it.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -60,25 +61,38 @@ def _network(load_mw: float, periods: int) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=load_mw)
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=load_mw * 0.8,
-          marginal_cost=10.0, outage_rate_value=0.1,
-          outage_rate_basis="EFORd", mttr_hours=4.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=load_mw * 0.8,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
     return n
 
 
 def _seed_record(key: str, marker: str) -> None:
     """Publish a finished study record the way a worker thread would."""
     from services.pypsa_service import PyPSAService
+
     with PyPSAService.get_solver_state_lock():
         PyPSAService.get_solver_state()[key] = {
-            "status": "done", "result": {"marker": marker},
-            "error": None, "started_at": 1.0, "finished_at": 2.0,
+            "status": "done",
+            "result": {"marker": marker},
+            "error": None,
+            "started_at": 1.0,
+            "finished_at": 2.0,
             "thread": None,
         }
 
 
 def test_a_study_record_does_not_survive_a_project_load(
-        client, install_network, api_project):
+    client, install_network, api_project
+):
     """★ Project A's finished MC study must not be served for project B.
 
     Bite (verified): remove the study-key reset from the load path.
@@ -93,11 +107,13 @@ def test_a_study_record_does_not_survive_a_project_load(
     assert r.status_code == 200, r.text
 
     assert _served_marker(client) != "PROJECT_A", (
-        "project B is being served project A's MC study")
+        "project B is being served project A's MC study"
+    )
 
 
 def test_a_study_record_does_not_survive_a_reset_to_a_new_network(
-        client, install_network):
+    client, install_network
+):
     """★ "New" hands back an empty network — and, today, a finished study of
     the network that is gone.
 
@@ -110,15 +126,18 @@ def test_a_study_record_does_not_survive_a_reset_to_a_new_network(
     _seed_record("mc", "OLD_NETWORK")
 
     from services.pypsa_service import PyPSAService
+
     PyPSAService.reset_network()
 
     assert _served_marker(client) != "OLD_NETWORK", (
-        "a study of the discarded network survived the reset")
+        "a study of the discarded network survived the reset"
+    )
 
 
 @pytest.mark.parametrize("key", STUDY_KEYS)
 def test_every_study_key_is_cleared_not_just_the_one_that_was_noticed(
-        client, install_network, key):
+    client, install_network, key
+):
     """★ A4: all studies, parametrized over STUDY_KEYS ITSELF.
 
     The MC is the study the defect was noticed on, and fixing only `mc` would
@@ -134,10 +153,12 @@ def test_every_study_key_is_cleared_not_just_the_one_that_was_noticed(
     _seed_record(key, "OLD_NETWORK")
 
     from services.pypsa_service import PyPSAService
+
     PyPSAService.reset_network()
 
     assert PyPSAService.get_solver_state().get(key) is None, (
-        f"the {key} record survived the network swap")
+        f"the {key} record survived the network swap"
+    )
 
 
 def test_a_RUNNING_study_is_deliberately_left_alone(client, install_network):
@@ -173,8 +194,12 @@ def test_a_RUNNING_study_is_deliberately_left_alone(client, install_network):
         install_network(_network(100.0, 24))
         with PyPSAService.get_solver_state_lock():
             PyPSAService.get_solver_state()["mc"] = {
-                "status": "running", "result": None, "error": None,
-                "started_at": 1.0, "finished_at": None, "thread": t,
+                "status": "running",
+                "result": None,
+                "error": None,
+                "started_at": 1.0,
+                "finished_at": None,
+                "thread": t,
             }
         assert study_running("mc") is True, "the fixture is not actually live"
 
@@ -183,17 +208,18 @@ def test_a_RUNNING_study_is_deliberately_left_alone(client, install_network):
         assert PyPSAService.get_solver_state().get("mc") is not None, (
             "a LIVE study record was cleared: the 409 mesh now reads False "
             "while the worker thread is still running and still mutating a "
-            "network, which admits a second study")
+            "network, which admits a second study"
+        )
         assert study_running("mc") is True, (
-            "the mesh no longer sees the running study it must refuse for")
+            "the mesh no longer sees the running study it must refuse for"
+        )
     finally:
         release.set()
         t.join(timeout=5)
         PyPSAService.get_solver_state().pop("mc", None)
 
 
-def test_the_409_mesh_still_names_the_study_it_refuses_for(
-        client, install_network):
+def test_the_409_mesh_still_names_the_study_it_refuses_for(client, install_network):
     """★ A5: the Phase-7 guarantee, unchanged by §2.1's predicate refactor.
 
     `study_running` now delegates to `project_context.record_is_running`. That
@@ -214,8 +240,12 @@ def test_the_409_mesh_still_names_the_study_it_refuses_for(
         install_network(_network(100.0, 24))
         with PyPSAService.get_solver_state_lock():
             PyPSAService.get_solver_state()["coupling_loop"] = {
-                "status": "running", "result": None, "error": None,
-                "started_at": 1.0, "finished_at": None, "thread": t,
+                "status": "running",
+                "result": None,
+                "error": None,
+                "started_at": 1.0,
+                "finished_at": None,
+                "thread": t,
             }
         assert running_study() == "coupling_loop"
         detail = blocking_study_detail()
@@ -232,7 +262,8 @@ def test_the_409_mesh_still_names_the_study_it_refuses_for(
 
 
 def test_a_study_run_AFTER_a_swap_does_not_leak_back_to_the_old_project(
-        client, install_network, api_project, session_state):
+    client, install_network, api_project, session_state
+):
     """★ BLOCKER 5: Phase 10's clear fixed one direction and not the other.
 
     `reset_network` carries `solver_state` forward as the SAME dict object,
@@ -261,15 +292,21 @@ def test_a_study_run_AFTER_a_swap_does_not_leak_back_to_the_old_project(
     assert client.post("/api/network/reset").status_code == 200
     state_after = session_state(client)
     assert state_after is not state_before, (
-        "the fresh context still ALIASES the outgoing project's state dict")
+        "the fresh context still ALIASES the outgoing project's state dict"
+    )
 
     # A study belonging to the scratch network, written the way a worker would.
     state_after["mc"] = {
-        "status": "done", "result": {"marker": "SCRATCH_ONLY"},
-        "error": None, "started_at": 1.0, "finished_at": 2.0, "thread": None,
+        "status": "done",
+        "result": {"marker": "SCRATCH_ONLY"},
+        "error": None,
+        "started_at": 1.0,
+        "finished_at": 2.0,
+        "thread": None,
     }
     assert _served_marker(client) == "SCRATCH_ONLY", "the fixture never took"
 
     assert client.post(f"/api/projects/{name}/activate").status_code == 200
     assert _served_marker(client) != "SCRATCH_ONLY", (
-        "project A is being served a study of the network that replaced it")
+        "project A is being served a study of the network that replaced it"
+    )

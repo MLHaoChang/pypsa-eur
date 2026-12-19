@@ -10,6 +10,7 @@ carried no target). Before this, `json.dumps(result, default=str)` in
 data — the same defect the tools audit found in the five binary-export tools,
 which survived here because that audit did not cover the results path.
 """
+
 from __future__ import annotations
 
 import json
@@ -41,7 +42,9 @@ def test_no_result_kind_serialises_as_a_response_repr(install_network):
             with pytest.raises(HTTPException) as refused:
                 T.get_results(kind)
             assert refused.value.status_code == 409
-            assert refused.value.detail["error_kind"] == "plausibility_results_unavailable"
+            assert (
+                refused.value.detail["error_kind"] == "plausibility_results_unavailable"
+            )
             payload = refused.value.detail
         else:
             payload = T.get_results(kind)
@@ -51,10 +54,17 @@ def test_no_result_kind_serialises_as_a_response_repr(install_network):
     assert not leaked, f"result kinds leaked a Response repr: {leaked}"
 
 
-@pytest.mark.parametrize("kind", [
-    "line_duals", "prices", "emissions", "curtailment", "lost_load",
-    "asset_economics",
-])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "line_duals",
+        "prices",
+        "emissions",
+        "curtailment",
+        "lost_load",
+        "asset_economics",
+    ],
+)
 def test_unsolved_network_reports_typed_no_data(kind, install_network):
     install_network(_unsolved())
     out = T.get_results(kind)

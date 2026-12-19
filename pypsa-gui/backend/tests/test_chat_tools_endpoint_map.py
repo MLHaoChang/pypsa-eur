@@ -16,6 +16,7 @@ Reads the inventory at backend/tests/fixtures/route_inventory_phase0.txt.
 Regenerate with `python tools/openapi_diff.py --phase0-fixture` after any
 backend route change.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -100,9 +101,7 @@ def test_dispatchers_are_all_tools():
     """Every DISPATCHERS entry must appear in TOOLS (no orphans)."""
     tool_names = {t["name"] for t in TOOLS}
     for dn in chat_tools.DISPATCHERS:
-        assert dn in tool_names, (
-            f"DISPATCHERS[{dn!r}] has no corresponding TOOLS entry"
-        )
+        assert dn in tool_names, f"DISPATCHERS[{dn!r}] has no corresponding TOOLS entry"
 
 
 def test_every_tool_has_route_entry():
@@ -145,8 +144,7 @@ def test_every_http_route_resolves_in_inventory(inventory):
             if (method, path) not in inventory:
                 misses.append(f"{tool_name}: {method} {path}")
     assert not misses, (
-        "tool route(s) not found in route_inventory_phase0.txt:\n"
-        + "\n".join(misses)
+        "tool route(s) not found in route_inventory_phase0.txt:\n" + "\n".join(misses)
     )
 
 
@@ -173,7 +171,14 @@ def test_get_results_enum_has_34_values():
     assert len(set(RESULTS_ENUM)) == 34, (
         f"RESULTS_ENUM has {len(RESULTS_ENUM)} unique values; expected 34"
     )
-    assert {"billing", "cfe_score", "value_flows", "renewable_fraction", "operating_reserve", "plausibility"} <= set(RESULTS_ENUM)
+    assert {
+        "billing",
+        "cfe_score",
+        "value_flows",
+        "renewable_fraction",
+        "operating_reserve",
+        "plausibility",
+    } <= set(RESULTS_ENUM)
 
 
 def test_get_results_lookup_dict_handles_ac_pf_status():
@@ -218,9 +223,9 @@ def test_update_component_routes_cover_bus_rename_and_dispatcher_branches():
     """
     routes = TOOL_ROUTES["update_component"]
     needed = {
-        ("POST", "/api/network/buses/{name}/rename"),     # F1
-        ("PUT", "/api/network/buses/{name}"),             # Bus non-rename
-        ("PUT", "/api/network/transformers/{name}"),      # F2
+        ("POST", "/api/network/buses/{name}/rename"),  # F1
+        ("PUT", "/api/network/buses/{name}"),  # Bus non-rename
+        ("PUT", "/api/network/transformers/{name}"),  # F2
         ("PUT", "/api/network/global_constraints/{name}"),  # F3
     }
     declared = set(routes)

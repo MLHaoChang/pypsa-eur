@@ -7,6 +7,7 @@ P0 security hardening of the import trust boundary:
 A `.pypsaproj.zip` / CSV-zip / pkl can come from an untrusted third party, so
 these must fail SAFE rather than execute code, escape the temp dir, or OOM.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -75,24 +76,35 @@ def test_safe_unpickle_loads_datetime_and_multiindex_frames():
     # over-narrowing that would silently drop real results).
     dti = pd.date_range("2030-01-01", periods=4, freq="h")
     mi = pd.MultiIndex.from_product([[2030, 2040], dti], names=["period", "timestep"])
-    payload = {"__schema__": 1, "data": {
-        "lopf_results": {"generators_t.p": pd.DataFrame({"g": [1.0] * 4}, index=dti)},
-        "ac_pf_results": {"buses_t.v": pd.DataFrame({"B": [1.0] * 8}, index=mi)},
-    }}
+    payload = {
+        "__schema__": 1,
+        "data": {
+            "lopf_results": {
+                "generators_t.p": pd.DataFrame({"g": [1.0] * 4}, index=dti)
+            },
+            "ac_pf_results": {"buses_t.v": pd.DataFrame({"B": [1.0] * 8}, index=mi)},
+        },
+    }
     out = _safe_unpickle_results(pickle.dumps(payload))
     assert list(out["data"]["lopf_results"]["generators_t.p"].index) == list(dti)
-    assert out["data"]["ac_pf_results"]["buses_t.v"].index.names == ["period", "timestep"]
+    assert out["data"]["ac_pf_results"]["buses_t.v"].index.names == [
+        "period",
+        "timestep",
+    ]
 
 
 def test_safe_unpickle_loads_legit_results_state():
     # A representative results_state envelope (DataFrames + scalars) round-trips.
     df = pd.DataFrame({"g1": [1.0, 2.0], "g2": [3.0, 4.0]})
-    payload = {"__schema__": 1, "data": {
-        "lopf_results": {"generators_t.p": df},
-        "last_lost_load": {"lost_load_t": df, "lost_load_total_mwh": 5.0},
-        "ac_pf_convergence_list": [{"ok": True}],
-        "ac_pf_converged_count": 2,
-    }}
+    payload = {
+        "__schema__": 1,
+        "data": {
+            "lopf_results": {"generators_t.p": df},
+            "last_lost_load": {"lost_load_t": df, "lost_load_total_mwh": 5.0},
+            "ac_pf_convergence_list": [{"ok": True}],
+            "ac_pf_converged_count": 2,
+        },
+    }
     out = _safe_unpickle_results(pickle.dumps(payload))
     assert isinstance(out["data"]["lopf_results"]["generators_t.p"], pd.DataFrame)
     assert out["data"]["last_lost_load"]["lost_load_total_mwh"] == 5.0
@@ -183,6 +195,7 @@ def test_read_capped_under_limit_returns_bytes():
 # `read_capped` bounds ONE file. An endpoint taking several (the PowerFactory
 # read-back's bus + branch CSVs, a client's dispatch + loads) would otherwise
 # buffer N x the cap in one request. `UploadBudget` is one cap for all of them.
+
 
 def test_budget_refuses_files_that_fit_alone_but_not_together():
     budget = UploadBudget(max_bytes=100)

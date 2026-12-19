@@ -10,6 +10,7 @@ plus the LP's new capacity:
   typed overnight cost of 0); a priced or untyped one is a new investment.
 Incremental = actual − baseline, line by line; a case with no new builds is 0.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -54,9 +55,10 @@ def _fixture():
     return n
 
 
-OWNED = [("Generator", g) for g in ("grown", "idle", "existing", "proposal", "untyped",
-                                     "untyped_free")] \
-    + [("StorageUnit", "free")]
+OWNED = [
+    ("Generator", g)
+    for g in ("grown", "idle", "existing", "proposal", "untyped", "untyped_free")
+] + [("StorageUnit", "free")]
 
 
 def test_the_baseline_removes_exactly_the_charged_capex_and_the_lp_increments():
@@ -67,11 +69,14 @@ def test_the_baseline_removes_exactly_the_charged_capex_and_the_lp_increments():
     assert set(removed) == {"grown", "proposal", "untyped", "free"}
     assert removed == {"grown": 2.0, "proposal": 0.0, "untyped": 0.0, "free": 0.0}
     assert plan.kept == (("Generator", "existing"), ("Generator", "untyped_free"))
-    assert plan.needed                                    # a kept existing asset
+    assert plan.needed  # a kept existing asset
     assert "baseline_typing_mismatch:untyped" in plan.flags
     assert "baseline_free_capacity:free" in plan.flags
-    assert not [f for f in plan.flags
-                if f.endswith((":existing", ":proposal", ":grown", ":untyped_free"))]
+    assert not [
+        f
+        for f in plan.flags
+        if f.endswith((":existing", ":proposal", ":grown", ":untyped_free"))
+    ]
 
 
 def test_every_owned_extendable_asset_is_fixed_in_the_baseline_network():
@@ -80,24 +85,36 @@ def test_every_owned_extendable_asset_is_fixed_in_the_baseline_network():
     base = B.baseline_network(n, B.plan_baseline(n, OWNED))
     for comp, name in OWNED:
         df = base.generators if comp == "Generator" else base.storage_units
-        fixed = not bool(df.at[name, "p_nom_extendable"]) or \
-            df.at[name, "p_nom_max"] <= B._REMOVED_MAX
+        fixed = (
+            not bool(df.at[name, "p_nom_extendable"])
+            or df.at[name, "p_nom_max"] <= B._REMOVED_MAX
+        )
         assert fixed, name
     assert base.generators.at["grown", "p_nom"] == 2.0
     assert base.generators.at["existing", "p_nom"] == 10.0
     assert base.generators.at["proposal", "p_nom"] == 0.0
-    assert n.generators.at["proposal", "p_nom"] == 5.0          # the original untouched
+    assert n.generators.at["proposal", "p_nom"] == 5.0  # the original untouched
 
 
 def test_a_later_period_candidate_is_removed():
     n = pypsa.Network()
-    n.set_snapshots(pd.MultiIndex.from_product(
-        [[2030, 2035], pd.date_range("2030-01-01", periods=2, freq="h")]))
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2035], pd.date_range("2030-01-01", periods=2, freq="h")]
+        )
+    )
     n.investment_periods = [2030, 2035]
     n.add("Bus", "b")
     n.add("Generator", "existing", bus="b", p_nom=4.0, overnight_cost=0.0)
-    n.add("Generator", "later", bus="b", p_nom=0.0, p_nom_extendable=True, build_year=2035,
-          capital_cost=1.0)
+    n.add(
+        "Generator",
+        "later",
+        bus="b",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        build_year=2035,
+        capital_cost=1.0,
+    )
     n.generators.loc["later", "p_nom_opt"] = 3.0
     plan = B.plan_baseline(n, [("Generator", "existing"), ("Generator", "later")])
     assert {name: keep for _c, name, keep in plan.removed} == {"later": 0.0}
@@ -123,10 +140,12 @@ def test_the_owners_meter_links_are_kept_and_never_flagged():
 def test_the_flag_text_is_plain():
     assert B.flag_text("baseline_typing_mismatch:pv_roof") == (
         "pv_roof has no typed cost; treated as a new investment. Type overnight 0 if it "
-        "already exists.")
+        "already exists."
+    )
     assert B.flag_text("baseline_free_capacity:bess") == (
         "bess adds capacity typed at no cost (overnight 0); the baseline removes the "
-        "addition, so the case gets its value for free. Type its cost.")
+        "addition, so the case gets its value for free. Type its cost."
+    )
 
 
 # ── live: the anchor, a priced proposal, isolation, the cache, a refusal ─────
@@ -138,14 +157,17 @@ from tests.test_value_flow_reconciliation import _commercial, _solve  # noqa: E4
 def _existing(n, name, comp="Generator", cost=0.0):
     df = n.generators if comp == "Generator" else n.storage_units
     df.loc[name, "p_nom_extendable"] = False
-    df.loc[name, ["overnight_cost", "discount_rate"]] = [cost, 0.07]   # PyPSA needs a rate
+    df.loc[name, ["overnight_cost", "discount_rate"]] = [
+        cost,
+        0.07,
+    ]  # PyPSA needs a rate
 
 
 def _site(pv_cost=0.0, pv_mw=5.0):
     n = _edge7()
     n.generators.loc["pv", "p_nom"] = pv_mw
     _existing(n, "pv", cost=pv_cost)
-    _existing(n, "bess", comp="StorageUnit")                 # an existing battery, kept
+    _existing(n, "bess", comp="StorageUnit")  # an existing battery, kept
     com = _commercial(VF_OWNED, contracts=[])
     com.pop("connection")
     return n, com
@@ -197,11 +219,11 @@ def test_a_fixed_size_priced_proposal_gets_its_own_value(reset_backend):
     r = run_case(case)
     capex = 2.5e6
     inc = r.op_incremental["net"]
-    first_op = r.op.tl.index(2030)                            # COD; earlier years are close
-    assert inc is not None and inc[first_op] > 0              # it saves money each year
+    first_op = r.op.tl.index(2030)  # COD; earlier years are close
+    assert inc is not None and inc[first_op] > 0  # it saves money each year
     npv = r.metrics["project_pre_tax_npv"]
-    assert npv is not None and npv > -0.8 * capex             # never ≈ −capex
-    assert npv < 10 * capex                                   # and plausible
+    assert npv is not None and npv > -0.8 * capex  # never ≈ −capex
+    assert npv < 10 * capex  # and plausible
 
 
 @pytest.mark.live_solve
@@ -211,8 +233,12 @@ def test_the_baseline_solve_leaves_the_live_project_untouched(reset_backend):
 
     n, com = _site(pv_cost=500_000.0)
     n, cfg = _solve(n, com)
-    before = (float(n.objective), n.generators_t.p.copy(), n.storage_units_t.p.copy(),
-              n.generators.p_nom.copy())
+    before = (
+        float(n.objective),
+        n.generators_t.p.copy(),
+        n.storage_units_t.p.copy(),
+        n.generators.p_nom.copy(),
+    )
     ctx = PyPSAService.get_active_context()
     rows = {k: set(v) for k, v in (getattr(ctx, "transient_rows", {}) or {}).items()}
     base = B.solve_baseline(n, cfg, baseline_plan(n, cfg))
@@ -221,7 +247,9 @@ def test_the_baseline_solve_leaves_the_live_project_untouched(reset_backend):
     pd.testing.assert_frame_equal(n.generators_t.p, before[1])
     pd.testing.assert_frame_equal(n.storage_units_t.p, before[2])
     pd.testing.assert_series_equal(n.generators.p_nom, before[3])
-    assert {k: set(v) for k, v in (getattr(ctx, "transient_rows", {}) or {}).items()} == rows
+    assert {
+        k: set(v) for k, v in (getattr(ctx, "transient_rows", {}) or {}).items()
+    } == rows
 
 
 @pytest.mark.live_solve
@@ -243,7 +271,10 @@ def test_the_baseline_is_cached_by_its_inputs(reset_backend):
     # the cached baseline (its network the same object); issue 52: each call
     # reports the LPs it ran, 1 on the miss and 0 on the hit
     assert again.network is first.network and len(calls) == 1
-    assert again == dataclasses.replace(first, solves=0) and (first.solves, again.solves) == (1, 0)
+    assert again == dataclasses.replace(first, solves=0) and (
+        first.solves,
+        again.solves,
+    ) == (1, 0)
 
 
 def test_a_baseline_that_does_not_solve_is_refused():
@@ -254,7 +285,9 @@ def test_a_baseline_that_does_not_solve_is_refused():
         finance = None
 
     with pytest.raises(B.BaselineRefused) as exc:
-        B.solve_baseline(n, Cfg(), plan, solve=lambda *a, **kw: ("warning", "infeasible"))
+        B.solve_baseline(
+            n, Cfg(), plan, solve=lambda *a, **kw: ("warning", "infeasible")
+        )
     assert exc.value.code == "baseline_not_established:infeasible"
 
 
@@ -265,10 +298,12 @@ def test_the_guided_study_says_when_its_analytic_basis_keeps_existing_assets():
 
     from services.study.engine_adapter import analytic_basis_note
 
-    n, com = _site()                                      # pv and bess existing, typed 0
-    assert analytic_basis_note(n, SimpleNamespace(commercial=com)) == \
-        "counterfactual_analytic_existing_not_redispatched"
-    n = _edge7()                                          # pv and bess extendable: nothing kept
+    n, com = _site()  # pv and bess existing, typed 0
+    assert (
+        analytic_basis_note(n, SimpleNamespace(commercial=com))
+        == "counterfactual_analytic_existing_not_redispatched"
+    )
+    n = _edge7()  # pv and bess extendable: nothing kept
     assert analytic_basis_note(n, SimpleNamespace(commercial=com)) is None
 
 
@@ -286,13 +321,20 @@ def test_an_island_infeasible_baseline_is_solved_without_the_island_rows():
 
     def solve(conf, *a, **kw):
         seen.append(conf.island_constraints)
-        return ("ok", "optimal") if not conf.island_constraints else ("warning", "infeasible")
+        return (
+            ("ok", "optimal")
+            if not conf.island_constraints
+            else ("warning", "infeasible")
+        )
 
     got = B.solve_baseline(n, Cfg(), plan, solve=solve)
     assert seen == [True, False]
     assert "baseline_island_rows_relaxed" in got.plan.flags
-    assert B.flag_text("baseline_island_rows_relaxed").startswith("The site as it stands")
+    assert B.flag_text("baseline_island_rows_relaxed").startswith(
+        "The site as it stands"
+    )
     B.clear_cache()
     with pytest.raises(B.BaselineRefused):
-        B.solve_baseline(n, Cfg(), plan, solve=lambda *a, **kw: ("warning", "infeasible"))
-
+        B.solve_baseline(
+            n, Cfg(), plan, solve=lambda *a, **kw: ("warning", "infeasible")
+        )

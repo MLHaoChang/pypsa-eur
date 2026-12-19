@@ -26,10 +26,9 @@ function refusalText(e: unknown): string {
     if (typeof d.kind === 'string') kind = d.kind
   }
   msg = msg.trim()
-  if (kind === 'caiso_missing_column') {
+  if (kind === 'caiso_missing_column' && columns.length > 0) {
     const list = columns
-    const what = list.length === 0 ? 'columns'
-      : list.length === 1 ? `the ${list[0]} column`
+    const what = list.length === 1 ? `the ${list[0]} column`
       : list.length <= 3 ? `the ${list.join(', ')} columns`
       : `the ${list.slice(0, 3).join(', ')} and ${list.length - 3} more columns`
     return `File: it is missing ${what} of an OASIS LMP file. `

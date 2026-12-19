@@ -11,6 +11,7 @@ Capacity states: 0 (0.02), 40 (0.08), 60 (0.18), 100 (0.72).
   LOLP = P[cap < 70] = 0.28
   EUE/h = 0.02·70 + 0.08·30 + 0.18·10 = 5.6 MWh
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -27,11 +28,14 @@ EXACT_EUE_H = 5.6
 
 
 def _units():
-    return [C.CoptUnit(name="u1", capacity_mw=CAP1, q=Q1),
-            C.CoptUnit(name="u2", capacity_mw=CAP2, q=Q2)]
+    return [
+        C.CoptUnit(name="u1", capacity_mw=CAP1, q=Q1),
+        C.CoptUnit(name="u2", capacity_mw=CAP2, q=Q2),
+    ]
 
 
 # ── the convolution ───────────────────────────────────────────────────────
+
 
 def test_two_unit_distribution_is_exact():
     dist = C.build_copt(_units(), delta_mw=1.0)
@@ -54,8 +58,7 @@ def test_survival_function():
 def test_rounding_apportions_and_preserves_the_mean():
     """A 2.5 MW unit on a 1 MW grid must split between the 2 and 3 MW
     states so the expected available capacity is exactly (1−q)·2.5."""
-    dist = C.build_copt([C.CoptUnit(name="frac", capacity_mw=2.5, q=0.1)],
-                        delta_mw=1.0)
+    dist = C.build_copt([C.CoptUnit(name="frac", capacity_mw=2.5, q=0.1)], delta_mw=1.0)
     assert dist.mean() == pytest.approx(0.9 * 2.5)
     assert dist.probability_of(2.0) == pytest.approx(0.45)
     assert dist.probability_of(3.0) == pytest.approx(0.45)
@@ -68,6 +71,7 @@ def test_empty_fleet_has_zero_capacity():
 
 
 # ── hourly adequacy ───────────────────────────────────────────────────────
+
 
 def _residual(values, weight=3.0):
     idx = pd.date_range("2030-01-01", periods=len(values), freq="h")
@@ -96,8 +100,7 @@ def test_hourly_adequacy_zero_and_negative_residual_hours_are_safe():
 def test_hourly_adequacy_splits_by_period():
     dist = C.build_copt(_units(), delta_mw=1.0)
     base = pd.date_range("2030-01-01", periods=2, freq="h")
-    idx = pd.MultiIndex.from_product([[2030, 2035], base],
-                                     names=["period", "timestep"])
+    idx = pd.MultiIndex.from_product([[2030, 2035], base], names=["period", "timestep"])
     residual = pd.Series([LOAD, LOAD, 0.0, LOAD], index=idx)
     w = pd.Series(3.0, index=idx)
     out = C.hourly_adequacy(dist, residual, weights=w)
@@ -107,28 +110,53 @@ def test_hourly_adequacy_splits_by_period():
 
 # ── fleet membership + residual load from a network ───────────────────────
 
+
 def _network() -> pypsa.Network:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     n.snapshot_weightings.loc[:, :] = 3.0
-    n.add("Carrier", "gas"); n.add("Carrier", "wind")
+    n.add("Carrier", "gas")
+    n.add("Carrier", "wind")
     n.add("Bus", "b", carrier="AC")
     n.add("Bus", "b_h2", carrier="H2")
     n.add("Load", "l", bus="b", p_set=100.0)
     n.add("Load", "l_h2", bus="b_h2", p_set=30.0)
     # Two-state COPT units: explicit occurrence data.
-    n.add("Generator", "thermal1", bus="b", carrier="gas", p_nom=CAP1,
-          outage_rate_value=Q1, outage_rate_basis="EFORd", mttr_hours=50.0)
-    n.add("Generator", "thermal2", bus="b", carrier="gas", p_nom=CAP2,
-          outage_rate_value=Q2, outage_rate_basis="EFORd", mttr_hours=40.0)
+    n.add(
+        "Generator",
+        "thermal1",
+        bus="b",
+        carrier="gas",
+        p_nom=CAP1,
+        outage_rate_value=Q1,
+        outage_rate_basis="EFORd",
+        mttr_hours=50.0,
+    )
+    n.add(
+        "Generator",
+        "thermal2",
+        bus="b",
+        carrier="gas",
+        p_nom=CAP2,
+        outage_rate_value=Q2,
+        outage_rate_basis="EFORd",
+        mttr_hours=40.0,
+    )
     # Must-take: wind has NO occurrence data (and deliberately no library
     # default) → netted from load at its hourly availability.
     n.add("Generator", "windfarm", bus="b", carrier="wind", p_nom=50.0)
-    n.generators_t.p_max_pu = pd.DataFrame(
-        {"windfarm": [0.6, 0.0]}, index=n.snapshots)
+    n.generators_t.p_max_pu = pd.DataFrame({"windfarm": [0.6, 0.0]}, index=n.snapshots)
     # An H2 generator must be excluded entirely (electrical scope).
-    n.add("Generator", "electrolyser_h2", bus="b_h2", carrier="gas", p_nom=10.0,
-          outage_rate_value=0.1, outage_rate_basis="FOR", mttr_hours=10.0)
+    n.add(
+        "Generator",
+        "electrolyser_h2",
+        bus="b_h2",
+        carrier="gas",
+        p_nom=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="FOR",
+        mttr_hours=10.0,
+    )
     return n
 
 
@@ -146,20 +174,31 @@ def test_fleet_uses_carrier_defaults_where_asset_data_is_absent():
     n.add("Generator", "coalplant", bus="b", carrier="coal", p_nom=20.0)
     units, _, _ = C.fleet_and_residual(n)
     from services.adequacy.occurrence import CARRIER_DEFAULTS
+
     coal = next(u for u in units if u.name == "coalplant")
     assert coal.q == pytest.approx(CARRIER_DEFAULTS["coal"].rate)
 
 
 # ── solved-capacity semantics (coupling-loop spec §1.1) ───────────────────
 
+
 def _solved_network(p_nom_opt: float, *, extendable: bool = True) -> pypsa.Network:
     """The two-unit fixture plus ONE candidate whose nameplate and solved size
     disagree — the whole point of §1.1. ``thermal1``/``thermal2`` are the
     untouched control group."""
     n = _network()
-    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom=100.0,
-          p_nom_extendable=extendable, p_nom_max=200.0,
-          outage_rate_value=0.08, outage_rate_basis="EFORd", mttr_hours=20.0)
+    n.add(
+        "Generator",
+        "peaker",
+        bus="b",
+        carrier="gas",
+        p_nom=100.0,
+        p_nom_extendable=extendable,
+        p_nom_max=200.0,
+        outage_rate_value=0.08,
+        outage_rate_basis="EFORd",
+        mttr_hours=20.0,
+    )
     n.generators.loc["peaker", "p_nom_opt"] = p_nom_opt
     return n
 
@@ -177,8 +216,9 @@ def test_an_extendable_asset_the_lp_declined_is_not_in_the_fleet():
     ``solved_capacity``) — ``peaker`` reappears in the fleet at 100 MW.
     """
     units = C.fleet_and_residual(_solved_network(0.0))[0]
-    assert sorted(u.name for u in units) == ["thermal1", "thermal2"], \
-        [(u.name, u.capacity_mw) for u in units]
+    assert sorted(u.name for u in units) == ["thermal1", "thermal2"], [
+        (u.name, u.capacity_mw) for u in units
+    ]
 
 
 def test_a_built_extendable_asset_is_sized_by_the_solve_not_the_nameplate():
@@ -208,6 +248,7 @@ def test_a_non_extendable_row_keeps_the_nameplate_fallback():
 
 # ── superset fleet (coupling-loop spec §1.2) ──────────────────────────────
 
+
 def test_keep_zero_capacity_defaults_to_false_and_changes_nothing():
     """§1.2's standing obligation: the flag is opt-in. The default call and
     the explicit ``False`` call must produce the SAME fleet, or every existing
@@ -215,8 +256,9 @@ def test_keep_zero_capacity_defaults_to_false_and_changes_nothing():
     n = _solved_network(0.0)
     a = C.fleet_and_residual(n)
     b = C.fleet_and_residual(n, keep_zero_capacity=False)
-    assert [(u.name, u.capacity_mw, u.q) for u in a[0]] == \
-           [(u.name, u.capacity_mw, u.q) for u in b[0]]
+    assert [(u.name, u.capacity_mw, u.q) for u in a[0]] == [
+        (u.name, u.capacity_mw, u.q) for u in b[0]
+    ]
     assert list(a[1].values) == pytest.approx(list(b[1].values))
 
 
@@ -264,13 +306,21 @@ def test_a_zero_capacity_generator_is_never_a_vre_candidate():
     """
     for opt in (0.0, 80.0):
         n = _solved_network(opt)
-        n.add("Generator", "unbuilt_wind", bus="b", carrier="wind", p_nom=40.0,
-              p_nom_extendable=True, p_nom_max=200.0)
+        n.add(
+            "Generator",
+            "unbuilt_wind",
+            bus="b",
+            carrier="wind",
+            p_nom=40.0,
+            p_nom_extendable=True,
+            p_nom_max=200.0,
+        )
         n.generators.loc["unbuilt_wind", "p_nom_opt"] = 0.0
         assert C.must_take_generators(n) == ["windfarm"]
 
 
 # ── outage-attribution criticality (Task 2) ───────────────────────────────
+
 
 def test_deconvolution_round_trips():
     units = _units()
@@ -299,7 +349,7 @@ def test_attribution_prices_outages_not_capacity():
     """
     units = _units()
     dist = C.build_copt(units, delta_mw=1.0)
-    residual, w = _residual([LOAD, LOAD])   # weight 3 × 2 snapshots = 6 h
+    residual, w = _residual([LOAD, LOAD])  # weight 3 × 2 snapshots = 6 h
     rows = C.attribute_criticality(units, dist, residual, weights=w, voll=1000.0)
     by = {r["name"]: r for r in rows}
     assert by["u1"]["delta_eue_mwh"] == pytest.approx((EXACT_EUE_H - 2.0) * 6)
@@ -308,11 +358,13 @@ def test_attribution_prices_outages_not_capacity():
     assert rows[0]["name"] == "u1"
     # Per year (LC-30): the 6 h horizon's ΔEUE × 8760/6 × VoLL.
     assert by["u1"]["criticality_eur_per_year"] == pytest.approx(
-        (EXACT_EUE_H - 2.0) * 6 * 8760.0 / 6 * 1000.0)
+        (EXACT_EUE_H - 2.0) * 6 * 8760.0 / 6 * 1000.0
+    )
 
 
 def test_failure_mode_rows_validate_against_the_contract():
     from models.adequacy import FailureModeResult
+
     n = _network()
     units, residual, w = C.fleet_and_residual(n)
     dist = C.build_copt(units, delta_mw=1.0)
@@ -327,9 +379,9 @@ def test_failure_mode_rows_validate_against_the_contract():
         assert fm.criticality_eur_per_year >= 0
         # occurrence = cycle frequency 8760·q/MTTR (occurrence.py semantics).
     t1 = next(r for r in rows if r["name"] == "thermal1")
-    assert t1["failure_mode"]["occurrence_per_year"] == pytest.approx(
-        8760 * Q1 / 50.0)
+    assert t1["failure_mode"]["occurrence_per_year"] == pytest.approx(8760 * Q1 / 50.0)
     # severity × occurrence = criticality (the f×S factorisation).
     fm1 = t1["failure_mode"]
     assert fm1["severity_eur"] * fm1["occurrence_per_year"] == pytest.approx(
-        fm1["criticality_eur_per_year"], rel=1e-9)
+        fm1["criticality_eur_per_year"], rel=1e-9
+    )

@@ -6,6 +6,7 @@ post-apply network state.
 
 Run: cd backend && pixi run python tests/qa_single_extendable_line.py
 """
+
 import math
 import os
 import sys
@@ -35,8 +36,10 @@ def build_test_network() -> pypsa.Network:
     periods = [2026, 2027, 2028]
     base_idx = pd.date_range("2026-01-01", periods=24, freq="h")
     mi = pd.MultiIndex.from_arrays(
-        [[p for p in periods for _ in range(len(base_idx))],
-         list(base_idx) * len(periods)],
+        [
+            [p for p in periods for _ in range(len(base_idx))],
+            list(base_idx) * len(periods),
+        ],
         names=["period", "timestep"],
     )
     mi.name = "snapshot"
@@ -47,41 +50,95 @@ def build_test_network() -> pypsa.Network:
     n.add("Bus", "Bus2", v_nom=380)
     n.add("Bus", "Bus3", v_nom=380)
 
-    n.add("Line", "Bus1-Bus2", bus0="Bus1", bus1="Bus2",
-          s_nom=100, x=0.05, r=0.01, build_year=2026, lifetime=25)
+    n.add(
+        "Line",
+        "Bus1-Bus2",
+        bus0="Bus1",
+        bus1="Bus2",
+        s_nom=100,
+        x=0.05,
+        r=0.01,
+        build_year=2026,
+        lifetime=25,
+    )
 
-    n.add("Transformer", "Bus2-Bus3", bus0="Bus2", bus1="Bus3",
-          s_nom=50, x=0.08, r=0.02, build_year=2026, lifetime=25)
+    n.add(
+        "Transformer",
+        "Bus2-Bus3",
+        bus0="Bus2",
+        bus1="Bus3",
+        s_nom=50,
+        x=0.08,
+        r=0.02,
+        build_year=2026,
+        lifetime=25,
+    )
 
-    n.add("Generator", "Solar", bus="Bus1", carrier="solar",
-          p_nom=0, marginal_cost=0,
-          overnight_cost=500000, lifetime=25, build_year=2026)
+    n.add(
+        "Generator",
+        "Solar",
+        bus="Bus1",
+        carrier="solar",
+        p_nom=0,
+        marginal_cost=0,
+        overnight_cost=500000,
+        lifetime=25,
+        build_year=2026,
+    )
 
-    n.add("StorageUnit", "Battery", bus="Bus2", carrier="battery",
-          p_nom=0, max_hours=4,
-          overnight_cost=300000, lifetime=15, build_year=2026)
+    n.add(
+        "StorageUnit",
+        "Battery",
+        bus="Bus2",
+        carrier="battery",
+        p_nom=0,
+        max_hours=4,
+        overnight_cost=300000,
+        lifetime=15,
+        build_year=2026,
+    )
 
     n.add("Load", "load1", bus="Bus3", p_set=50)
 
     # Set per-period vintage bounds for ALL four asset types.
-    set_bounds_for_asset(n, "Line", "Bus1-Bus2", {
-        "2026": {"p_nom_min": 0, "p_nom_max": 50},
-        "2027": {"p_nom_min": 0, "p_nom_max": 50},
-        "2028": {"p_nom_min": 0, "p_nom_max": 50},
-    })
-    set_bounds_for_asset(n, "Transformer", "Bus2-Bus3", {
-        "2026": {"p_nom_min": 0, "p_nom_max": 30},
-        "2028": {"p_nom_min": 0, "p_nom_max": 70},
-    })
-    set_bounds_for_asset(n, "Generator", "Solar", {
-        "2026": {"p_nom_min": 0, "p_nom_max": 100},
-        "2027": {"p_nom_min": 0, "p_nom_max": 50},
-        "2028": {"p_nom_min": 0, "p_nom_max": 50},
-    })
-    set_bounds_for_asset(n, "StorageUnit", "Battery", {
-        "2026": {"p_nom_min": 0, "p_nom_max": 80},
-        "2027": {"p_nom_min": 0, "p_nom_max": 40},
-    })
+    set_bounds_for_asset(
+        n,
+        "Line",
+        "Bus1-Bus2",
+        {
+            "2026": {"p_nom_min": 0, "p_nom_max": 50},
+            "2027": {"p_nom_min": 0, "p_nom_max": 50},
+            "2028": {"p_nom_min": 0, "p_nom_max": 50},
+        },
+    )
+    set_bounds_for_asset(
+        n,
+        "Transformer",
+        "Bus2-Bus3",
+        {
+            "2026": {"p_nom_min": 0, "p_nom_max": 30},
+            "2028": {"p_nom_min": 0, "p_nom_max": 70},
+        },
+    )
+    set_bounds_for_asset(
+        n,
+        "Generator",
+        "Solar",
+        {
+            "2026": {"p_nom_min": 0, "p_nom_max": 100},
+            "2027": {"p_nom_min": 0, "p_nom_max": 50},
+            "2028": {"p_nom_min": 0, "p_nom_max": 50},
+        },
+    )
+    set_bounds_for_asset(
+        n,
+        "StorageUnit",
+        "Battery",
+        {
+            "2026": {"p_nom_min": 0, "p_nom_max": 80},
+            "2027": {"p_nom_min": 0, "p_nom_max": 40},
+        },
+    )
     return n
 
 
@@ -94,6 +151,7 @@ def run_qa():
 
     undo_actions: list = []
     phase_lines: list[str] = []
+
     def phase(msg):
         phase_lines.append(msg)
 
@@ -115,7 +173,9 @@ def run_qa():
         s_nom = n.lines.at[ln, "s_nom"]
         s_min = n.lines.at[ln, "s_nom_min"]
         s_max = n.lines.at[ln, "s_nom_max"]
-        print(f"  {ln}: s_nom={s_nom}, ext={ext}, [s_nom_min={s_min}, s_nom_max={s_max}]")
+        print(
+            f"  {ln}: s_nom={s_nom}, ext={ext}, [s_nom_min={s_min}, s_nom_max={s_max}]"
+        )
 
     print("\n--- TRANSFORMERS ---")
     print(f"  Count before: {n_transformers_before}, after: {len(n.transformers)}")
@@ -125,7 +185,9 @@ def run_qa():
         s_nom = n.transformers.at[tr, "s_nom"]
         s_min = n.transformers.at[tr, "s_nom_min"]
         s_max = n.transformers.at[tr, "s_nom_max"]
-        print(f"  {tr}: s_nom={s_nom}, ext={ext}, [s_nom_min={s_min}, s_nom_max={s_max}]")
+        print(
+            f"  {tr}: s_nom={s_nom}, ext={ext}, [s_nom_min={s_min}, s_nom_max={s_max}]"
+        )
 
     print("\n--- GENERATORS ---")
     print(f"  Count before: {n_gens_before}, after: {len(n.generators)}")
@@ -156,7 +218,9 @@ def run_qa():
             f"Lines: expected {n_lines_before} (no vintages), got {len(n.lines)}"
         )
     else:
-        print(f"  [OK]Lines unchanged (no vintage rows added): {len(n.lines)} == {n_lines_before}")
+        print(
+            f"  [OK]Lines unchanged (no vintage rows added): {len(n.lines)} == {n_lines_before}"
+        )
 
     parent_line = "Bus1-Bus2"
     if parent_line in n.lines.index:
@@ -172,7 +236,9 @@ def run_qa():
                 f"Line '{parent_line}' s_nom_max: expected {expected_max}, got {actual_max}"
             )
         else:
-            print(f"  [OK]Line '{parent_line}' s_nom_max = parent(100) + Σ(50+50+50) = {actual_max}")
+            print(
+                f"  [OK]Line '{parent_line}' s_nom_max = parent(100) + Σ(50+50+50) = {actual_max}"
+            )
 
     # Transformers: same — no vintages, parent extendable.
     if len(n.transformers) != n_transformers_before:
@@ -180,11 +246,15 @@ def run_qa():
             f"Transformers: expected {n_transformers_before}, got {len(n.transformers)}"
         )
     else:
-        print(f"  [OK]Transformers unchanged (no vintage rows added): {len(n.transformers)} == {n_transformers_before}")
+        print(
+            f"  [OK]Transformers unchanged (no vintage rows added): {len(n.transformers)} == {n_transformers_before}"
+        )
     parent_trafo = "Bus2-Bus3"
     if parent_trafo in n.transformers.index:
         if not bool(n.transformers.at[parent_trafo, "s_nom_extendable"]):
-            failures.append(f"Transformer '{parent_trafo}' should be extendable but isn't")
+            failures.append(
+                f"Transformer '{parent_trafo}' should be extendable but isn't"
+            )
         else:
             print(f"  [OK]Parent transformer '{parent_trafo}' is now extendable")
         # Expected s_nom_max = 50 + (30 + 0 + 70) = 150 (2027 has no bound → 0)
@@ -195,7 +265,9 @@ def run_qa():
                 f"Transformer '{parent_trafo}' s_nom_max: expected {expected_max}, got {actual_max}"
             )
         else:
-            print(f"  [OK]Transformer '{parent_trafo}' s_nom_max = 50 + (30+70) = {actual_max}")
+            print(
+                f"  [OK]Transformer '{parent_trafo}' s_nom_max = 50 + (30+70) = {actual_max}"
+            )
 
     # Generators: vintage rows SHOULD have been added (one per period with bounds).
     expected_gen_count = n_gens_before + 3  # Solar has bounds in 3 periods
@@ -204,7 +276,9 @@ def run_qa():
             f"Generators: expected {expected_gen_count} (parent + 3 vintages), got {len(n.generators)}"
         )
     else:
-        print(f"  [OK]Generators expanded into vintages: 1 parent + 3 vintages = {len(n.generators)}")
+        print(
+            f"  [OK]Generators expanded into vintages: 1 parent + 3 vintages = {len(n.generators)}"
+        )
     for period in (2026, 2027, 2028):
         v_name = f"Solar@{period}"
         if v_name not in n.generators.index:
@@ -221,7 +295,9 @@ def run_qa():
             f"StorageUnits: expected {expected_su_count} (1 parent + 2 vintages), got {len(n.storage_units)}"
         )
     else:
-        print(f"  [OK]StorageUnits expanded: 1 parent + 2 vintages = {len(n.storage_units)}")
+        print(
+            f"  [OK]StorageUnits expanded: 1 parent + 2 vintages = {len(n.storage_units)}"
+        )
 
     # ── Restore path ────────────────────────────────────────────────
     # Walk undo_actions in reverse, applying each "col" entry back to
@@ -246,7 +322,9 @@ def run_qa():
     else:
         print("  [OK] Line 'Bus1-Bus2' restored to non-extendable")
     if bool(n.transformers.at["Bus2-Bus3", "s_nom_extendable"]):
-        failures.append("Transformer 'Bus2-Bus3' should be non-extendable after restore")
+        failures.append(
+            "Transformer 'Bus2-Bus3' should be non-extendable after restore"
+        )
     else:
         print("  [OK] Transformer 'Bus2-Bus3' restored to non-extendable")
 

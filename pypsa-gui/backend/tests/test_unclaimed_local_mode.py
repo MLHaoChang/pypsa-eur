@@ -23,6 +23,7 @@ these routes carry their own guard as well, so the protection survives someone
 re-opening the admin router). The frontend already treats 404 as "nothing to
 import" (`api/projects.ts:83`), so no frontend change is needed.
 """
+
 from __future__ import annotations
 
 import json
@@ -98,7 +99,9 @@ def test_list_unclaimed_is_404_in_local_mode(local_client):
 
 def test_import_unclaimed_is_404_in_local_mode(local_client):
     """The one that matters: without the guard this `shutil.move`s the tree."""
-    assert local_client.post("/api/projects/unclaimed/Old Study/import").status_code == 404
+    assert (
+        local_client.post("/api/projects/unclaimed/Old Study/import").status_code == 404
+    )
 
 
 def test_both_routes_are_still_registered_in_web_mode(anon_client):
@@ -108,7 +111,9 @@ def test_both_routes_are_still_registered_in_web_mode(anon_client):
     Deleting the routes outright would pass a 404-only assertion.
     """
     assert anon_client.get("/api/projects/unclaimed").status_code == 401
-    assert anon_client.post("/api/projects/unclaimed/Whatever/import").status_code == 401
+    assert (
+        anon_client.post("/api/projects/unclaimed/Whatever/import").status_code == 401
+    )
 
 
 def _bare_admin_app() -> FastAPI:
@@ -132,7 +137,12 @@ def test_admin_legacy_doors_carry_their_own_guard(monkeypatch, legacy_tree):
     payload = {"owner_id": str(uuid.uuid4())}
     with TestClient(_bare_admin_app()) as c:
         assert c.get("/api/admin/legacy-projects").status_code == 404
-        assert c.post("/api/admin/legacy-projects/Old Study/claim", json=payload).status_code == 404
+        assert (
+            c.post(
+                "/api/admin/legacy-projects/Old Study/claim", json=payload
+            ).status_code
+            == 404
+        )
 
 
 def test_admin_legacy_doors_are_untouched_in_web_mode(monkeypatch, legacy_tree):
@@ -141,4 +151,9 @@ def test_admin_legacy_doors_are_untouched_in_web_mode(monkeypatch, legacy_tree):
     payload = {"owner_id": str(uuid.uuid4())}
     with TestClient(_bare_admin_app()) as c:
         assert c.get("/api/admin/legacy-projects").status_code == 401
-        assert c.post("/api/admin/legacy-projects/Old Study/claim", json=payload).status_code == 401
+        assert (
+            c.post(
+                "/api/admin/legacy-projects/Old Study/claim", json=payload
+            ).status_code
+            == 401
+        )

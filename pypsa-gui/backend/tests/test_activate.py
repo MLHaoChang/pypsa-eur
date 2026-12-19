@@ -16,6 +16,7 @@ Mirrors test_path_scoped_reads.py's on-disk setup: a POST to
 CLAUDE.md), so to put a project on disk WITHOUT leaving it resident we save it
 while live, then install a different network, then drop the registry.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -30,8 +31,9 @@ def _bus_network(bus_name: str) -> pypsa.Network:
     n.set_snapshots(pd.date_range("2025-01-01", periods=4, freq="h"))
     n.add("Bus", bus_name)
     n.add("Load", "L1", bus=bus_name, p_set=100.0)
-    n.add("Generator", "gas", bus=bus_name, carrier="gas",
-          p_nom=200.0, marginal_cost=50.0)
+    n.add(
+        "Generator", "gas", bus=bus_name, carrier="gas", p_nom=200.0, marginal_cost=50.0
+    )
     return n
 
 
@@ -71,8 +73,8 @@ def _put_A_and_B_on_disk(client, install_network):
 
 
 def test_activate_resident_swaps_active(
-    client, install_network, tmp_projects_dir, registry_key_for
-, session_ctx):
+    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
+):
     _put_A_and_B_on_disk(client, install_network)
     key_a, key_b = registry_key_for("A"), registry_key_for("B")
     # A path-scoped read makes B resident WITHOUT moving the active slot.
@@ -111,8 +113,8 @@ def test_activate_resident_swaps_active(
 
 
 def test_activate_non_resident_loads_and_registers(
-    client, install_network, tmp_projects_dir, registry_key_for
-, session_ctx):
+    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
+):
     _put_A_and_B_on_disk(client, install_network)
     key_a, key_b = registry_key_for("A"), registry_key_for("B")
     # B is on disk but NOT resident (save doesn't register into _contexts).
@@ -129,14 +131,18 @@ def test_activate_non_resident_loads_and_registers(
     assert [b["name"] for b in client.get("/api/network/buses").json()] == ["B_BUS"]
 
 
-def test_activate_unknown_returns_404(client, install_network, tmp_projects_dir, session_ctx):
+def test_activate_unknown_returns_404(
+    client, install_network, tmp_projects_dir, session_ctx
+):
     install_network(_bus_network("A_BUS"), name="A")
     _save_project(client, "A")
     r = client.post("/api/projects/DoesNotExist/activate")
     assert r.status_code == 404, r.text
 
 
-def test_activate_hostile_id_returns_404_not_400(client, install_network, tmp_projects_dir, session_ctx):
+def test_activate_hostile_id_returns_404_not_400(
+    client, install_network, tmp_projects_dir, session_ctx
+):
     """
     Step 0a changed this from 400 to 404, deliberately.
 
@@ -152,14 +158,15 @@ def test_activate_hostile_id_returns_404_not_400(client, install_network, tmp_pr
     # `%24evil` decodes to `$evil` — no such project in this org.
     r = client.post("/api/projects/%24evil/activate")
     assert r.status_code == 404, r.text
-    assert r.json()["detail"] == client.post(
-        "/api/projects/DoesNotExist/activate"
-    ).json()["detail"]
+    assert (
+        r.json()["detail"]
+        == client.post("/api/projects/DoesNotExist/activate").json()["detail"]
+    )
 
 
 def test_activate_blocked_by_foreground_solve(
-    client, install_network, tmp_projects_dir, monkeypatch
-, session_ctx):
+    client, install_network, tmp_projects_dir, monkeypatch, session_ctx
+):
     _put_A_and_B_on_disk(client, install_network)
     active_before = session_ctx(client).registry_key
     # Simulate a live foreground solve on the active (A) ctx by parking a real,
@@ -193,8 +200,8 @@ def test_activate_blocked_by_foreground_solve(
 
 
 def test_activate_allowed_when_active_solve_is_a_queue_job(
-    client, install_network, tmp_projects_dir, monkeypatch
-, session_ctx):
+    client, install_network, tmp_projects_dir, monkeypatch, session_ctx
+):
     """
     Switching AWAY from a QUEUE-dispatcher solve of the active project is allowed
     (it keeps solving in the background on its captured ctx — B4.3). Only a legacy
@@ -220,14 +227,14 @@ def test_activate_allowed_when_active_solve_is_a_queue_job(
     # Report a RUNNING queue job for the active project A — this is the signal
     # the activate guard uses to permit switching away from a queue solve.
     from services import solve_queue as sq_mod
+
     # The activate guard keys on `project_key` (the `org:uuid` registry key)
     # since Step 0a — `project_id` remains the display name for the UI.
     active_key = session_ctx(client).registry_key
     monkeypatch.setattr(
-        sq_mod.solve_queue, "list_jobs",
-        lambda: [
-            {"project_id": "A", "project_key": active_key, "status": "running"}
-        ],
+        sq_mod.solve_queue,
+        "list_jobs",
+        lambda: [{"project_id": "A", "project_key": active_key, "status": "running"}],
     )
     try:
         assert sim_router._solver_in_flight() is True
@@ -240,8 +247,8 @@ def test_activate_allowed_when_active_solve_is_a_queue_job(
 
 
 def test_load_project_registers_bound_ctx(
-    client, install_network, tmp_projects_dir, registry_key_for
-, session_ctx):
+    client, install_network, tmp_projects_dir, registry_key_for, session_ctx
+):
     """
     A foreground load (GET /{name}) makes the project resident for instant
     switching next time (B8 / B-2).
@@ -273,6 +280,7 @@ def test_load_project_registers_bound_ctx(
 # the user once picked in an open dialog) still reads, so `network.nc` loads
 # and the sidecars beside it do not.
 
+
 def _deny_reads_of(monkeypatch, filename: str):
     """Make `Path.read_text` raise EPERM for one filename, as TCC does."""
     import errno
@@ -289,7 +297,12 @@ def _deny_reads_of(monkeypatch, filename: str):
 
 
 def test_activate_reports_a_blocked_solver_config_instead_of_500(
-    client, install_network, tmp_projects_dir, registry_key_for, session_ctx, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
+    session_ctx,
+    monkeypatch,
 ):
     _put_A_and_B_on_disk(client, install_network)
     _deny_reads_of(monkeypatch, "solver_config.json")
@@ -305,7 +318,11 @@ def test_activate_reports_a_blocked_solver_config_instead_of_500(
 
 
 def test_a_blocked_solver_config_never_silently_defaults(
-    client, install_network, tmp_projects_dir, session_ctx, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    session_ctx,
+    monkeypatch,
 ):
     """Defaulting on a denial is worse than failing.
 
@@ -322,7 +339,11 @@ def test_a_blocked_solver_config_never_silently_defaults(
 
 
 def test_an_unreadable_layout_is_not_reported_as_no_layout(
-    client, install_network, tmp_projects_dir, session_ctx, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    session_ctx,
+    monkeypatch,
 ):
     """`{}` means "nothing saved", and the canvas acts on that.
 
@@ -332,7 +353,10 @@ def test_an_unreadable_layout_is_not_reported_as_no_layout(
     """
     install_network(_bus_network("A_BUS"), name="A")
     _save_project(client, "A")
-    r = client.put("/api/projects/A/layout", json={"version": 1, "savedAt": 1, "nodes": [], "edges": []})
+    r = client.put(
+        "/api/projects/A/layout",
+        json={"version": 1, "savedAt": 1, "nodes": [], "edges": []},
+    )
     assert r.status_code in (200, 201), r.text
     assert client.get("/api/projects/A/layout").json().get("version") == 1
 
@@ -344,19 +368,30 @@ def test_an_unreadable_layout_is_not_reported_as_no_layout(
 
 
 def test_a_corrupt_layout_still_degrades_to_the_algorithm(
-    client, install_network, tmp_projects_dir, session_ctx, monkeypatch,
+    client,
+    install_network,
+    tmp_projects_dir,
+    session_ctx,
+    monkeypatch,
 ):
     """Corruption is the case the graceful path exists for — keep it."""
     install_network(_bus_network("A_BUS"), name="A")
     _save_project(client, "A")
-    r = client.put("/api/projects/A/layout", json={"version": 1, "savedAt": 1, "nodes": [], "edges": []})
+    r = client.put(
+        "/api/projects/A/layout",
+        json={"version": 1, "savedAt": 1, "nodes": [], "edges": []},
+    )
     assert r.status_code in (200, 201), r.text
 
     import pathlib as _pl
+
     real = _pl.Path.read_text
     monkeypatch.setattr(
-        _pl.Path, "read_text",
-        lambda self, *a, **kw: "{not json at all" if self.name == "layout.json" else real(self, *a, **kw),
+        _pl.Path,
+        "read_text",
+        lambda self, *a, **kw: (
+            "{not json at all" if self.name == "layout.json" else real(self, *a, **kw)
+        ),
     )
 
     r = client.get("/api/projects/A/layout")

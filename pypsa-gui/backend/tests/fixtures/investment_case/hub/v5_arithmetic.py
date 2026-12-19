@@ -11,6 +11,7 @@ under each of the four allocation keys, to the cent.
 
 `test_value_flow_allocation.py` regenerates the file and requires it unchanged.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -19,31 +20,73 @@ OUT = Path(sys.argv[1])
 
 DAYS, STEP_H = 7, 0.25
 PROFILE = {
-    "start": "2029-01-01T00:00", "days": DAYS, "step_min": 15,
+    "start": "2029-01-01T00:00",
+    "days": DAYS,
+    "step_min": 15,
     "members": {
-        "member_a": {"link": "la", "base": 1.0, "spike": {"at": "2029-01-03T12:00", "mw": 4.0}},
-        "member_b": {"link": "lb", "base": 0.5, "window": {"from": 6, "to": 18, "mw": 2.0}},
+        "member_a": {
+            "link": "la",
+            "base": 1.0,
+            "spike": {"at": "2029-01-03T12:00", "mw": 4.0},
+        },
+        "member_b": {
+            "link": "lb",
+            "base": 0.5,
+            "window": {"from": 6, "to": 18, "mw": 2.0},
+        },
         "member_c": {"link": "lc", "base": 0.5},
     },
     "export": {"window": {"from": 10, "to": 14, "mw": 0.3}},
 }
-TARIFF = {"id": "v5", "name": "V5 hub tariff", "jurisdiction": "DE", "valid_from": "2029-01-01",
-          "items": [
-              {"id": "energy", "kind": "energy", "unit": "per_kwh", "periods": [
-                  {"name": "night", "rate": 0.06, "start_hour": 0, "end_hour": 6},
-                  {"name": "day", "rate": 0.18}]},
-              {"id": "levy", "kind": "tax_levy", "unit": "per_kwh",
-               "periods": [{"name": "all", "rate": 0.02}]},
-              {"id": "demand", "kind": "demand", "unit": "per_kw_month",
-               "periods": [{"name": "all", "rate": 9.0}]},
-              {"id": "standing", "kind": "fixed", "unit": "per_month",
-               "periods": [{"name": "all", "rate": 150.0}]},
-              {"id": "feed_in", "kind": "energy", "unit": "per_kwh", "measured_on": "export",
-               "direction": "revenue", "periods": [{"name": "all", "rate": 0.01}]}]}
+TARIFF = {
+    "id": "v5",
+    "name": "V5 hub tariff",
+    "jurisdiction": "DE",
+    "valid_from": "2029-01-01",
+    "items": [
+        {
+            "id": "energy",
+            "kind": "energy",
+            "unit": "per_kwh",
+            "periods": [
+                {"name": "night", "rate": 0.06, "start_hour": 0, "end_hour": 6},
+                {"name": "day", "rate": 0.18},
+            ],
+        },
+        {
+            "id": "levy",
+            "kind": "tax_levy",
+            "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": 0.02}],
+        },
+        {
+            "id": "demand",
+            "kind": "demand",
+            "unit": "per_kw_month",
+            "periods": [{"name": "all", "rate": 9.0}],
+        },
+        {
+            "id": "standing",
+            "kind": "fixed",
+            "unit": "per_month",
+            "periods": [{"name": "all", "rate": 150.0}],
+        },
+        {
+            "id": "feed_in",
+            "kind": "energy",
+            "unit": "per_kwh",
+            "measured_on": "export",
+            "direction": "revenue",
+            "periods": [{"name": "all", "rate": 0.01}],
+        },
+    ],
+}
 CONNECTION_FEE, EXPORT_PRICE_REVENUE = 1000.0, 500.0
-KEYS = {"contracted_capacity": {"member_a": 5.0, "member_b": 3.0, "member_c": 2.0},
-        "fixed_shares": {"member_a": 0.25, "member_b": 0.25, "member_c": 0.5}}
-MEMBERS = sorted(PROFILE["members"])            # member_c (last) takes the remainder
+KEYS = {
+    "contracted_capacity": {"member_a": 5.0, "member_b": 3.0, "member_c": 2.0},
+    "fixed_shares": {"member_a": 0.25, "member_b": 0.25, "member_c": 0.5},
+}
+MEMBERS = sorted(PROFILE["members"])  # member_c (last) takes the remainder
 
 
 def c(x):
@@ -51,8 +94,8 @@ def c(x):
 
 
 # ── per-member energy (kWh) by rate window ─────────────────────────────────
-night_h = 6 * DAYS                     # 00–06 at 0.06
-day_h = 18 * DAYS                      # 06–24 at 0.18
+night_h = 6 * DAYS  # 00–06 at 0.06
+day_h = 18 * DAYS  # 06–24 at 0.18
 kwh = {
     # A: 1 MW flat; one 15-min interval at 4 MW (2029-01-03 12:00, day rate): +3 MW × 0.25 h
     "member_a": {"night": 1000 * night_h, "day": 1000 * day_h + 3000 * STEP_H},
@@ -60,8 +103,13 @@ kwh = {
     "member_b": {"night": 500 * night_h, "day": 2000 * 12 * DAYS + 500 * 6 * DAYS},
     "member_c": {"night": 500 * night_h, "day": 500 * day_h},
 }
-metered = {m: {"energy": 0.06 * k["night"] + 0.18 * k["day"],
-               "levy": 0.02 * (k["night"] + k["day"])} for m, k in kwh.items()}
+metered = {
+    m: {
+        "energy": 0.06 * k["night"] + 0.18 * k["day"],
+        "levy": 0.02 * (k["night"] + k["day"]),
+    }
+    for m, k in kwh.items()
+}
 energy_mwh = {m: (k["night"] + k["day"]) / 1000 for m, k in kwh.items()}
 
 # ── the group bill ─────────────────────────────────────────────────────────
@@ -69,18 +117,23 @@ energy_mwh = {m: (k["night"] + k["day"]) / 1000 for m, k in kwh.items()}
 # daytime interval is 3.5 MW); one (partial) month billed at the full rate.
 peak_kw = {"member_a": 4000.0, "member_b": 2000.0, "member_c": 500.0}
 group_peak = sum(peak_kw.values())
-export_kwh = 300 * 4 * DAYS                            # 0.3 MW, 10–14 h
+export_kwh = 300 * 4 * DAYS  # 0.3 MW, 10–14 h
 bill = {
     "energy": sum(v["energy"] for v in metered.values()),
     "levy": sum(v["levy"] for v in metered.values()),
     "demand": 9.0 * group_peak,
-    "standing": 150.0 * (24 * DAYS) / (24 * 31),       # covered share of January
+    "standing": 150.0 * (24 * DAYS) / (24 * 31),  # covered share of January
     "feed_in": -0.01 * export_kwh,
 }
-shared = {"bill:energy": bill["energy"], "bill:levy": bill["levy"],
-          "bill:demand": bill["demand"], "bill:standing": bill["standing"],
-          "bill:feed_in": bill["feed_in"], "connection:fee": CONNECTION_FEE,
-          "export_price:export_price": -EXPORT_PRICE_REVENUE}
+shared = {
+    "bill:energy": bill["energy"],
+    "bill:levy": bill["levy"],
+    "bill:demand": bill["demand"],
+    "bill:standing": bill["standing"],
+    "bill:feed_in": bill["feed_in"],
+    "connection:fee": CONNECTION_FEE,
+    "export_price:export_price": -EXPORT_PRICE_REVENUE,
+}
 
 
 def split(amount, weights):
@@ -108,7 +161,7 @@ for key in ("contracted_capacity", "fixed_shares", "energy", "peak_contribution"
             rows[sid] = split(amount, peak_kw)
         elif key in KEYS:
             rows[sid] = split(amount, KEYS[key])
-        else:                                   # energy, and peak's fallback for the rest
+        else:  # energy, and peak's fallback for the rest
             rows[sid] = split(amount, energy_mwh)
     for sid, r in rows.items():
         for m, v in r.items():
@@ -135,9 +188,22 @@ working = [
     f"{energy_mwh['member_a']} : {energy_mwh['member_b']} : {energy_mwh['member_c']}; peak_contribution "
     "splits demand items by the billed interval and falls back to energy for the rest.",
 ]
-(OUT / "v5_energy_hub.json").write_text(json.dumps({
-    "_working": working, "profile": PROFILE, "tariff": TARIFF,
-    "connection_fee": CONNECTION_FEE, "export_price_revenue": EXPORT_PRICE_REVENUE,
-    "keys": KEYS, "bill": {k: c(v) for k, v in bill.items()},
-    "metered": {m: {k: c(v) for k, v in d.items()} for m, d in metered.items()},
-    "energy_mwh": energy_mwh, "expected": expected}, indent=1, ensure_ascii=False) + "\n")
+(OUT / "v5_energy_hub.json").write_text(
+    json.dumps(
+        {
+            "_working": working,
+            "profile": PROFILE,
+            "tariff": TARIFF,
+            "connection_fee": CONNECTION_FEE,
+            "export_price_revenue": EXPORT_PRICE_REVENUE,
+            "keys": KEYS,
+            "bill": {k: c(v) for k, v in bill.items()},
+            "metered": {m: {k: c(v) for k, v in d.items()} for m, d in metered.items()},
+            "energy_mwh": energy_mwh,
+            "expected": expected,
+        },
+        indent=1,
+        ensure_ascii=False,
+    )
+    + "\n"
+)

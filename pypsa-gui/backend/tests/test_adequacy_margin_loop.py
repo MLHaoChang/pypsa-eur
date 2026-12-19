@@ -17,6 +17,7 @@ calling the handler functions directly — a direct call bypasses auth, CSRF and
 the per-session project context the worker thread's state writes have to agree
 with.
 """
+
 from __future__ import annotations
 
 import json
@@ -52,6 +53,7 @@ SEED = 5
 
 # ══ §1 — the substitution ═════════════════════════════════════════════════
 
+
 def test_the_substitution_round_trips_and_is_strictly_antitone():
     """★ A5 (spec §1): the phase's only new mathematics, pinned.
 
@@ -60,8 +62,24 @@ def test_the_substitution_round_trips_and_is_strictly_antitone():
     would send the controller's every comparison the wrong way while every
     other test still saw a plausible-looking number on the wire.
     """
-    ms = [0.0, 1e-9, 1e-4, 0.01, 0.05, 0.1, 0.15, 0.3, 0.5, 1.0, 1.5,
-          2.0, 3.0, 4.0, 4.999, 5.0]
+    ms = [
+        0.0,
+        1e-9,
+        1e-4,
+        0.01,
+        0.05,
+        0.1,
+        0.15,
+        0.3,
+        0.5,
+        1.0,
+        1.5,
+        2.0,
+        3.0,
+        4.0,
+        4.999,
+        5.0,
+    ]
     for m in ms:
         x = to_x(m)
         assert 0.0 < x <= 1.0, (m, x)
@@ -104,19 +122,19 @@ def test_the_substitution_refuses_its_out_of_domain_inputs():
 #: below wherever node is installed.
 LEVER_SPELLINGS = [
     (0.0, "0"),
-    (1e-9, "1e-9"),                   # both exponential; only the padding
-    (1.23456789e-7, "1.23456789e-7"), # differed (`repr` writes ``e-07``)
+    (1e-9, "1e-9"),  # both exponential; only the padding
+    (1.23456789e-7, "1.23456789e-7"),  # differed (`repr` writes ``e-07``)
     (1e-6, "0.000001"),
-    (1.23456e-5, "0.0000123456"),     # JS fixed where `repr` goes exponential
+    (1.23456e-5, "0.0000123456"),  # JS fixed where `repr` goes exponential
     (1e-4, "0.0001"),
     (0.05, "0.05"),
-    (0.6716004307251234, "0.671600430725"),   # the margin that found the bug
-    (1.0, "1"),                       # JS drops the ``.0`` that `repr` keeps
+    (0.6716004307251234, "0.671600430725"),  # the margin that found the bug
+    (1.0, "1"),  # JS drops the ``.0`` that `repr` keeps
     (1.357, "1.357"),
     (1.4925760000000001, "1.492576"),
-    (0.1 + 0.2, "0.3"),               # 12 sig figs absorbs the binary noise
+    (0.1 + 0.2, "0.3"),  # 12 sig figs absorbs the binary noise
     (1 / 3, "0.333333333333"),
-    (5.0, "5"),                       # MAX_MARGIN
+    (5.0, "5"),  # MAX_MARGIN
     # ★ DYADIC rationals — k/2**n — which is exactly what a bisection
     # produces, and exactly where an exact decimal TIE at the 13th
     # significant figure can occur. `%.12g` rounds half-to-EVEN there;
@@ -127,13 +145,12 @@ LEVER_SPELLINGS = [
     (0.6885986328125, "0.688598632813"),
     (0.004302978515625, "0.00430297851563"),
     (3.814697265625e-06, "0.00000381469726563"),
-    (-0.0, "0"),                      # JS String(-0) is "0", not "-0"
+    (-0.0, "0"),  # JS String(-0) is "0", not "-0"
 ]
 
 
 @pytest.mark.parametrize("value,spelled", LEVER_SPELLINGS)
-def test_a_certified_margin_is_spelled_the_way_the_panel_spells_it(
-        value, spelled):
+def test_a_certified_margin_is_spelled_the_way_the_panel_spells_it(value, spelled):
     """★ The verdict and the panel print ONE number for one margin.
 
     Bite: `%g` (six significant figures) — the shipped spelling, which turned
@@ -159,29 +176,40 @@ def test_the_margin_spelling_is_javascripts_spelling():
     # Dyadics FIRST: uniform randoms cannot find a 13-significant-figure tie,
     # so a sweep made only of them proves the mirror exactly where it holds
     # and never where it breaks.
-    values += [k / 2 ** n
-               for n in range(1, 40)
-               for k in (1, 3, 5, 7, 9, 11, 13, 141, 1409)
-               if 0 < k / 2 ** n < MAX_MARGIN]
+    values += [
+        k / 2**n
+        for n in range(1, 40)
+        for k in (1, 3, 5, 7, 9, 11, 13, 141, 1409)
+        if 0 < k / 2**n < MAX_MARGIN
+    ]
     values += [rng.uniform(0.0, MAX_MARGIN) for _ in range(300)]
     values += [rng.uniform(0.0, 1e-4) for _ in range(100)]
     values += [1.0 / rng.uniform(0.2, 1.0) - 1.0 for _ in range(100)]
     proc = subprocess.run(
-        [node, "-e",
-         "const v = JSON.parse(process.argv[1]);"
-         "console.log(JSON.stringify("
-         "v.map(x => String(Number(x.toPrecision(12))))))",
-         json.dumps(values)],
-        capture_output=True, text=True, timeout=60)
+        [
+            node,
+            "-e",
+            "const v = JSON.parse(process.argv[1]);"
+            "console.log(JSON.stringify("
+            "v.map(x => String(Number(x.toPrecision(12))))))",
+            json.dumps(values),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert proc.returncode == 0, proc.stderr
     expected = json.loads(proc.stdout)
-    mismatches = [(v, format_lever_value(v), js)
-                  for v, js in zip(values, expected)
-                  if format_lever_value(v) != js]
+    mismatches = [
+        (v, format_lever_value(v), js)
+        for v, js in zip(values, expected)
+        if format_lever_value(v) != js
+    ]
     assert not mismatches, mismatches[:5]
 
 
 # ══ fixtures ══════════════════════════════════════════════════════════════
+
 
 def _network(p_nom_max: float = 200.0, firm_mw: float = 60.0) -> pypsa.Network:
     """100 MW flat load, occurrence-bearing firm plant and one extendable
@@ -197,13 +225,32 @@ def _network(p_nom_max: float = 200.0, firm_mw: float = 60.0) -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=firm_mw,
-          marginal_cost=10.0,
-          outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=4.0)
-    n.add("Generator", "peak", bus="b", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_min=0.0, p_nom_max=p_nom_max,
-          capital_cost=400.0, marginal_cost=250.0,
-          outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=4.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=firm_mw,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
+    n.add(
+        "Generator",
+        "peak",
+        bus="b",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_min=0.0,
+        p_nom_max=p_nom_max,
+        capital_cost=400.0,
+        marginal_cost=250.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
     return n
 
 
@@ -235,8 +282,14 @@ def _unpriceable_network() -> pypsa.Network:
     against a fleet the tool silently shrank."""
     n = _network()
     n.add("Carrier", "unobtainium")
-    n.add("Generator", "mystery", bus="b", carrier="unobtainium", p_nom=25.0,
-          marginal_cost=5.0)
+    n.add(
+        "Generator",
+        "mystery",
+        bus="b",
+        carrier="unobtainium",
+        p_nom=25.0,
+        marginal_cost=5.0,
+    )
     return n
 
 
@@ -256,9 +309,16 @@ def _fake_running(state: dict, key: str):
     release = threading.Event()
     t = threading.Thread(target=release.wait, daemon=True, name=f"fake-{key}")
     t.start()
-    state[key] = {"status": "running", "result": None, "rows": [], "points": [],
-                  "iterations": [], "error": None, "started_at": time.time(),
-                  "thread": t}
+    state[key] = {
+        "status": "running",
+        "result": None,
+        "rows": [],
+        "points": [],
+        "iterations": [],
+        "error": None,
+        "started_at": time.time(),
+        "thread": t,
+    }
     try:
         yield
     finally:
@@ -285,9 +345,16 @@ def _poll(client, timeout: float = 120.0) -> dict:
 PEAK_MW = 100.0
 
 
-def _report(margin: float, *, firm_mw: float, cost: float, ens_mwh: float,
-            binding: bool, cap_mwh: float = 0.0,
-            target_binding: str = "voll") -> dict:
+def _report(
+    margin: float,
+    *,
+    firm_mw: float,
+    cost: float,
+    ens_mwh: float,
+    binding: bool,
+    cap_mwh: float = 0.0,
+    target_binding: str = "voll",
+) -> dict:
     """A margin-shaped adequacy report.
 
     ``target.system.cap_mwh`` is ``0.0`` — the value a margin-only run really
@@ -300,44 +367,53 @@ def _report(margin: float, *, firm_mw: float, cost: float, ens_mwh: float,
         "reserve_margin": {
             "margin": margin,
             "horizon_wide": True,
-            "by_period": [{
-                "period": "ALL",
-                "peak_mw": PEAK_MW,
-                "required_mw": (1.0 + margin) * PEAK_MW,
-                "firm_mw": firm_mw,
-                "margin_achieved": firm_mw / PEAK_MW - 1.0,
-                "met": firm_mw >= (1.0 + margin) * PEAK_MW - 1e-9,
-                "binding": bool(binding),
-                "n_peak_hours": 1,
-                "peak_snapshots": ["2030-01-01 00:00:00"],
-                "max_achievable_mw": 234.0,
-                "max_achievable_unbounded": False,
-            }],
+            "by_period": [
+                {
+                    "period": "ALL",
+                    "peak_mw": PEAK_MW,
+                    "required_mw": (1.0 + margin) * PEAK_MW,
+                    "firm_mw": firm_mw,
+                    "margin_achieved": firm_mw / PEAK_MW - 1.0,
+                    "met": firm_mw >= (1.0 + margin) * PEAK_MW - 1e-9,
+                    "binding": bool(binding),
+                    "n_peak_hours": 1,
+                    "peak_snapshots": ["2030-01-01 00:00:00"],
+                    "max_achievable_mw": 234.0,
+                    "max_achievable_unbounded": False,
+                }
+            ],
             "assets": [],
             "derating_bases": {},
         },
         "target": {
             "basis": "energy",
             "binding": target_binding,
-            "system": {"cap_mwh": cap_mwh, "achieved_ens_mwh": ens_mwh,
-                       "achieved_shed_hours": 2.0, "by_period": []},
+            "system": {
+                "cap_mwh": cap_mwh,
+                "achieved_ens_mwh": ens_mwh,
+                "achieved_shed_hours": 2.0,
+                "by_period": [],
+            },
             "zones": [],
         },
-        "metrics": {"ens_mwh": ens_mwh, "shed_hours": 2.0,
-                    "time_basis": "hours_per_horizon",
-                    "horizon_years": 4.0 / 8760.0},
+        "metrics": {
+            "ens_mwh": ens_mwh,
+            "shed_hours": 2.0,
+            "time_basis": "hours_per_horizon",
+            "horizon_years": 4.0 / 8760.0,
+        },
         "cost": {"total_system_cost_eur": cost, "period_basis": "horizon"},
     }
 
 
-def _metrics(lole: float, *, floor: float = 1.0 / DRAWS,
-             by_period=None) -> dict:
+def _metrics(lole: float, *, floor: float = 1.0 / DRAWS, by_period=None) -> dict:
     return {
         "lole_hours": lole,
         "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
         "eue_mwh": lole * 10.0,
         "eue_ci": (0.0, lole * 20.0),
-        "by_period": by_period if by_period is not None
+        "by_period": by_period
+        if by_period is not None
         else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
         "n_samples": DRAWS,
         "converged": True,
@@ -358,10 +434,16 @@ class _Stubs:
     informed step of spec §2.3 is reasoning about.
     """
 
-    def __init__(self, *, firm_base: float = 130.0, lole_fn=None,
-                 delay: float = 0.0, cap_mwh: float = 0.0,
-                 fail_above: float | None = None,
-                 target_binding: str = "voll"):
+    def __init__(
+        self,
+        *,
+        firm_base: float = 130.0,
+        lole_fn=None,
+        delay: float = 0.0,
+        cap_mwh: float = 0.0,
+        fail_above: float | None = None,
+        target_binding: str = "voll",
+    ):
         self.firm_base = firm_base
         self.m_tight = firm_base / PEAK_MW - 1.0
         self.lole_fn = lole_fn or (lambda m: 9.0 if m <= 0.5 else 0.2)
@@ -393,9 +475,14 @@ class _Stubs:
         sink["_status"] = "ok"
         sink["_condition"] = "optimal"
         sink["adequacy_report"] = _report(
-            m, firm_mw=firm, cost=1000.0 + 40.0 * max(0.0, firm - self.firm_base),
-            ens_mwh=40.0, binding=binding, cap_mwh=self.cap_mwh,
-            target_binding=self.target_binding)
+            m,
+            firm_mw=firm,
+            cost=1000.0 + 40.0 * max(0.0, firm - self.firm_base),
+            ens_mwh=40.0,
+            binding=binding,
+            cap_mwh=self.cap_mwh,
+            target_binding=self.target_binding,
+        )
 
     # the MC — the plan the last solve produced
     def mc_adequacy(self, inputs, **kw):
@@ -427,6 +514,7 @@ def _start(client, **body):
 
 # ══ §2 — the surface ══════════════════════════════════════════════════════
 
+
 def test_get_margin_loop_is_204_before_any_run(client, install_network):
     _setup(client, install_network)
     r = client.get(LOOP_URL)
@@ -439,38 +527,69 @@ def test_get_margin_loop_is_204_before_any_run(client, install_network):
 _422_CASES = [
     ("target_missing", _network, {}, {}, ["target_lole_h"]),
     ("target_zero", _network, {}, {"target_lole_h": 0.0}, ["target_lole_h"]),
-    ("target_negative", _network, {}, {"target_lole_h": -3.0},
-     ["target_lole_h"]),
-    ("nothing_to_sample", _barren_network, {}, {"target_lole_h": 1.0},
-     ["nothing to sample"]),
-    ("draws_zero", _network, {}, {"target_lole_h": 1.0, "draws": 0},
-     ["draws"]),
-    ("draws_over_cap", _network, {},
-     {"target_lole_h": 1.0, "draws": MAX_DRAWS + 1}, ["draws"]),
-    ("max_solves_zero", _network, {},
-     {"target_lole_h": 1.0, "max_solves": 0}, ["max_solves"]),
-    ("max_solves_over_cap", _network, {},
-     {"target_lole_h": 1.0, "max_solves": MAX_LOOP_SOLVES + 1},
-     ["max_solves", str(MAX_LOOP_SOLVES)]),
-    ("restore_unknown", _network, {},
-     {"target_lole_h": 1.0, "restore": "sideways"}, ["restore"]),
-    ("strategy_rolling", _network, {"solve_strategy": "rolling"},
-     {"target_lole_h": 1.0}, ["rolling"]),
+    ("target_negative", _network, {}, {"target_lole_h": -3.0}, ["target_lole_h"]),
+    (
+        "nothing_to_sample",
+        _barren_network,
+        {},
+        {"target_lole_h": 1.0},
+        ["nothing to sample"],
+    ),
+    ("draws_zero", _network, {}, {"target_lole_h": 1.0, "draws": 0}, ["draws"]),
+    (
+        "draws_over_cap",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "draws": MAX_DRAWS + 1},
+        ["draws"],
+    ),
+    (
+        "max_solves_zero",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "max_solves": 0},
+        ["max_solves"],
+    ),
+    (
+        "max_solves_over_cap",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "max_solves": MAX_LOOP_SOLVES + 1},
+        ["max_solves", str(MAX_LOOP_SOLVES)],
+    ),
+    (
+        "restore_unknown",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "restore": "sideways"},
+        ["restore"],
+    ),
+    (
+        "strategy_rolling",
+        _network,
+        {"solve_strategy": "rolling"},
+        {"target_lole_h": 1.0},
+        ["rolling"],
+    ),
     # weights are 1.0, so the floor is exactly 1/draws = 0.05 h.
-    ("below_floor", _network, {},
-     {"target_lole_h": 0.001, "draws": 20}, ["20", "floor"]),
-    ("unreachable_ceiling", _tight_network, {}, {"target_lole_h": 1.0},
-     ["margin"]),
-    ("unpriceable", _unpriceable_network, {}, {"target_lole_h": 1.0},
-     ["mystery"]),
+    (
+        "below_floor",
+        _network,
+        {},
+        {"target_lole_h": 0.001, "draws": 20},
+        ["20", "floor"],
+    ),
+    ("unreachable_ceiling", _tight_network, {}, {"target_lole_h": 1.0}, ["margin"]),
+    ("unpriceable", _unpriceable_network, {}, {"target_lole_h": 1.0}, ["mystery"]),
 ]
 
 
 @pytest.mark.parametrize(
-    "case_id,factory,cfg,body,fragments",
-    _422_CASES, ids=[c[0] for c in _422_CASES])
+    "case_id,factory,cfg,body,fragments", _422_CASES, ids=[c[0] for c in _422_CASES]
+)
 def test_the_synchronous_refusal_set_is_complete(
-        client, install_network, case_id, factory, cfg, body, fragments):
+    client, install_network, case_id, factory, cfg, body, fragments
+):
     """★ Every one of these is knowable from the config and one snapshot, so
     discovering it minutes into a background run is a choice.
 
@@ -492,11 +611,14 @@ def test_the_synchronous_refusal_set_is_complete(
         assert frag in detail, f"{case_id}: {frag!r} missing from {detail!r}"
     assert client.get(LOOP_URL).status_code == 204
 
+
 # ── the refusal names the site type's assumed goal (walkthrough 01) ───────
+
 
 @pytest.mark.parametrize("archetype", ["off_grid", "weak_flexible"])
 def test_no_goal_refusal_names_the_site_types_assumed_goal(
-        client, install_network, archetype):
+    client, install_network, archetype
+):
     """GK A 30 1 / GK B3 2: with no goal set, the refusal still refuses (the
     loop never searches against an assumed goal) and names the site type's
     3 h/yr and where to type it."""
@@ -508,8 +630,7 @@ def test_no_goal_refusal_names_the_site_types_assumed_goal(
     assert client.get(LOOP_URL).status_code == 204
 
 
-def test_no_goal_refusal_on_a_strong_grid_has_no_assumed_goal(
-        client, install_network):
+def test_no_goal_refusal_on_a_strong_grid_has_no_assumed_goal(client, install_network):
     """strong_grid's pack has no target, so the refusal names none."""
     _setup(client, install_network, site_archetype="strong_grid")
     r = client.post(LOOP_URL, json={})
@@ -547,7 +668,8 @@ def test_a_voll_free_network_is_accepted(client, install_network, monkeypatch):
 
 
 def test_myopic_is_allowed_and_only_rolling_is_refused(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: refuse both strategies, as the cap loop does.
 
     The margin's own validator refuses ``rolling`` (each window's peak becomes
@@ -562,8 +684,9 @@ def test_myopic_is_allowed_and_only_rolling_is_refused(
     _setup(client, install_network, solve_strategy="rolling")
     assert client.post(LOOP_URL, json={"target_lole_h": 1.0}).status_code == 422
 
-    _setup(client, install_network, solve_strategy="myopic",
-           multi_investment_periods=True)
+    _setup(
+        client, install_network, solve_strategy="myopic", multi_investment_periods=True
+    )
     _start(client, max_solves=1)
     body = _poll(client)
     assert body["status"] != "running"
@@ -571,7 +694,8 @@ def test_myopic_is_allowed_and_only_rolling_is_refused(
 
 
 def test_the_unpriceable_refusal_reuses_the_validators_sentence_verbatim(
-        client, install_network):
+    client, install_network
+):
     """★ Bite: write the route's own sentence.
 
     Two sentences for one fact drift apart on the first change to the
@@ -592,18 +716,24 @@ def test_the_unpriceable_refusal_reuses_the_validators_sentence_verbatim(
     # from the test thread, which is a different context from the one the
     # client's requests resolve to — and the message depends only on which
     # assets cannot be priced.
-    issues = [i for i in _check_reserve_margin(
-                  _unpriceable_network(),
-                  SolverConfig(solver_name="highs", voll=VOLL,
-                               reserve_margin=0.15))
-              if i.code == "reserve_margin_unpriceable_assets"]
+    issues = [
+        i
+        for i in _check_reserve_margin(
+            _unpriceable_network(),
+            SolverConfig(solver_name="highs", voll=VOLL, reserve_margin=0.15),
+        )
+        if i.code == "reserve_margin_unpriceable_assets"
+    ]
     assert issues, "the fixture no longer trips the validator's own check"
     assert r.json()["detail"] == {
-        "error_kind": "unsupported_scope", "message": issues[0].message}
+        "error_kind": "unsupported_scope",
+        "message": issues[0].message,
+    }
 
 
 def test_the_ceiling_refusal_names_the_ceiling_and_spends_no_solves(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ A3 (spec §2.4, §4): the ceiling, on a fixture with a FINITE
     ``p_nom_max``.
 
@@ -633,8 +763,10 @@ def test_the_ceiling_refusal_names_the_ceiling_and_spends_no_solves(
 
 # ── ★ the 409 mesh, both directions ───────────────────────────────────────
 
+
 def test_409_mesh_covers_every_study_pair_and_the_solve_entrypoints(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ Bite: register ``margin_loop`` nowhere but its own route.
 
     The margin loop re-solves the foreground network once per iterate and
@@ -650,12 +782,13 @@ def test_409_mesh_covers_every_study_pair_and_the_solve_entrypoints(
 
     with _fake_running(st, "margin_loop"):
         assert client.post(LOOP_URL, json=body).status_code == 409
-        assert client.post("/api/results/coupling_loop",
-                           json=body).status_code == 409
+        assert client.post("/api/results/coupling_loop", json=body).status_code == 409
         assert client.post("/api/results/frontier", json={}).status_code == 409
         assert client.post("/api/results/mc", json={}).status_code == 409
-        assert client.post("/api/results/fmea_sweep",
-                           json={"scenarios": []}).status_code == 409
+        assert (
+            client.post("/api/results/fmea_sweep", json={"scenarios": []}).status_code
+            == 409
+        )
         rr = client.post("/api/simulation/run")
         assert rr.status_code == 409, rr.text
         assert "margin" in rr.json()["detail"]
@@ -693,8 +826,10 @@ def test_the_study_key_is_registered_in_the_shared_mesh_module(client):
 
 # ── ★ §2.2 — cap_mwh=None is mandatory ────────────────────────────────────
 
+
 def test_the_cap_is_never_passed_through_to_the_controller(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite (spec §2.2): pass ``cap_mwh=float(sysblk["cap_mwh"])`` instead
     of ``None``.
 
@@ -707,7 +842,7 @@ def test_the_cap_is_never_passed_through_to_the_controller(
     the real thing. ``None`` makes the test a genuine no-op, which is the only
     correct reading for a lever with no energy cap.
     """
-    stubs = _Stubs(lole_fn=lambda m: 9.0)          # never meets
+    stubs = _Stubs(lole_fn=lambda m: 9.0)  # never meets
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
@@ -718,14 +853,15 @@ def test_the_cap_is_never_passed_through_to_the_controller(
     assert body["solves_used"] == 3, body
     assert len(body["iterations"]) == 3, body
     assert all(row["cap_mwh"] is None for row in body["iterations"]), body
-    assert not (body["status"] == "unreachable"
-                and body["solves_used"] == 1), body
+    assert not (body["status"] == "unreachable" and body["solves_used"] == 1), body
 
 
 # ── ★ §2.1 — binding comes from the margin's own block ────────────────────
 
+
 def test_binding_is_read_from_the_margins_own_block(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: forward ``rep["target"]["binding"]``.
 
     That field is computed purely from the ENS caps and reads ``"voll"`` on
@@ -735,8 +871,7 @@ def test_binding_is_read_from_the_margins_own_block(
     where the margin demonstrably rebuilt the plan. Reading the margin's own
     per-period ``binding`` gives that pre-test real information.
     """
-    stubs = _Stubs(lole_fn=lambda m: 0.2 if m > 0.5 else 9.0,
-                   target_binding="voll")
+    stubs = _Stubs(lole_fn=lambda m: 0.2 if m > 0.5 else 9.0, target_binding="voll")
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
@@ -750,13 +885,16 @@ def test_binding_is_read_from_the_margins_own_block(
         expected = "system_cap" if m > stubs.m_tight else "voll"
         assert row["binding"] == expected, (m, row["binding"])
     assert any(r["binding"] == "system_cap" for r in rows), (
-        "no iterate ever bound on the margin — the fixture proves nothing")
+        "no iterate ever bound on the margin — the fixture proves nothing"
+    )
 
 
 # ── ★ §2.3 — the informed step ────────────────────────────────────────────
 
+
 def test_the_informed_step_reaches_a_binding_margin_in_one_solve(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ A2 (spec §2.3): a non-binding start reaches a binding margin in ONE
     solve.
 
@@ -789,12 +927,14 @@ def test_the_informed_step_reaches_a_binding_margin_in_one_solve(
     row = body["iterations"][0]
     assert row["binding"] == "system_cap", (
         "the first iterate did not bind — the step did not clear the "
-        "incumbent plan's own tight margin")
+        "incumbent plan's own tight margin"
+    )
     assert row["cost_eur"] > 1000.0, "the plan did not change"
 
 
 def test_the_starting_margin_is_the_minimum_over_periods(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: aggregate ``m_tight`` with ``max``.
 
     The constraint is installed PER PERIOD, so the first period to bind is
@@ -819,6 +959,7 @@ def test_the_starting_margin_is_the_minimum_over_periods(
     monkeypatch.setattr("services.adequacy.sweep._solve_once", _two_periods)
     import services.adequacy.mc as mc_mod
     import services.solver_service as solver_mod
+
     monkeypatch.setattr(mc_mod, "mc_adequacy", stubs.mc_adequacy)
     monkeypatch.setattr(solver_mod, "run_simulation", stubs.run_simulation)
     _setup(client, install_network, reserve_margin=0.05)
@@ -830,8 +971,10 @@ def test_the_starting_margin_is_the_minimum_over_periods(
 
 # ── ★ §2.5 — validation_failed is final for this lever ────────────────────
 
+
 def test_validation_failed_ends_the_search_when_the_margin_is_the_cause(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite (spec §2.5): leave ``validation_failed`` alone.
 
     An out-of-reach margin surfaces as ``validation_failed``, which
@@ -869,7 +1012,8 @@ def test_validation_failed_ends_the_search_when_the_margin_is_the_cause(
 
 
 def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Adequacy loops 04, F2 (GK A (26)): the at-ceiling iterate that is
     only NOT CONFIDENT leaves nothing stricter to try, exactly like a miss.
 
@@ -900,8 +1044,11 @@ def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve
     assert stubs.margins[-1] == pytest.approx(1.34)
     assert body["final"] is None, body
     assert body["nearest"] is not None, body
-    refused = [r for r in body["iterations"]
-               if "strictest reachable margin" in str(r.get("condition"))]
+    refused = [
+        r
+        for r in body["iterations"]
+        if "strictest reachable margin" in str(r.get("condition"))
+    ]
     assert len(refused) == 1, body["iterations"]
     for row in refused:
         assert "could not be confirmed to meet" in row["condition"], row
@@ -909,7 +1056,8 @@ def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve
 
 
 def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Adequacy loops 04, F3 (GK A (26)): ``not_confident`` with
     ``restore="final"`` still restores the user's OWN margin (``met`` is the
     only status that keeps a plan), leaves the solver config alone, and the
@@ -923,6 +1071,7 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.95, fail_above=2.0)
     _install_stubs(monkeypatch, stubs)
     import services.adequacy.mc as mc_mod
+
     plain = stubs.mc_adequacy
 
     def with_event(inputs, **kw):
@@ -954,14 +1103,17 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     for k in ("event_h", "settle_draws", "settle_reason"):
         assert body[k] == goal[k], (k, body)
     assert body["verdict"] == not_confident_copy(
-        nearest["mc"], 1.0,
+        nearest["mc"],
+        1.0,
         f"a reserve margin of {nearest['lever_value']:.1%}",
-        base_restored=True)
+        base_restored=True,
+    )
     assert "ran on a copy" in body["verdict"]
 
 
 def test_validation_failed_is_left_alone_when_the_margin_is_not_the_cause(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ The other half of §2.5's "only when".
 
     A validation failure that has nothing to do with the margin (a malformed
@@ -987,7 +1139,8 @@ def test_validation_failed_is_left_alone_when_the_margin_is_not_the_cause(
 
 
 def test_the_search_stops_at_the_schemas_own_margin_bound(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """The ordinary network has ``p_nom_max = inf``, so the fleet ceiling is
     ``+inf`` and the schema's ``le=5`` is the only bound left. The blind step
     walks ``m`` up by a factor of ~4 per iterate, so without this the loop
@@ -996,8 +1149,7 @@ def test_the_search_stops_at_the_schemas_own_margin_bound(
     """
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0)
     _install_stubs(monkeypatch, stubs)
-    _setup(client, install_network, network=_unbounded_network(),
-           reserve_margin=0.10)
+    _setup(client, install_network, network=_unbounded_network(), reserve_margin=0.10)
 
     _start(client, max_solves=6)
     body = _poll(client)
@@ -1005,8 +1157,8 @@ def test_the_search_stops_at_the_schemas_own_margin_bound(
     assert body["status"] == "unreachable", body
     assert stubs.margins, "nothing was solved at all"
     assert all(float(m) <= MAX_MARGIN + 1e-9 for m in stubs.margins), (
-        "a solve was attempted above the schema's own bound: "
-        f"{stubs.margins}")
+        f"a solve was attempted above the schema's own bound: {stubs.margins}"
+    )
     # The refused iterate is still REPORTED — the controller tried it, and a
     # row the user cannot see is a search step they cannot account for — but
     # it is reported as infeasible, naming the bound, having cost no solve.
@@ -1019,8 +1171,10 @@ def test_the_search_stops_at_the_schemas_own_margin_bound(
 
 # ── ★ §2.6 — the payload ──────────────────────────────────────────────────
 
+
 def test_no_payload_field_anywhere_carries_an_x_value(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite (spec §2.6): store the controller's rows unchanged.
 
     The controller's ``eps_permyriad`` is the substitution's ``x``, an
@@ -1030,7 +1184,7 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     all. Every row is translated to ``lever_value`` (a margin) before it is
     stored, and ``lever_star`` is the certified MARGIN.
     """
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)   # meets at once
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)  # meets at once
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
@@ -1042,15 +1196,29 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     assert body["lever"] == "reserve_margin"
     assert body["lever_unit"] == "%"
     assert body["lever_label"]
-    assert body["lever_star"] == pytest.approx(
-        stubs.m_tight * (1.0 + STEP_OVERSHOOT))
+    assert body["lever_star"] == pytest.approx(stubs.m_tight * (1.0 + STEP_OVERSHOOT))
     assert body["final"]["lever_value"] == pytest.approx(body["lever_star"])
     assert set(body["iterations"][0]) == {
-        "lever_value", "solve_status", "condition", "cost_eur", "ens_mwh",
-        "cap_mwh", "binding", "plateau", "mc"}
+        "lever_value",
+        "solve_status",
+        "condition",
+        "cost_eur",
+        "ens_mwh",
+        "cap_mwh",
+        "binding",
+        "plateau",
+        "mc",
+    }
 
-    forbidden_keys = {"eps_permyriad", "eps_star", "eps0", "x", "x0",
-                      "x_star", "ens_cap_permyriad"}
+    forbidden_keys = {
+        "eps_permyriad",
+        "eps_star",
+        "eps0",
+        "x",
+        "x0",
+        "x_star",
+        "ens_cap_permyriad",
+    }
     xs = [to_x(m) for m in stubs.margins]
 
     def _walk(node, path="body"):
@@ -1066,8 +1234,8 @@ def test_no_payload_field_anywhere_carries_an_x_value(
         elif isinstance(node, (int, float)):
             for x in xs:
                 assert abs(float(node) - x) > 1e-9, (
-                    f"{path} = {node} is the controller's x for margin "
-                    f"{to_margin(x):g}")
+                    f"{path} = {node} is the controller's x for margin {to_margin(x):g}"
+                )
 
     _walk(body)
     assert MC_WARNING_V1 in body["warning"]
@@ -1081,15 +1249,18 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     # about the call changed — but the explicitness is the point, and
     # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
     # statically over the source.
-    assert stubs.mc_kwargs == [{"draws": DRAWS, "seed": SEED,
-                                "max_draws": DRAWS, "stop_event": None}]
+    assert stubs.mc_kwargs == [
+        {"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}
+    ]
 
 
 # ── ★ restore ─────────────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("restore", ["final", "base"])
 def test_restore_writes_the_margin_and_never_touches_a_user_set_cap(
-        client, install_network, monkeypatch, restore):
+    client, install_network, monkeypatch, restore
+):
     """★ Bite: write ``ens_cap_permyriad`` on the ``final`` restore (the cap
     loop's line, copied).
 
@@ -1101,8 +1272,7 @@ def test_restore_writes_the_margin_and_never_touches_a_user_set_cap(
     """
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
     _install_stubs(monkeypatch, stubs)
-    _setup(client, install_network, reserve_margin=0.10,
-           ens_cap_permyriad=25.0)
+    _setup(client, install_network, reserve_margin=0.10, ens_cap_permyriad=25.0)
 
     _start(client, restore=restore, max_solves=2)
     body = _poll(client)
@@ -1113,7 +1283,8 @@ def test_restore_writes_the_margin_and_never_touches_a_user_set_cap(
 
     cfg = client.get("/api/simulation/solver_config").json()
     assert cfg["ens_cap_permyriad"] == pytest.approx(25.0), (
-        "the user's own energy cap was rewritten by a margin study")
+        "the user's own energy cap was rewritten by a margin study"
+    )
     if restore == "final":
         assert cfg["reserve_margin"] == pytest.approx(m_star)
     else:
@@ -1127,12 +1298,14 @@ def test_restore_writes_the_margin_and_never_touches_a_user_set_cap(
         assert getattr(closing, "ens_cap_permyriad") == pytest.approx(25.0)
         assert getattr(closing, "reserve_margin") == pytest.approx(m_star)
     # …and every iterate carried the user's cap too.
-    assert all(getattr(c, "ens_cap_permyriad") == pytest.approx(25.0)
-               for c in stubs.cfgs)
+    assert all(
+        getattr(c, "ens_cap_permyriad") == pytest.approx(25.0) for c in stubs.cfgs
+    )
 
 
 def test_a_met_verdict_names_both_standards_when_a_cap_was_also_set(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: reuse the cap loop's met copy.
 
     A margin run leaves a user-set ENS cap untouched throughout, so the
@@ -1141,8 +1314,7 @@ def test_a_met_verdict_names_both_standards_when_a_cap_was_also_set(
     """
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
     _install_stubs(monkeypatch, stubs)
-    _setup(client, install_network, reserve_margin=0.10,
-           ens_cap_permyriad=25.0)
+    _setup(client, install_network, reserve_margin=0.10, ens_cap_permyriad=25.0)
 
     _start(client, restore="final", max_solves=2)
     body = _poll(client)
@@ -1154,7 +1326,8 @@ def test_a_met_verdict_names_both_standards_when_a_cap_was_also_set(
 
 
 def test_a_met_verdict_without_a_cap_does_not_claim_two_standards(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
@@ -1169,8 +1342,10 @@ def test_a_met_verdict_without_a_cap_does_not_claim_two_standards(
 
 # ── ★ abort ───────────────────────────────────────────────────────────────
 
+
 def test_abort_stops_the_loop_and_needs_no_restore(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: make the abort route a no-op.
 
     An abort that does not reach the worker is worse than no button: the user
@@ -1186,7 +1361,7 @@ def test_abort_stops_the_loop_and_needs_no_restore(
     _start(client, max_solves=8)
     a = client.post(ABORT_URL)
     assert a.status_code == 200, a.text
-    assert client.post(ABORT_URL).status_code == 200      # idempotent
+    assert client.post(ABORT_URL).status_code == 200  # idempotent
 
     body = _poll(client)
     assert body["status"] == "aborted", body
@@ -1199,7 +1374,8 @@ def test_abort_stops_the_loop_and_needs_no_restore(
 
 
 def test_the_record_never_puts_its_thread_or_stop_event_on_the_wire(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
@@ -1210,9 +1386,11 @@ def test_the_record_never_puts_its_thread_or_stop_event_on_the_wire(
 
 # ══ §4 — acceptance ═══════════════════════════════════════════════════════
 
+
 @pytest.mark.slow
 def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
-        client, install_network):
+    client, install_network
+):
     """★ A1 (spec §4): the phase's whole claim, live.
 
     S17's shape, minimally: firm capacity that COVERS demand deterministically
@@ -1258,9 +1436,16 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     assert target > 1.0 / 32, "the derived target is under the resolution floor"
 
     # ── the cap loop: unreachable ──
-    r = client.post("/api/results/coupling_loop",
-                    json={"target_lole_h": target, "draws": 32, "seed": SEED,
-                          "max_solves": 3, "eps0": 100.0})
+    r = client.post(
+        "/api/results/coupling_loop",
+        json={
+            "target_lole_h": target,
+            "draws": 32,
+            "seed": SEED,
+            "max_solves": 3,
+            "eps0": 100.0,
+        },
+    )
     assert r.status_code == 200, r.text
     deadline = time.time() + 900
     while time.time() < deadline:
@@ -1270,11 +1455,14 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         time.sleep(0.1)
     assert cap["status"] == "unreachable", cap
     assert all(row["binding"] != "system_cap" for row in cap["iterations"]), (
-        "the cap DID bind on this fixture — it is not S17-shaped")
+        "the cap DID bind on this fixture — it is not S17-shaped"
+    )
 
     # ── the margin loop: met ──
-    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 32,
-                                    "seed": SEED, "max_solves": 3})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": target, "draws": 32, "seed": SEED, "max_solves": 3},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=900.0)
 
@@ -1285,14 +1473,17 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     assert body["error"] is None, body["error"]
     assert body["base_restored"] is True
     assert any(row["binding"] == "system_cap" for row in body["iterations"]), (
-        "no iterate ever bound on the margin")
+        "no iterate ever bound on the margin"
+    )
 
 
 # ── ★ the number the user is told to type ─────────────────────────────────
 
+
 @pytest.mark.parametrize("restore", ["base", "final"])
 def test_the_verdict_names_the_margin_the_panel_tells_you_to_type(
-        client, install_network, monkeypatch, restore):
+    client, install_network, monkeypatch, restore
+):
     """★ One certified margin, one number — not two.
 
     Found by RENDERING the panel, which no unit test had done: the verdict
@@ -1322,15 +1513,18 @@ def test_the_verdict_names_the_margin_the_panel_tells_you_to_type(
     assert m_star != float(f"{m_star:g}"), (
         "the fixture certified a margin that six significant figures already "
         f"round-trip ({m_star!r}) — this test cannot see the defect it exists "
-        "for; choose a margin with more digits")
+        "for; choose a margin with more digits"
+    )
     panel = format_lever_value(m_star)
     assert f"reserve_margin = {panel}" in body["verdict"], (
         "the verdict names a different number from the one the panel tells "
-        f"the user to type: verdict={body['verdict']!r} panel={panel!r}")
+        f"the user to type: verdict={body['verdict']!r} panel={panel!r}"
+    )
 
 
 def test_a_clamped_iterate_reports_the_margin_it_SOLVED(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ IEEE 39-bus review, F1 (SERIOUS). When the controller's blind step
     overshoots the fleet ceiling, `solve_at` clamps to `m_ceiling` and solves
     THERE — but the controller records the coordinate it asked for, and every
@@ -1368,7 +1562,8 @@ def test_a_clamped_iterate_reports_the_margin_it_SOLVED(
     # and the strictest margin actually solved IS the ceiling.
     assert stubs.margins and max(stubs.margins) == pytest.approx(ceiling), (
         f"no clamped solve in {stubs.margins!r} against ceiling {ceiling!r} — "
-        "this test cannot see the defect it exists for")
+        "this test cannot see the defect it exists for"
+    )
     solved = {round(m, 12) for m in stubs.margins}
 
     # Every margin on the wire is one that was solved, and none exceeds the
@@ -1389,8 +1584,10 @@ def test_a_clamped_iterate_reports_the_margin_it_SOLVED(
 
 # ── ★ B1 — the clamped iterate the search must not pay for twice ──────────
 
+
 def test_the_clamped_midpoint_is_never_solved_twice(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ B1 (IEEE 39-bus review, F5), the same repro as the F1 acceptance test
     above and the other half of its finding: when the search clamps at the
     fleet ceiling and that iterate MEETS, the refinement bisection asks for a
@@ -1422,7 +1619,8 @@ def test_the_clamped_midpoint_is_never_solved_twice(
     # it. This is the assertion that counts solves.
     assert len(at_ceiling) == 1, (
         f"the ceiling margin {ceiling!r} was solved {len(at_ceiling)} times: "
-        f"{stubs.margins!r}")
+        f"{stubs.margins!r}"
+    )
     assert body["solves_used"] == 2, body["iterations"]
 
     # The record says the same thing: no two iterates report one margin.
@@ -1435,6 +1633,7 @@ def test_the_clamped_midpoint_is_never_solved_twice(
 
 # ── ★ AA 21 — a cost that was not established reaches the row as None ─────
 
+
 class _NoCostStubs(_Stubs):
     """Every solve's report says its cost was not established."""
 
@@ -1442,14 +1641,17 @@ class _NoCostStubs(_Stubs):
         super().solve_once(cfg, n, lock, log_queue, sink)
         rep = sink.get("adequacy_report")
         if rep is not None:
-            rep["cost"].update(total_system_cost_eur=None,
-                               total_system_cost_reason="objective_not_finite")
+            rep["cost"].update(
+                total_system_cost_eur=None,
+                total_system_cost_reason="objective_not_finite",
+            )
 
 
 def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: `float()` the null cost (the run dies) or read it as 0.0."""
-    stubs = _NoCostStubs(lole_fn=lambda m: 9.0)          # never meets
+    stubs = _NoCostStubs(lole_fn=lambda m: 9.0)  # never meets
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
@@ -1465,29 +1667,35 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
 
 # ── DC 20 follow-up (b): the margin's mask refusal reaches each route by name ──
 
+
 def _refuse_mask(monkeypatch):
     from services.solver import adequacy as SA
 
     def refused(n, comp, P):
         raise SA.ReserveMarginError(
-            f"reserve margin: cannot read which {comp} are active in period {P}: stub")
+            f"reserve margin: cannot read which {comp} are active in period {P}: stub"
+        )
 
     monkeypatch.setattr(SA, "active_mask", refused)
 
 
 def test_the_loop_route_names_a_mask_the_margin_cannot_read(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     _setup(client, install_network)
     _refuse_mask(monkeypatch)
     r = client.post(LOOP_URL, json={"target_lole_h": 1.0})
     assert r.status_code == 422, r.text
-    assert "reserve margin: cannot read which generators are active in period ALL: stub" in (
-        r.json()["detail"])
+    assert (
+        "reserve margin: cannot read which generators are active in period ALL: stub"
+        in (r.json()["detail"])
+    )
     assert client.get(LOOP_URL).status_code == 204
 
 
 def test_preflight_names_a_mask_the_margin_cannot_read(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """GK A (61) B2: the validator used to drop any margin failure (`except Exception: return
     issues`), so preflight passed and the solve failed later. The named refusal is an error issue."""
     _setup(client, install_network, reserve_margin=0.2)
@@ -1496,11 +1704,13 @@ def test_preflight_names_a_mask_the_margin_cannot_read(
     codes = {i["code"]: i for i in out["issues"]}
     assert codes["reserve_margin_unreadable"]["severity"] == "error"
     assert codes["reserve_margin_unreadable"]["message"] == (
-        "reserve margin: cannot read which generators are active in period ALL: stub")
+        "reserve margin: cannot read which generators are active in period ALL: stub"
+    )
 
 
 def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """GK A (61) B2: `_margin_out_of_reach` used to read any margin failure as "within reach" (None),
     leaving the iterate's bare `validation_failed`, so the loop kept stepping and ended
     `budget_exhausted` ("raise max_solves"). The named refusal now ends the loop as failed, the
@@ -1513,7 +1723,8 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     def mask(n, comp, P):
         if state["refusing"]:
             raise SA.ReserveMarginError(
-                f"reserve margin: cannot read which {comp} are active in period {P}: stub")
+                f"reserve margin: cannot read which {comp} are active in period {P}: stub"
+            )
         return real(n, comp, P)
 
     stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 9.0, fail_above=-1.0)
@@ -1521,7 +1732,7 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
 
     def failing(cfg, n, lock, log_queue, sink):
         solve_once(cfg, n, lock, log_queue, sink)
-        state["refusing"] = True                  # the network turns unreadable after the start
+        state["refusing"] = True  # the network turns unreadable after the start
 
     stubs.solve_once = failing
     _install_stubs(monkeypatch, stubs)
@@ -1532,5 +1743,6 @@ def test_a_mask_the_margin_cannot_read_mid_loop_ends_it_by_name(
     body = _poll(client)
     assert body["status"] == "failed", body
     assert body["error"] == (
-        "reserve margin: cannot read which generators are active in period ALL: stub")
+        "reserve margin: cannot read which generators are active in period ALL: stub"
+    )
     assert body.get("advice") is None and "max_solves" not in body["verdict"], body

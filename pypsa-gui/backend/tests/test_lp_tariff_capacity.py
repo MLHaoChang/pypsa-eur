@@ -12,6 +12,7 @@ over settlement-interval means, at € × the year's represented hours / 8760.
 `per_kva_year` stays out of the LP. Rows equal the engine's bill on the solved
 dispatch; the gap is 0.
 """
+
 from __future__ import annotations
 
 import queue
@@ -25,27 +26,52 @@ from services.commercial import billing as B
 from services.commercial import lp_bindings as L
 from tests.fixtures.investment_case import edge_15min as F
 
-TOU = {"id": "energy", "kind": "energy", "unit": "per_kwh",
-       "periods": [{"name": "all", "rate": 0.10}]}
-CAP = {"id": "cap", "kind": "capacity", "unit": "per_kw_year",
-       "periods": [{"name": "all", "rate": 400.0}]}
-LEISTUNG = {"id": "lp", "kind": "capacity", "unit": "per_kw_year", "measured_on": "peak_import",
-            "periods": [{"name": "all", "rate": 400.0}]}
-KVA = {"id": "kva", "kind": "capacity", "unit": "per_kva_year",
-       "periods": [{"name": "all", "rate": 40.0}]}
+TOU = {
+    "id": "energy",
+    "kind": "energy",
+    "unit": "per_kwh",
+    "periods": [{"name": "all", "rate": 0.10}],
+}
+CAP = {
+    "id": "cap",
+    "kind": "capacity",
+    "unit": "per_kw_year",
+    "periods": [{"name": "all", "rate": 400.0}],
+}
+LEISTUNG = {
+    "id": "lp",
+    "kind": "capacity",
+    "unit": "per_kw_year",
+    "measured_on": "peak_import",
+    "periods": [{"name": "all", "rate": 400.0}],
+}
+KVA = {
+    "id": "kva",
+    "kind": "capacity",
+    "unit": "per_kva_year",
+    "periods": [{"name": "all", "rate": 40.0}],
+}
 
 
 def _tariff(*items):
-    return {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2029-01-01",
-            "items": [dict(i) for i in items]}
+    return {
+        "id": "t",
+        "name": "t",
+        "jurisdiction": "DE",
+        "valid_from": "2029-01-01",
+        "items": [dict(i) for i in items],
+    }
 
 
 def _site(extendable=True):
     n = F.build_edge_15min()
     n.generators.loc["grid_supply", "marginal_cost"] = 0.0
     if extendable:
-        n.links.loc["import", ["p_nom_extendable", "p_nom_max", "capital_cost"]] = \
-            [True, 120.0, 0.0]
+        n.links.loc["import", ["p_nom_extendable", "p_nom_max", "capital_cost"]] = [
+            True,
+            120.0,
+            0.0,
+        ]
     return n
 
 
@@ -59,8 +85,14 @@ def _solve(n, commercial, **cfg_kw):
 
     PyPSAService.set_network(n)
     cfg = SolverConfig(commercial=commercial, **cfg_kw)
-    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(),
-                                  queue.SimpleQueue(), state_update=lambda **kw: None)
+    status, cond = run_simulation(
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
     assert status in ("ok", "optimal"), (status, cond)
     return cfg
 
@@ -87,7 +119,7 @@ def test_capacity_items_are_neither_energy_prices_nor_demand_keys():
     f = applied.facts
     assert f["energy_items"] == ["energy"] and f["demand_items"] == []
     assert sorted(f["capacity_items"]) == ["cap", "lp"]
-    assert n.links_t.marginal_cost["import"].eq(100.0).all()     # the energy item only
+    assert n.links_t.marginal_cost["import"].eq(100.0).all()  # the energy item only
     spec = getattr(n, L.CAPACITY_SPEC_ATTR)
     assert spec["contracted"] == [{"item": "cap", "eur_per_mw_year": 400_000.0}]
     assert {k["year"] for k in spec["peaks"]} == {"2030"}
@@ -117,9 +149,10 @@ def test_contracted_capacity_on_an_extendable_poc_is_an_lp_term_and_equals_the_b
     bill = B.bill_site(n, commercial).per_period[None]
     assert rows["tariff_capacity"] == pytest.approx(bill.per_item["cap"], rel=1e-9)
     size = float(n.links.at["import", "p_nom_opt"])
-    assert size < 80.0                         # the capacity price makes the LP size it down
+    assert size < 80.0  # the capacity price makes the LP size it down
     assert rows["tariff_capacity"] == pytest.approx(
-        400_000.0 * size * 7 * 24 / 8760.0, rel=1e-9)
+        400_000.0 * size * 7 * 24 / 8760.0, rel=1e-9
+    )
 
 
 @pytest.mark.live_solve
@@ -145,7 +178,7 @@ def test_a_measured_peak_capacity_item_is_the_annual_peak_and_equals_the_bill():
     bill = B.bill_site(n, commercial).per_period[None]
     assert rows["tariff_capacity"] == pytest.approx(bill.per_item["lp"], rel=1e-9)
     (rec,) = n.meta[L.META_CAPACITY]["peaks"].values()
-    assert rec["peak_mw"] < 45.0                 # the evening peak is shaved by the BESS
+    assert rec["peak_mw"] < 45.0  # the evening peak is shaved by the BESS
 
 
 @pytest.mark.live_solve
@@ -153,21 +186,28 @@ def test_capacity_follows_the_active_periods_of_a_two_period_poc():
     n = _site()
     n.set_investment_periods([2030, 2040])
     n.investment_period_weightings["years"] = 10.0
-    n.investment_period_weightings["objective"] = 10.0     # undiscounted, consistent
-    n.links.loc["import", ["build_year", "lifetime"]] = [2030, 5]     # retired before 2040
+    n.investment_period_weightings["objective"] = 10.0  # undiscounted, consistent
+    n.links.loc["import", ["build_year", "lifetime"]] = [2030, 5]  # retired before 2040
     n.add("Carrier", "diesel")
-    n.add("Generator", "backup", bus="site", carrier="diesel", p_nom=100.0,
-          marginal_cost=500.0)
+    n.add(
+        "Generator",
+        "backup",
+        bus="site",
+        carrier="diesel",
+        p_nom=100.0,
+        marginal_cost=500.0,
+    )
     commercial = _commercial(TOU, CAP)
     cfg = _solve(n, commercial, multi_investment_periods=True)
     gap, rows = _rows(n, cfg)
     assert abs(gap) < 1e-6
     rec = n.meta[L.META_CAPACITY]["contracted"]["cap"]
     assert set(rec["eur_per_mw_by_period"]) == {"2030"}
-    bill = B.bill_site(n, commercial).per_period                    # the bill agrees
+    bill = B.bill_site(n, commercial).per_period  # the bill agrees
     size = float(n.links.at["import", "p_nom_opt"])
     assert bill[2030].per_item["cap"] == pytest.approx(
-        rec["eur_per_mw_by_period"]["2030"] * size, rel=1e-9)
+        rec["eur_per_mw_by_period"]["2030"] * size, rel=1e-9
+    )
     assert bill[2040].per_item["cap"] == 0.0
 
 
@@ -181,7 +221,10 @@ def test_a_capacity_rate_changed_after_the_solve_is_drift_and_an_old_recipe_is_n
     n = _site()
     commercial = _commercial(TOU, CAP)
     _solve(n, commercial)
-    assert "config_changed_since_solve" not in commercial_cost_terms(n, commercial)["flags"]
+    assert (
+        "config_changed_since_solve"
+        not in commercial_cost_terms(n, commercial)["flags"]
+    )
     edited = _commercial(TOU, {**CAP, "periods": [{"name": "all", "rate": 500.0}]})
     assert "config_changed_since_solve" in commercial_cost_terms(n, edited)["flags"]
     assert "config_changed_since_solve" in B.bill_site(n, edited).flags
@@ -192,7 +235,9 @@ def test_a_capacity_rate_changed_after_the_solve_is_drift_and_an_old_recipe_is_n
     assert {"tariff_capacity_not_established", "capacity_recipe_changed"} <= set(flags)
     assert "config_changed_since_solve" not in flags
     bill = B.bill_site(n, commercial).flags
-    assert "capacity_recipe_changed" in bill and "config_changed_since_solve" not in bill
+    assert (
+        "capacity_recipe_changed" in bill and "config_changed_since_solve" not in bill
+    )
 
 
 def test_a_capacity_priced_poc_needs_no_capital_cost_but_other_links_still_do():
@@ -202,7 +247,9 @@ def test_a_capacity_priced_poc_needs_no_capital_cost_but_other_links_still_do():
     def codes(commercial):
         n = _site()
         cfg = SolverConfig(commercial=commercial)
-        return {(i.code, i.name) for i in validate_for_run(n, cfg) if i.severity == "error"}
+        return {
+            (i.code, i.name) for i in validate_for_run(n, cfg) if i.severity == "error"
+        }
 
     assert ("link_no_capital_cost", "import") not in codes(_commercial(TOU, CAP))
     assert ("link_no_capital_cost", "import") in codes(_commercial(TOU))
@@ -214,7 +261,14 @@ def test_a_capacity_priced_poc_needs_no_capital_cost_but_other_links_still_do():
 
 def _backed_up(n):
     n.add("Carrier", "diesel")
-    n.add("Generator", "backup", bus="site", carrier="diesel", p_nom=100.0, marginal_cost=500.0)
+    n.add(
+        "Generator",
+        "backup",
+        bus="site",
+        carrier="diesel",
+        p_nom=100.0,
+        marginal_cost=500.0,
+    )
     return n
 
 
@@ -228,13 +282,23 @@ def test_the_bill_charges_the_periods_the_solve_charged_when_the_connection_open
     n.set_investment_periods([2030, 2040])
     n.investment_period_weightings["years"] = 10.0
     n.investment_period_weightings["objective"] = 10.0
-    commercial = _commercial(TOU, CAP, connection={
-        "kind": "firm", "import_cap_mw": 120.0, "available_from": "2035-01-01"})
+    commercial = _commercial(
+        TOU,
+        CAP,
+        connection={
+            "kind": "firm",
+            "import_cap_mw": 120.0,
+            "available_from": "2035-01-01",
+        },
+    )
     cfg = _solve(n, commercial, multi_investment_periods=True)
     gap, _rows_ = _rows(n, cfg)
     assert abs(gap) < 1e-6
-    rows = {p: a + b for lab, p, a, b in commercial_cost_terms(n, commercial)["items"]
-            if lab == "tariff_capacity"}
+    rows = {
+        p: a + b
+        for lab, p, a, b in commercial_cost_terms(n, commercial)["items"]
+        if lab == "tariff_capacity"
+    }
     bill = B.bill_site(n, commercial).per_period
     assert set(rows) == {2040}
     assert bill[2030].per_item["cap"] == 0.0
@@ -254,17 +318,34 @@ def test_on_a_flat_axis_contracted_capacity_accrues_over_the_whole_horizon():
     """#3 (convention): the DSO bills the contracted capacity from the start;
     `available_from` gates the flow, not the charge (rows = bill)."""
     n = _site()
-    commercial = _commercial(TOU, CAP, connection={
-        "kind": "firm", "import_cap_mw": 120.0, "available_from": "2030-01-09"})
+    commercial = _commercial(
+        TOU,
+        CAP,
+        connection={
+            "kind": "firm",
+            "import_cap_mw": 120.0,
+            "available_from": "2030-01-09",
+        },
+    )
     n.add("Carrier", "diesel")
-    n.add("Generator", "backup", bus="site", carrier="diesel", p_nom=100.0, marginal_cost=500.0)
+    n.add(
+        "Generator",
+        "backup",
+        bus="site",
+        carrier="diesel",
+        p_nom=100.0,
+        marginal_cost=500.0,
+    )
     cfg = _solve(n, commercial)
     gap, rows = _rows(n, cfg)
     assert abs(gap) < 1e-6
     size = float(n.links.at["import", "p_nom_opt"])
-    assert rows["tariff_capacity"] == pytest.approx(400_000.0 * size * 168 / 8760.0, rel=1e-9)
     assert rows["tariff_capacity"] == pytest.approx(
-        B.bill_site(n, commercial).per_period[None].per_item["cap"], rel=1e-9)
+        400_000.0 * size * 168 / 8760.0, rel=1e-9
+    )
+    assert rows["tariff_capacity"] == pytest.approx(
+        B.bill_site(n, commercial).per_period[None].per_item["cap"], rel=1e-9
+    )
 
 
 @pytest.mark.live_solve
@@ -299,12 +380,16 @@ def test_windowed_solves_refuse_only_capacity_terms_that_change_per_window():
     from models.commercial import CommercialConfig
 
     fixed = _site(extendable=False)
-    spec = L._capacity_spec(fixed, CommercialConfig.model_validate(_commercial(TOU, CAP)))
-    L.refuse_windowed_terms(None, None, "rolling", False, spec)          # allowed
+    spec = L._capacity_spec(
+        fixed, CommercialConfig.model_validate(_commercial(TOU, CAP))
+    )
+    L.refuse_windowed_terms(None, None, "rolling", False, spec)  # allowed
     ext = _site()
     spec = L._capacity_spec(ext, CommercialConfig.model_validate(_commercial(TOU, CAP)))
     with pytest.raises(L.CommercialBindingError):
         L.refuse_windowed_terms(None, None, "rolling", False, spec)
-    spec = L._capacity_spec(fixed, CommercialConfig.model_validate(_commercial(TOU, LEISTUNG)))
+    spec = L._capacity_spec(
+        fixed, CommercialConfig.model_validate(_commercial(TOU, LEISTUNG))
+    )
     with pytest.raises(L.CommercialBindingError):
         L.refuse_windowed_terms(None, None, "rolling", False, spec)

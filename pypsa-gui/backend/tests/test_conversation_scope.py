@@ -98,26 +98,31 @@ def test_generator_named_network_cannot_become_a_network_cost_request(
     assert "Network network" not in public_text(frames)
 
 
-def test_software_clarification_is_retained_only_after_checked_publication(solved, conversation, monkeypatch, tmp_path):
-    monkeypatch.setenv('PYPSAGUI_APP_DATA_DIR', str(tmp_path / 'app'))
-    frames, provider = conversation('Show cost for generator G1.')
-    clarified(frames, provider, 'cost_quantity_required')
-    native = next(payload for event, payload in frames if event == 'choice_request')
+def test_software_clarification_is_retained_only_after_checked_publication(
+    solved, conversation, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path / "app"))
+    frames, provider = conversation("Show cost for generator G1.")
+    clarified(frames, provider, "cost_quantity_required")
+    native = next(payload for event, payload in frames if event == "choice_request")
     from harness import session
     from services.pypsa_service import PyPSAService
     from harness import attention
+
     owner = session.get_session(conversation.sid).owner_user_id
     project = str(PyPSAService.get_active_context().project_uuid)
     rows, warnings = attention.project_records(owner, project, [])
     assert len(rows) == 2 and not warnings
-    question = next(r for r in rows if r['family'] == 'question')
-    gap = next(r for r in rows if r['family'] == 'source_gap')
-    assert question['tool_name'] == 'checked_clarification'
-    assert question['tool_use_id'] == native['tool_use_id']
-    assert question['question']['question'] == native['question']
-    assert question['evidence_available'] is False
-    assert gap['source_gap']['answer_id'] == approval(frames)['answer_id']
-    assert all(s['reason'] == 'cost_quantity_required' for s in gap['source_gap']['slots'])
+    question = next(r for r in rows if r["family"] == "question")
+    gap = next(r for r in rows if r["family"] == "source_gap")
+    assert question["tool_name"] == "checked_clarification"
+    assert question["tool_use_id"] == native["tool_use_id"]
+    assert question["question"]["question"] == native["question"]
+    assert question["evidence_available"] is False
+    assert gap["source_gap"]["answer_id"] == approval(frames)["answer_id"]
+    assert all(
+        s["reason"] == "cost_quantity_required" for s in gap["source_gap"]["slots"]
+    )
 
 
 def test_previous_run_is_latest_distinct_checked_run_not_latest_answer(
@@ -391,7 +396,9 @@ def test_window_followup_preserves_basis_and_metrics(solved, conversation):
     result = approval(frames)["receipt"]
     assert result["request_complete"]
     assert result["request_scope"]["cost_basis"] == scope(solved)["cost_basis"]
-    assert "€\u00a0130" in public_text(frames) and "€\u00a0230" not in public_text(frames)
+    assert "€\u00a0130" in public_text(frames) and "€\u00a0230" not in public_text(
+        frames
+    )
 
 
 def test_full_horizon_default_becomes_explicit_prior_window_on_followup(
@@ -435,7 +442,9 @@ def test_followup_cannot_certify_unsolved_changed_inputs(solved, conversation):
     solved.network.generators.at["G1", "p_nom"] = 30
     frames, _ = conversation("Show those results again.", {})
     assert approval(frames)["receipt"]["request_complete"] is False
-    assert "€\u00a0230" not in public_text(frames) and "€\u00a0260" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames) and "€\u00a0260" not in public_text(
+        frames
+    )
     frames, provider = conversation("Show those results again.")
     clarified(frames, provider, "conversation_scope_required")
 

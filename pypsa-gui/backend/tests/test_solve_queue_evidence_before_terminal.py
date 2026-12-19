@@ -10,6 +10,7 @@ The hook below records what any reader could see at the instant the
 evidence is written: the status must not be terminal yet, and the evidence
 must carry the final status the job is about to take.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -78,8 +79,11 @@ def failing_publish(monkeypatch):
         raise RuntimeError("evidence store down")
 
     monkeypatch.setattr(run_evidence, "publish_queue_run", hook)
-    monkeypatch.setattr(solve_job_store, "record_status",
-                        lambda job: recorded.append(job.status) or True)
+    monkeypatch.setattr(
+        solve_job_store,
+        "record_status",
+        lambda job: recorded.append(job.status) or True,
+    )
     sq.solve_queue.reset_for_tests()
     yield recorded
     sq.solve_queue.reset_for_tests()

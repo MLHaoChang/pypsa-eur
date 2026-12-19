@@ -13,6 +13,7 @@ It is safe here only because conftest pins PROJECTS_ROOT to a mkdtemp at import
 (conftest.py:57-58); the project is deleted again afterwards so a rerun does not
 inherit the previous run's state.
 """
+
 import re
 from pathlib import Path
 

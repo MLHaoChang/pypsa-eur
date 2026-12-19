@@ -6,6 +6,7 @@ S0.10 is the plan's case. The rest are the two situations the plan flagged as
 a test that only checks "user A sees A's data" passes on a single-user process
 where B never asked for anything.
 """
+
 from __future__ import annotations
 
 import pypsa
@@ -28,6 +29,7 @@ def _save(client, name: str, install_network, bus: str) -> None:
 
 
 # ── S0.10 ───────────────────────────────────────────────────────────────────
+
 
 def test_s0_10_two_sessions_read_their_own_active_project(
     client, other_org_client, install_network
@@ -77,7 +79,9 @@ def test_s0_10b_a_write_by_one_session_is_invisible_to_the_other(
     _save(client, "WriterProject", install_network, "W_BUS")
     _save(other_org_client, "ReaderProject", install_network, "R_BUS")
     assert client.post("/api/projects/WriterProject/activate").status_code == 200
-    assert other_org_client.post("/api/projects/ReaderProject/activate").status_code == 200
+    assert (
+        other_org_client.post("/api/projects/ReaderProject/activate").status_code == 200
+    )
 
     created = client.post(
         "/api/network/buses", json={"name": "ONLY_FOR_WRITER", "v_nom": 220.0}
@@ -93,6 +97,7 @@ def test_s0_10b_a_write_by_one_session_is_invisible_to_the_other(
 
 
 # ── The unbound "New Project" case ──────────────────────────────────────────
+
 
 def test_unbound_sessions_get_their_own_scratch_context(client, other_org_client):
     """
@@ -171,6 +176,7 @@ def test_activate_persists_the_pointer_to_the_database(
 
 # ── Revocation-in-between ───────────────────────────────────────────────────
 
+
 def test_pointer_is_rechecked_against_the_acl_on_every_request(
     client, other_org_client, install_network, _auth_db, project_row
 ):
@@ -195,7 +201,9 @@ def test_pointer_is_rechecked_against_the_acl_on_every_request(
     token_hash_of_b = None
     with session_local() as db:
         # The most recently created session belongs to the other-org client.
-        rows = db.scalars(select(SessionRow).order_by(SessionRow.expires_at.desc())).all()
+        rows = db.scalars(
+            select(SessionRow).order_by(SessionRow.expires_at.desc())
+        ).all()
         for candidate in rows:
             from db.models import User
 
@@ -227,6 +235,7 @@ def test_pointer_is_rechecked_against_the_acl_on_every_request(
 
 
 # ── Plural eviction protection ──────────────────────────────────────────────
+
 
 def test_every_session_active_project_is_protected_from_eviction(
     client, other_org_client, install_network
