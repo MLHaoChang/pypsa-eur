@@ -163,6 +163,8 @@ EXTRA_SOURCES = [
                 ],
                 "uncleared_row_count": 25,
                 "uncleared_applied": False,
+                "source_file": "tarievenblad-liander-elektriciteit-2026.xlsx",
+                "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6",
                 "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
             },
         },

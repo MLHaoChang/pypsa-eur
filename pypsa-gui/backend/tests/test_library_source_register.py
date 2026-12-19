@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -300,3 +301,63 @@ def test_update_candidate_leaves_pack_hashes_and_a_project_pin_unchanged(tmp_pat
     assert COMMITTED["regional_sources"] == before["regional_sources"]
     assert COMMITTED["common_items"] == before["common_items"]
     assert bundle_pins.read_pins(tmp_path) == before_pins
+
+
+# ── a scope that says "no consumer applies the uncleared rows" is a checked fact ──
+
+
+def _out_of_scope_refs(scope: dict, items: dict[str, dict]) -> list[str]:
+    """Every row reference to the scope's source that is not a cleared row.
+
+    An item cites the source when its meta.source_sha256 is the scope's or the file name
+    appears in a source_cells location; each such cell must name `'<sheet>' row <n>` inside
+    scope.cleared_rows ("<sheet>!<n>"). An unparsable reference is reported, never skipped.
+    """
+    cleared = set(scope["cleared_rows"])
+    bad = []
+    for name, raw in items.items():
+        meta = raw.get("meta") or {}
+        cells = (meta.get("source_cells") or {}).items()
+        cites = meta.get("source_sha256") == scope["source_sha256"] or any(
+            scope["source_file"] in str(c.get("location", "")) for _, c in cells
+        )
+        if not cites:
+            continue
+        for key, cell in cells:
+            loc = str(cell.get("location", ""))
+            if scope["source_file"] not in loc:
+                continue
+            m = re.search(r"'([^']+)' row (\d+)", loc)
+            if not m or f"{m.group(1)}!{m.group(2)}" not in cleared:
+                bad.append(f"{name}:{key}")
+    return bad
+
+
+def _common_items() -> dict[str, dict]:
+    base = ROOT / B.COMMON
+    return {
+        str(p.relative_to(base)): json.loads(p.read_text("utf-8"))
+        for p in sorted(base.rglob("*.json"))
+    }
+
+
+def test_every_uncleared_not_applied_scope_is_only_cited_inside_its_rows():
+    scoped = [
+        s["rights"]["scope"]
+        for s in COMMITTED["sources"]
+        if (s["rights"].get("scope") or {}).get("uncleared_applied") is False
+    ]
+    assert scoped, "the Liander scope states uncleared_applied false"
+    items = _common_items()
+    for scope in scoped:
+        assert _out_of_scope_refs(scope, items) == []
+        # the check bites: a row outside the scope, or an unparsable reference, fails it
+        liander = copy.deepcopy(items["tariff/nl-liander-2026-ms.json"])
+        liander["meta"]["source_cells"]["kw_max_per_month"]["location"] = (
+            f"{scope['source_file']} '2a Tarieven' row 62, 'kW max'"
+        )
+        liander["meta"]["source_cells"]["kwh_normaal"]["location"] = (
+            f"{scope['source_file']} some row"
+        )
+        bad = _out_of_scope_refs(scope, {"x": liander})
+        assert set(bad) == {"x:kw_max_per_month", "x:kwh_normaal"}

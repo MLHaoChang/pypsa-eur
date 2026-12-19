@@ -76,7 +76,7 @@
   ],
   "inputs": {
     ".scratch/gridspine-library-eu/source-register.json": "2ef73930117bfa8cae51eac78d1c310a05ebd41fbecc4b5e7031d143467e4948",
-    ".scratch/gridspine-library-research/terms/clearances.json": "fb43b6214383bfc688ee47a65d8ae7a6fbae44fb07d81dc3eb84184d01eacaf0",
+    ".scratch/gridspine-library-research/terms/clearances.json": "e2e8007a67fd4b5dcec169973b83f325303d7fa1264f429d94e533ff6bac43a4",
     "gridspine/templates/data/campus_assets.yaml": "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
   },
@@ -955,6 +955,8 @@
             "2a Tarieven!61"
           ],
           "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
+          "source_file": "tarievenblad-liander-elektriciteit-2026.xlsx",
+          "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6",
           "uncleared_applied": false,
           "uncleared_row_count": 25
         },
