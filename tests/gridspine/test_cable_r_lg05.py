@@ -831,3 +831,33 @@ def test_the_invest_pcc_table_names_the_basis_only_with_a_converted_cable(
     _assert_basis(pcc, basis, "pcc")
     if basis is None:
         assert _sha(pcc.to_csv(index=False).encode()) == MASTER_INVEST_PCC_SHA
+
+
+#: master 8c8610df's campus_freq_losses.csv for test_campus_island_frequency_driver's run.
+MASTER_FREQ_LOSSES_SHA = (
+    "c8ab2bf5c415cbd486e8980c403182e9fe5c6e8739f0c5a7edea4f3a612e96b5"
+)
+
+
+@pytest.mark.parametrize("basis", [None, "dc20_al"])
+def test_the_island_frequency_losses_name_the_basis_only_with_a_converted_cable(
+    tmp_path, basis
+):
+    """GK A R3: losses_mw is a load-flow result, so its table names the cable R basis."""
+    import pandas as pd
+
+    from gridspine.drivers import campus_study as D
+    from tests.gridspine.test_campus_island_frequency_driver import (
+        campus_spec as freq_spec,
+    )
+    from tests.gridspine.test_campus_island_frequency_driver import write_run
+
+    s = freq_spec()
+    if basis is not None:
+        s["campus"]["cables"]["CB1"]["r_basis"] = basis
+    run = write_run(tmp_path / "run", s)
+    D.island_frequency_campus(run)
+    _assert_basis(pd.read_csv(run / D.FREQ_LOSSES_CSV), basis, D.FREQ_LOSSES_CSV)
+    if basis is None:
+        assert _sha((run / D.FREQ_LOSSES_CSV).read_bytes()) == MASTER_FREQ_LOSSES_SHA
+    assert "cable_r_basis" not in pd.read_csv(run / D.FREQ_BRIDGE_CSV).columns

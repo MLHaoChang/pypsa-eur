@@ -512,7 +512,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
                                      should_stop=should_stop, tie_open=tie_open)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
-    for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, study.losses),
+    for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
 

@@ -339,3 +339,25 @@ def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(save
     assert f"{cs.ISLAND_STATIC_CSV['sc']} (columns differ from the contract)" in report["missing"]
     assert not any(cs.ISLAND_STATIC_CSV[n] in m for n in ("flow", "flow_units", "flow_bus", "flow_branch")
                    for m in report["missing"])
+
+
+def test_the_frequency_losses_naming_their_cable_r_basis_show_the_sentence(saved):
+    """LG-05 (GK A R3): losses_mw comes from a load flow, so the losses table passes the
+    basis through as ``cable_r_basis``; another frequency table with it stays off the contract."""
+    run = _run_dir(saved)
+    _freq(run)
+    _write(run, cs.FREQ_LOSSES_CSV, F.LOSSES_COLUMNS,
+           [_row(F.LOSSES_COLUMNS, period=0, hour=3, i4_viable=True, i4_reason="", dp_ac_mw=1.0,
+                 import_lossless_mw=0.5, losses_mw=0.02)])
+    plain = _tables(island_report(saved))
+    assert "cable_r_basis" not in plain["freq_losses"]
+    for fname in (cs.FREQ_LOSSES_CSV, cs.FREQ_BRIDGE_CSV):
+        path = run / fname
+        pd.read_csv(path).assign(cable_r_basis=CABLE_R_BASIS).to_csv(path, index=False)
+    report = island_report(saved)
+    tables = _tables(report)
+    losses = tables["freq_losses"]
+    assert losses["cable_r_basis"] == CABLE_R_BASIS
+    assert losses["columns"] == list(F.LOSSES_COLUMNS) and losses["rows"] == plain["freq_losses"]["rows"]
+    assert "freq_bridge" not in tables
+    assert f"{cs.FREQ_BRIDGE_CSV} (columns differ from the contract)" in report["missing"]

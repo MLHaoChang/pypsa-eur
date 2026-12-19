@@ -270,6 +270,7 @@ def _freq_tables(run_dir, missing) -> list:
     try:
         from gridspine.drivers import campus_study as cs
         from gridspine.static import frequency as F
+        from gridspine.static.cable_r import BASIS_COLUMN
     except ImportError:
         missing.append(FREQ_MISSING)
         return []
@@ -287,7 +288,9 @@ def _freq_tables(run_dir, missing) -> list:
         if not (run_dir / fname).is_file():
             missing.append(fname)
             continue
-        df = _read(run_dir / fname, columns, missing)
+        notes = {}   # LG-05 (GK A R3): the losses come from a load flow, which names its cable R basis
+        df = _read(run_dir / fname, columns, missing, notes,
+                   BASIS_COLUMN if fname == cs.FREQ_LOSSES_CSV else None)
         if df is None:
             continue
         key = fname.removeprefix("campus_freq_").removesuffix(".csv")
@@ -317,7 +320,10 @@ def _freq_tables(run_dir, missing) -> list:
         if "ok" in df.columns and "binding" in df.columns:
             df = df.astype({"ok": object})
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
-        tables.append(_table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency"))
+        table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
+        if BASIS_COLUMN in notes:  # only then, so a run without a library cable keeps its payload
+            table[BASIS_COLUMN] = notes[BASIS_COLUMN]
+        tables.append(table)
     return tables
 
 
