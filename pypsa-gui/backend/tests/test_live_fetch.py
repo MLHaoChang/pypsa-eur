@@ -1637,3 +1637,411 @@ def test_gk105_lf_only_head_cut_at_its_own_end(live, net, server):
     head = f"HTTP/1.1 200 OK\nContent-Type: application/pdf\nContent-Length: {len(body)}\n\n"
     _page(server, head.encode() + body)
     assert fetcher(live, net).fetch_page(*PAGE).body == body
+
+
+# --- W8: mutants.py survivors at d7fbdc94 ---
+
+
+def test_w8_concurrency_of_one_accepted():
+    assert lf.concurrency({lf.CONCURRENCY_ENV: "1"}) == 1
+
+
+def test_w8_only_the_charset_parameter_sets_the_charset():
+    assert lf._content_type(b"text/html; foo=utf-8") == ("text/html", None)
+
+
+@pytest.mark.parametrize(
+    "proxy,target",
+    [
+        ("http://proxy.internal", ("proxy.internal", 3128)),
+        ("http://proxy.internal/", ("proxy.internal", 3128)),
+        ("http://:3128", None),
+        ("http://proxy.internal:3128/#frag", None),
+    ],
+    ids=["default-port", "default-port-slash", "no-hostname", "fragment"],
+)
+def test_w8_proxy_target_default_port_and_refusals(proxy, target):
+    assert lf._proxy_target(proxy) == target
+
+
+def test_w8_injected_allowlist_is_the_one_used(live, net, server):
+    from dataclasses import replace
+
+    _page(server)
+    allow = replace(live["allow"], version="w8-injected")
+    fetcher(live, net, allowlist=allow).fetch_page(*PAGE)
+    assert rows(live, decision="allowed")[0].allowlist_version == "w8-injected"
+
+
+def test_w8_limits_default_to_the_environment(live):
+    env = {**live["env"], "PYPSA_GUI_LIVE_FETCH_DOC_BYTES": "1234"}
+    f = lf.Fetcher(live["ctx"], env=env, sessions=live["sessions"])
+    assert f.limits == lf.Limits(doc_bytes=1234)
+
+
+def test_w8_process_facts_default_to_the_running_process(
+    live, net, server, monkeypatch
+):
+    monkeypatch.setattr(
+        policy, "process_facts", lambda: policy.ProcessFacts("linux", 0, 0)
+    )
+    f = lf.Fetcher(
+        live["ctx"],
+        env=live["env"],
+        sessions=live["sessions"],
+        resolver=net.resolver,
+        dialer=net.dial,
+    )
+    _refused(lambda: f.fetch_page(*PAGE), policy.DISABLED, policy.KEY_ROOT)
+    assert net.resolved == []
+
+
+def test_w8_blank_proxy_setting_is_direct_mode(live, net, server):
+    _page(server)
+    doc = fetcher(live, net, env={**live["env"], lf.PROXY_ENV: "  "}).fetch_page(*PAGE)
+    row = rows(live, attempt_id=doc.attempt_id, decision="allowed")[0]
+    assert (row.egress_mode, row.proxy, row.pinned_ip) == ("direct", None, PUBLIC_V4)
+    assert [d[:2] for d in net.dialled] == [(PUBLIC_V4, 443)]
+
+
+def test_w8_process_refusal_is_made_at_k1(live, net, server):
+    facts = policy.ProcessFacts("linux", 0, 0)
+    refusal = _refused(
+        lambda: fetcher(live, net, facts=facts).fetch_page(*PAGE),
+        policy.DISABLED,
+        policy.KEY_ROOT,
+    )
+    assert refusal.detail == "off at K1"
+    assert rows(live, switch_key=policy.KEY_ROOT, detail="off at K1")
+
+
+def test_w8_refusal_log_line_names_the_switch_key_or_nothing(live, net, server, caplog):
+    with caplog.at_level(logging.INFO, logger=lf.__name__):
+        _refused(
+            lambda: fetcher(live, net).fetch_page("nope", "grid-tariff", {}),
+            policy.HOST_NOT_ALLOWED,
+        )
+        ledger.set_org_enabled(live["org"], False, live["sessions"])
+        _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED)
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith("live fetch refused")
+    ]
+    assert lines == [
+        f"live fetch refused at hop 0: {policy.HOST_NOT_ALLOWED} ",
+        f"live fetch refused at hop 0: {policy.DISABLED} {policy.KEY_ORG}",
+    ]
+
+
+def test_w8_refusal_row_hashes_the_query_with_the_audit_key(live, net, server):
+    _page(server)
+    url = f"https://{TSO}/files/a.pdf?token=w8secret"
+    f = fetcher(live, net)
+    f.fetch_page(*PAGE)
+    _refused(lambda: f.fetch_attachment(url), lf.UPSTREAM)
+    expected = ledger.redact_url(url, _fx.AUDIT_KEY.encode())
+    (attempt,) = rows(live, decision="attempt", hop=0, url=expected)
+    (refused,) = rows(live, decision="refused", attempt_id=attempt.attempt_id)
+    assert refused.url == expected and "?q=" in expected
+
+
+def test_w8_wall_clock_spent_exactly_at_the_deadline(live, net):
+    f = fetcher(live, net, clock=lambda: 5.0)
+    assert f._left(5.5) == 0.5
+    assert _refused(lambda: f._left(5.0), lf.TIMEOUT).detail == "wall clock"
+
+
+def test_w8_known_host_not_enabled_refused_by_fetch_page(live, net, server):
+    ledger.save_org_hosts(
+        live["ctx"], ["fixture-tso"], live["allow"], b"k" * 40, live["sessions"]
+    )
+    refusal = _refused(
+        lambda: fetcher(live, net).fetch_page(*PAGE), policy.HOST_NOT_ALLOWED
+    )
+    assert refusal.detail == "host id is not enabled" and net.resolved == []
+    assert rows(live, reason=policy.HOST_NOT_ALLOWED, template_id=PAGE[1])
+
+
+def test_w8_enabled_id_missing_from_the_allowlist_refused(
+    live, net, server, monkeypatch
+):
+    """Defence in depth: `load_org_hosts` already refuses ids the list lacks."""
+    load = ledger.load_org_hosts
+    monkeypatch.setattr(
+        ledger, "load_org_hosts", lambda *a: load(*a) | frozenset({"ghost"})
+    )
+    refusal = _refused(
+        lambda: fetcher(live, net).fetch_page("ghost", "grid-tariff", {}),
+        policy.HOST_NOT_ALLOWED,
+    )
+    assert refusal.detail == "host id is not enabled" and net.resolved == []
+
+
+def test_w8_attachment_before_a_page_is_a_programming_error(live, net, server):
+    with pytest.raises(RuntimeError, match="needs a page fetched first"):
+        fetcher(live, net).fetch_attachment(f"https://{TSO}/files/a.pdf")
+    assert net.resolved == [] and rows(live) == []
+
+
+def test_w8_template_id_only_on_the_first_hop(live, net, server):
+    _page(server, redirect(f"https://{TSO}/files/a.pdf"))
+    server.route(TSO, "/files/a.pdf", response())
+    fetcher(live, net).fetch_page(*PAGE)
+    attempts = rows(live, decision="attempt")
+    assert [(r.hop, r.template_id) for r in attempts] == [(0, PAGE[1]), (1, None)]
+
+
+def test_w8_resolver_thread_that_cannot_start_propagates(
+    live, net, server, monkeypatch
+):
+    def start(self):
+        raise RuntimeError("can't start new thread")
+
+    free = lf._RESOLVERS._value
+    monkeypatch.setattr(threading.Thread, "start", start)
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        fetcher(live, net).fetch_page(*PAGE)
+    monkeypatch.undo()
+    assert lf._RESOLVERS._value == free and net.dialled == []
+
+
+def test_w8_resolver_error_refused_as_resolve_failed(live, net, server, monkeypatch):
+    def fail(host):
+        raise socket.gaierror("no such name")
+
+    monkeypatch.setattr(net, "resolver", fail)
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    assert refusal.detail == "resolve failed" and net.dialled == []
+    assert rows(live, reason=lf.UPSTREAM, detail="resolve failed")
+
+
+def test_w8_duration_ms_from_the_clock(live, net, server):
+    now = [100.0]
+
+    def reply(tls):
+        now[0] += 0.25
+        tls.sendall(response())
+
+    _page(server, reply)
+    doc = fetcher(live, net, clock=lambda: now[0]).fetch_page(*PAGE)
+    (row,) = rows(live, attempt_id=doc.attempt_id, decision="allowed")
+    assert row.duration_ms == 250
+
+
+def test_w8_connect_never_falls_back_to_direct_on_a_bad_proxy(live, net):
+    env = {**live["env"], lf.PROXY_ENV: "https://proxy.internal:3128"}
+    f = fetcher(live, net, env=env)
+    refusal = _refused(lambda: f._connect(REG, None, time.monotonic() + 5), lf.UPSTREAM)
+    assert refusal.detail == "proxy setting is not http://host:port"
+    assert net.dialled == []
+
+
+def test_w8_dial_failure_detail_names_proxy_or_direct(live, net, server):
+    env = {**live["env"], lf.PROXY_ENV: "http://down.internal:3128"}
+    proxy = _refused(lambda: fetcher(live, net, env=env).fetch_page(*PAGE), lf.UPSTREAM)
+    assert proxy.detail == "proxy unreachable"
+
+    def refuse(*a):
+        raise ConnectionRefusedError("refused")
+
+    net.on_dial = refuse
+    direct = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    assert direct.detail == "connect failed"
+
+
+_W8_PROXY_ENV = {lf.PROXY_ENV: "http://proxy.internal:3128"}
+_W8_QUICK = lf.Limits(
+    connect_timeout=0.3,
+    read_timeout=0.3,
+    doc_wall=0.5,
+    fetch_wall=6,
+    doc_bytes=1000,
+    header_bytes=2048,
+    header_fields=20,
+)
+
+
+def test_w8_proxy_reply_over_the_cap_without_an_end_refused(live, net, server):
+    _page(server)
+    server.proxy_reply = b"HTTP/1.1 200 OK\r\nX: " + b"a" * 5000
+    refusal = _refused(
+        lambda: fetcher(
+            live, net, env={**live["env"], **_W8_PROXY_ENV}, limits=_W8_QUICK
+        ).fetch_page(*PAGE),
+        lf.TOO_LARGE,
+    )
+    assert refusal.detail == "proxy response headers" and server.requests == []
+
+
+def test_w8_proxy_closing_before_a_reply_refused(live, net, server):
+    peers = []
+
+    def half_closed(address, port, timeout):
+        mine, theirs = socket.socketpair()
+        theirs.shutdown(socket.SHUT_WR)  # reads the CONNECT, never answers
+        peers.append(theirs)
+        return mine
+
+    net.dial = half_closed
+    env = {**live["env"], **_W8_PROXY_ENV}
+    try:
+        refusal = _refused(
+            lambda: fetcher(live, net, env=env, limits=_W8_QUICK).fetch_page(*PAGE),
+            lf.UPSTREAM,
+        )
+    finally:
+        for p in peers:
+            p.close()
+    assert refusal.detail == "proxy closed the tunnel"
+
+
+def _w8_padded(prefix: bytes, size: int) -> bytes:
+    return prefix + b"a" * (size - len(prefix))
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [_w8_padded(b"HTTP/1.1 200 OK\r\nX: ", 2046) + b"\r\n", b"\r\n"],
+        _w8_padded(b"HTTP/1.1 200 OK\r\nX: ", 2048) + b"\r\n\r\n",
+        b"HTTP/1.1 200 OK" + b"\r\nX: y" * 20 + b"\r\n\r\n",
+    ],
+    ids=["read-at-the-byte-cap", "head-at-the-byte-cap", "head-at-the-field-cap"],
+)
+def test_w8_proxy_reply_at_the_caps_accepted(live, net, server, reply):
+    _page(server)
+    server.proxy_reply = reply
+    env = {**live["env"], **_W8_PROXY_ENV}
+    assert fetcher(live, net, env=env, limits=SMALL).fetch_page(*PAGE).body == PDF
+    assert len(server.requests) == 1
+
+
+class _ResetOnRecv(ssl.SSLSocket):
+    def recv(self, buflen=1024, flags=0):
+        raise ConnectionResetError("reset while reading")
+
+
+def test_w8_read_error_refused_as_read_failed(live, net, server, monkeypatch):
+    _page(server)
+    made = lf.Fetcher._tls_context
+
+    def context(self):
+        ctx = made(self)
+        ctx.sslsocket_class = _ResetOnRecv
+        return ctx
+
+    monkeypatch.setattr(lf.Fetcher, "_tls_context", context)
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    assert refusal.detail == "read failed"
+
+
+def test_w8_incomplete_head_over_the_cap_refused_by_h11(live, net, server):
+    _page(server, lambda tls: tls.sendall(b"HTTP/1.1 200 OK\r\nX: " + b"a" * 5000))
+    refusal = _refused(
+        lambda: fetcher(live, net, limits=SMALL).fetch_page(*PAGE), lf.TOO_LARGE
+    )
+    assert refusal.detail == "response headers"
+
+
+def test_w8_tls_handshake_timeout(live, net, server):
+    silent = socket.create_server(
+        ("127.0.0.1", 0)
+    )  # accepts in the backlog, never speaks
+
+    def dial(address, port, timeout):
+        return socket.create_connection(silent.getsockname(), timeout=timeout)
+
+    net.dial = dial
+    try:
+        refusal = _refused(
+            lambda: fetcher(live, net, limits=_W8_QUICK).fetch_page(*PAGE), lf.TIMEOUT
+        )
+    finally:
+        silent.close()
+    assert refusal.detail == "TLS handshake"
+
+
+def test_w8_informational_response_refused_as_such(live, net, server):
+    _page(server, b"HTTP/1.1 100 Continue\r\n\r\n" + response())
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    assert refusal.detail == "informational or upgrade response"
+
+
+def _w8_head_of(size: int) -> bytes:
+    raw = response(headers=("X-Pad: ",))
+    pad = size - raw.index(b"\r\n\r\n")
+    return response(headers=("X-Pad: " + "a" * pad,))
+
+
+def test_w8_response_head_at_the_byte_cap_accepted(live, net, server):
+    raw = _w8_head_of(SMALL.header_bytes)
+    assert raw.index(b"\r\n\r\n") == SMALL.header_bytes
+    _page(server, raw)
+    assert fetcher(live, net, limits=SMALL).fetch_page(*PAGE).body == PDF
+
+
+def test_w8_response_at_the_field_cap_accepted(live, net, server):
+    extra = tuple(f"X-{i}: v" for i in range(SMALL.header_fields - 3))
+    _page(server, response(headers=extra))  # + Content-Type, -Length, Connection
+    assert fetcher(live, net, limits=SMALL).fetch_page(*PAGE).body == PDF
+
+
+def test_w8_content_length_with_a_valid_chunked_body_refused(live, net, server):
+    head = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\n"
+        b"Content-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"
+    )
+    _page(server, head + b"%x\r\n%s\r\n0\r\n\r\n" % (len(PDF), PDF))
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    assert refusal.detail == "ambiguous body framing"
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [b"Content-Length: 5", b"Content-Length: 5"],
+        [b"Content-Length: 5, 5"],
+    ],
+)
+def test_w8_pinned_h11_folds_equal_content_lengths(lines):
+    """Why `_response` never sees two Content-Length values (h11 0.16)."""
+    conn = h11.Connection(h11.CLIENT)
+    conn.send(h11.Request(method="GET", target="/", headers=[("Host", "a.test")]))
+    conn.send(h11.EndOfMessage())
+    conn.receive_data(b"HTTP/1.1 200 OK\r\n" + b"\r\n".join(lines) + b"\r\n\r\n")
+    event = conn.next_event()
+    assert [v for n, v in event.headers if n == b"content-length"] == [b"5"]
+
+
+def test_w8_pinned_h11_never_makes_a_1xx_response():
+    """Why `response.status_code == 101` cannot hold for an `h11.Response`."""
+    for status in (100, 101, 199):
+        with pytest.raises(h11.LocalProtocolError):
+            h11.Response(status_code=status, headers=[])
+
+
+def test_w8_bad_gzip_refused_as_such(live, net, server):
+    _page(server, response(b"not a gzip stream", headers=("Content-Encoding: gzip",)))
+    caught = []
+
+    def run():  # a thread: a decode loop that never ends fails here, not hangs
+        try:
+            fetcher(live, net).fetch_page(*PAGE)
+        except Refused as exc:
+            caught.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(10)
+    assert not worker.is_alive(), "the gzip decode loop did not end"
+    (refusal,) = caught
+    assert refusal.reason == lf.ENCODING
+    assert (refusal.detail, refusal.decision) == ("bad gzip", "cut")
+
+
+def test_w8_truncated_gzip_refused(live, net, server):
+    body = gzip.compress(PDF)[:-8]  # the CRC and size trailer cut off
+    _page(server, response(body, headers=("Content-Encoding: gzip",)))
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.ENCODING)
+    assert (refusal.detail, refusal.decision) == ("truncated or stacked gzip", "cut")
