@@ -30,9 +30,16 @@ describe('ValueFlowsView', () => {
     const { container } = render(<ValueFlowsView payload={TWO_WAY} sankeyWidth={600} />)
     expect(screen.getByTestId('vf-conservation').getAttribute('data-status')).toBe('ok')
     const dev = screen.getByTestId('vf-row-developer')
-    expect(within(dev).getByText(/-800\.00|−800\.00/)).toBeTruthy()
+    expect(within(dev).getByText('-800')).toBeTruthy()
+    expect(dev.textContent).toContain('Developer')
+    expect(dev.textContent).not.toContain('(developer)')
+    // The app's disclosure: a button that opens the streams, no bare <details>.
+    expect(dev.querySelector('details')).toBeNull()
+    expect(screen.queryByTestId('vf-stream-developer-dr_availability')).toBeNull()
+    fireEvent.click(screen.getByTestId('vf-fold-developer'))
+    expect(screen.getByTestId('vf-fold-developer').getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByTestId('vf-stream-developer-dr_availability').textContent)
-      .toContain('300.00')
+      .toContain('300')
     // ui-modern 02 slice 6: the shared frame, the SVG action and a key for the node colours.
     const frame = screen.getByTestId('vf-flow')
     expect(frame.hasAttribute('data-chart-frame')).toBe(true)
@@ -85,7 +92,7 @@ describe('ValueFlowsView', () => {
     payload.periods[2040].by_participant.developer.net = -900
     render(<ValueFlowsView payload={payload} sankeyWidth={600} />)
     fireEvent.change(screen.getByLabelText(/Period/), { target: { value: '2040' } })
-    expect(within(screen.getByTestId('vf-row-developer')).getByText(/900\.00/)).toBeTruthy()
+    expect(within(screen.getByTestId('vf-row-developer')).getByText('-900')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
     expect(spy).toHaveBeenCalledWith('value_flows_2040.csv', expect.any(Array), expect.any(Array))
     spy.mockRestore()

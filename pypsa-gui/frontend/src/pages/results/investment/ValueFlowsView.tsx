@@ -4,14 +4,16 @@
 // is per period-year, unweighted, in the tariff's currency. A total the server
 // does not establish is shown as unavailable — never as a zero (ADR-0001).
 import { useRef, useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useUIStore } from '../../../store/uiStore'
 import { ResponsiveContainer, Sankey, Tooltip, Layer, Rectangle } from 'recharts'
 import type { ValueFlowsPayload } from '../../../api/commercial'
 import { useResultsFilter } from '../filterContext'
 import { displayName } from '../../../utils/displayName'
+import { signedMoney } from '../../../utils/money'
 import { downloadCSV, ChartFrame, ChartActions, ChartZero, UnavailableBlock, UnavailableCell } from '../shared'
 import {
-  conservationState, csvRows, CSV_HEADER, fmtAmount, participantRows, periodKeys, periodLabel,
+  conservationState, csvRows, CSV_HEADER, participantRows, periodKeys, periodLabel,
   sankeyData, streamLabel, type ConservationState, type SankeyNodeDatum,
 } from './valueFlows'
 
@@ -20,7 +22,7 @@ const INTERNAL = 'var(--color-info)'
 const EXTERNAL = 'var(--color-axis)'
 
 function Money({ v }: { v: number | null | undefined }) {
-  return v == null ? <UnavailableCell /> : <>{fmtAmount(v)}</>
+  return v == null ? <UnavailableCell /> : <>{signedMoney(v)}</>
 }
 
 export function ConservationChip({ state }: { state: ConservationState }) {
@@ -64,7 +66,7 @@ function SankeyTip({ active, payload }: {
   return (
     <div className="rounded border border-border bg-panel px-2 py-1 text-[11px]">
       <div>{displayName(d.source?.name ?? '')} → {displayName(d.target?.name ?? '')}</div>
-      <div>{streamLabel(d.stream)}: {fmtAmount(d.value)}</div>
+      <div>{streamLabel(d.stream)}: {signedMoney(d.value ?? 0)}</div>
     </div>
   )
 }
@@ -90,6 +92,21 @@ export function ValueFlowSankey({ period, width }: {
   )
   return width ? chart(width) : (
     <ResponsiveContainer width="100%" height={height}>{chart()}</ResponsiveContainer>
+  )
+}
+
+/** The app's disclosure: a button with aria-expanded and a chevron (not a bare browser triangle). */
+function StreamFold({ id, label, children }: { id: string; label: React.ReactNode; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div>
+      <button type="button" aria-expanded={open} data-testid={`vf-fold-${id}`}
+              className="flex items-center gap-1 text-left" onClick={() => setOpen(o => !o)}>
+        {open ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
+        {label}
+      </button>
+      {open && children}
+    </div>
   )
 }
 
@@ -122,10 +139,8 @@ export function ParticipantTable({ payload, periodKey }: {
           {rows.map(r => (
             <tr key={r.id} data-testid={`vf-row-${r.id}`}>
               <th scope="row" className="text-left font-normal align-top">
-                <details>
-                  <summary>
-                    {r.label}{r.internal ? '' : <span className="text-muted"> (external)</span>}
-                  </summary>
+                <StreamFold id={r.id}
+                            label={<>{r.label}{r.internal ? '' : <span className="text-muted"> (external)</span>}</>}>
                   <ul className="pl-3 text-muted">
                     {r.streams.map(s => (
                       <li key={s.stream} data-testid={`vf-stream-${r.id}-${s.stream}`}>
@@ -133,7 +148,7 @@ export function ParticipantTable({ payload, periodKey }: {
                       </li>
                     ))}
                   </ul>
-                </details>
+                </StreamFold>
               </th>
               <td className="text-right align-top"><Money v={r.paid} /></td>
               <td className="text-right align-top"><Money v={r.received} /></td>

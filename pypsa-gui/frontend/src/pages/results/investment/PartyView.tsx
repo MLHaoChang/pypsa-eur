@@ -7,8 +7,9 @@ import { useQuery } from '@tanstack/react-query'
 import { commercialApi, type DesignerContext } from '../../../api/commercial'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
+import { displayName } from '../../../utils/displayName'
 import { nk } from '../../../utils/queryKeys'
-import { signedMoney } from '../../../utils/money'
+import { signedChange } from '../../../utils/money'
 import { streamLabel } from '../../commercial/splitsModel'
 import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
@@ -78,12 +79,12 @@ export default function PartyView({ report, names = {}, items, scenarios }: {
   if (rows.length === 0) return null
   const ownerRaw = payloadOf(report, 'participants').owner
   const owner = typeof ownerRaw === 'string' ? ownerRaw : null
-  const nameOf = (id: string) => names[id] ?? id
+  const nameOf = (id: string) => displayName(names[id] ?? id)
   const row = rows.find(r => r.participant === chosen) ?? rows[0]
   const showOwner = owner !== null && chosen === owner
   const currency = reportCurrency(report)
   const lines = partyLineRows(report.cashflow_lines, row.participant, items)
-  const fmtSigned = (v: number) => signedMoney(roundedNpv(v), currency)
+  const fmtSigned = (v: number) => signedChange(roundedNpv(v), currency)
   const fix = partyReasonFix(row.reason)
   return (
     <section aria-labelledby="ic-party-view" className="space-y-1" data-testid="ic-party-view">

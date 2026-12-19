@@ -132,7 +132,7 @@ GRID_SUPPLY_FOR = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * 8760.0), 9)
 GRID_SUPPLY_MTTR_H = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * GRID_SUPPLY_SAIFI), 4)
 _GRID_SUPPLY_SOURCE = (
     "CEER-ECRB 7th Benchmarking Report on the Quality of Electricity and Gas "
-    "Supply (2022), Table 2-18: TSO SAIDI and SAIFI excluding exceptional "
+    "Supply (2022), Table 2-18, TSO SAIDI and SAIFI excluding exceptional "
     "events, 2011-2018, median year")
 
 
@@ -148,9 +148,9 @@ BESS_ROLE_LEDGER_ROW = {
 
 #: LG-13a (LG13A-GRIDRATE): SAIDI/SAIFI are customer-weighted service indices.
 _GRID_SUPPLY_PROXY_CAVEAT = (
-    "Screening proxy from a service index, not a forced rate: SAIDI and SAIFI "
-    "are customer-weighted, not one asset's forced-outage hours or repair "
-    "times.")
+    "This is a screening proxy from a service index, not a forced rate. SAIDI "
+    "and SAIFI are customer-weighted, not one asset's forced-outage hours or "
+    "repair times.")
 
 
 def grid_supply_outage_ledger() -> list[dict]:
@@ -158,10 +158,10 @@ def grid_supply_outage_ledger() -> list[dict]:
     def row(item, label, value, unit, field, how):
         return {"item": item, "label": label, "value": value, "unit": unit,
                 "source": "assumed",
-                "note": f"assumed: generic public data, not this site's: {how}; "
-                        f"{_GRID_SUPPLY_SOURCE}. {_GRID_SUPPLY_PROXY_CAVEAT} "
+                "note": f"Assumed from generic public data, not this site's. {how}. "
+                        f"Source: {_GRID_SUPPLY_SOURCE}. {_GRID_SUPPLY_PROXY_CAVEAT} "
                         "The PoC Link's own outage data "
-                        "is separate and not in these figures",
+                        "is separate and not in these figures.",
                 "section": "connection", "panel": None, "component": "Generator",
                 "entity": "grid_supply", "field": field}
     return [

@@ -65,7 +65,7 @@ describe('value-flow mappings', () => {
                                   by_stream: { dr_availability: null } }
     const rows = participantRows(TWO_WAY, period)
     expect(rows.map(r => r.id)).toEqual(['developer', 'dso', 'retailer'])
-    expect(rows[0].label).toBe('Developer (developer)')
+    expect(rows[0].label).toBe('Developer')
     expect(rows[1].net).toBeNull()
     expect(rows[1].streams).toEqual([{ stream: 'dr_availability', net: null }])
     expect(rows[2].internal).toBe(false)

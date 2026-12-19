@@ -7,7 +7,7 @@ import { partyScenariosApi, type PartyScenarioOmitted, type PartyScenarioRow } f
 import { Skeleton, useDelayedShow } from '../../../components/Skeleton'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
-import { signedMoney } from '../../../utils/money'
+import { signedChange } from '../../../utils/money'
 import { partyReasonWords, roundedNpv } from './PartyNpv'
 
 export const SCENARIOS_FAILED = 'The scenario figures could not be read. Try again in a moment.'
@@ -20,7 +20,7 @@ export function scenarioWords(r: PartyScenarioRow): string {
     case 'not_established': return partyReasonWords(r.reason)
     case 'not_run': return 'Not run yet.'
     case 'no_report': return 'Not run yet: its investment case has no result.'
-    case 'out_of_date': return `Out of date: ${sentence(r.message ?? 'its inputs changed since it was run')}`
+    case 'out_of_date': return `Out of date: ${sentence(r.message ?? 'its inputs changed since it was run')} Run it again to see its figure.`
     case 'not_comparable': return `Not comparable: ${sentence(r.message ?? 'it differs from the base')}`
     case 'party_missing': return 'This party is not in that scenario.'
     default: return 'Not established.'
@@ -42,7 +42,7 @@ export function PartyScenariosTable({ rows, currency, omitted = [], notRead = 0,
           <tr key={r.project_id ?? r.name} data-testid="ic-party-view-scenario" data-state={r.state}>
             <th scope="row" className="text-left font-normal">{r.name}</th>
             {r.state === 'figure' && r.npv !== null
-              ? <td className="text-right font-mono">{signedMoney(roundedNpv(r.npv), currency)}</td>
+              ? <td className="text-right font-mono">{signedChange(roundedNpv(r.npv), currency)}</td>
               : <td className="text-muted whitespace-normal">{scenarioWords(r)}</td>}
           </tr>))}
         </tbody>
