@@ -141,6 +141,14 @@ idna==3.17           # L4 live fetch (`services/library/live_fetch_policy.py`,
                      # SCU 05): UTS-46 host canonicalising, unguarded. Already
                      # in the bundle under httpx; pinned because the policy
                      # imports it by name (GK B (104) B2). From pixi.lock.
+h11==0.16.0          # L4 live fetch wire (`services/library/live_fetch.py`,
+                     # SCU 05 PR4b1): HTTP/1.1 framing over the stdlib socket
+                     # and ssl, unguarded. Already in the bundle under httpx;
+                     # pinned because the fetcher imports it by name (GK B
+                     # (104) B2). Without it the fetch core fails to import.
+certifi==2026.5.20   # L4 live fetch wire: the CA bundle TLS verifies against,
+                     # unguarded. Already in the bundle under httpx; pinned
+                     # because the fetcher imports it by name. From pixi.lock.
 python-docx==1.2.0   # decision-study report DOCX (`services/study/
                      # render_docx.py`), unguarded: without it the report
                      # download 500s in the frozen app. Version from the

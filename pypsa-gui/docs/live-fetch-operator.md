@@ -63,4 +63,4 @@ The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_<NAME>`:
 | `REDIRECTS` | 3 |
 | `CONCURRENCY` | 4 per process |
 
-The model never sets them.
+The model never sets them. Every value must be a positive finite number, `REDIRECTS` is at most 3, and `DOC_BYTES` is at most the parser's smallest input cap (10 MB); the fetch core refuses to start otherwise.
