@@ -150,6 +150,28 @@
         }
       },
       "automatic_import_approved": false
+    },
+    "NL-LIANDER-2026-MS": {
+      "owner_clearance": {
+        "decision": "common",
+        "date": "2026-12-19",
+        "by": "owner, relayed by coordinator (LG08-LIANDER (A))",
+        "note": "Limited to rows 58-61 of sheet '2a Tarieven' (block 'Afnemers MS (1-20 kV)') of the ACM Tarievenblad Liander elektriciteit 2026 (sha256 ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6), under the same ACM re-use basis as EU-C09 (government works may be copied and published unless marked protected). The rest of the workbook is not cleared.",
+        "scope": {
+          "cleared_rows": [
+            "2a Tarieven!58",
+            "2a Tarieven!59",
+            "2a Tarieven!60",
+            "2a Tarieven!61"
+          ],
+          "uncleared_row_count": 25,
+          "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
+          "uncleared_applied": false,
+          "source_file": "tarievenblad-liander-elektriciteit-2026.xlsx",
+          "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6"
+        }
+      },
+      "automatic_import_approved": false
     }
   }
 }

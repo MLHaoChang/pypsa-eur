@@ -1,6 +1,6 @@
 {
   "alias_note": "PR #491 keys appear only as aliases (prior_source_ids). No PR #524 identifier exists on master; none is invented. Counts are never summed across the two.",
-  "audited_master": "e3cfcef63d30aa3d68006f6fb6d2c0fe3f557d1e",
+  "audited_master": "d395a39bcb36a2d9e053b2f9519872ff9888395e",
   "clearances_without_a_research_record": [
     "EU-C02",
     "cost_dea_energy_transport",
@@ -50,6 +50,14 @@
       "unsupported_fields": 0
     },
     {
+      "completeness": "complete",
+      "item": "tariff/nl-liander-2026-ms",
+      "meta_source": "Autoriteit Consument en Markt (ACM), Tarievenblad Liander elektriciteit 2026 (Bijlage 2a bij Tarievenbesluit Elektriciteit 2026 Liander, ACM/UIT/661929)",
+      "pinned_hash": "a0ee7c044e83eb8df09cca97062739bbc97a3f8f5d94b61872904c2bae71c2d3",
+      "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6",
+      "unsupported_fields": 0
+    },
+    {
       "completeness": "partial",
       "item": "tariff/nl-tennet-2026-ehs",
       "meta_source": "Autoriteit Consument en Markt (ACM), Tarievenbesluit TenneT 2026",
@@ -68,7 +76,7 @@
   ],
   "inputs": {
     ".scratch/gridspine-library-eu/source-register.json": "2ef73930117bfa8cae51eac78d1c310a05ebd41fbecc4b5e7031d143467e4948",
-    ".scratch/gridspine-library-research/terms/clearances.json": "5f4dd127fba34be6710477e890eda9e7623e20506730ccce78eac603f4e430c6",
+    ".scratch/gridspine-library-research/terms/clearances.json": "e2e8007a67fd4b5dcec169973b83f325303d7fa1264f429d94e533ff6bac43a4",
     "gridspine/templates/data/campus_assets.yaml": "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
   },
@@ -915,6 +923,48 @@
       },
       "source_id": "NL-DSO",
       "title": "Liander 2026 large-business connection/transport schedule"
+    },
+    {
+      "admission": "common_shipped_partial",
+      "alias_origin": null,
+      "aliases": [],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/library/common.py::nl-liander-2026-ms",
+          "note": "Complete network-tariff bill for Liander MS (contracted 136-2000 kW); scope limited to the four cleared rows. Eligibility is data only; enforcement is a follow-up issue.",
+          "status": "approved_apply",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_common_tariff.py"
+          ]
+        }
+      ],
+      "origin": "native",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [],
+      "rights": {
+        "clearance_keys": [
+          "NL-LIANDER-2026-MS"
+        ],
+        "dated": "2026-12-19",
+        "record": "common",
+        "scope": {
+          "cleared_rows": [
+            "2a Tarieven!58",
+            "2a Tarieven!59",
+            "2a Tarieven!60",
+            "2a Tarieven!61"
+          ],
+          "review": ".scratch/library-gap-implementation/research/lg08-eu-tariff-pilot.md",
+          "source_file": "tarievenblad-liander-elektriciteit-2026.xlsx",
+          "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6",
+          "uncleared_applied": false,
+          "uncleared_row_count": 25
+        },
+        "stated": null
+      },
+      "source_id": "NL-DSO-LIANDER-2026-MS",
+      "title": "ACM Tarievenblad Liander elektriciteit 2026, MS rows 58-61"
     },
     {
       "admission": "common_shipped",

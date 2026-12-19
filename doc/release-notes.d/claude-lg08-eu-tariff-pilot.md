@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Add a complete Library tariff for Liander 2026 at MS (1-20 kV, contracted 136-2,000 kW): fixed charge, contracted capacity, monthly quarter-hour peak and energy, from the ACM tariff sheet (network tariff only; energy tax, VAT, metering and the connection service are excluded and stated in the item).
