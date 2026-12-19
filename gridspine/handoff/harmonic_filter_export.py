@@ -74,11 +74,8 @@ def _finite(name: str, what: str, v, *, positive=False, allow_zero=False) -> flo
 
 
 def _field(rec, key: str, where: str):
-    """``rec[key]``, or a ContractError naming ``where`` and the field when the record lacks it."""
-    if not isinstance(rec, Mapping):
-        raise ContractError(
-            f"harmonic filter export: {where} is not a record ({rec!r})"
-        )
+    """``rec[key]`` of a record (a Mapping, checked by the caller), or a ContractError naming ``where`` and
+    the field when the record lacks it."""
     if key not in rec or rec[key] is None:
         raise ContractError(f"harmonic filter export: {where} has no {key}")
     return rec[key]
