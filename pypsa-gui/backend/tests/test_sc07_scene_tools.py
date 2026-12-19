@@ -652,10 +652,10 @@ class _DenySession:
         return self._decision
 
 
-def _decide(args, decision="deny"):
+def _decide(args, decision="deny", tool_name="site_scene_apply"):
     """The real confirm path (harness.confirm), driven to its end."""
     gen = confirm._confirm_destructive_tool(
-        _DenySession(decision), tool_use_id="tu-1", tool_name="site_scene_apply",
+        _DenySession(decision), tool_use_id="tu-1", tool_name=tool_name,
         args=args, tier="write", tool_results_collector=[], guided=True,
     )
     frames = []
@@ -686,7 +686,7 @@ def test_deny_cancels_the_cards_preview_and_resume_offers_nothing(geo):
 
 
 @pytest.mark.parametrize("how", ["applied", "cancelled", "expired"])
-def test_deny_after_apply_cancel_or_expiry_is_a_no_op(geo, how):
+def test_deny_after_apply_cancel_or_expiry_is_a_no_op(geo, how, monkeypatch):
     prep = _prepare()
     if how == "applied":
         chat_tools.site_scene_apply(**_apply_args(prep))
@@ -697,10 +697,18 @@ def test_deny_after_apply_cancel_or_expiry_is_a_no_op(geo, how):
             e["expires"] = e["created"] = 0  # past its TTL
         proposals._evict(time.monotonic() + 10**6)
     before = None if how == "expired" else _status(prep)
+    seen = []
+    real = chat.cancel
+    monkeypatch.setattr(chat, "cancel", lambda *a, **k: seen.append(real(*a, **k)) or seen[-1])
+    entries = dict(proposals._entries)
     frames, approved = _decide(_apply_args(prep))
     assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
+    assert len(seen) == 1 and seen[0]["changed"] is False
+    assert proposals._entries == entries  # nothing resurrected, nothing relabelled
     if before is not None:
         assert _status(prep) == before
+    else:
+        assert seen[0]["status"] == "not_found"
 
 
 def test_deny_never_cancels_another_owners_preview(geo):
@@ -729,3 +737,12 @@ def test_only_a_deny_cancels(geo, decision):
     prep = _prepare()
     _decide(_apply_args(prep), decision)
     assert _status(prep) == "ready"
+
+
+def test_a_deny_of_another_tool_never_cancels_a_preview(geo, monkeypatch):
+    prep = _prepare()
+    calls = []
+    monkeypatch.setattr(chat, "cancel", lambda *a, **k: calls.append(a))
+    frames, approved = _decide(_apply_args(prep), tool_name="site_scene_cancel")
+    assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
+    assert calls == [] and _status(prep) == "ready"
