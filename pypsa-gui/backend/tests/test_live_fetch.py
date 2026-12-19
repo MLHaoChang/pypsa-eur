@@ -883,14 +883,14 @@ def test_aud_refusal_write_fails_still_refuses(live, net, server, monkeypatch):
 
 def test_aud_04_signed_query_hashed_in_rows_and_logs(live, net, server, caplog):
     secret = "SIGsecret123"
-    target = page_target() + f"?q={secret}"
+    target = page_target() + "?q=all"
     server.route(REG, target, redirect(f"https://{TSO}/files/a.pdf?token={secret}"))
     server.route(TSO, f"/files/a.pdf?token={secret}", response())
     with caplog.at_level(logging.INFO, logger=lf.__name__):
         doc = fetcher(live, net).fetch_page(
             "fixture-regulator",
             "grid-tariff",
-            {"year": 2026, "grid": "lv", "q": secret},
+            {"year": 2026, "grid": "lv", "q": "all"},
         )
         lf.logger.info("fetched %s", f"https://{TSO}/files/a.pdf?token={secret}")
     found = rows(live)
@@ -898,7 +898,7 @@ def test_aud_04_signed_query_hashed_in_rows_and_logs(live, net, server, caplog):
     assert all("?q=" in r.url for r in found if r.decision != "refused")
     assert doc.url.startswith(f"https://{TSO}/files/a.pdf?q=") and secret not in doc.url
     assert secret not in caplog.text and "?q=" in caplog.text
-    assert secret in (found[0].params_json or "")  # server-made typed params, plan §8
+    assert '"q": "all"' in (found[0].params_json or "")  # server-made typed params, plan §8
 
 
 def test_aud_05_no_body_header_value_or_credential_in_any_row(live, net, server):

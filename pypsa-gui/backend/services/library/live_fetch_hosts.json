@@ -1,5 +1,5 @@
 {
-  "version": "fixture-2026-12-18.1",
+  "version": "fixture-2026-12-19.1",
   "note": "Fixture hosts only (reserved .test names that never resolve), so live fetch is inert in production. Real hosts come in a reviewed PR (security plan §14).",
   "hosts": [
     {
@@ -15,7 +15,7 @@
           "params": {
             "year": {"type": "int", "min": 2000, "max": 2100},
             "grid": {"type": "enum", "values": ["lv", "mv", "hv"]},
-            "q": {"type": "text", "optional": true},
+            "q": {"type": "enum", "values": ["all", "a/b?c#d&e=f"], "optional": true},
             "from": {"type": "date", "optional": true}
           }
         },

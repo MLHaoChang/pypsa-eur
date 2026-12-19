@@ -161,6 +161,7 @@ def test_url_host_not_enabled_for_the_org_refused():
         {"year": 2026, "grid": "lv", "q": "x" * 65},
         {"year": 2026, "grid": "lv", "q": "a\nb"},
         {"year": 2026, "grid": "lv", "q": ""},
+        {"year": 2026, "grid": "lv", "q": "free text"},
         {"year": 2026},
         {"year": 2026, "grid": "lv", "extra": 1},
     ],
@@ -174,6 +175,7 @@ def test_url_host_not_enabled_for_the_org_refused():
         "T-URL-18-text-long",
         "T-URL-18-text-control",
         "T-URL-18-text-empty",
+        "T-URL-18-text-not-in-enum",
         "T-URL-18-missing",
         "T-URL-18-unknown",
     ],
@@ -246,6 +248,15 @@ def _write(tmp_path, **entry):
         {"prefixes": ["d/"]},
         {"prefixes": ["/d"]},
         {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "text"}}}}},
+        {
+            "templates": {
+                "t": {
+                    "path": "/d/a",
+                    "query": ["x"],
+                    "params": {"x": {"type": "text", "optional": True}},
+                }
+            }
+        },
         {"templates": {"t": {"path": "/d/{x}", "params": {}}}},
         {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "regex"}}}}},
         {"templates": {"t": {"path": "/e/{x}", "params": {"x": {"type": "int"}}}}},
@@ -258,6 +269,7 @@ def _write(tmp_path, **entry):
         "prefix-relative",
         "prefix-open",
         "text-in-path",
+        "text-in-query",
         "slot-without-param",
         "unknown-type",
         "outside-prefix",
@@ -749,7 +761,7 @@ _TYPED = policy.Host(
             {
                 "n": {"type": "int", "min": 0, "max": 5},
                 "w": {"type": "date", "optional": True},
-                "s": {"type": "text", "optional": True},
+                "s": {"type": "enum", "values": ["a"], "optional": True},
             },
         )
     },
@@ -773,8 +785,8 @@ _TYPED = policy.Host(
         "bool-false",
         "date-int",
         "date-none",
-        "text-int",
-        "text-list",
+        "enum-int",
+        "enum-list",
         "over-max",
         "under-min",
     ],
@@ -785,11 +797,21 @@ def test_typed_params_refuse_the_wrong_python_type(params):
     assert info.value.reason == policy.URL_REFUSED
 
 
+def test_no_free_text_type_reaches_a_url_or_params():
+    """SCU05-TEXT: a template built around load_allowlist still refuses text."""
+    host = policy.Host(
+        "t", "t.fixture.test", "DE", "T", ("/d/",),
+        {"x": policy.Template("x", "/d/a", ("s",), {"s": {"type": "text"}})},
+    )
+    assert "text" not in policy._PARAM_TYPES
+    with pytest.raises(Refused) as info:
+        policy.build_url(host, "x", {"s": "anything"})
+    assert info.value.reason == policy.URL_REFUSED
+
+
 def test_typed_params_accept_their_bounds():
     assert policy.build_url(_TYPED, "x", {"n": 0}).endswith("/d/0")
-    assert policy.build_url(_TYPED, "x", {"n": 5, "s": "a" * 64}).endswith(
-        "/d/5?s=" + "a" * 64
-    )
+    assert policy.build_url(_TYPED, "x", {"n": 5, "s": "a"}).endswith("/d/5?s=a")
     assert policy.build_url(
         ALLOW.hosts[PAGE[0]], PAGE[1], {"year": 2000, "grid": "lv"}
     ).endswith("/2000/lv.pdf")
