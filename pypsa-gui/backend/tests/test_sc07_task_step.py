@@ -554,35 +554,66 @@ BRIEF = {
 }
 
 
-def denied_at_the_card(session, monkeypatch, request_id="scene-deny"):
-    """A brief plan driven to its apply card, and the card denied."""
-    task = plan(request_id=request_id, brief=BRIEF)
+def deny(session, monkeypatch, args):
+    """The user denies the apply card, through the real loop and confirmation gate; the task lock
+    is free while the card waits (GK B P3)."""
+    import threading
+
+    free = []
+    real = session.wait_for_decision
+
+    def wait(token):
+        probe = threading.Thread(target=lambda: free.append(tasks._LOCK.acquire(blocking=False)
+                                                            and (tasks._LOCK.release() or True)))
+        probe.start()
+        probe.join()
+        return "deny"
+
+    monkeypatch.setattr(session, "wait_for_decision", wait)
+    results = []
+    list(chat_service._dispatch_real_tool_call(
+        session, {"id": f"call-deny-{len(results)}", "name": "site_scene_apply", "input": args}, results))
+    monkeypatch.setattr(session, "wait_for_decision", real)
+    assert free == [True] and results[-1]["is_error"]
+
+
+def denied_at_the_card(session, monkeypatch, request_id="scene-deny", brief=BRIEF):
+    """A plan driven to its apply card, and the card denied."""
+    task = plan(request_id=request_id, brief=brief)
     args = prepared(session, monkeypatch)
-    tasks.continue_at_card(session, task["task_id"])
-    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "deny")
-    assert asked and results[-1]["is_error"]
+    if brief:
+        tasks.continue_at_card(session, task["task_id"])
+    deny(session, monkeypatch, args)
     return task["task_id"], args
+
+
+def status_of(args):
+    return chat_tools.site_scene_read("campus", args["proposal_id"])["proposal"]["status"]
 
 
 def test_a_denied_apply_card_reopens_the_plans_prepare_step(geo, session, monkeypatch, spy):
     task_id, args = denied_at_the_card(session, monkeypatch)
-    assert chat_tools.site_scene_read("campus", args["proposal_id"])["proposal"]["status"] == "cancelled"  # issue 11
+    assert status_of(args) == "cancelled"  # issue 11
     task = tasks._read(task_id)[1]
     prep, apply = (step(session, name, task_id) for name in ("prep", "apply"))
     assert prep["status"] == apply["status"] == "pending"
-    assert "result" not in prep and prep["reopened"] == "apply_card_denied"
+    assert "result" not in prep and "attempt_id" not in prep
+    assert prep["reopened"] == tasks.REOPENED_APPLY_DENIED
+    assert [r["reason"] for r in prep["reopens"]] == ["apply_card_denied"] and prep["reopens"][0]["attempt_id"]
     assert task["status"] == "ready" and tasks._next(task)["id"] == "prep"
+    assert "stale_previews" not in task  # the cancel took
     assert session.task_id == task_id and spy == []
 
 
 def test_resume_after_the_deny_offers_nothing_stale(geo, session, monkeypatch, spy):
     task_id, args = denied_at_the_card(session, monkeypatch, "scene-deny-resume")
     view = tasks.resume_task(task_id)
-    assert view["next_step"]["id"] == "prep"
+    assert view["status"] == "ready" and tasks._next(tasks._read(task_id)[1])["id"] == "prep"
+    assert [e for e in view["steps"] if e["id"] == "prep"][0]["reopened"] == "apply_card_denied"
     assert args["proposal_id"] not in json.dumps(view, default=str)
     assert _resume_ids() == []  # the scene's own Resume offers no preview either
     _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", args, "approve")
-    assert not asked and results[-1]["is_error"] and spy == []
+    assert not asked and results[-1]["is_error"] and spy == []  # the old card: refused before a card
     assert store.read_scene(geo, "campus")["revision"] == 1
 
 
@@ -600,12 +631,89 @@ def test_a_fresh_prepare_then_a_new_card_completes_the_plan(geo, session, monkey
     assert store.read_scene(geo, "campus")["revision"] == 2
 
 
+def test_a_plan_without_a_brief_reopens_its_prepare_step_too(geo, session, monkeypatch, spy):
+    task_id, old = denied_at_the_card(session, monkeypatch, "scene-deny-plain", brief=None)
+    assert tasks._next(tasks._read(task_id)[1])["id"] == "prep"
+    new = prepared(session, monkeypatch)
+    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", new, "approve")
+    assert asked and not results[-1].get("is_error") and spy == [new["proposal_id"]]
+    assert tasks._read(task_id)[1]["status"] == "completed"
+
+
 def test_a_denied_card_that_is_not_the_plans_next_apply_leaves_the_plan(geo, session, monkeypatch):
     task = plan(request_id="scene-deny-other", brief=BRIEF)
     prepared(session, monkeypatch)
     tasks.continue_at_card(session, task["task_id"])
     other = dict(chat.prepare(**PREPARE)["apply_with"]["args"])  # a preview the plan did not make
     before = tasks._read(task["task_id"])[1]
-    _, results, asked = dispatch(session, monkeypatch, "site_scene_apply", other, "deny")
-    assert asked and results[-1]["is_error"]
-    assert tasks._read(task["task_id"])[1]["steps"] == before["steps"]
+    deny(session, monkeypatch, other)
+    assert tasks._read(task["task_id"])[1] == before
+
+
+def broken(session, monkeypatch, request_id, how):
+    """A stored plan (older than its start checks) whose apply has no prepare step to reopen."""
+    task = plan(request_id=request_id, brief=BRIEF)
+    args = prepared(session, monkeypatch)
+    tasks.continue_at_card(session, task["task_id"])
+    path, stored = tasks._read(task["task_id"])
+    if how == "literal_args":
+        stored["steps"][-1]["args"] = dict(args)
+    else:  # the refs name a step that is not a site_scene_prepare
+        stored["steps"][0]["tool"] = "site_scene_read"
+    tasks._save(path, stored)
+    return task["task_id"], args
+
+
+@pytest.mark.parametrize("how", ["literal_args", "not_a_prepare"])
+def test_no_prepare_step_to_reopen_ends_the_plan_with_a_typed_reason(geo, session, monkeypatch, spy, how):
+    task_id, args = broken(session, monkeypatch, f"scene-deny-{how}", how)
+    deny(session, monkeypatch, args)
+    task = tasks._read(task_id)[1]
+    assert task["status"] == "cancelled" and task["ended"]["reason"] == tasks.ENDED_APPLY_DENIED
+    assert "site_scene_prepare" in task["ended"]["next"]
+    assert session.task_id is None and status_of(args) == "cancelled"
+    assert tasks._view(task)["ended"]["reason"] == "apply_card_denied"
+    refused("task_cancelled", tasks.resume_task, task_id)
+    assert spy == []
+
+
+def test_a_deny_loop_ends_the_plan_at_the_reopen_cap(geo, session, monkeypatch, spy):
+    task_id, _ = denied_at_the_card(session, monkeypatch, "scene-deny-loop")
+    for _ in range(tasks.REOPEN_MAX):
+        args = prepared(session, monkeypatch)
+        tasks.continue_at_card(session, task_id)
+        deny(session, monkeypatch, args)
+    task = tasks._read(task_id)[1]
+    assert len(step(session, "prep", task_id)["reopens"]) == tasks.REOPEN_MAX
+    assert task["status"] == "cancelled" and task["ended"]["reason"] == tasks.ENDED_APPLY_DENIED_LIMIT
+    assert session.task_id is None and status_of(args) == "cancelled" and spy == []
+
+
+def failed_cancel(session, monkeypatch, request_id):
+    """The Deny's own cancel raises (GK B P2): the reopen still goes on."""
+    real = chat.cancel
+
+    def raising(*a, **k):
+        raise RuntimeError("cancel unavailable")
+
+    monkeypatch.setattr(chat, "cancel", raising)
+    task_id, args = denied_at_the_card(session, monkeypatch, request_id)
+    monkeypatch.setattr(chat, "cancel", real)
+    assert status_of(args) == "ready" and step(session, "prep", task_id)["status"] == "pending"
+    return task_id, args
+
+
+def test_a_failed_deny_cancel_is_kept_out_of_resume_and_cancelled_with_the_plan(geo, session, monkeypatch):
+    task_id, args = failed_cancel(session, monkeypatch, "scene-deny-raise")
+    assert args["proposal_id"] not in json.dumps(tasks.resume_task(task_id), default=str)
+    view = tasks.cancel_task(task_id)
+    assert "previews_not_cancelled" not in view and status_of(args) == "cancelled"
+
+
+def test_a_failed_deny_cancel_is_cancelled_when_the_plan_completes(geo, session, monkeypatch, spy):
+    task_id, old = failed_cancel(session, monkeypatch, "scene-deny-raise-done")
+    new = prepared(session, monkeypatch)
+    tasks.continue_at_card(session, task_id)
+    _, results, _ = dispatch(session, monkeypatch, "site_scene_apply", new, "approve")
+    assert not results[-1].get("is_error") and spy == [new["proposal_id"]]
+    assert tasks._read(task_id)[1]["status"] == "completed" and status_of(old) == "cancelled"

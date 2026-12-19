@@ -343,8 +343,8 @@ def _confirm_destructive_tool(
                                  outcome=outcome, by=by, link=link)
     attention.confirmation(session, pc, tool_use_id, outcome if recorded else 'unavailable')
     if decision == "deny" and tool_name == "site_scene_apply":
-        _cancel_denied_scene_preview(args)
-        _reopen_denied_scene_prepare(session, args)
+        live = _cancel_denied_scene_preview(args)
+        _reopen_denied_scene_prepare(session, args, live)
     if decision == "approve" and recorded:
         return True
     if decision == "approve":
@@ -382,28 +382,33 @@ _DECISION_OUTCOMES: dict[str, tuple[str, str]] = {
 }
 
 
-def _cancel_denied_scene_preview(args: dict[str, Any]) -> None:
+def _cancel_denied_scene_preview(args: dict[str, Any]) -> bool:
     """Site-scene issue 11: a Deny on a `site_scene_apply` card cancels the card's own preview.
 
     It is the owner-scoped G4 cancel (`site_scene_cancel`, the one `cancel_task` uses), so another
     owner's or project's id, an applied, cancelled or expired preview, is a no-op. The preview's
     own status stays the single truth Resume reads. A failure is logged and never undoes the Deny;
-    the preview then ends at its TTL."""
+    the preview then ends at its TTL.
+    Returns True when the preview may still be live (the cancel raised, or left it ready or
+    applying), so a plan keeps it for its own cancel (site-scene issue 13, GK B P2)."""
     try:
         from services.site_scene import chat as scene_chat
-        scene_chat.cancel(args.get("site_id"), args.get("proposal_id"))
+        result = scene_chat.cancel(args.get("site_id"), args.get("proposal_id"))
     except Exception:  # noqa: BLE001 — the Deny is already recorded; fall back to the TTL
         logging.getLogger(__name__).warning(
             "denied site_scene_apply card: its preview was not cancelled", exc_info=True)
+        return True
+    return not isinstance(result, dict) or result.get("status") in ("ready", "applying")
 
 
-def _reopen_denied_scene_prepare(session, args: dict[str, Any]) -> None:
+def _reopen_denied_scene_prepare(session, args: dict[str, Any], preview_live: bool) -> None:
     """Site-scene issue 13: inside a plan, the denied card's prepare step is offered again
-    (`assistant_tasks.reopen_prepare_after_denied_apply`). A failure is logged and never undoes
-    the Deny."""
+    (`assistant_tasks.reopen_prepare_after_denied_apply`), or the plan ends with a typed reason.
+    No task lock is held here: `harness/loop.py` runs this gate before `begin_step`, outside any
+    `with assistant_tasks._LOCK`. A failure is logged and never undoes the Deny."""
     try:
         from services import assistant_tasks
-        assistant_tasks.reopen_prepare_after_denied_apply(session, args)
+        assistant_tasks.reopen_prepare_after_denied_apply(session, args, preview_live)
     except Exception:  # noqa: BLE001 — the Deny is already recorded
         logging.getLogger(__name__).warning(
             "denied site_scene_apply card: the plan's prepare step was not reopened", exc_info=True)
