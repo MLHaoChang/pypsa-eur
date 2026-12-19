@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The RAM stage's firm-floor row now carries its N-k count `k`, and the sizing loop reads it through the RAM exchange: given the RAM rows, it raises the solves' firm-power k to the RAM k (never lowers it) and reports each period's k, assumed and built loss from the verdict round. Records without `k` stay valid and apply nothing.

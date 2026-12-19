@@ -1,0 +1,214 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""The harmonic filter rows of the equipment schedule (DC review 08 PR2, GK A W1 and W3).
+
+Only a chosen set builds: one row per branch, priced per fundamental Mvar from the pinned defaults-pack
+row. An indicative best (IEEE 519 unknown) emits no row; the other states are one row with no rating and
+no capex. The designs are the engine's own (``harmonic_filter.design``) on a one-bus site."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pandapower as pp
+import pandas as pd
+import pytest
+
+from gridspine.static import harmonic_filter as hf
+from services import campus_electrical_service as ce
+from services import equipment_schedule as es
+from services.library.defaults_pack.loader import load_defaults_pack
+from tests.test_equipment_schedule import _run
+
+PRICE = 18920.0  # EUR per fundamental Mvar, defaults pack 2026-12-18
+
+
+def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0):
+    """The engine tests' one-bus site (``tests/gridspine/test_harmonic_filter.py``)."""
+    net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
+    b = pp.create_bus(net, vn_kv=33.0, name="PoC")
+    pp.create_ext_grid(
+        net, b, s_sc_max_mva=800.0, s_sc_min_mva=500.0, rx_max=0.1, rx_min=0.1
+    )
+    if bank_mvar:
+        pp.create_shunt(
+            net, b, q_mvar=-bank_mvar, p_mw=0.0, step=1, max_step=1, name="C1"
+        )
+    units = pd.DataFrame(
+        [
+            {
+                "unit": "drive",
+                "poc": "PoC",
+                "rated_mva": 20.0,
+                "harmonic_source": source,
+                "harmonic_spectrum": spectrum,
+            }
+        ]
+    )
+    return hf.Site(
+        units=units,
+        poc="PoC",
+        sk_mva=500.0,
+        i_l_mva=i_l,
+        vn_kv=33.0,
+        standard="ieee519-2014",
+        net=net,
+        poc_bus=b,
+        cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
+        buses=[("PoC", b, 33.0, None)],
+    )
+
+
+CHOSEN = dict(
+    spectrum="5: 20, 6: 0.5, 7: 14"
+)  # a single-tuned set is chosen; C-type sets are rejected
+INDICATIVE = dict(
+    bank_mvar=21.0, i_l=60.0
+)  # no unit input: IEEE 519 unknown, a resonance near the 5th
+NONE_NEEDED = dict(spectrum="5: 8, 7: 6")
+NO_PASS = dict(source="6-pulse")
+
+
+def _seal(run, state, **extra):
+    """The record over the four tables as they are now (state, label, each table's sha256), as the stage
+    leaves it."""
+    files = {
+        name: hashlib.sha256((run / name).read_bytes()).hexdigest()
+        for name in ce.HARMONIC_FILTER_FILES
+    }
+    (run / ce.HARMONIC_FILTER_META).write_text(
+        json.dumps({"state": state, "label": hf.LABEL, "files": files, **extra})
+    )
+
+
+def _write(run, design, state=None):
+    """The four tables and the record, as the stage leaves them."""
+    for name, df in zip(
+        ce.HARMONIC_FILTER_FILES,
+        (design.rows, design.branches, design.scan, design.envelope),
+    ):
+        df.to_csv(run / name, index=False)
+    _seal(run, state or ce.filter_state(design.rows))
+
+
+def _filters(tmp_path, design):
+    run = _run(tmp_path)
+    _write(run, design)
+    out = es.build(run)
+    return [r for r in out["rows"] if r["kind"] == "filter"], out["assumptions"]
+
+
+def test_a_chosen_set_is_one_row_per_branch_priced_per_mvar(tmp_path):
+    d = hf.design(_site(**CHOSEN))
+    rows, assumptions = _filters(tmp_path, d)
+    chosen = d.rows[d.rows["verdict"] == "chosen"].iloc[0]
+    branches = d.branches[d.branches["candidate"] == chosen["candidate"]]
+    assert len(rows) == len(branches) >= 1
+    for r, b in zip(rows, branches.itertuples(index=False)):
+        assert (r["asset"], r["location"], r["unit"], r["quantity"], r["source"]) == (
+            f"{b.kind} filter, h {b.target_order:g}",
+            "PoC",
+            "Mvar",
+            1,
+            "computed",
+        )
+        assert r["rating"] == pytest.approx(b.q_mvar)
+        assert r["capex_eur"] == pytest.approx(b.q_mvar * PRICE)
+        assert r["library_id"] == "harmonic_filter.investment.overnight@2026-12-18"
+        assert r["governing"].startswith(
+            f"{chosen['trigger']}: tuned to h {b.h_n:.2f}, Q {b.quality:g}"
+        )
+        assert hf.C2_SPEC not in r["governing"]
+    assert assumptions[-1] == {
+        "applies_to": "filter",
+        "name": "filter_price",
+        "value": PRICE,
+        "unit": "EUR/Mvar",
+        "source": "assumed",
+        "money_year": 2025,
+        "pack": "2026-12-18",
+        "label": "Harmonic filter price per Mvar",
+    }
+
+
+def test_the_price_is_the_pinned_pack_row():
+    row = load_defaults_pack("2026-12-18").value(es.FILTER_PRICE_KEY)
+    assert es._filter_price() == (row.value, row.money_year) == (PRICE, 2025)
+
+
+def test_a_c_type_branch_shows_c2_volts_and_mvar_with_the_spec_verbatim(tmp_path):
+    """W3. No fixture site chooses a C-type set, so a C-type candidate's own rows are marked chosen."""
+    d = hf.design(_site(**CHOSEN))
+    ct = d.branches.loc[d.branches["kind"] == "c-type", "candidate"].iloc[0]
+    rows = d.rows.copy()
+    rows["verdict"] = rows["candidate"].map(lambda c: "chosen" if c == ct else "reject")
+    out, _ = _filters(tmp_path, type(d)(rows, d.branches, d.scan, d.envelope, None))
+    b = d.branches[
+        (d.branches["candidate"] == ct) & (d.branches["kind"] == "c-type")
+    ].iloc[0]
+    (r,) = [r for r in out if r["asset"].startswith("c-type")]
+    assert r["governing"].endswith(
+        f"; C2 {b['c2_v_rated_kv']:.2f} kV, {b['c2_q_rated_mvar']:.3f} Mvar: {hf.C2_SPEC}"
+    )
+
+
+def test_an_indicative_best_emits_no_row(tmp_path):
+    """W1: a run whose best is unknown (indicative, fundamental only) never builds."""
+    d = hf.design(_site(**INDICATIVE))
+    assert "unknown" in set(d.rows["verdict"]) and d.chosen is None
+    rows, assumptions = _filters(tmp_path, d)
+    assert rows == [] and not [a for a in assumptions if a["applies_to"] == "filter"]
+
+
+@pytest.mark.parametrize(
+    "site, source, governing",
+    [
+        (
+            NONE_NEEDED,
+            "computed",
+            "none needed: IEEE 519 passes and no resonance flags",
+        ),
+        (NO_PASS, "not sized", "not sized: no candidate passes at every corner"),
+        (
+            dict(source="", spectrum=None),
+            "not sized",
+            "not evaluated: IEEE 519 is unknown (",
+        ),
+    ],
+)
+def test_a_design_with_nothing_chosen_is_one_row_with_no_rating_or_capex(
+    tmp_path, site, source, governing
+):
+    d = hf.design(_site(**site))
+    (r,), _ = _filters(tmp_path, d)
+    assert (r["quantity"], r["rating"], r["capex_eur"], r["source"]) == (
+        0,
+        None,
+        None,
+        source,
+    )
+    assert r["governing"].startswith(governing)
+
+
+def test_a_design_that_could_not_run_says_why(tmp_path):
+    run = _run(tmp_path)
+    (run / ce.HARMONIC_FILTER_ERROR).write_text(
+        json.dumps({"error": ce.FILTER_NO_SCAN})
+    )
+    (r,) = [r for r in es.build(run)["rows"] if r["kind"] == "filter"]
+    assert (
+        r["governing"]
+        == f"not sized: the filter design could not run ({ce.FILTER_NO_SCAN})"
+    )
+    assert (r["quantity"], r["capex_eur"]) == (0, None)
+
+
+def test_a_run_from_before_the_design_says_to_run_again(tmp_path):
+    (r,) = [r for r in es.build(_run(tmp_path))["rows"] if r["kind"] == "filter"]
+    assert (r["governing"], r["source"], r["quantity"]) == (
+        es.FILTER_NOT_RUN,
+        "not sized",
+        0,
+    )

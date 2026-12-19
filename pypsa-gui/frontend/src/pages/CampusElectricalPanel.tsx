@@ -981,7 +981,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
 
       {grid && <CampusUnitQCurveSection rows={r.ibr_q_curve} notComputed={r.ibr_q_curve_not_computed} />}
 
-      {grid && <CampusHarmonicScanSection scan={r.harmonic_scan} />}
+      {grid && <CampusHarmonicScanSection scan={r.harmonic_scan} filter={r.harmonic_filter} />}
 
       {grid && <CampusHarmonicEmissionSection emission={r.harmonic_emission} />}
 

@@ -475,6 +475,8 @@ DEMO_SPECTRUM = "demo spectrum"
 VENDOR_SPECTRUM = "vendor"
 #: IEEE 519 is unknown (no unit spectrum): the TDD and the harmonic duty are not evaluated.
 NO_SPECTRUM = "none"
+#: The campus declares no harmonic source (no process unit, no ``harmonic_source``): IEEE 519 is unknown.
+NO_SOURCE = "no harmonic source is declared in the campus"
 
 
 @dataclasses.dataclass
@@ -623,20 +625,19 @@ def design(site: Site) -> Design:
     from gridspine.static import harmonic_scan as hs
 
     def tdd(transfer=None):
-        return (
-            td.tdd_table(
-                site.units,
-                {site.poc: site.sk_mva},
-                {site.poc: site.i_l_mva},
-                {site.poc: site.vn_kv},
-                site.standard,
-                law=site.law,
-                basis=site.basis,
-                transfer_by_poc=None if transfer is None else {site.poc: transfer},
-            )
-            .iloc[0]
-            .to_dict()
+        table = td.tdd_table(
+            site.units,
+            {site.poc: site.sk_mva},
+            {site.poc: site.i_l_mva},
+            {site.poc: site.vn_kv},
+            site.standard,
+            law=site.law,
+            basis=site.basis,
+            transfer_by_poc=None if transfer is None else {site.poc: transfer},
         )
+        if table.empty:  # no unit at all: IEEE 519 is unknown, never a pass
+            return {"verdict": "unknown", "note": NO_SOURCE, "tdd_pct": None}
+        return table.iloc[0].to_dict()
 
     i_h, demo = _sources(site)
     orders = _orders(site, i_h)

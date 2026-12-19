@@ -244,15 +244,17 @@ def test_a_no_layout_report_keeps_its_evidence_hash():
 
 def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     out = es.build(_run(tmp_path))
+    # DC review 08: a run with no filter design says so (es.FILTER_NOT_RUN); the only change from the
+    # placeholder this pin held ("not sized yet: filter sizing is not part of this study").
     assert hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest() == (
-        "d201fa1e9f27ba6e39bf994f72aa0983ba37761651597df2a7f17d03a79f53fc"
+        "88e6dc8ceba657463d9fdd8c3484b366a72a0c8bc4c59c14f434ee2c441a03cc"
     )
     # openpyxl stamps the file's creation time, so the bytes differ run to run:
     # the pin is on every cell of both sheets.
     sheets = pd.read_excel(io.BytesIO(es.to_xlsx(out)), sheet_name=None)
     cells = "".join(k + v.to_csv(index=False) for k, v in sheets.items())
     assert hashlib.sha256(cells.encode()).hexdigest() == (
-        "9d031a8da8b2f2faf27c514056153da2059ceeef3a162581a38574052ba6a1e0"
+        "d2d2cfd4683535478f40fdd9df0f3138e6c9a60b06ca87cff5f6690912cb38d5"
     )
 
 

@@ -10,8 +10,9 @@ its capex:
   fuel cells);
 * ``assumed``: a quantity the study does not know (switchgear bays: one per
   connection at the bus);
-* ``not sized``: an asset the study cannot size yet (harmonic filters, DC
-  review 08).
+* ``not sized``: an asset the study did not size (a harmonic filter design
+  that is not evaluated, finds no passing set or did not run, DC review 08).
+  Only a chosen filter set builds: an indicative set has no row.
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
@@ -38,9 +39,10 @@ import yaml
 try:
     from gridspine.drivers import campus_study as cs
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
+    from gridspine.static import harmonic_filter as hf
     from gridspine.templates.campus_assets import load_asset_library, value
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = load_asset_library = value = LAYOUT_CLASS_TAG = None
+    cs = hf = load_asset_library = value = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
@@ -134,6 +136,7 @@ ASSUMPTION_LABELS = {
     "design_cases": "Design cases",
     "margin": "Margin",
     "bays": "Switchgear bays",
+    "filter_price": "Harmonic filter price per Mvar",
 }
 
 
@@ -664,16 +667,112 @@ def _units(spec: dict) -> list:
     return rows
 
 
-def _filters() -> list:
+#: The pinned defaults-pack version and row a chosen filter is priced from (DC review 08, W2).
+FILTER_PACK_VERSION = "2026-12-18"
+FILTER_PRICE_KEY = "harmonic_filter.investment.overnight"
+#: A run from before the filter design was a stage, or whose design could not run.
+FILTER_NOT_RUN = (
+    "not sized: this study has no filter design; run the DC Grid study again"
+)
+
+
+def _filter_price() -> tuple[float, int | None]:
+    """The pinned pack's filter price per Mvar and its money year."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    row = load_defaults_pack(FILTER_PACK_VERSION).value(FILTER_PRICE_KEY)
+    return float(row.value), row.money_year
+
+
+def _filter_governing(row: dict, b: dict) -> str:
+    """A chosen branch's criterion: the screen's trigger and its tuning; a C-type's C2 with ``C2_SPEC``."""
+    text = f"{row['trigger']}: tuned to h {_fmt(b['h_n'], '.2f')}, Q {_fmt(b['quality'], 'g')}"
+    if _num(b.get("c2_q_rated_mvar")) is not None:
+        text += (
+            f"; C2 {_fmt(b['c2_v_rated_kv'], '.2f', ' kV')}, "
+            f"{_fmt(b['c2_q_rated_mvar'], '.3f', ' Mvar')}: {hf.C2_SPEC}"
+        )
+    if row.get("spectrum") == hf.DEMO_SPECTRUM:
+        text += f"; {hf.DEMO_SPECTRUM}"
+    return text
+
+
+def _no_filter(source: str, governing: str) -> list:
     return [
         _row(
             kind="filter",
             asset="harmonic filters",
             quantity=0,
-            source="not sized",
-            governing="not sized yet: filter sizing is not part of this study",
+            source=source,
+            governing=governing,
         )
     ]
+
+
+def _filters(run: Path) -> tuple[list, list]:
+    """The harmonic filter rows and their assumptions (DC review 08), from the design as the results read
+    it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
+    fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
+    that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
+    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results."""
+    from services import campus_electrical_service as ce
+
+    design = ce._harmonic_filter_results(run)
+    if design is None:
+        return _no_filter("not sized", FILTER_NOT_RUN), []
+    state = design["state"]
+    if state == "error":
+        if (
+            design["error"] == ce.FILTER_UNREADABLE
+        ):  # a design that does not read is refused by name (H4)
+            return _no_filter("not sized", f"not sized: {ce.FILTER_UNREADABLE}"), []
+        return _no_filter(
+            "not sized",
+            f"not sized: the filter design could not run ({design['error']})",
+        ), []
+    if state == "indicative":
+        return [], []
+    if state != "chosen":
+        note = design["rows"][0]["note"] if design["rows"] else ""
+        if state == "no filter needed":
+            return _no_filter("computed", f"none needed: {note}"), []
+        governing = (
+            note
+            if state == "not evaluated"
+            else "not sized: no candidate passes at every corner"
+        )
+        return _no_filter("not sized", governing), []
+    row = next(r for r in design["rows"] if r["verdict"] == "chosen")
+    price, money_year = _filter_price()
+    out = []
+    for b in design["branches"]:
+        if b["candidate"] != row["candidate"]:
+            continue
+        q = _num(b["q_mvar"])
+        out.append(
+            _row(
+                kind="filter",
+                asset=f"{b['kind']} filter, h {_fmt(b['target_order'], 'g')}",
+                location=str(row["bus"]),
+                rating=q,
+                unit="Mvar",
+                quantity=1,
+                governing=_filter_governing(row, b),
+                source="computed",
+                library_id=f"{FILTER_PRICE_KEY}@{FILTER_PACK_VERSION}",
+                capex_eur=None if q is None else q * price,
+            )
+        )
+    assumption = {
+        "applies_to": "filter",
+        "name": "filter_price",
+        "value": price,
+        "unit": "EUR/Mvar",
+        "source": "assumed",
+        "money_year": money_year,
+        "pack": FILTER_PACK_VERSION,
+    }
+    return out, [assumption]
 
 
 def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
@@ -688,7 +787,8 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
-    rows = _transformers(run, spec, lib) + _reactive(run) + _filters()
+    filters, filter_assumptions = _filters(run)
+    rows = _transformers(run, spec, lib) + _reactive(run) + filters
     missing = []
     if (run / cs.SWITCHGEAR_RATING_CSV).is_file() and (
         run / cs.CABLE_RATING_CSV
@@ -705,6 +805,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     assumptions = _assumptions(run)
     if assumptions:
         assumptions.append(BAYS_ASSUMPTION)
+    assumptions += filter_assumptions
     assumptions = [
         {
             **a,
@@ -775,6 +876,9 @@ def for_project(project) -> dict:
             "missing": ["no DC Grid study has run: run it in Campus electrical"],
             "stale": False,
         }
+    # The filter record the rows are read with (GK A (60) H3): a run published between the rows and the
+    # freshness below then reads unknown, so stale, never fresh.
+    filter_record = ce.harmonic_filter_record_sha256(run)
     out = build(run, ce.effective_library(d))
     kept = run / RATINGS_LIBRARY_FILE
     library_changed = (
@@ -782,5 +886,14 @@ def for_project(project) -> dict:
     )
     # The study's inputs (campus file, network) or the library a run now would
     # use differ from the ones this schedule was made from: run it again.
-    out["stale"] = bool(ce._stale(project, d) or library_changed)
+    # A priced filter whose design does not read fresh now (DC review 08): run it again.
+    filter_priced = any(
+        r["kind"] == "filter" and r["capex_eur"] is not None for r in out["rows"]
+    )
+    filter_stale = (
+        filter_priced
+        and ce.harmonic_filter_freshness(project, run, filter_record)["freshness"]
+        != "fresh"
+    )
+    out["stale"] = bool(ce._stale(project, d) or library_changed or filter_stale)
     return out

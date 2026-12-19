@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The campus harmonic scan now shows the harmonic filter design under it: the state in one line, the candidate sets with the chosen one marked, in Expert the branches and the scan with the filter in place, and a with-filter / without-filter overlay against the resonance clearance.

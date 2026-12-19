@@ -1,0 +1,45 @@
+{
+  "version": "fixture-2026-12-18.1",
+  "note": "Fixture hosts only (reserved .test names that never resolve), so live fetch is inert in production. Real hosts come in a reviewed PR (security plan §14).",
+  "hosts": [
+    {
+      "id": "fixture-regulator",
+      "host": "tariffs.fixture.test",
+      "country": "DE",
+      "operator": "Fixture regulator",
+      "prefixes": ["/tariffs/", "/docs/"],
+      "templates": {
+        "grid-tariff": {
+          "path": "/tariffs/{year}/{grid}.pdf",
+          "query": ["q", "from"],
+          "params": {
+            "year": {"type": "int", "min": 2000, "max": 2100},
+            "grid": {"type": "enum", "values": ["lv", "mv", "hv"]},
+            "q": {"type": "text", "optional": true},
+            "from": {"type": "date", "optional": true}
+          }
+        },
+        "country-page": {
+          "path": "/docs/{country}/index.html",
+          "params": {"country": {"type": "country"}}
+        }
+      }
+    },
+    {
+      "id": "fixture-tso",
+      "host": "data.tso.fixture.test",
+      "country": "DE",
+      "operator": "Fixture TSO",
+      "prefixes": ["/files/"],
+      "templates": {}
+    },
+    {
+      "id": "fixture-other",
+      "host": "other.fixture.test",
+      "country": "FR",
+      "operator": "Fixture DSO",
+      "prefixes": ["/files/"],
+      "templates": {}
+    }
+  ]
+}
