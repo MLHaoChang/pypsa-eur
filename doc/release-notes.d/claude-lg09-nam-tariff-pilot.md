@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A URDB import now notes `rider_adj_folded_into_rate:<field>` when the record's `adj` riders are added to a rate, and LG-09 adds a synthetic US time-of-use tariff with 15-minute versus hourly demand checks; no LIPA or URDB charge ships.

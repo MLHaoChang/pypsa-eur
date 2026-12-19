@@ -49,6 +49,7 @@ jobs:
           gui_backend:
             - 'pypsa-gui/backend/**'
             - '.scratch/library-gap-implementation/register/**'
+            - '.scratch/library-gap-implementation/research/lg09_recipe.py'
             - '.scratch/library-gap-implementation/baseline/native-inventory.json'
             - '.scratch/gridspine-library-eu/source-register.json'
             - '.scratch/gridspine-library-research/terms/clearances.json'

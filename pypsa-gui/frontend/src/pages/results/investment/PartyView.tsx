@@ -13,7 +13,7 @@ import { streamLabel } from '../../commercial/splitsModel'
 import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
 import { payloadOf, reportCurrency } from './financeModel'
-import { partyNpvRows, partyReasonWords, roundedNpv } from './PartyNpv'
+import { partyNpvRows, partyReasonFix, partyReasonWords, roundedNpv } from './PartyNpv'
 import PartyScenarios from './PartyScenarios'
 
 type Items = Pick<DesignerContext, 'tariff_items'>
@@ -84,6 +84,7 @@ export default function PartyView({ report, names = {}, items, scenarios }: {
   const currency = reportCurrency(report)
   const lines = partyLineRows(report.cashflow_lines, row.participant, items)
   const fmtSigned = (v: number) => signedMoney(roundedNpv(v), currency)
+  const fix = partyReasonFix(row.reason)
   return (
     <section aria-labelledby="ic-party-view" className="space-y-1" data-testid="ic-party-view">
       <div className="flex items-center justify-between">
@@ -103,9 +104,12 @@ export default function PartyView({ report, names = {}, items, scenarios }: {
       ) : (<>
       <p data-testid="ic-party-view-npv" data-established={row.npv !== null}
          className="text-muted">
-        {row.npv === null ? partyReasonWords(row.reason) : 'NPV: see above.'}
-        {row.npv === null && row.reason === 'wacc_nominal_missing' && <>{' '}
+        {row.npv === null ? partyReasonWords(row.reason) : `NPV: ${fmtSigned(row.npv)}`}
+        {row.npv === null && fix === 'finance' && <>{' '}
           <InputsLink block="finance" label="Finance inputs ›" testId="ic-party-view-finance-link"
+                      backTo="Investment" back={{ tab: 'investment', section: 'case' }} /></>}
+        {row.npv === null && fix === 'parties' && <>{' '}
+          <InputsLink block="parties" label="Edit in section 7 ›" testId="ic-party-view-parties-link"
                       backTo="Investment" back={{ tab: 'investment', section: 'case' }} /></>}
       </p>
       {lines.length === 0
