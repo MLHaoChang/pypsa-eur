@@ -169,6 +169,7 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (cb) A "›" fix link for a not-established reason goes only where that reason's cause is edited. Owner-level causes get no party-board link (#2958).
 - (cc) A truncation note uses the standing form "Showing the first N of M <things>.", with the cap from the route (#2961).
 - (cd) A count in a sentence is a whole word with singular and plural forms, never "(s)" (#2973).
+- (ce) Money in sentences and tables uses `utils/money.ts` notation with a lower-case "m" ("€ 1.2 m", UX-RULES-1107, pinned against the report's `fmt_eur_short`). A "+" goes only on a figure that is a change, never on a level (#2979).
 
 ## Master merges
 
