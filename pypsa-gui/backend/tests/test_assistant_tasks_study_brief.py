@@ -539,9 +539,13 @@ def test_sc10_cases_execution_cannot_run_are_refused(session, baseline, ask):
     plan = brief(steps)
     if ask == 'three-cases':
         plan['cases'] = [{'name': n} for n in ('Base', 'Battery', 'Bigger connection')]
-    detail = refused('brief_cases_not_runnable', chat_tools.start_task, title='Cases', request_id='sc10-' + ask,
+    kind = 'experiment_domain_unsupported' if ask == 'commercial' else 'brief_cases_not_runnable'
+    detail = refused(kind, chat_tools.start_task, title='Cases', request_id='sc10-' + ask,
                      steps=steps, brief=plan)
-    assert 'one or two network cases' in detail['message'] and 'follow-up brief' in detail['message']
+    if ask == 'commercial':  # live-voice 10 PR1: the typed reason, before the case-count rule
+        assert 'no isolated commercial recalculation' in detail['message']
+    else:
+        assert 'one or two network cases' in detail['message'] and 'follow-up brief' in detail['message']
     assert not (baseline[2] / 'assistant_tasks').exists() or not list((baseline[2] / 'assistant_tasks').glob('*.json'))
 
 

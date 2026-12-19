@@ -330,6 +330,10 @@ def _check_runnable(brief, steps):
         _refuse("invalid_task_tool", "Under a brief a run step waits by itself; drop the wait_for_job step.", 422)
     asked = [(step["args"].get("domain", "network"), len(step["args"].get("cases") or []))
              for step in steps if step["tool"] in ("start_experiment", "run_sensitivity_sweep")]
+    from services.experiments import refuse_unsupported
+    for step in steps:
+        if step["tool"] == "start_experiment":
+            refuse_unsupported(step["args"].get("domain", "network"), step["args"].get("cases"))
     if (brief["cases"] and not runnable("network", len(brief["cases"]))) or any(not runnable(*a) for a in asked):
         _refuse("brief_cases_not_runnable", RUNNABLE_RULE + " Propose the first two network cases as this brief "
                 "and the rest as a follow-up brief.", 422)
