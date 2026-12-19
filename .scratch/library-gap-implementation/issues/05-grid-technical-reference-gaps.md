@@ -3,7 +3,7 @@
 
 # LG-05: Replace supported grid-equipment assumptions and resolve the H2 voltage-pair gap
 
-Status: ready-for-agent
+Status: done
 Type: research-and-implementation
 Priority: P1
 Group: R1
@@ -118,6 +118,8 @@ PR2 (branch `claude/lg05-cable-r-operating-basis`, from master `8c8610df`): the 
 - Source: NBS Handbook 109 (1972), Table 1, α20 = 0.00403/°C, sha256 `7a4610fd…02bd`. A US federal work; the owner's clearance is asked under LG01-R1 (R1).
 - Not modelled: the proximity effect (no core geometry; about 1–1.5 % at 400 mm²) and a load-dependent temperature (90 °C fixed, an upper bound at light load).
 - Executed: the cable-temperature half of LG-05-02 (`tests/gridspine/test_cable_r_lg05.py`).
+
+Closure (2026-12-19, coordinator v95): PR2 merged #2911 `529ff9fb`. The remaining classes (transformers, cable x/c/max_i, STATCOMs) stay `assumed`: no admissible source after owner decision LG05-SIMBENCH = (a), and research/lg05-grid-technical-sources.md records NO GO for IEC 60076-5 / EU 548/2014 (bounds, not values), pandapower types (no data rights) and STATCOMs (no public licensed record); switchgear ratings stay out of scope (G05-3). LG-05-01 and LG-05-05 were not executed for that reason. Nothing is declared calibrated. Follow-up: [05b](05b-dgs-export-library-cable-with-harmonic-filter-test.md).
 
 ## Stop conditions and handoff
 
