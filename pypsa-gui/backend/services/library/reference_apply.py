@@ -31,6 +31,7 @@ was not given (`reference_confirmation_needed`, naming each one):
   The value is copied in its own money year and not adjusted (gatekeeper, 2026-10-21:
   no price index is declared; an index would apply to packs and references alike).
 """
+
 from __future__ import annotations
 
 import math
@@ -48,8 +49,12 @@ CONFIRMATIONS = ("dc_ac", "grid_connection", "money_year")
 LEFT_UNCONFIRMED = "Left unticked, nothing is applied."
 
 # Which class a capacity basis prices: output on a Generator, electrical input on a Link.
-_TARGET_CLASS = {"output_electric": "Generator", "output_electric_ac": "Generator",
-                 "output_electric_dc": "Generator", "input_electric": "Link"}
+_TARGET_CLASS = {
+    "output_electric": "Generator",
+    "output_electric_ac": "Generator",
+    "output_electric_dc": "Generator",
+    "input_electric": "Link",
+}
 _ATTR = {"Generator": "generators", "Link": "links"}
 
 
@@ -65,8 +70,11 @@ def _dc_ac_ratio(frame, name: str) -> float:
     try:
         return declared_dc_ac_ratio(frame, name)
     except ValueError as exc:
-        _refuse("dc_ac_ratio_missing", "This cost is priced per MW of DC module rating, and Capacity is the AC "
-                f"rating: set the generator's DC/AC ratio first ({exc}).")
+        _refuse(
+            "dc_ac_ratio_missing",
+            "This cost is priced per MW of DC module rating, and Capacity is the AC "
+            f"rating: set the generator's DC/AC ratio first ({exc}).",
+        )
 
 
 def _num(value) -> float | None:
@@ -84,7 +92,10 @@ def _connection_priced(n, commercial: Mapping[str, Any] | None) -> str | None:
         link = commercial.get(key)
         if link and str(link) in n.links.index:
             for column in ("overnight_cost", "capital_cost"):
-                if column in n.links.columns and (_num(n.links.at[str(link), column]) or 0.0) > 0:
+                if (
+                    column in n.links.columns
+                    and (_num(n.links.at[str(link), column]) or 0.0) > 0
+                ):
                     return f"the connection Link {link!r} carries a {column}"
     connection = commercial.get("connection")
     if isinstance(connection, Mapping) and connection.get("capacity_fee"):
@@ -93,10 +104,16 @@ def _connection_priced(n, commercial: Mapping[str, Any] | None) -> str | None:
 
 
 def _asset_period(n, frame, name: str) -> int | None:
-    build = _num(frame.at[name, "build_year"]) if "build_year" in frame.columns else None
+    build = (
+        _num(frame.at[name, "build_year"]) if "build_year" in frame.columns else None
+    )
     if build:
         return int(build)
-    periods = list(getattr(n, "investment_periods", None) if len(getattr(n, "investment_periods", ())) else ())
+    periods = list(
+        getattr(n, "investment_periods", None)
+        if len(getattr(n, "investment_periods", ()))
+        else ()
+    )
     if len(periods) == 1:
         return int(periods[0])
     years = {int(t.year) for t in getattr(n, "snapshots", []) if hasattr(t, "year")}
@@ -109,7 +126,12 @@ def money_disclosure(price_year: int, currency: str, read_as: int) -> str:
 
 
 # The investment-cost fields whose provenance carries a money year.
-COST_FIELDS = ("overnight_cost", "fom_cost", "inv_power_overnight", "inv_energy_overnight")
+COST_FIELDS = (
+    "overnight_cost",
+    "fom_cost",
+    "inv_power_overnight",
+    "inv_energy_overnight",
+)
 
 
 def _hand_typed(entry: dict) -> bool:
@@ -146,8 +168,11 @@ def money_years_in_use(n) -> dict[int, list[tuple[str, str, str]]]:
 
 def hand_typed_cost_fields(n) -> list[tuple[str, str, str]]:
     """The cost fields a person typed (`_hand_typed`): their money year is not recorded."""
-    return sorted((klass, name, field) for klass, name, field, entry in _cost_entries(n)
-                  if _hand_typed(entry))
+    return sorted(
+        (klass, name, field)
+        for klass, name, field, entry in _cost_entries(n)
+        if _hand_typed(entry)
+    )
 
 
 def case_base_year(n, config) -> int | None:
@@ -155,30 +180,48 @@ def case_base_year(n, config) -> int | None:
     investment period, else the first snapshot year); None when the project has no case."""
     if not getattr(config, "finance", None):
         return None
-    periods = list(n.investment_periods) if len(getattr(n, "investment_periods", ())) else []
+    periods = (
+        list(n.investment_periods) if len(getattr(n, "investment_periods", ())) else []
+    )
     if periods:
         return int(periods[0])
-    return int(n.snapshots[0].year) if len(n.snapshots) and hasattr(n.snapshots[0], "year") else None
+    return (
+        int(n.snapshots[0].year)
+        if len(n.snapshots) and hasattr(n.snapshots[0], "year")
+        else None
+    )
 
 
-def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: str,
-         technology: str, projection_year: int, confirm: Iterable[str] = (),
-         base_year: int | None = None) -> dict:
+def plan(
+    n,
+    commercial: Mapping[str, Any] | None,
+    component_class: str,
+    name: str,
+    technology: str,
+    projection_year: int,
+    confirm: Iterable[str] = (),
+    base_year: int | None = None,
+) -> dict:
     """What applying `technology`/`projection_year` to `component_class` `name` writes,
     with the reference and the pack value beside each field. Writes nothing."""
     confirm = set(confirm or ())
     unknown = sorted(confirm - set(CONFIRMATIONS))
     if unknown:
-        _refuse("invalid_edit_value", f"Unknown confirmation(s) {unknown}; known: {list(CONFIRMATIONS)}.")
+        _refuse(
+            "invalid_edit_value",
+            f"Unknown confirmation(s) {unknown}; known: {list(CONFIRMATIONS)}.",
+        )
     try:
         ref = R.load_europe_technology_reference(technology, projection_year)
     except R.DefaultsPackError as exc:
         _refuse("library_reference_unknown", str(exc), 404)
     target = _TARGET_CLASS[ref.capacity_basis_code]
     if component_class != target:
-        _refuse("reference_target_unsupported",
-                f"{ref.technology} is priced per {ref.capacity_basis} and applies to a {target}, "
-                f"not a {component_class}.")
+        _refuse(
+            "reference_target_unsupported",
+            f"{ref.technology} is priced per {ref.capacity_basis} and applies to a {target}, "
+            f"not a {component_class}.",
+        )
     frame = getattr(n, _ATTR[target])
     if name not in frame.index:
         _refuse("component_not_found", f"{component_class} {name!r} not found.", 404)
@@ -191,90 +234,174 @@ def plan(n, commercial: Mapping[str, Any] | None, component_class: str, name: st
     # back to the generic EUR pack, and that fallback must never turn a mismatch into a match.
     recorded = (stamps.get("overnight_cost") or {}).get("currency")
     if recorded and recorded != ref.currency:
-        _refuse("currency_mismatch", f"This asset is priced in {recorded}; the reference is in "
-                f"{ref.currency}. Nothing is converted.")
+        _refuse(
+            "currency_mismatch",
+            f"This asset is priced in {recorded}; the reference is in "
+            f"{ref.currency}. Nothing is converted.",
+        )
     detail = C.reference_detail(technology, projection_year, stamps)
     by_parameter = {row.parameter: row for row in detail.comparison}
     pack_overnight = by_parameter["overnight"].pack
     pack_currency = pack_overnight.currency if pack_overnight is not None else None
     if pack_currency and pack_currency != ref.currency:
-        _refuse("currency_mismatch", f"This asset is priced from a {pack_currency} pack ({detail.pack.stamp}); "
-                f"the reference is in {ref.currency}. Nothing is converted.")
+        _refuse(
+            "currency_mismatch",
+            f"This asset is priced from a {pack_currency} pack ({detail.pack.stamp}); "
+            f"the reference is in {ref.currency}. Nothing is converted.",
+        )
 
     part = ref.cost_part
     # Per MW of the reference's own capacity basis; a DC price onto the AC p_nom by the DC/AC ratio.
-    ratio = _dc_ac_ratio(frame, name) if ref.capacity_basis_code == "output_electric_dc" else None
+    ratio = (
+        _dc_ac_ratio(frame, name)
+        if ref.capacity_basis_code == "output_electric_dc"
+        else None
+    )
     overnight = part.overnight.value * (ratio or 1.0)
-    attrs: dict[str, float] = {"overnight_cost": overnight, "lifetime": part.lifetime.value,
-                               "fom_cost": overnight * part.fom_share.value}
+    attrs: dict[str, float] = {
+        "overnight_cost": overnight,
+        "lifetime": part.lifetime.value,
+        "fom_cost": overnight * part.fom_share.value,
+    }
     if target == "Link" and part.efficiency is not None:
         attrs["efficiency"] = part.efficiency.value
 
     needs: list[dict] = []
     if ref.capacity_basis_code == "output_electric_ac":
-        needs.append({"confirmation": "dc_ac", "text":
-                      "This PV cost is per MW of AC output, and Capacity is meant as the AC rating. Check that this "
-                      "plant's Capacity is its AC rating, not its DC module rating (MWp): if it is the DC rating, "
-                      "the cost per MW is overstated by the DC/AC ratio. "
-                      f"{LEFT_UNCONFIRMED}"})
-    why = _connection_priced(n, commercial) if ref.includes_grid_connection is True else None
+        needs.append(
+            {
+                "confirmation": "dc_ac",
+                "text": "This PV cost is per MW of AC output, and Capacity is meant as the AC rating. Check that this "
+                "plant's Capacity is its AC rating, not its DC module rating (MWp): if it is the DC rating, "
+                "the cost per MW is overstated by the DC/AC ratio. "
+                f"{LEFT_UNCONFIRMED}",
+            }
+        )
+    why = (
+        _connection_priced(n, commercial)
+        if ref.includes_grid_connection is True
+        else None
+    )
     if why:
-        needs.append({"confirmation": "grid_connection", "text":
-                      f"This reference's investment already includes grid connection, and {why}: the connection "
-                      f"would be counted twice. {LEFT_UNCONFIRMED}"})
+        needs.append(
+            {
+                "confirmation": "grid_connection",
+                "text": f"This reference's investment already includes grid connection, and {why}: the connection "
+                f"would be counted twice. {LEFT_UNCONFIRMED}",
+            }
+        )
     pack_year = pack_overnight.currency_year if pack_overnight is not None else None
     read_as = base_year if base_year is not None else pack_year
     no_money_year = read_as is None
     if read_as is not None and read_as != ref.currency_year:
-        against = (f"the investment case's base year ({read_as})" if base_year is not None
-                   else f"the default it replaces ({read_as} {pack_currency or ref.currency})")
-        needs.append({"confirmation": "money_year", "reference_year": ref.currency_year,
-                      "read_as_year": read_as, "read_as_source": against,
-                      "disclosure": money_disclosure(ref.currency_year, ref.currency, read_as),
-                      "text": f"{money_disclosure(ref.currency_year, ref.currency, read_as)} "
-                              f"Compared with {against}. {LEFT_UNCONFIRMED}"})
+        against = (
+            f"the investment case's base year ({read_as})"
+            if base_year is not None
+            else f"the default it replaces ({read_as} {pack_currency or ref.currency})"
+        )
+        needs.append(
+            {
+                "confirmation": "money_year",
+                "reference_year": ref.currency_year,
+                "read_as_year": read_as,
+                "read_as_source": against,
+                "disclosure": money_disclosure(
+                    ref.currency_year, ref.currency, read_as
+                ),
+                "text": f"{money_disclosure(ref.currency_year, ref.currency, read_as)} "
+                f"Compared with {against}. {LEFT_UNCONFIRMED}",
+            }
+        )
 
     period = _asset_period(n, frame, name)
     notes = []
     if ratio is not None:
-        notes.append(f"The reference is priced per MW of DC module rating; the overnight cost and fixed O&M "
-                     f"are scaled by this generator's DC/AC ratio ({ratio:g}) onto its AC capacity.")
+        notes.append(
+            f"The reference is priced per MW of DC module rating; the overnight cost and fixed O&M "
+            f"are scaled by this generator's DC/AC ratio ({ratio:g}) onto its AC capacity."
+        )
     if period is not None and period != ref.projection_year:
-        notes.append(f"The reference is the {ref.projection_year} projection; this asset's period is {period}.")
+        notes.append(
+            f"The reference is the {ref.projection_year} projection; this asset's period is {period}."
+        )
     if no_money_year:
-        notes.append(f"No investment case or default value to compare money years with: the value is "
-                     f"{ref.currency_year} {ref.currency} price data, as the source states.")
+        notes.append(
+            f"No investment case or default value to compare money years with: the value is "
+            f"{ref.currency_year} {ref.currency} price data, as the source states."
+        )
 
-    fields = {"overnight_cost": "overnight", "lifetime": "lifetime", "fom_cost": "fom_share",
-              "efficiency": "efficiency"}
+    fields = {
+        "overnight_cost": "overnight",
+        "lifetime": "lifetime",
+        "fom_cost": "fom_share",
+        "efficiency": "efficiency",
+    }
     rows = []
     for field, value in attrs.items():
         cmp = by_parameter[fields[field]]
         cell = ref.source_cells[fields[field]]
-        rows.append({"field": field, "new": value, "reference": {
-            "parameter": cmp.parameter, "value": cmp.reference.value, "unit": cmp.reference.unit,
-            "currency_year": ref.currency_year if field in ("overnight_cost", "fom_cost") else None,
-            "projection_year": ref.projection_year,
-            "source": cmp.reference.source, "cell": cell["cell"], "label": cell["label"]},
-            "pack": None if cmp.pack is None else {
-                "key": cmp.pack.key, "value": cmp.pack.value, "unit": cmp.pack.unit,
-                "currency_year": cmp.pack.currency_year, "projection_year": cmp.pack.projection_year,
-                "source": cmp.pack.source},
-            "differs": cmp.differs})
-    return {"component_class": component_class, "name": name, "technology": technology,
-            "projection_year": projection_year, "attrs": attrs, "rows": rows, "base_year": base_year,
-            "needs": needs, "missing": [x["confirmation"] for x in needs if x["confirmation"] not in confirm],
-            "notes": notes, "pack": detail.pack.model_dump(), "source": source_id(ref),
-            "source_year": part.overnight.source_year,
-            # What a re-apply compares against: the pack source this asset had before any reference.
-            "replaces": (stamps.get("overnight_cost") or {}).get("replaces")
-            or (stamps.get("overnight_cost") or {}).get("source"),
-            "currency": ref.currency, "currency_year": ref.currency_year,
-            # The DC/AC ratio the price was scaled by, recorded so a later change reads stale (TCU-05).
-            "scaled_by": None if ratio is None else {
-                "column": "dc_ac_ratio", "value": ratio, "technology": technology,
-                "capacity_basis": ref.capacity_basis_code},
-            "licence": ref.licence, "attribution": ref.attribution}
+        rows.append(
+            {
+                "field": field,
+                "new": value,
+                "reference": {
+                    "parameter": cmp.parameter,
+                    "value": cmp.reference.value,
+                    "unit": cmp.reference.unit,
+                    "currency_year": ref.currency_year
+                    if field in ("overnight_cost", "fom_cost")
+                    else None,
+                    "projection_year": ref.projection_year,
+                    "source": cmp.reference.source,
+                    "cell": cell["cell"],
+                    "label": cell["label"],
+                },
+                "pack": None
+                if cmp.pack is None
+                else {
+                    "key": cmp.pack.key,
+                    "value": cmp.pack.value,
+                    "unit": cmp.pack.unit,
+                    "currency_year": cmp.pack.currency_year,
+                    "projection_year": cmp.pack.projection_year,
+                    "source": cmp.pack.source,
+                },
+                "differs": cmp.differs,
+            }
+        )
+    return {
+        "component_class": component_class,
+        "name": name,
+        "technology": technology,
+        "projection_year": projection_year,
+        "attrs": attrs,
+        "rows": rows,
+        "base_year": base_year,
+        "needs": needs,
+        "missing": [
+            x["confirmation"] for x in needs if x["confirmation"] not in confirm
+        ],
+        "notes": notes,
+        "pack": detail.pack.model_dump(),
+        "source": source_id(ref),
+        "source_year": part.overnight.source_year,
+        # What a re-apply compares against: the pack source this asset had before any reference.
+        "replaces": (stamps.get("overnight_cost") or {}).get("replaces")
+        or (stamps.get("overnight_cost") or {}).get("source"),
+        "currency": ref.currency,
+        "currency_year": ref.currency_year,
+        # The DC/AC ratio the price was scaled by, recorded so a later change reads stale (TCU-05).
+        "scaled_by": None
+        if ratio is None
+        else {
+            "column": "dc_ac_ratio",
+            "value": ratio,
+            "technology": technology,
+            "capacity_basis": ref.capacity_basis_code,
+        },
+        "licence": ref.licence,
+        "attribution": ref.attribution,
+    }
 
 
 def plan_active(args: Mapping[str, Any]) -> dict:
@@ -283,17 +410,28 @@ def plan_active(args: Mapping[str, Any]) -> dict:
 
     ctx = PyPSAService.get_active_context()
     config = ctx.solver_state.get("solver_config")
-    return plan(ctx.network, getattr(config, "commercial", None), args.get("component_class"),
-                args.get("name"), args.get("technology"), args.get("projection_year"),
-                args.get("confirm") or (), base_year=case_base_year(ctx.network, config))
+    return plan(
+        ctx.network,
+        getattr(config, "commercial", None),
+        args.get("component_class"),
+        args.get("name"),
+        args.get("technology"),
+        args.get("projection_year"),
+        args.get("confirm") or (),
+        base_year=case_base_year(ctx.network, config),
+    )
 
 
 def require_confirmed(p: dict) -> None:
     if p["missing"]:
-        _refuse("reference_confirmation_needed",
-                "Confirm before applying: " + " ".join(x["text"] for x in p["needs"]
-                                                       if x["confirmation"] in p["missing"]),
-                missing=p["missing"])
+        _refuse(
+            "reference_confirmation_needed",
+            "Confirm before applying: "
+            + " ".join(
+                x["text"] for x in p["needs"] if x["confirmation"] in p["missing"]
+            ),
+            missing=p["missing"],
+        )
 
 
 def source_id(ref: R.EuropeanTechnologyReference) -> str:
@@ -301,16 +439,35 @@ def source_id(ref: R.EuropeanTechnologyReference) -> str:
     return f"{ref.reference_id}#{ref.reference_hash[:16]}/{ref.technology}@{ref.projection_year}"
 
 
-def stamp(n, p: dict, *, approved_by: str | None, approved_at: str | None = None) -> None:
+def stamp(
+    n, p: dict, *, approved_by: str | None, approved_at: str | None = None
+) -> None:
     """Record each written field as the user's explicit choice of this reference."""
     from services.asset_schema import provenance
 
     when = approved_at or datetime.now(UTC).isoformat(timespec="seconds")
     for field in p["attrs"]:
-        provenance.record(n, p["component_class"], p["name"], field, status="customised",
-                          source=p["source"], source_year=p["source_year"], replaces=p["replaces"],
-                          currency_year=p["currency_year"] if field in ("overnight_cost", "fom_cost") else None,
-                          currency=p["currency"] if field in ("overnight_cost", "fom_cost") else None,
-                          approved_by=approved_by, approved_at=when)
+        provenance.record(
+            n,
+            p["component_class"],
+            p["name"],
+            field,
+            status="customised",
+            source=p["source"],
+            source_year=p["source_year"],
+            replaces=p["replaces"],
+            currency_year=p["currency_year"]
+            if field in ("overnight_cost", "fom_cost")
+            else None,
+            currency=p["currency"] if field in ("overnight_cost", "fom_cost") else None,
+            approved_by=approved_by,
+            approved_at=when,
+        )
         if p.get("scaled_by") and field in ("overnight_cost", "fom_cost"):
-            provenance.annotate(n, p["component_class"], p["name"], field, scaled_by=dict(p["scaled_by"]))
+            provenance.annotate(
+                n,
+                p["component_class"],
+                p["name"],
+                field,
+                scaled_by=dict(p["scaled_by"]),
+            )

@@ -22,6 +22,7 @@ from sqlalchemy.orm import sessionmaker
 from db.models import LiveFetchAudit, LiveFetchOrgBudget, LiveFetchUsage, Organization
 from services.library import live_fetch_budget as budgets
 from services.library import live_fetch_ledger as ledger
+from services.library.live_fetch_budget import WINDOW
 from services.library.live_fetch_policy import Refused
 from tests import _live_fetch_fixture as _fx
 from tests._live_fetch_fixture import (
@@ -49,12 +50,28 @@ def _new_org(sessions) -> uuid.UUID:
     return org_id
 
 
+@pytest.fixture(scope="module")
+def mdb(tmp_path_factory):
+    """A SQLite database built by the real migration chain, so the 0018
+    append-only triggers are live (GK B (106) C5); the shared test database
+    is built by `create_all` and has no triggers."""
+    import local_bootstrap
+    from alembic import command
+
+    path = tmp_path_factory.mktemp("live-fetch-budget") / "migrated.db"
+    url = f"sqlite+pysqlite:///{path.as_posix()}"
+    command.upgrade(local_bootstrap._alembic_config(url), "head")
+    engine = create_engine(url)
+    yield sessionmaker(bind=engine)
+    engine.dispose()
+
+
 @pytest.fixture
-def bud(live):
-    """`live`, but on a fresh org and fresh chat and turn ids, with the
-    deployment's default caps except the host interval (other tests hit the
-    same fixture hosts)."""
-    sessions = live["sessions"]
+def bud(live, mdb):
+    """`live`, but on the migrated database, a fresh org and fresh chat and
+    turn ids, with the deployment's default caps except the host interval
+    (other tests hit the same fixture hosts)."""
+    sessions = mdb
     org = _new_org(sessions)
     ctx = ledger.Context(
         org, live["ctx"].user_id, None, f"chat-{org}", f"turn-{org}", "call-1"
@@ -65,7 +82,7 @@ def bud(live):
     )
     env = {k: v for k, v in live["env"].items() if k not in PERMISSIVE_BUDGET}
     env["PYPSA_GUI_LIVE_FETCH_BUDGET_HOST_INTERVAL"] = "0.000001"
-    return {**live, "ctx": ctx, "org": org, "env": env}
+    return {**live, "sessions": sessions, "ctx": ctx, "org": org, "env": env}
 
 
 def _fetcher(b, net, *, turn=None, env=None, **kw):
@@ -188,21 +205,65 @@ def test_t_bud_04_org_bytes_run_out_at_an_attachment(bud, net, server):
     assert _audit(bud, reason=budgets.BUDGET_EXHAUSTED)[-1].host == TSO
 
 
-def test_a_failed_hop_keeps_its_whole_reservation(bud, net, server):
-    """Refused and cut fetches still count; nothing is released for them."""
-    server.route(REG, page_target(), response(b"not a pdf at all"))
+SMALL = dict(connect_timeout=1, read_timeout=1, doc_wall=3, fetch_wall=6)
+
+
+@pytest.mark.parametrize(
+    "reply, limits, env, used",
+    [
+        # read in full, then refused: the bytes read stay counted
+        (response(b"not a pdf at all"), {}, {}, len(b"not a pdf at all")),
+        # cut at the cap mid-body: the whole cap was read
+        (response(_fx.PDF + b"x" * 400, length=False), {"doc_bytes": 64}, {}, 64),
+        # refused on Content-Length before reading: nothing read
+        (response(_fx.PDF + b"x" * 400), {"doc_bytes": 64}, {}, 0),
+        # TLS fails before any byte: nothing read
+        (response(), {}, {"PYPSA_GUI_LIVE_FETCH_CA_FILE": ""}, 0),
+    ],
+    ids=["refused-after-read", "cut-mid-body", "length-over-cap", "tls-failed"],
+)
+def test_c2_a_failed_hop_releases_what_it_did_not_read(
+    bud, net, server, reply, limits, env, used
+):
+    """GK B (106) C2: the request counts in full, the bytes only as read."""
+    server.route(REG, page_target(), reply)
+    lim = _fx.lf.Limits(**SMALL, **limits)
+    with pytest.raises(Refused):
+        _fetcher(bud, net, env=env, limits=lim).fetch_page(*PAGE)
+    assert len(net.dialled) == 1
+    assert _org_sum(bud["sessions"], bud["org"]) == (1, used)
+
+
+def test_c2_a_failed_attempt_row_releases_its_bytes(bud, net, server, monkeypatch):
+    server.route(REG, page_target(), response())
+    real = ledger.record
+
+    def no_attempt(ctx, decision, *a, **kw):
+        if decision == "attempt":
+            raise ledger.AuditFailed("x")
+        return real(ctx, decision, *a, **kw)
+
+    monkeypatch.setattr(ledger, "record", no_attempt)
+    with pytest.raises(Refused) as info:
+        _fetcher(bud, net).fetch_page(*PAGE)
+    assert info.value.reason == ledger.AUDIT_FAILED
+    assert net.dialled == []
+    assert _org_sum(bud["sessions"], bud["org"]) == (1, 0)
+
+
+def test_a_hop_refused_before_its_reservation_reserves_nothing(bud, net, server):
+    net.answers[REG] = ["10.0.0.1"]
     with pytest.raises(Refused):
         _fetcher(bud, net).fetch_page(*PAGE)
-    requests, nbytes = _org_sum(bud["sessions"], bud["org"])
-    assert requests == 1 and nbytes == _fx.lf.Limits().doc_bytes
+    assert _org_sum(bud["sessions"], bud["org"]) == (0, 0)
 
 
 # --- T-BUD-05: two parallel reservations never overrun --------------------------
 
 
-@pytest.mark.parametrize("round_", range(5))
-def test_t_bud_05_parallel_reservations_never_overrun(live, round_):
-    sessions = live["sessions"]
+@pytest.mark.parametrize("round_", range(20))
+def test_t_bud_05_parallel_reservations_never_overrun(mdb, round_):
+    sessions = mdb
     org = _new_org(sessions)
     ctx = ledger.Context(org, None, None, "c", "t")
     caps = budgets.Caps(org_bytes=15, host_interval=0.000001)
@@ -226,7 +287,8 @@ def test_t_bud_05_parallel_reservations_never_overrun(live, round_):
     refused = [o for o in outcomes if isinstance(o, Refused)]
     assert len(granted) == 1 and len(refused) == 1
     assert refused[0].budget == "org_bytes"  # serialised, not a lock error
-    assert _org_sum(sessions, org) == (1, 10)
+    requests, nbytes = _org_sum(sessions, org)
+    assert nbytes <= caps.org_bytes and (requests, nbytes) == (1, 10)
 
 
 # --- T-BUD-06: per-host rate ------------------------------------------------------
@@ -248,8 +310,8 @@ def test_t_bud_06_host_rate(bud, net, server):
     assert row.host == REG and "host_rate budget" in row.detail
 
 
-def test_host_rate_is_deployment_wide_and_keyed_by_host(live):
-    sessions = live["sessions"]
+def test_host_rate_is_deployment_wide_and_keyed_by_host(mdb):
+    sessions = mdb
     a, b = _new_org(sessions), _new_org(sessions)
     host = f"rate-{a}.test"
     clock = [datetime.now(UTC)]
@@ -284,8 +346,8 @@ def _row(org, created_at, requests=1, nbytes=0, scope="org", key=None, rid=None)
     )
 
 
-def test_t_bud_07_window_and_pruning(live):
-    sessions = live["sessions"]
+def test_t_bud_07_window_and_pruning(mdb):
+    sessions = mdb
     org = _new_org(sessions)
     now = datetime.now(UTC)
     with sessions() as db:
@@ -321,8 +383,8 @@ def test_t_bud_07_window_and_pruning(live):
     assert sum(1 for age, s in ages if s == "org" and age > timedelta(hours=24)) == 2
 
 
-def test_resets_at_is_when_the_oldest_counting_reservation_leaves(live):
-    sessions = live["sessions"]
+def test_resets_at_is_when_the_oldest_counting_reservation_leaves(mdb):
+    sessions = mdb
     org = _new_org(sessions)
     now = datetime.now(UTC)
     with sessions() as db:
@@ -336,8 +398,8 @@ def test_resets_at_is_when_the_oldest_counting_reservation_leaves(live):
     assert abs(refusal.resets_at - (now + timedelta(hours=4))) < timedelta(seconds=1)
 
 
-def test_a_release_whose_reservation_left_the_window_does_not_count(live):
-    sessions = live["sessions"]
+def test_a_release_whose_reservation_left_the_window_does_not_count(mdb):
+    sessions = mdb
     org = _new_org(sessions)
     now = datetime.now(UTC)
     rid = uuid.uuid4()
@@ -360,8 +422,8 @@ def test_a_release_whose_reservation_left_the_window_does_not_count(live):
 # --- release, caps, failure ------------------------------------------------------
 
 
-def test_release_is_bounded_by_the_reservation(live):
-    sessions = live["sessions"]
+def test_release_is_bounded_by_the_reservation(mdb):
+    sessions = mdb
     org = _new_org(sessions)
     budget = budgets.Budget(budgets.Caps(host_interval=0.000001), sessions)
     res = budget.reserve_hop(ledger.Context(org, None), f"rel-{org}.test", 100)
@@ -376,8 +438,8 @@ def test_release_is_bounded_by_the_reservation(live):
         budget.release(res, -1)
 
 
-def test_release_never_goes_below_what_was_used(live):
-    sessions = live["sessions"]
+def test_release_never_goes_below_what_was_used(mdb):
+    sessions = mdb
     org = _new_org(sessions)
     budget = budgets.Budget(budgets.Caps(host_interval=0.000001), sessions)
     res = budget.reserve_hop(ledger.Context(org, None), f"rel2-{org}.test", 100)
@@ -387,8 +449,8 @@ def test_release_never_goes_below_what_was_used(live):
     assert _org_sum(sessions, org) == (1, 70)
 
 
-def test_org_caps_only_lower_the_deployment_caps(live):
-    sessions = live["sessions"]
+def test_org_caps_only_lower_the_deployment_caps(mdb):
+    sessions = mdb
     org = _new_org(sessions)
     caps = budgets.Caps(org_requests=5, org_bytes=1000, host_interval=0.000001)
     with pytest.raises(ValueError):
@@ -472,8 +534,8 @@ def test_unreadable_budget_state_refuses(bud, net, server):
     )
 
 
-def test_an_unknown_org_refuses(live):
-    budget = budgets.Budget(budgets.Caps(), live["sessions"])
+def test_an_unknown_org_refuses(mdb):
+    budget = budgets.Budget(budgets.Caps(), mdb)
     _budget_refusal(
         lambda: budget.reserve_hop(ledger.Context(uuid.uuid4(), None), "u.test", 0),
         "state_unreadable",
@@ -639,3 +701,158 @@ def test_finding_4_downgrade_drops_the_triggers(tmp_path):
         assert not [n for n in names if n.startswith("live_fetch")]
     finally:
         engine.dispose()
+
+
+def test_c8_resets_when_enough_room_frees_for_this_reservation(mdb):
+    sessions = mdb
+    org = _new_org(sessions)
+    now = datetime.now(UTC)
+    with sessions() as db:
+        db.add_all(
+            [
+                _row(org, now - timedelta(hours=20), nbytes=60),
+                _row(org, now - timedelta(hours=10), nbytes=30),
+            ]
+        )
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_bytes=100, host_interval=0.000001), sessions, clock=lambda: now
+    )
+    ctx = ledger.Context(org, None)
+    # 20 more bytes need only the oldest (60) to leave; 80 need both.
+    r = _budget_refusal(
+        lambda: budget.reserve_hop(ctx, f"a-{org}.test", 20), "org_bytes"
+    )
+    assert abs(r.resets_at - (now + timedelta(hours=4))) < timedelta(seconds=1)
+    r = _budget_refusal(
+        lambda: budget.reserve_hop(ctx, f"a-{org}.test", 80), "org_bytes"
+    )
+    assert abs(r.resets_at - (now + timedelta(hours=14))) < timedelta(seconds=1)
+    r = _budget_refusal(
+        lambda: budget.reserve_hop(ctx, f"a-{org}.test", 101), "org_bytes"
+    )
+    assert r.resets_at is None and "never" in str(r)
+
+
+def test_c1_a_release_just_after_its_reservation_leaves_with_it(mdb):
+    """GK B (106) C1: reservation at t-24h+e, release at t-24h+2e, read at t+e."""
+    sessions = mdb
+    org = _new_org(sessions)
+    t = datetime.now(UTC)
+    e = timedelta(seconds=5)
+    rid = uuid.uuid4()
+    with sessions() as db:
+        db.add(_row(org, t - WINDOW + e, nbytes=100, rid=rid))
+        db.add(_row(org, t - WINDOW + 2 * e, requests=0, nbytes=-90, rid=rid))
+        db.add(_row(org, t - timedelta(hours=1), nbytes=40))
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_bytes=100, host_interval=0.000001),
+        sessions,
+        clock=lambda: t + e,
+    )
+    ctx = ledger.Context(org, None)
+    # In the window: only the 40-byte row. The -90 release left with its
+    # reservation, so the sum is 40 (>= 0), not -50.
+    _budget_refusal(lambda: budget.reserve_hop(ctx, f"c1-{org}.test", 61), "org_bytes")
+    budget.reserve_hop(ctx, f"c1-{org}.test", 60)
+
+
+def test_c4_chat_and_turn_rows_outlive_the_prune(mdb):
+    sessions = mdb
+    org = _new_org(sessions)
+    old = datetime.now(UTC) - timedelta(hours=72)
+    with sessions() as db:
+        db.add(_row(org, old, scope="chat", key="long-chat"))
+        db.add(_row(org, old, scope="turn", key="old-turn"))
+        db.add(_row(org, old, scope="host", key=f"h-{org}.test"))
+        db.add(_row(org, old))
+        db.commit()
+    budget = budgets.Budget(budgets.Caps(chat=1, host_interval=0.000001), sessions)
+    budget.reserve_hop(ledger.Context(org, None), f"p-{org}.test", 0)  # prunes
+    left = {
+        (r.scope, r.scope_key)
+        for r in _usage(sessions, org)
+        if budgets._utc(r.created_at) < old + timedelta(seconds=1)
+    }
+    assert left == {("chat", "long-chat"), ("turn", "old-turn")}
+    _budget_refusal(
+        lambda: budget.reserve_fetch(
+            ledger.Context(org, None, None, "long-chat", "new-turn")
+        ),
+        "chat",
+    )
+    _budget_refusal(
+        lambda: budget.reserve_fetch(
+            ledger.Context(org, None, None, "other-chat", "old-turn")
+        ),
+        "turn",
+    )
+
+
+@pytest.mark.parametrize(
+    "age, allowed",
+    [
+        (timedelta(hours=48) - timedelta(minutes=1), False),
+        (timedelta(hours=48) + timedelta(minutes=1), True),
+    ],
+    ids=["48h-minus", "48h-plus"],
+)
+def test_c5_usage_delete_boundary_at_48_hours(migrated, age, allowed):
+    engine, sessions, org = migrated
+    row = _row(org, datetime.now(UTC) - age)
+    row_id = row.id
+    with sessions() as db:
+        db.add(row)
+        db.commit()
+    stmt = text("DELETE FROM live_fetch_usage WHERE id = :i")
+    if allowed:
+        with engine.begin() as conn:
+            assert conn.execute(stmt, {"i": row_id.hex}).rowcount == 1
+    else:
+        with pytest.raises(Exception, match="only after 48 h"):
+            with engine.begin() as conn:
+                conn.execute(stmt, {"i": row_id.hex})
+
+
+def test_c5_page_redirect_and_attachment_audit_under_the_triggers(bud, net, server):
+    """A §11 audit path (attempt and outcome rows, a redirect hop and an
+    attachment) runs with the append-only triggers installed."""
+    server.route(REG, page_target(), redirect(f"https://{TSO}/files/b.pdf"))
+    server.route(TSO, "/files/b.pdf", response())
+    server.route(TSO, "/files/a.pdf", response())
+    f = _fetcher(bud, net)
+    assert f.fetch_page(*PAGE).body == _fx.PDF
+    assert f.fetch_attachment(f"https://{TSO}/files/a.pdf").body == _fx.PDF
+    decisions = [r.decision for r in _audit(bud)]
+    assert decisions.count("attempt") == 3 and decisions.count("allowed") == 3
+    assert _org_sum(bud["sessions"], bud["org"]) == (3, 2 * len(_fx.PDF))
+
+
+def test_c6_postgres_ddl_is_paired_with_its_downgrade():
+    """No Postgres in CI and no SQL parser installed (GK B (106) C6): pin at
+    least that every Postgres trigger is dropped on downgrade, both tables
+    are guarded against UPDATE, DELETE and TRUNCATE, and the usage DELETE
+    exception is the 48 h one."""
+    import importlib.util
+    import re
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "alembic/versions/0018_live_fetch_budget.py"
+    spec = importlib.util.spec_from_file_location("m0018", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    up = "\n".join(m._POSTGRES)
+    created = set(re.findall(r"CREATE TRIGGER (\w+)", up))
+    dropped = set(
+        re.findall(r"DROP TRIGGER IF EXISTS (\w+)", "\n".join(m._POSTGRES_DOWN))
+    )
+    assert created == dropped and len(created) == 4
+    for table in ("live_fetch_audit", "live_fetch_usage"):
+        assert f"BEFORE UPDATE OR DELETE ON {table}\n    FOR EACH ROW" in up
+        assert f"BEFORE TRUNCATE ON {table}\n    FOR EACH STATEMENT" in up
+    assert "OLD.created_at < now() - interval '48 hours'" in up
+    assert "TG_TABLE_NAME = 'live_fetch_usage'" in up
+    assert set(re.findall(r"CREATE TRIGGER (\w+)", "\n".join(m._SQLITE))) == set(
+        m._SQLITE_TRIGGERS
+    )

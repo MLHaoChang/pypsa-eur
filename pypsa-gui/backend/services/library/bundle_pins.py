@@ -43,6 +43,7 @@ copy verifies (LG-03), since the currency is then read from that record.
 
 Pure service: imports neither routers nor `solver_service` (plan gate rubric).
 """
+
 from __future__ import annotations
 
 import json
@@ -60,8 +61,8 @@ from services.library import project_copies as PC
 from services.library import series_store as S
 
 SIDECAR_NAME = "library_refs.json"
-SCHEMA = 1           # series only (P1); still written when every pin is a series
-SCHEMA_ITEMS = 2     # a `kind` per pin (P2 WP2.4a)
+SCHEMA = 1  # series only (P1); still written when every pin is a series
+SCHEMA_ITEMS = 2  # a `kind` per pin (P2 WP2.4a)
 SERIES = "series"
 ITEM_KINDS = ("tariff", "contract", "connection_agreement")
 #: A series' semantic manifest (LG-03, `series_semantics.KIND`), pinned beside
@@ -118,11 +119,14 @@ def collect_pins(obj: Any) -> list[dict]:
             if _ITEM_KEYS <= x.keys() and x.get("kind") in ITEM_KINDS:
                 try:
                     ref = LibraryItemRef.model_validate(
-                        {k: x[k] for k in ("kind", "id", "version", "hash")})
+                        {k: x[k] for k in ("kind", "id", "version", "hash")}
+                    )
                 except ValidationError:
                     ref = None
                 if ref is not None:
-                    found.setdefault((ref.kind, ref.id, ref.version, ref.hash), _pin(ref))
+                    found.setdefault(
+                        (ref.kind, ref.id, ref.version, ref.hash), _pin(ref)
+                    )
             for v in x.values():
                 walk(v)
         elif isinstance(x, (list, tuple)):
@@ -169,7 +173,8 @@ def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
         p = SS.pin_of(ref)
         if p is not None:
             out.setdefault((p["id"], p["version"], p["hash"]), set()).add(
-                (ref.id, ref.version, ref.hash))
+                (ref.id, ref.version, ref.hash)
+            )
     return out
 
 
@@ -182,7 +187,8 @@ def _series_semantics(obj: Any) -> dict[tuple, set[tuple | None]]:
     for ref in _series_refs(obj):
         p = SS.pin_of(ref)
         out.setdefault((ref.id, ref.version, ref.hash), set()).add(
-            None if p is None else (p["id"], p["version"], p["hash"]))
+            None if p is None else (p["id"], p["version"], p["hash"])
+        )
     return out
 
 
@@ -190,24 +196,37 @@ def _semantic_pins(obj: Any) -> list[dict]:
     """The semantics pin of every valid series ref nested in `obj` that names
     `semantics` (LG-03). Two refs to the same numbers with different
     semantics give two pins."""
-    return [{"kind": SEMANTICS, "id": i, "version": v, "hash": h}
-            for i, v, h in _semantic_carriers(obj)]
+    return [
+        {"kind": SEMANTICS, "id": i, "version": v, "hash": h}
+        for i, v, h in _semantic_carriers(obj)
+    ]
 
 
 def _pin(ref: Any) -> dict:
     """A pin dict from a series ref, an item ref or a pin dict (no kind ⇒ series)."""
     if isinstance(ref, LibraryItemRef):
-        return {"kind": ref.kind, "id": ref.id, "version": ref.version, "hash": ref.hash}
+        return {
+            "kind": ref.kind,
+            "id": ref.id,
+            "version": ref.version,
+            "hash": ref.hash,
+        }
     if isinstance(ref, PriceSeriesRef):
         return {"kind": SERIES, "id": ref.id, "version": ref.version, "hash": ref.hash}
-    return {"kind": ref.get("kind") or SERIES, "id": ref["id"], "version": ref["version"],
-            "hash": ref["hash"]}
+    return {
+        "kind": ref.get("kind") or SERIES,
+        "id": ref["id"],
+        "version": ref["version"],
+        "hash": ref["hash"],
+    }
 
 
 def write_pins(project_dir: Path, refs: Iterable[Any]) -> None:
     """Write the sidecar atomically; remove it when there is nothing to pin, so
     a project that dropped its last ref does not keep reporting a stale one."""
-    pins = sorted({tuple(_pin(r)[k] for k in ("kind", "id", "version", "hash")) for r in refs})
+    pins = sorted(
+        {tuple(_pin(r)[k] for k in ("kind", "id", "version", "hash")) for r in refs}
+    )
     target = Path(project_dir) / SIDECAR_NAME
     if not pins:
         try:
@@ -216,13 +235,23 @@ def write_pins(project_dir: Path, refs: Iterable[Any]) -> None:
             pass
         return
     if all(k == SERIES for k, *_ in pins):
-        body = json.dumps({"schema": SCHEMA,
-                           "refs": [{"id": i, "version": v, "hash": h}
-                                    for _k, i, v, h in pins]}, indent=2)
+        body = json.dumps(
+            {
+                "schema": SCHEMA,
+                "refs": [{"id": i, "version": v, "hash": h} for _k, i, v, h in pins],
+            },
+            indent=2,
+        )
     else:
-        body = json.dumps({"schema": SCHEMA_ITEMS,
-                           "refs": [{"kind": k, "id": i, "version": v, "hash": h}
-                                    for k, i, v, h in pins]}, indent=2)
+        body = json.dumps(
+            {
+                "schema": SCHEMA_ITEMS,
+                "refs": [
+                    {"kind": k, "id": i, "version": v, "hash": h} for k, i, v, h in pins
+                ],
+            },
+            indent=2,
+        )
     # The house writer (`<name>.tmp` + replace): an interrupted write leaves an
     # orphan `storage_reconcile.sweep_tmp` knows how to clean up.
     atomic_write_text(target, body)
@@ -263,14 +292,23 @@ def _unreadable(label: str, exc: Exception) -> str:
     import responses, so it names the pin, never the exception's own text."""
     if isinstance(exc, S.LibraryRefNotFound):
         return f"Library {label} is not in this organization's Library"
-    return (f"Library {label} does not match its stored payload (hash mismatch, "
-            "or the file is missing or unreadable)")
+    return (
+        f"Library {label} does not match its stored payload (hash mismatch, "
+        "or the file is missing or unreadable)"
+    )
 
 
 def _issue(reason: str, pin: dict | None, message: str) -> dict:
     pin = pin or {}
-    return {"code": ISSUE_CODE, "reason": reason, "kind": pin.get("kind"), "id": pin.get("id"),
-            "version": pin.get("version"), "hash": pin.get("hash"), "message": message}
+    return {
+        "code": ISSUE_CODE,
+        "reason": reason,
+        "kind": pin.get("kind"),
+        "id": pin.get("id"),
+        "version": pin.get("version"),
+        "hash": pin.get("hash"),
+        "message": message,
+    }
 
 
 def _strict_pin(r: Any, schema: int = SCHEMA) -> dict:
@@ -280,7 +318,9 @@ def _strict_pin(r: Any, schema: int = SCHEMA) -> dict:
         raise ValueError("pin is not an object")
     kind = SERIES if schema == SCHEMA else r.get("kind")
     if kind != SERIES and kind != SEMANTICS and kind not in ITEM_KINDS:
-        raise ValueError("pin kind must be series, series_semantics or a Library item kind")
+        raise ValueError(
+            "pin kind must be series, series_semantics or a Library item kind"
+        )
     i, v, h = r.get("id"), r.get("version"), r.get("hash")
     if not isinstance(i, str) or not i:
         raise ValueError("pin id must be a non-empty string")
@@ -301,13 +341,20 @@ def read_pins(project_dir: Path) -> tuple[list[dict], list[dict]]:
     try:
         data = json.loads(raw)
         refs = data["refs"]
-        if data.get("schema") not in (SCHEMA, SCHEMA_ITEMS) or not isinstance(refs, list):
+        if data.get("schema") not in (SCHEMA, SCHEMA_ITEMS) or not isinstance(
+            refs, list
+        ):
             raise ValueError("unexpected shape")
         pins = [_strict_pin(r, data["schema"]) for r in refs]
     except (ValueError, KeyError, TypeError) as exc:
-        return [], [_issue("sidecar_unreadable", None,
-                           f"{SIDECAR_NAME} is unreadable ({type(exc).__name__}); "
-                           "the project's Library pins cannot be checked")]
+        return [], [
+            _issue(
+                "sidecar_unreadable",
+                None,
+                f"{SIDECAR_NAME} is unreadable ({type(exc).__name__}); "
+                "the project's Library pins cannot be checked",
+            )
+        ]
     return pins, []
 
 
@@ -339,25 +386,36 @@ def check_pins(
         pinned.add(key)
         to_check.append(pin)
         if not any(i["reason"] == "sidecar_unreadable" for i in issues):
-            issues.append(_issue("unpinned", pin,
-                                 f"the config references {pin['id']!r} v{pin['version']}, "
-                                 f"which {SIDECAR_NAME} does not pin"))
-    series_pins = {(p["id"], p["version"], p["hash"]) for p in to_check if p["kind"] == SERIES}
+            issues.append(
+                _issue(
+                    "unpinned",
+                    pin,
+                    f"the config references {pin['id']!r} v{pin['version']}, "
+                    f"which {SIDECAR_NAME} does not pin",
+                )
+            )
+    series_pins = {
+        (p["id"], p["version"], p["hash"]) for p in to_check if p["kind"] == SERIES
+    }
     carriers = _semantic_carriers(config)
     semantics_of = _series_semantics(config)
     for pin in to_check:
         copies = copies_dir if copies_dir is not None else project_dir
         if pin["kind"] == SEMANTICS:
             key = (pin["id"], pin["version"], pin["hash"])
-            issues += _check_semantics_pin(db, org_id, pin, copies, carriers.get(key),
-                                           series_pins, root)
+            issues += _check_semantics_pin(
+                db, org_id, pin, copies, carriers.get(key), series_pins, root
+            )
             continue
         issues += _newer(db, org_id, pin)
         if copies is not None:
             data, modified = PC.read(copies, pin)
             if data is not None:
-                if not _currency_travelled(pin, semantics_of.get(
-                        (pin["id"], pin["version"], pin["hash"])), copies):
+                if not _currency_travelled(
+                    pin,
+                    semantics_of.get((pin["id"], pin["version"], pin["hash"])),
+                    copies,
+                ):
                     issues += _copy_only(db, org_id, pin)
                 continue
             if modified:
@@ -376,29 +434,59 @@ def check_pins(
         label = f"{pin['id']!r} v{pin['version']}"
         current = S.ref_for(db, org_id, pin["id"], pin["version"])
         if current is None:
-            issues.append(_issue("missing", pin,
-                                 f"Library series {label} is not in this organization's Library"))
+            issues.append(
+                _issue(
+                    "missing",
+                    pin,
+                    f"Library series {label} is not in this organization's Library",
+                )
+            )
             continue
         if current.hash != pin["hash"]:
-            issues.append(_issue("changed", pin,
-                                 f"Library series {label} no longer has the pinned content"))
+            issues.append(
+                _issue(
+                    "changed",
+                    pin,
+                    f"Library series {label} no longer has the pinned content",
+                )
+            )
             continue
         try:
-            S.resolve(db, org_id, PriceSeriesRef(id=pin["id"], version=pin["version"],
-                                                 hash=pin["hash"], source=current.source),
-                      root=root)
+            S.resolve(
+                db,
+                org_id,
+                PriceSeriesRef(
+                    id=pin["id"],
+                    version=pin["version"],
+                    hash=pin["hash"],
+                    source=current.source,
+                ),
+                root=root,
+            )
         except (S.LibraryRefStale, S.LibraryRefNotFound) as exc:
-            issues.append(_issue("payload_unreadable", pin, _unreadable(f"series {label}", exc)))
+            issues.append(
+                _issue("payload_unreadable", pin, _unreadable(f"series {label}", exc))
+            )
         except Exception as exc:  # noqa: BLE001 — this check must never break an open
-            issues.append(_issue("payload_unreadable", pin,
-                                 f"Library series {label} could not be read "
-                                 f"({type(exc).__name__})"))
+            issues.append(
+                _issue(
+                    "payload_unreadable",
+                    pin,
+                    f"Library series {label} could not be read ({type(exc).__name__})",
+                )
+            )
     return issues
 
 
-def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | None,
-                         carried_by: set[tuple] | None, series_pins: set[tuple],
-                         root: Path | None) -> list[dict]:
+def _check_semantics_pin(
+    db: DBSession,
+    org_id: UUID,
+    pin: dict,
+    copies: Path | None,
+    carried_by: set[tuple] | None,
+    series_pins: set[tuple],
+    root: Path | None,
+) -> list[dict]:
     """The checks for a semantic manifest pin (LG-03, GK B S5). A project copy
     that hashes to the pin is read first, so a bundle imported into another
     org verifies from the manifest it carries; otherwise the org's Library row.
@@ -414,33 +502,52 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
         if modified:
             # No Library fallback (GK B T4): the copy the project carries is not
             # the pinned record, in this org or another.
-            return [_issue("copy_modified", pin,
-                           f"the project's copy of the {label} ({PC.member_name(pin)}) "
-                           "does not match its pin and is not used")]
+            return [
+                _issue(
+                    "copy_modified",
+                    pin,
+                    f"the project's copy of the {label} ({PC.member_name(pin)}) "
+                    "does not match its pin and is not used",
+                )
+            ]
     if data is None:
-        reasons = {"semantics_missing": "missing", "semantics_changed": "changed",
-                   "semantics_unreadable": "payload_unreadable"}
+        reasons = {
+            "semantics_missing": "missing",
+            "semantics_changed": "changed",
+            "semantics_unreadable": "payload_unreadable",
+        }
         try:
-            data = SS._library_bytes(db, org_id, pin, f"of series \u201c{pin['id']}\u201d", root)
+            data = SS._library_bytes(
+                db, org_id, pin, f"of series \u201c{pin['id']}\u201d", root
+            )
         except SS.SemanticsRefused as exc:
-            return issues + [_issue(reasons.get(exc.code, "payload_unreadable"), pin,
-                                    exc.message)]
+            return issues + [
+                _issue(reasons.get(exc.code, "payload_unreadable"), pin, exc.message)
+            ]
     try:
         manifest = SS.parse(data)
     except ValueError:
-        return issues + [_issue("payload_unreadable", pin, f"the {label} cannot be read")]
+        return issues + [
+            _issue("payload_unreadable", pin, f"the {label} cannot be read")
+        ]
     s = manifest.series
     bound = (s.id, s.version, s.hash)
     ok = carried_by == {bound} if carried_by else bound in series_pins
     if not ok or s.id != pin["id"]:
-        issues.append(_issue("semantics_mismatch", pin,
-                             f"the {label} describes series \u201c{s.id}\u201d v{s.version} with "
-                             "content this project does not pin; it is not used"))
+        issues.append(
+            _issue(
+                "semantics_mismatch",
+                pin,
+                f"the {label} describes series \u201c{s.id}\u201d v{s.version} with "
+                "content this project does not pin; it is not used",
+            )
+        )
     return issues
 
 
-def _currency_travelled(pin: dict, carried: set[tuple | None] | None,
-                        copies: Path) -> bool:
+def _currency_travelled(
+    pin: dict, carried: set[tuple | None] | None, copies: Path
+) -> bool:
     """True when EVERY config ref to series `pin` carries a semantic record
     whose travelled copy verifies (readable, rehashes to its pin, binds exactly
     this series): its currency is then read from that record, so the
@@ -523,14 +630,25 @@ def _check_item_pin(
     label = f"{pin['kind']} {pin['id']!r} v{pin['version']}"
     current = I.ref_for(db, org_id, pin["kind"], pin["id"], pin["version"])
     if current is None:
-        return [_issue("missing", pin, f"Library {label} is not in this organization's Library")]
+        return [
+            _issue(
+                "missing", pin, f"Library {label} is not in this organization's Library"
+            )
+        ]
     if current.hash != pin["hash"]:
-        return [_issue("changed", pin, f"Library {label} no longer has the pinned content")]
+        return [
+            _issue("changed", pin, f"Library {label} no longer has the pinned content")
+        ]
     try:
         I.resolve(db, org_id, current, root=root)
     except (S.LibraryRefStale, S.LibraryRefNotFound) as exc:
         return [_issue("payload_unreadable", pin, _unreadable(label, exc))]
     except Exception as exc:  # noqa: BLE001 — this check must never break an open
-        return [_issue("payload_unreadable", pin,
-                       f"Library {label} could not be read ({type(exc).__name__})")]
+        return [
+            _issue(
+                "payload_unreadable",
+                pin,
+                f"Library {label} could not be read ({type(exc).__name__})",
+            )
+        ]
     return []

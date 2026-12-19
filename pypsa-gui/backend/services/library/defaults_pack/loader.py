@@ -38,6 +38,7 @@ A pack tariff is COPIED inline into a project's commercial config (owner decisio
 study must leave ``CommercialConfig.import_tariff_ref = None``: a ref would be resolved
 in the org Library, where the pack tariff is not, and fail ``library_ref_stale``.
 """
+
 from __future__ import annotations
 
 import csv
@@ -47,38 +48,79 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Callable, Literal, Mapping, Sequence
+from typing import Any, Literal
+from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
 import yaml
-from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr, StrictBool, ValidationError,
-                      field_validator)
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    StrictBool,
+    ValidationError,
+    field_validator,
+)
 
 from models.commercial import Tariff
 
 __all__ = [
-    "PACK_ID", "VERSIONS_DIR", "DERIVED_FORMULAS", "UNIT_CONVERSIONS", "TARIFF_CONVERSIONS",
-    "AssumptionRow", "CostPart", "DefaultsPack", "DefaultsPackError", "DefaultsPackLookupError",
-    "Derived", "FinanceDefaults", "LoadProfile", "PackRange", "PackTariff", "PackTariffMeta",
-    "PackValue", "UnknownCostPart", "UnknownFormula", "UnknownLoadProfile", "UnknownPackTariff",
-    "UnknownPackValue", "UnknownPackVersion", "UnknownTechnology",
-    "MissingRegionalRow", "RegionInfo", "UnknownPackRegion", "available_regions",
-    "available_versions", "canonical_payload", "derive", "load_defaults_pack", "parse_pack_dir",
-    "parse_pack_stamp", "stamped_tariff_currency",
+    "PACK_ID",
+    "VERSIONS_DIR",
+    "DERIVED_FORMULAS",
+    "UNIT_CONVERSIONS",
+    "TARIFF_CONVERSIONS",
+    "AssumptionRow",
+    "CostPart",
+    "DefaultsPack",
+    "DefaultsPackError",
+    "DefaultsPackLookupError",
+    "Derived",
+    "FinanceDefaults",
+    "LoadProfile",
+    "PackRange",
+    "PackTariff",
+    "PackTariffMeta",
+    "PackValue",
+    "UnknownCostPart",
+    "UnknownFormula",
+    "UnknownLoadProfile",
+    "UnknownPackTariff",
+    "UnknownPackValue",
+    "UnknownPackVersion",
+    "UnknownTechnology",
+    "MissingRegionalRow",
+    "RegionInfo",
+    "UnknownPackRegion",
+    "available_regions",
+    "available_versions",
+    "canonical_payload",
+    "derive",
+    "load_defaults_pack",
+    "parse_pack_dir",
+    "parse_pack_stamp",
+    "stamped_tariff_currency",
     "version_dir",
-    "CAPACITY_BASES", "LEGACY_VERSIONS", "CapacityBasisCode", "GridConnection",
-    "LegacyPackVersion", "typed_successor",
+    "CAPACITY_BASES",
+    "LEGACY_VERSIONS",
+    "CapacityBasisCode",
+    "GridConnection",
+    "LegacyPackVersion",
+    "typed_successor",
 ]
 
 PACK_ID = "generic_defaults"
 VERSIONS_DIR = Path(__file__).resolve().parent / "versions"
 _VERSION_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_STAMP_RE = re.compile(r"(?P<id>[a-z0-9_]+)@(?P<version>\d{4}-\d{2}-\d{2}(\+[a-z0-9_]+)?)"
-                       r":sha256:(?P<hash>[0-9a-f]{64})")
+_STAMP_RE = re.compile(
+    r"(?P<id>[a-z0-9_]+)@(?P<version>\d{4}-\d{2}-\d{2}(\+[a-z0-9_]+)?)"
+    r":sha256:(?P<hash>[0-9a-f]{64})"
+)
 #: A regional version is `<YYYY-MM-DD>+<region>`; `available_versions` never lists it.
 _REGION_DIR_RE = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})\+(?P<region>[a-z][a-z0-9_]*)")
-_MONEY_UNIT_RE = re.compile(r"(?:k|M)?(?P<cur>[A-Z]{3})(/|$)")    # kEUR, MEUR: EUR
+_MONEY_UNIT_RE = re.compile(r"(?:k|M)?(?P<cur>[A-Z]{3})(/|$)")  # kEUR, MEUR: EUR
 _NOTE_CODE_RE = re.compile(r"[a-z]+(_[a-z]+)*")
 _DAYTYPES = ("weekday", "weekend")
 
@@ -115,8 +157,11 @@ class MissingRegionalRow(DefaultsPackLookupError):
     code = "defaults_pack_regional_row_missing"
 
     def __init__(self, key: str, region: str, currency: str):
-        super().__init__(f"region {region!r} ({currency}) has no row {key!r}; the EU row is in "
-                         "another currency and is not substituted", ())
+        super().__init__(
+            f"region {region!r} ({currency}) has no row {key!r}; the EU row is in "
+            "another currency and is not substituted",
+            (),
+        )
         self.key, self.region, self.currency = key, region, currency
 
 
@@ -125,9 +170,12 @@ class LegacyPackVersion(DefaultsPackLookupError):
     typed fields, so pricing from it is refused and names the typed successor."""
 
     def __init__(self, version: str, successor: str | None):
-        super().__init__(f"defaults pack {version} is a legacy version without typed cost units "
-                         f"(capacity_basis, includes_grid_connection, money_year); price from "
-                         f"{successor or 'a typed version'}", ())
+        super().__init__(
+            f"defaults pack {version} is a legacy version without typed cost units "
+            f"(capacity_basis, includes_grid_connection, money_year); price from "
+            f"{successor or 'a typed version'}",
+            (),
+        )
         self.version, self.successor = version, successor
 
 
@@ -170,22 +218,32 @@ DERIVED_FORMULAS: Mapping[str, tuple[int, Callable[..., float]]] = {
 def derive(formula_id: str, values: Sequence[float]) -> float:
     """The value of the closed formula `formula_id` on `values` (in its input order)."""
     if formula_id not in DERIVED_FORMULAS:
-        raise UnknownFormula(f"no derived formula {formula_id!r}", list(DERIVED_FORMULAS))
+        raise UnknownFormula(
+            f"no derived formula {formula_id!r}", list(DERIVED_FORMULAS)
+        )
     arity, fn = DERIVED_FORMULAS[formula_id]
     vals = [float(v) for v in values]
     if len(vals) != arity:
-        raise DefaultsPackError(f"formula {formula_id!r} takes {arity} input(s), got {len(vals)}")
+        raise DefaultsPackError(
+            f"formula {formula_id!r} takes {arity} input(s), got {len(vals)}"
+        )
     return float(fn(*vals))
 
 
 # (catalogue unit, pack unit) -> factor. pack value = catalogue value x factor.
 UNIT_CONVERSIONS: Mapping[tuple[str, str], float] = {
-    ("EUR/kW", "EUR/MW"): 1000.0,            # 1 MW = 1000 kW
-    ("EUR/kW_e", "EUR/MW"): 1000.0,          # technology-data's electric-kW unit
+    ("EUR/kW", "EUR/MW"): 1000.0,  # 1 MW = 1000 kW
+    ("EUR/kW_e", "EUR/MW"): 1000.0,  # technology-data's electric-kW unit
     ("EUR/kWh", "EUR/MWh"): 1000.0,
-    ("EUR/kW_NH3", "EUR/MW"): 1000.0,        # technology-data's ammonia-output kW (Haber-Bosch)
-    ("EUR/MWh_NH3", "EUR/MWh"): 1.0,         # technology-data's ammonia tank, per MWh_NH3 (LHV)
-    ("%/year", "share/year"): 0.01,          # FOM in % of overnight cost -> S0 fom_share
+    (
+        "EUR/kW_NH3",
+        "EUR/MW",
+    ): 1000.0,  # technology-data's ammonia-output kW (Haber-Bosch)
+    (
+        "EUR/MWh_NH3",
+        "EUR/MWh",
+    ): 1.0,  # technology-data's ammonia tank, per MWh_NH3 (LHV)
+    ("%/year", "share/year"): 0.01,  # FOM in % of overnight cost -> S0 fom_share
     ("%/full cycle", "share/full cycle"): 0.01,
     ("years", "years"): 1.0,
     ("per unit", "per unit"): 1.0,
@@ -222,6 +280,7 @@ def _money_currency(unit: str) -> str | None:
     m = _MONEY_UNIT_RE.match(unit)
     return m["cur"] if m else None
 
+
 # (seed tariff unit, IC TariffItem.unit) -> factor. IC rate = seed price x factor.
 TARIFF_CONVERSIONS: Mapping[tuple[str, str], float] = {
     ("EUR/MWh", "per_kwh"): 1e-3,
@@ -234,8 +293,14 @@ TARIFF_CONVERSIONS: Mapping[tuple[str, str], float] = {
 # transformer, a capacitor bank, a reactor, a STATCOM) and `per_bay` (switchgear) are the
 # campus equipment's bases (IC G1, plan G-2); `per_Mvar` a harmonic filter's, priced on its
 # fundamental Mvar (DC review 08).
-_BASIS_UNIT = {"per_MW": "EUR/MW", "per_MWh": "EUR/MWh", "per_km": "EUR/km",
-               "lump": "EUR/unit", "per_bay": "EUR/bay", "per_Mvar": "EUR/Mvar"}
+_BASIS_UNIT = {
+    "per_MW": "EUR/MW",
+    "per_MWh": "EUR/MWh",
+    "per_km": "EUR/km",
+    "lump": "EUR/unit",
+    "per_bay": "EUR/bay",
+    "per_Mvar": "EUR/Mvar",
+}
 #: The same, minus the currency: a regional pack states it in the row's own currency.
 _BASIS_PER = {b: u.split("/", 1)[1] for b, u in _BASIS_UNIT.items()}
 Basis = Literal["per_MW", "per_MWh", "per_km", "lump", "per_bay", "per_Mvar"]
@@ -243,22 +308,40 @@ Basis = Literal["per_MW", "per_MWh", "per_km", "lump", "per_bay", "per_Mvar"]
 # Typed cost units (GS-2b; one vocabulary with GS-EU's `CapacityBasisCode`, which a test keeps in
 # step). `capacity_basis` says what a row's capacity measures, apart from `basis` (the unit).
 CapacityBasisCode = Literal[
-    "output_electric", "output_electric_ac", "output_electric_dc", "input_electric",
-    "output_product", "storage_energy", "not_applicable",
+    "output_electric",
+    "output_electric_ac",
+    "output_electric_dc",
+    "input_electric",
+    "output_product",
+    "storage_energy",
+    "not_applicable",
 ]
 CAPACITY_BASES: tuple[str, ...] = CapacityBasisCode.__args__
 GridConnection = StrictBool | Literal["unknown"]
 #: Which capacity bases a `basis` (the row's unit) allows.
-_BASIS_CAPACITY = {"per_MW": tuple(b for b in CAPACITY_BASES
-                                   if b not in ("storage_energy", "not_applicable")),
-                   "per_MWh": ("storage_energy",), "per_km": ("not_applicable",),
-                   "lump": ("not_applicable",), "per_bay": ("not_applicable",),
-                   "per_Mvar": ("not_applicable",)}
+_BASIS_CAPACITY = {
+    "per_MW": tuple(
+        b for b in CAPACITY_BASES if b not in ("storage_energy", "not_applicable")
+    ),
+    "per_MWh": ("storage_energy",),
+    "per_km": ("not_applicable",),
+    "lump": ("not_applicable",),
+    "per_bay": ("not_applicable",),
+    "per_Mvar": ("not_applicable",),
+}
 #: Versions that shipped before typed cost units. Their files are never edited; they load for
 #: provenance and pricing from them is refused (`LegacyPackVersion`). Pinned by a test.
-LEGACY_VERSIONS = frozenset({
-    "2026-10-05", "2026-10-07", "2026-10-13", "2026-10-20",
-    "2026-10-21+ca_federal", "2026-10-21+uk", "2026-10-21+us_federal"})
+LEGACY_VERSIONS = frozenset(
+    {
+        "2026-10-05",
+        "2026-10-07",
+        "2026-10-13",
+        "2026-10-20",
+        "2026-10-21+ca_federal",
+        "2026-10-21+uk",
+        "2026-10-21+us_federal",
+    }
+)
 
 
 # ── models ──────────────────────────────────────────────────────────────────
@@ -289,7 +372,7 @@ class PackValue(BaseModel):
     technology: str | None = None
     part: str | None = None
     basis: Basis | None = None
-    capacity_basis: CapacityBasisCode | None = None      # None only on a legacy version
+    capacity_basis: CapacityBasisCode | None = None  # None only on a legacy version
     includes_grid_connection: GridConnection | None = None
     source_technology: str | None = None
     parameter: str
@@ -366,7 +449,9 @@ class HonestyNote(BaseModel):
     @classmethod
     def _snake(cls, v: str) -> str:
         if not _NOTE_CODE_RE.fullmatch(v):
-            raise ValueError(f"honesty code must be snake_case without digits, got {v!r}")
+            raise ValueError(
+                f"honesty code must be snake_case without digits, got {v!r}"
+            )
         return v
 
 
@@ -530,7 +615,11 @@ class DefaultsPack(BaseModel):
 
     def values(self) -> list[PackValue]:
         """Every value row: technology values, then the finance values."""
-        return [*self.cost_values, self.finance.discount_rate, self.finance.sizing_limit]
+        return [
+            *self.cost_values,
+            self.finance.discount_rate,
+            self.finance.sizing_limit,
+        ]
 
     def value(self, key: str) -> PackValue:
         for v in self.values():
@@ -545,14 +634,18 @@ class DefaultsPack(BaseModel):
 
     def cost_parts(self, technology: str) -> list[CostPart]:
         if technology not in self.technologies():
-            raise UnknownTechnology(f"no technology {technology!r} in the defaults pack",
-                                    self.technologies())
+            raise UnknownTechnology(
+                f"no technology {technology!r} in the defaults pack",
+                self.technologies(),
+            )
         return _cost_parts(self.cost_values, technology)
 
     def cost_part(self, technology: str, part: str) -> CostPart:
         parts = {p.part: p for p in self.cost_parts(technology)}
         if part not in parts:
-            raise UnknownCostPart(f"technology {technology!r} has no part {part!r}", list(parts))
+            raise UnknownCostPart(
+                f"technology {technology!r} has no part {part!r}", list(parts)
+            )
         return parts[part]
 
     # -- tariffs -----------------------------------------------------------
@@ -573,7 +666,7 @@ class DefaultsPack(BaseModel):
         """A deep COPY of the tariff, stamped with the pack id, version and hash in
         `Tariff.pack_hash`, to write inline into `CommercialConfig.import_tariff`
         (leave `import_tariff_ref` None)."""
-        self._pack_tariff(tariff_id)                      # the typed error for an unknown id
+        self._pack_tariff(tariff_id)  # the typed error for an unknown id
         raw = dict(self._tariff_json)[tariff_id]
         t = Tariff.model_validate(json.loads(raw))
         t.pack_hash = self.stamp
@@ -601,8 +694,9 @@ class DefaultsPack(BaseModel):
             if (pid, version) != (self.pack_id, self.version):
                 return False
         ours = self.pack_tariff(tariff.id)
-        return (tariff.model_dump(mode="json", exclude={"pack_hash"})
-                == ours.model_dump(mode="json", exclude={"pack_hash"}))
+        return tariff.model_dump(mode="json", exclude={"pack_hash"}) == ours.model_dump(
+            mode="json", exclude={"pack_hash"}
+        )
 
     def tariff_meta(self, tariff_id: str) -> PackTariffMeta:
         return self._pack_tariff(tariff_id).meta.model_copy(deep=True)
@@ -617,11 +711,14 @@ class DefaultsPack(BaseModel):
 
     def load_profile(self, profile_id: str) -> LoadProfile:
         if profile_id not in self.load_profiles:
-            raise UnknownLoadProfile(f"no load profile {profile_id!r}", list(self.load_profiles))
+            raise UnknownLoadProfile(
+                f"no load profile {profile_id!r}", list(self.load_profiles)
+            )
         return self.load_profiles[profile_id]
 
-    def load_profile_series(self, profile_id: str, index, *,
-                            annual_mwh: float | None = None, weights=None) -> pd.Series:
+    def load_profile_series(
+        self, profile_id: str, index, *, annual_mwh: float | None = None, weights=None
+    ) -> pd.Series:
         """The shape on `index`, in MW when `annual_mwh` is given.
 
         `index` is a DatetimeIndex or a snapshot MultiIndex (period, timestamp); the
@@ -647,21 +744,32 @@ class DefaultsPack(BaseModel):
         prof = self.load_profile(profile_id)
         stamps, periods = _timestamps_and_periods(index, weights)
         f = np.asarray(prof.factors, dtype=float).reshape(12, 2, 24)
-        shape = f[np.asarray(stamps.month) - 1, (np.asarray(stamps.weekday) >= 5).astype(int),
-                  np.asarray(stamps.hour)]
+        shape = f[
+            np.asarray(stamps.month) - 1,
+            (np.asarray(stamps.weekday) >= 5).astype(int),
+            np.asarray(stamps.hour),
+        ]
         if annual_mwh is not None:
-            if isinstance(annual_mwh, bool) or not isinstance(annual_mwh, (int, float, np.number)) \
-                    or not math.isfinite(annual_mwh) or annual_mwh < 0:
-                raise ValueError(f"annual_mwh must be a finite number >= 0, got {annual_mwh!r}")
+            if (
+                isinstance(annual_mwh, bool)
+                or not isinstance(annual_mwh, (int, float, np.number))
+                or not math.isfinite(annual_mwh)
+                or annual_mwh < 0
+            ):
+                raise ValueError(
+                    f"annual_mwh must be a finite number >= 0, got {annual_mwh!r}"
+                )
             w = _row_hours(stamps, weights, periods)
             out = np.empty_like(shape)
             for g in np.unique(periods):
                 sel = periods == g
                 energy = float((shape[sel] * w[sel]).sum())
                 if not energy > 0:
-                    raise ValueError("the shape carries no energy on this index and these "
-                                     "weights" + (f" (period {g})" if len(np.unique(periods)) > 1
-                                                  else ""))
+                    raise ValueError(
+                        "the shape carries no energy on this index and these "
+                        "weights"
+                        + (f" (period {g})" if len(np.unique(periods)) > 1 else "")
+                    )
                 out[sel] = shape[sel] * (float(annual_mwh) / energy)
             shape = out
         elif weights is not None:
@@ -674,19 +782,35 @@ class DefaultsPack(BaseModel):
         """Every pack row with its provenance, stamped with this pack's id, version and
         hash: technology and finance values, every tariff item rate (in the IC unit, the
         seed price as the original), each tariff's export price, and each load profile."""
-        stamp = {"pack_id": self.pack_id, "pack_version": self.version, "pack_hash": self.hash}
+        stamp = {
+            "pack_id": self.pack_id,
+            "pack_version": self.version,
+            "pack_hash": self.hash,
+        }
         rows: list[AssumptionRow] = []
         for v in self.values():
-            rows.append(AssumptionRow(
-                section="finance" if v.key.startswith("finance.") else "technology",
-                key=v.key, label=v.label, value=v.value, unit=v.unit,
-                original_value=v.original_value, original_unit=v.original_unit,
-                range_low=v.range.low if v.range else None,
-                range_high=v.range.high if v.range else None,
-                range_source=v.range.source if v.range else None,
-                currency=v.currency, currency_year=v.currency_year, source=v.source,
-                source_year=v.source_year, source_url=v.source_url,
-                illustrative=v.illustrative, note=v.note, **stamp))
+            rows.append(
+                AssumptionRow(
+                    section="finance" if v.key.startswith("finance.") else "technology",
+                    key=v.key,
+                    label=v.label,
+                    value=v.value,
+                    unit=v.unit,
+                    original_value=v.original_value,
+                    original_unit=v.original_unit,
+                    range_low=v.range.low if v.range else None,
+                    range_high=v.range.high if v.range else None,
+                    range_source=v.range.source if v.range else None,
+                    currency=v.currency,
+                    currency_year=v.currency_year,
+                    source=v.source,
+                    source_year=v.source_year,
+                    source_url=v.source_url,
+                    illustrative=v.illustrative,
+                    note=v.note,
+                    **stamp,
+                )
+            )
         for tid, pt in self.tariffs.items():
             meta = pt.meta
             items = {i.id: i for i in pt.tariff.items}
@@ -696,33 +820,64 @@ class DefaultsPack(BaseModel):
                     key = f"tariff.{tid}.items.{item_id}"
                     if len(src_rows) > 1:
                         key += f".{src.periods[0]}"
-                    rate = next(p.rate for p in item.periods if p.name == src.periods[0])
-                    rows.append(AssumptionRow(
-                        section="tariff", key=key, label=f"{pt.tariff.name}: {src.label}",
-                        value=rate, unit=_ic_unit_label(meta.currency, item.unit),
-                        original_value=src.original_price, original_unit=src.original_unit,
-                        currency=meta.currency, currency_year=meta.currency_year,
-                        source=meta.source, source_year=meta.source_year,
-                        source_url=meta.source_url, illustrative=meta.illustrative,
-                        note="; ".join(h.code for h in meta.honesty) or None, **stamp))
+                    rate = next(
+                        p.rate for p in item.periods if p.name == src.periods[0]
+                    )
+                    rows.append(
+                        AssumptionRow(
+                            section="tariff",
+                            key=key,
+                            label=f"{pt.tariff.name}: {src.label}",
+                            value=rate,
+                            unit=_ic_unit_label(meta.currency, item.unit),
+                            original_value=src.original_price,
+                            original_unit=src.original_unit,
+                            currency=meta.currency,
+                            currency_year=meta.currency_year,
+                            source=meta.source,
+                            source_year=meta.source_year,
+                            source_url=meta.source_url,
+                            illustrative=meta.illustrative,
+                            note="; ".join(h.code for h in meta.honesty) or None,
+                            **stamp,
+                        )
+                    )
             if meta.export.price_per_mwh is not None:
-                rows.append(AssumptionRow(
-                    section="tariff", key=f"tariff.{tid}.export_price",
-                    label=f"{pt.tariff.name}: {meta.export.label or 'Export price'}",
-                    value=meta.export.price_per_mwh, unit=f"{meta.currency}/MWh",
-                    original_value=meta.export.price_per_mwh,
-                    original_unit=f"{meta.currency}/MWh", currency=meta.currency,
-                    currency_year=meta.currency_year, source=meta.source,
-                    source_year=meta.source_year, source_url=meta.source_url,
-                    illustrative=meta.illustrative,
-                    note="flat export series (export_price_ref), not a tariff item", **stamp))
+                rows.append(
+                    AssumptionRow(
+                        section="tariff",
+                        key=f"tariff.{tid}.export_price",
+                        label=f"{pt.tariff.name}: {meta.export.label or 'Export price'}",
+                        value=meta.export.price_per_mwh,
+                        unit=f"{meta.currency}/MWh",
+                        original_value=meta.export.price_per_mwh,
+                        original_unit=f"{meta.currency}/MWh",
+                        currency=meta.currency,
+                        currency_year=meta.currency_year,
+                        source=meta.source,
+                        source_year=meta.source_year,
+                        source_url=meta.source_url,
+                        illustrative=meta.illustrative,
+                        note="flat export series (export_price_ref), not a tariff item",
+                        **stamp,
+                    )
+                )
         for pid in self.load_profile_ids():
             p = self.load_profiles[pid]
-            rows.append(AssumptionRow(
-                section="load_profile", key=f"load_profile.{pid}", label=p.label, value=None,
-                unit=p.unit, source=p.source, source_year=p.source_year,
-                illustrative=p.illustrative,
-                note=("synthetic; " if p.synthetic else "") + (p.note or ""), **stamp))
+            rows.append(
+                AssumptionRow(
+                    section="load_profile",
+                    key=f"load_profile.{pid}",
+                    label=p.label,
+                    value=None,
+                    unit=p.unit,
+                    source=p.source,
+                    source_year=p.source_year,
+                    illustrative=p.illustrative,
+                    note=("synthetic; " if p.synthetic else "") + (p.note or ""),
+                    **stamp,
+                )
+            )
         return rows
 
 
@@ -733,9 +888,12 @@ def _timestamps_and_periods(index, weights) -> tuple[pd.DatetimeIndex, np.ndarra
         periods = np.asarray(pd.factorize(index.get_level_values(0))[0])
     elif isinstance(index, pd.DatetimeIndex):
         stamps = index
-        if isinstance(weights, pd.Series) and isinstance(weights.index, pd.MultiIndex) \
-                and len(weights) == len(index) \
-                and pd.DatetimeIndex(weights.index.get_level_values(-1)).equals(index):
+        if (
+            isinstance(weights, pd.Series)
+            and isinstance(weights.index, pd.MultiIndex)
+            and len(weights) == len(index)
+            and pd.DatetimeIndex(weights.index.get_level_values(-1)).equals(index)
+        ):
             periods = np.asarray(pd.factorize(weights.index.get_level_values(0))[0])
         else:
             # A plain index restarts a period only as an EXACT repeat of the first
@@ -743,8 +901,11 @@ def _timestamps_and_periods(index, weights) -> tuple[pd.DatetimeIndex, np.ndarra
             # backward step is refused: reading it as a new period would scale each block
             # to `annual_mwh` and multiply the energy silently.
             steps = np.diff(index.asi8)
-            periods = np.concatenate([[0], np.cumsum(steps <= 0)]) if len(index) else \
-                np.zeros(0, dtype=int)
+            periods = (
+                np.concatenate([[0], np.cumsum(steps <= 0)])
+                if len(index)
+                else np.zeros(0, dtype=int)
+            )
             if len(index) and periods[-1] > 0:
                 first = index.asi8[periods == 0]
                 for g in range(1, int(periods[-1]) + 1):
@@ -754,7 +915,8 @@ def _timestamps_and_periods(index, weights) -> tuple[pd.DatetimeIndex, np.ndarra
                             "the index's timestamps are not increasing and do not repeat the "
                             "first period's timestamps exactly; order the rows in time, or "
                             "pass a snapshot MultiIndex (or weights on one) for several "
-                            "investment periods")
+                            "investment periods"
+                        )
     else:
         raise ValueError("index must be a DatetimeIndex or a snapshot MultiIndex")
     if len(stamps) == 0:
@@ -770,8 +932,10 @@ def _row_hours(stamps: pd.DatetimeIndex, weights, periods: np.ndarray) -> np.nda
             try:
                 step = pd.Timedelta(stamps.freq).total_seconds() / 3600.0
             except ValueError:
-                raise ValueError(f"the index's freq {stamps.freqstr!r} is not a fixed length: "
-                                 "pass weights (the hours each row stands for)") from None
+                raise ValueError(
+                    f"the index's freq {stamps.freqstr!r} is not a fixed length: "
+                    "pass weights (the hours each row stands for)"
+                ) from None
             return np.full(n, step)
         diffs = np.diff(stamps.asi8)
         same = periods[1:] == periods[:-1]
@@ -781,8 +945,10 @@ def _row_hours(stamps: pd.DatetimeIndex, weights, periods: np.ndarray) -> np.nda
         return np.full(n, float(np.median(within)) / 3.6e12)
     if isinstance(weights, pd.Series):
         if weights.index.equals(stamps) or (
-                isinstance(weights.index, pd.MultiIndex) and len(weights) == n
-                and pd.DatetimeIndex(weights.index.get_level_values(-1)).equals(stamps)):
+            isinstance(weights.index, pd.MultiIndex)
+            and len(weights) == n
+            and pd.DatetimeIndex(weights.index.get_level_values(-1)).equals(stamps)
+        ):
             arr = weights.to_numpy(dtype=float)
         else:
             arr = weights.reindex(stamps).to_numpy(dtype=float)
@@ -791,16 +957,23 @@ def _row_hours(stamps: pd.DatetimeIndex, weights, periods: np.ndarray) -> np.nda
     else:
         arr = np.asarray(weights, dtype=float)
     if arr.shape != (n,):
-        raise ValueError(f"weights must give one value per index row ({n}), got {arr.shape}")
+        raise ValueError(
+            f"weights must give one value per index row ({n}), got {arr.shape}"
+        )
     if not np.isfinite(arr).all() or (arr < 0).any():
         raise ValueError("weights must be finite hours >= 0 covering every index row")
     return arr
 
 
 def _ic_unit_label(currency: str, unit: str) -> str:
-    return {"per_kwh": f"{currency}/kWh", "per_kw_month": f"{currency}/kW/month",
-            "per_kw_year": f"{currency}/kW/year", "per_month": f"{currency}/month",
-            "per_day": f"{currency}/day", "per_kva_year": f"{currency}/kVA/year"}[unit]
+    return {
+        "per_kwh": f"{currency}/kWh",
+        "per_kw_month": f"{currency}/kW/month",
+        "per_kw_year": f"{currency}/kW/year",
+        "per_month": f"{currency}/month",
+        "per_day": f"{currency}/day",
+        "per_kva_year": f"{currency}/kVA/year",
+    }[unit]
 
 
 def parse_pack_stamp(stamp: str) -> tuple[str, str, str]:
@@ -834,19 +1007,49 @@ def stamped_tariff_currency(tariff: Tariff) -> str | None:
 # ── parsing ─────────────────────────────────────────────────────────────────
 
 _VALUE_COLUMNS = (
-    "key", "technology", "part", "basis", "source_technology", "parameter", "label",
-    "original_value", "original_unit", "unit", "range_low", "range_high", "range_source",
-    "currency", "currency_year", "price_basis", "source", "source_year", "source_url",
-    "projection_year", "domain", "illustrative", "derived_inputs", "formula_id", "note",
+    "key",
+    "technology",
+    "part",
+    "basis",
+    "source_technology",
+    "parameter",
+    "label",
+    "original_value",
+    "original_unit",
+    "unit",
+    "range_low",
+    "range_high",
+    "range_source",
+    "currency",
+    "currency_year",
+    "price_basis",
+    "source",
+    "source_year",
+    "source_url",
+    "projection_year",
+    "domain",
+    "illustrative",
+    "derived_inputs",
+    "formula_id",
+    "note",
 )
 #: A typed version's header: `money_year` replaces `currency_year`, and the two typed fields
 #: follow `basis`. A typed file carrying `currency_year` is refused; the alias reads a legacy file.
 _TYPED_COLUMNS = tuple(
-    col for name in _VALUE_COLUMNS
-    for col in (("basis", "capacity_basis", "includes_grid_connection") if name == "basis"
-                else ("money_year",) if name == "currency_year" else (name,)))
+    col
+    for name in _VALUE_COLUMNS
+    for col in (
+        ("basis", "capacity_basis", "includes_grid_connection")
+        if name == "basis"
+        else ("money_year",)
+        if name == "currency_year"
+        else (name,)
+    )
+)
 _PART_PARAMETERS = ("overnight", "lifetime", "fom_share", "efficiency")
-_DOMAIN_RE = re.compile(r"([\[(])\s*(-?inf|-?[0-9.]+)\s*,\s*(-?inf|-?[0-9.]+)\s*([\])])")
+_DOMAIN_RE = re.compile(
+    r"([\[(])\s*(-?inf|-?[0-9.]+)\s*,\s*(-?inf|-?[0-9.]+)\s*([\])])"
+)
 
 
 def _opt_float(text: str, where: str) -> float | None:
@@ -872,7 +1075,9 @@ def _opt_int(text: str, where: str) -> int | None:
 def _bool(text: str, where: str) -> bool:
     t = (text or "").strip().lower()
     if t not in ("true", "false"):
-        raise DefaultsPackError(f"{where}: illustrative must be true or false, got {text!r}")
+        raise DefaultsPackError(
+            f"{where}: illustrative must be true or false, got {text!r}"
+        )
     return t == "true"
 
 
@@ -901,19 +1106,24 @@ def _check_value(v: PackValue, where: str) -> None:
 def _grid_connection(text: str, where: str) -> bool | Literal["unknown"]:
     t = (text or "").strip()
     if t not in ("true", "false", "unknown"):
-        raise DefaultsPackError(f"{where}: includes_grid_connection must be true, false or "
-                                f"\"unknown\", got {text!r}")
+        raise DefaultsPackError(
+            f"{where}: includes_grid_connection must be true, false or "
+            f'"unknown", got {text!r}'
+        )
     return "unknown" if t == "unknown" else t == "true"
 
 
 def _check_typed(v: PackValue, where: str) -> None:
     if v.capacity_basis is None:
-        raise DefaultsPackError(f"{where}: {v.key} has no capacity_basis (one of "
-                                f"{list(CAPACITY_BASES)})")
+        raise DefaultsPackError(
+            f"{where}: {v.key} has no capacity_basis (one of {list(CAPACITY_BASES)})"
+        )
     allowed = _BASIS_CAPACITY.get(v.basis or "", ("not_applicable",))
     if v.capacity_basis not in allowed:
-        raise DefaultsPackError(f"{where}: {v.key} has basis {v.basis!r}, which allows "
-                                f"capacity_basis {list(allowed)}, not {v.capacity_basis!r}")
+        raise DefaultsPackError(
+            f"{where}: {v.key} has basis {v.basis!r}, which allows "
+            f"capacity_basis {list(allowed)}, not {v.capacity_basis!r}"
+        )
     if v.currency is not None and v.currency_year is None:
         raise DefaultsPackError(f"{where}: {v.key} has a currency but no money_year")
 
@@ -928,8 +1138,10 @@ def _check_typed_consistency(values: Sequence[PackValue], name: str) -> None:
         got = (v.capacity_basis, v.includes_grid_connection)
         want = seen.setdefault((v.technology, v.part), got)
         if got != want:
-            raise DefaultsPackError(f"{name}: {v.key} is {got} but {v.technology}.{v.part} rows "
-                                    f"elsewhere are {want}")
+            raise DefaultsPackError(
+                f"{name}: {v.key} is {got} but {v.technology}.{v.part} rows "
+                f"elsewhere are {want}"
+            )
 
 
 def _parse_values(path: Path, *, typed: bool = False) -> list[PackValue]:
@@ -940,8 +1152,9 @@ def _parse_values(path: Path, *, typed: bool = False) -> list[PackValue]:
     with path.open(encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
         if tuple(reader.fieldnames or ()) != columns:
-            raise DefaultsPackError(f"{path.name}: header {reader.fieldnames} != "
-                                    f"{list(columns)}")
+            raise DefaultsPackError(
+                f"{path.name}: header {reader.fieldnames} != {list(columns)}"
+            )
         raw_rows = list(reader)
     out: list[PackValue] = []
     for line, raw in enumerate(raw_rows, start=2):
@@ -953,58 +1166,95 @@ def _parse_values(path: Path, *, typed: bool = False) -> list[PackValue]:
             r["capacity_basis"] = r["includes_grid_connection"] = ""
         conv = (r["original_unit"], r["unit"])
         if conv not in UNIT_CONVERSIONS:
-            raise DefaultsPackError(f"{where}: no conversion {conv[0]!r} -> {conv[1]!r} "
-                                    f"(known: {sorted(UNIT_CONVERSIONS)})")
+            raise DefaultsPackError(
+                f"{where}: no conversion {conv[0]!r} -> {conv[1]!r} "
+                f"(known: {sorted(UNIT_CONVERSIONS)})"
+            )
         factor = UNIT_CONVERSIONS[conv]
         if _money_currency(conv[0]) != _money_currency(conv[1]):
-            raise DefaultsPackError(f"{where}: {conv[0]!r} -> {conv[1]!r} would change currency")
+            raise DefaultsPackError(
+                f"{where}: {conv[0]!r} -> {conv[1]!r} would change currency"
+            )
         original = _opt_float(r["original_value"], where)
-        low, high = _opt_float(r["range_low"], where), _opt_float(r["range_high"], where)
+        low, high = (
+            _opt_float(r["range_low"], where),
+            _opt_float(r["range_high"], where),
+        )
         if (low is None) != (high is None):
             raise DefaultsPackError(f"{where}: {r['key']} has half a range")
         derived = None
         if r["formula_id"] or r["derived_inputs"]:
             if r["formula_id"] not in DERIVED_FORMULAS:
-                raise DefaultsPackError(f"{where}: {r['key']} names derived formula "
-                                        f"{r['formula_id']!r}, not in the closed registry "
-                                        f"{sorted(DERIVED_FORMULAS)}")
-            derived = Derived(inputs=[s for s in r["derived_inputs"].split(";") if s],
-                              formula_id=r["formula_id"])
+                raise DefaultsPackError(
+                    f"{where}: {r['key']} names derived formula "
+                    f"{r['formula_id']!r}, not in the closed registry "
+                    f"{sorted(DERIVED_FORMULAS)}"
+                )
+            derived = Derived(
+                inputs=[s for s in r["derived_inputs"].split(";") if s],
+                formula_id=r["formula_id"],
+            )
         note = r["note"] or None
         status = "ok" if original is not None else "not_available"
         if status == "not_available" and not note:
-            raise DefaultsPackError(f"{where}: {r['key']} has no value and no note saying why")
+            raise DefaultsPackError(
+                f"{where}: {r['key']} has no value and no note saying why"
+            )
         try:
             v = PackValue(
-                key=r["key"], label=r["label"], technology=r["technology"] or None,
-                part=r["part"] or None, basis=r["basis"] or None,
+                key=r["key"],
+                label=r["label"],
+                technology=r["technology"] or None,
+                part=r["part"] or None,
+                basis=r["basis"] or None,
                 capacity_basis=r["capacity_basis"] or None,
-                includes_grid_connection=(_grid_connection(r["includes_grid_connection"], where)
-                                          if typed else None),
-                source_technology=r["source_technology"] or None, parameter=r["parameter"],
-                value=None if original is None else original * factor, unit=r["unit"],
-                original_value=original, original_unit=r["original_unit"],
+                includes_grid_connection=(
+                    _grid_connection(r["includes_grid_connection"], where)
+                    if typed
+                    else None
+                ),
+                source_technology=r["source_technology"] or None,
+                parameter=r["parameter"],
+                value=None if original is None else original * factor,
+                unit=r["unit"],
+                original_value=original,
+                original_unit=r["original_unit"],
                 conversion_factor=factor,
-                range=(None if low is None else
-                       PackRange(low=low * factor, high=high * factor,
-                                 source=r["range_source"] or "assumed")),
+                range=(
+                    None
+                    if low is None
+                    else PackRange(
+                        low=low * factor,
+                        high=high * factor,
+                        source=r["range_source"] or "assumed",
+                    )
+                ),
                 currency=r["currency"] or None,
                 currency_year=_opt_int(r["currency_year"], where),
-                price_basis=r["price_basis"] or None, source=r["source"],
+                price_basis=r["price_basis"] or None,
+                source=r["source"],
                 source_year=_opt_int(r["source_year"], where),
                 source_url=r["source_url"] or None,
                 projection_year=_opt_int(r["projection_year"], where),
-                domain=r["domain"] or None, illustrative=_bool(r["illustrative"], where),
-                derived=derived, note=note, status=status)
+                domain=r["domain"] or None,
+                illustrative=_bool(r["illustrative"], where),
+                derived=derived,
+                note=note,
+                status=status,
+            )
         except ValidationError as exc:
-            raise DefaultsPackError(f"{where}: {exc.errors()[0]['loc']}: "
-                                    f"{exc.errors()[0]['msg']}") from None
+            raise DefaultsPackError(
+                f"{where}: {exc.errors()[0]['loc']}: {exc.errors()[0]['msg']}"
+            ) from None
         if _money_currency(v.unit) is not None:
             if v.currency is None or v.currency_year is None:
-                raise DefaultsPackError(f"{where}: {v.key} is money and needs a currency and year")
+                raise DefaultsPackError(
+                    f"{where}: {v.key} is money and needs a currency and year"
+                )
             if v.currency != _money_currency(v.unit):
-                raise DefaultsPackError(f"{where}: {v.key} has currency {v.currency} but unit "
-                                        f"{v.unit}")
+                raise DefaultsPackError(
+                    f"{where}: {v.key} has currency {v.currency} but unit {v.unit}"
+                )
         if typed:
             _check_typed(v, where)
         _check_value(v, where)
@@ -1021,11 +1271,17 @@ def _parse_values(path: Path, *, typed: bool = False) -> list[PackValue]:
             continue
         missing = [k for k in v.derived.inputs if k not in by_key]
         if missing:
-            raise DefaultsPackError(f"{path.name}: {v.key} derives from unknown {missing}")
-        exact = derive(v.derived.formula_id, [by_key[k].value for k in v.derived.inputs])
+            raise DefaultsPackError(
+                f"{path.name}: {v.key} derives from unknown {missing}"
+            )
+        exact = derive(
+            v.derived.formula_id, [by_key[k].value for k in v.derived.inputs]
+        )
         if v.value is None or not math.isclose(v.value, exact, rel_tol=0, abs_tol=5e-5):
-            raise DefaultsPackError(f"{path.name}: {v.key}={v.value} but "
-                                    f"{v.derived.formula_id} gives {exact}")
+            raise DefaultsPackError(
+                f"{path.name}: {v.key}={v.value} but "
+                f"{v.derived.formula_id} gives {exact}"
+            )
         out[i] = v.model_copy(update={"value": exact})
     # Every part row names a basis the part's overnight unit agrees with.
     for tech in {v.technology for v in out if v.part}:
@@ -1033,11 +1289,16 @@ def _parse_values(path: Path, *, typed: bool = False) -> list[PackValue]:
     return out
 
 
-def _cost_parts(values: Sequence[PackValue], technology: str, *,
-                strict_source: bool = True) -> list[CostPart]:
+def _cost_parts(
+    values: Sequence[PackValue], technology: str, *, strict_source: bool = True
+) -> list[CostPart]:
     by_part: dict[str, dict[str, PackValue]] = {}
     for v in values:
-        if v.technology != technology or v.part is None or v.parameter not in _PART_PARAMETERS:
+        if (
+            v.technology != technology
+            or v.part is None
+            or v.parameter not in _PART_PARAMETERS
+        ):
             continue
         by_part.setdefault(v.part, {})[v.parameter] = v
     out = []
@@ -1047,19 +1308,33 @@ def _cost_parts(values: Sequence[PackValue], technology: str, *,
         overnight = fields["overnight"]
         # A regional part may take a share, a life or an efficiency from the EU row (flagged
         # `eu_fallback`), which names the EU catalogue's technology: only the basis must agree.
-        if {(f.basis, f.source_technology if strict_source else None)
-                for f in fields.values()} != \
-                {(overnight.basis, overnight.source_technology if strict_source else None)}:
-            raise DefaultsPackError(f"{technology}.{part}: rows disagree on basis or "
-                                    "source technology")
-        if overnight.basis is None or \
-                overnight.unit != f"{overnight.currency}/{_BASIS_PER[overnight.basis]}":
-            raise DefaultsPackError(f"{technology}.{part}: basis {overnight.basis} needs "
-                                    f"overnight in {overnight.currency}/"
-                                    f"{_BASIS_PER.get(overnight.basis)}, got {overnight.unit}")
-        out.append(CostPart(technology=technology, part=part, basis=overnight.basis,
-                            source_technology=overnight.source_technology or technology,
-                            **fields))
+        if {
+            (f.basis, f.source_technology if strict_source else None)
+            for f in fields.values()
+        } != {
+            (overnight.basis, overnight.source_technology if strict_source else None)
+        }:
+            raise DefaultsPackError(
+                f"{technology}.{part}: rows disagree on basis or source technology"
+            )
+        if (
+            overnight.basis is None
+            or overnight.unit != f"{overnight.currency}/{_BASIS_PER[overnight.basis]}"
+        ):
+            raise DefaultsPackError(
+                f"{technology}.{part}: basis {overnight.basis} needs "
+                f"overnight in {overnight.currency}/"
+                f"{_BASIS_PER.get(overnight.basis)}, got {overnight.unit}"
+            )
+        out.append(
+            CostPart(
+                technology=technology,
+                part=part,
+                basis=overnight.basis,
+                source_technology=overnight.source_technology or technology,
+                **fields,
+            )
+        )
     order = {"power": 0, "energy": 1, "stack": 2, "bop": 3, "investment": 4}
     return sorted(out, key=lambda p: order[p.part])
 
@@ -1068,13 +1343,22 @@ def _finance_value(spec: Mapping[str, Any], parameter: str, where: str) -> PackV
     try:
         rng = spec.get("range")
         v = PackValue(
-            key=spec["key"], label=spec["label"], parameter=parameter,
-            value=float(spec["value"]), unit=spec["unit"],
-            original_value=float(spec["value"]), original_unit=spec["unit"],
-            conversion_factor=1.0, range=None if rng is None else PackRange(**rng),
-            price_basis=spec.get("price_basis"), source=" ".join(str(spec["source"]).split()),
-            source_year=int(spec["source_year"]), source_url=spec.get("source_url"),
-            domain=spec.get("domain"), illustrative=spec["illustrative"])
+            key=spec["key"],
+            label=spec["label"],
+            parameter=parameter,
+            value=float(spec["value"]),
+            unit=spec["unit"],
+            original_value=float(spec["value"]),
+            original_unit=spec["unit"],
+            conversion_factor=1.0,
+            range=None if rng is None else PackRange(**rng),
+            price_basis=spec.get("price_basis"),
+            source=" ".join(str(spec["source"]).split()),
+            source_year=int(spec["source_year"]),
+            source_url=spec.get("source_url"),
+            domain=spec.get("domain"),
+            illustrative=spec["illustrative"],
+        )
     except (KeyError, TypeError, ValidationError) as exc:
         raise DefaultsPackError(f"{where}: {parameter}: {exc}") from None
     _check_value(v, where)
@@ -1085,16 +1369,21 @@ def _parse_finance(path: Path, keys: set[str]) -> FinanceDefaults:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise DefaultsPackError(f"{path.name}: not a mapping")
-    body = {k: (" ".join(v.split()) if isinstance(v, str) else v) for k, v in raw.items()}
-    body["discount_rate"] = _finance_value(raw.get("discount_rate") or {}, "discount_rate",
-                                           path.name)
-    body["sizing_limit"] = _finance_value(raw.get("sizing_limit") or {},
-                                          "sizing_limit_connection_multiple", path.name)
+    body = {
+        k: (" ".join(v.split()) if isinstance(v, str) else v) for k, v in raw.items()
+    }
+    body["discount_rate"] = _finance_value(
+        raw.get("discount_rate") or {}, "discount_rate", path.name
+    )
+    body["sizing_limit"] = _finance_value(
+        raw.get("sizing_limit") or {}, "sizing_limit_connection_multiple", path.name
+    )
     try:
         fin = FinanceDefaults.model_validate(body)
     except ValidationError as exc:
-        raise DefaultsPackError(f"{path.name}: {exc.errors()[0]['loc']}: "
-                                f"{exc.errors()[0]['msg']}") from None
+        raise DefaultsPackError(
+            f"{path.name}: {exc.errors()[0]['loc']}: {exc.errors()[0]['msg']}"
+        ) from None
     # The rules name pack keys: each must exist, so a renamed row cannot orphan a rule.
     refs = [fin.horizon_rule.horizon_years]
     for rule in fin.replacement_rules:
@@ -1114,7 +1403,9 @@ def _parse_tariffs(path: Path) -> dict[str, PackTariff]:
         payload = entry.get("tariff") or {}
         where = f"{path.name} tariff {payload.get('id')!r}"
         if payload.get("pack_hash") is not None:
-            raise DefaultsPackError(f"{where}: pack_hash is stamped by the loader; leave it null")
+            raise DefaultsPackError(
+                f"{where}: pack_hash is stamped by the loader; leave it null"
+            )
         try:
             meta = PackTariffMeta.model_validate(entry.get("meta") or {})
             tariff = validate_payload("tariff", payload)
@@ -1124,12 +1415,16 @@ def _parse_tariffs(path: Path) -> dict[str, PackTariff]:
         # tariff keeps none: stamping the meta's onto its copies would move every stored
         # copy's hash (GK B C3, gridspine-library-eu 01; the gap is issue 03).
         if tariff.currency is not None and tariff.currency != meta.currency:
-            raise DefaultsPackError(f"{where}: the tariff is in {tariff.currency}, its meta in "
-                                    f"{meta.currency}")
+            raise DefaultsPackError(
+                f"{where}: the tariff is in {tariff.currency}, its meta in "
+                f"{meta.currency}"
+            )
         items = {i.id: i for i in tariff.items}
         if set(meta.items) != set(items):
-            raise DefaultsPackError(f"{where}: meta.items {sorted(meta.items)} != tariff items "
-                                    f"{sorted(items)}")
+            raise DefaultsPackError(
+                f"{where}: meta.items {sorted(meta.items)} != tariff items "
+                f"{sorted(items)}"
+            )
         for item_id, rows in meta.items.items():
             item = items[item_id]
             named = {p.name for p in item.periods}
@@ -1137,21 +1432,28 @@ def _parse_tariffs(path: Path) -> dict[str, PackTariff]:
             for src in rows:
                 conv = (src.original_unit, item.unit)
                 if conv not in TARIFF_CONVERSIONS:
-                    raise DefaultsPackError(f"{where}: no conversion {conv[0]!r} -> {conv[1]!r}")
+                    raise DefaultsPackError(
+                        f"{where}: no conversion {conv[0]!r} -> {conv[1]!r}"
+                    )
                 expected = src.original_price * TARIFF_CONVERSIONS[conv]
                 for name in src.periods:
                     rates = [p.rate for p in item.periods if p.name == name]
                     if not rates:
-                        raise DefaultsPackError(f"{where}: {item_id} has no period {name!r}")
+                        raise DefaultsPackError(
+                            f"{where}: {item_id} has no period {name!r}"
+                        )
                     for r in rates:
                         if not math.isclose(r, expected, rel_tol=1e-12, abs_tol=1e-12):
                             raise DefaultsPackError(
                                 f"{where}: {item_id}/{name} rate {r} != {src.original_price} "
-                                f"{src.original_unit} x {TARIFF_CONVERSIONS[conv]}")
+                                f"{src.original_unit} x {TARIFF_CONVERSIONS[conv]}"
+                            )
                     covered.add(name)
             if covered != named:
-                raise DefaultsPackError(f"{where}: {item_id} periods without a seed row: "
-                                        f"{sorted(named - covered)}")
+                raise DefaultsPackError(
+                    f"{where}: {item_id} periods without a seed row: "
+                    f"{sorted(named - covered)}"
+                )
         if tariff.id in out:
             raise DefaultsPackError(f"{where}: duplicate tariff id")
         out[tariff.id] = PackTariff(tariff=tariff, meta=meta)
@@ -1159,7 +1461,9 @@ def _parse_tariffs(path: Path) -> dict[str, PackTariff]:
         raise DefaultsPackError(f"{path.name}: no tariff")
     defaults = [t for t, p in out.items() if p.meta.default]
     if len(defaults) != 1:
-        raise DefaultsPackError(f"{path.name}: exactly one tariff is the default, got {defaults}")
+        raise DefaultsPackError(
+            f"{path.name}: exactly one tariff is the default, got {defaults}"
+        )
     return out
 
 
@@ -1172,14 +1476,18 @@ def _parse_profile(directory: Path, spec: Mapping[str, Any]) -> LoadProfile:
     where = f"load profile {spec.get('id')!r}"
     rel = Path(str(spec.get("file") or ""))
     if rel.is_absolute() or ".." in rel.parts:
-        raise DefaultsPackError(f"{where}: file must be relative to the version directory")
+        raise DefaultsPackError(
+            f"{where}: file must be relative to the version directory"
+        )
     path = directory / rel
     if not path.is_file():
         raise DefaultsPackError(f"{where}: {rel} is missing")
     digest = _file_sha256(path)
     if digest != spec.get("sha256"):
-        raise DefaultsPackError(f"{where}: {rel} sha256 {digest} does not match the manifest "
-                                f"({spec.get('sha256')})")
+        raise DefaultsPackError(
+            f"{where}: {rel} sha256 {digest} does not match the manifest "
+            f"({spec.get('sha256')})"
+        )
     table: dict[tuple[int, str, int], float] = {}
     with path.open(encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
@@ -1190,10 +1498,13 @@ def _parse_profile(directory: Path, spec: Mapping[str, Any]) -> LoadProfile:
                 k = (int(r["month"]), r["daytype"], int(r["hour"]))
                 f = float(r["factor"])
             except (TypeError, ValueError):
-                raise DefaultsPackError(f"{where}: line {line} is not month,daytype,hour,factor") \
-                    from None
+                raise DefaultsPackError(
+                    f"{where}: line {line} is not month,daytype,hour,factor"
+                ) from None
             if not (math.isfinite(f) and f >= 0) or k in table:
-                raise DefaultsPackError(f"{where}: line {line}: bad or duplicate factor")
+                raise DefaultsPackError(
+                    f"{where}: line {line}: bad or duplicate factor"
+                )
             table[k] = f
     want = [(m, d, h) for m in range(1, 13) for d in _DAYTYPES for h in range(24)]
     if set(table) != set(want):
@@ -1206,7 +1517,9 @@ def _parse_profile(directory: Path, spec: Mapping[str, Any]) -> LoadProfile:
 
 def _canonical_hash(payload: Mapping[str, Any]) -> str:
     try:
-        blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        blob = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
     except (TypeError, ValueError) as exc:
         raise DefaultsPackError(f"pack content is not canonical JSON: {exc}") from None
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
@@ -1222,13 +1535,16 @@ def canonical_payload(directory: Path) -> dict[str, Any]:
     directory = Path(directory)
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     files = manifest.get("files") or {}
-    with (directory / files.get("values", "values.csv")).open(encoding="utf-8",
-                                                               newline="") as fh:
+    with (directory / files.get("values", "values.csv")).open(
+        encoding="utf-8", newline=""
+    ) as fh:
         rows = [list(r) for r in csv.reader(fh)]
-    finance = yaml.safe_load((directory / files.get("finance", "finance.yaml"))
-                             .read_text(encoding="utf-8"))
-    tariffs = json.loads((directory / files.get("tariffs", "tariffs.json"))
-                         .read_text(encoding="utf-8"))
+    finance = yaml.safe_load(
+        (directory / files.get("finance", "finance.yaml")).read_text(encoding="utf-8")
+    )
+    tariffs = json.loads(
+        (directory / files.get("tariffs", "tariffs.json")).read_text(encoding="utf-8")
+    )
     if isinstance(tariffs, dict):
         tariffs.pop("_comment", None)
     profile_files = {}
@@ -1238,9 +1554,13 @@ def canonical_payload(directory: Path) -> dict[str, Any]:
         if not rel or not path.is_file():
             raise DefaultsPackError(f"load profile file {rel!r} is missing")
         profile_files[rel] = _file_sha256(path)
-    return {"manifest": {k: v for k, v in manifest.items() if k != "files"},
-            "values": rows, "finance": finance, "tariffs": tariffs,
-            "load_profile_files": profile_files}
+    return {
+        "manifest": {k: v for k, v in manifest.items() if k != "files"},
+        "values": rows,
+        "finance": finance,
+        "tariffs": tariffs,
+        "load_profile_files": profile_files,
+    }
 
 
 def parse_pack_dir(directory: Path) -> DefaultsPack:
@@ -1251,15 +1571,18 @@ def parse_pack_dir(directory: Path) -> DefaultsPack:
         raise DefaultsPackError(f"{directory}: no manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("pack_id") != PACK_ID:
-        raise DefaultsPackError(f"manifest pack_id {manifest.get('pack_id')!r} != {PACK_ID!r}")
+        raise DefaultsPackError(
+            f"manifest pack_id {manifest.get('pack_id')!r} != {PACK_ID!r}"
+        )
     version = str(manifest.get("version") or "")
     if not _VERSION_RE.fullmatch(version):
         raise DefaultsPackError(f"manifest version {version!r} is not YYYY-MM-DD")
     files = manifest.get("files") or {}
     typed = version not in LEGACY_VERSIONS
     values = _parse_values(directory / files.get("values", "values.csv"), typed=typed)
-    finance = _parse_finance(directory / files.get("finance", "finance.yaml"),
-                             {v.key for v in values})
+    finance = _parse_finance(
+        directory / files.get("finance", "finance.yaml"), {v.key for v in values}
+    )
     tariffs = _parse_tariffs(directory / files.get("tariffs", "tariffs.json"))
     profiles = {}
     for spec in manifest.get("load_profiles") or []:
@@ -1268,31 +1591,64 @@ def parse_pack_dir(directory: Path) -> DefaultsPack:
             raise DefaultsPackError(f"duplicate load profile {prof.id!r}")
         profiles[prof.id] = prof
     for tid, pt in tariffs.items():
-        if (pt.meta.currency, pt.meta.currency_year) != (finance.currency, finance.currency_year):
-            raise DefaultsPackError(f"tariff {tid!r} is in {pt.meta.currency} "
-                                    f"{pt.meta.currency_year}; the pack is in "
-                                    f"{finance.currency} {finance.currency_year}")
+        if (pt.meta.currency, pt.meta.currency_year) != (
+            finance.currency,
+            finance.currency_year,
+        ):
+            raise DefaultsPackError(
+                f"tariff {tid!r} is in {pt.meta.currency} "
+                f"{pt.meta.currency_year}; the pack is in "
+                f"{finance.currency} {finance.currency_year}"
+            )
     # Validation (above) and hashing (here) are separate: the hash reads the files only.
     digest = _canonical_hash(canonical_payload(directory))
-    raw_tariffs = json.loads((directory / files.get("tariffs", "tariffs.json"))
-                             .read_text(encoding="utf-8"))
-    pristine = tuple((e["tariff"]["id"], json.dumps(e["tariff"], sort_keys=True))
-                     for e in raw_tariffs["tariffs"])
-    pack = DefaultsPack(pack_id=PACK_ID, version=version,
-                        title=str(manifest.get("title") or ""),
-                        seeded_from=manifest.get("seeded_from") or {}, hash=digest,
-                        cost_values=values, finance=finance, tariffs=tariffs,
-                        load_profiles=profiles, typed=typed)
+    raw_tariffs = json.loads(
+        (directory / files.get("tariffs", "tariffs.json")).read_text(encoding="utf-8")
+    )
+    pristine = tuple(
+        (e["tariff"]["id"], json.dumps(e["tariff"], sort_keys=True))
+        for e in raw_tariffs["tariffs"]
+    )
+    pack = DefaultsPack(
+        pack_id=PACK_ID,
+        version=version,
+        title=str(manifest.get("title") or ""),
+        seeded_from=manifest.get("seeded_from") or {},
+        hash=digest,
+        cost_values=values,
+        finance=finance,
+        tariffs=tariffs,
+        load_profiles=profiles,
+        typed=typed,
+    )
     pack._tariff_json = pristine
     return pack
 
 
 # ── regional packs (GS-2) ───────────────────────────────────────────────────
 
-_REGION_MANIFEST_KEYS = ("pack_id", "version", "region", "currency", "base_version", "base_hash",
-                         "sources", "source_cells")
-_SOURCE_KEYS = ("source_id", "title", "publisher", "url", "file", "sha256", "licence", "terms_url",
-                "redistribution_status", "owner_clearance")
+_REGION_MANIFEST_KEYS = (
+    "pack_id",
+    "version",
+    "region",
+    "currency",
+    "base_version",
+    "base_hash",
+    "sources",
+    "source_cells",
+)
+_SOURCE_KEYS = (
+    "source_id",
+    "title",
+    "publisher",
+    "url",
+    "file",
+    "sha256",
+    "licence",
+    "terms_url",
+    "redistribution_status",
+    "owner_clearance",
+)
 
 
 def _dimension(unit: str) -> str:
@@ -1305,10 +1661,15 @@ def _dimension(unit: str) -> str:
 def _region_payload(directory: Path, base: DefaultsPack) -> dict[str, Any]:
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     files = manifest.get("files") or {}
-    with (directory / files.get("values", "values.csv")).open(encoding="utf-8", newline="") as fh:
+    with (directory / files.get("values", "values.csv")).open(
+        encoding="utf-8", newline=""
+    ) as fh:
         rows = [list(r) for r in csv.reader(fh)]
-    return {"manifest": {k: v for k, v in manifest.items() if k != "files"}, "values": rows,
-            "base": {"version": base.version, "hash": base.hash}}
+    return {
+        "manifest": {k: v for k, v in manifest.items() if k != "files"},
+        "values": rows,
+        "base": {"version": base.version, "hash": base.hash},
+    }
 
 
 def parse_regional_dir(directory: Path) -> DefaultsPack:
@@ -1326,70 +1687,107 @@ def parse_regional_dir(directory: Path) -> DefaultsPack:
     if missing:
         raise DefaultsPackError(f"{where}: manifest lacks {missing}")
     if manifest["pack_id"] != PACK_ID:
-        raise DefaultsPackError(f"{where}: pack_id {manifest['pack_id']!r} != {PACK_ID!r}")
+        raise DefaultsPackError(
+            f"{where}: pack_id {manifest['pack_id']!r} != {PACK_ID!r}"
+        )
     if (manifest["version"], manifest["region"]) != (m["date"], m["region"]):
-        raise DefaultsPackError(f"{where}: manifest says {manifest['version']}+"
-                                f"{manifest['region']}")
+        raise DefaultsPackError(
+            f"{where}: manifest says {manifest['version']}+{manifest['region']}"
+        )
     currency = str(manifest["currency"])
     if not re.fullmatch(r"[A-Z]{3}", currency):
         raise DefaultsPackError(f"{where}: currency {currency!r} is not an ISO code")
     if currency == "EUR":
-        raise DefaultsPackError(f"{where}: a regional pack is not in EUR (the EU pack is)")
+        raise DefaultsPackError(
+            f"{where}: a regional pack is not in EUR (the EU pack is)"
+        )
     sources = {}
     for src in manifest["sources"]:
         absent = [k for k in _SOURCE_KEYS if not src.get(k)]
         if absent:
-            raise DefaultsPackError(f"{where}: source {src.get('source_id')!r} lacks {absent}")
+            raise DefaultsPackError(
+                f"{where}: source {src.get('source_id')!r} lacks {absent}"
+            )
         if not re.fullmatch(r"[0-9a-f]{64}", str(src["sha256"])):
-            raise DefaultsPackError(f"{where}: source {src['source_id']} sha256 is not a digest")
+            raise DefaultsPackError(
+                f"{where}: source {src['source_id']} sha256 is not a digest"
+            )
         sources[src["source_id"]] = src
-    cells = manifest["source_cells"]                   # the source figures each row came from
+    cells = manifest["source_cells"]  # the source figures each row came from
     cells_path = directory / str(cells.get("file") or "")
-    if not (cells.get("file") and cells_path.is_file()
-            and _file_sha256(cells_path) == cells.get("sha256")):
-        raise DefaultsPackError(f"{where}: source_cells file is missing or its sha256 differs")
-    base = _cached(str(manifest["base_version"]))      # UnknownPackVersion when not vendored
+    if not (
+        cells.get("file")
+        and cells_path.is_file()
+        and _file_sha256(cells_path) == cells.get("sha256")
+    ):
+        raise DefaultsPackError(
+            f"{where}: source_cells file is missing or its sha256 differs"
+        )
+    base = _cached(
+        str(manifest["base_version"])
+    )  # UnknownPackVersion when not vendored
     if base.hash != manifest["base_hash"]:
-        raise DefaultsPackError(f"{where}: base_hash {manifest['base_hash']} is not the hash "
-                                f"{base.hash} of base version {base.version}")
+        raise DefaultsPackError(
+            f"{where}: base_hash {manifest['base_hash']} is not the hash "
+            f"{base.hash} of base version {base.version}"
+        )
     files = manifest.get("files") or {}
     typed = where not in LEGACY_VERSIONS
     if typed != base.typed:
-        raise DefaultsPackError(f"{where}: a {'typed' if typed else 'legacy'} regional version "
-                                f"cannot sit on the {'typed' if base.typed else 'legacy'} base "
-                                f"{base.version}")
+        raise DefaultsPackError(
+            f"{where}: a {'typed' if typed else 'legacy'} regional version "
+            f"cannot sit on the {'typed' if base.typed else 'legacy'} base "
+            f"{base.version}"
+        )
     overlay = _parse_values(directory / files.get("values", "values.csv"), typed=typed)
     base_rows = {v.key: v for v in base.cost_values}
     for v in overlay:
         ref = base_rows.get(v.key)
         if ref is None:
-            raise DefaultsPackError(f"{where}: {v.key} is not a row of the base {base.version}")
+            raise DefaultsPackError(
+                f"{where}: {v.key} is not a row of the base {base.version}"
+            )
         if _money_currency(v.unit) is not None and v.currency != currency:
-            raise DefaultsPackError(f"{where}: {v.key} is in {v.currency}, the pack's "
-                                    f"currency is {currency}")
+            raise DefaultsPackError(
+                f"{where}: {v.key} is in {v.currency}, the pack's "
+                f"currency is {currency}"
+            )
         if _dimension(v.unit) != _dimension(ref.unit):
-            raise DefaultsPackError(f"{where}: {v.key} has dimension {_dimension(v.unit)!r}, "
-                                    f"the EU row has {_dimension(ref.unit)!r}")
-        if (v.technology, v.part, v.basis, v.parameter, v.capacity_basis) != \
-                (ref.technology, ref.part, ref.basis, ref.parameter, ref.capacity_basis):
-            raise DefaultsPackError(f"{where}: {v.key} names another technology, part, basis, "
-                                    "capacity basis or parameter than the EU row")
+            raise DefaultsPackError(
+                f"{where}: {v.key} has dimension {_dimension(v.unit)!r}, "
+                f"the EU row has {_dimension(ref.unit)!r}"
+            )
+        if (v.technology, v.part, v.basis, v.parameter, v.capacity_basis) != (
+            ref.technology,
+            ref.part,
+            ref.basis,
+            ref.parameter,
+            ref.capacity_basis,
+        ):
+            raise DefaultsPackError(
+                f"{where}: {v.key} names another technology, part, basis, "
+                "capacity basis or parameter than the EU row"
+            )
         if v.source.split(":", 1)[0] not in sources:
-            raise DefaultsPackError(f"{where}: {v.key} cites {v.source!r}, which is not a "
-                                    "manifest source (`<source_id>: <table>`)")
+            raise DefaultsPackError(
+                f"{where}: {v.key} cites {v.source!r}, which is not a "
+                "manifest source (`<source_id>: <table>`)"
+            )
     own = {v.key for v in overlay}
     priced = {(v.technology, v.part) for v in overlay if v.parameter == "overnight"}
     for v in overlay:
         if (v.technology, v.part) not in priced:
             raise DefaultsPackError(f"{where}: {v.key} has no overnight row beside it")
     merged: list[PackValue] = list(overlay)
-    row_source: dict[str, Literal["regional", "eu_fallback"]] = {k: "regional" for k in own}
+    row_source: dict[str, Literal["regional", "eu_fallback"]] = {
+        k: "regional" for k in own
+    }
     unpriced: dict[str, str] = {}
     for ref in base.cost_values:
         if ref.key in own:
             continue
         if ref.currency is None and (ref.technology, ref.part) in priced:
-            merged.append(ref)                       # a share, a life, an efficiency
+            merged.append(ref)  # a share, a life, an efficiency
             row_source[ref.key] = "eu_fallback"
         elif ref.currency is not None:
             unpriced[ref.key] = ref.currency
@@ -1398,15 +1796,32 @@ def parse_regional_dir(directory: Path) -> DefaultsPack:
     for tech in {v.technology for v in merged if v.part}:
         _cost_parts(merged, tech, strict_source=False)
     digest = _canonical_hash(_region_payload(directory, base))
-    info = RegionInfo(region=m["region"], currency=currency, base_version=base.version,
-                      base_hash=base.hash, sources=tuple(manifest["sources"]),
-                      row_source=row_source, unpriced=unpriced)
+    info = RegionInfo(
+        region=m["region"],
+        currency=currency,
+        base_version=base.version,
+        base_hash=base.hash,
+        sources=tuple(manifest["sources"]),
+        row_source=row_source,
+        unpriced=unpriced,
+    )
     pack = DefaultsPack(
-        pack_id=PACK_ID, version=where, title=str(manifest.get("title") or ""),
-        seeded_from={"region": m["region"], "currency": currency,
-                     "base_version": base.version, "sources": list(manifest["sources"])},
-        hash=digest, cost_values=merged, finance=base.finance, tariffs={},
-        load_profiles=base.load_profiles, typed=typed)
+        pack_id=PACK_ID,
+        version=where,
+        title=str(manifest.get("title") or ""),
+        seeded_from={
+            "region": m["region"],
+            "currency": currency,
+            "base_version": base.version,
+            "sources": list(manifest["sources"]),
+        },
+        hash=digest,
+        cost_values=merged,
+        finance=base.finance,
+        tariffs={},
+        load_profiles=base.load_profiles,
+        typed=typed,
+    )
     pack._region = info
     return pack
 
@@ -1434,15 +1849,23 @@ def available_versions() -> tuple[str, ...]:
     """Every vendored version, oldest first."""
     if not VERSIONS_DIR.is_dir():
         return ()
-    return tuple(sorted(p.name for p in VERSIONS_DIR.iterdir()
-                        if p.is_dir() and _VERSION_RE.fullmatch(p.name)
-                        and (p / "manifest.json").is_file()))
+    return tuple(
+        sorted(
+            p.name
+            for p in VERSIONS_DIR.iterdir()
+            if p.is_dir()
+            and _VERSION_RE.fullmatch(p.name)
+            and (p / "manifest.json").is_file()
+        )
+    )
 
 
 def version_dir(version: str) -> Path:
     if version not in available_versions():
-        raise UnknownPackVersion(f"defaults pack version {version!r} is not vendored; nothing "
-                                 "is downloaded", available_versions())
+        raise UnknownPackVersion(
+            f"defaults pack version {version!r} is not vendored; nothing is downloaded",
+            available_versions(),
+        )
     return VERSIONS_DIR / version
 
 
@@ -1450,7 +1873,9 @@ def version_dir(version: str) -> Path:
 def _cached(version: str) -> DefaultsPack:
     pack = parse_pack_dir(version_dir(version))
     if pack.version != version:
-        raise DefaultsPackError(f"directory {version} holds manifest version {pack.version}")
+        raise DefaultsPackError(
+            f"directory {version} holds manifest version {pack.version}"
+        )
     return pack
 
 
@@ -1459,7 +1884,9 @@ def _cached_region(directory_name: str) -> DefaultsPack:
     return parse_regional_dir(VERSIONS_DIR / directory_name)
 
 
-def load_defaults_pack(version: str | None = None, *, region: str | None = None) -> DefaultsPack:
+def load_defaults_pack(
+    version: str | None = None, *, region: str | None = None
+) -> DefaultsPack:
     """The vendored pack `version` (None: the latest). Each call returns an independent
     deep copy, so a caller's edit never reaches the next caller.
 
@@ -1469,13 +1896,16 @@ def load_defaults_pack(version: str | None = None, *, region: str | None = None)
     if region is not None:
         known = [m for m in _region_dirs() if m["region"] == region]
         if not known:
-            raise UnknownPackRegion(f"no regional defaults pack for {region!r}",
-                                    available_regions())
+            raise UnknownPackRegion(
+                f"no regional defaults pack for {region!r}", available_regions()
+            )
         dates = [m["date"] for m in known]
         if version is None:
             version = dates[-1]
         elif version not in dates:
-            raise UnknownPackVersion(f"region {region!r} has no version {version!r}", dates)
+            raise UnknownPackVersion(
+                f"region {region!r} has no version {version!r}", dates
+            )
         return _cached_region(f"{version}+{region}").model_copy(deep=True)
     if version is None:
         versions = available_versions()
@@ -1489,8 +1919,11 @@ def typed_successor(version: str, region: str | None = None) -> str | None:
     """The newest typed version that replaces a legacy `version` (of `region`'s packs, else the
     EU's), or None when there is none."""
     if region is not None:
-        dates = [m["date"] for m in _region_dirs() if m["region"] == region
-                 and f"{m['date']}+{region}" not in LEGACY_VERSIONS]
+        dates = [
+            m["date"]
+            for m in _region_dirs()
+            if m["region"] == region and f"{m['date']}+{region}" not in LEGACY_VERSIONS
+        ]
         return dates[-1] if dates else None
     typed = [v for v in available_versions() if v not in LEGACY_VERSIONS]
     return typed[-1] if typed else None

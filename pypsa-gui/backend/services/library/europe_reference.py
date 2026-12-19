@@ -4,6 +4,7 @@ Offline, pinned reference data only. No default selection, project writes,
 database, network access, finance calculations or automatic cost application.
 Source scope travels with the native cost part. See the adjacent data README.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -14,13 +15,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
-from services.library.defaults_pack.loader import CostPart, DefaultsPack, DefaultsPackError, PackValue
+from services.library.defaults_pack.loader import (
+    CostPart,
+    DefaultsPack,
+    DefaultsPackError,
+    PackValue,
+)
 
 _DATA_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08.json"
 _EXPECTED_SHA256 = "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
 # LG-07: the display-only electrolyser lifecycle boundary has its own file and its own pin, so
 # a wrong or missing file refuses only that loader, never the reference above (C3).
-_LIFECYCLE_FILE = Path(__file__).with_name("reference_data") / "eu-dea-2026-08-h2-lifecycle.json"
+_LIFECYCLE_FILE = (
+    Path(__file__).with_name("reference_data") / "eu-dea-2026-08-h2-lifecycle.json"
+)
 _LIFECYCLE_SHA256 = "2a6290fb7919dd74cdd4bd1e7dbf270803573dedc6689716bd5a9f177c3ab8c6"
 
 # Typed cost units, one vocabulary with defaults-pack values' `capacity_basis`
@@ -28,8 +36,13 @@ _LIFECYCLE_SHA256 = "2a6290fb7919dd74cdd4bd1e7dbf270803573dedc6689716bd5a9f177c3
 # by efficiency; `output_electric_ac` PV is not interchangeable with a DC-rated
 # asset. This reference ships only the first three codes; the rest serve pack rows.
 CapacityBasisCode = Literal[
-    "output_electric", "output_electric_ac", "input_electric", "output_electric_dc",
-    "output_product", "storage_energy", "not_applicable",
+    "output_electric",
+    "output_electric_ac",
+    "input_electric",
+    "output_electric_dc",
+    "output_product",
+    "storage_energy",
+    "not_applicable",
 ]
 GridConnection = StrictBool | Literal["unknown"]
 
@@ -62,16 +75,22 @@ class EuropeanTechnologyReference(BaseModel):
 def _catalogue() -> dict:
     raw = _DATA_FILE.read_bytes()
     if hashlib.sha256(raw).hexdigest() != _EXPECTED_SHA256:
-        raise DefaultsPackError("European technology reference bytes differ from the pinned release")
+        raise DefaultsPackError(
+            "European technology reference bytes differ from the pinned release"
+        )
     return json.loads(raw)
 
 
 def available_europe_technology_references() -> tuple[tuple[str, int], ...]:
     """Explicitly available selectors; no invented/interpolated years."""
-    return tuple(sorted((r["technology"], r["projection_year"]) for r in _catalogue()["entries"]))
+    return tuple(
+        sorted((r["technology"], r["projection_year"]) for r in _catalogue()["entries"])
+    )
 
 
-def load_europe_technology_reference(technology: str, projection_year: int) -> EuropeanTechnologyReference:
+def load_europe_technology_reference(
+    technology: str, projection_year: int
+) -> EuropeanTechnologyReference:
     """Return a fresh source-backed native cost part for one explicit selection.
 
     This is a Danish representative benchmark, not a local EPC/OEM quote or a
@@ -79,12 +98,22 @@ def load_europe_technology_reference(technology: str, projection_year: int) -> E
     Existing project approvals govern application; this function never applies.
     """
     if not isinstance(technology, str) or type(projection_year) is not int:
-        raise DefaultsPackError("Select an explicit technology string and integer projection year")
+        raise DefaultsPackError(
+            "Select an explicit technology string and integer projection year"
+        )
     data = _catalogue()
-    row = next((r for r in data["entries"] if (r["technology"], r["projection_year"]) ==
-                (technology, projection_year)), None)
+    row = next(
+        (
+            r
+            for r in data["entries"]
+            if (r["technology"], r["projection_year"]) == (technology, projection_year)
+        ),
+        None,
+    )
     if row is None:
-        raise DefaultsPackError(f"No European technology reference for {technology!r}, {projection_year}")
+        raise DefaultsPackError(
+            f"No European technology reference for {technology!r}, {projection_year}"
+        )
     cells, source = row["cells"], data["sources"][row["source"]]
     capex_factor = 1000.0 if row["source"] == "fuels" else 1_000_000.0
     capex = cells["overnight"]["value"] * capex_factor
@@ -92,7 +121,9 @@ def load_europe_technology_reference(technology: str, projection_year: int) -> E
         raise DefaultsPackError("Invalid benchmark investment denominator")
     scope = f"{row['capacity_basis']}; {row['applicability']}; {row['included_costs']}"
 
-    def value(parameter: str, unit: str, original_unit: str, factor: float, domain: str) -> PackValue:
+    def value(
+        parameter: str, unit: str, original_unit: str, factor: float, domain: str
+    ) -> PackValue:
         cell = cells[parameter]
         original = float(cell["value"])
         normalized = original * factor
@@ -101,44 +132,90 @@ def load_europe_technology_reference(technology: str, projection_year: int) -> E
         if parameter in ("efficiency", "fom_share") and normalized > 1:
             raise DefaultsPackError(f"European reference {parameter} exceeds one")
         if parameter == "lifetime" and not 1 <= normalized <= 200:
-            raise DefaultsPackError("European reference plant lifetime outside admitted range")
+            raise DefaultsPackError(
+                "European reference plant lifetime outside admitted range"
+            )
         note = scope
         if parameter == "fom_share" and row["source"] == "power":
             note += "; derived as source absolute annual FOM / same-year total investment in EUR/MW"
         return PackValue(
-            key=f"{technology}.investment.{parameter}", label=cell["label"],
-            technology=technology, part="investment", basis="per_MW",
-            source_technology=row["sheet"], parameter=parameter,
-            value=normalized, unit=unit, original_value=original,
-            original_unit=original_unit, conversion_factor=factor,
+            key=f"{technology}.investment.{parameter}",
+            label=cell["label"],
+            technology=technology,
+            part="investment",
+            basis="per_MW",
+            source_technology=row["sheet"],
+            parameter=parameter,
+            value=normalized,
+            unit=unit,
+            original_value=original,
+            original_unit=original_unit,
+            conversion_factor=factor,
             currency="EUR" if parameter == "overnight" else None,
             currency_year=row["currency_year"] if parameter == "overnight" else None,
-            price_basis="real", source=f"Danish Energy Agency / Energinet; {row['sheet']}!{cell['cell']}",
-            source_year=2026, source_url=source["url"], projection_year=projection_year,
-            domain=domain, illustrative=False, note=note,
+            price_basis="real",
+            source=f"Danish Energy Agency / Energinet; {row['sheet']}!{cell['cell']}",
+            source_year=2026,
+            source_url=source["url"],
+            projection_year=projection_year,
+            domain=domain,
+            illustrative=False,
+            note=note,
         )
 
     native = {
-        "overnight": value("overnight", "EUR/MW", "EUR/kW_e" if row["source"] == "fuels"
-                           else "MEUR/MW_e", capex_factor, "[0, inf)"),
-        "fom_share": value("fom_share", "share/year", "%/year" if row["source"] == "fuels"
-                           else "EUR/MW_e/year", 0.01 if row["source"] == "fuels"
-                           else 1.0 / capex, "[0, 1]"),
+        "overnight": value(
+            "overnight",
+            "EUR/MW",
+            "EUR/kW_e" if row["source"] == "fuels" else "MEUR/MW_e",
+            capex_factor,
+            "[0, inf)",
+        ),
+        "fom_share": value(
+            "fom_share",
+            "share/year",
+            "%/year" if row["source"] == "fuels" else "EUR/MW_e/year",
+            0.01 if row["source"] == "fuels" else 1.0 / capex,
+            "[0, 1]",
+        ),
         "lifetime": value("lifetime", "years", "years", 1.0, "[1, inf)"),
     }
     if "efficiency" in cells:
-        native["efficiency"] = value("efficiency", "per unit", "% LHV per electrical input", 0.01, "(0, 1]")
+        native["efficiency"] = value(
+            "efficiency", "per unit", "% LHV per electrical input", 0.01, "(0, 1]"
+        )
     return EuropeanTechnologyReference(
-        reference_id=data["reference_id"], reference_hash=_EXPECTED_SHA256,
-        **{key: row[key] for key in ("technology", "projection_year", "currency", "currency_year",
-                                   "price_basis", "capacity_basis", "capacity_basis_code",
-                                   "includes_grid_connection", "applicability", "included_costs",
-                                   "unmapped_terms")},
-        source_url=source["url"], source_hash=source["sha256"],
-        source_sheet=row["sheet"], source_cells=cells,
-        licence=data["licence"], attribution=data["attribution"],
-        cost_part=CostPart(technology=technology, part="investment", basis="per_MW",
-                           source_technology=row["sheet"], **native),
+        reference_id=data["reference_id"],
+        reference_hash=_EXPECTED_SHA256,
+        **{
+            key: row[key]
+            for key in (
+                "technology",
+                "projection_year",
+                "currency",
+                "currency_year",
+                "price_basis",
+                "capacity_basis",
+                "capacity_basis_code",
+                "includes_grid_connection",
+                "applicability",
+                "included_costs",
+                "unmapped_terms",
+            )
+        },
+        source_url=source["url"],
+        source_hash=source["sha256"],
+        source_sheet=row["sheet"],
+        source_cells=cells,
+        licence=data["licence"],
+        attribution=data["attribution"],
+        cost_part=CostPart(
+            technology=technology,
+            part="investment",
+            basis="per_MW",
+            source_technology=row["sheet"],
+            **native,
+        ),
     )
 
 
@@ -163,8 +240,9 @@ class ReferenceComparison(BaseModel):
     differs: bool
 
 
-def compare_europe_reference_with_pack(reference: EuropeanTechnologyReference,
-                                       pack: DefaultsPack) -> list[ReferenceComparison]:
+def compare_europe_reference_with_pack(
+    reference: EuropeanTechnologyReference, pack: DefaultsPack
+) -> list[ReferenceComparison]:
     """Show `reference` beside `pack` (a `DefaultsPack`, e.g. `load_defaults_pack()`).
 
     Matching is by the pack's own key for the reference technology (or its listed
@@ -180,10 +258,28 @@ def compare_europe_reference_with_pack(reference: EuropeanTechnologyReference,
         pack_value = by_key.get(f"{technology}.investment.{parameter}")
         differs = pack_value is not None and (
             not math.isclose(pack_value.value, ref_value.value, rel_tol=1e-9)
-            or (pack_value.unit, pack_value.currency, pack_value.currency_year, pack_value.projection_year)
-            != (ref_value.unit, ref_value.currency, ref_value.currency_year, ref_value.projection_year))
-        rows.append(ReferenceComparison(parameter=parameter, reference=ref_value,
-                                        pack_stamp=pack.stamp, pack=pack_value, differs=differs))
+            or (
+                pack_value.unit,
+                pack_value.currency,
+                pack_value.currency_year,
+                pack_value.projection_year,
+            )
+            != (
+                ref_value.unit,
+                ref_value.currency,
+                ref_value.currency_year,
+                ref_value.projection_year,
+            )
+        )
+        rows.append(
+            ReferenceComparison(
+                parameter=parameter,
+                reference=ref_value,
+                pack_stamp=pack.stamp,
+                pack=pack_value,
+                differs=differs,
+            )
+        )
     return rows
 
 
@@ -191,6 +287,7 @@ def compare_europe_reference_with_pack(reference: EuropeanTechnologyReference,
 # Cells the existing `EuropeanTechnologyReference` rows do not carry: stack versus
 # stack+BOP electricity, LHV/HHV, stack life, cost split, compression note. Nothing here
 # is applied, scaled or turned into a load; see the adjacent README.
+
 
 class LifecycleValue(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -257,48 +354,88 @@ def _lifecycle_catalogue() -> dict:
     try:
         raw = _LIFECYCLE_FILE.read_bytes()
     except OSError:
-        raise DefaultsPackError("Electrolyser lifecycle reference file is missing") from None
+        raise DefaultsPackError(
+            "Electrolyser lifecycle reference file is missing"
+        ) from None
     if hashlib.sha256(raw).hexdigest() != _LIFECYCLE_SHA256:
-        raise DefaultsPackError("Electrolyser lifecycle reference bytes differ from the pinned release")
+        raise DefaultsPackError(
+            "Electrolyser lifecycle reference bytes differ from the pinned release"
+        )
     return json.loads(raw)
 
 
 def available_electrolyser_lifecycle_boundaries() -> tuple[tuple[str, int], ...]:
-    return tuple(sorted((e["technology"], e["projection_year"]) for e in _lifecycle_catalogue()["entries"]))
+    return tuple(
+        sorted(
+            (e["technology"], e["projection_year"])
+            for e in _lifecycle_catalogue()["entries"]
+        )
+    )
 
 
-def load_electrolyser_lifecycle_boundary(technology: str, projection_year: int) -> ElectrolyserLifecycleBoundary:
+def load_electrolyser_lifecycle_boundary(
+    technology: str, projection_year: int
+) -> ElectrolyserLifecycleBoundary:
     data = _lifecycle_catalogue()
-    rows = [e for e in data["entries"]
-            if e["technology"] == technology and e["projection_year"] == projection_year]
+    rows = [
+        e
+        for e in data["entries"]
+        if e["technology"] == technology and e["projection_year"] == projection_year
+    ]
     if len(rows) != 1:
-        raise DefaultsPackError(f"No electrolyser lifecycle boundary for {technology} {projection_year}")
+        raise DefaultsPackError(
+            f"No electrolyser lifecycle boundary for {technology} {projection_year}"
+        )
     row, source = rows[0], data["source"]
     try:
         return ElectrolyserLifecycleBoundary(
-            reference_id=data["reference_id"], reference_hash=_LIFECYCLE_SHA256,
-            technology=technology, projection_year=projection_year,
-            source_release=data["source_release"], currency=row["currency"],
-            currency_year=row["currency_year"], price_basis=row["price_basis"],
-            source_url=source["url"], source_hash=source["sha256"], source_sheet=row["sheet"],
-            licence=data["licence"], attribution=data["attribution"],
-            cells=row["cells"], variable_om=row["variable_om"], source_notes=row["source_notes"],
+            reference_id=data["reference_id"],
+            reference_hash=_LIFECYCLE_SHA256,
+            technology=technology,
+            projection_year=projection_year,
+            source_release=data["source_release"],
+            currency=row["currency"],
+            currency_year=row["currency_year"],
+            price_basis=row["price_basis"],
+            source_url=source["url"],
+            source_hash=source["sha256"],
+            source_sheet=row["sheet"],
+            licence=data["licence"],
+            attribution=data["attribution"],
+            cells=row["cells"],
+            variable_om=row["variable_om"],
+            source_notes=row["source_notes"],
             stack_replacement_cost="not_established",
-            stack_share_note=(f"Stack share of the {projection_year} investment (EUR{row['currency_year']}/kW input); "
-                              "not a replacement quote; DEA publishes no replacement cost (note P)"),
-            not_stated=list(_NOT_STATED))
+            stack_share_note=(
+                f"Stack share of the {projection_year} investment (EUR{row['currency_year']}/kW input); "
+                "not a replacement quote; DEA publishes no replacement cost (note P)"
+            ),
+            not_stated=list(_NOT_STATED),
+        )
     except ValidationError:
-        raise DefaultsPackError("Electrolyser lifecycle reference file is malformed") from None
+        raise DefaultsPackError(
+            "Electrolyser lifecycle reference file is malformed"
+        ) from None
 
 
-def h2_output_mw_to_input_mw(boundary: ElectrolyserLifecycleBoundary, output_mw: float, basis: str | None) -> float:
+def h2_output_mw_to_input_mw(
+    boundary: ElectrolyserLifecycleBoundary, output_mw: float, basis: str | None
+) -> float:
     """Electrical input (MW) that makes `output_mw` of H2 on the stated heating-value basis,
     at the source's stack+BOP efficiency. A same-number copy is never the answer: the basis is
     required and the efficiency is the source's own cell."""
     if basis not in ("LHV", "HHV"):
-        raise DefaultsPackError("H2 output cannot be turned into electrical input without a "
-                                "heating-value basis: say LHV or HHV")
-    if not isinstance(output_mw, (int, float)) or not math.isfinite(output_mw) or output_mw <= 0:
+        raise DefaultsPackError(
+            "H2 output cannot be turned into electrical input without a "
+            "heating-value basis: say LHV or HHV"
+        )
+    if (
+        not isinstance(output_mw, (int, float))
+        or not math.isfinite(output_mw)
+        or output_mw <= 0
+    ):
         raise DefaultsPackError("H2 output must be a positive finite number of MW")
-    pct = boundary.cells["lhv_efficiency_pct" if basis == "LHV" else "hhv_efficiency_pct"].value
+    pct = boundary.cells[
+        "lhv_efficiency_pct" if basis == "LHV" else "hhv_efficiency_pct"
+    ].value
     return output_mw / (pct / 100.0)

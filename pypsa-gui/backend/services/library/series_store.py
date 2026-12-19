@@ -16,6 +16,7 @@ canonical bytes; `resolve` re-hashes the file and refuses a mismatch.
 Access control is the caller's (router / `library_acl`) job; every function
 here is scoped by an explicit `org_id`.
 """
+
 from __future__ import annotations
 
 import gzip
@@ -28,7 +29,7 @@ import tempfile
 import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -120,22 +121,32 @@ def _validate(name: str, series: pd.Series) -> None:
     # as_unit("ns"): asi8 is in the index's OWN unit, so a whole-second index
     # stored as datetime64[s|ms|us] must not be read as sub-second.
     if (series.index.as_unit("ns").asi8 % 1_000_000_000 != 0).any():
-        raise ValueError("series timestamps must be whole seconds (sub-second steps "
-                         "would collapse in the canonical form)")
+        raise ValueError(
+            "series timestamps must be whole seconds (sub-second steps "
+            "would collapse in the canonical form)"
+        )
 
 
 def _ref(row: LibraryItem) -> PriceSeriesRef:
     meta = json.loads(row.meta_json or "{}")
-    return PriceSeriesRef(id=row.name, version=row.version, hash=row.hash,
-                          source=meta.get("source") or "user",
-                          vintage_year=meta.get("vintage_year"),
-                          provider=meta.get("provider"))
+    return PriceSeriesRef(
+        id=row.name,
+        version=row.version,
+        hash=row.hash,
+        source=meta.get("source") or "user",
+        vintage_year=meta.get("vintage_year"),
+        provider=meta.get("provider"),
+    )
 
 
 def _latest_row(db: DBSession, org_id: UUID, name: str) -> LibraryItem | None:
     return db.scalars(
         select(LibraryItem)
-        .where(LibraryItem.org_id == org_id, LibraryItem.kind == KIND, LibraryItem.name == name)
+        .where(
+            LibraryItem.org_id == org_id,
+            LibraryItem.kind == KIND,
+            LibraryItem.name == name,
+        )
         .order_by(LibraryItem.version.desc())
         .limit(1)
     ).first()
@@ -148,7 +159,10 @@ def _write_payload(target: Path, data: bytes, digest: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         try:
-            if hashlib.sha256(gzip.decompress(target.read_bytes())).hexdigest() == digest:
+            if (
+                hashlib.sha256(gzip.decompress(target.read_bytes())).hexdigest()
+                == digest
+            ):
                 return
         except (OSError, EOFError, gzip.BadGzipFile):
             pass
@@ -162,7 +176,9 @@ def _write_payload(target: Path, data: bytes, digest: str) -> None:
             os.unlink(tmp)
 
 
-def prepare_series(name: str, series: pd.Series, meta: dict | None) -> tuple[SeriesMeta, bytes, str | None, str]:
+def prepare_series(
+    name: str, series: pd.Series, meta: dict | None
+) -> tuple[SeriesMeta, bytes, str | None, str]:
     """Every check `put_series` makes before it touches storage: `(meta, canonical bytes,
     zone, sha256)`. Pure: the edit card calls it, so it shows what the write stores."""
     _validate(name, series)
@@ -174,8 +190,16 @@ def prepare_series(name: str, series: pd.Series, meta: dict | None) -> tuple[Ser
     return meta_ok, data, tz, hashlib.sha256(data).hexdigest()
 
 
-def put_series(db: DBSession, org_id: UUID, name: str, series: pd.Series, meta: dict,
-               *, created_by: UUID | None = None, root: Path | None = None) -> PriceSeriesRef:
+def put_series(
+    db: DBSession,
+    org_id: UUID,
+    name: str,
+    series: pd.Series,
+    meta: dict,
+    *,
+    created_by: UUID | None = None,
+    root: Path | None = None,
+) -> PriceSeriesRef:
     """Store `series` as `name` in the org's Library; idempotent on content.
 
     Concurrency: the (org, kind, name, version) unique constraint is the
@@ -194,10 +218,16 @@ def put_series(db: DBSession, org_id: UUID, name: str, series: pd.Series, meta: 
         if latest is not None and latest.hash == digest:
             return _ref(latest)
         row = LibraryItem(
-            org_id=org_id, kind=KIND, name=name,
+            org_id=org_id,
+            kind=KIND,
+            name=name,
             version=1 if latest is None else latest.version + 1,
-            hash=digest, path=rel.as_posix(), meta_json=meta_json,
-            created_by=created_by, created_at=datetime.now(timezone.utc))
+            hash=digest,
+            path=rel.as_posix(),
+            meta_json=meta_json,
+            created_by=created_by,
+            created_at=datetime.now(UTC),
+        )
         ref = _ref(row)  # built BEFORE the commit: a bad row can never land
         db.add(row)
         try:
@@ -241,11 +271,18 @@ def latest_ref(db: DBSession, org_id: UUID, name: str) -> PriceSeriesRef | None:
     return None if row is None else _ref(row)
 
 
-def ref_for(db: DBSession, org_id: UUID, name: str, version: int) -> PriceSeriesRef | None:
+def ref_for(
+    db: DBSession, org_id: UUID, name: str, version: int
+) -> PriceSeriesRef | None:
     """The ref of one specific version, or None."""
-    row = db.scalars(select(LibraryItem).where(
-        LibraryItem.org_id == org_id, LibraryItem.kind == KIND,
-        LibraryItem.name == name, LibraryItem.version == version)).first()
+    row = db.scalars(
+        select(LibraryItem).where(
+            LibraryItem.org_id == org_id,
+            LibraryItem.kind == KIND,
+            LibraryItem.name == name,
+            LibraryItem.version == version,
+        )
+    ).first()
     return None if row is None else _ref(row)
 
 
@@ -337,17 +374,26 @@ def resolve(
 
 def list_series(db: DBSession, org_id: UUID) -> list[PriceSeriesRef]:
     """Latest version of every series in the org."""
-    latest = (select(LibraryItem.name, func.max(LibraryItem.version).label("v"))
-              .where(LibraryItem.org_id == org_id, LibraryItem.kind == KIND)
-              .group_by(LibraryItem.name).subquery())
-    rows = db.scalars(select(LibraryItem).join(
-        latest, (LibraryItem.name == latest.c.name) & (LibraryItem.version == latest.c.v))
+    latest = (
+        select(LibraryItem.name, func.max(LibraryItem.version).label("v"))
         .where(LibraryItem.org_id == org_id, LibraryItem.kind == KIND)
-        .order_by(LibraryItem.name)).all()
+        .group_by(LibraryItem.name)
+        .subquery()
+    )
+    rows = db.scalars(
+        select(LibraryItem)
+        .join(
+            latest,
+            (LibraryItem.name == latest.c.name) & (LibraryItem.version == latest.c.v),
+        )
+        .where(LibraryItem.org_id == org_id, LibraryItem.kind == KIND)
+        .order_by(LibraryItem.name)
+    ).all()
     return [_ref(r) for r in rows]
 
 
 # ── Delete (IC engine ask "delete_series / pinned_by", owner 2026-10-13) ──
+
 
 @dataclass(frozen=True)
 class SeriesPin:
@@ -387,21 +433,32 @@ def pinned_by(name: str, *, project_dirs: Iterable[Path]) -> list[SeriesPin]:
         cfg_refs = []
         if cfg_path.exists():
             try:
-                cfg_refs = bundle_pins.collect_refs(json.loads(cfg_path.read_text(encoding="utf-8")))
+                cfg_refs = bundle_pins.collect_refs(
+                    json.loads(cfg_path.read_text(encoding="utf-8"))
+                )
             except (OSError, ValueError):
                 unreadable = True
         if unreadable:
             out.append(SeriesPin(d, "unreadable"))
-        elif any(p.get("kind", bundle_pins.SERIES) == bundle_pins.SERIES and p.get("id") == name
-                 for p in pins):
+        elif any(
+            p.get("kind", bundle_pins.SERIES) == bundle_pins.SERIES
+            and p.get("id") == name
+            for p in pins
+        ):
             out.append(SeriesPin(d, "sidecar"))
         elif any(r.id == name for r in cfg_refs):
             out.append(SeriesPin(d, "config"))
     return out
 
 
-def delete_series(db: DBSession, org_id: UUID, name: str, *, project_dirs: Iterable[Path],
-                  root: Path | None = None) -> SeriesDeleted:
+def delete_series(
+    db: DBSession,
+    org_id: UUID,
+    name: str,
+    *,
+    project_dirs: Iterable[Path],
+    root: Path | None = None,
+) -> SeriesDeleted:
     """Delete EVERY version of the org's series `name`, unless a directory of
     `project_dirs` pins it (`pinned_by`): then nothing is deleted. A payload
     file is removed only when no remaining row of the org points at it (two
@@ -410,23 +467,36 @@ def delete_series(db: DBSession, org_id: UUID, name: str, *, project_dirs: Itera
     required (possibly empty): a delete never skips the pin check. COMMITS
     `db`."""
     if project_dirs is None:
-        raise ValueError("pass every project directory of the org as project_dirs "
-                         "(possibly none): a delete never skips the pin check")
+        raise ValueError(
+            "pass every project directory of the org as project_dirs "
+            "(possibly none): a delete never skips the pin check"
+        )
     pins = tuple(pinned_by(name, project_dirs=project_dirs))
     if pins:
-        kept = ("series_pins_unreadable" if any(p.via == "unreadable" for p in pins)
-                else "series_pinned")
+        kept = (
+            "series_pins_unreadable"
+            if any(p.via == "unreadable" for p in pins)
+            else "series_pinned"
+        )
         return SeriesDeleted(deleted_versions=0, kept=kept, pinned_by=pins)
-    rows = db.scalars(select(LibraryItem).where(
-        LibraryItem.org_id == org_id, LibraryItem.kind == KIND, LibraryItem.name == name)).all()
+    rows = db.scalars(
+        select(LibraryItem).where(
+            LibraryItem.org_id == org_id,
+            LibraryItem.kind == KIND,
+            LibraryItem.name == name,
+        )
+    ).all()
     paths = {r.path for r in rows}
     for r in rows:
         db.delete(r)
     db.commit()
     base = root or _default_root()
     for rel in sorted(paths):
-        still = db.scalars(select(LibraryItem.id).where(
-            LibraryItem.org_id == org_id, LibraryItem.path == rel).limit(1)).first()
+        still = db.scalars(
+            select(LibraryItem.id)
+            .where(LibraryItem.org_id == org_id, LibraryItem.path == rel)
+            .limit(1)
+        ).first()
         if still is None:
             try:
                 library_file(base, org_id, rel).unlink(missing_ok=True)

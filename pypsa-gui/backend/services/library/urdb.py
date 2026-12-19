@@ -52,11 +52,12 @@ empty value or an all-zero list is not a charge and is not refused.
 
 Pure service: imports neither routers nor `solver_service`.
 """
+
 from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 from typing import Any
 
 from pydantic import ValidationError
@@ -70,27 +71,68 @@ _TIER_KEYS = {"rate", "adj", "max", "unit", "sell"}
 
 # Descriptive URDB fields: never a charge.
 _METADATA = {
-    "label", "uri", "name", "utility", "utility_name", "eiaid", "sector", "description",
-    "source", "sourceparent", "startdate", "enddate", "approved", "is_default", "country",
-    "supersedes", "revisions", "servicetype", "voltagecategory", "phasewiring",
-    "peakkwcapacitymin", "peakkwcapacitymax", "peakkwcapacityhistory", "peakkwhusagemin",
-    "peakkwhusagemax", "peakkwhusagehistory", "voltageminimum", "voltagemaximum",
-    "energycomments", "demandcomments", "basicinformationcomments", "latest_update",
-    "minchargeunits",   # only a companion of `mincharge`, which is refused itself
-    "supercedes", "isdefault", "utility_id",   # URDB spellings seen in the wild
+    "label",
+    "uri",
+    "name",
+    "utility",
+    "utility_name",
+    "eiaid",
+    "sector",
+    "description",
+    "source",
+    "sourceparent",
+    "startdate",
+    "enddate",
+    "approved",
+    "is_default",
+    "country",
+    "supersedes",
+    "revisions",
+    "servicetype",
+    "voltagecategory",
+    "phasewiring",
+    "peakkwcapacitymin",
+    "peakkwcapacitymax",
+    "peakkwcapacityhistory",
+    "peakkwhusagemin",
+    "peakkwhusagemax",
+    "peakkwhusagehistory",
+    "voltageminimum",
+    "voltagemaximum",
+    "energycomments",
+    "demandcomments",
+    "basicinformationcomments",
+    "latest_update",
+    "minchargeunits",  # only a companion of `mincharge`, which is refused itself
+    "supercedes",
+    "isdefault",
+    "utility_id",  # URDB spellings seen in the wild
 }
 _MAPPED = {
-    "energyratestructure", "energyweekdayschedule", "energyweekendschedule",
-    "demandratestructure", "demandweekdayschedule", "demandweekendschedule",
-    "flatdemandstructure", "flatdemandmonths", "demandwindow", "demandunits",
-    "flatdemandunit", "demandrateunit", "fixedmonthlycharge", "fixedchargefirstmeter",
-    "fixedchargeunits", "lookbackpercent", "lookbackrange", "lookbackmonths",
+    "energyratestructure",
+    "energyweekdayschedule",
+    "energyweekendschedule",
+    "demandratestructure",
+    "demandweekdayschedule",
+    "demandweekendschedule",
+    "flatdemandstructure",
+    "flatdemandmonths",
+    "demandwindow",
+    "demandunits",
+    "flatdemandunit",
+    "demandrateunit",
+    "fixedmonthlycharge",
+    "fixedchargefirstmeter",
+    "fixedchargeunits",
+    "lookbackpercent",
+    "lookbackrange",
+    "lookbackmonths",
 }
 _REASONS = {
     "mincharge": "minimum charges are not supported",
     "annualmincharge": "annual minimum charges are not supported",
     "demandratchetpercentage": "the legacy monthly ratchet percentages are not supported "
-                               "(use lookbackpercent)",
+    "(use lookbackpercent)",
 }
 
 
@@ -122,7 +164,7 @@ class _Import:
         self.u = urdb
         self.refusals: list[dict] = []
         self.notes: list[str] = []
-        self.pending: list[str] = []   # notes that hold only if the ratchet is attached
+        self.pending: list[str] = []  # notes that hold only if the ratchet is attached
 
     def refuse(self, field: str, reason: str) -> None:
         if all(r["field"] != field for r in self.refusals):
@@ -146,16 +188,24 @@ class _Import:
 
     def schedule(self, field: str) -> list[list[int]] | None:
         v = self._json(field)
-        ok = (isinstance(v, list) and len(v) == 12
-              and all(isinstance(r, list) and len(r) == 24 for r in v)
-              and all(isinstance(x, int) and not isinstance(x, bool) and x >= 0
-                      for r in v for x in r))
+        ok = (
+            isinstance(v, list)
+            and len(v) == 12
+            and all(isinstance(r, list) and len(r) == 24 for r in v)
+            and all(
+                isinstance(x, int) and not isinstance(x, bool) and x >= 0
+                for r in v
+                for x in r
+            )
+        )
         if not ok:
             self.refuse(field, "a schedule is 12 months × 24 hours of period indices")
             return None
         return v
 
-    def structure(self, field: str, unit: str) -> list[list[tuple[float, float | None]]] | None:
+    def structure(
+        self, field: str, unit: str
+    ) -> list[list[tuple[float, float | None]]] | None:
         """Per URDB period, its tiers as (rate + adj, cumulative max or None).
         None when any part of it is refused: a partial import then misses the
         charge rather than misstating it (review M2)."""
@@ -166,7 +216,9 @@ class _Import:
     def _structure(self, field: str, unit: str):
         v = self._json(field)
         if not isinstance(v, list) or not all(isinstance(p, list) and p for p in v):
-            self.refuse(field, "a rate structure is a list of periods, each a list of tiers")
+            self.refuse(
+                field, "a rate structure is a list of periods, each a list of tiers"
+            )
             return None
         out = []
         for per in v:
@@ -179,7 +231,9 @@ class _Import:
                     if key not in _TIER_KEYS:
                         self.refuse(f"{field}.{key}", "tier field not supported")
                 if not _empty(t.get("sell")):
-                    self.refuse(f"{field}.sell", "sell rates (export credit) are not supported")
+                    self.refuse(
+                        f"{field}.sell", "sell rates (export credit) are not supported"
+                    )
                 u = t.get("unit")
                 if u is not None and str(u).strip().lower() != unit.lower():
                     self.refuse(f"{field}.unit", f"only {unit} is supported, got {u!r}")
@@ -217,12 +271,17 @@ class _Import:
         for (wmask, emask), months in groups.items():
             if not any(wmask) and not any(emask):
                 continue
-            days = [([], list(wmask))] if wmask == emask else \
-                [(WEEKDAYS, list(wmask)), (WEEKEND, list(emask))]
+            days = (
+                [([], list(wmask))]
+                if wmask == emask
+                else [(WEEKDAYS, list(wmask)), (WEEKEND, list(emask))]
+            )
             for weekdays, mask in days:
                 for s, e in self._runs(mask):
-                    frag = {"months": [] if len(months) == 12 else months,
-                            "weekdays": weekdays}
+                    frag = {
+                        "months": [] if len(months) == 12 else months,
+                        "weekdays": weekdays,
+                    }
                     if (s, e) != (0, 24):
                         frag.update(start_hour=s, end_hour=e)
                     out.append(frag)
@@ -234,19 +293,31 @@ class _Import:
         counts = {len(t) for t in tiered}
         maxes = {tuple(mx for _, mx in t[:-1]) for t in tiered}
         if len(counts) != 1 or len(maxes) != 1:
-            self.refuse(f"{field}.max", "periods whose tier max or tier count differ cannot "
-                                        "share one threshold list")
+            self.refuse(
+                f"{field}.max",
+                "periods whose tier max or tier count differ cannot "
+                "share one threshold list",
+            )
             return None
         (mx,) = maxes
         if any(x is None for x in mx) or any(b <= a for a, b in zip((0.0,) + mx, mx)):
-            self.refuse(f"{field}.max", "every tier but the last needs a rising cumulative max")
+            self.refuse(
+                f"{field}.max", "every tier but the last needs a rising cumulative max"
+            )
             return None
         if any(t[-1][1] is not None for t in tiered):
             self.note(f"{field}.last_tier_max_ignored")
         return [0.0, *mx]
 
-    def item(self, item_id: str, kind: str, unit: str, settlement: str, field: str,
-             windows: list[tuple[str, list[dict], list[tuple]]]) -> TariffItem | None:
+    def item(
+        self,
+        item_id: str,
+        kind: str,
+        unit: str,
+        settlement: str,
+        field: str,
+        windows: list[tuple[str, list[dict], list[tuple]]],
+    ) -> TariffItem | None:
         """`windows`: (period name, fragments, tiers) per URDB period."""
         tiered = [t for _, _, t in windows]
         multi = any(len(t) > 1 for t in tiered)
@@ -260,15 +331,25 @@ class _Import:
                 if multi:
                     p["tier_rates"] = [r for r, _ in tiers]
                 periods.append(p)
-        body: dict = {"id": item_id, "kind": kind, "unit": unit, "settlement": settlement,
-                      "periods": periods}
-        catch_all = len(periods) == 1 and not periods[0]["months"] \
-            and not periods[0]["weekdays"] and "start_hour" not in periods[0]
+        body: dict = {
+            "id": item_id,
+            "kind": kind,
+            "unit": unit,
+            "settlement": settlement,
+            "periods": periods,
+        }
+        catch_all = (
+            len(periods) == 1
+            and not periods[0]["months"]
+            and not periods[0]["weekdays"]
+            and "start_hour" not in periods[0]
+        )
         if multi:
             if catch_all:
                 (p,) = periods
-                body["tiers"] = [Tier(threshold=x, rate=r)
-                                 for x, (r, _) in zip(th, windows[0][2])]
+                body["tiers"] = [
+                    Tier(threshold=x, rate=r) for x, (r, _) in zip(th, windows[0][2])
+                ]
                 del p["tier_rates"]
             else:
                 body["tiers"] = [Tier(threshold=x, rate=0.0) for x in th]
@@ -279,8 +360,15 @@ class _Import:
             self.refuse(field, f"not representable: {exc.errors()[0]['msg']}")
             return None
 
-    def tou(self, prefix: str, item_id: str, kind: str, unit: str, settlement: str,
-            unit_word: str) -> TariffItem | None:
+    def tou(
+        self,
+        prefix: str,
+        item_id: str,
+        kind: str,
+        unit: str,
+        settlement: str,
+        unit_word: str,
+    ) -> TariffItem | None:
         field = f"{prefix}ratestructure"
         struct = self.structure(field, unit_word)
         wd = self.schedule(f"{prefix}weekdayschedule")
@@ -289,7 +377,9 @@ class _Import:
             return None
         used = sorted({x for r in wd + we for x in r})
         if any(k >= len(struct) for k in used):
-            self.refuse(field, f"the schedules name periods beyond the {len(struct)} of {field}")
+            self.refuse(
+                field, f"the schedules name periods beyond the {len(struct)} of {field}"
+            )
             return None
         windows = [(str(k), self.fragments(wd, we, k), struct[k]) for k in used]
         return self.item(item_id, kind, unit, settlement, field, windows)
@@ -300,10 +390,17 @@ class _Import:
         months = self._json("flatdemandmonths")
         if struct is None:
             return None
-        if not (isinstance(months, list) and len(months) == 12
-                and all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x < len(struct)
-                        for x in months)):
-            self.refuse("flatdemandmonths", "12 period indices into flatdemandstructure")
+        if not (
+            isinstance(months, list)
+            and len(months) == 12
+            and all(
+                isinstance(x, int) and not isinstance(x, bool) and 0 <= x < len(struct)
+                for x in months
+            )
+        ):
+            self.refuse(
+                "flatdemandmonths", "12 period indices into flatdemandstructure"
+            )
             return None
         groups: dict[tuple, list[int]] = {}
         for m, j in enumerate(months):
@@ -336,19 +433,27 @@ class _Import:
                     # note is recorded once the ratchet is attached (round 2 L1).
                     self.pending.append("cyclic_lookbackrange_ge_12_as_all_months")
                     return Ratchet(months=list(range(1, 13)), share=share)
-                r = Ratchet(lookback_months=int(rng), share=share, cyclic_year=cyclic_year)
+                r = Ratchet(
+                    lookback_months=int(rng), share=share, cyclic_year=cyclic_year
+                )
                 if cyclic_year:
                     self.pending.append("cyclic_year_set_by_importer")
                 return r
             if chosen:
                 return Ratchet(months=chosen, share=share)
         except (TypeError, ValueError, ValidationError) as exc:
-            msg = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
-            self.refuse("lookbackrange" if rng else "lookbackpercent",
-                        f"not representable: {msg}")
+            msg = (
+                exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            )
+            self.refuse(
+                "lookbackrange" if rng else "lookbackpercent",
+                f"not representable: {msg}",
+            )
             return None
-        self.refuse("lookbackpercent", "a lookback percent with neither lookbackrange nor "
-                                       "lookbackmonths")
+        self.refuse(
+            "lookbackpercent",
+            "a lookback percent with neither lookbackrange nor lookbackmonths",
+        )
         return None
 
     def fixed(self) -> TariffItem | None:
@@ -374,25 +479,37 @@ class _Import:
             elif u == "$/year":
                 unit, amount = "per_month", float(first) / 12.0
             else:
-                self.refuse("fixedchargeunits", f"{units!r} is not $/month, $/day or $/year")
+                self.refuse(
+                    "fixedchargeunits", f"{units!r} is not $/month, $/day or $/year"
+                )
                 return None
         else:
             return None
-        return TariffItem(id="fixed", kind="fixed", unit=unit,
-                          periods=[TariffPeriod(name="all", rate=amount)])
+        return TariffItem(
+            id="fixed",
+            kind="fixed",
+            unit=unit,
+            periods=[TariffPeriod(name="all", rate=amount)],
+        )
 
 
 def _date(epoch) -> date | None:
     try:
-        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).date()
+        return datetime.fromtimestamp(int(epoch), tz=UTC).date()
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 
 
-def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
-                   accept_partial: bool = False, tariff_id: str | None = None,
-                   jurisdiction: str | None = None, valid_from: date | None = None
-                   ) -> tuple[Tariff, list[dict], list[str]]:
+def urdb_to_tariff(
+    urdb_response: dict,
+    *,
+    name: str,
+    cyclic_year: bool = False,
+    accept_partial: bool = False,
+    tariff_id: str | None = None,
+    jurisdiction: str | None = None,
+    valid_from: date | None = None,
+) -> tuple[Tariff, list[dict], list[str]]:
     if not isinstance(urdb_response, dict):
         raise UrdbRefused([{"field": "urdb_response", "reason": "not a JSON object"}])
     imp = _Import(urdb_response)
@@ -408,7 +525,7 @@ def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
     for field in ("demandunits", "flatdemandunit", "demandrateunit"):
         if not _empty(u.get(field)) and str(u[field]).strip().lower() != "kw":
             imp.refuse(field, f"only kW demand is supported, got {u[field]!r}")
-            demand_ok = False   # billed as kW it would be misstated (review M2)
+            demand_ok = False  # billed as kW it would be misstated (review M2)
 
     has_tou_demand = demand_ok and not _empty(u.get("demandratestructure"))
     has_facility = demand_ok and not _empty(u.get("flatdemandstructure"))
@@ -417,8 +534,11 @@ def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
         window = u.get("demandwindow")
         if _empty(window):
             imp.note("demandwindow_absent_assumed_15min")
-        elif isinstance(window, (int, float)) and int(window) == window \
-                and int(window) in _SETTLEMENT:
+        elif (
+            isinstance(window, (int, float))
+            and int(window) == window
+            and int(window) in _SETTLEMENT
+        ):
             settlement = _SETTLEMENT[int(window)]
         else:
             imp.refuse("demandwindow", f"{window!r} is not 15, 30 or 60 minutes")
@@ -429,8 +549,14 @@ def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
         if energy is not None:
             items.append(energy)
     if has_tou_demand:
-        tou = imp.tou("demand", "demand_tou" if has_facility else "demand", "demand",
-                      "per_kw_month", settlement, "kW")
+        tou = imp.tou(
+            "demand",
+            "demand_tou" if has_facility else "demand",
+            "demand",
+            "per_kw_month",
+            settlement,
+            "kW",
+        )
         if tou is not None:
             items.append(tou)
     facility = imp.facility(settlement) if has_facility else None
@@ -444,21 +570,32 @@ def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
                 return list(p.tier_rates)
             return [t.rate for t in facility.tiers] if facility.tiers else [p.rate]
 
-        free = sorted({m for p in facility.periods if all(r == 0 for r in effective(p))
-                       for m in (p.months or range(1, 13))})
-        reads = (set(ratchet.months) if ratchet.months is not None else set(range(1, 13)))
+        free = sorted(
+            {
+                m
+                for p in facility.periods
+                if all(r == 0 for r in effective(p))
+                for m in (p.months or range(1, 13))
+            }
+        )
+        reads = set(ratchet.months) if ratchet.months is not None else set(range(1, 13))
         if free and reads & set(free):
             # REopt's ratchet reads every month's actual peak; the engine's
             # reads charged months only, so the import would under-bill
             # silently (review M1).
-            imp.refuse("lookbackpercent", f"the lookback reads facility months {free} whose "
-                                          "rate is 0; the ratchet here reads charged months "
-                                          "only")
+            imp.refuse(
+                "lookbackpercent",
+                f"the lookback reads facility months {free} whose "
+                "rate is 0; the ratchet here reads charged months "
+                "only",
+            )
             ratchet = None
     if ratchet is not None:
         if facility is None:
-            imp.refuse("lookbackpercent", "a ratchet needs the facility demand item "
-                                          "(flatdemandstructure)")
+            imp.refuse(
+                "lookbackpercent",
+                "a ratchet needs the facility demand item (flatdemandstructure)",
+            )
         else:
             facility = facility.model_copy(update={"ratchet": ratchet})
             facility = TariffItem.model_validate(facility.model_dump())
@@ -471,9 +608,11 @@ def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
         items.append(fixed)
 
     if not items:
-        raise UrdbRefused(imp.refusals or [{"field": "urdb_response",
-                                            "reason": "no charge the importer can map"}],
-                          "nothing in the URDB rate can be imported")
+        raise UrdbRefused(
+            imp.refusals
+            or [{"field": "urdb_response", "reason": "no charge the importer can map"}],
+            "nothing in the URDB rate can be imported",
+        )
     if imp.refusals and not accept_partial:
         raise UrdbRefused(imp.refusals)
     start = valid_from or _date(u.get("startdate"))
@@ -485,7 +624,13 @@ def urdb_to_tariff(urdb_response: dict, *, name: str, cyclic_year: bool = False,
         imp.note("enddate_before_valid_from_ignored")
         end = None
     tid = tariff_id or (re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "urdb")
-    tariff = Tariff(id=tid, name=name, jurisdiction=jurisdiction or "US", valid_from=start,
-                    valid_to=end, items=items,
-                    unsupported_fields=sorted({r["field"] for r in imp.refusals}))
+    tariff = Tariff(
+        id=tid,
+        name=name,
+        jurisdiction=jurisdiction or "US",
+        valid_from=start,
+        valid_to=end,
+        items=items,
+        unsupported_fields=sorted({r["field"] for r in imp.refusals}),
+    )
     return tariff, imp.refusals, imp.notes

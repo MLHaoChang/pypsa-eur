@@ -27,6 +27,7 @@ Minting is idempotent on content (`put_series`): the same price on the same axis
 same version; a changed price is the next version. `put_series` ROLLS BACK `db` on a version
 race, so the caller must not hold other unsaved work in the same session.
 """
+
 from __future__ import annotations
 
 import math
@@ -56,7 +57,9 @@ def _axis(snapshots) -> pd.DatetimeIndex:
     else:
         idx = pd.DatetimeIndex(snapshots)
     if len(idx) == 0:
-        raise ValueError("snapshots are empty: a flat export series needs the axis it covers")
+        raise ValueError(
+            "snapshots are empty: a flat export series needs the axis it covers"
+        )
     if not idx.is_monotonic_increasing or idx.has_duplicates:
         raise ValueError("snapshots must be strictly increasing timestamps")
     return idx
@@ -91,30 +94,49 @@ def _timezone(idx: pd.DatetimeIndex) -> str | None:
     return name
 
 
-def _semantic_fields(idx: pd.DatetimeIndex, price: float, currency: str | None,
-                     source: str) -> dict | None:
+def _semantic_fields(
+    idx: pd.DatetimeIndex, price: float, currency: str | None, source: str
+) -> dict | None:
     """The manifest fields of a flat price on `idx`, or None when any is not derivable."""
     resolution, tz = _resolution(idx), _timezone(idx)
     if not (currency and re.fullmatch(r"[A-Z]{3}", currency) and resolution and tz):
         return None
-    return {"unit": f"{currency}/MWh", "currency": currency, "product": "other",
-            "interval_label": "period_start", "resolution": resolution, "timezone": tz,
-            "revision": {"source_id": source, "edition": f"{price:g} {currency}/MWh"}}
+    return {
+        "unit": f"{currency}/MWh",
+        "currency": currency,
+        "product": "other",
+        "interval_label": "period_start",
+        "resolution": resolution,
+        "timezone": tz,
+        "revision": {"source_id": source, "edition": f"{price:g} {currency}/MWh"},
+    }
 
 
-def put_flat_export_series(db: DBSession, org_id: UUID, name: str, eur_per_mwh: float, *,
-                           snapshots, source: str = "flat export price",
-                           vintage_year: int | None = None, description: str | None = None,
-                           currency: str | None = None,
-                           created_by: UUID | None = None,
-                           root: Path | None = None) -> PriceSeriesRef:
+def put_flat_export_series(
+    db: DBSession,
+    org_id: UUID,
+    name: str,
+    eur_per_mwh: float,
+    *,
+    snapshots,
+    source: str = "flat export price",
+    vintage_year: int | None = None,
+    description: str | None = None,
+    currency: str | None = None,
+    created_by: UUID | None = None,
+    root: Path | None = None,
+) -> PriceSeriesRef:
     """Store `eur_per_mwh` (EUR/MWh, the unit `ic_export_price` is in; may be negative)
     at every timestamp of `snapshots` as Library series `name`, and return the ref
     `CommercialConfig.export_price_ref` takes. Refuses a non-finite or non-numeric price
     and an empty or unordered axis BEFORE anything is written. `currency`: the ISO code the
     price is in; with a derivable axis the ref also carries its semantic manifest."""
-    if isinstance(eur_per_mwh, bool) or not isinstance(eur_per_mwh, (int, float, np.number)):
-        raise TypeError(f"eur_per_mwh must be a number, got {type(eur_per_mwh).__name__}")
+    if isinstance(eur_per_mwh, bool) or not isinstance(
+        eur_per_mwh, (int, float, np.number)
+    ):
+        raise TypeError(
+            f"eur_per_mwh must be a number, got {type(eur_per_mwh).__name__}"
+        )
     price = float(eur_per_mwh)
     if not math.isfinite(price):
         raise ValueError(f"eur_per_mwh must be finite, got {eur_per_mwh!r}")
@@ -123,14 +145,22 @@ def put_flat_export_series(db: DBSession, org_id: UUID, name: str, eur_per_mwh: 
     # The stored unit names the price's own currency when one is stated (LG-03),
     # so the Library meta never contradicts the bound manifest; else EUR, as before.
     money = currency if currency and re.fullmatch(r"[A-Z]{3}", currency) else "EUR"
-    meta = {"source": source, "vintage_year": vintage_year, "unit": f"{money}/MWh",
-            "label": f"Flat export price {price:g} {money}/MWh",
-            "description": description, "notes": [FLAT_EXPORT_NOTE]}
-    ref = series_store.put_series(db, org_id, name, series, meta, created_by=created_by,
-                                  root=root)
+    meta = {
+        "source": source,
+        "vintage_year": vintage_year,
+        "unit": f"{money}/MWh",
+        "label": f"Flat export price {price:g} {money}/MWh",
+        "description": description,
+        "notes": [FLAT_EXPORT_NOTE],
+    }
+    ref = series_store.put_series(
+        db, org_id, name, series, meta, created_by=created_by, root=root
+    )
     fields = _semantic_fields(idx, price, currency, source)
     if fields is None:
         return ref
     from services.library import series_semantics
 
-    return series_semantics.bind(db, org_id, ref, fields, created_by=created_by, root=root)
+    return series_semantics.bind(
+        db, org_id, ref, fields, created_by=created_by, root=root
+    )

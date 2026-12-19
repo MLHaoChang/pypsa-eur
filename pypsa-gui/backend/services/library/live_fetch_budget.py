@@ -35,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, insert, select, text
 
-from db.models import LiveFetchOrgBudget, LiveFetchUsage
+from db.models import LiveFetchOrgBudget, LiveFetchUsage, Organization
 from services.library import live_fetch_ledger as ledger
 from services.library.live_fetch_policy import Refused
 
@@ -49,7 +49,11 @@ ORG, HOST, TURN, CHAT = "org", "host", "turn", "chat"
 _PRUNED = (ORG, HOST)
 # `BudgetRefused.budget` values.
 BUDGETS = ("turn", "chat", "org_requests", "org_bytes", "host_rate", "state_unreadable")
-_RESETS = {"turn": "on the next turn", "chat": "in a new chat"}
+_RESETS = {
+    "turn": "on the next turn",
+    "chat": "in a new chat",
+    "org_bytes": "never: this hop's byte cap is over the org's cap",
+}
 
 
 @dataclass(frozen=True)
@@ -160,6 +164,13 @@ class Budget:
 
     def _org_caps(self, conn, org_id: uuid.UUID, *, lock: bool) -> tuple[int, int]:
         """Take the org's lock row (creating it) and return its effective caps."""
+        if (
+            conn.execute(
+                select(Organization.id).where(Organization.id == org_id)
+            ).first()
+            is None
+        ):  # never rely on the FK pragma alone
+            raise LookupError("no such org")
         table = LiveFetchOrgBudget.__table__
         dialect = conn.dialect.name
         if dialect == "sqlite":
@@ -213,19 +224,19 @@ class Budget:
         return conn.execute(query).all()
 
     @staticmethod
-    def _used_bytes(conn, org_id, ids) -> int:
-        """Bytes of these reservations net of their releases. A release row
-        counts only with its reservation, so one whose reservation has left
-        the window never pushes the sum below what is in it."""
+    def _net_bytes(conn, org_id, ids) -> dict:
+        """Bytes per reservation, net of its releases. A release row counts
+        only with its reservation (GK B (106) C1), so one whose reservation
+        has left the window never pushes the sum below what is in it."""
         if not ids:
-            return 0
+            return {}
         u = LiveFetchUsage.__table__.c
-        total = conn.execute(
-            select(func.coalesce(func.sum(u.bytes), 0)).where(
-                u.org_id == org_id, u.scope == ORG, u.reservation_id.in_(ids)
-            )
-        ).scalar_one()
-        return int(total)
+        found = conn.execute(
+            select(u.reservation_id, func.sum(u.bytes))
+            .where(u.org_id == org_id, u.scope == ORG, u.reservation_id.in_(ids))
+            .group_by(u.reservation_id)
+        ).all()
+        return {rid: int(total) for rid, total in found}
 
     @staticmethod
     def _insert(conn, ctx_org, now, rid, scope, key, requests, nbytes) -> None:
@@ -276,14 +287,22 @@ class Budget:
         def body(conn, caps, now):
             max_requests, max_bytes = caps
             since = now - WINDOW
-            rows = self._reserved(conn, org, ORG, str(org), since)
-            if sum(r.requests for r in rows) + 1 > max_requests:
-                raise BudgetRefused("org_requests", self._resets(rows))
-            if (
-                self._used_bytes(conn, org, [r.reservation_id for r in rows]) + byte_cap
-                > max_bytes
-            ):
-                raise BudgetRefused("org_bytes", self._resets(rows))
+            rows = sorted(
+                self._reserved(conn, org, ORG, str(org), since),
+                key=lambda r: r.created_at,
+            )
+            over = sum(r.requests for r in rows) + 1 - max_requests
+            if over > 0:
+                raise BudgetRefused(
+                    "org_requests", self._frees(rows, lambda r: r.requests, over)
+                )
+            net = self._net_bytes(conn, org, [r.reservation_id for r in rows])
+            over = sum(net.values()) + byte_cap - max_bytes
+            if over > 0:
+                raise BudgetRefused(
+                    "org_bytes",
+                    self._frees(rows, lambda r: net.get(r.reservation_id, 0), over),
+                )
             # The host rate is deployment-wide: every org's rows count.
             u = LiveFetchUsage.__table__.c
             last = conn.execute(
@@ -302,9 +321,15 @@ class Budget:
         return self._run(org, host, body)
 
     @staticmethod
-    def _resets(rows) -> datetime | None:
-        """When the oldest counting reservation leaves the window."""
-        return _utc(min(r.created_at for r in rows)) + WINDOW if rows else None
+    def _frees(rows, amount, need: int) -> datetime | None:
+        """When enough reservations have left the window to free `need`
+        (GK B (106) C8); None when the window alone can never free it."""
+        freed = 0
+        for row in rows:  # oldest first
+            freed += amount(row)
+            if freed >= need:
+                return _utc(row.created_at) + WINDOW
+        return None
 
     def release(self, reservation: Reservation, used: int) -> int:
         """Release the unused bytes of `reservation`; return the bytes released.
