@@ -157,6 +157,11 @@ function ReportTable({ table }: { table: IslandTable }) {
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
       <p className="text-[11px] text-muted" data-testid="island-model">Model: {table.model}</p>
       <p className="text-[11px] text-muted italic mb-1" data-testid="island-caveat">{table.caveat}</p>
+      {table.cable_r_basis && (
+        <p className="text-[11px] text-muted mb-1" data-testid="island-cable-r-basis">
+          Cable R in this load flow: {table.cable_r_basis}
+        </p>
+      )}
       {table.id === 'binding' && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-binding-note">
           Each limit's cost is its marginal value, so the costs do not add up to the cost of island capability.

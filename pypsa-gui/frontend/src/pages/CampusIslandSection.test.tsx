@@ -172,6 +172,19 @@ describe('island section: the report', () => {
     expect(within(table).getByTestId('island-binding-note').textContent).toContain('do not add up')
   })
 
+  it('names the cable R basis under an island load flow only when the report carries it (LG-05)', async () => {
+    const basis = 'conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; upper bound at light load'
+    const { unmount } = renderReport()
+    await screen.findByTestId('island-table-static_flow')
+    expect(screen.queryByTestId('island-cable-r-basis')).toBeNull()
+    unmount()
+    renderReport({ ...REPORT, tables: REPORT.tables.map(t => t.id === 'static_flow' ? { ...t, cable_r_basis: basis } : t) })
+    const flow = await screen.findByTestId('island-table-static_flow')
+    expect(within(flow).getByTestId('island-cable-r-basis').textContent).toBe(
+      'Cable R in this load flow: conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; upper bound at light load')
+    expect(screen.getAllByTestId('island-cable-r-basis')).toHaveLength(1)
+  })
+
   it('says what ran, what has not, and links to Grid connection', async () => {
     renderReport()
     const note = await screen.findByTestId('island-missing')

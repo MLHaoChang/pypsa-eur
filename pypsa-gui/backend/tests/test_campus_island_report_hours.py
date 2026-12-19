@@ -309,3 +309,33 @@ def test_a_frequency_summary_from_before_the_tie_state_shows_no_tie_rows(saved):
     _freq(_run_dir(saved))
     rows = {r[0] for r in _tables(island_report(saved))["freq_summary"]["rows"]}
     assert "tie_open_hours" not in rows and "e1_bridge_note" not in rows
+
+
+#: GK A R3: the sentence a load flow carries in ``cable_r_basis`` once a cable has r_basis.
+CABLE_R_BASIS = ("conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
+                 "upper bound at light load")
+
+
+def test_an_island_flow_naming_its_cable_r_basis_is_shown_with_the_sentence(saved):
+    """LG-05: the flow tables pass the basis through as ``cable_r_basis``; a
+    table without it gets no key, and a non-flow table with it stays off the contract."""
+    run = _run_dir(saved)
+    cols = IH.FLOW_COLUMNS
+    _static(run, flow_rows=[_row(cols, period=0, hour=3, viable=True, reason="", gate_ok=True, assumed="")])
+    plain = _tables(island_report(saved))
+    assert not [t["id"] for t in plain.values() if "cable_r_basis" in t]
+    for name in ("flow", "flow_units", "flow_bus", "flow_branch", "sc"):
+        path = run / cs.ISLAND_STATIC_CSV[name]
+        df = pd.read_csv(path)
+        df.assign(cable_r_basis=CABLE_R_BASIS).to_csv(path, index=False)
+    report = island_report(saved)
+    tables = _tables(report)
+    flow = tables["static_flow"]
+    assert flow["cable_r_basis"] == CABLE_R_BASIS
+    assert flow["columns"] == list(cols) and flow["rows"] == plain["static_flow"]["rows"]
+    # a header-only flow table has no sentence to show
+    assert all("cable_r_basis" not in tables[f"static_{n}"] for n in ("flow_units", "flow_bus", "flow_branch"))
+    assert "static_sc" not in tables
+    assert f"{cs.ISLAND_STATIC_CSV['sc']} (columns differ from the contract)" in report["missing"]
+    assert not any(cs.ISLAND_STATIC_CSV[n] in m for n in ("flow", "flow_units", "flow_bus", "flow_branch")
+                   for m in report["missing"])
