@@ -431,6 +431,7 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
         payload.update(master_raw["headlines"])
 
     seeded = store(project, as_master_stored)
+    _keyed_under_the_first_dispatch_recipe(project)
     assert (
         seeded["project_post_tax_irr"] == 0.11250840301929513
     )  # master's bits, not a recompute
@@ -480,6 +481,25 @@ def test_every_currency_the_finance_model_accepts_prints_as_money(currency):
 @pytest.mark.parametrize("unit", ["MVA", "MVA/h"])
 def test_a_physical_unit_of_three_capitals_is_never_money(unit):
     assert N.figure(8.0, unit) == f"8 {unit}"
+
+
+def _keyed_under_the_first_dispatch_recipe(ctx):
+    """Master keyed the stored report on the dispatch digest's first recipe (the tables' bytes), so its
+    report records that digest and its assumptions hash is the key under it, as a report a user stored
+    before the newest recipe holds (dispatch-digest-save-roundtrip 01). The key is then read the way
+    every staleness read reads it: the stored report's digest kept while the solve still gives it."""
+    from routers.results import _result_df
+    from services.dispatch_status import DIGEST_RECIPES, _digest
+    from tests.test_investment_assurance import current_hash
+
+    rep = ctx.solver_state["investment_case_report"]
+    payload = rep["sections"]["project"]["payload"]
+    provenance = payload.get("provenance") or {}
+    payload["provenance"] = provenance
+    inputs = provenance.get("inputs") or {}
+    provenance["inputs"] = inputs
+    inputs["dispatch"] = _digest(ctx.network, _result_df, DIGEST_RECIPES[-1])
+    rep["assumptions_hash"] = current_hash()
 
 
 def _why_evidence_refused(project, captured):
