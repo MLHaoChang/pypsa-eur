@@ -7,6 +7,7 @@ formulas take in running text (a fenced block, a shell prompt, a ``def``/``impor
 assignment from a call, LaTeX, a typeset sum or integral sign, an equation with an operator between named
 terms); it does not read prose for meaning. Pure: no I/O.
 """
+
 from __future__ import annotations
 
 import re
@@ -17,12 +18,24 @@ from models.report import Bullets, Callout, Field, Paragraph, ReportDocument, Ta
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("a code block", re.compile(r"```|~~~")),
     ("a script line", re.compile(r"(?m)^\s*(?:\$ |#!|>>> )\S")),
-    ("source code", re.compile(
-        r"(?m)^\s*(?:def \w+\(|class \w+.*:\s*$|import \w[\w.]* as \w+\s*$|import \w+(?:\.\w+)+\s*$|from \w[\w.]* import \w.*$|"
-        r"(?:const|let|var) \w+\s*=|function \w*\()")),
-    ("source code", re.compile(r"\b[A-Za-z_]\w*\s*=\s*[A-Za-z_][\w.]*\([^)]*\)\s*;?\s*$", re.M)),
+    (
+        "source code",
+        re.compile(
+            r"(?m)^\s*(?:def \w+\(|class \w+.*:\s*$|import \w[\w.]* as \w+\s*$|import \w+(?:\.\w+)+\s*$|from \w[\w.]* import \w.*$|"
+            r"(?:const|let|var) \w+\s*=|function \w*\()"
+        ),
+    ),
+    (
+        "source code",
+        re.compile(r"\b[A-Za-z_]\w*\s*=\s*[A-Za-z_][\w.]*\([^)]*\)\s*;?\s*$", re.M),
+    ),
     ("source code", re.compile(r"\blambda\b[^:\n]*:|=>\s*\{")),
-    ("a formula", re.compile(r"\\(?:frac|sum|int|sqrt|begin|left|alpha|lambda|mu|sigma)\b|\$[^$\n]+\$")),
+    (
+        "a formula",
+        re.compile(
+            r"\\(?:frac|sum|int|sqrt|begin|left|alpha|lambda|mu|sigma)\b|\$[^$\n]+\$"
+        ),
+    ),
     ("a formula", re.compile(r"[∑∫√∏∂∇]")),
 )
 
@@ -44,7 +57,7 @@ def _clause(rhs: str) -> str:
             if depth == 0:
                 return rhs[:i]
             depth -= 1
-        elif c == ";" or (c == "." and rhs[i + 1:i + 2] == " "):
+        elif c == ";" or (c == "." and rhs[i + 1 : i + 2] == " "):
             return rhs[:i]
     return rhs
 
@@ -98,8 +111,14 @@ def check(doc: ReportDocument) -> list[Finding]:
             hits.append(("a formula", _equation(text)))
             for kind, m in hits:
                 if m:
-                    found.append(Finding(section.section_id, section.heading, kind,
-                                         text[max(0, m.start() - 20):m.end() + 20].strip()))
+                    found.append(
+                        Finding(
+                            section.section_id,
+                            section.heading,
+                            kind,
+                            text[max(0, m.start() - 20) : m.end() + 20].strip(),
+                        )
+                    )
                     break
     return found
 
@@ -108,5 +127,8 @@ def refusal_text(findings: list[Finding]) -> str:
     seen: dict[str, str] = {}
     for f in findings:
         seen.setdefault(f.section_id, f"{f.heading} ({f.kind})")
-    return ("The report holds source code or a detailed formulation, which a delivered PDF must not carry: "
-            + "; ".join(seen.values()) + ". Remove it from these sections, then export again.")
+    return (
+        "The report holds source code or a detailed formulation, which a delivered PDF must not carry: "
+        + "; ".join(seen.values())
+        + ". Remove it from these sections, then export again."
+    )
