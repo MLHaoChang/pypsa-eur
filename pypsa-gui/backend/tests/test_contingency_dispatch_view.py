@@ -209,6 +209,23 @@ def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored(
     assert out["normal_cost"] is None and out["scope"] == {}
 
 
+def test_odd_stored_shapes_read_unknown_never_a_crash_or_letters():
+    n = _site()
+    n.meta = {
+        cd.META_KEY: {
+            "inputs": {
+                "scenarios": [{"name": ["x"], "kind": "grid_loss"}, {"kind": "unit_trip"}],
+                "critical_loads": "dc",
+                "common_cause": {"a": 1},
+            },
+            "result": {"scenarios": {"None": {"cost": 5.0}}},
+        }
+    }
+    out = V.read(n)
+    assert [e["cost"] for e in out["events"]] == [None, None]
+    assert (out["critical_loads"], out["common_cause"]) == ([], [])
+
+
 @pytest.mark.parametrize("kind, label", sorted(V.KIND.items()))
 def test_every_engine_kind_has_its_label(kind, label):
     assert kind in {"grid_loss", "unit_trip", "fuel_interruption", "common_cause"}

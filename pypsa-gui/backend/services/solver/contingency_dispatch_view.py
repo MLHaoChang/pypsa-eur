@@ -62,6 +62,11 @@ def _outaged(items: Any) -> list[dict[str, str]]:
     return out
 
 
+def _list(x: Any) -> list:
+    """A stored list, else [] (a string is not read letter by letter, nor a mapping by its keys)."""
+    return list(x) if isinstance(x, (list, tuple)) else []
+
+
 def _event(spec: dict, res: Any) -> dict[str, Any]:
     res = res if isinstance(res, dict) else {}
     kind = str(spec.get("kind"))
@@ -106,13 +111,13 @@ def read(n) -> dict[str, Any]:
         "time_base_h": _num(result.get("time_base_h")),
         "availability": _num(result.get("availability")),
         "events": [
-            _event(s, per.get(s.get("name")))
+            _event(s, per.get(s["name"]) if isinstance(s.get("name"), str) else None)
             for s in inputs.get("scenarios") or []
             if isinstance(s, dict)
         ],
-        "critical_loads": [str(x) for x in inputs.get("critical_loads") or []],
+        "critical_loads": [str(x) for x in _list(inputs.get("critical_loads"))],
         "voll": _num(inputs.get("voll")),
-        "common_cause": list(inputs.get("common_cause") or []),
+        "common_cause": _list(inputs.get("common_cause")),
         # Every disclosure in full (GK A (63) D7): no summary, no count.
         "scope": scope,
     }

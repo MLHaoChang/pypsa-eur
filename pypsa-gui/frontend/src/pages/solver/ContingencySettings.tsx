@@ -10,7 +10,7 @@
 // picker; an asset list set elsewhere (chat, a saved file) is kept and said.
 // A number that is not above 0, a missing required number or a missing group
 // is refused inline, opening with the field's label, and never patched.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ContingencyScenario, SolverConfig } from '../../api/types'
 import { plainNameOf } from '../../catalogue/displayPlainNames'
 
@@ -30,8 +30,17 @@ export const WORDS = {
   group: 'Group',
 }
 export const NEW_EVENT: ContingencyScenario = { kind: 'grid_loss', frequency_per_year: 1, duration_h: 4 }
+/** The schema's cap (`models/schemas.py`, `contingency_scenarios` max_length). */
+export const MAX_EVENTS = 20
+export const AT_MAX = `${MAX_EVENTS} events is the most a run takes.`
 
 type NumKey = 'frequency_per_year' | 'duration_h'
+const NUM_KEYS: NumKey[] = ['frequency_per_year', 'duration_h']
+
+/** The name the engine gives an event (`scenarios_from_entries`): its own, else a common-cause group's, else its kind. */
+export function effectiveName(e: ContingencyScenario): string {
+  return e.name || (e.kind === 'common_cause' && e.group ? e.group : e.kind)
+}
 
 /** The first refusal for an event, or null. A common-cause event may leave its numbers blank (the group's rates). */
 export function eventProblem(e: ContingencyScenario, i: number): string | null {
@@ -48,6 +57,34 @@ export function eventProblem(e: ContingencyScenario, i: number): string | null {
   return null
 }
 
+/** The first refusal over the list: each event's own, then a name two events share (the engine refuses it). */
+export function listProblem(events: ContingencyScenario[]): string | null {
+  const own = events.map(eventProblem).find(p => p)
+  if (own) return own
+  const seen = new Set<string>()
+  for (const [i, e] of events.entries()) {
+    const n = effectiveName(e)
+    if (seen.has(n)) return `Event ${i + 1}, ${WORDS.name}: another event is also named "${n}"; give each event its own name.`
+    seen.add(n)
+  }
+  return null
+}
+
+/** A new event, named "Event N" when its kind's default name is taken, so adding never makes a clash. */
+export function newEvent(events: ContingencyScenario[]): ContingencyScenario {
+  const taken = new Set(events.map(effectiveName))
+  if (!taken.has(effectiveName(NEW_EVENT))) return { ...NEW_EVENT }
+  let n = events.length + 1
+  while (taken.has(`Event ${n}`)) n++
+  return { ...NEW_EVENT, name: `Event ${n}` }
+}
+
+/** Typed-key order: by row as a number, then the field's order on the row. */
+function keyOrder(a: string, b: string): number {
+  const [ra, fa] = a.split(':'), [rb, fb] = b.split(':')
+  return Number(ra) - Number(rb) || NUM_KEYS.indexOf(fa as NumKey) - NUM_KEYS.indexOf(fb as NumKey)
+}
+
 export function ContingencySettings({ draft, patch, onError }: {
   draft: SolverConfig
   patch: (p: Partial<SolverConfig>) => void
@@ -56,13 +93,18 @@ export function ContingencySettings({ draft, patch, onError }: {
   const events = draft.contingency_scenarios ?? []
   // Typed text of a number field that does not parse, keyed `${row}:${field}`; it is never patched.
   const [typed, setTyped] = useState<Record<string, string>>({})
-  const bad = Object.keys(typed).sort()[0]
+  // A list replaced from outside (Reset, a reload) drops the typed text of the old rows.
+  const ours = useRef(events)
+  useEffect(() => {
+    if (events !== ours.current) { ours.current = events; setTyped({}) }
+  }, [events])
+  const bad = Object.keys(typed).filter(k => Number(k.split(':')[0]) < events.length).sort(keyOrder)[0]
   const error = bad
     ? `Event ${Number(bad.split(':')[0]) + 1}, ${bad.endsWith('duration_h') ? WORDS.duration : WORDS.frequency}: enter a number above 0.`
-    : events.map(eventProblem).find(p => p) ?? null
+    : listProblem(events)
   // The Save button's block follows the shown refusal, from the first render (a saved list may already be wrong).
   useEffect(() => { onError?.(error) }, [error, onError])
-  const set = (next: ContingencyScenario[]) => patch({ contingency_scenarios: next })
+  const set = (next: ContingencyScenario[]) => { ours.current = next; patch({ contingency_scenarios: next }) }
   const edit = (i: number, p: Partial<ContingencyScenario>) =>
     set(events.map((e, j) => {
       if (j !== i) return e
@@ -70,12 +112,14 @@ export function ContingencySettings({ draft, patch, onError }: {
       for (const k of Object.keys(p) as (keyof ContingencyScenario)[]) if (p[k] === undefined) delete next[k]
       return next
     }))
-  const num = (i: number, k: NumKey, text: string) => {
+  const num = (i: number, k: NumKey, text: string, unparsable: boolean) => {
     const key = `${i}:${k}`
     const rest = { ...typed }
     delete rest[key]
-    // Blank: a common-cause event takes the group's rate; any other event's number is required (and a number
-    // input reads unparsable text as blank too), so it is refused like a bad number, never patched.
+    // Blank: a common-cause event takes the group's rate; any other event's number is required, so it is
+    // refused like a bad number, never patched. A number input reads unparsable text ("-", "1e") as blank:
+    // `unparsable` (validity.badInput) tells the two apart, and it is refused for every kind.
+    if (unparsable) { setTyped({ ...rest, [key]: text }); return }
     if (text.trim() === '' && events[i]?.kind === 'common_cause') {
       setTyped(rest)
       return set(events.map((e, j) => j === i ? omit(e, k) : e))
@@ -125,16 +169,20 @@ export function ContingencySettings({ draft, patch, onError }: {
               <label className="flex flex-col gap-1">
                 <span className="text-[10px] text-muted">{WORDS.group}</span>
                 <input type="text" data-testid="solver-contingency-group" value={e.group ?? ''} className={`w-32 ${field}`}
-                  onChange={ev => edit(i, { group: ev.target.value || undefined })} />
+                  onChange={ev => edit(i, { group: ev.target.value || undefined })}
+                  onBlur={ev => {
+                    const t = ev.target.value.trim()
+                    if (t !== ev.target.value) edit(i, { group: t || undefined })
+                  }} />
               </label>
             )}
             {(['frequency_per_year', 'duration_h'] as const).map(k => (
               <label key={k} className="flex flex-col gap-1">
                 <span className="text-[10px] text-muted">{k === 'duration_h' ? WORDS.duration : WORDS.frequency}</span>
-                <input type="number" min={0} step="any" data-testid={`solver-contingency-${k}`}
+                <input type="number" step="any" data-testid={`solver-contingency-${k}`}
                   value={shown(k)} placeholder={common ? "Group's rate" : undefined}
                   aria-invalid={typed[`${i}:${k}`] !== undefined ? true : undefined}
-                  onChange={ev => num(i, k, ev.target.value)}
+                  onChange={ev => num(i, k, ev.target.value, !!ev.target.validity?.badInput)}
                   className={`w-24 font-mono ${field}`} />
               </label>
             ))}
@@ -153,9 +201,10 @@ export function ContingencySettings({ draft, patch, onError }: {
           </fieldset>
         )
       })}
-      <button type="button" data-testid="solver-contingency-add"
-        onClick={() => set([...events, { ...NEW_EVENT }])}
-        className="self-start text-[11px] text-muted underline underline-offset-2">+ Add event</button>
+      <button type="button" data-testid="solver-contingency-add" disabled={events.length >= MAX_EVENTS}
+        onClick={() => set([...events, newEvent(events)])}
+        className="self-start text-[11px] text-muted underline underline-offset-2 disabled:opacity-60">+ Add event</button>
+      {events.length >= MAX_EVENTS && <p className="text-[10px] text-muted" data-testid="solver-contingency-at-max">{AT_MAX}</p>}
       {error && <p className="text-[10px] text-danger" role="alert" data-testid="solver-contingency-error">{error}</p>}
     </div>
   )
