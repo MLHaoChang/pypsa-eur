@@ -554,7 +554,10 @@ def _n_1(n, lost_load, periods) -> dict:
     for link in _site_transformers(n):
         got = _outage(n, link)
         if isinstance(got, _Refused):
-            refused.append(_refused_need(got))
+            if PL.units_cut_off(n, link):
+                refused.append(_refused_need(got))
+            else:
+                skipped.append(link)
             continue
         q, mttr = got
         if q is None or not mttr or mttr <= 0 or not PL.units_cut_off(n, link):

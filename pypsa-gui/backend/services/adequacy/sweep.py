@@ -569,6 +569,15 @@ def basis_refused_entry(name, row) -> dict:
                       f"not {' or '.join(VALID_BASES)}. {BASIS_REFUSAL_HINT}"}
 
 
+def refused_links_text(refused: list[dict]) -> str:
+    """The one sentence every reader of the sweep's ``basis_refused`` shows:
+    ``"not evaluated (outage-rate basis is not FOR or EFORd): a (basis 'X'), …"``."""
+    from services.adequacy.occurrence import VALID_BASES
+
+    return (f"not evaluated (outage-rate basis is not {' or '.join(VALID_BASES)}): "
+            + ", ".join(f"{r['name']} (basis '{r['basis']}')" for r in refused))
+
+
 def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     """
     One contingency per Link with resolvable occurrence data (asset value or
@@ -598,14 +607,14 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
         row = params.loc[name]
         if row["source"] == "missing":
             continue
-        if basis_refusal(row) is not None:
-            refused.append(basis_refused_entry(name, row))
-            continue
         try:
             cap = float(links.at[name, "p_nom"])
         except (TypeError, ValueError):
             continue
         if not (math.isfinite(cap) and cap > 0):
+            continue
+        if basis_refusal(row) is not None:
+            refused.append(basis_refused_entry(name, row))
             continue
 
         def mutate(nn, name=name):

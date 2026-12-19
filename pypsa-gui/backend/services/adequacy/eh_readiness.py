@@ -28,6 +28,7 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
     """(solves, basis, not_established_reason) for one requested stage."""
     from services.adequacy import levers as lev
     from services.adequacy import redundancy as red
+    from services.adequacy import sweep as sw
 
     if stage == "ens_solve":
         return 1, "exact", None
@@ -78,6 +79,10 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
         k = ctx["class_b"]["k"]
         if ctx["class_b"].get("error"):
             return 0, "exact", ctx["class_b"]["error"]
+        if not k and ctx["class_b"].get("basis_refused"):
+            # LG-13c: the Links are there, on a basis no study reads as forced.
+            return 0, "exact", "no Class-B Link evaluated; " + sw.refused_links_text(
+                ctx["class_b"]["basis_refused"])
         if not k:
             return 0, "exact", "no Class-B-eligible Links (no outage data)"
         return S.fmea_solve_cost(k), "exact", None
@@ -214,6 +219,11 @@ def outage_scan(net, import_links) -> tuple[
         df = getattr(net, attr)
         count = 0
         for name in params.index:
+            # A normally-open tie never enters the study (see below): its
+            # basis is neither usable nor a question.
+            if cls == "Link" and _is_open_tie(net, name) \
+                    and basis_refusal(params.loc[name]) is not None:
+                continue
             if not basis_ok(cls, params, name):
                 continue
             ok = (finite(params.at[name, "rate"])
@@ -337,7 +347,10 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     class_b: dict[str, Any] = {"k": 0, "closed_import_links": closed,
                                "error": None}
     try:
-        class_b["k"] = len(sw.class_b_contingencies(fcopy))
+        contingencies, refused = sw.class_b_scan(fcopy)
+        class_b["k"] = len(contingencies)
+        if refused:  # LG-13c: named, the key only when there is one
+            class_b["basis_refused"] = refused
     except sw.SweepBudgetError as exc:
         class_b["error"] = str(exc)
 

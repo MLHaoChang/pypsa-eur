@@ -410,7 +410,7 @@ def suggest_eh_setup(n, archetype: str | None = None) -> dict[str, Any]:
             "proposed": None, "reason": reason, "confidence": "high", "action": None})
         out["notes"].append(
             f"{cls} '{name}': outage-rate basis '{basis}' is refused — ask the "
-            "user to restate the rate as FOR or EFORd, or clear it.")
+            f"user to restate the rate as {' or '.join(VALID_BASES)}, or clear it.")
 
     # ── the deduplicated, ready-to-run list ────────────────────────────────
     groups: dict[tuple, list[dict]] = {}

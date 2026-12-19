@@ -1088,11 +1088,14 @@ def _readiness_items(r: dict | Exception, *, voll_noted: bool,
         names = ", ".join(f"{m.get('name', '')} (basis '{m.get('basis', '')}')"
                           for m in refused[:5])
         more = f" and {len(refused) - 5} more" if len(refused) > 5 else ""
+        from services.adequacy.occurrence import VALID_BASES
+
         out.append(_item(OUTAGE_BASIS_CODE, "warning",
                          f"{_count(len(refused), 'unit')} "
                          f"{'has' if len(refused) == 1 else 'have'} an outage-rate "
                          f"basis no study reads as forced ({names}{more}): restate "
-                         "the rate as FOR or EFORd, or clear the rate and basis.",
+                         f"the rate as {' or '.join(VALID_BASES)}, or clear the "
+                         "rate and basis.",
                          "eh_readiness", "assets", fld="outage_rate_basis"))
     for w in r.get("warnings") or []:
         text = str(w)

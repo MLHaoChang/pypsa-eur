@@ -379,11 +379,11 @@ def test_the_worksheet_carries_the_refused_links(monkeypatch):
     assert out["sweep_basis_refused"] == refused
     assert "sweep_basis_refused" not in CE._live_fmea_modes(
         n, cfg, _record(), lambda: lock)
-    # No class-A row and no sweep row: the refusal is still served.
+    # No row at all keeps master's "nothing to show" (204): the sweep record
+    # (GET /fmea_sweep) still names the Link.
     monkeypatch.setattr(CE, "build_copt_payload", lambda *_a, **_k: None)
-    out = CE._live_fmea_modes(n, cfg, _record(basis_refused=refused), lambda: lock)
-    assert out["per_mode"] == [] and out["sweep_basis_refused"] == refused
-    assert CE._live_fmea_modes(n, cfg, _record(), lambda: lock) is None
+    assert CE._live_fmea_modes(
+        n, cfg, _record(basis_refused=refused), lambda: lock) is None
 
 
 class _FakeStudy:
@@ -473,4 +473,48 @@ def test_the_study_worksheet_path_carries_the_sweeps_refused_links():
     assert out["source"] == "eh_study"
     assert out["sweep_basis_refused"] == refused
     out = _study_fmea_modes(payload, 2.0, _record(**older))
-    assert "sweep_basis_refused" not in out
+    assert "sweep_basis_refused" not in out and "study_basis_refused" not in out
+    out = _study_fmea_modes(payload | {"basis_refused": refused}, 2.0,
+                            _record(**older))
+    assert out["study_basis_refused"] == refused
+
+
+# ── review follow-ups: the refusal applies only where the rule applies ──
+
+
+def test_a_refused_link_with_no_capacity_is_not_named(solved):
+    n = _sweep_net({"good": "FOR", "bad": "EAF"})
+    n.links.at["bad", "p_nom"] = 0.0
+    _rows, restore = _sweep(n)
+    assert "basis_refused" not in restore  # never a candidate, as on master
+
+
+def test_a_refused_transformer_feeding_no_process_unit_stays_not_counted(tmp_path):
+    n = _risk_net()
+    n.add("Bus", "aux", carrier="AC")
+    n.add("Link", "aux_trafo", bus0="site", bus1="aux", carrier="AC", p_nom=5.0,
+          outage_rate_value=0.01, mttr_hours=10.0, outage_rate_basis="EAF")
+    n1 = _risk_line(_risk(n, tmp_path), "n_1")
+    assert n1["status"] in ("ok", "partial") and not n1["missing"]
+    assert "Not counted: aux_trafo" in n1["basis"]
+
+
+def test_a_refused_open_tie_is_not_named():
+    from services.adequacy.eh_readiness import outage_scan
+
+    n = _ready_net("EAF")
+    n.links.at["tie", "p_max_pu"] = 0.0
+    _by_class, _missing, refused = outage_scan(n, ["tie"])
+    assert [r["name"] for r in refused] == ["gas_unit", "pv"]
+
+
+def test_the_readiness_estimate_names_the_refused_links_not_missing_data():
+    from services.adequacy.eh_readiness import _stage_estimate
+
+    refused = [{"name": "bad", "basis": "EAF", "reason": _reason("EAF")}]
+    ctx = {"voll_ok": True, "class_b": {"k": 0, "error": None, "basis_refused": refused}}
+    _n, _kind, why = _stage_estimate("fmea_top", None, None, ctx)
+    assert "bad (basis 'EAF')" in why and "no outage data" not in why
+    ctx = {"voll_ok": True, "class_b": {"k": 0, "error": None}}
+    assert _stage_estimate("fmea_top", None, None, ctx)[2] == \
+        "no Class-B-eligible Links (no outage data)"

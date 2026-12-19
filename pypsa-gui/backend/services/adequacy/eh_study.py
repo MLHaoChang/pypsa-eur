@@ -1077,9 +1077,7 @@ def _stage_fmea_top(st: _Study) -> None:
     # LG-13c (GK A (63) C1): a Link with a refused outage basis is named, never
     # read as "no outage data"; the key and the note only when there is one.
     named = {"basis_refused": refused} if refused else {}
-    refused_note = ("; not evaluated (outage-rate basis is not FOR or EFORd): "
-                    + ", ".join(f"{r['name']} (basis '{r['basis']}')"
-                                for r in refused)) if refused else ""
+    refused_note = f"; {sw.refused_links_text(refused)}" if refused else ""
     if k == 0:
         if refused:
             return _not_established(
@@ -1108,13 +1106,13 @@ def _stage_fmea_top(st: _Study) -> None:
         # A failed frozen base solve is a real LP solve; charge it.
         charged = 1 if "base operational solve failed" in str(exc) else 0
         st.solves += charged
-        note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; sweep failed: {exc}"
+        note = f"{FMEA_TOP_LINK_PRIMARY_NOTE}; sweep failed: {exc}{refused_note}"
         st.mark("fmea_top", "failed", note=note, solves_charged=charged)
         # The zero-solve class-A screening does not depend on the sweep
         # (merge review N2): keep it.
         st.sections["fmea_top"] = (
             "not_established",
-            {"rows": [], "top_n": top_n,
+            {"rows": [], "top_n": top_n, **named,
              "class_a": _class_a_block(st, [], top_n)}, note)
         return
     charged = 1 + len(rows)

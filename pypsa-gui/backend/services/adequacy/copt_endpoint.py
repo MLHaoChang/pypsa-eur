@@ -247,9 +247,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
                 # full-horizon ΔEUE out of the column (`mark_legacy_delta_eue`).
                 per_mode.append(mark_legacy_delta_eue(
                     {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
-    # LG-13c: a sweep whose every Link was refused still says so instead of
-    # reading as no sweep.
-    if not per_mode and not _sweep_refused(sweep):
+    if not per_mode:
         return None
     # Phase 12e (shipped-code review, finding 11): `(-criticality, mode_id)`,
     # which is what the spec claimed and the code did not do. Sorting on
@@ -352,6 +350,9 @@ def _study_fmea_modes(
             # rows must keep the worksheet polling and its abort control,
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
+            # LG-13c: the Links the study's own class-B sweep did not evaluate.
+            **({"study_basis_refused": payload["basis_refused"]}
+               if payload.get("basis_refused") else {}),
             "study_finished_at": finished_at,
             "edited_since_study": edited_since}
 
