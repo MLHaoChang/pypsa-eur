@@ -3,7 +3,7 @@
 
 # An unsupported scene action gets a bare refusal, with no pointer to Site 3D
 
-Status: ready-for-agent → fixed on master (b79b9634, 910bf745)
+Status: done (#2981)
 Type: task
 Found by: SC-07 V-row gaps package (V98; GK B (107) plan condition G7)
 
