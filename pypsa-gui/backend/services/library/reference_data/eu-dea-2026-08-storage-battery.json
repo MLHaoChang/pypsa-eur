@@ -1,0 +1,896 @@
+{
+ "schema_version": 1,
+ "reference_id": "eu-dea-2026-08-storage-battery",
+ "publisher": "Danish Energy Agency",
+ "source_release": "Technology Data for Energy Storage, version 0011, amended July 2026 (sheet 180 amended May 2025)",
+ "source": {
+  "url": "https://ens.dk/media/6589/download",
+  "sha256": "227c63de212697978815a0a6ed86d84527899d2ae309fd411a6a8490fe122405",
+  "landing_page": "https://ens.dk/en/analyses-and-statistics/technology-data-energy-storage"
+ },
+ "licence": "CC-BY-4.0",
+ "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+ "licence_evidence": "The storage workbook Intro sheet states Attribution 4.0 International; owner clearance DEA storage (common, 2026-10-21)",
+ "attribution": "Danish Energy Agency technology catalogue for energy storage, version 0011; selected cached cells extracted by GridSpine. No endorsement is implied.",
+ "modifications": "Selected cells of one sheet only; no conversion, interpolation, inflation or FX. Source prices are 2020 EUR (2024 prices deflated by 0.84, HICP).",
+ "status": "display_only_battery_reference_not_project_defaults",
+ "entries": [
+  {
+   "technology": "li-ion-utility",
+   "projection_year": 2025,
+   "sheet": "180 Lithium Ion Battery",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "unit_energy_mwh": {
+     "cell": "D8",
+     "label_cell": "B8",
+     "label": "Energy storage capacity for one unit [MWh]",
+     "unit": "MWh",
+     "value": 3
+    },
+    "unit_power_mw": {
+     "cell": "D9",
+     "label_cell": "B9",
+     "label": "Output power for one unit [MW]",
+     "unit": "MW",
+     "value": 1.5
+    },
+    "rte_ac_pct": {
+     "cell": "D11",
+     "label_cell": "B11",
+     "label": "Round trip efficiency [%] AC",
+     "unit": "% AC round trip",
+     "value": 91
+    },
+    "rte_dc_pct": {
+     "cell": "D12",
+     "label_cell": "B12",
+     "label": "Round trip efficiency [%] DC",
+     "unit": "% DC round trip",
+     "value": 95
+    },
+    "charge_eff_pct": {
+     "cell": "D13",
+     "label_cell": "B13",
+     "label": "- Charge efficiency [%]",
+     "unit": "%",
+     "value": 98,
+     "source_text": "98"
+    },
+    "discharge_eff_pct": {
+     "cell": "D14",
+     "label_cell": "B14",
+     "label": "- Discharge efficiency [%]",
+     "unit": "%",
+     "value": 97,
+     "source_text": "97"
+    },
+    "self_discharge_pct_per_day": {
+     "cell": "D15",
+     "label_cell": "B15",
+     "label": "Energy losses during storage [%/day]",
+     "unit": "%/day",
+     "value": 0.1
+    },
+    "forced_outage_pct": {
+     "cell": "D16",
+     "label_cell": "B16",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 0.4
+    },
+    "planned_outage_weeks": {
+     "cell": "D17",
+     "label_cell": "B17",
+     "label": "Planned outage [weeks/year]",
+     "unit": "weeks/year",
+     "value": 0.2
+    },
+    "technical_lifetime_years": {
+     "cell": "D18",
+     "label_cell": "B18",
+     "label": "Technical lifetime [years]",
+     "unit": "years",
+     "value": 15
+    },
+    "specific_investment_meur_per_mwh": {
+     "cell": "D24",
+     "label_cell": "B24",
+     "label": "Specific investment [MEUR2020/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.288
+    },
+    "energy_component_meur_per_mwh": {
+     "cell": "D25",
+     "label_cell": "B25",
+     "label": "- energy component [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.095
+    },
+    "power_component_meur_per_mw": {
+     "cell": "D26",
+     "label_cell": "B26",
+     "label": "- power component [MEUR/MW]",
+     "unit": "MEUR2020/MW",
+     "value": 0.086
+    },
+    "other_costs_meur_per_mwh": {
+     "cell": "D27",
+     "label_cell": "B27",
+     "label": "- other project costs [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.15
+    },
+    "fixed_om_keur_per_mw_year": {
+     "cell": "D28",
+     "label_cell": "B28",
+     "label": "Fixed O&M [kEUR2020/MW/year]",
+     "unit": "kEUR2020/MW/year",
+     "value": 8.351999999999999
+    },
+    "variable_om_eur_per_mwh": {
+     "cell": "D29",
+     "label_cell": "B29",
+     "label": "Variable O&M [EUR2020/MWh]",
+     "unit": "EUR2020/MWh",
+     "value": 0
+    },
+    "cycle_life": {
+     "cell": "D34",
+     "label_cell": "B34",
+     "label": "Lifetime in total number of cycles",
+     "unit": "cycles",
+     "value": 5000
+    }
+   },
+   "source_notes": {
+    "A_unit": {
+     "cell": "B42",
+     "text": "One unit is defined as a 20 feet container including LIB system and excluding power conversion system. The Specific investment cost under financial data is the total cost for a 3MWh/1,5MW BESS, which is the typical size of grid-scale BESS in 2025. (Some specific BESS might have lower energy capacity and higher power capacity or vice versa.)"
+    },
+    "B_crate": {
+     "cell": "B43",
+     "text": "Power input and output are both set to 0,5 C-rate in 2025 and is expected to increase incrementally to 2,0 C-rate 2050. The optimum can be considered at around 1,0 C-rate. There are dedicated high-power Li-BESS available with C-rates up to 6,0 but with considerably lower energy capacity at the same size."
+    },
+    "C_efficiency": {
+     "cell": "B44",
+     "text": "The gradual change towards lower C-rates following the transition from frequency regulation to renewable integration promotes lower C-rates. Because of this and the (theoretical) potential for technical improvement, the average DC roundtrip efficiency is expected to increase slightly.  The AC roundtrip efficiency includes losses in the power electronics and is 2-4% lower than the DC roundtrip efficiency. The total roundtrip efficiency further includes standby losses making the total roundtrip efficiency typically ranging between 80% and 90% [4,5]."
+    },
+    "G_lifetime": {
+     "cell": "B48",
+     "text": "Current state-of-the-art NMC and LFP LIB are available with 30 years lifetime at optimal thermal conditions. The lifetime may be shorter if the duty cycle requires more cycles to be performed before the technical lifetime of the system is reached. The system will degrade even if not in use, known as calendric aging and set a finite limited lifetime of the system typically in the range of 15 to 30 years. However this is strongly dependant on the ambient temperature and SoC of the battery."
+    },
+    "J_specific_investment": {
+     "cell": "B51",
+     "text": "The specific investment cost for 2025 is the total cost of a 3MWh/1,5MW BESS, which is the typical grid-scale battery. However size and Power to energy ratio may vary significantly from system to system and must be calculated based on the expected system specifications as shown in the section Cost examples in the chapter."
+    },
+    "L_power_conversion": {
+     "cell": "B53",
+     "text": "Power conversion cost is strongly dependent on scalability and application. The PCS cost is based on references and reflects the necessity for high power performance and compliance to grid codes to provide ancillary services, bidirectional electricity flow and two-stage conversion, as well as the early stage of development and the fact that few manufacturers can guarantee turnkey systems. Inverter replacement is expected every 10 years."
+    },
+    "M_other_costs": {
+     "cell": "B54",
+     "text": "Other costs include construction costs and entrepreneur work as described in table 10. These costs heavily dependent on location, power cables to the site and entrepreneur work for installation of the containers are included in other costs. Therefore other costs are assumed to – roughly – correlate with the system size."
+    },
+    "N_fixed_om": {
+     "cell": "B55",
+     "text": "Fixed O&M is assumed to be constant at 2,9% for a 0,5 C-rate BESS with 3MWh/1,5MW. O&M depends on the energy to power ratio."
+    },
+    "O_variable_om": {
+     "cell": "B56",
+     "text": "Variable O&M is assumed to be 0 EUR/MWh, as a fixed use pattern is assumed throughout the BESS calendar life, and all replacement and maintenance is accounted for under fixed O&M."
+    },
+    "S_cycle_life": {
+     "cell": "B60",
+     "text": "Lifetime numbers are based on LFP and NMC chemistries as they are more commonly used for grid scale BESS. The upper limit values are given for long life LTO or XNO chemistries as the extreme alternative. However, LTO BESS are generally not competitive with LFP or NMC technologies for most applications. They mainly excel at applications that need several full charge/discharge cycles per day where the high number of lifetime cycles can be fully utilized."
+    },
+    "general": {
+     "cell": "B41",
+     "text": "General: Costs are given in 2020 prices. Cost estimates have been calculated by deflating 2024 prices with a factor 0.84 based on the European HICP price index (source: https://www.ecb.europa.eu/stats/macroeconomic_and_sectoral/hicp/html/index.en.html#what)."
+    }
+   }
+  },
+  {
+   "technology": "li-ion-utility",
+   "projection_year": 2030,
+   "sheet": "180 Lithium Ion Battery",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "unit_energy_mwh": {
+     "cell": "E8",
+     "label_cell": "B8",
+     "label": "Energy storage capacity for one unit [MWh]",
+     "unit": "MWh",
+     "value": 3.6
+    },
+    "unit_power_mw": {
+     "cell": "E9",
+     "label_cell": "B9",
+     "label": "Output power for one unit [MW]",
+     "unit": "MW",
+     "value": 3.6
+    },
+    "rte_ac_pct": {
+     "cell": "E11",
+     "label_cell": "B11",
+     "label": "Round trip efficiency [%] AC",
+     "unit": "% AC round trip",
+     "value": 91
+    },
+    "rte_dc_pct": {
+     "cell": "E12",
+     "label_cell": "B12",
+     "label": "Round trip efficiency [%] DC",
+     "unit": "% DC round trip",
+     "value": 95
+    },
+    "charge_eff_pct": {
+     "cell": "E13",
+     "label_cell": "B13",
+     "label": "- Charge efficiency [%]",
+     "unit": "%",
+     "value": 98
+    },
+    "discharge_eff_pct": {
+     "cell": "E14",
+     "label_cell": "B14",
+     "label": "- Discharge efficiency [%]",
+     "unit": "%",
+     "value": 97
+    },
+    "self_discharge_pct_per_day": {
+     "cell": "E15",
+     "label_cell": "B15",
+     "label": "Energy losses during storage [%/day]",
+     "unit": "%/day",
+     "value": 0.1
+    },
+    "forced_outage_pct": {
+     "cell": "E16",
+     "label_cell": "B16",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 0.38
+    },
+    "planned_outage_weeks": {
+     "cell": "E17",
+     "label_cell": "B17",
+     "label": "Planned outage [weeks/year]",
+     "unit": "weeks/year",
+     "value": 0.2
+    },
+    "technical_lifetime_years": {
+     "cell": "E18",
+     "label_cell": "B18",
+     "label": "Technical lifetime [years]",
+     "unit": "years",
+     "value": 20
+    },
+    "specific_investment_meur_per_mwh": {
+     "cell": "E24",
+     "label_cell": "B24",
+     "label": "Specific investment [MEUR2020/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.27899999999999997
+    },
+    "energy_component_meur_per_mwh": {
+     "cell": "E25",
+     "label_cell": "B25",
+     "label": "- energy component [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.065
+    },
+    "power_component_meur_per_mw": {
+     "cell": "E26",
+     "label_cell": "B26",
+     "label": "- power component [MEUR/MW]",
+     "unit": "MEUR2020/MW",
+     "value": 0.084
+    },
+    "other_costs_meur_per_mwh": {
+     "cell": "E27",
+     "label_cell": "B27",
+     "label": "- other project costs [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.13
+    },
+    "fixed_om_keur_per_mw_year": {
+     "cell": "E28",
+     "label_cell": "B28",
+     "label": "Fixed O&M [kEUR2020/MW/year]",
+     "unit": "kEUR2020/MW/year",
+     "value": 8.091
+    },
+    "variable_om_eur_per_mwh": {
+     "cell": "E29",
+     "label_cell": "B29",
+     "label": "Variable O&M [EUR2020/MWh]",
+     "unit": "EUR2020/MWh",
+     "value": 0
+    },
+    "cycle_life": {
+     "cell": "E34",
+     "label_cell": "B34",
+     "label": "Lifetime in total number of cycles",
+     "unit": "cycles",
+     "value": 6000
+    }
+   },
+   "source_notes": {
+    "A_unit": {
+     "cell": "B42",
+     "text": "One unit is defined as a 20 feet container including LIB system and excluding power conversion system. The Specific investment cost under financial data is the total cost for a 3MWh/1,5MW BESS, which is the typical size of grid-scale BESS in 2025. (Some specific BESS might have lower energy capacity and higher power capacity or vice versa.)"
+    },
+    "B_crate": {
+     "cell": "B43",
+     "text": "Power input and output are both set to 0,5 C-rate in 2025 and is expected to increase incrementally to 2,0 C-rate 2050. The optimum can be considered at around 1,0 C-rate. There are dedicated high-power Li-BESS available with C-rates up to 6,0 but with considerably lower energy capacity at the same size."
+    },
+    "C_efficiency": {
+     "cell": "B44",
+     "text": "The gradual change towards lower C-rates following the transition from frequency regulation to renewable integration promotes lower C-rates. Because of this and the (theoretical) potential for technical improvement, the average DC roundtrip efficiency is expected to increase slightly.  The AC roundtrip efficiency includes losses in the power electronics and is 2-4% lower than the DC roundtrip efficiency. The total roundtrip efficiency further includes standby losses making the total roundtrip efficiency typically ranging between 80% and 90% [4,5]."
+    },
+    "G_lifetime": {
+     "cell": "B48",
+     "text": "Current state-of-the-art NMC and LFP LIB are available with 30 years lifetime at optimal thermal conditions. The lifetime may be shorter if the duty cycle requires more cycles to be performed before the technical lifetime of the system is reached. The system will degrade even if not in use, known as calendric aging and set a finite limited lifetime of the system typically in the range of 15 to 30 years. However this is strongly dependant on the ambient temperature and SoC of the battery."
+    },
+    "J_specific_investment": {
+     "cell": "B51",
+     "text": "The specific investment cost for 2025 is the total cost of a 3MWh/1,5MW BESS, which is the typical grid-scale battery. However size and Power to energy ratio may vary significantly from system to system and must be calculated based on the expected system specifications as shown in the section Cost examples in the chapter."
+    },
+    "L_power_conversion": {
+     "cell": "B53",
+     "text": "Power conversion cost is strongly dependent on scalability and application. The PCS cost is based on references and reflects the necessity for high power performance and compliance to grid codes to provide ancillary services, bidirectional electricity flow and two-stage conversion, as well as the early stage of development and the fact that few manufacturers can guarantee turnkey systems. Inverter replacement is expected every 10 years."
+    },
+    "M_other_costs": {
+     "cell": "B54",
+     "text": "Other costs include construction costs and entrepreneur work as described in table 10. These costs heavily dependent on location, power cables to the site and entrepreneur work for installation of the containers are included in other costs. Therefore other costs are assumed to – roughly – correlate with the system size."
+    },
+    "N_fixed_om": {
+     "cell": "B55",
+     "text": "Fixed O&M is assumed to be constant at 2,9% for a 0,5 C-rate BESS with 3MWh/1,5MW. O&M depends on the energy to power ratio."
+    },
+    "O_variable_om": {
+     "cell": "B56",
+     "text": "Variable O&M is assumed to be 0 EUR/MWh, as a fixed use pattern is assumed throughout the BESS calendar life, and all replacement and maintenance is accounted for under fixed O&M."
+    },
+    "S_cycle_life": {
+     "cell": "B60",
+     "text": "Lifetime numbers are based on LFP and NMC chemistries as they are more commonly used for grid scale BESS. The upper limit values are given for long life LTO or XNO chemistries as the extreme alternative. However, LTO BESS are generally not competitive with LFP or NMC technologies for most applications. They mainly excel at applications that need several full charge/discharge cycles per day where the high number of lifetime cycles can be fully utilized."
+    },
+    "general": {
+     "cell": "B41",
+     "text": "General: Costs are given in 2020 prices. Cost estimates have been calculated by deflating 2024 prices with a factor 0.84 based on the European HICP price index (source: https://www.ecb.europa.eu/stats/macroeconomic_and_sectoral/hicp/html/index.en.html#what)."
+    }
+   }
+  },
+  {
+   "technology": "li-ion-utility",
+   "projection_year": 2035,
+   "sheet": "180 Lithium Ion Battery",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "unit_energy_mwh": {
+     "cell": "F8",
+     "label_cell": "B8",
+     "label": "Energy storage capacity for one unit [MWh]",
+     "unit": "MWh",
+     "value": 4.1
+    },
+    "unit_power_mw": {
+     "cell": "F9",
+     "label_cell": "B9",
+     "label": "Output power for one unit [MW]",
+     "unit": "MW",
+     "value": 5.3
+    },
+    "rte_ac_pct": {
+     "cell": "F11",
+     "label_cell": "B11",
+     "label": "Round trip efficiency [%] AC",
+     "unit": "% AC round trip",
+     "value": 92
+    },
+    "rte_dc_pct": {
+     "cell": "F12",
+     "label_cell": "B12",
+     "label": "Round trip efficiency [%] DC",
+     "unit": "% DC round trip",
+     "value": 96
+    },
+    "charge_eff_pct": {
+     "cell": "F13",
+     "label_cell": "B13",
+     "label": "- Charge efficiency [%]",
+     "unit": "%",
+     "value": 98.5
+    },
+    "discharge_eff_pct": {
+     "cell": "F14",
+     "label_cell": "B14",
+     "label": "- Discharge efficiency [%]",
+     "unit": "%",
+     "value": 97.5
+    },
+    "self_discharge_pct_per_day": {
+     "cell": "F15",
+     "label_cell": "B15",
+     "label": "Energy losses during storage [%/day]",
+     "unit": "%/day",
+     "value": 0.1
+    },
+    "forced_outage_pct": {
+     "cell": "F16",
+     "label_cell": "B16",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 0.35
+    },
+    "planned_outage_weeks": {
+     "cell": "F17",
+     "label_cell": "B17",
+     "label": "Planned outage [weeks/year]",
+     "unit": "weeks/year",
+     "value": 0.1
+    },
+    "technical_lifetime_years": {
+     "cell": "F18",
+     "label_cell": "B18",
+     "label": "Technical lifetime [years]",
+     "unit": "years",
+     "value": 25
+    },
+    "specific_investment_meur_per_mwh": {
+     "cell": "F24",
+     "label_cell": "B24",
+     "label": "Specific investment [MEUR2020/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.2806585365853659
+    },
+    "energy_component_meur_per_mwh": {
+     "cell": "F25",
+     "label_cell": "B25",
+     "label": "- energy component [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.055
+    },
+    "power_component_meur_per_mw": {
+     "cell": "F26",
+     "label_cell": "B26",
+     "label": "- power component [MEUR/MW]",
+     "unit": "MEUR2020/MW",
+     "value": 0.074
+    },
+    "other_costs_meur_per_mwh": {
+     "cell": "F27",
+     "label_cell": "B27",
+     "label": "- other project costs [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.13
+    },
+    "fixed_om_keur_per_mw_year": {
+     "cell": "F28",
+     "label_cell": "B28",
+     "label": "Fixed O&M [kEUR2020/MW/year]",
+     "unit": "kEUR2020/MW/year",
+     "value": 8.139097560975609
+    },
+    "variable_om_eur_per_mwh": {
+     "cell": "F29",
+     "label_cell": "B29",
+     "label": "Variable O&M [EUR2020/MWh]",
+     "unit": "EUR2020/MWh",
+     "value": 0
+    },
+    "cycle_life": {
+     "cell": "F34",
+     "label_cell": "B34",
+     "label": "Lifetime in total number of cycles",
+     "unit": "cycles",
+     "value": 8000
+    }
+   },
+   "source_notes": {
+    "A_unit": {
+     "cell": "B42",
+     "text": "One unit is defined as a 20 feet container including LIB system and excluding power conversion system. The Specific investment cost under financial data is the total cost for a 3MWh/1,5MW BESS, which is the typical size of grid-scale BESS in 2025. (Some specific BESS might have lower energy capacity and higher power capacity or vice versa.)"
+    },
+    "B_crate": {
+     "cell": "B43",
+     "text": "Power input and output are both set to 0,5 C-rate in 2025 and is expected to increase incrementally to 2,0 C-rate 2050. The optimum can be considered at around 1,0 C-rate. There are dedicated high-power Li-BESS available with C-rates up to 6,0 but with considerably lower energy capacity at the same size."
+    },
+    "C_efficiency": {
+     "cell": "B44",
+     "text": "The gradual change towards lower C-rates following the transition from frequency regulation to renewable integration promotes lower C-rates. Because of this and the (theoretical) potential for technical improvement, the average DC roundtrip efficiency is expected to increase slightly.  The AC roundtrip efficiency includes losses in the power electronics and is 2-4% lower than the DC roundtrip efficiency. The total roundtrip efficiency further includes standby losses making the total roundtrip efficiency typically ranging between 80% and 90% [4,5]."
+    },
+    "G_lifetime": {
+     "cell": "B48",
+     "text": "Current state-of-the-art NMC and LFP LIB are available with 30 years lifetime at optimal thermal conditions. The lifetime may be shorter if the duty cycle requires more cycles to be performed before the technical lifetime of the system is reached. The system will degrade even if not in use, known as calendric aging and set a finite limited lifetime of the system typically in the range of 15 to 30 years. However this is strongly dependant on the ambient temperature and SoC of the battery."
+    },
+    "J_specific_investment": {
+     "cell": "B51",
+     "text": "The specific investment cost for 2025 is the total cost of a 3MWh/1,5MW BESS, which is the typical grid-scale battery. However size and Power to energy ratio may vary significantly from system to system and must be calculated based on the expected system specifications as shown in the section Cost examples in the chapter."
+    },
+    "L_power_conversion": {
+     "cell": "B53",
+     "text": "Power conversion cost is strongly dependent on scalability and application. The PCS cost is based on references and reflects the necessity for high power performance and compliance to grid codes to provide ancillary services, bidirectional electricity flow and two-stage conversion, as well as the early stage of development and the fact that few manufacturers can guarantee turnkey systems. Inverter replacement is expected every 10 years."
+    },
+    "M_other_costs": {
+     "cell": "B54",
+     "text": "Other costs include construction costs and entrepreneur work as described in table 10. These costs heavily dependent on location, power cables to the site and entrepreneur work for installation of the containers are included in other costs. Therefore other costs are assumed to – roughly – correlate with the system size."
+    },
+    "N_fixed_om": {
+     "cell": "B55",
+     "text": "Fixed O&M is assumed to be constant at 2,9% for a 0,5 C-rate BESS with 3MWh/1,5MW. O&M depends on the energy to power ratio."
+    },
+    "O_variable_om": {
+     "cell": "B56",
+     "text": "Variable O&M is assumed to be 0 EUR/MWh, as a fixed use pattern is assumed throughout the BESS calendar life, and all replacement and maintenance is accounted for under fixed O&M."
+    },
+    "S_cycle_life": {
+     "cell": "B60",
+     "text": "Lifetime numbers are based on LFP and NMC chemistries as they are more commonly used for grid scale BESS. The upper limit values are given for long life LTO or XNO chemistries as the extreme alternative. However, LTO BESS are generally not competitive with LFP or NMC technologies for most applications. They mainly excel at applications that need several full charge/discharge cycles per day where the high number of lifetime cycles can be fully utilized."
+    },
+    "general": {
+     "cell": "B41",
+     "text": "General: Costs are given in 2020 prices. Cost estimates have been calculated by deflating 2024 prices with a factor 0.84 based on the European HICP price index (source: https://www.ecb.europa.eu/stats/macroeconomic_and_sectoral/hicp/html/index.en.html#what)."
+    }
+   }
+  },
+  {
+   "technology": "li-ion-utility",
+   "projection_year": 2040,
+   "sheet": "180 Lithium Ion Battery",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "unit_energy_mwh": {
+     "cell": "G8",
+     "label_cell": "B8",
+     "label": "Energy storage capacity for one unit [MWh]",
+     "unit": "MWh",
+     "value": 4.5
+    },
+    "unit_power_mw": {
+     "cell": "G9",
+     "label_cell": "B9",
+     "label": "Output power for one unit [MW]",
+     "unit": "MW",
+     "value": 7.7
+    },
+    "rte_ac_pct": {
+     "cell": "G11",
+     "label_cell": "B11",
+     "label": "Round trip efficiency [%] AC",
+     "unit": "% AC round trip",
+     "value": 92
+    },
+    "rte_dc_pct": {
+     "cell": "G12",
+     "label_cell": "B12",
+     "label": "Round trip efficiency [%] DC",
+     "unit": "% DC round trip",
+     "value": 96
+    },
+    "charge_eff_pct": {
+     "cell": "G13",
+     "label_cell": "B13",
+     "label": "- Charge efficiency [%]",
+     "unit": "%",
+     "value": 98.5
+    },
+    "discharge_eff_pct": {
+     "cell": "G14",
+     "label_cell": "B14",
+     "label": "- Discharge efficiency [%]",
+     "unit": "%",
+     "value": 97.5
+    },
+    "self_discharge_pct_per_day": {
+     "cell": "G15",
+     "label_cell": "B15",
+     "label": "Energy losses during storage [%/day]",
+     "unit": "%/day",
+     "value": 0.1
+    },
+    "forced_outage_pct": {
+     "cell": "G16",
+     "label_cell": "B16",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 0.3
+    },
+    "planned_outage_weeks": {
+     "cell": "G17",
+     "label_cell": "B17",
+     "label": "Planned outage [weeks/year]",
+     "unit": "weeks/year",
+     "value": 0.1
+    },
+    "technical_lifetime_years": {
+     "cell": "G18",
+     "label_cell": "B18",
+     "label": "Technical lifetime [years]",
+     "unit": "years",
+     "value": 30
+    },
+    "specific_investment_meur_per_mwh": {
+     "cell": "G24",
+     "label_cell": "B24",
+     "label": "Specific investment [MEUR2020/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.2991688888888889
+    },
+    "energy_component_meur_per_mwh": {
+     "cell": "G25",
+     "label_cell": "B25",
+     "label": "- energy component [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.0546
+    },
+    "power_component_meur_per_mw": {
+     "cell": "G26",
+     "label_cell": "B26",
+     "label": "- power component [MEUR/MW]",
+     "unit": "MEUR2020/MW",
+     "value": 0.0728
+    },
+    "other_costs_meur_per_mwh": {
+     "cell": "G27",
+     "label_cell": "B27",
+     "label": "- other project costs [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.12
+    },
+    "fixed_om_keur_per_mw_year": {
+     "cell": "G28",
+     "label_cell": "B28",
+     "label": "Fixed O&M [kEUR2020/MW/year]",
+     "unit": "kEUR2020/MW/year",
+     "value": 8.675897777777775
+    },
+    "variable_om_eur_per_mwh": {
+     "cell": "G29",
+     "label_cell": "B29",
+     "label": "Variable O&M [EUR2020/MWh]",
+     "unit": "EUR2020/MWh",
+     "value": 0
+    },
+    "cycle_life": {
+     "cell": "G34",
+     "label_cell": "B34",
+     "label": "Lifetime in total number of cycles",
+     "unit": "cycles",
+     "value": 12000
+    }
+   },
+   "source_notes": {
+    "A_unit": {
+     "cell": "B42",
+     "text": "One unit is defined as a 20 feet container including LIB system and excluding power conversion system. The Specific investment cost under financial data is the total cost for a 3MWh/1,5MW BESS, which is the typical size of grid-scale BESS in 2025. (Some specific BESS might have lower energy capacity and higher power capacity or vice versa.)"
+    },
+    "B_crate": {
+     "cell": "B43",
+     "text": "Power input and output are both set to 0,5 C-rate in 2025 and is expected to increase incrementally to 2,0 C-rate 2050. The optimum can be considered at around 1,0 C-rate. There are dedicated high-power Li-BESS available with C-rates up to 6,0 but with considerably lower energy capacity at the same size."
+    },
+    "C_efficiency": {
+     "cell": "B44",
+     "text": "The gradual change towards lower C-rates following the transition from frequency regulation to renewable integration promotes lower C-rates. Because of this and the (theoretical) potential for technical improvement, the average DC roundtrip efficiency is expected to increase slightly.  The AC roundtrip efficiency includes losses in the power electronics and is 2-4% lower than the DC roundtrip efficiency. The total roundtrip efficiency further includes standby losses making the total roundtrip efficiency typically ranging between 80% and 90% [4,5]."
+    },
+    "G_lifetime": {
+     "cell": "B48",
+     "text": "Current state-of-the-art NMC and LFP LIB are available with 30 years lifetime at optimal thermal conditions. The lifetime may be shorter if the duty cycle requires more cycles to be performed before the technical lifetime of the system is reached. The system will degrade even if not in use, known as calendric aging and set a finite limited lifetime of the system typically in the range of 15 to 30 years. However this is strongly dependant on the ambient temperature and SoC of the battery."
+    },
+    "J_specific_investment": {
+     "cell": "B51",
+     "text": "The specific investment cost for 2025 is the total cost of a 3MWh/1,5MW BESS, which is the typical grid-scale battery. However size and Power to energy ratio may vary significantly from system to system and must be calculated based on the expected system specifications as shown in the section Cost examples in the chapter."
+    },
+    "L_power_conversion": {
+     "cell": "B53",
+     "text": "Power conversion cost is strongly dependent on scalability and application. The PCS cost is based on references and reflects the necessity for high power performance and compliance to grid codes to provide ancillary services, bidirectional electricity flow and two-stage conversion, as well as the early stage of development and the fact that few manufacturers can guarantee turnkey systems. Inverter replacement is expected every 10 years."
+    },
+    "M_other_costs": {
+     "cell": "B54",
+     "text": "Other costs include construction costs and entrepreneur work as described in table 10. These costs heavily dependent on location, power cables to the site and entrepreneur work for installation of the containers are included in other costs. Therefore other costs are assumed to – roughly – correlate with the system size."
+    },
+    "N_fixed_om": {
+     "cell": "B55",
+     "text": "Fixed O&M is assumed to be constant at 2,9% for a 0,5 C-rate BESS with 3MWh/1,5MW. O&M depends on the energy to power ratio."
+    },
+    "O_variable_om": {
+     "cell": "B56",
+     "text": "Variable O&M is assumed to be 0 EUR/MWh, as a fixed use pattern is assumed throughout the BESS calendar life, and all replacement and maintenance is accounted for under fixed O&M."
+    },
+    "S_cycle_life": {
+     "cell": "B60",
+     "text": "Lifetime numbers are based on LFP and NMC chemistries as they are more commonly used for grid scale BESS. The upper limit values are given for long life LTO or XNO chemistries as the extreme alternative. However, LTO BESS are generally not competitive with LFP or NMC technologies for most applications. They mainly excel at applications that need several full charge/discharge cycles per day where the high number of lifetime cycles can be fully utilized."
+    },
+    "general": {
+     "cell": "B41",
+     "text": "General: Costs are given in 2020 prices. Cost estimates have been calculated by deflating 2024 prices with a factor 0.84 based on the European HICP price index (source: https://www.ecb.europa.eu/stats/macroeconomic_and_sectoral/hicp/html/index.en.html#what)."
+    }
+   }
+  },
+  {
+   "technology": "li-ion-utility",
+   "projection_year": 2050,
+   "sheet": "180 Lithium Ion Battery",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "unit_energy_mwh": {
+     "cell": "H8",
+     "label_cell": "B8",
+     "label": "Energy storage capacity for one unit [MWh]",
+     "unit": "MWh",
+     "value": 4.8
+    },
+    "unit_power_mw": {
+     "cell": "H9",
+     "label_cell": "B9",
+     "label": "Output power for one unit [MW]",
+     "unit": "MW",
+     "value": 9.6
+    },
+    "rte_ac_pct": {
+     "cell": "H11",
+     "label_cell": "B11",
+     "label": "Round trip efficiency [%] AC",
+     "unit": "% AC round trip",
+     "value": 92
+    },
+    "rte_dc_pct": {
+     "cell": "H12",
+     "label_cell": "B12",
+     "label": "Round trip efficiency [%] DC",
+     "unit": "% DC round trip",
+     "value": 96
+    },
+    "charge_eff_pct": {
+     "cell": "H13",
+     "label_cell": "B13",
+     "label": "- Charge efficiency [%]",
+     "unit": "%",
+     "value": 98.5
+    },
+    "discharge_eff_pct": {
+     "cell": "H14",
+     "label_cell": "B14",
+     "label": "- Discharge efficiency [%]",
+     "unit": "%",
+     "value": 97.5
+    },
+    "self_discharge_pct_per_day": {
+     "cell": "H15",
+     "label_cell": "B15",
+     "label": "Energy losses during storage [%/day]",
+     "unit": "%/day",
+     "value": 0.1
+    },
+    "forced_outage_pct": {
+     "cell": "H16",
+     "label_cell": "B16",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 0.25
+    },
+    "planned_outage_weeks": {
+     "cell": "H17",
+     "label_cell": "B17",
+     "label": "Planned outage [weeks/year]",
+     "unit": "weeks/year",
+     "value": 0.1
+    },
+    "technical_lifetime_years": {
+     "cell": "H18",
+     "label_cell": "B18",
+     "label": "Technical lifetime [years]",
+     "unit": "years",
+     "value": 30
+    },
+    "specific_investment_meur_per_mwh": {
+     "cell": "H24",
+     "label_cell": "B24",
+     "label": "Specific investment [MEUR2020/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.31799999999999995
+    },
+    "energy_component_meur_per_mwh": {
+     "cell": "H25",
+     "label_cell": "B25",
+     "label": "- energy component [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.054
+    },
+    "power_component_meur_per_mw": {
+     "cell": "H26",
+     "label_cell": "B26",
+     "label": "- power component [MEUR/MW]",
+     "unit": "MEUR2020/MW",
+     "value": 0.072
+    },
+    "other_costs_meur_per_mwh": {
+     "cell": "H27",
+     "label_cell": "B27",
+     "label": "- other project costs [MEUR/MWh]",
+     "unit": "MEUR2020/MWh",
+     "value": 0.12
+    },
+    "fixed_om_keur_per_mw_year": {
+     "cell": "H28",
+     "label_cell": "B28",
+     "label": "Fixed O&M [kEUR2020/MW/year]",
+     "unit": "kEUR2020/MW/year",
+     "value": 9.221999999999998
+    },
+    "variable_om_eur_per_mwh": {
+     "cell": "H29",
+     "label_cell": "B29",
+     "label": "Variable O&M [EUR2020/MWh]",
+     "unit": "EUR2020/MWh",
+     "value": 0
+    },
+    "cycle_life": {
+     "cell": "H34",
+     "label_cell": "B34",
+     "label": "Lifetime in total number of cycles",
+     "unit": "cycles",
+     "value": 20000
+    }
+   },
+   "source_notes": {
+    "A_unit": {
+     "cell": "B42",
+     "text": "One unit is defined as a 20 feet container including LIB system and excluding power conversion system. The Specific investment cost under financial data is the total cost for a 3MWh/1,5MW BESS, which is the typical size of grid-scale BESS in 2025. (Some specific BESS might have lower energy capacity and higher power capacity or vice versa.)"
+    },
+    "B_crate": {
+     "cell": "B43",
+     "text": "Power input and output are both set to 0,5 C-rate in 2025 and is expected to increase incrementally to 2,0 C-rate 2050. The optimum can be considered at around 1,0 C-rate. There are dedicated high-power Li-BESS available with C-rates up to 6,0 but with considerably lower energy capacity at the same size."
+    },
+    "C_efficiency": {
+     "cell": "B44",
+     "text": "The gradual change towards lower C-rates following the transition from frequency regulation to renewable integration promotes lower C-rates. Because of this and the (theoretical) potential for technical improvement, the average DC roundtrip efficiency is expected to increase slightly.  The AC roundtrip efficiency includes losses in the power electronics and is 2-4% lower than the DC roundtrip efficiency. The total roundtrip efficiency further includes standby losses making the total roundtrip efficiency typically ranging between 80% and 90% [4,5]."
+    },
+    "G_lifetime": {
+     "cell": "B48",
+     "text": "Current state-of-the-art NMC and LFP LIB are available with 30 years lifetime at optimal thermal conditions. The lifetime may be shorter if the duty cycle requires more cycles to be performed before the technical lifetime of the system is reached. The system will degrade even if not in use, known as calendric aging and set a finite limited lifetime of the system typically in the range of 15 to 30 years. However this is strongly dependant on the ambient temperature and SoC of the battery."
+    },
+    "J_specific_investment": {
+     "cell": "B51",
+     "text": "The specific investment cost for 2025 is the total cost of a 3MWh/1,5MW BESS, which is the typical grid-scale battery. However size and Power to energy ratio may vary significantly from system to system and must be calculated based on the expected system specifications as shown in the section Cost examples in the chapter."
+    },
+    "L_power_conversion": {
+     "cell": "B53",
+     "text": "Power conversion cost is strongly dependent on scalability and application. The PCS cost is based on references and reflects the necessity for high power performance and compliance to grid codes to provide ancillary services, bidirectional electricity flow and two-stage conversion, as well as the early stage of development and the fact that few manufacturers can guarantee turnkey systems. Inverter replacement is expected every 10 years."
+    },
+    "M_other_costs": {
+     "cell": "B54",
+     "text": "Other costs include construction costs and entrepreneur work as described in table 10. These costs heavily dependent on location, power cables to the site and entrepreneur work for installation of the containers are included in other costs. Therefore other costs are assumed to – roughly – correlate with the system size."
+    },
+    "N_fixed_om": {
+     "cell": "B55",
+     "text": "Fixed O&M is assumed to be constant at 2,9% for a 0,5 C-rate BESS with 3MWh/1,5MW. O&M depends on the energy to power ratio."
+    },
+    "O_variable_om": {
+     "cell": "B56",
+     "text": "Variable O&M is assumed to be 0 EUR/MWh, as a fixed use pattern is assumed throughout the BESS calendar life, and all replacement and maintenance is accounted for under fixed O&M."
+    },
+    "S_cycle_life": {
+     "cell": "B60",
+     "text": "Lifetime numbers are based on LFP and NMC chemistries as they are more commonly used for grid scale BESS. The upper limit values are given for long life LTO or XNO chemistries as the extreme alternative. However, LTO BESS are generally not competitive with LFP or NMC technologies for most applications. They mainly excel at applications that need several full charge/discharge cycles per day where the high number of lifetime cycles can be fully utilized."
+    },
+    "general": {
+     "cell": "B41",
+     "text": "General: Costs are given in 2020 prices. Cost estimates have been calculated by deflating 2024 prices with a factor 0.84 based on the European HICP price index (source: https://www.ecb.europa.eu/stats/macroeconomic_and_sectoral/hicp/html/index.en.html#what)."
+    }
+   }
+  }
+ ]
+}
