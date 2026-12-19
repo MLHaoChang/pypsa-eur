@@ -213,3 +213,37 @@ def test_a_seeded_table_cell_fails_too():
         )
     )
     assert [f.section_id for f in D.check(doc)] == ["seeded"]
+
+
+def test_the_clause_ends_at_an_unmatched_bracket_a_semicolon_or_a_sentence_end():
+    assert D._clause("1 - e); then more (a, b)") == "1 - e"
+    assert D._clause("a (b) c + d") == "a (b) c + d"
+    assert D._clause("a (b)); x") == "a (b)"
+    assert D._clause("a; b") == "a"
+    assert D._clause("a. b") == "a"
+    assert D._clause("a.b + c;") == "a.b + c"
+    assert D._clause("a, b. c; d") == "a, b"
+
+
+def test_an_equation_needs_two_operators_or_one_beside_a_bracket():
+    assert D._equation("loss = 1 - eff") is None
+    assert D._equation("loss = f(x)") is None
+    assert D._equation("loss = a - (b)") is not None
+    assert D._equation("loss = a - b + c") is not None
+    assert D._equation("loss = eff") is None
+    assert D._equation("(loss = 1 - eff); losses (a) + (b) are not in it") is None
+
+
+def test_a_section_note_is_read_too():
+    doc = _doc(_ev())
+    doc.sections.append(
+        Section(
+            section_id="n",
+            heading="Noted",
+            source="code",
+            status="ok",
+            blocks=[],
+            note="A = B / (B + C)",
+        )
+    )
+    assert [f.section_id for f in D.check(doc)] == ["n"]
