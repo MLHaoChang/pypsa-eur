@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The party view's "Across scenarios" now also lists the scenarios branched from the project that have a stored investment case, beside its sensitivity runs; a branched scenario without one is named under the table with why.

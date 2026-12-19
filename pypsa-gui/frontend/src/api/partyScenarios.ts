@@ -1,5 +1,5 @@
 // GET /results/party-scenarios (site-commercial-ux 15, K5 slice 2): one party's
-// NPV in each scenario of the open project, read from each scenario's stored
+// NPV in each sensitivity run and branched scenario of the open project, read from each scenario's stored
 // investment-case report (`backend/routers/party_scenarios.py`).
 import client from './client'
 
@@ -15,8 +15,20 @@ export interface PartyScenarioRow {
   message: string | null
 }
 
+/** A scenario branched from the project that is not listed, and why (no stored case). */
+export interface PartyScenarioOmitted {
+  name: string
+  project_id: string | null
+  message: string
+}
+
+export interface PartyScenarios {
+  scenarios: PartyScenarioRow[]
+  omitted: PartyScenarioOmitted[]
+}
+
 export const partyScenariosApi = {
   get: (party: string) =>
-    client.get<{ scenarios: PartyScenarioRow[] }>('/results/party-scenarios', { params: { party } })
-      .then(r => r.data.scenarios),
+    client.get<PartyScenarios>('/results/party-scenarios', { params: { party } })
+      .then(r => ({ scenarios: r.data.scenarios, omitted: r.data.omitted ?? [] })),
 }

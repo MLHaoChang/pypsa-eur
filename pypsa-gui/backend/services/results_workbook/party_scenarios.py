@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from services.results_workbook.scenarios import Scenarios, _results_text
+from services.results_workbook.scenarios import Run, Scenarios, _results_text
 
 # How a scenario row reads: `figure` carries `npv`; the rest carry `message`.
 STATES = (
@@ -52,6 +52,82 @@ def _party_row(report: Any, party: str) -> dict | None:
         ):
             return row
     return None
+
+
+_BRANCHED_UNSOLVED = "it is not solved"
+_BRANCHED_NO_CASE = "its investment case has not been run"
+
+
+def gather_branched(
+    base_project_id: str,
+    *,
+    result_df_for,
+    ic_key,
+    solved_settings_for=None,
+    dispatch_ready=None,
+) -> tuple[list[Run], list[dict]]:
+    """The scenarios branched from the base (`POST /projects/{base}/scenarios`) that hold a stored
+    case report: `(runs, omitted)`. A branched design differs from the base by intent, so none of
+    the sensitivity comparison's likeness checks apply; its own figure is read from its own report.
+    A stale one is a run (the row reads out of date). A branched scenario without a stored case is not a run: it is named in `omitted` with why."""
+    from fastapi import HTTPException
+
+    from harness import sensitivity_comparison as sc
+    from harness.experiment_execution import is_case_project_name
+    from services import chat_tools, project_registry, workflow_tools as wt
+    from services.results_workbook.scenarios import _fill
+
+    runs: list[Run] = []
+    omitted: list[dict] = []
+    with chat_tools._acting() as (db, user):
+        base = sc._resolve(db, user, base_project_id)
+        children = sorted(
+            project_registry.direct_children(db, base), key=lambda c: c.name.lower()
+        )
+        for child in children:
+            if is_case_project_name(child.name):
+                continue  # an experiment case, listed by the workbook's experiment gather
+            try:  # access first: nothing of a child the user cannot open is read
+                child = project_registry.resolve_project(db, user, str(child.id))
+            except HTTPException:
+                continue
+            if wt._read_json(
+                project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE
+            ):
+                continue  # a sensitivity run: the workbook's own gather lists it
+            read = sc._read(child)
+            reasons = []
+            if not read["summary"].get("has_solve"):
+                reasons.append("case_unsolved")
+            elif not read["fresh"]:
+                reasons.append("case_stale")
+            run = Run(name=child.name, project_id=str(child.id), reasons=reasons)
+            _fill(
+                run,
+                read,
+                result_df_for=result_df_for,
+                ic_key=ic_key,
+                solved_settings_for=solved_settings_for,
+                dispatch_ready=dispatch_ready,
+            )
+            if "case_unsolved" in run.reasons:
+                why = _BRANCHED_UNSOLVED
+            elif "case_stale" in run.reasons:
+                runs.append(run)  # listed, as out of date: its report is not read
+                continue
+            elif run.ic_report is None:
+                why = _BRANCHED_NO_CASE
+            else:
+                runs.append(run)
+                continue
+            omitted.append(
+                {
+                    "name": child.name,
+                    "project_id": str(child.id),
+                    "message": f"Not shown: {why}.",
+                }
+            )
+    return runs, omitted
 
 
 def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:

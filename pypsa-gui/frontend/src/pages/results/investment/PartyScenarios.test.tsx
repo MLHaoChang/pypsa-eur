@@ -52,9 +52,27 @@ describe('PartyScenarios (K5 slice 2)', () => {
   })
 
   it('shows the table once the figures arrive', async () => {
-    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue([row({ name: 'A', npv: 5 })])
+    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({ scenarios: [row({ name: 'A', npv: 5 })], omitted: [] })
     wrap()
     await waitFor(() => expect(screen.getByTestId('ic-party-view-scenario')).toBeTruthy())
     expect(partyScenariosApi.get).toHaveBeenCalledWith('tenant')
+  })
+
+  it('names a branched scenario that is not listed, with why', async () => {
+    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({
+      scenarios: [row({ name: 'Base run', npv: 5 })],
+      omitted: [{ name: 'Design C', project_id: 'c', message: 'Not shown: its investment case has not been run.' }] })
+    wrap()
+    await waitFor(() => expect(screen.getByTestId('ic-party-view-scenario-omitted')).toBeTruthy())
+    expect(screen.getByTestId('ic-party-view-scenario-omitted').textContent)
+      .toBe('Design C: not shown, its investment case has not been run.')
+    expect(screen.getAllByTestId('ic-party-view-scenario')).toHaveLength(1)
+  })
+
+  it('draws the omitted note alone when no scenario has a figure row', () => {
+    render(<PartyScenariosTable currency="EUR" rows={[]}
+      omitted={[{ name: 'D', project_id: 'd', message: 'Not shown: it is not solved.' }]} />)
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getByTestId('ic-party-view-scenario-omitted').textContent).toBe('D: not shown, it is not solved.')
   })
 })
