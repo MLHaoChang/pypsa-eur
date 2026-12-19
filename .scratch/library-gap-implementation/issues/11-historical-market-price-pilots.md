@@ -98,6 +98,14 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
 - H6: `series_store.py` / `series_io.py` only after a red test shows an hourly assumption (named to GK B first). `parse_a44`/`land` signatures are unchanged.
 - H7: mutate every new refusal and the default-path branch; survivors go in the PR body.
 
+### 2026-12-19 GK B (107) plan GO with conditions (UI follow-up)
+
+C1 download date is the UTC date (default and max), fixed-clock test east of UTC; C2 `can_fetch` is not the gate: show every server refusal (400/422 `{kind,message}`, 409 lock, 403 viewer; string or dict), never an object, path or stack; C3 success line typed from `CaisoOut`, fixture of the real shape, fixed copy only for "nominal USD/MWh" and DAM day-ahead / RTM other; C4 raw File body, no client size cap, button disabled in flight; C5 register only via `build_register.py`, `--check` and `test_library_source_register.py` at a trial merge; C6 UX shots through UX review, backend changes as scope amendments. Amendment accepted: route-parity fragment (limitations, `binary-transfer`).
+
+### 2026-12-19 UX (56) plan GO (UI follow-up)
+
+Mirror the ENTSO-E fieldset; market in words ("Day-ahead (DAM)", "Real-time (RTM)"), ISO dates, plain node label with format hint; refusals inline opening with the field label and naming an action; viewer: disabled controls with the read-only reason as visible text once; success item in the list plus a clearing `role="status"`; light and dark `.small.png` shots (writer empty, imported, refused, viewer).
+
 ### Slice 1 delivery record
 
 - Executed: LG-11-01, -02, -04, -05 and the EU half of -03 (zone/product/currency refusal, bind-time product/currency refusal) in `tests/test_price_products.py`, red before green. The CAISO half of LG-11-03 and the US parser are slice 2.

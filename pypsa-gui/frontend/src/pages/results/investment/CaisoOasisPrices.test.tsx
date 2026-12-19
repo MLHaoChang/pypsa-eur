@@ -16,7 +16,8 @@ const INFO: ProjectMarketPrices = {
   pin_zone: null, chosen_zone: null, zone: null,
 }
 const RESULT = {
-  ref: { id: 'caiso-dam-n1', version: 1, source: 'CAISO OASIS', hash: 'h' } as never,
+  ref: { id: 'caiso-dam-n1', version: 1, source: 'CAISO OASIS (user download)', hash: 'a'.repeat(64),
+    vintage_year: null, provider: null, semantics: { version: 1, hash: 'b'.repeat(64) } },
   market: 'DAM' as const, node: 'N1', fetched: '2026-12-01', resolution: 'PT1H',
   first: '2026-11-30T08:00Z', last: '2026-12-01T07:00Z', rows: 24,
 }
@@ -52,7 +53,8 @@ describe('CaisoOasisPrices', () => {
     const ok = await screen.findByTestId('caiso-landed')
     expect(api.uploadCaisoOasis).toHaveBeenCalledWith('Demo', 'DAM', 'N1', f, '2026-12-01')
     expect(ok.textContent).toContain('Stored as caiso-dam-n1 v1')
-    expect(ok.textContent).toContain('day-ahead price, USD/MWh, nominal, hourly')
+    expect(ok.textContent).toContain('Day-ahead (DAM) · node N1 · 24 prices, 2026-11-30T08:00Z to 2026-12-01T07:00Z · hourly')
+    expect(ok.textContent).toContain('stored as a day-ahead price, nominal USD/MWh')
     expectAllButtonsNamed(container)
   })
 
@@ -60,7 +62,7 @@ describe('CaisoOasisPrices', () => {
     show()
     await screen.findByTestId('caiso-prices')
     fireEvent.change(screen.getByTestId('caiso-market'), { target: { value: 'RTM' } })
-    expect(screen.getByText(/RTM is stored as a real-time price \(not a day-ahead price\)/)).toBeTruthy()
+    expect(screen.getByText(/Real-time \(RTM\) prices are stored as a real-time price \(not a day-ahead price\)/)).toBeTruthy()
   })
 
   it('a refused file shows the refusal message', async () => {
@@ -70,7 +72,8 @@ describe('CaisoOasisPrices', () => {
     await screen.findByTestId('caiso-prices')
     fill()
     fireEvent.click(screen.getByTestId('caiso-add'))
-    expect((await screen.findByTestId('caiso-refusal')).textContent).toBe('The file has no NODE column.')
+    expect((await screen.findByTestId('caiso-refusal')).textContent)
+      .toBe('File: The file has no NODE column. Download the file again from OASIS and add it.')
     expect(screen.queryByTestId('caiso-landed')).toBeNull()
   })
 
@@ -89,5 +92,62 @@ describe('CaisoOasisPrices', () => {
     fill()
     expect((screen.getByTestId('caiso-add') as HTMLButtonElement).disabled).toBe(true)
     await waitFor(() => expect(api.uploadCaisoOasis).not.toHaveBeenCalled())
+  })
+
+  it('shows a string detail (project lock) and never an object or a status', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 409, data: { detail: 'The project is locked by Ana.' } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent).toBe('The project is locked by Ana.')
+  })
+
+  it('an unreadable refusal falls back to words, not [object Object]', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { data: { detail: { code: 'x' } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent).not.toContain('[object')
+    expect(screen.getByTestId('caiso-refusal').textContent).toMatch(/^File: /)
+  })
+
+  it('the button is disabled while the request is in flight, so a double click sends once', async () => {
+    let done: (v: typeof RESULT) => void = () => {}
+    api.uploadCaisoOasis.mockReturnValue(new Promise(r => { done = r }))
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    const add = screen.getByTestId('caiso-add') as HTMLButtonElement
+    fireEvent.click(add)
+    await waitFor(() => expect(add.disabled).toBe(true))
+    fireEvent.click(add)
+    expect(api.uploadCaisoOasis).toHaveBeenCalledTimes(1)
+    done(RESULT)
+    await screen.findByTestId('caiso-landed')
+  })
+
+  describe('download date is the UTC date (the server refuses a later one)', () => {
+    const tz = process.env.TZ
+    afterEach(() => { vi.useRealTimers(); process.env.TZ = tz })
+
+    it('at local 00:30 east of UTC the default and the maximum stay on the UTC day', async () => {
+      process.env.TZ = 'Pacific/Auckland'
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-18T11:30:00Z')) // Auckland: 2026-12-19 00:30
+      expect(new Date().getDate()).toBe(19)              // local day is ahead of UTC's 18th
+      api.uploadCaisoOasis.mockResolvedValue(RESULT)
+      show()
+      await screen.findByTestId('caiso-prices')
+      expect((screen.getByTestId('caiso-date') as HTMLInputElement).value).toBe('2026-12-18')
+      fill()
+      fireEvent.change(screen.getByTestId('caiso-date'), { target: { value: '2026-12-19' } })
+      expect((screen.getByTestId('caiso-add') as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.change(screen.getByTestId('caiso-date'), { target: { value: '2026-12-18' } })
+      fireEvent.click(screen.getByTestId('caiso-add'))
+      await screen.findByTestId('caiso-landed')
+      expect(api.uploadCaisoOasis.mock.calls[0][4]).toBe('2026-12-18')
+    })
   })
 })
