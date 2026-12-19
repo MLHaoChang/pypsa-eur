@@ -66,11 +66,12 @@ link_node_modules() {
   ln -s "$src" "$dst"
 }
 
-# docs_only_re, catalogue_re and inventory_overlap_re come from waivers.conf,
-# which frontier.py and brief.py read too (one list of what overlap is soft).
-docs_only_re='' catalogue_re='' inventory_overlap_re=''
+# docs_only_re, catalogue_re, inventory_overlap_re and register_overlap_re come
+# from waivers.conf, which frontier.py and brief.py read too (one list of what
+# overlap is soft).
+docs_only_re='' catalogue_re='' inventory_overlap_re='' register_overlap_re=''
 while IFS= read -r _l; do
-  [[ $_l =~ ^(docs_only_re|catalogue_re|inventory_overlap_re)=(.*)$ ]] \
+  [[ $_l =~ ^(docs_only_re|catalogue_re|inventory_overlap_re|register_overlap_re)=(.*)$ ]] \
     && printf -v "${BASH_REMATCH[1]}" %s "${BASH_REMATCH[2]}"
 done <"$script_dir/waivers.conf"
 # A PR touching these must pass the semantic tests on the trial merge: backend
@@ -153,6 +154,7 @@ echo
 echo "== files changed on both sides since merge-base"
 code_files=()  # code overlap, waived if its tests pass on the trial merge (below)
 inv_overlap=()  # overlap files that pass if the trial merge, tests and inventory do
+reg_overlap=()  # register files that pass if the trial merge and register check do
 overlap=$(comm -12 \
   <(git diff --name-only "$mbase" "$master" | sort) \
   <(git diff --name-only "$mbase" "$head" | sort))
@@ -170,6 +172,9 @@ else
     elif [[ $f =~ $inventory_overlap_re ]]; then
       echo "  inventory  $f (decided on the trial merge, below)"
       inv_overlap+=("$f")
+    elif [[ -n $register_overlap_re && $f =~ $register_overlap_re ]]; then
+      echo "  register   $f (decided on the trial merge, below)"
+      reg_overlap+=("$f")
     else
       echo "  code       $f"
       code_files+=("$f")
@@ -180,7 +185,7 @@ fi
 echo
 echo "== semantic tests"
 changed=$(git diff --name-only "$mbase" "$head")
-sem_ok=0 inv_ok=0
+sem_ok=0 inv_ok=0 reg_ok=0
 tests_to_run=("${semantic_tests[@]}")
 need_sem=0 need_vt=0
 grep -Eq "$tool_list_re" <<<"$changed" && need_vt=1
@@ -188,7 +193,7 @@ grep -Eq "$kinds_re" <<<"$changed" && { tests_to_run+=("${kinds_tests[@]}"); nee
 grep -Eq "$decl_re" <<<"$changed" && { tests_to_run+=("${decl_tests[@]}"); need_sem=1; }
 { grep -Eq "$semantic_re" <<<"$changed" || ((need_vt || ${#inv_overlap[@]})); } && need_sem=1
 unmapped=() pytest_files=() vitest_files=() tested=()
-if ((!need_sem && ${#code_files[@]} == 0)); then
+if ((!need_sem && ${#code_files[@]} == 0 && ${#reg_overlap[@]} == 0)); then
   echo "not needed (no route, chat-tool, project-ACL or MCP-server change)"
 elif ((conflict)); then
   echo "skipped: no trial merge while the PR conflicts"
@@ -264,6 +269,23 @@ else
       reasons+=("inventory check failed")
     fi
   fi
+
+  if ((${#reg_overlap[@]})); then
+    echo
+    echo "== library-gap register (register files changed on both sides)"
+    lg=.scratch/library-gap-implementation
+    reg_master=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["audited_master"])' \
+      "$wt/$lg/register/source-consumer-register.json" 2>/dev/null || true)
+    if [[ -n $reg_master ]] && (cd "$wt" && "$py" "$lg/register/build_register.py" --root . \
+      --master "$reg_master" --out "$lg/register" --inventory "$lg/baseline/native-inventory.json" --check) \
+      && (cd "$wt/pypsa-gui/backend" && "$py" -m pytest -q -p no:cacheprovider --disable-warnings \
+        tests/test_library_source_register.py); then
+      echo "register: pass (build_register.py --check, test_library_source_register.py)"
+      reg_ok=1
+    else
+      echo "register: FAIL"
+    fi
+  fi
 fi
 
 if ((${#code_files[@]})); then
@@ -310,6 +332,18 @@ if ((${#inv_overlap[@]})); then
     printf '  code        %s\n' "${inv_overlap[@]}"
     fail=1
     reasons+=("overlap: ${#inv_overlap[@]} code file$([[ ${#inv_overlap[@]} -eq 1 ]] || echo s)")
+  fi
+fi
+
+if ((${#reg_overlap[@]})); then
+  echo
+  echo "== library-gap register overlap"
+  if ((!conflict && reg_ok)); then
+    echo "  waived      register overlap (${#reg_overlap[@]} file(s)): clean trial merge, build_register.py --check + register tests pass"
+  else
+    printf '  code        %s\n' "${reg_overlap[@]}"
+    fail=1
+    reasons+=("overlap: ${#reg_overlap[@]} register file$([[ ${#reg_overlap[@]} -eq 1 ]] || echo s)")
   fi
 fi
 

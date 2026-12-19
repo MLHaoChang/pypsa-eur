@@ -318,7 +318,11 @@ class OutageBasisError(OutageRateError):
     planned and maintenance outage too, so reading it as a forced rate would
     count planned outage twice beside ``MCInputs.planned_out``. A subclass of
     ``OutageRateError`` so every route's 422 mapping carries it; its message
-    names the asset and the basis, never the rate range."""
+    names the asset and the basis, never the rate range. ``refused`` holds the
+    same assets as ``(asset, basis)`` pairs, so a consumer reads them as data
+    and never parses the message."""
+
+    refused: tuple = ()
 
 
 def basis_refusal(row) -> str | None:
@@ -341,11 +345,17 @@ def refuse_bases(bad: list[str], what: str) -> None:
     ``"generator(s)"``."""
     if not bad:
         return
-    raise OutageBasisError(
+    pairs = []
+    for entry in bad:
+        asset, _sep, rest = entry.rpartition(" (basis '")
+        pairs.append((asset, rest[:-2] if rest.endswith("')") else rest))
+    err = OutageBasisError(
         f"outage-rate basis is not {' or '.join(VALID_BASES)} on "
         f"{len(bad)} {what}: {', '.join(bad[:10])}"
         f"{' …' if len(bad) > 10 else ''}. "
         + BASIS_REFUSAL_HINT)
+    err.refused = tuple(pairs)
+    raise err
 
 
 BASIS_REFUSAL_HINT = (

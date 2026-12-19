@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): "My view against the counterfactual" now shows the chosen party's own NPV and links the not-established reasons it can fix (cash outside the owner's case, the WACC) to section 7 or Finance inputs.

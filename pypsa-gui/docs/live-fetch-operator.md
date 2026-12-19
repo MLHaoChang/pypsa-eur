@@ -64,3 +64,25 @@ The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_<NAME>`:
 | `CONCURRENCY` | 4 per process |
 
 The model never sets them. Every value must be a positive finite number, `REDIRECTS` is at most 3, and `DOC_BYTES` is at most the parser's smallest input cap (10 MB); the fetch core refuses to start otherwise.
+
+## Budgets and rate limits
+
+The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_BUDGET_<NAME>` (security plan §10):
+
+| Name | Default | Scope |
+|---|---|---|
+| `TURN` | 1 fetch | a chat turn |
+| `CHAT` | 10 fetches | a chat session |
+| `ORG_REQUESTS` | 200 requests | an org, rolling 24 h (each hop and attachment counts) |
+| `ORG_BYTES` | 250 MB decoded | an org, rolling 24 h |
+| `HOST_INTERVAL` | 2 s | one request per host per interval, across the deployment |
+
+The model never sets them, and the fetch core refuses to start on a value that is not a positive number (the four counts are whole numbers). An org can lower its own org caps (`live_fetch_org_budget`; the route comes with PR4c) but never raise them above these. Every hop reserves one request and its byte cap before its socket opens, and afterwards releases the bytes it did not receive, a failed or cut hop included; its request always stays counted. A release counts only together with its reservation, so it never frees budget once the reservation has left the 24 h window. A refusal for the org's caps names when enough room frees for that hop. The use is stored in the append-only `live_fetch_usage` table, so it holds across workers and restarts. A refusal is `live_fetch_budget_exhausted` or, for the host rate, `live_fetch_rate_limited`; it names the budget and when it resets, and writes an audit row. If the budget state cannot be read, the fetch is refused.
+
+## Append-only tables and retention
+
+Migration 0018 adds database triggers: `live_fetch_audit` refuses every `UPDATE` and `DELETE` (and `TRUNCATE` on Postgres); `live_fetch_usage` refuses every `UPDATE`, and any `DELETE` but of an org or host row older than 48 h. The budget prunes those itself, an hour past the 48 h so a lock wait or a small clock skew never meets the guard; chat and turn rows are a lifetime count and stay. The triggers come only from the migration: a database built with `create_all` (some tools and the test suite) has the tables without the guard, so build a deployment's database with `alembic upgrade head`. Nothing prunes the audit table. Retention pruning of `live_fetch_audit` is an explicit operator step: in a maintenance window, as the database owner, drop the trigger (`live_fetch_audit_no_delete` on SQLite, `live_fetch_audit_append_only` on Postgres), delete the rows past the deployment's audit retention, and re-create the trigger from migration 0018. On Postgres a separate application role without `TRIGGER` and ownership rights keeps the app itself from doing this.
+
+The triggers do not stop the role that owns the tables, which can drop or disable them. Before turning live fetch on for a hosted deployment, run the API under a separate database role: the owner role runs the migrations, and the API role gets only `INSERT` and `SELECT` on `live_fetch_audit` (and `INSERT`, `SELECT` and the pruning `DELETE` on `live_fetch_usage`). Also run migration 0018 once on Postgres before that enablement: CI has no Postgres.
+
+Keep the API host's clock in step with the database's (NTP). The budget prunes an hour past the guard's 48 h, so a skew over an hour makes the prune meet the guard, and every reservation is then refused (it fails closed).

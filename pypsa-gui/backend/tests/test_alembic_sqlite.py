@@ -283,8 +283,10 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # rows read 'editor' through the server default.
     # 0017 adds `organizations.live_fetch_enabled` (SCU 05 L4 PR4b) and the
     # live-fetch tables: every existing org reads off (security plan §2).
-    NEW_TABLE_NAME = "live_fetch_audit"
-    NEW_COLUMN = ("organizations", "live_fetch_enabled")      # (table, column) or None
+    # 0018 adds the live-fetch budget tables (SCU 05 L4 PR4b2): new tables
+    # and triggers, no backfill.
+    NEW_TABLE_NAME = "live_fetch_usage"
+    NEW_COLUMN = None      # (table, column) or None
     # The value every pre-existing row reads after the upgrade: None for a
     # column with no backfill (0006, 0011), "editor" for 0016 (its server
     # default keeps every existing member an editor), false for 0017.
@@ -359,6 +361,8 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
                 if column.key not in table.c:
                     continue                    # added by the migration under test
                 value = getattr(obj, column.key, None)
+                if value is None and column.server_default is not None:
+                    continue                    # an unset ORM default: the DB fills it
                 values[column.key] = value.hex if isinstance(value, uuid.UUID) else value
             conn.execute(table.insert().values(**values))
 

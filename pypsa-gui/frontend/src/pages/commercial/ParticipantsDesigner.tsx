@@ -25,7 +25,7 @@ import StreamSplits from './StreamSplits'
 import { draftFieldWords, draftTypeWords, templateNote } from './templateNotes'
 import OffsitePpas from './OffsitePpas'
 import { OFFSITE_WORDS } from '../results/investment/contractWords'
-import { normalisedSplits, splitsReady } from './splitsModel'
+import { normalisedSplits, splitsReady, streamLabel } from './splitsModel'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 
@@ -344,7 +344,7 @@ export default function ParticipantsDesigner() {
             .filter(r => r.item_id !== it.id) }, it)
           return (
             <label key={it.id} className="flex items-center gap-2">
-              <span className="w-56">{it.id} ({it.kind})</span>
+              <span className="w-56">{streamLabel(`bill:${it.id}`, c)}</span>
               <select aria-label={`Payee of ${it.id}`} className={input} value={payeeOf(cfg, it.id)}
                       onChange={e => setCfg(setPayee(cfg, it.id, e.target.value))}>
                 <option value="">{inherited.payee} ({inherited.by === 'kind' ? `the ${it.kind} rule` : 'default'})</option>

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import text, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import text, BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base
@@ -537,3 +537,43 @@ class LiveFetchAudit(Base):
     reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     switch_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
     detail: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class LiveFetchUsage(Base):
+    """Append-only budget ledger for L4 live fetch (security plan §10).
+
+    One row per reservation and one negative row per release (same
+    `reservation_id`). A scope's use is the sum of its rows in the window.
+    `scope` is `org`, `host`, `turn` or `chat`; `scope_key` is the canonical
+    host, the turn id or the chat id (the org id for `org`). No foreign keys,
+    like the audit table. Migration 0018 adds DB triggers: no UPDATE, and a
+    DELETE only of rows older than 48 h (the pruning).
+    """
+
+    __tablename__ = "live_fetch_usage"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    scope: Mapped[str] = mapped_column(String(8))
+    scope_key: Mapped[str] = mapped_column(String(253))
+    reservation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    requests: Mapped[int] = mapped_column(Integer)
+    bytes: Mapped[int] = mapped_column(BigInteger)
+
+
+class LiveFetchOrgBudget(Base):
+    """An org's budget lock row (security plan §10), and its lowered caps.
+
+    Every reservation for the org takes this row first (`SELECT … FOR UPDATE`
+    on Postgres; SQLite serialises with `BEGIN IMMEDIATE`). A cap here only
+    lowers the deployment's; NULL means the deployment cap.
+    """
+
+    __tablename__ = "live_fetch_org_budget"
+
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    max_requests: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

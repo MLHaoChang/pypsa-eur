@@ -309,6 +309,15 @@ def net(server):
     return Net(server)
 
 
+PERMISSIVE_BUDGET = {
+    "PYPSA_GUI_LIVE_FETCH_BUDGET_TURN": "1000000",
+    "PYPSA_GUI_LIVE_FETCH_BUDGET_CHAT": "1000000",
+    "PYPSA_GUI_LIVE_FETCH_BUDGET_ORG_REQUESTS": "1000000",
+    "PYPSA_GUI_LIVE_FETCH_BUDGET_ORG_BYTES": str(10**15),
+    "PYPSA_GUI_LIVE_FETCH_BUDGET_HOST_INTERVAL": "0.000001",
+}
+
+
 @pytest.fixture
 def live(_auth_db, seeded_identity, pki):
     """The org with all three keys on and every fixture host enabled; reset after."""
@@ -325,6 +334,9 @@ def live(_auth_db, seeded_identity, pki):
         ledger.AUDIT_KEY_ENV: AUDIT_KEY,
         lf.CA_FILE_ENV: str(pki["ca"]),
         "SECRET_KEY": "s" * 40,
+        # §10 budgets out of the way of the §3–§8 matrix (the shared test DB
+        # keeps every usage row); `test_live_fetch_budget.py` tests them.
+        **PERMISSIVE_BUDGET,
     }
     yield {"ctx": ctx, "sessions": sessions, "env": env, "org": org, "allow": allow}
     ledger.set_org_enabled(org, False, sessions)
