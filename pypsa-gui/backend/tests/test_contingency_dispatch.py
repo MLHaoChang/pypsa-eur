@@ -34,11 +34,11 @@ def _site(*, grid=True, diesel_max=float("inf"), battery=None):
     return n
 
 
-def _solve(n, scenarios, user_fn=None):
-    fn = cd.wrap(user_fn, scenarios, critical_loads=["dc"], voll=VOLL)
+def _solve(n, scenarios, user_fn=None, voll=VOLL):
+    fn = cd.wrap(n, user_fn, scenarios, critical_loads=["dc"], voll=voll)
     status, _ = n.optimize(solver_name="highs", extra_functionality=fn)
     assert status == "ok"
-    return cd.result(n, scenarios, critical_loads=["dc"], voll=VOLL)
+    return cd.result(n, scenarios, critical_loads=["dc"], voll=voll)
 
 
 GRID_LOSS = Scenario("grid loss", "grid_loss", (("Link", "import"),), 1.0, 8.0)  # π = 8/8760
@@ -68,8 +68,10 @@ def test_per_mode_cost_split_adds_up_to_hand_values():
     assert out["total"] == pytest.approx(10 * H * 50 + 10 * 100 + 8 * 10 * 200)
     assert out["cost"]["grid loss"] == pytest.approx(8 * 10 * 200)
     assert out["cost"]["emergency"] == pytest.approx(8 * 10 * 200)
-    # normal = capex + the normal dispatch, independent of the emergency term
+    # normal: capex + the normal dispatch, by hand and from PyPSA's own statistics
     assert out["cost"]["normal"] == pytest.approx(10 * H * 50 + 10 * 100)
+    stats = float(n.statistics.capex().sum() + n.statistics.opex().sum())
+    assert out["cost"]["normal"] == pytest.approx(stats, rel=1e-9)
     assert out["cost"]["normal"] + out["cost"]["emergency"] == pytest.approx(n.objective, rel=1e-9)
 
 
@@ -80,7 +82,34 @@ def test_infeasible_corrective_dispatch_counts_expected_shortfall():
     assert s["expected_shortfall_mwh_per_yr"] == pytest.approx(8 * 4)
     assert s["cost"] == pytest.approx(8 * (6 * 200 + 4 * VOLL))
     assert s["served_share"] == pytest.approx(0.6)
+    assert s["covered"] is False
     assert out["availability"] == pytest.approx(1 - 32 / (10 * H))
+
+
+def test_coverage_is_economic_a_low_voll_builds_nothing():
+    # One MW of diesel costs 100 + 8·200 = 1,700 a year against 8·100 = 800 of expected shed.
+    n = _site()
+    out = _solve(n, [GRID_LOSS], voll=100.0)
+    assert n.generators.at["diesel", "p_nom_opt"] == pytest.approx(0.0, abs=1e-6)
+    s = out["scenarios"]["grid loss"]
+    assert s["covered"] is False
+    assert s["expected_shortfall_mwh_per_yr"] == pytest.approx(8 * 10)
+    assert s["cost"] == pytest.approx(8 * 10 * 100)
+    assert "economic" in out["scope"]["coverage"]
+
+
+def test_scope_is_disclosed():
+    n = _site()
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Store", "tank", bus="heat", e_nom=1.0)
+    n.add("Link", "boiler", bus0="site", bus1="heat", p_nom=1.0)
+    n.links.loc["boiler", "eh_role"] = "conversion"
+    out = _solve(n, [GRID_LOSS])
+    scope = out["scope"]
+    assert scope["not_modelled_not_credited"] == {"Store": ["tank"], "Link": ["boiler"]}
+    assert "copper plate" in scope["network"]
+    assert "full year" in scope["normal_stage"]
+    assert out["scenarios"]["grid loss"]["covered"] is True
 
 
 def test_unit_trip_forces_a_second_unit():
@@ -96,13 +125,14 @@ def test_unit_trip_forces_a_second_unit():
     assert out["cost"]["normal"] == pytest.approx(2000 + 10 * H * 10)
 
 
-def test_battery_is_held_to_its_state_of_charge_over_the_duration():
-    # A 10 MW / 10 MWh battery sustains 10 MWh / 2 h = 5 MW for a 2 h grid loss; the diesel is capped at 0.
-    battery = dict(p_nom=10.0, max_hours=1.0, cyclic_state_of_charge=True)
+@pytest.mark.parametrize("eta, sustained", [(1.0, 5.0), (0.8, 4.0)])
+def test_battery_is_held_to_its_state_of_charge_over_the_duration(eta, sustained):
+    # A 10 MW / 10 MWh battery sustains 10 MWh · η / 2 h for a 2 h grid loss; the diesel is capped at 0.
+    battery = dict(p_nom=10.0, max_hours=1.0, cyclic_state_of_charge=True, efficiency_dispatch=eta)
     n = _site(diesel_max=0.0, battery=battery)
     loss = Scenario("grid loss", "grid_loss", (("Link", "import"),), 1.0, 2.0)  # π = 2/8760
     out = _solve(n, [loss])
-    assert out["scenarios"]["grid loss"]["expected_shortfall_mwh_per_yr"] == pytest.approx(2 * 5)
+    assert out["scenarios"]["grid loss"]["expected_shortfall_mwh_per_yr"] == pytest.approx(2 * (10 - sustained))
 
 
 def test_common_cause_group_outages_its_members_together_and_weights_by_frequency():
@@ -121,6 +151,16 @@ def test_common_cause_group_outages_its_members_together_and_weights_by_frequenc
     assert out["cost"]["normal"] == pytest.approx(10 * H * 10)
 
 
+def test_kind_is_a_label_only_the_outaged_set_decides():
+    # A grid_loss that names only the diesel keeps the import: served at the grid's 50/MWh, no shed.
+    label_only = Scenario("grid loss", "grid_loss", (("Generator", "diesel"),), 1.0, 8.0)
+    n = _site()
+    out = _solve(n, [label_only])
+    assert out["scenarios"]["grid loss"]["expected_shortfall_mwh_per_yr"] == pytest.approx(0.0, abs=1e-6)
+    assert out["cost"]["grid loss"] == pytest.approx(8 * 10 * 50)
+    assert "Contingency-grid loss-i" in n.model.variables
+
+
 def test_grid_side_generator_is_not_a_participant():
     n = _site()
     assert cd.participants(n) == {"Generator": ["diesel"], "StorageUnit": [], "Link": ["import"]}
@@ -129,75 +169,123 @@ def test_grid_side_generator_is_not_a_participant():
 def test_import_is_priced_with_the_grid_behind_it():
     trip = Scenario("diesel trip", "unit_trip", (("Generator", "diesel"),), 1.0, 8.0)
     n = _site()
+    n.links.loc["import", "efficiency"] = 0.5
+    n.links.loc["import", "marginal_cost"] = 10.0
     out = _solve(n, [trip])
-    assert out["cost"]["diesel trip"] == pytest.approx(8 * 10 * 50)
+    # (10 + 50) / 0.5 = 120 per delivered MWh; 20 MW × 0.5 = 10 MW delivered covers the load
+    assert out["cost"]["diesel trip"] == pytest.approx(8 * 10 * 120)
+
+
+def _bad(**kw):
+    base = dict(name="x", kind="grid_loss", outaged=(("Link", "import"),), frequency_per_year=1.0, duration_h=1.0)
+    base.update(kw)
+    return Scenario(**base)
 
 
 @pytest.mark.parametrize(
-    "scenario, critical, voll, needle",
+    "scenarios, critical, voll, needle",
     [
-        (Scenario("x", "meteor", (("Link", "import"),), 1.0, 1.0), ["dc"], VOLL, "unknown kind"),
-        (Scenario("x", "grid_loss", (), 1.0, 1.0), ["dc"], VOLL, "nothing is outaged"),
-        (Scenario("x", "grid_loss", (("Link", "nope"),), 1.0, 1.0), ["dc"], VOLL, "not in the network"),
-        (Scenario("x", "grid_loss", (("Bus", "site"),), 1.0, 1.0), ["dc"], VOLL, "cannot be outaged"),
-        (Scenario("x", "grid_loss", (("Link", "import"),), 0.0, 1.0), ["dc"], VOLL, "frequency_per_year"),
-        (Scenario("x", "grid_loss", (("Link", "import"),), 1.0, -1.0), ["dc"], VOLL, "duration_h"),
-        (Scenario("x", "grid_loss", (("Link", "import"),), 365.0, 24.0), ["dc"], VOLL, "below a year"),
-        (Scenario("", "grid_loss", (("Link", "import"),), 1.0, 1.0), ["dc"], VOLL, "non-empty and unique"),
-        (GRID_LOSS, [], VOLL, "no critical load"),
-        (GRID_LOSS, ["ghost"], VOLL, "critical loads not in the network"),
-        (GRID_LOSS, ["dc"], 0.0, "voll must be"),
+        ([_bad(kind="meteor")], ["dc"], VOLL, "scenario 'x'.kind: unknown"),
+        ([_bad(outaged=())], ["dc"], VOLL, "scenario 'x'.outaged: nothing is outaged"),
+        ([_bad(outaged=(("Link", "nope"),))], ["dc"], VOLL, "'nope' is not a grid-import Link"),
+        ([_bad(outaged=(("Generator", "nope"),))], ["dc"], VOLL, "'nope' is not a Generator"),
+        ([_bad(outaged=(("StorageUnit", "nope"),))], ["dc"], VOLL, "'nope' is not a StorageUnit"),
+        ([_bad(outaged=(("Bus", "site"),))], ["dc"], VOLL, "Bus 'site' cannot be outaged"),
+        ([_bad(frequency_per_year=0.0)], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
+        ([_bad(frequency_per_year=float("nan"))], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
+        ([_bad(frequency_per_year=float("inf"))], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
+        ([_bad(duration_h=-1.0)], ["dc"], VOLL, "'x'.duration_h: must be"),
+        ([_bad(duration_h=float("nan"))], ["dc"], VOLL, "'x'.duration_h: must be"),
+        ([_bad(frequency_per_year=365.0, duration_h=24.0)], ["dc"], VOLL, "must stay below a year"),
+        (
+            [_bad(name="a", frequency_per_year=100.0, duration_h=50.0),
+             _bad(name="b", frequency_per_year=100.0, duration_h=40.0)],
+            ["dc"], VOLL, "must sum below 1",
+        ),
+        ([_bad(name="")], ["dc"], VOLL, "name: must be non-empty and unique"),
+        ([_bad(), _bad()], ["dc"], VOLL, "scenario 'x'.name: must be non-empty and unique"),
+        ([GRID_LOSS], [], VOLL, "critical_loads: no critical load"),
+        ([GRID_LOSS], ["ghost"], VOLL, "critical_loads: not in the network"),
+        ([GRID_LOSS], ["dc"], 0.0, "voll: must be"),
+        ([GRID_LOSS], ["dc"], float("nan"), "voll: must be"),
+        ([GRID_LOSS], ["dc"], float("inf"), "voll: must be"),
     ],
 )
-def test_refusals(scenario, critical, voll, needle):
-    msgs = cd.issues(_site(), [scenario], critical, voll)
+def test_refusals(scenarios, critical, voll, needle):
+    msgs = cd.issues(_site(), scenarios, critical, voll)
     assert any(needle in m for m in msgs), msgs
-    fn = cd.wrap(None, [scenario], critical_loads=critical, voll=voll)
-    with pytest.raises(ValueError, match=needle):
-        _site().optimize(solver_name="highs", extra_functionality=fn)
+    with pytest.raises(cd.ContingencyDispatchError, match=needle.replace("(", r"\(")) as err:
+        cd.wrap(_site(), None, scenarios, critical_loads=critical, voll=voll)
+    assert isinstance(err.value, ValueError)
 
 
-def test_duplicate_names_are_refused():
-    assert any("unique" in m for m in cd.issues(_site(), [GRID_LOSS, GRID_LOSS], ["dc"], VOLL))
+def test_a_non_import_link_cannot_be_outaged():
+    n = _site()
+    n.links.loc["import", "eh_role"] = "conversion"
+    assert any("'import' is not a grid-import Link" in m for m in cd.issues(n, [GRID_LOSS], ["dc"], VOLL))
+
+
+def test_valid_inputs_have_no_issue():
+    assert cd.issues(_site(), [GRID_LOSS], ["dc"], VOLL) == []
+    assert cd.issues(_site(), [], [], 0.0) == []
+
+
+def test_multi_period_network_is_refused():
+    n = _site()
+    n.set_investment_periods([2030])
+    with pytest.raises(cd.ContingencyDispatchError, match="network: multi-period"):
+        cd.wrap(n, None, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)
 
 
 def test_no_scenario_leaves_the_model_untouched():
-    calls = []
+    seen = []
 
-    def user_fn(n, sns):
-        calls.append(len(sns))
+    def spy(n, sns):
+        seen.append((n, list(sns)))
 
-    assert cd.wrap(user_fn, [], critical_loads=["dc"], voll=VOLL) is user_fn
-    assert cd.wrap(None, [], critical_loads=["dc"], voll=VOLL) is None
+    assert cd.wrap(_site(), spy, [], critical_loads=["dc"], voll=VOLL) is spy
+    assert cd.wrap(_site(), None, [], critical_loads=["dc"], voll=VOLL) is None
     plain, wrapped = _site(), _site()
-    plain.optimize(solver_name="highs", extra_functionality=user_fn)
-    _solve(wrapped, [], user_fn=user_fn)
-    assert calls == [4, 4]
+    plain.optimize(solver_name="highs", extra_functionality=spy)
+    _solve(wrapped, [], user_fn=spy)
+    assert [(n is plain, s) for n, s in seen[:1]] == [(True, [0, 1, 2, 3])]
+    assert [(n is wrapped, s) for n, s in seen[1:]] == [(True, [0, 1, 2, 3])]
     assert plain.objective == wrapped.objective
     assert list(plain.model.variables) == list(wrapped.model.variables)
     assert list(plain.model.constraints) == list(wrapped.model.constraints)
+    po, wo = plain.model.objective.expression, wrapped.model.objective.expression
+    assert po.coeffs.values.tolist() == wo.coeffs.values.tolist()
+    assert po.vars.values.tolist() == wo.vars.values.tolist()
     assert cd.add_rows(wrapped, wrapped.snapshots, [], critical_loads=["dc"], voll=VOLL) == 0
 
 
+def test_user_fn_runs_once_before_stage_two():
+    seen = []
+
+    def spy(n, sns):
+        seen.append((n, list(sns), [v for v in n.model.variables if v.startswith("Contingency")]))
+
+    n = _site()
+    _solve(n, [GRID_LOSS], user_fn=spy)
+    assert len(seen) == 1
+    assert seen[0][0] is n and seen[0][1] == [0, 1, 2, 3] and seen[0][2] == []
+
+
 def test_rows_are_counted():
-    n = _site()
-    counted = []
+    def rows_of(n, scenarios):
+        counted = []
+        n.optimize(
+            solver_name="highs",
+            extra_functionality=lambda n_, sns: counted.append(
+                cd.add_rows(n_, sns, scenarios, critical_loads=["dc"], voll=VOLL)
+            ),
+        )
+        return counted
 
-    def probe(n_, sns):
-        counted.append(cd.add_rows(n_, sns, [GRID_LOSS], critical_loads=["dc"], voll=VOLL))
-
-    n.optimize(solver_name="highs", extra_functionality=probe)
     # diesel capacity (4) + balance (4); the outaged import has no variable and no row
-    assert counted == [8]
+    assert rows_of(_site(), [GRID_LOSS]) == [8]
     trip = Scenario("diesel trip", "unit_trip", (("Generator", "diesel"),), 1.0, 8.0)
-    counted.clear()
     n = _site()
-    n.optimize(
-        solver_name="highs",
-        extra_functionality=lambda n_, sns: counted.append(
-            cd.add_rows(n_, sns, [trip], critical_loads=["dc"], voll=VOLL)
-        ),
-    )
     # import capacity (4) + balance (4)
-    assert counted == [8]
+    assert rows_of(n, [trip]) == [8]
     assert "Contingency-diesel trip-p" not in n.model.variables
