@@ -65,7 +65,8 @@ export function foldedNames(ids: string[]): string {
 
 /** The battery-role row: one sentence per role present, grouped by role. A battery with no role is a gap (the
  *  study treats it as generation side until one is set, or as load side when its Store is flagged
- *  smoothing_tier: `derived`, DC chain 73b), with the assistant's fix and a link to the battery's own role
+ *  smoothing_tier: `derived`, DC chain 73b; a set role that contradicts that flag is `contradicted`, which the
+ *  study refuses, DC chain 73d), with the assistant's fix and a link to the battery's own role
  *  field. None when the network uses no roles (`bess_roles` null). */
 function bessRoleRow(r: EhReadiness): Row | undefined {
   const b = r.bess_roles
@@ -76,8 +77,10 @@ function bessRoleRow(r: EhReadiness): Row | undefined {
   })
   const n = b.missing.length
   const derived = new Set(b.derived ?? [])
-  const unset = b.missing.filter(u => !derived.has(u))
+  const contradicted = new Set(b.contradicted ?? [])
+  const unset = b.missing.filter(u => !derived.has(u) && !contradicted.has(u))
   const tier = b.missing.filter(u => derived.has(u))
+  const clash = b.missing.filter(u => contradicted.has(u))
   if (unset.length) {
     const k = unset.length
     sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(unset)}. `
@@ -88,6 +91,12 @@ function bessRoleRow(r: EhReadiness): Row | undefined {
     sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(tier)}. `
       + `${k > 1 ? 'They smooth the load, so the study treats them' : 'It smooths the load, so the study treats it'}`
       + ' as load side until a role is set.')
+  }
+  if (clash.length) {
+    const k = clash.length
+    sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} with conflicting settings: ${foldedNames(clash)}. `
+      + `${k > 1 ? 'Their roles take no smoothing, but they are' : 'Its role takes no smoothing, but it is'}`
+      + ' marked as smoothing the load, so the study stops until one of the two is changed.')
   }
   return {
     value: sentences.length ? sentences.join(' ') : 'no batteries', gap: n > 0,

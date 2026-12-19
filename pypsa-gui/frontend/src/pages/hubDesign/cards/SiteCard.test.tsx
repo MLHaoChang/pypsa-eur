@@ -201,6 +201,31 @@ describe('SiteCard rows', () => {
     expect(text('hub-site-bess_role')).not.toContain('generation side')
   })
 
+  it('a store whose role contradicts its smoothing flag is a gap, never shown as set (DC 73d)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { ups_battery: 'load_side', tier_bess: null }, missing: ['tier_bess'], flagged: [],
+        contradicted: ['tier_bess'] } }))
+    mount()
+    await screen.findByTestId('hub-site-fix-bess_role')
+    const row = text('hub-site-bess_role')
+    expect(row).toContain('1 battery with conflicting settings: Tier BESS. Its role takes no smoothing, but it is '
+      + 'marked as smoothing the load, so the study stops until one of the two is changed.')
+    expect(row).not.toContain('Generation side: Tier BESS')
+    expect(row).not.toContain('without a role')
+    expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set role ›')
+  })
+
+  it('several contradicted stores read in the plural (DC 73d)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { tier_a: null, tier_b: null }, missing: ['tier_a', 'tier_b'], flagged: [],
+        contradicted: ['tier_a', 'tier_b'] } }))
+    mount()
+    await screen.findByTestId('hub-site-fix-bess_role')
+    expect(text('hub-site-bess_role')).toContain('2 batteries with conflicting settings: Tier a, Tier b. Their roles '
+      + 'take no smoothing, but they are marked as smoothing the load, so the study stops until one of the two is '
+      + 'changed.')
+  })
+
   it('folds a long list of names after five', () => {
     expect(foldedNames(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'])).toBe('B1, B2, B3, B4, B5 (2 more)')
     expect(foldedNames(['ups_battery'])).toBe('UPS battery')
