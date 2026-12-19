@@ -34,6 +34,7 @@ from services import dc_hires_load as H
 from services.dc_load_profile import dynamic_envelope
 from services.solver import load_smoothing as L
 from services.solver import load_smoothing_store as S
+from services.solver.torsional_bands import read_bands
 
 _GUARD = threading.Lock()
 _RUNNING: set[str] = set()
@@ -79,6 +80,7 @@ def generate_and_store(
         raise Unbuildable(str(err)) from err
     H.store_windows(project_dir, hires)
     envelope = dynamic_envelope(spec)
+    bands, _ = read_bands(project_dir)  # DC 08: unreadable bands make no shaped run; the check names why
     try:
         run = L.smooth_windows(
             hires.windows,
@@ -86,6 +88,7 @@ def generate_and_store(
             ramp_mw_per_min=ramp_mw_per_min,
             envelope=envelope,
             unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]),
+            bands=bands,
         )
     except ValueError as err:
         raise Unbuildable(str(err)) from err
@@ -99,6 +102,7 @@ def generate_and_store(
         ramp_mw_per_min,
         unit,
         [w.resolution_s for w in hires.windows],
+        bands,
     )
     S.store_run(project_dir, run, rows, reconciliation, schedule, digest)
     return digest

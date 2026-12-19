@@ -13,6 +13,13 @@ connection (PoC). Per sample of a window (dt = the window's ``resolution_s``):
 4. battery    b(k) = L(k) - PoC(k), discharge positive; dE -= b dt / 3600 / eta_dis when b > 0, else
               dE -= b eta_ch dt / 3600 (the cells give more than the AC side gets, and store less than it takes).
 
+**Torsional shaping (DC study-chain 08).** Given the campus's torsional bands (`gridspine.static.ssti_uif
+.band_limits`, read by `torsional_bands.read_bands`) and ``torsional_shaping`` on, step 1 is followed by a causal
+band-stop on each band, F <- bandstop(F), a second-order Butterworth (``sosfilt``, started in steady state at F(0)),
+so the battery takes the band's content; a battery controller cannot see the future, so no zero-phase filter.
+`torsional_rows` then reads each band's oscillation amplitude at the load (before) and at the PoC (after) against
+its limit. Without bands every step and every stored byte is as before.
+
 `smooth_windows` returns the PoC series, b and dE per window. `requirements` reads them as the battery's
 operating requirements, `reconcile` sets them beside the closed-form AS-03 floors (`envelope_floors
 .floors_from_envelope`), and `hourly_schedule` turns the windows into the hourly series: s(t) = the hour mean of
@@ -32,11 +39,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from scipy.signal import butter, lfilter, lfilter_zi
+from scipy.signal import butter, lfilter, lfilter_zi, sosfilt, sosfilt_zi
 
 from models.load_smoothing import SmoothingSettings
 from services.atomic_io import atomic_write_text
 from services.control_settings import _envelope_terms, _filter_row
+from services.adequacy.spectrum import band_energy, spectrum
 from services.dc_hires_load import HiresWindow
 from services.solver.envelope_floors import floors_from_envelope, sizing_floor
 
@@ -107,6 +115,10 @@ class SmoothingRun:
     soc_assumed: bool
     windows: list[SmoothedWindow]
     notes: list[str] = field(default_factory=list)
+    #: DC study-chain 08: the torsional bands the run was made with, and `torsional_rows` of it; both empty
+    #: without bands.
+    bands: list[dict] = field(default_factory=list)
+    torsional: list[dict] = field(default_factory=list)
 
 
 def _ramp(ramp_mw_per_min) -> float:
@@ -137,10 +149,37 @@ def _nyquist(f: float, dt: float, name: str) -> None:
         )
 
 
+def shapeable(band: dict, dt: float) -> str | None:
+    """Why the band-stop cannot be built for ``band`` at ``dt`` s, or None when it can."""
+    if not band["f_lo_hz"] > 0:
+        return "the band reaches 0 Hz: no band-stop below it"
+    if band["f_hi_hz"] >= 0.5 / dt:
+        return f"the band's upper edge {band['f_hi_hz']:g} Hz is at or above the window's Nyquist {0.5 / dt:g} Hz"
+    return None
+
+
+def _shape(target: np.ndarray, dt: float, bands) -> np.ndarray:
+    """The causal band-stop of each shapeable band in turn, each started in steady state at its input's start."""
+    for band in bands:
+        if band.get("limit_mw") is None or shapeable(band, dt) is not None:
+            continue
+        sos = butter(2, [band["f_lo_hz"], band["f_hi_hz"]], btype="bandstop", fs=1.0 / dt, output="sos")
+        target, _ = sosfilt(sos, target, zi=sosfilt_zi(sos) * target[0])
+    return target
+
+
 def _target(
+    load: np.ndarray, dt: float, s: SmoothingSettings, cutoff_hz: float | None, bands=()
+) -> np.ndarray:
+    """F(k), the filter's PoC target before recovery and the ramp limit; band-stopped on ``bands`` when
+    ``torsional_shaping`` is on."""
+    out = _filtered(load, dt, s, cutoff_hz)
+    return _shape(out, dt, bands) if bands and s.torsional_shaping else out
+
+
+def _filtered(
     load: np.ndarray, dt: float, s: SmoothingSettings, cutoff_hz: float | None
 ) -> np.ndarray:
-    """F(k), the filter's PoC target before recovery and the ramp limit."""
     if s.filter == "band":
         _nyquist(s.band_high_hz, dt, "band_high_hz")
         b, a = butter(2, [s.band_low_hz, s.band_high_hz], btype="band", fs=1.0 / dt)
@@ -165,6 +204,7 @@ def smooth(
     cutoff_hz: float | None,
     efficiency_store: float,
     efficiency_dispatch: float,
+    bands=(),
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(PoC, b, dE) for one load series at ``dt`` s; the steps are the module docstring's."""
     load = np.asarray(load, dtype=float)
@@ -173,7 +213,7 @@ def smooth(
     if not (math.isfinite(dt) and dt > 0):
         raise LoadSmoothingError(f"resolution_s must be finite and > 0, got {dt}")
     step = _ramp(ramp_mw_per_min) / 60.0 * dt
-    target = _target(load, dt, s, cutoff_hz)
+    target = _target(load, dt, s, cutoff_hz, bands)
     gain = 3600.0 / s.recovery_s
     h = dt / 3600.0
     poc = np.empty_like(load)
@@ -255,11 +295,14 @@ def smooth_windows(
     envelope: dict | None = None,
     unit_efficiency: tuple[float, float] | None = None,
     unit_soc_band: tuple[float, float] | None = None,
+    bands: list[dict] | None = None,
 ) -> SmoothingRun:
     """The controller on each 06 window's facility load. ``unit_efficiency`` is the load-side unit's
     (efficiency_store, efficiency_dispatch); the settings override it, and 0.95 each stands in for both.
     ``unit_soc_band`` is its usable (min, max) SOC in pu; the settings override it, and 0.1-0.9 is assumed
-    without either."""
+    without either. ``bands`` are the campus's torsional bands (DC study-chain 08): shaped when the settings'
+    ``torsional_shaping`` is on, and read by `torsional_rows` either way."""
+    bands = list(bands or [])
     if not windows:
         raise LoadSmoothingError(
             "windows: no event windows to smooth; generate the 06 windows first"
@@ -289,6 +332,7 @@ def smooth_windows(
             cutoff_hz=cutoff,
             efficiency_store=eta_ch,
             efficiency_dispatch=eta_dis,
+            bands=bands,
         )
         joined += len(group) - 1
         start = 0
@@ -343,7 +387,69 @@ def smooth_windows(
         soc_assumed=band_assumed,
         windows=out,
         notes=notes,
+        bands=bands,
+        torsional=torsional_rows(out, bands, shaped=settings.torsional_shaping),
     )
+
+
+# -- torsional bands (DC study-chain 08) -------------------------------------------------------------------------
+
+NOT_SHAPED = "torsional_shaping is off: the band's content reaches the PoC"
+STILL_ABOVE = "the shaped PoC still exceeds the band's limit (the ramp limiter or the recovery term puts it back)"
+
+
+def band_amplitude(x: np.ndarray, dt: float, lo: float, hi: float) -> float:
+    """The peak amplitude (MW) of ``x``'s content in [lo, hi] Hz: sqrt(2 x band energy) of the one-sided
+    Hann-windowed density `spectrum.spectrum` gives, so a sine of amplitude A inside the band reads A."""
+    f, psd = spectrum(np.arange(len(x)) * dt, np.asarray(x, dtype=float))
+    return math.sqrt(2.0 * band_energy(f, psd, lo, hi))
+
+
+def resolvable(band: dict, dt: float, n: int) -> str | None:
+    """Why ``band`` cannot be measured on a window of ``n`` samples at ``dt`` s, or None when it can: the
+    frequency resolution 1/T must be at most half the clearance and the upper edge below Nyquist."""
+    df, half = 1.0 / (n * dt), band["clearance_hz"] / 2.0
+    if df > half:
+        return f"the window's frequency resolution {df:g} Hz is coarser than half the clearance ({half:g} Hz)"
+    return shapeable(band, dt)
+
+
+def torsional_rows(windows: list[SmoothedWindow], bands: list[dict], *, shaped: bool) -> list[dict]:
+    """Per band, the worst over ``windows`` of its amplitude at the load (``before_mw``) and the PoC
+    (``after_mw``) against ``limit_mw``, and its ``state``:
+
+    * ``emt``: a sub-synchronous series resonance lies within the clearance (``band["emt"]``): EMT study needed;
+    * ``not_evaluated``: no limit can be read (``basis`` ``no_row``) or a window cannot resolve the band
+      (`resolvable`); never clear;
+    * ``pass``: no limit (UIF 0), or the load alone is within it;
+    * ``pass_shaped``: the load exceeds it and the PoC is within it;
+    * ``fail``: the PoC exceeds it (``NOT_SHAPED`` or ``STILL_ABOVE``).
+    """
+    rows = []
+    for band in bands:
+        row = {k: band.get(k) for k in ("machine", "mode_hz", "f_lo_hz", "f_hi_hz", "clearance_hz", "limit_mw",
+                                        "basis", "eps_pu", "emt", "assumed")}
+        row.update(before_mw=None, after_mw=None, reason=band.get("note") or "")
+        why = next((r for w in windows if (r := resolvable(band, w.resolution_s, len(w.load_mw)))), None)
+        if band.get("emt"):
+            row["state"] = "emt"
+        elif band.get("basis") == "no_row":
+            row["state"] = "not_evaluated"
+        elif why is not None:
+            row.update(state="not_evaluated", reason=why)
+        else:
+            lo, hi = band["f_lo_hz"], band["f_hi_hz"]
+            row["before_mw"] = max(band_amplitude(w.load_mw, w.resolution_s, lo, hi) for w in windows)
+            row["after_mw"] = max(band_amplitude(w.poc_mw, w.resolution_s, lo, hi) for w in windows)
+            limit = band.get("limit_mw")
+            if limit is None or row["before_mw"] <= limit:
+                row["state"] = "pass"
+            elif row["after_mw"] <= limit:
+                row["state"] = "pass_shaped"
+            else:
+                row.update(state="fail", reason=STILL_ABOVE if shaped else NOT_SHAPED)
+        rows.append(row)
+    return rows
 
 
 # -- requirements -----------------------------------------------------------------------------------------------

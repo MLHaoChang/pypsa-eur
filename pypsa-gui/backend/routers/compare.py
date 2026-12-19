@@ -483,7 +483,7 @@ from services.compare.support import (  # noqa: F401
     _to_pv_dict,
 )
 from services.solver_service import SolverConfig
-from services.solver.load_smoothing_store import project_floors
+from services.solver.load_smoothing_store import project_floors, project_torsional
 from services.profile_gen.apply import config_commercial
 from routers.results import _result_df
 
@@ -799,6 +799,12 @@ def post_intent_comparison(
         inputs["simulated_floors"] = project_floors(
             project.directory, network, inputs.get("ramp_mw_per_min"),
             timezone=config_commercial(config).get("timezone") or None)
+        # DC study-chain 08: the torsional bands against the current smoothing run; absent without bands.
+        torsional = project_torsional(
+            project.directory, network, inputs.get("ramp_mw_per_min"),
+            timezone=config_commercial(config).get("timezone") or None)
+        if torsional is not None:
+            inputs["torsional"] = torsional
         # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
         # target); read by the table only, never by a solve or the fingerprint below.
         # The digest first: a project edit between the two reads then shows as out of date, never as current.

@@ -99,9 +99,12 @@ def for_run(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings, bool]:
 def _encode(
     load: HiresLoadSettings, smoothing: SmoothingSettings, assumed: bool
 ) -> dict:
+    smooth = smoothing.model_dump(mode="json")
+    if smooth["torsional_shaping"] is True:  # DC 08: the default stays unstored, so stored blocks keep their bytes
+        del smooth["torsional_shaping"]
     return {
         "load": load.model_dump(mode="json"),
-        "smoothing": smoothing.model_dump(mode="json"),
+        "smoothing": smooth,
         "assumed": assumed,
     }
 
@@ -148,6 +151,15 @@ def _bounds(model) -> dict:
     return out
 
 
+#: Settings the Expert form does not list yet (DC study-chain 08: ``torsional_shaping`` gets its toggle with the
+#: band table in the UI follow-up); the stored block may still carry them, and an omitted one reads its default.
+FORM_HIDDEN = frozenset({"torsional_shaping"})
+
+
+def _shown(d: dict) -> dict:
+    return {k: v for k, v in d.items() if k not in FORM_HIDDEN}
+
+
 def settings_view(project_dir, spec) -> dict:
     """What the Expert form reads: the effective settings (``assumed`` while they are the seed-1 defaults, nothing
     stored), the revision to save against, the defaults, each field's bounds, and the spec's workload terms (read
@@ -159,7 +171,7 @@ def settings_view(project_dir, spec) -> dict:
     return {
         "revision": revision(block),
         "load": eff[0].model_dump(mode="json") if eff else None,
-        "smoothing": eff[1].model_dump(mode="json") if eff else None,
+        "smoothing": _shown(eff[1].model_dump(mode="json")) if eff else None,
         "assumed": bool(eff and eff[2]),
         "stored_invalid": eff is None,
         "stored": None
@@ -174,11 +186,11 @@ def settings_view(project_dir, spec) -> dict:
                 for k, f in HiresLoadSettings.model_fields.items()
                 if not f.is_required()
             },
-            "smoothing": SmoothingSettings().model_dump(mode="json"),
+            "smoothing": _shown(SmoothingSettings().model_dump(mode="json")),
         },
         "bounds": {
             "load": _bounds(HiresLoadSettings),
-            "smoothing": _bounds(SmoothingSettings),
+            "smoothing": _shown(_bounds(SmoothingSettings)),
         },
         "workload": None
         if spec is None

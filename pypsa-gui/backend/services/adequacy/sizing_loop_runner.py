@@ -27,6 +27,7 @@ Wires `services.adequacy.sizing_loop.run_sizing_loop` to real solves and the for
     against the worst hour's need; a shortfall raises the PQ margin;
   - escr: (S_sc + credit x GFM MVA) / P_n; a shortfall raises the GFM floor, or is unresolved without a GFM store;
   - smoothing: sum P_sm and E_sm against the AS-03 floors of the envelope (`floors_from_envelope`);
+  - torsional (DC study-chain 08, only when the campus gives torsional bands): `_torsional`;
   - pst: gridspine's analytic Pst on the AS-04 voltage-form step with the Q_dyn the steady need leaves
     (`campus_reactive.statcom_split`), S_sc,min = S_k'' / c; a breach tightens the Pst row
     (`sizing_cuts.tightened_pst_rhs`);
@@ -319,6 +320,9 @@ class SizingInputs:
     #: `run_frontier_sweep(ram_rows=)` takes them). The firm-floor row's `k` raises `firm_power_k` for every
     #: solve (`coupling.with_ram_k`), never lowers it. Empty: the config's own k alone.
     ram_rows: tuple = ()
+    #: DC study-chain 08: the campus's torsional bands against the current smoothing run
+    #: (`load_smoothing_store.project_torsional`); None: the campus gives no bands, and no ``torsional`` check runs.
+    torsional: dict | None = None
 
     def __post_init__(self):
         if self.xr is None:
@@ -860,6 +864,62 @@ def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
                   note=xr_note(inp))
 
 
+TORSIONAL_SOURCE = "SSTI UIF screen and sub-synchronous scan"
+EMT_STUDY = "EMT study needed"
+
+
+def _band_name(r: dict) -> str:
+    return f"{r['machine']} {r['mode_hz']:g} Hz ({r['f_lo_hz']:g}-{r['f_hi_hz']:g} Hz)"
+
+
+def _torsional(n, inp, sizes) -> dict | None:
+    """DC study-chain 08: the torsional bands against the current smoothing run (`load_smoothing.torsional_rows`).
+
+    * no current run, or bands that cannot be read: not evaluated (``skipped``, named in the verdict), never a
+      pass and never a cut;
+    * a band within a sub-synchronous resonance's clearance: "EMT study needed", lever none;
+    * a band whose PoC still exceeds its limit (shaping off, or the ramp limiter putting it back): lever none;
+    * a band the shaping brings within its limit: the shaped run's power requirement against the solved P_sm. It
+      is the whole smoothing slice b = L - PoC with the band-stop in, the value the ``smoothing`` check already
+      takes as its simulated floor, so the cut is the same key ``p_floor_mw`` merged by max, never added to it;
+      reserve and dispatch headroom compose with P_sm as before (`envelope_floors`, the headroom row);
+    * a band not resolved by the windows: not evaluated.
+    A result resting on an assumed eps says so ("pass (assumed eps)"), and so does the cut's ``source``.
+    """
+    t = inp.torsional
+    if t is None:
+        return None
+    if t.get("state") != "current":
+        return _check("torsional", True, skipped=True, verdict="not_evaluated",
+                      note=f"not evaluated: {t.get('reason') or 'no current smoothing run'}")
+    rows = t["rows"]
+    by = {s: [r for r in rows if r["state"] == s] for s in ("emt", "fail", "pass_shaped", "not_evaluated")}
+    shown = {"bands": rows}
+    if by["emt"]:
+        return _check("torsional", False, lever="none", verdict=EMT_STUDY, **shown,
+                      note=f"{EMT_STUDY}: " + ", ".join(_band_name(r) for r in by["emt"]))
+    if by["fail"]:
+        return _check("torsional", False, lever="none", verdict="fail", **shown,
+                      note="; ".join(f"{_band_name(r)}: {r['reason']}" for r in by["fail"]))
+    assumed = any("eps" in (r.get("assumed") or []) for r in rows if r["state"] in ("pass", "pass_shaped"))
+    shaped = by["pass_shaped"]
+    need = float(t["power_floor_mw"]) if shaped else 0.0
+    if shaped and sizes["p_sm"] < need - 1e-6:
+        if not _flagged(n.stores, "smoothing_tier"):
+            return _check("torsional", False, lever="none", verdict="fail", value=sizes["p_sm"], limit=need,
+                          note="no store is flagged smoothing_tier", **shown)
+        source = (f"{TORSIONAL_SOURCE}, band(s) " + ", ".join(_band_name(r) for r in shaped)
+                  + ("; assumed eps" if assumed else ""))
+        return _check("torsional", False, cut={"p_floor_mw": need}, value=sizes["p_sm"], limit=need,
+                      verdict="fail", source=source, **shown)
+    if by["not_evaluated"]:
+        return _check("torsional", True, skipped=True, verdict="not_evaluated", **shown,
+                      note="not evaluated: " + "; ".join(f"{_band_name(r)}: {r['reason']}"
+                                                         for r in by["not_evaluated"]))
+    return _check("torsional", True, value=sizes["p_sm"], limit=need, **shown,
+                  verdict="pass (assumed eps)" if assumed else "pass")
+
+
 def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
     """The forward pass on the solved, fixed capacities of `result["network"]`."""
     n, sizes = result["network"], result["sizes"]
@@ -877,6 +937,9 @@ def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
     bess = _bess_check(n, inp, state, sizes)
     if bess is not None:
         checks.append(bess)
+    torsional = _torsional(n, inp, sizes)
+    if torsional is not None:
+        checks.append(torsional)
     return checks
 
 
