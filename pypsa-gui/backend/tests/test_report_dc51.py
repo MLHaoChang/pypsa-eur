@@ -152,7 +152,7 @@ def test_a_line_with_an_unaudited_number_is_left_out_and_a_verified_one_stays():
     assert "could not verify" in " ".join(C.study_recommendations_disclosures(out))
 
 
-def test_the_template_reports_pass_the_deliverable_check_except_the_concentrator_formula():
+def test_the_template_reports_pass_the_deliverable_check():
     import project_templates.eh_templates as T
 
     assert T.TEMPLATE_META
@@ -165,11 +165,8 @@ def test_the_template_reports_pass_the_deliverable_check_except_the_concentrator
             template_ledger=meta,
         )
         found[tid] = [(f.section_id, f.kind) for f in D.check(_doc(ev))]
-    # The concentrator template's ledger prints a comminution formula (a different domain from the
-    # datacenter study chain); the check flags it by design. Every other template passes.
-    assert {t: f for t, f in found.items() if f} == {
-        "eh_concentrator_staged": [("template_ledger", "a formula")]
-    }
+    # Every shipped template passes, so the next formula in template data fails here, not in a user's export.
+    assert {t: f for t, f in found.items() if f} == {}
     assert any(t.startswith("eh_datacenter") for t in found)
 
 
