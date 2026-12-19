@@ -17,7 +17,7 @@ import uuid
 from types import SimpleNamespace
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from sqlalchemy.orm import Session as DBSession
 
@@ -26,7 +26,13 @@ from db.session import get_db
 from deps import optional_user
 from models.commercial import PriceSeriesRef
 from routers.deps import AuthorizedProject, ProjectAccessDep
-from services import app_secrets, library_acl, market_prices, project_write_gate
+from services import (
+    app_secrets,
+    caiso_oasis,
+    library_acl,
+    market_prices,
+    project_write_gate,
+)
 from services.library import series_store
 
 router = APIRouter()
@@ -275,4 +281,92 @@ def post_day_ahead(
         fetched=fetched,
         resolution=day.resolution if body.native else None,
         held=day.held if body.native else False,
+    )
+
+
+# ── CAISO OASIS LMP (LG-11 slice 2): the user's own download ────────────────
+
+
+class CaisoOut(BaseModel):
+    ref: PriceSeriesRef
+    market: str
+    node: str
+    fetched: str
+    resolution: str
+    first: str
+    last: str
+    rows: int
+
+
+async def _capped_body(request: Request) -> bytes:
+    """The raw request body, refused as soon as it passes `caiso_oasis.MAX_BODY`
+    (the declared length is only a first look; the stream is what is counted)."""
+    cap = caiso_oasis.MAX_BODY
+    too_big = HTTPException(
+        413,
+        {
+            "kind": "caiso_body_too_large",
+            "message": f"The upload is larger than {cap // (1024 * 1024)} MB.",
+        },
+    )
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > cap:
+        raise too_big
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > cap:
+            raise too_big
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@project_router.post("/{name}/market-prices/caiso-oasis", response_model=CaisoOut)
+def post_caiso_oasis(
+    market: str,
+    node: str,
+    fetched: str | None = None,
+    project: AuthorizedProject = ProjectAccessDep,
+    body: bytes = Depends(_capped_body),
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> CaisoOut:
+    """Parse the user's own OASIS LMP download (the raw CSV, or the one-CSV zip,
+    as the request body) into the Library: DAM as a day-ahead price, RTM as
+    `other`. Nothing is fetched from CAISO. Check-only lock, like day-ahead."""
+    from routers.projects import _check_project_lock
+
+    lock = _lock_target(project)
+    if lock is not None:
+        _check_project_lock(db, lock, user)
+    _library_org(db, user, project)
+    _require_project_writer(db, user, project)
+    try:
+        when = caiso_oasis.check_fetched(fetched)
+        day = caiso_oasis.parse_lmp(body, market=market, node=node)
+    except caiso_oasis.CaisoOasisError as exc:
+        raise HTTPException(
+            400 if exc.kind == "caiso_bad_request" else 422,
+            {"kind": exc.kind, "message": exc.message},
+        ) from exc
+    # A role or lock may have changed while the file was read: check again.
+    org = _library_org(db, user, project)
+    if lock is not None:
+        _check_project_lock(db, lock, user)
+    try:
+        project_write_gate.check_requester(user.id, project.uuid)
+    except project_write_gate.RequesterViewOnly:
+        raise project_write_gate.refusal() from None
+    ref = caiso_oasis.store(db, org, day, when, created_by=user.id)
+    lo, hi = day.series.index[0], day.series.index[-1]
+    return CaisoOut(
+        ref=ref,
+        market=day.market,
+        node=day.node,
+        fetched=when,
+        resolution=day.resolution,
+        first=lo.strftime("%Y-%m-%dT%H:%MZ"),
+        last=hi.strftime("%Y-%m-%dT%H:%MZ"),
+        rows=len(day.series),
     )

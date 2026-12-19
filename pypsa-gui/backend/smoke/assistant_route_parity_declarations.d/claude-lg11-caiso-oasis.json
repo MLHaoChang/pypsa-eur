@@ -1,0 +1,10 @@
+{
+ "limitations": [
+  {
+   "method": "POST",
+   "path": "/api/projects/{name}/market-prices/caiso-oasis",
+   "reason": "ui-pointer",
+   "decision": "SCU06-CHAT-1"
+  }
+ ]
+}
