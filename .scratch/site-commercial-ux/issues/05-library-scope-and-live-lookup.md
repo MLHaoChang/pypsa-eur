@@ -121,3 +121,7 @@ PR4b2 (`services/library/live_fetch_budget.py`, migration 0018) builds §10 and 
 - **C8:** an org refusal names when enough room frees for that hop.
 
 PR4c still wires nothing until PR4b2 merges and finding (2) closes with the owner.
+
+### 2026-12-19 L4 PR4b2: for PR4c, no-org fetches (Security and GK B (106) at #2942 review)
+
+The budget refuses every reservation with no org id (`state_unreadable`), so a local-mode fetch with `org_id=None` is always refused. If PR4c wants local mode to fetch, it keys the budget on a server-side install key, never on anything the caller supplies. PR4b2 also leaves for PR4c: auditing a failed budget release (today only logged; it only over-counts), and the "budget left" read for the confirmation card.
