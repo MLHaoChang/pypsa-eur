@@ -602,3 +602,43 @@ def test_the_shared_key_table_is_every_adapters_binding_keys():
 def test_the_served_binding_has_exactly_the_tables_keys(client, solved, tab):
     table = json.loads(TABLE.read_text())["tabs"]
     assert sorted(_get(client, tab).json()["binding"]) == sorted(table[tab])
+
+
+# ── S8 survivors: the digest's fingerprint, a modes 204, the FMEA read ref ──
+
+
+@pytest.mark.parametrize("tab", ["summary", "lostload"])
+def test_an_input_edited_on_the_same_network_mid_read_is_refused_409(
+    client, solved, monkeypatch, tab
+):
+    # The network object stays; only its input fingerprint moves.
+    original = results.get_adequacy
+
+    def read(*args):
+        out = original(*args)
+        _input_edit(solved)
+        return out
+
+    monkeypatch.setattr(results, "get_adequacy", read)
+    response = _get(client, tab)
+    assert response.status_code == 409
+    assert response.json()["detail"]["error_kind"] == f"{tab}_run_changed"
+
+
+def test_a_modes_204_serves_no_modes_and_the_worksheet(client, solved, monkeypatch):
+    _edit_worksheet([MANUAL])
+    monkeypatch.setattr(results, "get_fmea_modes", lambda: Response(status_code=204))
+    body = _get(client, "fmea").json()
+    assert body["data"]["fmea_modes"] is None
+    assert body["binding"]["fmea_modes_sha256"] == _sha(None)
+    assert (
+        body["data"]["worksheet"]["manual_rows"][0]["criticality_eur_per_year"] == 6.0e4
+    )
+
+
+@pytest.mark.parametrize(
+    "result",
+    [None, [], {"source": "live", "x": 1}, {"per_mode": [], "source": "other"}],
+)
+def test_the_fmea_read_ref_claims_only_a_modes_payload(result):
+    assert displayed_adapters.ADAPTERS["fmea"].read_ref(result) is None

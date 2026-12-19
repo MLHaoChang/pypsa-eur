@@ -462,15 +462,8 @@ def _read_part(read):
     return out, "shown"
 
 
-# The Summary tab's parts (SummaryTab.tsx), each its route's default call.
-SUMMARY_PARTS = (
-    "statistics",
-    "cost_breakdown",
-    "emissions",
-    "lost_load",
-    "reserve_margin",
-    "adequacy",
-)
+# The Summary tab's parts are `harness.displayed_adapters.SUMMARY_PARTS`; the
+# test pins `summary_view`'s reads to them, in order.
 # With none of these the tab shows "No results yet".
 _SUMMARY_SOLVED = ("statistics", "cost_breakdown", "emissions")
 
@@ -486,8 +479,16 @@ def summary_view() -> dict:
     from harness.durable import network_guard
     from routers import results
 
+    # The statistics' own 204 answer is kept, so the view's 204 carries its
+    # results state without a read outside the run check (GK B S4).
+    statistics_answer: list = []
+
+    def statistics():
+        statistics_answer.append(results.get_statistics())
+        return statistics_answer[-1]
+
     reads = {
-        "statistics": results.get_statistics,
+        "statistics": statistics,
         "cost_breakdown": results.get_cost_breakdown,
         "emissions": lambda: results.get_emissions("lopf"),
         "lost_load": lambda: results.get_lost_load(None, None),
@@ -501,7 +502,7 @@ def summary_view() -> dict:
             parts[part], states[part] = _read_part(read)
         _same_run("summary", before, _run_digest())
         if all(states[k] == "not_run" for k in _SUMMARY_SOLVED):
-            return _unavailable(results.get_statistics())
+            return _unavailable(statistics_answer[-1])
         return _bound(
             "summary",
             parts,
@@ -540,8 +541,9 @@ def lostload_view(window_from=None, window_to=None) -> dict:
 
     _window(window_from, window_to)
     with network_guard():
-        _in_axis(window_from, window_to)
         before = _run_digest()
+        # Checked against the run the digest names (GK B S4).
+        _in_axis(window_from, window_to)
         lost_load = results.get_lost_load(window_from, window_to)
         adequacy, adequacy_state = _read_part(results.get_adequacy)
         _same_run("lostload", before, _run_digest())
