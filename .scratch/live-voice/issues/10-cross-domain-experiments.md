@@ -76,13 +76,14 @@ Was: `needs-triage (owner decision SH-FOLD-1, 2026-10-28): the resumable task ad
 Inventory from master 62447809: no chat tool recalculates commercial outputs on
 an isolated copy.
 - `run_investment_case` / `run_business_case` act on the live project or a Guided
-  study run (`routers/results.py:3101`, `:3119`); a case would change the baseline.
+  study run (chat tools `services/chat_tools.py:2994`, `:3942`; route `routers/results.py:3102`,
+  run selector `_ic_run` at `:2906`); a case would change the baseline.
 - `run_sensitivity_sweep` forks `solver_config` (commercial and finance carried,
   `services/workflow_tools.py:1096`) but its cases take network `_ATTRIBUTES` only
   (`:1099`); finance enters the solve fingerprint as currency only (`:666-684`).
 - The isolated IC sensitivity runner (`services/ic_sensitivity.py`, typed drivers in
   `services/finance/sensitivity.py:40-139`) is "Not reachable from chat"
-  (`routers/results.py:3196`) and writes no run evidence (`ic_sensitivity.py:15-17`).
+  (`routers/results.py:3196`) and writes no run evidence (`ic_sensitivity.py:17-18`).
 
 GK B (108) chose option C for PR1: a commercial plan, or a commercial/finance/
 business_case target beside supported ones, refuses `prepare_experiment`,
