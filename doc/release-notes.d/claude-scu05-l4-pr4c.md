@@ -1,1 +1,1 @@
-* Feat(pypsa-gui): Live fetch (fixture hosts only) drops the free-text template parameter type, so no typed text reaches a fetched URL or the audit log; it adds the chat tool, confirmation card and admin switches.
+* Feat(pypsa-gui): Live fetch (fixture hosts only) drops the free-text template parameter type, so no typed text reaches a fetched URL or the audit log; it adds the `live_fetch_tariff` chat tool with a confirmation card in every mode. The admin switches and the card UI follow in later releases.

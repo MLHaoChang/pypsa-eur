@@ -427,9 +427,10 @@ class _Tables(HTMLParser):
         self.cell: list[str] | None = None
         self.skip = 0
         self.links: list[str] = []
+        self.links_over = 0  # valid hrefs past LINKS_MAX, each occurrence (audited)
 
     def handle_starttag(self, tag, attrs):
-        if tag == "a" and len(self.links) < LINKS_MAX:
+        if tag == "a":
             href = next((v for k, v in attrs if k == "href" and v), None)
             if (
                 href
@@ -438,7 +439,10 @@ class _Tables(HTMLParser):
                 and href.isprintable()
                 and href not in self.links
             ):
-                self.links.append(href)
+                if len(self.links) < LINKS_MAX:
+                    self.links.append(href)
+                else:
+                    self.links_over += 1
         if tag in ("script", "style"):
             self.skip += 1
         elif tag == "table":
@@ -655,9 +659,10 @@ def extract(document: bytes, fmt: str, profile: TariffProfile) -> dict[str, Any]
     Raises `ParseLimit` or `ParseFailed` for the whole document."""
     check_input(document, fmt)
     links: list[str] = []
+    links_dropped = 0
     if fmt == "html":
         page = _html_tables(document)
-        rows, links = page.rows, page.links
+        rows, links, links_dropped = page.rows, page.links, page.links_over
     else:
         rows = _READERS[fmt](document)
     rules = {_norm_label(r.label): r for r in profile.rules}
@@ -794,6 +799,7 @@ def extract(document: bytes, fmt: str, profile: TariffProfile) -> dict[str, Any]
         "refused": refused,
         "meta": meta,
         "links": links,
+        "links_dropped": links_dropped,
     }
 
 

@@ -96,10 +96,13 @@ CARD_ONLY_TOOLS: frozenset[str] = frozenset({"site_scene_apply", "confirm_unreco
 # their card; no policy, task, brief or run envelope applies one.
 # DC chain 38 (GK B (95) B2): the study basis is the user's choice, like a price;
 # no policy, task, brief or run envelope sets a criterion or the boundary.
+# SCU 05 L4 PR4c1 (GK B (106) Q1): every live fetch is the user's own card, in every
+# mode; no auto-approve tier or run envelope approves one.
 ALWAYS_CARD_TOOLS: frozenset[str] = frozenset({"propose_memory", "set_business_case_lines",
                                                "apply_business_case_preset",
                                                "set_study_criterion", "reset_study_criterion",
-                                               "set_study_boundary"})
+                                               "set_study_boundary",
+                                               "live_fetch_tariff"})
 
 # Per-tier auto-approve policy (#18). A comma-separated list of safety tiers
 # (intersected with DESTRUCTIVE_TIERS — only destructive/execution tiers are

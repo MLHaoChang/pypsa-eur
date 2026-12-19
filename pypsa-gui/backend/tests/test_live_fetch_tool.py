@@ -806,3 +806,260 @@ def test_the_parent_link_bounds_exactly(links_, fmt, ok):
     else:
         with pytest.raises(ValidationError):
             S._Result.model_validate(doc)
+
+
+# --- security review: a card in every mode (GK B (106) Q1) --------------------------
+
+
+def test_live_fetch_is_in_always_card_tools():
+    # Q1: the tool is listed with the tools no tier or envelope approves.
+    from harness import confirm
+
+    assert T.TOOL in confirm.ALWAYS_CARD_TOOLS
+
+
+@pytest.mark.parametrize("grant", ["auto_tier", "envelope"])
+def test_no_auto_approve_tier_or_run_envelope_skips_the_card(tool, monkeypatch, grant):
+    # Q1: an auto-approved execution tier or a granted envelope still shows the card.
+    from harness import confirm
+    from services import run_envelope
+
+    if grant == "auto_tier":
+        monkeypatch.setattr(confirm, "AUTO_APPROVE_TIERS", frozenset({"execution"}))
+    else:
+        monkeypatch.setattr(run_envelope, "admit", lambda *a, **k: "admitted")
+    tool.server.route(REG, COUNTRY_PATH, response(page(), "text/html"))
+    before = len(rows(tool.live, decision="attempt"))
+    frames, collector = _dispatch(tool.session, COUNTRY, decision="deny")
+    (card,) = [d for e, d in frames if e == "tool_pending_confirmation"]
+    assert card["fetch_card"]["host"] == "tariffs.fixture.test"
+    assert collector[-1]["is_error"] is True
+    assert len(rows(tool.live, decision="attempt")) == before
+
+
+# --- security review: link ids per scope ----------------------------------------------
+
+
+def test_link_store_evicts_a_scopes_own_oldest_first(monkeypatch):
+    # A busy chat drops its own oldest ids, never another chat's; the cap itself fits.
+    monkeypatch.setattr(links, "MAX_PER_SCOPE", 3)
+    store = links.LinkStore(clock=lambda: 0.0)
+    a, b = ("chat-a", "user", "org"), ("chat-b", "user", "org")
+    kw = dict(
+        url="https://h.test/a", host_id="h", host="h.test", operator="o", path="/a"
+    )
+    mine = [store.issue(a, **kw) for _ in range(3)]
+    other = store.issue(b, **kw)
+    assert all(store.peek(i, a) is not None for i in mine)  # exactly at the cap
+    newest = store.issue(a, **kw)
+    assert store.peek(mine[0], a) is None
+    assert all(store.peek(i, a) is not None for i in [*mine[1:], newest])
+    assert store.peek(other, b) is not None
+
+
+# --- security review: links past the page cap are counted and audited ----------------
+
+
+def _hrefs(n: int) -> str:
+    return "".join(f'<a href="/docs/n{i}.pdf">n</a>' for i in range(n))
+
+
+@pytest.mark.parametrize("extra, dropped", [(3, 3), (0, 0)], ids=["over", "at-cap"])
+def test_the_child_counts_valid_links_past_the_cap(extra, dropped):
+    # The dropped count is what the audit row reports; at the cap nothing is dropped.
+    from services.library import live_parse as L
+
+    out = L.extract(page(_hrefs(L.LINKS_MAX + extra)), "html", D.profile())
+    assert len(out["links"]) == L.LINKS_MAX and out["links_dropped"] == dropped
+
+
+def test_the_parent_refuses_dropped_links_below_the_cap():
+    # A child cannot claim dropped links while it returned fewer than the cap.
+    from pydantic import ValidationError
+
+    from services.library import live_parse as L
+    from services.library import live_parse_sandbox as S
+
+    meta = {
+        "operator": "O",
+        "timezone": "Europe/Berlin",
+        "price_basis": {"vat_included": False, "levies_included": False},
+        "format": "html",
+        "currency": "EUR",
+    }
+    doc = {"tariff": None, "values": [], "refused": [], "meta": meta}
+    with pytest.raises(ValidationError):
+        S._Result.model_validate({**doc, "links": ["/a"], "links_dropped": 1})
+    with pytest.raises(ValidationError):
+        S._Result.model_validate({**doc, "links": [], "links_dropped": -1})
+    full = [f"/n{i}" for i in range(L.LINKS_MAX)]
+    assert S._Result.model_validate({**doc, "links": full, "links_dropped": 3})
+
+
+@pytest.mark.parametrize("extra", [3, 0], ids=["over", "at-cap"])
+def test_dropped_links_write_one_cut_row_for_the_fetch(tool, extra):
+    # The audit names the fetch whose links were cut, and only when some were.
+    from services.library import live_parse as L
+
+    before = len(rows(tool.live, reason=T.LINKS_CAPPED))
+    _, out = _run(tool, body=page(_hrefs(L.LINKS_MAX + extra)))
+    cut = rows(tool.live, reason=T.LINKS_CAPPED)[before:]
+    if not extra:
+        assert cut == []
+        return
+    (row,) = cut
+    assert row.decision == "cut" and str(row.attempt_id) == out["fetch_id"]
+    assert row.detail.startswith("3 links")
+
+
+def test_a_failed_links_capped_audit_is_audit_failed(tool, monkeypatch):
+    # An unrecorded cut fails closed with the audit kind, never a silent result.
+    from services.library import live_parse as L
+
+    real = ledger.record
+
+    def broken(*a, **k):
+        if k.get("reason") == T.LINKS_CAPPED:
+            raise ledger.AuditFailed("x")
+        return real(*a, **k)
+
+    monkeypatch.setattr(ledger, "record", broken)
+    detail = _kind(lambda: _run(tool, body=page(_hrefs(L.LINKS_MAX + 1))))
+    assert detail["error_kind"] == ledger.AUDIT_FAILED
+
+
+# --- mutation killers ------------------------------------------------------------------
+
+
+def test_offered_is_off_without_an_active_org(tool):
+    # P4: local mode (no org) never offers the tool, even with the opt-in on.
+    tool.active.org_id = None
+    assert T.offered() is False
+
+
+@pytest.mark.parametrize(
+    "reason, status",
+    [
+        (budgets.BUDGET_EXHAUSTED, 429),
+        (budgets.RATE_LIMITED, 429),
+        (T.CARD_STALE, 409),
+        ("live_fetch_disabled", 409),
+    ],
+)
+def test_budget_refusals_are_429_and_others_409(reason, status):
+    # The loop reads 429 as "wait", 409 as "refused".
+    assert T._http(reason).status_code == status
+
+
+def test_an_unreadable_membership_is_no_membership(tool, monkeypatch):
+    # P2: a membership read that fails refuses, it never admits.
+    import db.models
+
+    monkeypatch.setattr(db.models, "OrgMembership", None)
+    assert _kind(lambda: T.card(COUNTRY))["error_kind"] == "live_fetch_disabled"
+    assert rows(tool.live, switch_key=T.KEY_NOT_MEMBER)
+
+
+def test_a_refusal_that_cannot_be_audited_is_audit_failed(tool, monkeypatch):
+    # An unrecorded refusal reports the audit failure, not its own reason.
+    def broken(*_a, **_k):
+        raise ledger.AuditFailed("x")
+
+    tool.active.org_id = None
+    monkeypatch.setattr(ledger, "record", broken)
+    assert _kind(lambda: T.card(COUNTRY))["error_kind"] == ledger.AUDIT_FAILED
+
+
+def test_a_template_call_without_params_is_not_a_params_type_refusal(tool):
+    # Omitted params are an empty object: the template says what is missing.
+    args = {"host_id": "fixture-regulator", "template_id": "country-page"}
+    _kind(lambda: T.card(args))
+    (row,) = rows(tool.live, decision="refused")[-1:]
+    assert row.detail != "params is not an object"
+
+
+def test_an_approval_without_a_binding_is_stale(tool):
+    # P1: a card with no binding is no approval (and no KeyError).
+    detail = _kind(lambda: T.require_current(COUNTRY, {"kind": "live_fetch"}))
+    assert detail["error_kind"] == T.CARD_STALE
+
+
+def test_an_empty_href_gets_no_link_id(tool):
+    # An empty href resolves to the page itself; it is no link.
+    ctx = T.context()
+    doc = SimpleNamespace(url=f"https://{REG}{COUNTRY_PATH}")
+    allow = T.policy.load_allowlist()
+    key = _fx.AUDIT_KEY.encode()
+    assert T._links(ctx, doc, ["", "#top"], allow, key) == []
+    assert len(T._links(ctx, doc, ["/docs/a.pdf"], allow, key)) == 1
+
+
+def test_a_payload_of_exactly_the_cap_is_not_truncated(tool, monkeypatch):
+    # P5: the cap is inclusive; only a longer payload loses parts.
+    _, out = _run(tool)
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", len(json.dumps(out)))
+    _, again = _run(tool)
+    assert len(json.dumps(again)) == T.RESULT_MAX_CHARS
+    assert again["truncated"] is False and again["values"] == out["values"]
+
+
+GRID = {
+    "host_id": "fixture-regulator",
+    "template_id": "grid-tariff",
+    "params": {"year": 2026, "grid": "lv", "q": "all"},
+}
+
+
+def test_card_and_result_hash_the_query_with_the_configured_key(tool):
+    # §8: the shown query is the HMAC under the deployment's key, never an empty key.
+    from urllib.parse import urlsplit
+
+    url = f"https://{REG}/tariffs/2026/lv.pdf?q=all"
+    tool.server.route(REG, "/tariffs/2026/lv.pdf?q=all", response(page(), "text/html"))
+
+    def shown(key):
+        parts = urlsplit(ledger.redact_url(url, key))
+        return f"{parts.path}?{parts.query}"
+
+    card = T.card(GRID)
+    T.require_current(GRID, card)
+    out = T.run(**GRID)
+    assert card["path"] == shown(_fx.AUDIT_KEY.encode()) != shown(b"")
+    assert out["source"]["path"] == f"<untrusted_data>{card['path']}</untrusted_data>"
+
+
+def test_every_audit_and_lookup_gets_the_configured_key(tool, monkeypatch):
+    # §8: refusals, host lookups and the cut row are keyed with the real audit key.
+    from services.library import live_parse as L
+
+    seen = []
+    for name in ("record", "load_org_hosts"):
+        real = getattr(ledger, name)
+
+        def spy(ctx, *a, _real=real, **k):
+            seen.append(
+                a[1]
+            )  # record(ctx, decision, key), load_org_hosts(ctx, allow, key)
+            return _real(ctx, *a, **k)
+
+        monkeypatch.setattr(ledger, name, spy)
+    _run(tool, body=page(_hrefs(L.LINKS_MAX + 1)))
+    tool.active.org_id = None
+    _kind(lambda: T.card(COUNTRY))
+    assert seen and set(seen) == {_fx.AUDIT_KEY.encode()}
+
+
+def test_the_result_names_its_source_in_full(tool):
+    # The user checks the result against the document: every source field is shown.
+    import hashlib
+
+    body = page()
+    _, out = _run(tool, body=body)
+    src = out["source"]
+    assert (src["host"], src["operator"], src["format"]) == (
+        "tariffs.fixture.test",
+        "Fixture regulator",
+        "html",
+    )
+    assert src["sha256"] == hashlib.sha256(body).hexdigest()
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", src["fetched_at"])

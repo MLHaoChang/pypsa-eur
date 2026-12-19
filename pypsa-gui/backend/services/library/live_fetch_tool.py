@@ -1,7 +1,7 @@
 """The live-fetch chat tool's server side (SCU 05 L4 PR4c1; plan §2, §9, §10).
 
 `live_fetch_tariff` fetches one allowlisted official document and returns the
-pure parser's output, never the document. Three entry points:
+pure parser's output, never the document. Four entry points:
 
 - `offered()`: whether the tool is offered to the model this turn. Off unless
   the deployment opt-in is on, the deployment is not suspended and the chat's
@@ -51,6 +51,8 @@ logger = logging.getLogger(__name__)
 TOOL = "live_fetch_tariff"
 CARD_STALE = "live_fetch_card_stale"
 LINK_REFUSED = "live_fetch_link_refused"
+# An audit reason only, never a tool error: valid links past the page cap get no id.
+LINKS_CAPPED = "live_fetch_links_capped"
 KEY_NO_ORG = "no_org"
 KEY_NOT_MEMBER = "not_org_member"
 KEY_NO_CHAT = "no_chat_turn"
@@ -449,7 +451,27 @@ def _links(ctx, doc: lf.Document, found, allow, key) -> list[dict]:
     return out
 
 
+def _audit_links_capped(ctx, doc: lf.Document, dropped: int, key: bytes) -> None:
+    """Security review: the count of links dropped past the page cap is audited."""
+    from services.library.live_parse import LINKS_MAX
+
+    try:
+        ledger.record(
+            ctx,
+            "cut",
+            key,
+            attempt_id=doc.attempt_id,
+            reason=LINKS_CAPPED,
+            detail=f"{dropped} hrefs past the {LINKS_MAX}-link page cap dropped",
+            sessions=SESSIONS,
+        )
+    except ledger.AuditFailed:
+        raise _http(ledger.AUDIT_FAILED) from None
+
+
 def _payload(ctx, doc, host, parsed, allow, key) -> dict:
+    if parsed.links_dropped:
+        _audit_links_capped(ctx, doc, parsed.links_dropped, key)
     items = {r.item_id for r in host.profile.rules}
     values = [
         {
