@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { marketPricesApi, type CaisoMarket, type CaisoResult } from '../../../api/marketPrices'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import { librarySeriesLabel } from '../../../plainNames'
 import { readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../../../utils/mutationGuard'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
@@ -16,15 +17,17 @@ function refusalText(e: unknown): string {
   const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
   let msg = ''
   let kind = ''
+  let columns: string[] = []
   if (typeof detail === 'string') msg = detail
   else if (detail && typeof detail === 'object') {
-    const d = detail as { message?: unknown; kind?: unknown }
+    const d = detail as { message?: unknown; kind?: unknown; columns?: unknown }
+    if (Array.isArray(d.columns)) columns = d.columns.filter((c): c is string => typeof c === 'string')
     if (typeof d.message === 'string') msg = d.message
     if (typeof d.kind === 'string') kind = d.kind
   }
   msg = msg.trim()
   if (kind === 'caiso_missing_column') {
-    const list = (/has no (.+?) column/i.exec(msg)?.[1] ?? '').split(/,\s*|\s+and\s+/).filter(Boolean)
+    const list = columns
     const what = list.length === 0 ? 'columns'
       : list.length === 1 ? `the ${list[0]} column`
       : list.length <= 3 ? `the ${list.join(', ')} columns`
@@ -157,7 +160,7 @@ function CaisoOasisForm() {
       {refusal && <p role="alert" className="text-danger" data-testid="caiso-refusal">{refusal}</p>}
       {landed && (
         <p role="status" className="text-success" data-testid="caiso-landed">
-          Stored as {landed.ref.id} v{landed.ref.version}: {landed.market === 'DAM' ? 'Day-ahead (DAM)' : 'Real-time (RTM)'}
+          Stored as {landed.label ? `${landed.label} (version ${landed.ref.version})` : librarySeriesLabel(landed.ref.id, landed.ref.version)}: {landed.market === 'DAM' ? 'Day-ahead (DAM)' : 'Real-time (RTM)'}
           {' '}· node {landed.node} · {landed.rows} prices, {landed.first} to {landed.last}
           {' '}· {resolutionWords(landed.resolution)} · downloaded {landed.fetched} · {MEANING[landed.market]}
         </p>

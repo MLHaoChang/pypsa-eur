@@ -102,6 +102,7 @@ def test_the_fetch_route_lands_the_series_and_remembers_the_zone(
     assert out.ref.id == "entsoe_da_DE-LU_2024" and out.source == "ENTSO-E day-ahead"
     assert (out.zone, out.year) == ("DE-LU", 2024) and len(out.fetched) == 10
     assert M.chosen_zone(tmp_path) == "DE-LU"
+    assert out.label == "DE-LU day-ahead 2024"
 
 
 @pytest.mark.parametrize(
