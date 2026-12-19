@@ -1,6 +1,6 @@
 {
   "alias_note": "PR #491 keys appear only as aliases (prior_source_ids). No PR #524 identifier exists on master; none is invented. Counts are never summed across the two.",
-  "audited_master": "8a7320a3711ef39bc8d0f58f25bb65b08c869214",
+  "audited_master": "e3cfcef63d30aa3d68006f6fb6d2c0fe3f557d1e",
   "clearances_without_a_research_record": [
     "EU-C02",
     "cost_dea_energy_transport",
@@ -601,10 +601,11 @@
       "links": [
         {
           "anchor": "pypsa-gui/backend/services/market_prices.py::def check_request(",
-          "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default.",
+          "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default. With native=true (LG-11) the published resolution is kept (a coarser source period's price is held per finer interval, never averaged; the source segments are stated) and an LG-03 manifest is bound; the user's own token, nothing shipped.",
           "status": "partial",
           "tests": [
-            "pypsa-gui/backend/tests/test_market_prices.py"
+            "pypsa-gui/backend/tests/test_market_prices.py",
+            "pypsa-gui/backend/tests/test_price_products.py"
           ]
         }
       ],

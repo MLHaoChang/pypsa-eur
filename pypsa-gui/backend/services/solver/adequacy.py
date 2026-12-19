@@ -1053,20 +1053,48 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
             "period_of": period_of, "periods": periods}
 
 
+class ReserveMarginError(ValueError):
+    """An input the reserve margin cannot read, refused by name (DC 20 follow-up b). A ``ValueError``,
+    so every caller that already shows the margin's ValueError by name shows this one too."""
+
+
 def active_mask(n, comp: str, P) -> pd.Series:
     """Activity mask for one component frame in period P. Masks BOTH
     sides: a fixed asset not yet built is not a constant either.
     Phase 12d: the mask itself is ``services.adequacy.activity.
     active_mask`` — the SAME call the engines make — so the margin and
-    the engines agree by construction; the all-True guard stays here
-    (E12 pins the delegation; the import is deliberately lazy)."""
+    the engines agree by construction (E12 pins the delegation; the import
+    is deliberately lazy).
+
+    One case is absorbed, checked up front rather than caught: a known
+    PyPSA component the network has no frame for has no assets, so its mask
+    is empty. A name PyPSA does not know, and a frame without an ``active``
+    column, are refused by name up front. What the engine and PyPSA raise for
+    an unknown period or a label that is not a period (``ValueError``,
+    ``TypeError``, ``KeyError``) is refused as ``ReserveMarginError``
+    naming the component and the period, never an all-True mask that would
+    credit a later vintage in an earlier period (DC 20 follow-up b, applying
+    GK A (60) A1). Any other exception is a bug and propagates as raised."""
+    from pypsa.components.types import component_types_df
+
+    if comp not in set(component_types_df["list_name"]):
+        raise ReserveMarginError(
+            f"reserve margin: {comp} is not a PyPSA component, so which are "
+            f"active in period {P} cannot be read")
     df = getattr(n, comp, None)
+    if df is None:
+        return pd.Series(dtype=bool)
+    if "active" not in df.columns:
+        raise ReserveMarginError(
+            f"reserve margin: cannot read which {comp} are active in period "
+            f"{P}: the {comp} table has no 'active' column")
+    from services.adequacy import activity as _activity
     try:
-        from services.adequacy import activity as _activity
         return _activity.active_mask(n, comp, P)
-    except Exception:
-        idx = df.index if df is not None else pd.Index([])
-        return pd.Series(True, index=idx, dtype=bool)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ReserveMarginError(
+            f"reserve margin: cannot read which {comp} are active in period "
+            f"{P}: {exc}") from exc
 
 
 def firm_walk(n, elec_buses: set[str]) -> list[dict]:

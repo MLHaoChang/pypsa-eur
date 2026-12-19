@@ -974,14 +974,23 @@ FIRM_POWER_PERIOD_KEYS = ("k", "loss_assumed_mw", "loss_built_mw", "forced_by_un
 def firm_power_facts(n, ram: dict | None) -> dict | None:
     """DC 20 follow-up (c): `{"ram", "periods"}`, the firm-power k the RAM record applied (`with_ram_k`'s
     `applied`) and, from the verdict round's solved copy `n`, each period's k and loss. None when neither a RAM
-    row nor the rule was in play; `periods` is None when no round solved or the rule was off."""
+    row nor the rule was in play; `periods` is None when no round solved or the rule was off, and then
+    `periods_reason` names which (GK A (61) nit on #2904); the key is absent whenever `periods` is read."""
     from services.solver import firm_power as _fp
 
     # A solve that hands back no network, or one without `meta` (a stub solve), recorded no facts.
     rec = _fp.finish(n) if isinstance(getattr(n, "meta", None), dict) else None
     if rec is None and ram is None:
         return None
-    periods = None if rec is None else {
+    if rec is None:
+        if n is None:
+            why = "no round solved"
+        elif not isinstance(getattr(n, "meta", None), dict):
+            why = "the verdict round's solve kept no solver meta"
+        else:
+            why = "the firm-power rule was off in the verdict round"
+        return {"ram": ram, "periods": None, "periods_reason": f"{why}, so no firm-power facts were read"}
+    periods = {
         str(P): {key: per[key] for key in FIRM_POWER_PERIOD_KEYS} for P, per in rec["periods"].items()}
     return {"ram": ram, "periods": periods}
 

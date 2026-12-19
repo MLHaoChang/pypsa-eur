@@ -68,6 +68,7 @@ import pandas as pd
 from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
                                           format_record, machine_records)
+from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
@@ -388,7 +389,7 @@ def dc_load_rows(campus) -> pd.DataFrame:
 
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
-                         variant=None, ratings=None) -> CampusBundle:
+                         variant=None, ratings=None, filter_branches=()) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -396,7 +397,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     pack, which then writes REPCA1, the psspy scripts and the citation;
     the bundle's own files do not change with them. ``ratings`` (a
     ``test_battery.PackRatings``, GC-28: the campus's declared plant
-    ratings) goes to both the PSS/E and the EMT pack."""
+    ratings) goes to both the PSS/E and the EMT pack. ``filter_branches``
+    (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
+    DC review 08) are RAW fixed shunts, fundamental only, listed in the
+    manifest; the EMT pack does not carry them."""
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     out.mkdir(parents=True, exist_ok=True)
@@ -405,7 +409,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     raw_campus = _split_combined_cycle(hour_campus)  # the EMT pack keeps the unit whole
     net = raw_campus.net
     f_hz = float(net.f_hz)
-    write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz)
+    write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
+              fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
 
     lines, drafted, gfm, omitted = [], [], [], []
     records = {"GENSAL": 0, "DEGOV1": 0, "SEXS": 0, "GENCLS": 0}
@@ -463,6 +468,9 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
                 "records": records, "gfm_units": sorted(gfm_df["unit_id"].unique().tolist()),
                 "omitted": [u for u, _ in omitted], "pending_verification": PENDING,
                 "event": {"kind": "islanding", "trip_machine": list(grid_id) if grid_id else None, "t_s": 0.0}}
+    if filter_branches:  # the key only with a chosen set, so other manifests are unchanged
+        manifest["harmonic_filter"] = {"raw_fixed_shunts": [b.name for b in filter_branches],
+                                       "basis": RAW_COMMENT, "emt_pack": FILTER_NOT_IN_EMT}
     manifest["psse_pack"] = psse
     raw_r_note = export_note(net, f"RAW branch R is {OPERATING_WRITTEN}; {PSSE_SPLIT}")
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes

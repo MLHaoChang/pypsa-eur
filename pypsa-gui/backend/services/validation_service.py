@@ -2453,8 +2453,15 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
             "period solved. Read the [PRM] log lines for the earlier ones.",
         ))
 
+    from services.solver.adequacy import ReserveMarginError
+
     try:
         facts = reserve_margin_facts(n, solver_config)
+    except ReserveMarginError as exc:
+        # Not a crashed diagnosis: the margin cannot read the network, and the
+        # solve would refuse the same way. Say so here, by name (DC 20 b).
+        issues.append(_err("reserve_margin_unreadable", "", "", str(exc)))
+        return issues
     except Exception:
         # A diagnosis that crashed must never block a run it cannot judge.
         return issues

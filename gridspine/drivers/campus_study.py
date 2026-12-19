@@ -702,7 +702,7 @@ def _cited_spec(run_dir, model_set, variant):
     return spec
 
 
-def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None) -> list:
+def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=()) -> list:
     """The PSS/E handoff of a ranked run (plan I8): one bundle per island
     critical hour (``island_hours``), or per ``hours`` given, under
     ``psse/``, each named ``p<period>_h<hour>``. Returns the bundles.
@@ -715,7 +715,9 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     declares none writes unrated packs, as before. The bundles are written aside and replace ``psse/``
     only once all are written, so a refusal keeps the previous tree and
     leaves no partial one, and a new call never mixes with an older one.
-    No hours: no ``psse/`` is written and an earlier one is left as it is."""
+    No hours: no ``psse/`` is written and an earlier one is left as it is.
+    ``filter_branches`` (the chosen harmonic filter set,
+    ``harmonic_filter_export.chosen_branches``) go to every bundle's RAW."""
     from gridspine.handoff.campus_bundle import export_campus_bundle
     from gridspine.static.frequency import LEDGER
 
@@ -742,7 +744,7 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
                 raise ContractError(f"the run has no hour {hour} in period {period}")
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
-                                                ratings=ratings))
+                                                ratings=ratings, filter_branches=filter_branches))
         if bundles:
             _swap_in(stage, out)
     finally:
@@ -2545,7 +2547,7 @@ def _dgs_spectra(campus: Campus, units: pd.DataFrame) -> tuple[dict, set, list]:
     return harmonics, converters, sorted(set(by_link) - matched)
 
 
-def powerfactory_campus(run_dir, hours=None) -> list:
+def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
     """The PowerFactory handoff of a ranked run: per island critical hour
     (``island_hours``), or per ``(period, hour)`` given, a directory
     ``powerfactory/<campus>_p<period>_h<hour>/`` with the network as DGS
@@ -2562,11 +2564,16 @@ def powerfactory_campus(run_dir, hours=None) -> list:
     non-finite value as null; its ``notes``, when there are any: ``DgsExport.notes``,
     e.g. the series capacitors a short-circuit run should bypass) — so
     ``readback.results.read_back`` compares a PowerFactory export of it
-    directly. Returns the directories."""
+    directly. Returns the directories. ``filter_branches`` (the chosen
+    harmonic filter set, ``harmonic_filter_export.chosen_branches``) are
+    ElmShnt filter rows in the DGS and fundamental shunts in the load flow,
+    so the read-back compares like with like; the manifest lists them under
+    ``harmonic_filter``."""
     import copy
 
     from gridspine.handoff import converter_controls as CC
     from gridspine.handoff.dgs_writer import HARMONIC_COLUMNS, NOT_WRITTEN_COLUMNS, PENDING_VERIFICATION, write_dgs
+    from gridspine.handoff.harmonic_filter_export import with_filter_shunts
     from gridspine.readback.results import DGS_NAMES_CSV
     from gridspine.static.campus_flow import apply_hour
     from gridspine.static.loadflow import run_lf
@@ -2590,13 +2597,13 @@ def powerfactory_campus(run_dir, hours=None) -> list:
         apply_hour(hour_campus, rows.reset_index(drop=True))
         net = hour_campus.net
         exp = write_dgs(net, out / f"{case}.dgs", title=f"{campus.name} p{period} h{hour}",
-                        harmonics=harmonics, converters=converters)
+                        harmonics=harmonics, converters=converters, filters=filter_branches)
         exp.names.to_csv(out / DGS_NAMES_CSV, index=False)
         sources = pd.concat([exp.harmonic_sources, extra], ignore_index=True) if len(extra) else exp.harmonic_sources
         sources.to_csv(out / HARMONIC_SOURCES_CSV, index=False)
         (out / CC.CSV).write_text(CC.to_csv(CC.with_dgs_names(CC.converter_controls(hour_campus), exp.names)),
                                   encoding="utf-8", newline="\n")
-        lf = run_lf(net)
+        lf = run_lf(with_filter_shunts(net, filter_branches))
         lf.bus.to_csv(out / "lf_bus.csv", index_label="bus")
         lf.branch_flow.to_csv(out / "lf_branch_flow.csv", index=False)
         manifest = {"case": case, "period": int(period), "hour": int(hour), "converged": bool(lf.converged),
@@ -2610,6 +2617,8 @@ def powerfactory_campus(run_dir, hours=None) -> list:
                     "pending_verification": [PENDING_VERIFICATION]}
         if exp.notes:  # only then, so a case without one keeps its bytes
             manifest["notes"] = list(exp.notes)
+        if filter_branches:  # likewise only with a chosen set
+            manifest["harmonic_filter"] = [b.name for b in filter_branches]
         _write_text_atomic(out / "manifest.json", json.dumps(manifest, indent=2) + "\n")
         out_dirs.append(out)
     return out_dirs

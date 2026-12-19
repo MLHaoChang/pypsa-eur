@@ -33,6 +33,17 @@ export interface IntentRow {
   /** The row's control-settings sheet: whether it passed and its flags; null when it has none (not converged). */
   sheet_ok?: boolean | null
   sheet_flags?: string[] | null
+  /** DC 20 (a): the loop's firm-power facts; absent when it had none. */
+  firm_power?: IntentFirmPower
+}
+
+/** `sizing_loop_runner.firm_power_facts`: the k a reliability (RAM) row applied, and each period's k and loss. */
+export interface IntentFirmPower {
+  ram: { ram_k: number | null; existing_k: number | null; firm_power_k: number | null; kept_existing: boolean } | null
+  periods: Record<string, {
+    k: number; loss_assumed_mw: number; loss_built_mw: number; forced_by_unbuilt_mw: number
+    solved_firm_mw: number; margin_after_trip_mw: number
+  }> | null
 }
 export interface IntentComparisonRequest {
   intents: IntentSpecIn[]
