@@ -609,9 +609,12 @@ def _reset_tenant_tables(_auth_db):
         # test whose record store it belongs to.
         # `memory_*` (assistant memory 02a): items are per user/org rows, and a
         # revision counter must not carry from one test into the next.
+        # `live_fetch_*` (SCU 05 L4): audit rows, org hosts and the deployment
+        # kill switch are per test.
         for table in ("project_locks", "project_memberships", "projects", "solve_jobs",
                       "library_items", "assurance_record_seq", "memory_item_versions",
-                      "memory_items", "memory_revisions"):
+                      "memory_items", "memory_revisions", "live_fetch_audit",
+                      "live_fetch_org_hosts", "live_fetch_settings"):
             conn.execute(text(f"DELETE FROM {table}"))
 
 @pytest.fixture(autouse=True)
