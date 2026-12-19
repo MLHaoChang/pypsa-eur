@@ -89,8 +89,8 @@ NO_UNIT_NOTE = (
     "no {group} battery in the network, so nothing is held against this requirement"
 )
 DERIVED_ROLE_NOTE = (
-    "load side by their smoothing_tier flag, no {column} set (issue 73): {names}; the adequacy Monte Carlo still "
-    "reads them as unset (issue 73b)"
+    "{names}: no {column} set, so load side by the smoothing_tier flag (issue 73); the adequacy Monte Carlo "
+    "still reads them as unset (issue 73b)"
 )
 UNSET_ROLE_NOTE = (
     "{count} solved split store(s) carry no battery role and count as generation side (an unset role takes "
@@ -600,8 +600,14 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
         "inverter_mva": _sum("held inverter_mva", (u.p_mw + u.s_x_mva for u in units))
         if units
         else None,
-        "strings": held_strings(backup, d.strings_floor, _solved_p(units) if units else 0.0,
-                                _solved_e(units) if units else 0.0) if load and backup is not None else None,
+        "strings": held_strings(
+            backup,
+            d.strings_floor,
+            _solved_p(units) if units else 0.0,
+            _solved_e(units) if units else 0.0,
+        )
+        if load and backup is not None
+        else None,
     }
     by_stage = {s["quantity"]: s for s in stages}
     quantities = {}
@@ -655,7 +661,9 @@ def size(units: Iterable[Unit], drivers: Drivers) -> dict:
     derived = [u.name for u in units if u.role_derived]
     notes = [UNSET_ROLE_NOTE.format(count=unset)] if unset else []
     if derived:
-        notes.append(DERIVED_ROLE_NOTE.format(column=bess_roles.COLUMN, names=", ".join(derived)))
+        notes.append(
+            DERIVED_ROLE_NOTE.format(column=bess_roles.COLUMN, names=", ".join(derived))
+        )
     return {
         "schema": SCHEMA,
         "site_metric": metric_ref(),
@@ -694,7 +702,10 @@ def held_strings(backup: dict, floor: int | None, p_mw: float, e_mwh: float) -> 
     if floor is None:
         return backup["strings"]
     covered = floor
-    for held, per in ((p_mw, backup["string_mw"]), (e_mwh, backup["e_usable_mwh_per_string"])):
+    for held, per in (
+        (p_mw, backup["string_mw"]),
+        (e_mwh, backup["e_usable_mwh_per_string"]),
+    ):
         if per > 0:
             covered = min(covered, int(math.floor(held / per + STRING_TOL)))
     return max(backup["strings"], covered)
@@ -706,10 +717,12 @@ def floor_cuts(table: Mapping) -> dict:
     out = {}
     for (group, key), cut in FLOOR_KEYS.items():
         if not table["groups"][group]["units"]:
-            continue                                # no store the LP could size: the table names the shortfall
+            continue  # no store the LP could size: the table names the shortfall
         q = table["groups"][group]["quantities"][key]
         if q["short"]:
-            out[cut] = strings_floor(q["value"]) if key == "strings" else float(q["value"])
+            out[cut] = (
+                strings_floor(q["value"]) if key == "strings" else float(q["value"])
+            )
     return out
 
 

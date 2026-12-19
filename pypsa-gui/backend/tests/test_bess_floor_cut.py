@@ -27,8 +27,14 @@ from tests.test_sizing_loop_runner import _config, _fingerprints, _inputs, _tiny
 pytestmark = pytest.mark.filterwarnings("ignore::FutureWarning")
 
 REL = StringReliability(q=0.02, mttr_hours=24.0, source="assumed")
-BACKUP = {"strings": 4, "strings_n": 3, "string_mw": 5.0, "p_mw": 20.0, "e_usable_mwh_per_string": 2.0,
-          "redundancy": "N+1"}
+BACKUP = {
+    "strings": 4,
+    "strings_n": 3,
+    "string_mw": 5.0,
+    "p_mw": 20.0,
+    "e_usable_mwh_per_string": 2.0,
+    "redundancy": "N+1",
+}
 FLOOR_KEYS = sorted(bfs.FLOOR_KEYS.values())
 
 
@@ -54,16 +60,19 @@ def test_each_bess_key_is_a_floor_and_a_lower_proposal_leaves_it(key):
 
 def test_the_lp_floors_and_the_table_keys_are_one_list():
     assert set(sc.BESS_FLOORS) | {"bess_load_strings"} == set(FLOOR_KEYS)
-    assert {(g, q) for g, q in sc.BESS_FLOORS.values()} == {gq for gq, k in bfs.FLOOR_KEYS.items()
-                                                            if k != "bess_load_strings"}
+    assert {(g, q) for g, q in sc.BESS_FLOORS.values()} == {
+        gq for gq, k in bfs.FLOOR_KEYS.items() if k != "bess_load_strings"
+    }
     assert all(bfs.FLOOR_KEYS[gq] == k for k, gq in sc.BESS_FLOORS.items())
 
 
 # ── T5: the string count rounds up, never down ─────────────────────────────────
 
 
-@pytest.mark.parametrize("value, strings", [(4, 4), (4.0, 4), (4.2, 5), (4.999, 5), (4 + 1e-12, 4),
-                                            (4 + 1e-6, 5), (0, 0)])
+@pytest.mark.parametrize(
+    "value, strings",
+    [(4, 4), (4.0, 4), (4.2, 5), (4.999, 5), (4 + 1e-12, 4), (4 + 1e-6, 5), (0, 0)],
+)
 def test_the_string_floor_rounds_up_by_hand(value, strings):
     assert bfs.strings_floor(value) == strings
 
@@ -71,10 +80,16 @@ def test_the_string_floor_rounds_up_by_hand(value, strings):
 def test_held_strings_count_only_whole_strings_the_plant_covers():
     # 5 MW and 2 MWh a string: 39.5 MW covers 7.9 strings, so 7 are held, never 8.
     assert bfs.held_strings(BACKUP, 9, 39.5, 100.0) == 7
-    assert bfs.held_strings(BACKUP, 9, 100.0, 15.0) == 7          # the energy binds: 7.5 strings
-    assert bfs.held_strings(BACKUP, 9, 45.0, 18.0) == 9           # covered: the floor
-    assert bfs.held_strings(BACKUP, 9, 10.0, 4.0) == 4            # never below the backup's own strings
-    assert bfs.held_strings(BACKUP, None, 100.0, 100.0) == 4      # no floor held: the backup's, as before
+    assert (
+        bfs.held_strings(BACKUP, 9, 100.0, 15.0) == 7
+    )  # the energy binds: 7.5 strings
+    assert bfs.held_strings(BACKUP, 9, 45.0, 18.0) == 9  # covered: the floor
+    assert (
+        bfs.held_strings(BACKUP, 9, 10.0, 4.0) == 4
+    )  # never below the backup's own strings
+    assert (
+        bfs.held_strings(BACKUP, None, 100.0, 100.0) == 4
+    )  # no floor held: the backup's, as before
 
 
 # ── floor_cuts: the requirement, never above it; only where a unit can be sized ──
@@ -90,17 +105,29 @@ def test_a_short_group_proposes_its_requirement_and_strings_round_up():
     q = t["groups"]["load_side"]["quantities"]
     cuts = bfs.floor_cuts(t)
     assert q["strings"]["short"] and cuts["bess_load_strings"] == q["strings"]["value"]
-    for key, quantity in (("bess_load_p_mw", "power_mw"), ("bess_load_e_mwh", "energy_mwh"),
-                          ("bess_load_mva", "inverter_mva")):
-        assert cuts[key] == q[quantity]["value"] > q[quantity]["held"]       # D6: never above the requirement
+    for key, quantity in (
+        ("bess_load_p_mw", "power_mw"),
+        ("bess_load_e_mwh", "energy_mwh"),
+        ("bess_load_mva", "inverter_mva"),
+    ):
+        assert (
+            cuts[key] == q[quantity]["value"] > q[quantity]["held"]
+        )  # D6: never above the requirement
     assert not any(k.startswith("bess_gen") for k in cuts)
 
 
 def test_no_shortfall_proposes_nothing_and_a_group_without_units_proposes_nothing():
-    assert bfs.floor_cuts(bfs.size([_load_unit(p=50.0, e=50.0)], Drivers(smoothing_power_mw=10.0))) == {}
+    assert (
+        bfs.floor_cuts(
+            bfs.size([_load_unit(p=50.0, e=50.0)], Drivers(smoothing_power_mw=10.0))
+        )
+        == {}
+    )
     # Backup strings with no load-side unit: short against nothing the LP sizes, so no cut.
-    t = bfs.size([Unit(name="g", role="generation_side", p_mw=5.0, e_nom_mwh=5.0)],
-                 Drivers(backup=BACKUP, availability_target=0.99999, string_reliability=REL))
+    t = bfs.size(
+        [Unit(name="g", role="generation_side", p_mw=5.0, e_nom_mwh=5.0)],
+        Drivers(backup=BACKUP, availability_target=0.99999, string_reliability=REL),
+    )
     assert t["groups"]["load_side"]["quantities"]["strings"]["short"]
     assert bfs.floor_cuts(t) == {}
 
@@ -108,7 +135,12 @@ def test_no_shortfall_proposes_nothing_and_a_group_without_units_proposes_nothin
 def test_d6_a_plant_at_the_floors_proposes_nothing_higher():
     """Stage 4's string lift depends only on the backup and the target; the duration floor and the reactive
     need read the held plant, so a plant at round 1's floors must not ask for more."""
-    d = Drivers(backup=BACKUP, availability_target=0.99999, string_reliability=REL, smoothing_power_mw=12.0)
+    d = Drivers(
+        backup=BACKUP,
+        availability_target=0.99999,
+        string_reliability=REL,
+        smoothing_power_mw=12.0,
+    )
     u1 = _load_unit(p=10.0, e=8.0, s_x_mva=2.0, min_hours=1.0)
     cuts = bfs.floor_cuts(bfs.size([u1], d))
     p, e = cuts["bess_load_p_mw"], cuts["bess_load_e_mwh"]
@@ -127,24 +159,41 @@ def _stores(**cols):
     return pd.DataFrame(cols, index=pd.Index(["a"], name="Store"))
 
 
-@pytest.mark.parametrize("role, tier, expected", [
-    ("", 1.0, ("load_side", bess_roles.DERIVED)),
-    ("", 0.0, ("", bess_roles.UNSET)),
-    ("generation_side", 0.0, ("generation_side", bess_roles.EXPLICIT)),
-    ("both", 1.0, ("both", bess_roles.EXPLICIT)),
-    ("load_side", 1.0, ("load_side", bess_roles.EXPLICIT)),
-])
-def test_store_role_explicit_wins_and_smoothing_tier_derives_load_side(role, tier, expected):
-    assert bess_roles.store_role_source(_stores(eh_bess_role=[role], smoothing_tier=[tier]), "a") == expected
+@pytest.mark.parametrize(
+    "role, tier, expected",
+    [
+        ("", 1.0, ("load_side", bess_roles.DERIVED)),
+        ("", 0.0, ("", bess_roles.UNSET)),
+        ("generation_side", 0.0, ("generation_side", bess_roles.EXPLICIT)),
+        ("both", 1.0, ("both", bess_roles.EXPLICIT)),
+        ("load_side", 1.0, ("load_side", bess_roles.EXPLICIT)),
+    ],
+)
+def test_store_role_explicit_wins_and_smoothing_tier_derives_load_side(
+    role, tier, expected
+):
+    assert (
+        bess_roles.store_role_source(
+            _stores(eh_bess_role=[role], smoothing_tier=[tier]), "a"
+        )
+        == expected
+    )
 
 
 def test_store_role_without_columns_is_unset():
-    assert bess_roles.store_role_source(_stores(e_nom=[1.0]), "a") == ("", bess_roles.UNSET)
+    assert bess_roles.store_role_source(_stores(e_nom=[1.0]), "a") == (
+        "",
+        bess_roles.UNSET,
+    )
 
 
 def test_d1_an_explicit_non_smoothing_role_on_a_smoothing_tier_store_is_refused_by_name():
-    with pytest.raises(ValueError, match=r"Store a: eh_bess_role = 'generation_side'.*smoothing_tier"):
-        bess_roles.store_role(_stores(eh_bess_role=["generation_side"], smoothing_tier=[1.0]), "a")
+    with pytest.raises(
+        ValueError, match=r"Store a: eh_bess_role = 'generation_side'.*smoothing_tier"
+    ):
+        bess_roles.store_role(
+            _stores(eh_bess_role=["generation_side"], smoothing_tier=[1.0]), "a"
+        )
 
 
 def _sizes_of(n):
@@ -157,26 +206,36 @@ def _sizes_of(n):
 
 def test_t4_the_table_puts_derived_stores_load_side_and_names_them():
     n = _tiny()
-    t = bfs.size(bfs.units_from_network(n, _sizes_of(n)), Drivers(smoothing_power_mw=1.0))
+    t = bfs.size(
+        bfs.units_from_network(n, _sizes_of(n)), Drivers(smoothing_power_mw=1.0)
+    )
     assert t["groups"]["load_side"]["units"] == ["energy", "highC"]
     assert t["groups"]["generation_side"]["units"] == []
-    assert t["notes"] == [bfs.DERIVED_ROLE_NOTE.format(column="eh_bess_role", names="energy, highC")]
+    assert t["notes"] == [
+        bfs.DERIVED_ROLE_NOTE.format(column="eh_bess_role", names="energy, highC")
+    ]
 
 
 def test_d1_an_explicit_generation_side_store_sits_in_the_generation_group():
     n = _tiny()
     tag_store(n, "highC", smoothing_tier=False)
     n.stores["eh_bess_role"] = ["", "generation_side"]
-    t = bfs.size(bfs.units_from_network(n, _sizes_of(n)), Drivers(smoothing_power_mw=1.0))
+    t = bfs.size(
+        bfs.units_from_network(n, _sizes_of(n)), Drivers(smoothing_power_mw=1.0)
+    )
     assert t["groups"]["generation_side"]["units"] == ["highC"]
     assert t["groups"]["load_side"]["units"] == ["energy"]
-    assert t["notes"] == [bfs.DERIVED_ROLE_NOTE.format(column="eh_bess_role", names="energy")]
+    assert t["notes"] == [
+        bfs.DERIVED_ROLE_NOTE.format(column="eh_bess_role", names="energy")
+    ]
 
 
 def test_d1_the_table_refuses_a_contradicting_store_with_its_reason():
     n = _tiny()
-    n.stores["eh_bess_role"] = ["", "generation_side"]                 # highC is still smoothing_tier
-    with pytest.raises(bfs.BessFourStageError, match="Store highC: eh_bess_role = 'generation_side'"):
+    n.stores["eh_bess_role"] = ["", "generation_side"]  # highC is still smoothing_tier
+    with pytest.raises(
+        bfs.BessFourStageError, match="Store highC: eh_bess_role = 'generation_side'"
+    ):
         bfs.units_from_network(n, _sizes_of(n))
 
 
@@ -190,8 +249,11 @@ def _tagged_tiny(cuts, **kw):
 
 
 def test_a_floor_with_no_store_in_its_group_is_refused():
-    with pytest.raises(sc.SizingCutsRefusal, match="bess_gen_p_mw = 5 is set but no split Store is in the "
-                                                   "generation_side group"):
+    with pytest.raises(
+        sc.SizingCutsRefusal,
+        match="bess_gen_p_mw = 5 is set but no split Store is in the "
+        "generation_side group",
+    ):
         sc._check(_tagged_tiny({"bess_gen_p_mw": 5.0}))
 
 
@@ -204,18 +266,36 @@ def _cap_stores(n, mwh):
     n.stores["e_nom_max"] = mwh
 
 
-@pytest.mark.parametrize("key, setup, cap", [
-    ("bess_load_p_mw", lambda n: _cap_chargers(n, 7.0), 14.0),            # 2 x 7 MW
-    ("bess_load_mva", lambda n: _cap_chargers(n, 5.0), 12.0),             # 2 x 5 MW x (1 + PCS r_max 0.2)
-    ("bess_load_e_mwh", lambda n: _cap_stores(n, 10.0), None),            # 10 MWh x each usable window
-])
-def test_d4_a_floor_above_the_groups_caps_is_refused_with_group_key_floor_and_cap(key, setup, cap):
+@pytest.mark.parametrize(
+    "key, setup, cap",
+    [
+        ("bess_load_p_mw", lambda n: _cap_chargers(n, 7.0), 14.0),  # 2 x 7 MW
+        (
+            "bess_load_mva",
+            lambda n: _cap_chargers(n, 5.0),
+            12.0,
+        ),  # 2 x 5 MW x (1 + PCS r_max 0.2)
+        (
+            "bess_load_e_mwh",
+            lambda n: _cap_stores(n, 10.0),
+            None,
+        ),  # 10 MWh x each usable window
+    ],
+)
+def test_d4_a_floor_above_the_groups_caps_is_refused_with_group_key_floor_and_cap(
+    key, setup, cap
+):
     n = _tagged_tiny({key: 1000.0})
     setup(n)
     if cap is None:
-        cap = sum(10.0 * (n.stores.at[s, "e_max_pu"] - n.stores.at[s, "e_min_pu"]) for s in n.stores.index)
-    with pytest.raises(sc.SizingCutsRefusal,
-                       match=rf"the load_side group's {key} floor 1000 is above what its stores can reach, {cap:g}"):
+        cap = sum(
+            10.0 * (n.stores.at[s, "e_max_pu"] - n.stores.at[s, "e_min_pu"])
+            for s in n.stores.index
+        )
+    with pytest.raises(
+        sc.SizingCutsRefusal,
+        match=rf"the load_side group's {key} floor 1000 is above what its stores can reach, {cap:g}",
+    ):
         sc._check(n)
 
 
@@ -223,7 +303,9 @@ def test_d4_fixed_sizes_count_as_their_cap():
     n = _tagged_tiny({"bess_load_p_mw": 50.0})
     for ch in ("energy charger", "highC charger"):
         n.links.loc[ch, ["p_nom_extendable", "p_nom"]] = [False, 10.0]
-    with pytest.raises(sc.SizingCutsRefusal, match="floor 50 is above what its stores can reach, 20"):
+    with pytest.raises(
+        sc.SizingCutsRefusal, match="floor 50 is above what its stores can reach, 20"
+    ):
         sc._check(n)
     n.links.loc["trafo", "cut_bess_load_p_mw"] = 20.0
     assert sc._check(n)[1]["cut_bess_load_p_mw"] == 20.0
@@ -232,7 +314,10 @@ def test_d4_fixed_sizes_count_as_their_cap():
 def test_d3_a_time_varying_usable_window_is_refused_for_an_energy_floor():
     n = _tagged_tiny({"bess_load_e_mwh": 5.0})
     n.stores_t.e_max_pu["energy"] = pd.Series(0.9, index=n.snapshots)
-    with pytest.raises(sc.SizingCutsRefusal, match=r"store\(s\) energy have a time-varying e_min_pu/e_max_pu"):
+    with pytest.raises(
+        sc.SizingCutsRefusal,
+        match=r"store\(s\) energy have a time-varying e_min_pu/e_max_pu",
+    ):
         sc._check(n)
 
 
@@ -240,7 +325,9 @@ def test_d5_the_floors_live_on_the_one_cut_link_and_copies_are_refused():
     n = _tagged_tiny({"bess_load_p_mw": 5.0})
     assert sc._check(n)[0] == "trafo"
     sc.tag_cuts(n, "energy charger", {"bess_load_p_mw": 6.0})
-    with pytest.raises(sc.SizingCutsRefusal, match="all carry sizing cut tags; one grid connection"):
+    with pytest.raises(
+        sc.SizingCutsRefusal, match="all carry sizing cut tags; one grid connection"
+    ):
         sc._check(n)
 
 
@@ -273,7 +360,7 @@ def test_t2_a_bess_floor_and_the_roles_it_groups_by_enter_the_fingerprint():
     assert _fingerprints(n, cfg) != with_floor
     sc.tag_cuts(n, "trafo", {"bess_load_p_mw": 30.0})
     assert _fingerprints(n, cfg) == with_floor
-    n.stores["eh_bess_role"] = ["both", ""]            # a role the rows group by moves the hash
+    n.stores["eh_bess_role"] = ["both", ""]  # a role the rows group by moves the hash
     assert _fingerprints(n, cfg) != with_floor
 
 
@@ -284,10 +371,18 @@ def test_d3_d8_the_rows_hold_exactly_what_the_table_reads_and_the_floor_binds():
     n = _tiny()
     tag_store(n, "highC", smoothing_tier=False)
     n.stores["eh_bess_role"] = ["", "generation_side"]
-    cuts = {"bess_load_p_mw": 60.0, "bess_load_e_mwh": 50.0, "bess_load_mva": 75.0, "bess_gen_p_mw": 20.0,
-            "bess_gen_e_mwh": 30.0, "bess_gen_mva": 26.0}
+    cuts = {
+        "bess_load_p_mw": 60.0,
+        "bess_load_e_mwh": 50.0,
+        "bess_load_mva": 75.0,
+        "bess_gen_p_mw": 20.0,
+        "bess_gen_e_mwh": 30.0,
+        "bess_gen_mva": 26.0,
+    }
     inp = _inputs()
-    res = slr.solve_once(n, _config(), inp, {"cuts": cuts, "frozen": {}}, reduce=False, undo=[])
+    res = slr.solve_once(
+        n, _config(), inp, {"cuts": cuts, "frozen": {}}, reduce=False, undo=[]
+    )
     assert res["status"] in ("ok", "optimal")
     solved = res["network"]
     table = slr._bess_table(solved, res["sizes"], inp, None)
@@ -297,7 +392,9 @@ def test_d3_d8_the_rows_hold_exactly_what_the_table_reads_and_the_floor_binds():
         assert lhs == pytest.approx(held, rel=1e-9, abs=1e-9), key
         assert held >= cuts[key] - 1e-6, key
     # The inverter floor binds: the LP buys exactly the floor.
-    assert table["groups"]["load_side"]["quantities"]["inverter_mva"]["held"] == pytest.approx(75.0, rel=1e-6)
+    assert table["groups"]["load_side"]["quantities"]["inverter_mva"][
+        "held"
+    ] == pytest.approx(75.0, rel=1e-6)
 
 
 # ── acceptance: a table shortfall becomes a floor cut and the next round closes it ──
@@ -308,7 +405,7 @@ def test_acceptance_the_shortfall_is_cut_and_the_next_round_closes_it():
     first = {c["name"]: c for c in out["rounds"][0]["checks"]}[slr.BESS_CHECK]
     assert not first["ok"] and set(first["cut"]) == {"bess_load_p_mw", "bess_load_mva"}
     second = {c["name"]: c for c in out["rounds"][1]["checks"]}[slr.BESS_CHECK]
-    assert second["ok"] and second["cut"] == {}                     # D6: nothing higher in round 2
+    assert second["ok"] and second["cut"] == {}  # D6: nothing higher in round 2
     assert out["status"] == "converged"
     assert all(out["cuts"][k] == v for k, v in first["cut"].items())
     quantities = out["bess_requirement"]["groups"]["load_side"]["quantities"]
@@ -322,7 +419,12 @@ def test_acceptance_with_the_controller_alone_a_floor_closes_the_next_round():
     def solve(state):
         p = max(5.0, state["cuts"].get("bess_load_p_mw", 0.0))
         e = max(4.0, state["cuts"].get("bess_load_e_mwh", 0.0))
-        return {"status": "ok", "condition": "optimal", "cost_eur": 100.0 + p + e, "sizes": {"p": p, "e": e}}
+        return {
+            "status": "ok",
+            "condition": "optimal",
+            "cost_eur": 100.0 + p + e,
+            "sizes": {"p": p, "e": e},
+        }
 
     def forward(result, state):
         t = bfs.size([_load_unit(p=result["sizes"]["p"], e=result["sizes"]["e"])], d)
@@ -331,16 +433,26 @@ def test_acceptance_with_the_controller_alone_a_floor_closes_the_next_round():
 
     out = sl.run_sizing_loop(solve, forward)
     assert out["status"] == "converged" and len(out["rounds"]) == 2
-    assert out["cuts"] == {"bess_load_p_mw": 12.0, "bess_load_e_mwh": 6.0, "bess_load_mva": 12.0}
+    assert out["cuts"] == {
+        "bess_load_p_mw": 12.0,
+        "bess_load_e_mwh": 6.0,
+        "bess_load_mva": 12.0,
+    }
 
 
 # ── D7 / T3: a refused table is named; no battery or no shortfall is master's run ──
 
 
 def test_d7_a_refused_table_on_a_network_with_batteries_is_named_in_the_checks():
-    out = slr.run_sizing(_tiny(), _config(), _inputs(backup_sizing={**BACKUP, "p_mw": -1.0}))
+    out = slr.run_sizing(
+        _tiny(), _config(), _inputs(backup_sizing={**BACKUP, "p_mw": -1.0})
+    )
     check = {c["name"]: c for c in out["rounds"][0]["checks"]}[slr.BESS_CHECK]
-    assert check["skipped"] and check["note"].startswith("could not be checked: ") and "negative" in check["note"]
+    assert (
+        check["skipped"]
+        and check["note"].startswith("could not be checked: ")
+        and "negative" in check["note"]
+    )
     assert slr.BESS_CHECK in out["not_run"]
 
 
@@ -351,25 +463,42 @@ def _master_forward(monkeypatch):
 def _strip(out):
     def drop(v):
         if isinstance(v, dict):
-            return {k: drop(x) for k, x in v.items() if k not in ("solve_s", "forward_s", "seconds")}
+            return {
+                k: drop(x)
+                for k, x in v.items()
+                if k not in ("solve_s", "forward_s", "seconds")
+            }
         return [drop(x) for x in v] if isinstance(v, list) else v
 
     return json.dumps(drop(out), sort_keys=True, default=str)
 
 
-@pytest.mark.parametrize("case", ["no_battery", "no_battery_refused_table", "no_shortfall"])
+@pytest.mark.parametrize(
+    "case", ["no_battery", "no_battery_refused_table", "no_shortfall"]
+)
 def test_t3_d7_without_battery_or_shortfall_the_run_is_masters(monkeypatch, case):
     if case == "no_shortfall":
-        n = _tiny()                     # unset roles, no smoothing tier: generation side holds what it solved
+        n = (
+            _tiny()
+        )  # unset roles, no smoothing tier: generation side holds what it solved
         for s in n.stores.index:
             tag_store(n, s, smoothing_tier=False)
         cfg = _config()
     else:
-        n, cfg = _tiny(storage=False), SolverConfig()       # no store to hold the backup floor
-    inp = _inputs(backup_sizing={**BACKUP, "p_mw": -1.0}) if case == "no_battery_refused_table" else _inputs()
+        n, cfg = (
+            _tiny(storage=False),
+            SolverConfig(),
+        )  # no store to hold the backup floor
+    inp = (
+        _inputs(backup_sizing={**BACKUP, "p_mw": -1.0})
+        if case == "no_battery_refused_table"
+        else _inputs()
+    )
     on = slr.run_sizing(n, cfg, inp)
     assert on["rounds"][0]["status"] in ("ok", "optimal"), on["verdict"]
-    assert all(c["name"] != slr.BESS_CHECK for r in on["rounds"] for c in r.get("checks", []))
+    assert all(
+        c["name"] != slr.BESS_CHECK for r in on["rounds"] for c in r.get("checks", [])
+    )
     _master_forward(monkeypatch)
     off = slr.run_sizing(n, cfg, inp)
     assert _strip(on) == _strip(off)
@@ -377,5 +506,8 @@ def test_t3_d7_without_battery_or_shortfall_the_run_is_masters(monkeypatch, case
 
 def test_the_check_and_table_stay_plain_json():
     out = slr.run_sizing(_tiny(), _config(), _inputs())
-    assert json.loads(json.dumps(out["rounds"][0]["checks"][-1])) == out["rounds"][0]["checks"][-1]
+    assert (
+        json.loads(json.dumps(out["rounds"][0]["checks"][-1]))
+        == out["rounds"][0]["checks"][-1]
+    )
     assert math.isfinite(out["cuts"]["bess_load_p_mw"])

@@ -74,8 +74,10 @@ def store_role_source(stores: pd.DataFrame, name: str) -> tuple[str, str]:
     tier = str(name) in _flagged(stores, "smoothing_tier")
     if role:
         if tier and SMOOTHING not in constraint_sets(role):
-            raise ValueError(f"Store {name}: {COLUMN} = '{role}' takes no smoothing, but the Store is flagged "
-                             "smoothing_tier; set one of the two")
+            raise ValueError(
+                f"Store {name}: {COLUMN} = '{role}' takes no smoothing, but the Store is flagged "
+                "smoothing_tier; set one of the two"
+            )
         return role, EXPLICIT
     return ("load_side", DERIVED) if tier else ("", UNSET)
 
