@@ -228,8 +228,12 @@ def test_one_broken_branch_is_omitted_and_never_fails_the_others(
     names = [x["name"] for x in body["scenarios"]]
     assert "Design A" in names and "Design Z" not in names
     assert sorted(x for x in names if x.startswith("Gas")) == ["Gas 20", "Gas 5"]
-    assert [(x["name"], x["why"]) for x in body["omitted"]] == [
-        ("Design Z", "its saved project could not be read")
+    assert [(x["name"], x["why"], x["message"]) for x in body["omitted"]] == [
+        (
+            "Design Z",
+            "its saved project could not be read",
+            "Not shown: its saved project could not be read.",
+        )
     ]
     assert "secret" not in r.text and "ctx.nc" not in r.text
 
@@ -282,3 +286,33 @@ def test_branches_past_the_cap_are_counted_not_read(
 
     chat = D.get_party_scenarios("tenant")
     assert chat["not_read"] == 1 and len(chat["omitted"]) == 2
+
+
+def test_a_malformed_case_file_omits_that_branch_and_never_raises(
+    client, swept, stored_case
+):
+    """Direct on `gather_branched`: the older workbook gather still 409s the whole route on such a
+    file (`scenarios._cases`, pre-existing), so the route cannot reach this catch."""
+    from pathlib import Path
+
+    from routers.results import _workbook_readers
+    from services import project_registry
+    from services.results_workbook.party_scenarios import gather_branched
+    from services.workflow_tools import SENSITIVITY_CASE_FILE
+
+    base_id, _ids = swept
+    _branch(client, base_id, "Design A")
+    bad = _branch(client, base_id, "Design M")
+    with chat_tools._acting() as (db, user):
+        row = project_registry.resolve_project(db, user, str(bad["id"]))
+        Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
+    runs, omitted, not_read = gather_branched(base_id, **_workbook_readers())
+    assert [r.name for r in runs] == ["Design A"]
+    assert [(x["name"], x["why"], x["message"]) for x in omitted] == [
+        (
+            "Design M",
+            "its saved project could not be read",
+            "Not shown: its saved project could not be read.",
+        )
+    ]
+    assert not_read == 0

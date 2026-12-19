@@ -116,7 +116,10 @@ def gather_branched(
                 )
             except Exception as exc:  # noqa: BLE001 -- one bad file never fails the others
                 log.warning(
-                    "party scenarios: %s's case file unreadable: %s", child.id, exc
+                    "party scenarios: %s's case file unreadable: %s",
+                    child.id,
+                    exc,
+                    exc_info=True,
                 )
                 omitted.append(unread(child))
                 continue
@@ -156,7 +159,12 @@ def gather_branched(
             else:
                 why = None
         except Exception as exc:  # noqa: BLE001 -- one bad branch never fails the others
-            log.warning("party scenarios: %s could not be read: %s", child.id, exc)
+            log.warning(
+                "party scenarios: %s could not be read: %s",
+                child.id,
+                exc,
+                exc_info=True,
+            )
             omitted.append(unread(child))
             continue
         if why is None:
