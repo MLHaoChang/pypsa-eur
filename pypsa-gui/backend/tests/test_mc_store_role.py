@@ -4,6 +4,7 @@ flagged ``smoothing_tier`` with no ``eh_bess_role`` is load side there too: no h
 missing supply of its pocket, and its derived role enters the MC fingerprint. StorageUnits keep `role_of`.
 Also (GK A N1): the four-stage table refuses a split Store with a time-varying usable window by name.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -47,7 +48,11 @@ def _split(role=None, *, tier=False):
         (None, True, False),  # derived load side: the 73b change
         ("", True, False),
         ("generation_side", False, True),
-        ("both", True, True),  # explicit wins; both takes smoothing, so no contradiction
+        (
+            "both",
+            True,
+            True,
+        ),  # explicit wins; both takes smoothing, so no contradiction
         ("load_side", False, False),
         ("load_side", True, False),
     ],
@@ -77,7 +82,10 @@ def test_a_storage_unit_keeps_role_of_and_its_tier_flag_is_not_read():
 def test_the_mc_walk_refuses_a_contradiction_by_name():
     from services.adequacy.mc import snapshot_inputs
 
-    with pytest.raises(ValueError, match="Store bess: eh_bess_role = 'generation_side' takes no smoothing"):
+    with pytest.raises(
+        ValueError,
+        match="Store bess: eh_bess_role = 'generation_side' takes no smoothing",
+    ):
         snapshot_inputs(_split("generation_side", tier=True))
 
 
@@ -108,16 +116,30 @@ def test_the_pocket_supply_refuses_a_contradiction_by_name():
 
 #: master 002a9df2's `portfolio.network_fingerprint` on these networks (no role derived).
 MASTER = {
-    (None, False): "v2:c9d4488bdc3cfdb4c13a9c58aa8b6f3dc7e925ead0b19cc23e6ad1f6061465be",
+    (
+        None,
+        False,
+    ): "v2:c9d4488bdc3cfdb4c13a9c58aa8b6f3dc7e925ead0b19cc23e6ad1f6061465be",
     ("", False): "v2:c9d4488bdc3cfdb4c13a9c58aa8b6f3dc7e925ead0b19cc23e6ad1f6061465be",
-    ("generation_side", False): "v2:a5f92beee1598fda9dbc97986febf541ab65ccb231adf49ee4f406f4f0f3a9dc",
-    ("load_side", True): "v2:39c756d9c9e37232e5af46756133027abcf808fe0418426fba342d4fe470a79b",
-    ("both", True): "v2:d00dd2e59a9946646c40c3046f45eeded6e62a75389ea174ea088cf0ea4a9b64",
+    (
+        "generation_side",
+        False,
+    ): "v2:a5f92beee1598fda9dbc97986febf541ab65ccb231adf49ee4f406f4f0f3a9dc",
+    (
+        "load_side",
+        True,
+    ): "v2:39c756d9c9e37232e5af46756133027abcf808fe0418426fba342d4fe470a79b",
+    (
+        "both",
+        True,
+    ): "v2:d00dd2e59a9946646c40c3046f45eeded6e62a75389ea174ea088cf0ea4a9b64",
 }
 
 
 def _derived_names(n):
-    return [s for s in n.stores.index if R.store_role_source(n.stores, s)[1] == R.DERIVED]
+    return [
+        s for s in n.stores.index if R.store_role_source(n.stores, s)[1] == R.DERIVED
+    ]
 
 
 @pytest.mark.parametrize("role, tier", list(MASTER))
@@ -136,8 +158,12 @@ def test_a_derived_role_moves_the_fingerprint():
     flagged, plain = _split(tier=True), _split()
     assert _derived_names(flagged) == ["bess"]
     fp = portfolio.network_fingerprint(flagged)
-    assert fp != MASTER[(None, False)]  # master hashed the flagged Store as the plain one
-    flagged.stores[R.COLUMN] = "load_side"  # the same role, now explicit: a different input, a different stamp
+    assert (
+        fp != MASTER[(None, False)]
+    )  # master hashed the flagged Store as the plain one
+    flagged.stores[R.COLUMN] = (
+        "load_side"  # the same role, now explicit: a different input, a different stamp
+    )
     assert fp != portfolio.network_fingerprint(flagged)
     assert fp != portfolio.network_fingerprint(plain)
 
@@ -174,14 +200,18 @@ def _varying(col):
 
 @pytest.mark.parametrize("col", ["e_min_pu", "e_max_pu"])
 def test_the_table_refuses_a_time_varying_usable_window(col):
-    with pytest.raises(bfs.BessFourStageError, match=f"Store bess: {col} is time-varying"):
+    with pytest.raises(
+        bfs.BessFourStageError, match=f"Store bess: {col} is time-varying"
+    ):
         bfs.units_from_network(_varying(col), {"charger:bess": 2.0, "store:bess": 4.0})
 
 
 def test_a_static_window_and_an_unsized_store_are_read_as_before():
     n = _varying("e_min_pu")
     assert bfs.units_from_network(n, {}) == []  # not a solved split storage: not read
-    units = bfs.units_from_network(_split("load_side"), {"charger:bess": 2.0, "store:bess": 4.0})
+    units = bfs.units_from_network(
+        _split("load_side"), {"charger:bess": 2.0, "store:bess": 4.0}
+    )
     assert [(u.name, u.e_min_pu, u.e_max_pu) for u in units] == [("bess", 0.0, 1.0)]
 
 
@@ -196,4 +226,7 @@ def test_the_runner_names_the_refusal_in_its_check(col):
     assert check["skipped"] and check["note"].startswith("could not be checked: ")
     assert f"Store bess: {col} is time-varying" in check["note"]
     out = slr.bess_requirement(n, {"final": {"sizes": sizes}}, _inputs())
-    assert set(out) == {"refused"} and f"Store bess: {col} is time-varying" in out["refused"]
+    assert (
+        set(out) == {"refused"}
+        and f"Store bess: {col} is time-varying" in out["refused"]
+    )
