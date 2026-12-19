@@ -97,6 +97,8 @@ class Limits:
 _SLOTS = threading.BoundedSemaphore(
     int(os.environ.get("PYPSA_GUI_LIVE_FETCH_CONCURRENCY", "4"))
 )
+# A timed-out getaddrinfo keeps its thread; this bounds how many can pile up.
+_RESOLVERS = threading.BoundedSemaphore(8)
 
 
 @dataclass(frozen=True)
@@ -369,15 +371,23 @@ class Fetcher:
     def _resolve(self, name: str, deadline: float) -> list[str]:
         """The resolver, once, bounded by the document deadline (getaddrinfo has no timeout)."""
         out: dict[str, object] = {}
+        if not _RESOLVERS.acquire(blocking=False):
+            raise Refused(TIMEOUT, "too many resolves outstanding")
 
         def run() -> None:
             try:
                 out["answer"] = list(self.resolver(name))
             except OSError:
                 out["error"] = True
+            finally:
+                _RESOLVERS.release()
 
         worker = threading.Thread(target=run, daemon=True)
-        worker.start()
+        try:
+            worker.start()
+        except BaseException:
+            _RESOLVERS.release()
+            raise
         worker.join(self._left(deadline))
         if worker.is_alive():
             raise Refused(TIMEOUT, "resolve")

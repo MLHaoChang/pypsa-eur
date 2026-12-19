@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import gzip
 import logging
+import random
 import ssl
 import threading
 import time
@@ -585,9 +586,17 @@ def test_size_02_no_length_body_over_the_cap_cut(live, net, server):
 def test_size_03_gzip_bomb_cut_at_the_decoded_cap(live, net, server):
     bomb = gzip.compress(PDF + b"\0" * 2_000_000)
     _page(server, response(bomb, headers=("Content-Encoding: gzip",)))
-    assert len(bomb) < 5000
+    assert len(bomb) < 5000  # one read: only max_length keeps 2 MB out of memory
     limits = lf.Limits(doc_bytes=5000)
-    _refused(lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TOO_LARGE)
+    tracemalloc.start()
+    try:
+        _refused(
+            lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TOO_LARGE
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1_000_000
     assert rows(live, reason=lf.TOO_LARGE, decision="cut")
 
 
@@ -1135,7 +1144,7 @@ def test_w3_relative_location_get_fresh_connection_no_cookie(live, net, server):
         "https:\\\\evil.test\\tariffs\\a.pdf",
         f"https://{REG}:444/tariffs/a.pdf",
         f"http://{REG}/tariffs/a.pdf",
-        "/tariffs/20\t26/lv.pdf",  # urlsplit would drop the tab and allow it
+        "/tariffs/20\t27/lv.pdf",  # urlsplit would drop the tab and allow it
         "/tariffs/2026/lv.pdf?sig=SECRETSIG\x7f",
     ],
     ids=[
@@ -1150,6 +1159,7 @@ def test_w3_relative_location_get_fresh_connection_no_cookie(live, net, server):
 )
 def test_c_location_refused_at_that_hop(live, net, server, location):
     _page(server, redirect(location))
+    server.route(REG, page_target(2027), response())  # served, if ever followed
     refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
     assert len(server.requests) == 1 and net.resolved == [REG] and len(net.dialled) == 1
     row = rows(live, hop=1, reason=lf.REDIRECT, decision="refused")[0]
@@ -1361,3 +1371,100 @@ def test_w6_ledger_redaction_covers_every_row_kind(live):
         assert not [t for t in texts for s in _SECRETS if s in t], decision
         assert "@" not in row.proxy.replace("<userinfo>@", "")
         assert row.host == f"<userinfo>@{TSO}"
+
+
+# --- PR4b1: mutation-run gaps and the resolver-thread cap (security D) -------
+
+
+def test_size_03_raw_gzip_bytes_counted_against_the_cap(live, net, server):
+    body = b"%PDF-" + random.Random(0).randbytes(4000)  # gzip only grows it
+    packed = gzip.compress(body)
+    limits = lf.Limits(doc_bytes=len(body) + 8)
+    assert len(body) < limits.doc_bytes < len(packed)
+    _page(server, response(packed, headers=("Content-Encoding: gzip",), length=False))
+    _refused(lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TOO_LARGE)
+    assert rows(live, reason=lf.TOO_LARGE, decision="cut")
+
+
+def test_w5_content_length_equal_to_the_cap_allowed(live, net, server):
+    _page(server)
+    limits = lf.Limits(doc_bytes=len(PDF))
+    assert fetcher(live, net, limits=limits).fetch_page(*PAGE).body == PDF
+
+
+@pytest.mark.parametrize(
+    "declared,body,ok",
+    [
+        ("text/csv", b"a,b\n1,2\n", True),
+        ("text/csv", b"%PDF-1.7 a,b", False),
+        ("text/csv", b"PK\x03\x04a,b", False),
+        ("text/csv", b"a,b\x00\n", False),
+        ("text/csv", b"<html>", False),
+        ("text/html", b"\xef\xbb\xbf <html>", True),
+        ("text/html", b"<html>\x00", False),
+        ("application/json", b'{"a": 1}', True),
+        ("application/json", b"[1]", True),
+        ("application/json", b"a,b", False),
+        ("application/json", b"[\x00]", False),
+        ("application/pdf", b"%PDF-1.7", True),
+        ("application/pdf", b"<html>", False),
+        (lf.XLSX, b"PK\x03\x04", True),
+        (lf.XLSX, b"%PDF-1.7", False),
+    ],
+)
+def test_sniff_declared_type_and_first_bytes(declared, body, ok):
+    assert lf.sniff_ok(declared, body) is ok
+
+
+def test_resolve_keeps_each_answer_once_in_order(monkeypatch):
+    infos = [
+        (0, 0, 0, "", ("192.0.2.1", 443)),
+        (0, 0, 0, "", ("2001:db8::1", 443, 0, 0)),
+        (0, 0, 0, "", ("192.0.2.1", 443)),
+    ]
+    monkeypatch.setattr(lf.socket, "getaddrinfo", lambda *a, **k: infos)
+    assert lf.resolve("x.test") == ["192.0.2.1", "2001:db8::1"]
+
+
+def test_d_outstanding_resolver_threads_capped(live, net, server, monkeypatch):
+    _page(server)
+    monkeypatch.setattr(lf, "_RESOLVERS", threading.BoundedSemaphore(1))
+    gate = threading.Event()
+
+    def stuck(host):
+        gate.wait(10)
+        return [PUBLIC_V4]
+
+    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.3, fetch_wall=6)
+    facts = policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0)
+
+    def make(resolver):
+        return lf.Fetcher(
+            live["ctx"],
+            env=live["env"],
+            sessions=live["sessions"],
+            resolver=resolver,
+            dialer=net.dial,
+            limits=limits,
+            facts=facts,
+        )
+
+    try:
+        first = _refused(lambda: make(stuck).fetch_page(*PAGE), lf.TIMEOUT)
+        assert first.detail == "resolve"  # its thread is still blocked
+        called = []
+        started = time.monotonic()
+        full = _refused(
+            lambda: make(lambda h: called.append(h) or [PUBLIC_V4]).fetch_page(*PAGE),
+            lf.TIMEOUT,
+        )
+        assert time.monotonic() - started < 0.3 and called == []
+        assert full.detail == "too many resolves outstanding" and net.dialled == []
+    finally:
+        gate.set()
+    for _ in range(100):  # the stuck thread returns and frees its place
+        if lf._RESOLVERS.acquire(blocking=False):
+            lf._RESOLVERS.release()
+            break
+        time.sleep(0.02)
+    assert fetcher(live, net).fetch_page(*PAGE).body == PDF
