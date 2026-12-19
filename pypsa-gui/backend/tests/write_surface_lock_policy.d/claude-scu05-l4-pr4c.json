@@ -1,0 +1,8 @@
+{
+ "tools": {
+  "live_fetch_tariff": {
+   "category": "not-project-data",
+   "reason": "SCU 05 L4 live fetch: it writes only the deployment's append-only live_fetch_audit and live_fetch_usage rows (org-scoped, not project data) and returns parsed values; nothing reaches the project or its folder, so no edit lock applies. Values reach a project only through a later carded write."
+  }
+ }
+}

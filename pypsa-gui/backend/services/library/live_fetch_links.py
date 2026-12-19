@@ -1,0 +1,87 @@
+"""Server-held link ids for live fetch (SCU 05 L4 plan §9).
+
+When a fetched page lists attachments, the dispatcher checks each link against
+§3 and the org's enabled hosts and keeps the ones that pass here, under a
+random id. The model sees the id, the host and the redacted path; it can
+never type a URL a page suggested. An id is bound to (chat session, acting
+user, org), lives `TTL` seconds and is consumed once, atomically
+(GK B (106) P3). It is not bound to the turn it was found in: the user's
+confirming turn can be the next one.
+
+The store is in memory and fails closed: an id from a restarted worker, or one
+issued on another worker of a multi-worker deployment, is unknown there and
+refused. A named risk of PR4c1, not a security gap.
+"""
+
+from __future__ import annotations
+
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+TTL = 30 * 60.0  # seconds
+MAX_LINKS = 500  # held ids, all scopes; the oldest go first past it
+
+Scope = tuple[str, str, str]  # (chat session id, user id, org id)
+
+
+@dataclass(frozen=True)
+class Link:
+    url: str  # the validated URL (query in clear: server-held, never shown)
+    host_id: str
+    host: str
+    operator: str
+    path: str  # redacted for display: path plus the hashed query
+    scope: Scope
+    expires: float
+
+
+class LinkStore:
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._links: dict[str, Link] = {}
+
+    def issue(
+        self, scope: Scope, *, url: str, host_id: str, host: str, operator: str, path: str
+    ) -> str:
+        if not all(scope):
+            raise ValueError("a link id needs a chat, a user and an org")
+        link_id = "lnk_" + secrets.token_urlsafe(16)
+        with self._lock:
+            self._drop_expired()
+            while len(self._links) >= MAX_LINKS:
+                self._links.pop(next(iter(self._links)))
+            self._links[link_id] = Link(
+                url, host_id, host, operator, path, scope, self._clock() + TTL
+            )
+        return link_id
+
+    def peek(self, link_id: object, scope: Scope) -> Link | None:
+        """The link for the card, not consumed; None unless live and in scope."""
+        with self._lock:
+            return self._find(link_id, scope)
+
+    def take(self, link_id: object, scope: Scope) -> Link | None:
+        """Consume the link once. Another scope's attempt leaves it in place."""
+        with self._lock:
+            link = self._find(link_id, scope)
+            if link is not None:
+                del self._links[link_id]
+            return link
+
+    def _find(self, link_id: object, scope: Scope) -> Link | None:
+        link = self._links.get(link_id) if isinstance(link_id, str) else None
+        if link is None or link.expires <= self._clock() or link.scope != scope:
+            return None
+        return link
+
+    def _drop_expired(self) -> None:
+        now = self._clock()
+        for key in [k for k, v in self._links.items() if v.expires <= now]:
+            del self._links[key]
+
+
+STORE = LinkStore()

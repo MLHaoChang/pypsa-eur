@@ -7,6 +7,16 @@
       "host": "tariffs.fixture.test",
       "country": "DE",
       "operator": "Fixture regulator",
+      "profile": {
+        "tariff_id": "fixture-regulator-2027", "name": "Fixture regulator 2027", "operator": "Fixture regulator",
+        "jurisdiction": "DE", "timezone": "Europe/Berlin", "currency": "EUR",
+        "valid_from": "2027-01-01", "decimal": ",",
+        "price_basis": {"vat_included": false, "levies_included": false},
+        "rules": [
+          {"label": "Arbeitspreis", "item_id": "energy", "kind": "energy"},
+          {"label": "Leistungspreis", "item_id": "demand", "kind": "demand"}
+        ]
+      },
       "prefixes": ["/tariffs/", "/docs/"],
       "templates": {
         "grid-tariff": {
@@ -30,6 +40,16 @@
       "host": "data.tso.fixture.test",
       "country": "DE",
       "operator": "Fixture TSO",
+      "profile": {
+        "tariff_id": "fixture-tso-2027", "name": "Fixture TSO 2027", "operator": "Fixture TSO",
+        "jurisdiction": "DE", "timezone": "Europe/Berlin", "currency": "EUR",
+        "valid_from": "2027-01-01", "decimal": ",",
+        "price_basis": {"vat_included": false, "levies_included": false},
+        "rules": [
+          {"label": "Arbeitspreis", "item_id": "energy", "kind": "energy"},
+          {"label": "Leistungspreis", "item_id": "demand", "kind": "demand"}
+        ]
+      },
       "prefixes": ["/files/"],
       "templates": {}
     },
@@ -38,6 +58,16 @@
       "host": "other.fixture.test",
       "country": "FR",
       "operator": "Fixture DSO",
+      "profile": {
+        "tariff_id": "fixture-dso-2027", "name": "Fixture DSO 2027", "operator": "Fixture DSO",
+        "jurisdiction": "FR", "timezone": "Europe/Paris", "currency": "EUR",
+        "valid_from": "2027-01-01", "decimal": ",",
+        "price_basis": {"vat_included": false, "levies_included": false},
+        "rules": [
+          {"label": "Arbeitspreis", "item_id": "energy", "kind": "energy"},
+          {"label": "Leistungspreis", "item_id": "demand", "kind": "demand"}
+        ]
+      },
       "prefixes": ["/files/"],
       "templates": {}
     }

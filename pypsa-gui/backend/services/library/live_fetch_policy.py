@@ -189,6 +189,9 @@ class Host:
     operator: str
     prefixes: tuple[str, ...]
     templates: Mapping[str, Template]
+    # The operator's parse profile (live_parse.TariffProfile): server state of
+    # the entry, required by load_allowlist; None only for hosts built in code.
+    profile: object | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +205,8 @@ class Allowlist:
 
 def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
     """The shipped list, refused whole when any entry breaks a §3 rule."""
+    from services.library.live_parse import TariffProfile
+
     raw = json.loads(path.read_text(encoding="utf-8"))
     hosts: dict[str, Host] = {}
     for entry in raw["hosts"]:
@@ -226,8 +231,20 @@ def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
             if not _under_prefix(t["path"].split("{")[0] or "/", prefixes):
                 raise ValueError(f"template {tid} is outside its host's prefixes")
             templates[tid] = Template(tid, t["path"], tuple(t.get("query", ())), params)
+        try:
+            profile = TariffProfile.model_validate(entry["profile"])
+        except (KeyError, ValueError):
+            raise ValueError(
+                f"allowlist entry {entry['id']} has no valid parse profile"
+            ) from None
         hosts[entry["id"]] = Host(
-            entry["id"], name, entry["country"], entry["operator"], prefixes, templates
+            entry["id"],
+            name,
+            entry["country"],
+            entry["operator"],
+            prefixes,
+            templates,
+            profile,
         )
     return Allowlist(str(raw["version"]), hosts)
 

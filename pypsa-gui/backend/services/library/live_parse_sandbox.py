@@ -49,6 +49,8 @@ from services.library import items
 from services.library.live_parse import (
     BOUNDS,
     KIND_UNITS,
+    LINK_MAX,
+    LINKS_MAX,
     QUOTE_MAX,
     REFUSED_MAX,
     TEXT_MAX,
@@ -202,6 +204,18 @@ class _Result(_Strict):
     values: list[ParsedValue] = Field(max_length=VALUES_MAX)
     refused: list[Refusal] = Field(max_length=REFUSED_MAX)
     meta: ParseMeta
+    links: list[str] = Field(default_factory=list, max_length=LINKS_MAX)
+
+    @model_validator(mode="after")
+    def _links(self):
+        if any(
+            not (0 < len(h) <= LINK_MAX and h.isascii() and h.isprintable())
+            for h in self.links
+        ) or len(set(self.links)) != len(self.links):
+            raise ValueError("child link out of bounds")
+        if self.links and self.meta.format != "html":
+            raise ValueError("links from a non-HTML document")
+        return self
 
 
 class _Envelope(_Strict):
@@ -223,6 +237,9 @@ class ParsedTariff:
     values: list[ParsedValue]
     refused: list[Refusal]
     meta: ParseMeta
+    # An HTML page's raw `<a href>` values, bounded; the caller checks each
+    # against §3 before it is used (plan §9: the model gets ids, not URLs).
+    links: tuple[str, ...] = ()
 
 
 # --- running the child -------------------------------------------------------
@@ -461,7 +478,11 @@ def _accept(raw: bytes, profile: TariffProfile, fmt: str) -> ParsedTariff:
     if len(res.values) != len(rates):
         raise LiveParseFailed("child_value_mismatch")
     return ParsedTariff(
-        tariff=tariff, values=list(res.values), refused=list(res.refused), meta=res.meta
+        tariff=tariff,
+        values=list(res.values),
+        refused=list(res.refused),
+        meta=res.meta,
+        links=tuple(res.links),
     )
 
 

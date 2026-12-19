@@ -253,7 +253,9 @@ Each slice is one PR, GK B reviewed, under about 1,500 changed lines (PR-SIZE-1)
 | PR3 | this plan | C8 into issue 05; this document | none |
 | PR4 | L4 parser | the pure parser in `services/library/` (design §3.1a): bytes → `Tariff` + per-value source span, ending in `items.validate_payload("tariff", …)`; refused values with reasons; operator timezone; ct/kWh → `per_kwh`; `price_basis`. Hardened for hostile input (§12a). Offline fixture documents only, T-PARSE-01..04 | **none**: imports no HTTP client (a test asserts it) |
 | PR4b | L4 fetch core | §2–§8, §10 and the §11 matrix: the switches and migration, allowlist file and validation, resolver and pinned connect, redirects, bounds, TLS and proxy, audit table, budgets. No chat tool yet | fixture only |
-| PR4c | L4 tool and card | the catalogue + dispatcher fragment pair (harness README contract), confirmation card, `link_id`s, §9, old→new card proposals, error-kind and `not_via_chat` fragments, the admin route and UI (UX review) | fixture only |
+| PR4c1 | L4 tool (split for PR-SIZE-1, GK B (106) plan GO 2026-12-19) | SCU05-TEXT (no `text` param type); the catalogue + dispatcher fragment pair, `execution` tier with a card in every mode, the card's binding re-checked at approval (P1), server-side identity (P2), `link_id`s (P3), not offered while off (P4), §9 output (P5), `fetch_id` as the audit key only (P6), `Budget.left` (P7), the error-kind fragment, the audited failed release. Local mode stays refused | fixture only |
+| PR4c2 | L4 admin | the switch, host-subset, org-cap and audit-read routes with their ACL/lock rows and a gate test each, `not_via_chat` fragments, the admin UI (UX review) | none |
+| PR4c3 | L4 card and old→new | the card's UI, the server-held parsed values keyed by `fetch_id`, `apply_commercial_document_values` taking `fetch_id` as a source, the old→new card with "sourced: <URL>, <date>" (UX review) | fixture only |
 | PR5 | L5 PPA/auction data | regulator auction strike prices and PPA reference data through the same fetch core and the same tests, with its own parser on PR4's pattern | fixture only |
 
 ### 12a. The parser sandbox (PR4)

@@ -224,6 +224,15 @@ def test_shipped_allowlist_holds_only_fixture_test_hosts():
     assert all(h.host.endswith(".test") for h in allow.hosts.values())
 
 
+_SHIPPED_PROFILE = json.loads(policy.HOSTS_FILE.read_text())["hosts"][0]["profile"]
+
+
+def test_the_base_entry_loads_with_its_profile(tmp_path):
+    """The bad-entry cases below each fail for their own reason, not the base's."""
+    host = policy.load_allowlist(_write(tmp_path)).hosts["a"]
+    assert host.profile.tariff_id == _SHIPPED_PROFILE["tariff_id"]
+
+
 def _write(tmp_path, **entry):
     base = {
         "id": "a",
@@ -232,6 +241,7 @@ def _write(tmp_path, **entry):
         "operator": "A",
         "prefixes": ["/d/"],
         "templates": {},
+        "profile": _SHIPPED_PROFILE,
     }
     path = tmp_path / "hosts.json"
     path.write_text(json.dumps({"version": "1", "hosts": [{**base, **entry}]}))
@@ -260,6 +270,8 @@ def _write(tmp_path, **entry):
         {"templates": {"t": {"path": "/d/{x}", "params": {}}}},
         {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "regex"}}}}},
         {"templates": {"t": {"path": "/e/{x}", "params": {"x": {"type": "int"}}}}},
+        {"profile": None},
+        {"profile": {**_SHIPPED_PROFILE, "timezone": "Mars/Base"}},
     ],
     ids=[
         "upper",
@@ -273,6 +285,8 @@ def _write(tmp_path, **entry):
         "slot-without-param",
         "unknown-type",
         "outside-prefix",
+        "profile-missing",
+        "profile-invalid",
     ],
 )
 def test_load_allowlist_refuses_a_bad_entry(tmp_path, entry):

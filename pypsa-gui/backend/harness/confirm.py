@@ -188,6 +188,7 @@ def _confirm_destructive_tool(
     map_card: dict | None = None,
     repeat_card: dict | None = None,
     workbook_card: dict | None = None,
+    fetch_card: dict | None = None,
 ) -> Generator[tuple[str, dict[str, Any]], None, bool]:
     """
     Gate a destructive tool on the user's confirmation. Returns whether to
@@ -316,6 +317,8 @@ def _confirm_destructive_tool(
         card["repeat_card"] = copy.deepcopy(repeat_card)  # issue 04 S5, harness/job_holds.py
     if workbook_card is not None:
         card["workbook_card"] = copy.deepcopy(workbook_card)  # excel-input-workbook 06, harness/workbook_card.py
+    if fetch_card is not None:
+        card["fetch_card"] = copy.deepcopy(fetch_card)  # SCU 05 L4, services/library/live_fetch_tool.py
     yield "tool_pending_confirmation", card
     decision = session.wait_for_decision(pc.token)
     if decision == 'approve' and confirmation_revision() != revision:

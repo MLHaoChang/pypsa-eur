@@ -1,0 +1,80 @@
+{
+ "kinds": {
+  "live_fetch_disabled": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: a deployment or org switch is off, no org (local mode), or the user is not in the project's org. The assistant uses the library default."
+  },
+  "live_fetch_host_not_allowed": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the host id is not on the org's enabled allowlist. The assistant names an enabled host or uses the library default."
+  },
+  "live_fetch_url_refused": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the template or a typed param is invalid, or the call mixes link_id with host_id. The assistant fixes the arguments."
+  },
+  "live_fetch_address_refused": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the host resolved to a non-global address. The assistant reports it and uses the library default."
+  },
+  "live_fetch_redirect_refused": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: a redirect left the allowlist or looped. The assistant reports it."
+  },
+  "live_fetch_tls_failed": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the TLS certificate did not verify. The assistant reports it."
+  },
+  "live_fetch_timeout": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the host did not answer in time. The assistant may offer to try later."
+  },
+  "live_fetch_too_large": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the document exceeds the size bounds. The assistant reports it."
+  },
+  "live_fetch_content_type": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the document is not PDF, XLSX or HTML. The assistant reports it."
+  },
+  "live_fetch_encoding_refused": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: an unsupported transfer or content encoding. The assistant reports it."
+  },
+  "live_fetch_audit_failed": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the audit row could not be written, so nothing was fetched. The assistant reports it."
+  },
+  "live_fetch_parse_limit": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the parser sandbox hit a limit; nothing was read. The assistant reports it."
+  },
+  "live_fetch_parse_failed": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the document could not be read as a tariff. The assistant uses the library default."
+  },
+  "live_fetch_parse_unavailable": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the parser sandbox cannot run on this server. The assistant uses the library default."
+  },
+  "live_fetch_budget_exhausted": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the turn, chat or org budget is used up; `budget` and `resets_at` say which and when. The assistant tells the user."
+  },
+  "live_fetch_rate_limited": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the host was asked under 2 s ago; `resets_at` says when. The assistant may try again after it."
+  },
+  "live_fetch_upstream_error": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the host answered with an error status. The assistant reports it."
+  },
+  "live_fetch_card_stale": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the source changed between the card and the approval (allowlist, params, link). The assistant asks again."
+  },
+  "live_fetch_link_refused": {
+   "surface": "inline",
+   "why": "live_fetch_tariff: the link_id is unknown, used, expired or from another chat or user. The assistant fetches the page again."
+  }
+ }
+}
