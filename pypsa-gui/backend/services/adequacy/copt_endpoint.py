@@ -247,12 +247,9 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
                 # full-horizon ΔEUE out of the column (`mark_legacy_delta_eue`).
                 per_mode.append(mark_legacy_delta_eue(
                     {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
-    # LG-13c: the Links the sweep did not evaluate (a refused outage basis)
-    # ride with the worksheet, the key only when there is one; a sweep whose
-    # every Link was refused still says so instead of reading as no sweep.
-    refused = ((sweep or {}).get("basis_refused")
-               if sweep and sweep.get("status") in ("done", "aborted") else None)
-    if not per_mode and not refused:
+    # LG-13c: a sweep whose every Link was refused still says so instead of
+    # reading as no sweep.
+    if not per_mode and not _sweep_refused(sweep):
         return None
     # Phase 12e (shipped-code review, finding 11): `(-criticality, mode_id)`,
     # which is what the spec claimed and the code did not do. Sorting on
@@ -294,7 +291,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
-            **({"sweep_basis_refused": refused} if refused else {})}
+            **_sweep_refused(sweep)}
 
 
 def _edited_since_sweep(sweep: dict | None) -> bool | None:
@@ -309,6 +306,16 @@ def _edited_since_sweep(sweep: dict | None) -> bool | None:
     return edited_since(sweep)
 
 
+def _sweep_refused(sweep: dict | None) -> dict:
+    """LG-13c: the Links a finished sweep did not evaluate (a refused outage
+    basis), as ``sweep_basis_refused``; empty when there is none, so the
+    payload keeps master's keys (GK A (38))."""
+    if not sweep or sweep.get("status") not in ("done", "aborted"):
+        return {}
+    refused = sweep.get("basis_refused")
+    return {"sweep_basis_refused": refused} if refused else {}
+
+
 def _sweep_fields(sweep: dict | None) -> dict:
     """The last sweep's status fields as both paths serve them."""
     return {"sweep_status": (sweep or {}).get("status"),
@@ -316,7 +323,7 @@ def _sweep_fields(sweep: dict | None) -> dict:
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
-            **({"sweep_basis_refused": refused} if refused else {})}
+            **_sweep_refused(sweep)}
 
 
 def _study_fmea_modes(

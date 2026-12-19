@@ -459,3 +459,18 @@ def test_the_readiness_checklist_names_the_refused_basis():
     assert [i["code"] for i in items] == [OUTAGE_BASIS_CODE]
     assert "gas_unit (basis 'EAF')" in items[0]["message"]
     assert "no outage data" not in items[0]["message"]
+
+
+def test_the_study_worksheet_path_carries_the_sweeps_refused_links():
+    from services.adequacy.copt_endpoint import _study_fmea_modes
+
+    refused = [{"name": "bad", "basis": "EAF", "reason": _reason("EAF")}]
+    payload = {"rows": [GOOD_ROW_MASTER["failure_mode"]
+                        | {"delta_eue_mwh": GOOD_ROW_MASTER["delta_eue_mwh"]}],
+               "voll_eur_per_mwh": VOLL}
+    older = {"finished_at": 1.0}
+    out = _study_fmea_modes(payload, 2.0, _record(basis_refused=refused, **older))
+    assert out["source"] == "eh_study"
+    assert out["sweep_basis_refused"] == refused
+    out = _study_fmea_modes(payload, 2.0, _record(**older))
+    assert "sweep_basis_refused" not in out
