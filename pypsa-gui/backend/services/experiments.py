@@ -402,7 +402,7 @@ def _view(record: dict[str, Any], *, detail: bool = False) -> dict[str, Any]:
         out['cases'] = copy.deepcopy(record.get('cases') or [])
         out['limits'] = copy.deepcopy(record.get('limits') or {})
         out['request_id'] = record.get('request_id')
-    if (not (reason := unsupported_reason(record['domain'], record.get('cases')))):
+    if reason := unsupported_reason(record['domain'], record.get('cases')):
         # A full experiment claim needs every required domain; this plan never reads ready or completed.
         out.update(unsupported={'error_kind': 'experiment_domain_unsupported', 'reason': reason}, note=reason)
         return out
