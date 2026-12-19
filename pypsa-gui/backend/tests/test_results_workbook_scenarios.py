@@ -408,7 +408,22 @@ def test_a_non_object_case_file_is_counted_unreadable_and_the_others_stay(client
         Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
     _wb, ws = _sheet(_export(client))
     texts = _texts(ws)
-    assert "1 scenario(s) or experiment case(s) not shown: its case file cannot be read" in texts
+    assert "1 scenario not shown: its case file cannot be read." in texts
     assert not any("Gas 5" in t for t in texts)
     _header_row, cols = _header(ws)
     assert "Gas 20" in cols
+
+
+def test_the_unreadable_note_pluralises(client, swept):
+    """15e (UX 56): whole-word counts, one and several."""
+    from pathlib import Path
+
+    from services import project_registry
+    from services.workflow_tools import SENSITIVITY_CASE_FILE
+    _base_id, ids = swept
+    with chat_tools._acting() as (db, user):
+        for name in ("Gas 5", "Gas 20"):
+            row = project_registry.resolve_project(db, user, ids[name])
+            Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
+    _wb, ws = _sheet(_export(client))
+    assert "2 scenarios not shown: their case files cannot be read." in _texts(ws)

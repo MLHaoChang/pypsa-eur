@@ -501,8 +501,8 @@ def write_scenarios(ws, base: Run, scen: Scenarios) -> dict:
     if scen.no_access:
         notes.append(f"{scen.no_access} scenario(s) or experiment case(s) not shown: no access")
     if scen.unreadable:
-        notes.append(f"{scen.unreadable} scenario(s) or experiment case(s) not shown: "
-                     "its case file cannot be read")
+        notes.append("1 scenario not shown: its case file cannot be read." if scen.unreadable == 1
+                     else f"{scen.unreadable} scenarios not shown: their case files cannot be read.")
     if scen.over_cap:
         from harness import sensitivity_comparison as sc
         notes.append(f"{scen.over_cap} scenario(s) or experiment case(s) not shown: the sheet "
