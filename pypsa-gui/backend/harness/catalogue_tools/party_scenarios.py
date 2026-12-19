@@ -23,7 +23,8 @@ TOOLS = [
         "does not have this party); every state but figure carries a `message` sentence (not_established also a `reason` code): say it, and NEVER "
         "report a missing figure as 0. Also returns `omitted`: [{name, project_id, why, message}] for branched "
         "scenarios with no stored case or that could not be read (say each `message`), and `not_read`, the "
-        "number of branched scenarios past the read cap that are in neither list. An empty list means no scenarios or nothing solved. Refused with "
+        "number of branched scenarios past the read cap (`read_cap`) that are in neither list: say "
+        "\"showing the first <read_cap> of <read_cap + not_read>\". An empty list means no scenarios or nothing solved. Refused with "
         "results_workbook_stale while a solve is running: read it again once the solve finishes. "
         "Safety: read.",
         {

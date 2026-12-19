@@ -27,8 +27,8 @@ export function scenarioWords(r: PartyScenarioRow): string {
   }
 }
 
-export function PartyScenariosTable({ rows, currency, omitted = [], notRead = 0 }:
-  { rows: PartyScenarioRow[]; currency: string | null; omitted?: PartyScenarioOmitted[]; notRead?: number }) {
+export function PartyScenariosTable({ rows, currency, omitted = [], notRead = 0, readCap = 0 }:
+  { rows: PartyScenarioRow[]; currency: string | null; omitted?: PartyScenarioOmitted[]; notRead?: number; readCap?: number }) {
   if (rows.length === 0 && omitted.length === 0 && notRead === 0) return null
   return (
     <div className="space-y-1" data-testid="ic-party-view-scenarios">
@@ -55,7 +55,7 @@ export function PartyScenariosTable({ rows, currency, omitted = [], notRead = 0 
         </p>))}
       {notRead > 0 && (
         <p className="text-muted" data-testid="ic-party-view-scenarios-not-read">
-          {notRead} more {notRead === 1 ? 'scenario was' : 'scenarios were'} not read.
+          Showing the first {readCap} of {readCap + notRead} branched scenarios.
         </p>)}
     </div>
   )
@@ -77,5 +77,5 @@ export default function PartyScenarios({ party, currency }: { party: string; cur
   if (q.isError) {
     return <p role="alert" className="text-muted" data-testid="ic-party-view-scenarios-error">{SCENARIOS_FAILED}</p>
   }
-  return <PartyScenariosTable rows={q.data.scenarios} omitted={q.data.omitted} notRead={q.data.not_read} currency={currency} />
+  return <PartyScenariosTable rows={q.data.scenarios} omitted={q.data.omitted} notRead={q.data.not_read} readCap={q.data.read_cap} currency={currency} />
 }

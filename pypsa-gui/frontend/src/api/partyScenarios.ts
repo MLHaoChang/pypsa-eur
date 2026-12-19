@@ -27,10 +27,11 @@ export interface PartyScenarios {
   scenarios: PartyScenarioRow[]
   omitted: PartyScenarioOmitted[]
   not_read: number // branched scenarios past the read cap, in neither list
+  read_cap: number // the cap, from the route
 }
 
 export const partyScenariosApi = {
   get: (party: string) =>
     client.get<PartyScenarios>('/results/party-scenarios', { params: { party } })
-      .then(r => ({ scenarios: r.data.scenarios, omitted: r.data.omitted ?? [], not_read: r.data.not_read ?? 0 })),
+      .then(r => ({ scenarios: r.data.scenarios, omitted: r.data.omitted ?? [], not_read: r.data.not_read ?? 0, read_cap: r.data.read_cap ?? 0 })),
 }

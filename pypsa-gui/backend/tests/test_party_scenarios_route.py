@@ -276,7 +276,7 @@ def test_branches_past_the_cap_are_counted_not_read(
     monkeypatch.setattr(sc, "MAX_CASES", 2)
     body = _get(client)
     assert [x["name"] for x in body["omitted"]] == ["Design 1", "Design 2"]
-    assert body["not_read"] == 1
+    assert body["not_read"] == 1 and body["read_cap"] == 2
     # The chat tool carries the route's payload, cap and totals included.
     from services.chat_dispatchers import party_scenarios as D
 

@@ -52,7 +52,7 @@ describe('PartyScenarios (K5 slice 2)', () => {
   })
 
   it('shows the table once the figures arrive', async () => {
-    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({ scenarios: [row({ name: 'A', npv: 5 })], omitted: [], not_read: 0 })
+    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({ scenarios: [row({ name: 'A', npv: 5 })], omitted: [], not_read: 0, read_cap: 8 })
     wrap()
     await waitFor(() => expect(screen.getByTestId('ic-party-view-scenario')).toBeTruthy())
     expect(partyScenariosApi.get).toHaveBeenCalledWith('tenant')
@@ -61,7 +61,7 @@ describe('PartyScenarios (K5 slice 2)', () => {
   it('names a branched scenario that is not listed, with why', async () => {
     vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({
       scenarios: [row({ name: 'Base run', npv: 5 })],
-      omitted: [{ name: 'Design C', project_id: 'c', why: 'its investment case has not been run', message: 'Not shown: its investment case has not been run.' }], not_read: 2 })
+      omitted: [{ name: 'Design C', project_id: 'c', why: 'its investment case has not been run', message: 'Not shown: its investment case has not been run.' }], not_read: 2, read_cap: 8 })
     wrap()
     await waitFor(() => expect(screen.getByTestId('ic-party-view-scenario-omitted')).toBeTruthy())
     expect(screen.getByTestId('ic-party-view-scenario-omitted').textContent)
@@ -77,9 +77,9 @@ describe('PartyScenarios (K5 slice 2)', () => {
   })
 
   it('says how many branched scenarios were not read past the cap', async () => {
-    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({ scenarios: [row({ name: 'A', npv: 5 })], omitted: [], not_read: 1 })
+    vi.spyOn(partyScenariosApi, 'get').mockResolvedValue({ scenarios: [row({ name: 'A', npv: 5 })], omitted: [], not_read: 3, read_cap: 8 })
     wrap()
     await waitFor(() => expect(screen.getByTestId('ic-party-view-scenarios-not-read')).toBeTruthy())
-    expect(screen.getByTestId('ic-party-view-scenarios-not-read').textContent).toBe('1 more scenario was not read.')
+    expect(screen.getByTestId('ic-party-view-scenarios-not-read').textContent).toBe('Showing the first 8 of 11 branched scenarios.')
   })
 })
