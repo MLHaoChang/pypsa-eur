@@ -301,6 +301,24 @@ def _bad(**kw):
             "outaged: Link is not a (component, name) pair",
         ),
         (
+            [_bad(outaged=None)],
+            ["dc"],
+            VOLL,
+            "scenario 'x'.outaged: nothing is outaged",
+        ),
+        (
+            [_bad(outaged=(("Link", "import", "x"),))],
+            ["dc"],
+            VOLL,
+            "is not a (component, name) pair",
+        ),
+        (
+            [_bad(outaged=("ab",))],
+            ["dc"],
+            VOLL,
+            "outaged: ab is not a (component, name) pair",
+        ),
+        (
             [_bad(outaged=(("Bus", "site"),))],
             ["dc"],
             VOLL,

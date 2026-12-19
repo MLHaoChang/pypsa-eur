@@ -144,7 +144,6 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     units = n.storage_units
     for u in allowed["StorageUnit"]:
         eta = units.at[u, "efficiency_dispatch"]
-        eta = eta.item() if isinstance(eta, np.generic) else eta
         if not _positive(eta):
             out.append(
                 f"StorageUnit '{u}'.efficiency_dispatch: must be a finite number > 0, got {eta}"
