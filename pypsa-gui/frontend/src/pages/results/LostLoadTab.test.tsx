@@ -25,6 +25,9 @@ vi.mock('recharts', async (importOriginal) => {
 // missing-testid assertion below rather than as a real axios call timing out
 // somewhere else entirely. `getAdequacy` IS still read: the no-lost-load copy
 // branches on whether a reliability target was set at all.
+// A5.2 S6a: the tab reads one bound view; it is built from the resultsApi mocks below.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
   return { ...actual, resultsApi: { ...actual.resultsApi, getLostLoad: vi.fn(), getAdequacy: vi.fn(), getCopt: vi.fn(), getMc: vi.fn(), startMc: vi.fn(), getElccCandidates: vi.fn() } }
@@ -332,4 +335,25 @@ it('draws a full year of lost load thinned, with the note, not 8,760 points', as
   expect(note.textContent).toMatch(/Drawn: 1,[45]\d\d of 8,760 hours/)
   // Recharts never measures the 8,760 labels: at most ~a dozen x ticks.
   expect(container.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick').length).toBeLessThan(20)
+})
+
+// A5.2 S6a: the tab renders one bound view, and an adequacy report that could not be read
+// is neither "no target" nor "not modelled" (GK B S1).
+const NO_SHED = { index: [], columns: [], data: [], total_mwh: 0, total_cost_eur: 0,
+  voll_eur_per_mwh: null, voll_applied: false }
+
+it('marks its root with the bound view\'s binding', async () => {
+  vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue(NO_SHED as never)
+  renderPage()
+  const root = await screen.findByTestId('results-view-lostload')
+  expect(root.dataset.resultTab).toBe('lostload')
+  expect(JSON.parse(root.dataset.resultBinding ?? '{}').adequacy_state).toBe('not_run')
+})
+
+it('an unreadable adequacy report says so, never "not modelled"', async () => {
+  vi.mocked(resultsApi.getLostLoad).mockReset().mockResolvedValue(NO_SHED as never)
+  vi.mocked(resultsApi.getAdequacy).mockReset().mockRejectedValue(new Error('500'))
+  renderPage()
+  expect(await screen.findByTestId('lostload-adequacy-unreadable')).toBeTruthy()
+  expect(screen.queryByText('Not modelled')).toBeNull()
 })

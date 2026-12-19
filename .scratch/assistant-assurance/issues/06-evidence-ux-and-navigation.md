@@ -116,4 +116,14 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 - A5.4's failure and retry trail is blocked on issue 04.
 - A5.3's external-URL, XSS and injected-markdown cases, and A5.5 on real screen readers and devices, were not re-audited in this close-out.
 
-**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs summary, lostload, fmea, economics, products, exports; the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.
+**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs ~~summary, lostload, fmea~~ (S6a, below), economics, products, exports; the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.
+
+**S6a (2026-12-19, branch `claude/aa06-s6a-displayed-adequacy`).** Summary, Lost load and FMEA now ACK as `browser_displayed_data`. Each view is in `routers/results_displayed.py` (`summary_view`, `lostload_view`, `fmea_view`) with its adapter in `harness/displayed_adapters.py`. The tests are in `tests/test_aa06_displayed_s6a.py`. GK B's conditions:
+- **Summary (S1).** Six parts, each bound by hash and state (`shown`, `not_run`, `unreadable`). A card whose source could not be read says so and never says "none".
+- **Lost load (S2).** The window is bound and checked against the solved snapshots (`window_out_of_range`, 422). The adequacy report's state is bound, so an unreadable report never reads as "no target".
+- **FMEA (S3).** The computed modes and the project worksheet are both bound. The tab merges the worksheet's manual rows and mitigability overlays into the rows shown (`FmeaTab.tsx` `mergeWorksheet`), so a worksheet edit after display is refused.
+- **Run changed (S4).** Each view re-checks the run after its reads and answers 409 `<tab>_run_changed`.
+- **Shared keys (S6).** `frontend/src/utils/displayedBindingKeys.json` pins the binding keys for both test suites, and the frontend ACK whitelist is built from it.
+Still `browser_mounted_view`: economics and products (S6b), then the campus and GridSpine study-run tabs, and Investment, asset and reports.
+
+**Exports (S9).** It renders no result figure, so there is nothing to attest and it has no `RESULT_VIEWS` entry. It shows only format choices and file names, plus two non-result numbers: the export's elapsed seconds while it prepares (`ExportsTab.tsx:192`) and, for the results workbook, the run's start date and time (`layout/sidebar/ResultsWorkbookPicker.tsx:70`, `WorkbookRunNote`). Per GK B S9, any number it shows is bound in S6b; this is open with GK B in the S6a PR.

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -30,6 +31,7 @@ from db.models import User
 from deps import require_user
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _finite(value):
@@ -398,7 +400,205 @@ def overview_view() -> dict:
         )
 
 
+# ── Summary, Lost load and FMEA (A5.2 S6a) ───────────────────────────────────
+
+
+def _run_digest():
+    """The run a results read serves, as one comparable value: which run (live,
+    study, a stale run's copy), its network object and its input fingerprint.
+    None: nothing solved."""
+    from services import workflow_tools
+    from services.pypsa_service import PyPSAService
+
+    from routers import results
+
+    run = results._results_run()
+    if run is None:
+        return None
+    ctx = PyPSAService.get_active_context()
+    return (
+        run.source,
+        id(run.network),
+        workflow_tools._network_input_fingerprint(run.context(ctx)),
+    )
+
+
+# One literal detail per tab (the tool-error-kind manifest reads literals).
+_RUN_CHANGED = {
+    "summary": {
+        "error_kind": "summary_run_changed",
+        "message": "The results changed while the Summary was read. Read it again.",
+    },
+    "lostload": {
+        "error_kind": "lostload_run_changed",
+        "message": "The results changed while Lost load was read. Read it again.",
+    },
+    "fmea": {
+        "error_kind": "fmea_run_changed",
+        "message": "The results or the FMEA worksheet changed while FMEA was read. Read it again.",
+    },
+}
+
+
+def _same_run(tab: str, before, after) -> None:
+    """GK B (97): the parts were read from one run, or nothing is served. The
+    guard keeps a live solve out, but a study's held run or a kept run's copy
+    can move under it; a view never binds two runs' rows as one."""
+    if after != before:
+        raise HTTPException(409, _RUN_CHANGED[tab])
+
+
+def _read_part(read):
+    """(payload, state) of one part: "shown" with the route's payload, "not_run"
+    when its route answered 204, "unreadable" when its source raised. An
+    unreadable part never reads as "not run" (GK B (91))."""
+    try:
+        out = read()
+    except Exception:  # noqa: BLE001 — the part says it could not be read
+        logger.exception("displayed part could not be read")
+        return None, "unreadable"
+    if isinstance(out, Response):
+        return None, "not_run"
+    return out, "shown"
+
+
+# The Summary tab's parts (SummaryTab.tsx), each its route's default call.
+SUMMARY_PARTS = (
+    "statistics",
+    "cost_breakdown",
+    "emissions",
+    "lost_load",
+    "reserve_margin",
+    "adequacy",
+)
+# With none of these the tab shows "No results yet".
+_SUMMARY_SOLVED = ("statistics", "cost_breakdown", "emissions")
+
+
+def summary_view() -> dict:
+    """The Summary renders six `/results/*` payloads at their route defaults:
+    the statistics (key capacities), the cost breakdown, the LP emissions, the
+    whole-horizon lost load, the reserve margin and the adequacy report. All
+    are read under one guard from one run; each part's state (shown, not run,
+    unreadable) is bound beside its hash. With none of the statistics, cost
+    breakdown and emissions shown or unreadable the view answers 204, as the
+    tab then shows "No results yet"."""
+    from harness.durable import network_guard
+    from routers import results
+
+    reads = {
+        "statistics": results.get_statistics,
+        "cost_breakdown": results.get_cost_breakdown,
+        "emissions": lambda: results.get_emissions("lopf"),
+        "lost_load": lambda: results.get_lost_load(None, None),
+        "reserve_margin": results.get_reserve_margin,
+        "adequacy": results.get_adequacy,
+    }
+    with network_guard():
+        before = _run_digest()
+        parts, states = {}, {}
+        for part, read in reads.items():
+            parts[part], states[part] = _read_part(read)
+        _same_run("summary", before, _run_digest())
+        if all(states[k] == "not_run" for k in _SUMMARY_SOLVED):
+            return _unavailable(results.get_statistics())
+        return _bound(
+            "summary",
+            parts,
+            **{f"{k}_sha256": _sha256(v) for k, v in parts.items()},
+            **{f"{k}_state": s for k, s in states.items()},
+        )
+
+
+def _in_axis(window_from, window_to) -> None:
+    """GK B S2: a window names snapshots the solved run has; one past its end
+    is refused, never served clipped or empty."""
+    from routers import results
+
+    run = results._results_run()
+    if run is None:
+        return
+    size = len(run.network.snapshots)
+    if any(i is not None and i >= size for i in (window_from, window_to)):
+        raise HTTPException(
+            422,
+            {
+                "error_kind": "window_out_of_range",
+                "message": f"the window must lie inside the {size} solved snapshots",
+            },
+        )
+
+
+def lostload_view(window_from=None, window_to=None) -> dict:
+    """Lost load renders `/results/lost_load` over one window and, for its
+    empty-table words, the whole-horizon `/results/adequacy` report, read under
+    one guard from one run. The adequacy part's state is bound, so a report
+    that could not be read never reads as "no target set". A lost-load 204
+    answers 204, as the tab then shows nothing solved."""
+    from harness.durable import network_guard
+    from routers import results
+
+    _window(window_from, window_to)
+    with network_guard():
+        _in_axis(window_from, window_to)
+        before = _run_digest()
+        lost_load = results.get_lost_load(window_from, window_to)
+        adequacy, adequacy_state = _read_part(results.get_adequacy)
+        _same_run("lostload", before, _run_digest())
+        if isinstance(lost_load, Response):
+            return _unavailable(lost_load)
+        parts = {"lost_load": lost_load, "adequacy": adequacy}
+        return _bound(
+            "lostload",
+            parts,
+            lost_load_sha256=_sha256(lost_load),
+            adequacy_sha256=_sha256(adequacy),
+            adequacy_state=adequacy_state,
+            window_from=window_from,
+            window_to=window_to,
+        )
+
+
+def _worksheet():
+    """The open project's FMEA worksheet as `/adequacy/<name>/worksheet` serves
+    it, or None for a network with no project directory."""
+    from services.adequacy.worksheet import load_worksheet
+    from services.network_lengths import active_project_dir
+
+    directory = active_project_dir()
+    return None if directory is None else load_worksheet(directory)
+
+
+def fmea_view() -> dict:
+    """FMEA renders `/results/fmea_modes` merged in the browser with the
+    project's worksheet (its manual rows and its mitigability overlays), so
+    both are bound (GK B S3): a worksheet edit after display moves the binding.
+    The worksheet is re-read after the modes, so the two are one state. A
+    modes 204 leaves that part null, as the tab still shows manual rows."""
+    from harness.durable import network_guard
+    from routers import results
+
+    with network_guard():
+        before = (_run_digest(), _worksheet())
+        modes = results.get_fmea_modes()
+        worksheet = _worksheet()
+        _same_run("fmea", before, (_run_digest(), worksheet))
+        parts = {
+            "fmea_modes": None if isinstance(modes, Response) else modes,
+            "worksheet": worksheet,
+        }
+        return _bound(
+            "fmea",
+            parts,
+            fmea_modes_sha256=_sha256(parts["fmea_modes"]),
+            worksheet_sha256=_sha256(worksheet),
+        )
+
+
 VIEWS = {
+    "summary": summary_view,
+    "lostload": lostload_view,
+    "fmea": fmea_view,
     "dispatch": dispatch_view,
     "overview": overview_view,
     "prices": prices_view,
@@ -589,3 +789,35 @@ def get_displayed_overview(
     """The multi-period Overview tab's payloads (six parts) and their one binding."""
     _no_source(source)
     return _serve(overview_view, actor)
+
+
+@router.get("/summary")
+def get_displayed_summary(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The Summary tab's six parts, each with its state, and their one binding."""
+    _no_source(source)
+    return _serve(summary_view, actor)
+
+
+@router.get("/lostload")
+def get_displayed_lostload(
+    source: str | None = _SOURCE,
+    from_: int | None = Query(None, alias="from", **_INDEX),
+    to_: int | None = Query(None, alias="to", **_INDEX),
+    actor: User = Depends(require_user),
+):
+    """The Lost load tab's window and the adequacy report, and their one binding."""
+    _no_source(source)
+    return _serve(lostload_view, actor, window_from=from_, window_to=to_)
+
+
+@router.get("/fmea")
+def get_displayed_fmea(
+    source: str | None = _SOURCE,
+    actor: User = Depends(require_user),
+):
+    """The FMEA tab's computed modes and the project worksheet, and their one binding."""
+    _no_source(source)
+    return _serve(fmea_view, actor)

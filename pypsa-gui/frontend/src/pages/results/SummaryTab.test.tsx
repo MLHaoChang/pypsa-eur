@@ -30,6 +30,9 @@ vi.mock('../../api/results', async (orig) => ({
   ...(await orig<typeof import('../../api/results')>()),
   getObjectiveDecomposition: api.getObjectiveDecomposition,
 }))
+// A5.2 S6a: the tab reads one bound view; it is built from the resultsApi mocks below.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/simulation', async (orig) => {
   const actual = await orig<typeof import('../../api/simulation')>()
   return {
@@ -229,6 +232,46 @@ describe('the Summary tab (M3)', () => {
     const empty = await screen.findByTestId('summary-empty')
     expect(empty.textContent).toMatch(/^No results yet/)
     useResultsOutOfDateFlag.setState({ project: null })
+  })
+})
+
+describe('the Summary binds the figures it shows (A5.2 S6a)', () => {
+  it('the root carries the bound view\'s binding, each part with its state', async () => {
+    renderTab()
+    const root = await screen.findByTestId('results-summary')
+    const binding = JSON.parse(root.dataset.resultBinding ?? '{}')
+    expect(root.dataset.resultTab).toBe('summary')
+    expect(binding.emissions_state).toBe('shown')
+    expect(binding.reserve_margin_state).toBe('not_run')
+  })
+
+  it('an unreadable part says it could not be read, never "none" (GK B S1)', async () => {
+    api.getEmissions.mockRejectedValue(new Error('500'))
+    api.getLostLoad.mockRejectedValue(new Error('500'))
+    renderTab()
+    const emissions = await screen.findByTestId('summary-emissions')
+    expect(await within(emissions).findByText(/The emissions could not be read/)).toBeTruthy()
+    expect(within(emissions).queryByText(/No emissions/)).toBeNull()
+    const adequacy = screen.getByTestId('summary-adequacy')
+    expect(within(adequacy).getByText(/The unserved energy could not be read/)).toBeTruthy()
+    expect(within(adequacy).queryByText(/not modelled/)).toBeNull()
+  })
+
+  it('an unreadable reserve margin and target say so', async () => {
+    api.getReserveMargin.mockRejectedValue(new Error('500'))
+    api.getAdequacy.mockRejectedValue(new Error('500'))
+    renderTab()
+    const card = await screen.findByTestId('summary-adequacy')
+    expect(await within(card).findByText(/The reserve margin could not be read/)).toBeTruthy()
+    expect(within(card).getByText(/The reliability target could not be read/)).toBeTruthy()
+  })
+
+  it('with every gate unreadable the cards say so, never "No results yet"', async () => {
+    for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics]) f.mockRejectedValue(new Error('500'))
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    expect(within(cost).getByText(/The cost breakdown could not be read/)).toBeTruthy()
+    expect(screen.queryByTestId('summary-empty')).toBeNull()
   })
 })
 
