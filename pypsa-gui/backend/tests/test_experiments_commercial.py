@@ -19,18 +19,27 @@ from tests.test_experiment_case_advancement import arm, tool
 from tests.test_workflow_tools import baseline  # noqa: F401
 
 NETWORK = {"path": "Generator.G1.marginal_cost", "value_type": "number", "value": 20}
-TARIFF = {"path": "commercial.import_tariff_ref", "value_type": "string", "value": "tariff-1"}
+TARIFF = {
+    "path": "commercial.import_tariff_ref",
+    "value_type": "string",
+    "value": "tariff-1",
+}
 DISCOUNT = {"path": "finance.discount_rate", "value_type": "number", "value": 0.07}
 
 
 def snapshot(root):
     """Every file under the project, by content: a refusal must leave it byte-identical."""
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file()}
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
 
 
 def plan(domain, cases, request_id="c"):
-    return ex.start_experiment(title="Commercial", request_id=request_id, domain=domain, cases=cases)
+    return ex.start_experiment(
+        title="Commercial", request_id=request_id, domain=domain, cases=cases
+    )
 
 
 def refused(call, *args, **kwargs):
@@ -44,12 +53,28 @@ def refused(call, *args, **kwargs):
 SHAPES = {
     "commercial domain": ("commercial", [{"id": "ppa", "changes": [DISCOUNT]}]),
     "commercial case beside a network case": (
-        "network", [{"id": "net", "changes": [NETWORK]}, {"id": "tariff", "changes": [TARIFF]}]),
+        "network",
+        [{"id": "net", "changes": [NETWORK]}, {"id": "tariff", "changes": [TARIFF]}],
+    ),
     "finance target beside a network target": (
-        "network", [{"id": "mixed", "changes": [NETWORK, DISCOUNT]}]),
+        "network",
+        [{"id": "mixed", "changes": [NETWORK, DISCOUNT]}],
+    ),
     "nested solver_config finance target in another domain": (
-        "reliability", [{"id": "nested", "changes": [{**DISCOUNT, "path": "solver_config.Finance.discount_rate"}]}]),
-    "settings target": ("gridspine", [{"id": "s", "changes": [{**TARIFF, "path": "settings.currency"}]}]),
+        "reliability",
+        [
+            {
+                "id": "nested",
+                "changes": [
+                    {**DISCOUNT, "path": "solver_config.Finance.discount_rate"}
+                ],
+            }
+        ],
+    ),
+    "settings target": (
+        "gridspine",
+        [{"id": "s", "changes": [{**TARIFF, "path": "settings.currency"}]}],
+    ),
 }
 
 
@@ -82,17 +107,26 @@ def test_the_plan_never_reads_ready_or_completed(baseline, shape):
 
 
 def test_the_reason_names_why_and_where_without_an_api_path(baseline):
-    detail = refused(ex.prepare_experiment, plan(*SHAPES["commercial domain"])["experiment_id"])
+    detail = refused(
+        ex.prepare_experiment, plan(*SHAPES["commercial domain"])["experiment_id"]
+    )
     message = detail["message"]
     assert "no isolated commercial recalculation is reachable" in message
     assert "Sensitivities section in Results" in message
     assert "/api/" not in message
     from harness.catalogue import TOOLS
-    described = {t["name"]: t["description"] for t in TOOLS
-                 if t["name"] in ("start_experiment", "prepare_experiment", "advance_experiment")}
+
+    described = {
+        t["name"]: t["description"]
+        for t in TOOLS
+        if t["name"] in ("start_experiment", "prepare_experiment", "advance_experiment")
+    }
     assert len(described) == 3
     for text in described.values():
-        assert "no isolated commercial recalculation is reachable" in text and "/api/" not in text
+        assert (
+            "no isolated commercial recalculation is reachable" in text
+            and "/api/" not in text
+        )
 
 
 def test_a_supported_network_plan_still_prepares(baseline):
@@ -103,6 +137,7 @@ def test_a_supported_network_plan_still_prepares(baseline):
 
 def test_a_commercial_case_reads_unavailable_in_a_comparison(baseline):
     from tests.test_experiment_comparison import completed_case
+
     low, _ = completed_case(20, "low")
     eid = plan(*SHAPES["commercial domain"])["experiment_id"]
     report = tool("compare_experiments", experiment_id=eid, baseline_experiment_id=low)
