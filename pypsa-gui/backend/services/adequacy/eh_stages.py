@@ -498,7 +498,9 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     from services.adequacy.copt import CoptUnit
     from services.adequacy.occurrence import (
         OutageRateError,
+        basis_refusal,
         rate_is_usable,
+        refuse_bases,
         resolve_outage_params,
     )
 
@@ -510,6 +512,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     import_units: list = []
     link_grid: dict = {}
     bad: list[str] = []
+    bad_basis: list[str] = []
     bad_cm: list[str] = []
     common_mode: list[dict] = []
     from services.adequacy.activity import ActivityContext, period_blocks
@@ -572,6 +575,9 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                               "sending": sending}
         mttr = float(occ["mttr_hours"]) if src != "missing" else float("nan")
         if sample_links and src != "missing":
+            if (why := basis_refusal(occ)) is not None:
+                bad_basis.append(f"{lk} ({why})")
+                continue
             if not rate_is_usable(occ["rate"]):
                 bad.append(f"{lk} (rate {float(occ['rate']):g})")
                 continue
@@ -620,6 +626,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             "unavailability in [0, 1) and, with its MTTR, must imply an MTTF "
             "of at least one hour; fix the values (or clear them) before "
             "certifying the hub.")
+    refuse_bases(bad_basis, "import Link(s)")
     if bad:
         raise OutageRateError(
             f"outage rate outside [0, 1) on import Link(s): {', '.join(bad)}. "

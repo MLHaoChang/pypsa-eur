@@ -19,17 +19,21 @@ import typing
 
 import numpy as np
 import pandas as pd
+import pydantic
 import pypsa
 import pytest
+from pydantic import TypeAdapter
 
 from models import schemas as S
 from services.adequacy import copt as C
 from services.adequacy import mc as MC
+from services.adequacy import rbd
 from services.adequacy.critical_feeders import NO_OUTAGE_DATA, critical_feeder_rows
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.occurrence import (
     VALID_BASES,
     OutageBasisError,
+    _is_set,
     OutageRateError,
     basis_refusal,
     resolve_outage_params,
@@ -69,8 +73,9 @@ def _named(msg: str, asset: str, basis: str) -> None:
 
 def test_the_schema_literal_is_the_one_list():
     """B1: the typed schema refuses exactly what the engines refuse."""
-    lit = typing.get_args(S.OutageBasis)[0]
-    assert set(typing.get_args(lit)) - {None} == set(VALID_BASES)
+    union = typing.get_args(S.OutageBasis)[0]
+    (lit,) = [a for a in typing.get_args(union) if a is not type(None)]
+    assert typing.get_args(lit) == VALID_BASES == ("FOR", "EFORd")
 
 
 @pytest.mark.parametrize("basis", REFUSED)
@@ -97,7 +102,7 @@ def test_a_missing_row_is_never_refused():
 def test_preflight_says_refused_not_assumed(basis):
     msgs = validate_outage_params(
         resolve_outage_params(_gen_net(basis), "generators"))
-    (m,) = [m for m in msgs if "imported" in m]
+    (m,) = [m for m in msgs if "imported" in m and "outage-rate basis" in m]
     assert f"'{basis}'" in m and "refused" in m and "assuming FOR" not in m
 
 
@@ -153,10 +158,22 @@ def test_link_supply_firm_link_refuses(basis):
 
 
 def test_copt_route_answers_422_naming_asset_and_basis(client, install_network):
+    """E1: through a real route, the 422 body is the basis message."""
     install_network(_gen_net("EAF"))
     r = client.get("/api/results/copt")
     assert r.status_code == 422, r.text
     _named(r.json()["detail"], "imported", "EAF")
+
+
+def test_mc_route_answers_422_naming_asset_and_basis(client, install_network,
+                                                     session_state):
+    import dataclasses
+    install_network(_gen_net("EUOF"))
+    st = session_state(client)
+    st["solver_config"] = dataclasses.replace(st["solver_config"], voll=1000.0)
+    r = client.post("/api/results/mc", json={"draws": 10})
+    assert r.status_code == 422, r.text
+    _named(r.json()["detail"], "imported", "EUOF")
 
 
 # ── critical feeders: taken as out, the reason names the basis ────────────
@@ -222,22 +239,85 @@ def test_a_netcdf_round_trip_is_refused(tmp_path):
     _named(str(ei.value), "imported", "EAF")
 
 
-# ── FOR / EFORd / unset: results unchanged ────────────────────────────────
+def test_a_netcdf_round_trip_of_an_unset_basis_reads_as_unset(tmp_path):
+    """E2: NaN is where an unset basis reappears after netCDF; it stays
+    unset (FOR for an asset rate) and is not refused."""
+    path = tmp_path / "unset.nc"
+    _gen_net(None).export_to_netcdf(path)
+    n = pypsa.Network(str(path))
+    p = resolve_outage_params(n, "generators")
+    assert p.at["imported", "basis"] == "FOR"
+    assert basis_refusal(p.loc["imported"]) is None
+    units, _, _ = C.fleet_and_residual(n)
+    assert [u.name for u in units] == ["good", "imported"]
 
-def test_valid_and_unset_bases_give_identical_results():
-    """The basis is a label for FOR/EFORd/unset: COPT, MC inputs and the
-    margin are byte-equal across the three."""
-    outs = []
-    for basis in ("FOR", "EFORd", None):
-        n = _gen_net(basis)
-        units, residual, _ = C.fleet_and_residual(n)
-        d = C.build_copt(units)
-        inputs = MC.snapshot_inputs(n)
-        facts = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2))
-        outs.append((
-            d.probs.tobytes(), np.asarray(residual).tobytes(),
-            [(u.name, u.capacity_mw, u.q) for u in inputs.units],
-            [(r["name"], r["q"], r["derate"]) for r in facts["stash"]["assets"]],
-            facts["unpriceable"],
-        ))
-    assert outs[0] == outs[1] == outs[2]
+
+# ── the import path reads a basis as the typed schema does (E2) ───────────
+
+@pytest.mark.parametrize("value", ["for", " FOR", "FOR ", "EAF", "", " ",
+                                   "nan", "None", None, "FOR", "EFORd"])
+def test_import_reading_matches_the_typed_schema(value):
+    try:
+        typed = ("accepted", TypeAdapter(S.OutageBasis).validate_python(value))
+    except pydantic.ValidationError:
+        typed = ("refused", None)
+    if typed == ("accepted", None):
+        typed = ("unset", None)
+    row = resolve_outage_params(_gen_net(value), "generators").loc["imported"]
+    if basis_refusal(row) is not None:
+        imported = ("refused", None)
+    elif _is_set(value):
+        imported = ("accepted", row["basis"])
+    else:
+        imported = ("unset", None)
+        assert row["basis"] == "FOR"
+    assert imported == typed
+
+
+# ── rbd: fails closed, the note names the basis (E6) ──────────────────────
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_rbd_component_fails_closed_naming_the_basis(basis):
+    params = resolve_outage_params(_gen_net(basis), "generators")
+    c = rbd._component("imported", params, 100.0)
+    assert c.q == 1.0 and "assumed failed" in c.note
+    _named(c.note, "", basis)
+    ok = rbd._component("good", params, 100.0)
+    assert (ok.q, ok.mttr_hours) == (0.1, 24.0)
+
+
+# ── FOR / EFORd / unset: results unchanged (E4) ───────────────────────────
+
+# Captured on master 0685a1f5 with the same network (GK A (32) 4): never the
+# branch's code run twice.
+MASTER = {
+    "probs": {0: 0.008, 100: 0.16400000000000003, 200: 0.8280000000000001},
+    "res": [150.0] * 8,
+    "units": [["good", 100.0, 0.1], ["imported", 100.0, 0.08]],
+    "storage": [["bat", 20.0, 40.0, 0.1]],
+    "assets": [["good", 0.1, 0.9], ["imported", 0.08, 0.92], ["bat", 0.1, 0.45]],
+    "unp": [],
+}
+
+
+@pytest.mark.parametrize("basis", ["FOR", "EFORd", None])
+def test_valid_and_unset_bases_match_master(basis):
+    n = _gen_net(basis)
+    n.add("Carrier", "battery")
+    n.add("StorageUnit", "bat", bus="b", carrier="battery", p_nom=20.0,
+          max_hours=2.0, marginal_cost=1.0, outage_rate_value=0.1,
+          mttr_hours=12.0)
+    n.storage_units.at["bat", "outage_rate_basis"] = basis
+    units, res, _ = C.fleet_and_residual(n)
+    d = C.build_copt(units)
+    i = MC.snapshot_inputs(n)
+    f = reserve_margin_facts(n, SolverConfig(reserve_margin=0.2))
+    got = {
+        "probs": {k: float(p) for k, p in enumerate(d.probs) if p},
+        "res": [float(x) for x in np.asarray(res)],
+        "units": [[u.name, u.capacity_mw, u.q] for u in i.units],
+        "storage": [[s.name, s.p_nom_mw, s.e_nom_mwh, s.q] for s in i.storage],
+        "assets": [[r["name"], r["q"], r["derate"]] for r in f["stash"]["assets"]],
+        "unp": f["unpriceable"],
+    }
+    assert got == MASTER

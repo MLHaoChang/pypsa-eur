@@ -1260,7 +1260,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     that, because the stash is solve-time truth and its lifetime is the
     solve's.
     """
-    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1299,6 +1299,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     #    by the DC chain 20 firm-power row); only the PRM's own rules below ──
     members: list[dict] = []
     unpriceable: list[str] = []
+    # LG-13b: assets whose outage-rate basis is refused, named with it.
+    refused_basis: list[str] = []
 
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
     profile_cols = set(map(str, list(getattr(p_max_pu_t, "columns", []))))
@@ -1312,6 +1314,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     unpriceable.append(name)
                     continue
                 q = 0.0          # no outage data — the profile is all we know
+            elif (why := basis_refusal(raw)) is not None:
+                unpriceable.append(name)
+                refused_basis.append(f"{name} ({why})")
+                continue
             else:
                 q = raw["rate"]
                 # Whole-branch review S1: a rate outside [0, 1) is as
@@ -1333,6 +1339,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 # unit has no availability profile to fall back on, so
                 # crediting it would mean defaulting its derate to 1.0.
                 unpriceable.append(name)
+                continue
+            if (why := basis_refusal(raw)) is not None:
+                unpriceable.append(name)
+                refused_basis.append(f"{name} ({why})")
                 continue
             q = raw["rate"]
             if math.isnan(q) or not (0.0 <= q < 1.0):
@@ -1408,6 +1418,11 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 # taken as 1 and the facts say so.
                 link_q[lk] = 0.0
                 link_nodata.append(lk)
+            elif (why := basis_refusal(row)) is not None:
+                unpriceable.append(lk)
+                link_bad.append(lk)
+                refused_basis.append(f"{lk} ({why})")
+                continue
             else:
                 q = _finite(row["rate"])
                 if math.isnan(q) or not (0.0 <= q < 1.0):
@@ -1427,6 +1442,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             f"{', '.join(sorted(unpriceable)[:20])}"
             f"{' …' if len(unpriceable) > 20 else ''}. They are EXCLUDED "
             "from the firm-capacity total (never credited at 1.0)."
+            + (f" Outage-rate basis not FOR or EFORd (refused): "
+               f"{', '.join(sorted(refused_basis)[:20])}"
+               f"{' …' if len(refused_basis) > 20 else ''}."
+               if refused_basis else "")
         )
 
     stash: dict = {

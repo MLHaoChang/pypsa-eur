@@ -218,7 +218,8 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
     frame with columns ``rate`` / ``basis`` / ``mttr_hours`` / ``source``:
 
     * asset ``outage_rate_value`` set → ``source="asset"`` (basis defaults to
-      "FOR" when unset — the validator warns; MTTR falls back to the carrier
+      "FOR" when unset; a basis outside ``VALID_BASES`` is kept as given
+      and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
       rate-basis property);
     * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``;
@@ -310,6 +311,50 @@ class OutageRateError(ValueError):
     and mapped to a 422 by every study route. Whole-branch review, S1."""
 
 
+class OutageBasisError(OutageRateError):
+    """An asset's resolved outage-rate basis is not one of ``VALID_BASES``
+    (LG-13b). Typed input never gets here (the ``OutageBasis`` schema refuses
+    it); a network loaded from a file does. An EAF/EUOF-type value counts
+    planned and maintenance outage too, so reading it as a forced rate would
+    count planned outage twice beside ``MCInputs.planned_out``. A subclass of
+    ``OutageRateError`` so every route's 422 mapping carries it; its message
+    names the asset and the basis, never the rate range."""
+
+
+def basis_refusal(row) -> str | None:
+    """``"basis '<value>'"`` when a resolved occurrence row (a
+    ``resolve_outage_params`` row, or a dict with ``source`` and ``basis``)
+    carries a basis outside ``VALID_BASES``; ``None`` when it is usable or
+    there is no data. The one rule every adequacy consumer applies, ahead of
+    its rate gate. Unset never reaches here as a blank: the resolver reads
+    it as FOR (asset rate) or the library's EFORd (carrier default), exactly
+    as the typed schema reads a blank as unset."""
+    if str(row["source"]) == "missing":
+        return None
+    basis = str(row["basis"])
+    return None if basis in VALID_BASES else f"basis '{basis}'"
+
+
+def refuse_bases(bad: list[str], what: str) -> None:
+    """Raise ``OutageBasisError`` over ``bad`` (``"<asset> (basis 'X')"``
+    entries) when there is any; ``what`` names the kind, e.g.
+    ``"generator(s)"``."""
+    if not bad:
+        return
+    raise OutageBasisError(
+        f"outage-rate basis is not {' or '.join(VALID_BASES)} on "
+        f"{len(bad)} {what}: {', '.join(bad[:10])}"
+        f"{' …' if len(bad) > 10 else ''}. "
+        + BASIS_REFUSAL_HINT)
+
+
+BASIS_REFUSAL_HINT = (
+    "An EAF/EUOF-type value counts planned or maintenance outage too, and "
+    "the adequacy engines read the rate as a forced-outage probability; "
+    "restate it as FOR or EFORd, or clear the rate and basis so the "
+    "per-carrier default applies.")
+
+
 def rate_is_usable(rate: object) -> bool:
     """Finite and in [0, 1) — the only shape a two-state unit can take."""
     q = _as_float(rate)
@@ -341,10 +386,11 @@ def validate_outage_params(params: pd.DataFrame) -> list[str]:
                 f"(got {mttr:g})."
             )
             continue
-        if basis not in VALID_BASES:
+        if basis_refusal(row) is not None:
             warnings.append(
                 f"'{name}': outage-rate basis '{basis}' is not one of "
-                f"{VALID_BASES} — assuming FOR; set it explicitly."
+                f"{VALID_BASES} — refused by every adequacy engine. "
+                + BASIS_REFUSAL_HINT
             )
         if rate > 0:
             events_per_year = 8760.0 * rate / mttr

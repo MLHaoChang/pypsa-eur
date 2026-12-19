@@ -460,7 +460,9 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         from services.adequacy.activity import ActivityContext
         from services.adequacy.occurrence import (
             OutageRateError,
+            basis_refusal,
             rate_is_usable,
+            refuse_bases,
             resolve_outage_params,
         )
         elec_buses = set(electrical_columns(n, list(n.buses.index)))
@@ -471,6 +473,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         ctxs: dict[str, ActivityContext] = {}
         params: dict[str, object] = {}
         bad_rates: list[str] = []
+        bad_bases: list[str] = []
         for e in entries:
             frame = getattr(n, e.power_component)
             row = frame.loc[e.power_row]
@@ -532,6 +535,9 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             q_s = 0.0
             cite = ""
             if str(occ["source"]) != "missing":
+                if (why := basis_refusal(occ)) is not None:
+                    bad_bases.append(f"{e.name} ({why})")
+                    continue
                 if not rate_is_usable(occ["rate"]):
                     bad_rates.append(f"{e.name} (rate {float(occ['rate']):g})")
                     continue
@@ -552,6 +558,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 source=str(occ["source"]),
                 library_citation=cite,
             ))
+        refuse_bases(bad_bases, "storage unit(s)")
         if bad_rates:
             raise OutageRateError(
                 "outage rate outside [0, 1) on "

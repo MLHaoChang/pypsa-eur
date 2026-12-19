@@ -194,7 +194,11 @@ def critical_feeder_rows(
 ) -> list[dict]:
     """The rows described in the module docstring, sorted by Link name."""
     from services.adequacy.eh_stages import _branch_edges, _components, _truthy
-    from services.adequacy.occurrence import rate_is_usable, resolve_outage_params
+    from services.adequacy.occurrence import (
+        basis_refusal,
+        rate_is_usable,
+        resolve_outage_params,
+    )
 
     from services.adequacy.metrics import electrical_columns
 
@@ -218,8 +222,14 @@ def critical_feeder_rows(
     ]
     params = resolve_outage_params(n, "links")
     usable: dict[str, tuple[float, float]] = {}
+    # LG-13b: a refused basis is no usable data — the feeder is taken as out
+    # like one without data, and its row names the basis.
+    refused: dict[str, str] = {}
     for lk in internal:
         occ = params.loc[lk]
+        if (why := basis_refusal(occ)) is not None:
+            refused[lk] = why
+            continue
         mttr = float(occ["mttr_hours"]) if occ["source"] != "missing" else float("nan")
         if (
             occ["source"] != "missing"
@@ -361,7 +371,9 @@ def critical_feeder_rows(
                     "reason": reason
                     if read
                     else (
-                        "no usable outage data: its outage rate is not known "
+                        (f"outage-rate {refused[lk]} is not FOR or EFORd, so "
+                         "its data is refused — " if lk in refused else "")
+                        + "no usable outage data: its outage rate is not known "
                         "and is taken as certain for the upper bound"
                         + ("; " + reason if chained else "")
                     ),

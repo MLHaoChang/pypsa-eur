@@ -8,6 +8,7 @@ from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
+from services.adequacy.occurrence import VALID_BASES
 from services.project_settings import POC_XR_MAX
 
 # Frontend Edit-card UX sends `null` for blanked optional bounds (so the
@@ -69,7 +70,9 @@ def _blank_basis_is_none(v):
     return v
 
 
-OutageBasis = Annotated[Literal["FOR", "EFORd"] | None,
+# LG-13b (GK A (62) B1): the one list, owned by `occurrence.py`, that every
+# adequacy consumer also refuses through `occurrence.basis_refusal`.
+OutageBasis = Annotated[Literal[VALID_BASES] | None,
                         BeforeValidator(_blank_basis_is_none)]
 _NoneToPosInf = Annotated[float, BeforeValidator(
     lambda v: float("inf") if v is None else v
