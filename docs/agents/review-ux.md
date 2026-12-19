@@ -161,6 +161,10 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (bt) Input editors for a RAM study may sit next to the FMECA in Results (#2807, #2779).
 - (bu) A shot that shows the app's own first-visit tour popover shows a reachable state, so (bo) accepts it (#2798).
 - (bv) "Assumed" as a chip for the choice and "· Assumed" in a cost line for the price may appear together (#2807, #2798).
+- (bw) A chart caption names lines theme-neutrally ("Solid line", not "Solid dark line") (#2910).
+- (bx) An Assumed chip never sits on a value that is "not known" (#2889).
+- (by) Technology cells in Results use `carrierDisplayLabel` (#2914).
+- (bz) A not-via-chat entry names an app page, never an API path or verb (#2894).
 
 ## Master merges
 
