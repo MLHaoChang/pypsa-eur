@@ -94,6 +94,18 @@ describe('CaisoOasisPrices', () => {
     await waitFor(() => expect(api.uploadCaisoOasis).not.toHaveBeenCalled())
   })
 
+  it('a missing-column refusal is put in plain words, with no spec, hash or caveat', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
+      { kind: 'caiso_missing_column', message: 'The file has no NODE column. pinned from the spec (sha256 b68b557b) and unverified' } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent).toBe(
+      'File: it does not have the price columns of an OASIS LMP file. '
+      + 'Download PRC_LMP (day-ahead) or PRC_INTVL_LMP (real-time) from OASIS and add it.')
+  })
+
   it('shows a string detail (project lock) and never an object or a status', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { status: 409, data: { detail: 'The project is locked by Ana.' } } })
     show()

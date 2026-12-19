@@ -23,6 +23,10 @@ function refusalText(e: unknown): string {
     if (typeof d.kind === 'string') kind = d.kind
   }
   msg = msg.trim()
+  if (kind === 'caiso_missing_column') {
+    return 'File: it does not have the price columns of an OASIS LMP file. '
+      + 'Download PRC_LMP (day-ahead) or PRC_INTVL_LMP (real-time) from OASIS and add it.'
+  }
   if (!msg) return 'File: the file could not be added. Download it again from OASIS and try again.'
   if (/^fetched\b/i.test(msg)) return `Download date: ${msg} Enter the day you downloaded the file.`
   if (kind === 'caiso_bad_request') return `OASIS node or market: ${msg}`
@@ -98,8 +102,9 @@ export function CaisoOasisPrices() {
     <fieldset className="space-y-1 border border-border rounded p-1" data-testid="caiso-prices"
               disabled={viewOnly}>
       <legend>CAISO OASIS prices (your own download)</legend>
-      <p className="text-muted">Download an LMP file from CAISO OASIS yourself (day-ahead: PRC_LMP,
-        real-time: PRC_INTVL_LMP; the CSV or its zip), then add it here. Nothing is fetched from CAISO.</p>
+      <p className="text-muted">Download an LMP file from CAISO OASIS yourself, then add it here.
+        Use PRC_LMP for day-ahead or PRC_INTVL_LMP for real-time, as the CSV or its zip.
+        Nothing is fetched from CAISO.</p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col">Market
           <select className={input} value={market} data-testid="caiso-market"
