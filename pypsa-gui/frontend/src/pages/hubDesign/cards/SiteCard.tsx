@@ -64,8 +64,9 @@ export function foldedNames(ids: string[]): string {
 }
 
 /** The battery-role row: one sentence per role present, grouped by role. A battery with no role is a gap (the
- *  study treats it as generation side until one is set), with the assistant's fix and a link to the battery's
- *  own role field. None when the network uses no roles (`bess_roles` null). */
+ *  study treats it as generation side until one is set, or as load side when its Store is flagged
+ *  smoothing_tier: `derived`, DC chain 73b), with the assistant's fix and a link to the battery's own role
+ *  field. None when the network uses no roles (`bess_roles` null). */
 function bessRoleRow(r: EhReadiness): Row | undefined {
   const b = r.bess_roles
   if (!b) return undefined
@@ -74,9 +75,19 @@ function bessRoleRow(r: EhReadiness): Row | undefined {
     return ids.length ? [`${bessRoleWord(role)}: ${foldedNames(ids)}. ${ids.length > 1 ? they : it}`] : []
   })
   const n = b.missing.length
-  if (n) {
-    sentences.push(`${n} ${n > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(b.missing)}. `
-      + `The study treats ${n > 1 ? 'them' : 'it'} as generation side until a role is set.`)
+  const derived = new Set(b.derived ?? [])
+  const unset = b.missing.filter(u => !derived.has(u))
+  const tier = b.missing.filter(u => derived.has(u))
+  if (unset.length) {
+    const k = unset.length
+    sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(unset)}. `
+      + `The study treats ${k > 1 ? 'them' : 'it'} as generation side until a role is set.`)
+  }
+  if (tier.length) {
+    const k = tier.length
+    sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(tier)}. `
+      + `${k > 1 ? 'They smooth the load, so the study treats them' : 'It smooths the load, so the study treats it'}`
+      + ' as load side until a role is set.')
   }
   return {
     value: sentences.length ? sentences.join(' ') : 'no batteries', gap: n > 0,

@@ -275,6 +275,7 @@ def network_fingerprint(n) -> str:
         if col is not None:
             h.update(label)
             h.update("\x1f".join(f"{i}={v}" for i, v in col.iloc[:, 0].items()).encode())
+    _derived_store_roles(n, h)
     # Phase 12d: the persisted vintage breakdown decides the engines'
     # per-period capacity; a breakdown that changes under an unchanged frame
     # (another solve) is a report the block must not compare against (E10).
@@ -285,6 +286,29 @@ def network_fingerprint(n) -> str:
         h.update(b"\x1dvintage_results")
         h.update(json.dumps(vr, sort_keys=True, default=str).encode())
     return f"{FINGERPRINT_VERSION}:{h.hexdigest()}"
+
+
+def _derived_store_roles(n, h) -> None:
+    """DC chain 73b: the MC reads a split Store's role with `bess_roles.store_role`, so a role derived from the
+    ``smoothing_tier`` flag decides its hourly credit as a set role does. Hashed after the role columns, only
+    when a Store's role is derived, so a network with none keeps master's fingerprint. A contradiction is
+    skipped here: the MC walk refuses it by name."""
+    from services.solver import bess_roles
+
+    stores = getattr(n, "stores", None)
+    if stores is None or stores.empty:
+        return
+    derived = []
+    for s in stores.index:
+        try:
+            role, source = bess_roles.store_role_source(stores, s)
+        except ValueError:
+            continue
+        if source == bess_roles.DERIVED:
+            derived.append(f"{s}={role}")
+    if derived:
+        h.update(b"\x1dbess_roles_stores_derived")
+        h.update("\x1f".join(derived).encode())
 
 
 # ── the group removal, per period ──────────────────────────────────────

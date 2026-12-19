@@ -174,6 +174,33 @@ describe('SiteCard rows', () => {
     expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set role ›')
   })
 
+  it('a smoothing-tier store with no role reads as load side, as the study counts it (DC 73b)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { added_bess: null, tier_bess: null }, missing: ['added_bess', 'tier_bess'],
+        flagged: [], derived: ['tier_bess'] } }))
+    mount()
+    await screen.findByTestId('hub-site-fix-bess_role')
+    const row = text('hub-site-bess_role')
+    expect(row).toContain(
+      '1 battery without a role: Added BESS. The study treats it as generation side until a role is set.')
+    expect(row).toContain('1 battery without a role: Tier BESS. '
+      + 'It smooths the load, so the study treats it as load side until a role is set.')
+    expect(row).not.toMatch(/Tier BESS[^.]*\. The study treats it as generation side/)
+    expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set roles ›')
+  })
+
+  it('several smoothing-tier stores with no role read as load side in the plural (DC 73b)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { tier_a: null, tier_b: null }, missing: ['tier_a', 'tier_b'], flagged: [],
+        derived: ['tier_a', 'tier_b'] } }))
+    mount()
+    await screen.findByTestId('hub-site-fix-bess_role')
+    expect(text('hub-site-bess_role')).toContain(
+      '2 batteries without a role: Tier a, Tier b. They smooth the load, so the study treats them as load side '
+      + 'until a role is set.')
+    expect(text('hub-site-bess_role')).not.toContain('generation side')
+  })
+
   it('folds a long list of names after five', () => {
     expect(foldedNames(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'])).toBe('B1, B2, B3, B4, B5 (2 more)')
     expect(foldedNames(['ups_battery'])).toBe('UPS battery')
