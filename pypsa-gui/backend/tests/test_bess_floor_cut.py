@@ -695,3 +695,11 @@ def test_the_verdict_table_reads_the_held_strings_floor(monkeypatch):
     )
     slr.bess_requirement(None, {"final": {"sizes": {"x": 1.0}}}, _inputs())
     assert seen == [7, None, None]
+
+
+def test_the_fingerprint_roles_cover_only_split_stores():
+    n = _tagged_tiny({"bess_load_p_mw": 1.0})
+    n.add("Store", "plain", bus="mv", e_nom=1.0)  # no charger: not hashed as a battery
+    assert sc.bess_cut_tags(n)[1][1].index.tolist() == ["energy", "highC"]
+    n.stores = n.stores.drop(columns="charger")  # no charger column at all
+    assert sc.bess_cut_tags(n)[1][1].index.tolist() == []

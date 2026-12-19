@@ -28,3 +28,10 @@ Move them to `store_role` so one fleet has one role, and state the MC before/aft
 - A smoothing_tier Store with no role gets no hourly discharge credit in the MC walk (test)
 - The MC fingerprint hashes the derived role, appended only when a Store's role is derived (byte-equal otherwise)
 - Template before/after MC results stated
+
+## Also (GK A (62) N1 on #2939)
+
+The four-stage table (`bess_four_stage.units_from_network`) reads a split Store's static `e_min_pu` / `e_max_pu`
+even when `stores_t` holds time-varying values; this predates 73. The 73 floor rows refuse an energy floor on a
+time-varying window, so only the table's own held energy is affected. Refuse or read the series exactly, with a
+test.

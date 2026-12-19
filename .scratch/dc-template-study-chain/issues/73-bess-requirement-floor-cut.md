@@ -3,7 +3,7 @@
 
 # 73 BESS requirement above the LP becomes a floor cut
 
-Status: ready-for-agent (needs a GK A plan GO before code)
+Status: done (PR #2939)
 Review: GK A
 Blocked by: 19
 Size: M
