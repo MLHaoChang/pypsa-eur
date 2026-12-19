@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pypsa
 import pytest
 
@@ -171,9 +173,11 @@ def test_import_is_priced_with_the_grid_behind_it():
     n = _site()
     n.links.loc["import", "efficiency"] = 0.5
     n.links.loc["import", "marginal_cost"] = 10.0
+    n.links.loc["import", "p_max_pu"] = 0.8
     out = _solve(n, [trip])
-    # (10 + 50) / 0.5 = 120 per delivered MWh; 20 MW × 0.5 = 10 MW delivered covers the load
-    assert out["cost"]["diesel trip"] == pytest.approx(8 * 10 * 120)
+    # (10 + 50) / 0.5 = 120 per delivered MWh; 20 MW × 0.8 × 0.5 = 8 MW delivered, 2 MW shed
+    assert out["cost"]["diesel trip"] == pytest.approx(8 * (8 * 120 + 2 * VOLL))
+    assert out["scenarios"]["diesel trip"]["expected_shortfall_mwh_per_yr"] == pytest.approx(8 * 2)
 
 
 def _bad(**kw):
@@ -209,12 +213,21 @@ def _bad(**kw):
         ([GRID_LOSS], ["dc"], 0.0, "voll: must be"),
         ([GRID_LOSS], ["dc"], float("nan"), "voll: must be"),
         ([GRID_LOSS], ["dc"], float("inf"), "voll: must be"),
+        ([GRID_LOSS], ["dc"], "100", "voll: must be"),
+        ([GRID_LOSS], ["dc"], True, "voll: must be"),
+        ([GRID_LOSS], None, VOLL, "critical_loads: no critical load"),
+        ([_bad(duration_h=float("inf"))], ["dc"], VOLL, "'x'.duration_h: must be"),
+        (
+            [_bad(name="a", frequency_per_year=100.0, duration_h=43.8),
+             _bad(name="b", frequency_per_year=100.0, duration_h=43.8)],
+            ["dc"], VOLL, "must sum below 1 (Σ π = 1)",
+        ),
     ],
 )
 def test_refusals(scenarios, critical, voll, needle):
     msgs = cd.issues(_site(), scenarios, critical, voll)
-    assert any(needle in m for m in msgs), msgs
-    with pytest.raises(cd.ContingencyDispatchError, match=needle.replace("(", r"\(")) as err:
+    assert len(msgs) == 1 and needle in msgs[0], msgs  # one fault, one message
+    with pytest.raises(cd.ContingencyDispatchError, match=re.escape(needle)) as err:
         cd.wrap(_site(), None, scenarios, critical_loads=critical, voll=voll)
     assert isinstance(err.value, ValueError)
 
@@ -289,3 +302,42 @@ def test_rows_are_counted():
     # import capacity (4) + balance (4)
     assert rows_of(n, [trip]) == [8]
     assert "Contingency-diesel trip-p" not in n.model.variables
+
+
+def test_fixed_and_extendable_units_share_the_scenario_and_slack_is_not_credited():
+    # A fixed 4 MW unit at p_max_pu 0.5 gives 2 MW; the extendable diesel tops up to 8; a slack generator at
+    # the site would cover everything for free if it were credited.
+    n = _site()
+    n.add("Generator", "pv", bus="site", p_nom=4.0, p_max_pu=0.5, marginal_cost=0.0)
+    n.add("Generator", "shed-dc", bus="site", carrier="load_shedding", p_nom=100.0, marginal_cost=1e6)
+    assert cd.participants(n)["Generator"] == ["diesel", "pv"]
+    out = _solve(n, [GRID_LOSS])
+    assert n.generators.at["diesel", "p_nom_opt"] == pytest.approx(8.0)
+    assert out["cost"]["grid loss"] == pytest.approx(8 * 8 * 200)
+
+
+def test_rows_scale_with_names_and_snapshots():
+    n = _site()
+    n.add("Generator", "e2", bus="site", p_nom_extendable=True, capital_cost=100.0, marginal_cost=300.0)
+    for g in ("f1", "f2"):
+        n.add("Generator", g, bus="site", p_nom=1.0, marginal_cost=1.0)
+    for u in ("s1", "s2"):
+        n.add("StorageUnit", u, bus="site", p_nom=1.0, max_hours=1.0, cyclic_state_of_charge=True)
+    counted = []
+    n.optimize(
+        solver_name="highs",
+        extra_functionality=lambda n_, sns: counted.append(
+            cd.add_rows(n_, sns, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)
+        ),
+    )
+    # 4 snapshots × (2 extendable + 2 fixed generators + 2 storage power + 2 storage energy) + 4 balance
+    assert counted == [4 * 8 + 4]
+
+
+def test_no_critical_energy_reads_as_available():
+    n = _site()
+    n.loads.loc["dc", "p_set"] = 0.0
+    out = _solve(n, [GRID_LOSS])
+    assert out["critical_energy_mwh_per_yr"] == 0.0
+    assert out["availability"] == 1.0
+    assert out["scenarios"]["grid loss"]["served_share"] == 1.0

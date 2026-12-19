@@ -95,9 +95,9 @@ def _positive(x) -> bool:
 
 
 def _elec_buses(n) -> set[str]:
+    """Electrical buses by the canonical classifier (a blank carrier counts as electrical); PyPSA always has
+    the ``carrier`` column."""
     buses = n.buses
-    if "carrier" not in buses.columns:
-        return set(map(str, buses.index))
     return {
         str(b) for b in buses.index if _canonical_load_carrier_key(buses.at[b, "carrier"]) == "electrical"
     }
@@ -154,8 +154,13 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
             out.append(f"{label}.duration_h: must be a finite number > 0, got {d!r}")
         if _positive(f) and _positive(d) and f * d >= HOURS_PER_YEAR:
             out.append(f"{label}.frequency_per_year × duration_h: must stay below a year ({f * d:g} h)")
-    weights = [s.weight for s in scenarios if _positive(s.frequency_per_year) and _positive(s.duration_h)]
-    if len(weights) == len(scenarios) and sum(weights) >= 1.0:
+    # Σ π over the scenarios that are valid on their own (an invalid one is already named above).
+    weights = [
+        s.weight
+        for s in scenarios
+        if _positive(s.frequency_per_year) and _positive(s.duration_h) and s.weight < 1.0
+    ]
+    if sum(weights) >= 1.0:
         out.append(f"scenarios: their shares of the year must sum below 1 (Σ π = {sum(weights):g})")
     return out
 
