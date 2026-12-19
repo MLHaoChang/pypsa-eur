@@ -111,6 +111,8 @@ try:
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
+    from gridspine.handoff import harmonic_filter_export as hfe
+    from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static import harmonic_filter as hf
@@ -128,7 +130,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -835,34 +837,73 @@ def harmonic_filter_record_sha256(run: Path) -> str:
         return ""
 
 
-#: A chosen filter set the hand-off bundles do not carry yet (RAW fixed shunt, DGS ElmFilt, PSCAD): every
-#: export of such a run says so, until each format writes it.
+#: A chosen filter set a bundle does not carry: a bundle written before the filter was exported (no
+#: ``harmonic_filter`` in its status) says so for the whole bundle.
 FILTER_NOT_EXPORTED = "harmonic filter (chosen set, {n} branches, {q:g} Mvar) not exported in this format"
+#: A PSS/E bundle whose RAW carries the chosen set: its EMT (PSCAD) pack does not, since no public source
+#: names the PSCAD filter component's parameters.
+FILTER_NOT_IN_PSCAD = ("harmonic filter (chosen set, {n} branches, {q:g} Mvar) not exported to the PSCAD (EMT) "
+                       "pack; the RAW carries it as fixed shunts, fundamental only")
 FILTER_NOTE_FILE = "HARMONIC_FILTER_NOT_EXPORTED.txt"
 FILTER_NOTE_BASIS = ("The chosen set is the DC Grid study's screening filter design (single-tuned or C-type "
                      "branches; IEEE 519 current distortion, IEEE 18 capacitor duty) and is listed in the "
                      "equipment schedule. Add it to the model by hand before a harmonic or EMT study.")
+#: The status key that lists the filter branches a bundle step wrote (DC review 08, PR2b).
+FILTER_STATUS_KEY = "harmonic_filter"
 
 
 #: A filter record that does not read: an export cannot tell whether a chosen set is left out, so it says so.
 FILTER_EXPORT_UNKNOWN = "harmonic filter record unreadable; not exported"
 
 
-def harmonic_filter_export_note(run: Path) -> str | None:
-    """``FILTER_NOT_EXPORTED`` for a run whose filter design chose a set (its branches and total fundamental
-    Mvar); ``FILTER_EXPORT_UNKNOWN`` when the record or its tables do not read, as the results read them
-    (``_harmonic_filter_results``, GK A (60) H5); else None (no design, a design that could not run, or
-    nothing chosen)."""
-    if (run / HARMONIC_FILTER_ERROR).is_file():
-        return None
+#: A run whose design chose no set: every bundle says why, by the state or the stage's error (GK A (61) E1).
+FILTER_NONE_EXPORTED = "no harmonic filter exported: the design chose no set ({why})"
+FILTER_DESIGN_FAILED = "no harmonic filter exported: the filter design did not complete ({why})"
+#: A bundle written with a filter record other than the run's current one (GK A (61) E2).
+FILTER_EXPORT_STALE = "harmonic filter: these bundles were written with another filter design; run the study again"
+
+
+def harmonic_filter_export_note(run: Path, written: dict | None = None, missing: str | None = None) -> str | None:
+    """The note of a run's bundles on its filter design. ``written`` is what the bundle step recorded under
+    ``FILTER_STATUS_KEY`` (``{"branches", "record_sha256"}``), None for bundles from before the filter was
+    exported. None for a run from before the design was a stage; ``FILTER_DESIGN_FAILED`` with the
+    stage's error; ``FILTER_NONE_EXPORTED`` with the state when nothing is chosen; ``FILTER_EXPORT_UNKNOWN`` when the record or its tables do
+    not read, as the results read them (``_harmonic_filter_results``, GK A (60) H5); ``FILTER_EXPORT_STALE``
+    when ``written`` names another record than the one read now. For a chosen set (its branches and total
+    fundamental Mvar): ``FILTER_NOT_EXPORTED`` when the bundles do not carry it, else ``missing`` (a
+    template such as ``FILTER_NOT_IN_PSCAD``, for a format they carry it without, or a fixed line)."""
     design = _harmonic_filter_results(run)
-    if design is None or design["state"] not in ("chosen", "error"):
+    if design is None:
         return None
     if design["state"] == "error":
+        if (run / HARMONIC_FILTER_ERROR).is_file():
+            return FILTER_DESIGN_FAILED.format(why=design["error"])  # the stage's own error
         return FILTER_EXPORT_UNKNOWN
-    chosen = next(r["candidate"] for r in design["rows"] if r["verdict"] == "chosen")
-    q = [float(b["q_mvar"]) for b in design["branches"] if b["candidate"] == chosen]
-    return FILTER_NOT_EXPORTED.format(n=len(q), q=round(sum(q), 3))
+    if written is not None and written.get("record_sha256") != design["record_sha256"]:
+        return FILTER_EXPORT_STALE
+    if design["state"] != "chosen":
+        return FILTER_NONE_EXPORTED.format(why=design["state"])
+    try:  # the set as the bundle steps read it; one that does not read is not known (GK A (61) P1)
+        q = [b.q_mvar for b in hfe.chosen_branches(design["rows"], design["branches"])]
+    except ContractError:
+        return FILTER_EXPORT_UNKNOWN
+    template = FILTER_NOT_EXPORTED if written is None else missing
+    return None if template is None else template.format(n=len(q), q=round(sum(q), 3))
+
+
+def _filter_export_branches(run: Path) -> tuple:
+    """``(branches, record)``: the chosen filter set the hand-off bundles write (``hfe.chosen_branches``),
+    read as the results read it, and the sha256 of the record it was read with ("" when there is none).
+    No branch when the design could not run, chose nothing or does not read (the listing says why)."""
+    design = _harmonic_filter_results(run)
+    record = (design or {}).get("record_sha256", "")
+    if design is None or design["state"] != "chosen":
+        return (), record
+    return hfe.chosen_branches(design["rows"], design["branches"]), record
+
+
+def _filter_status(branches: tuple, record: str) -> dict:
+    return {FILTER_STATUS_KEY: {"branches": [b.name for b in branches], "record_sha256": record}}
 
 
 _FILTER_BASIS_CACHE: dict = {}
@@ -2598,15 +2639,19 @@ def _psse_bundles(run_dir: Path, project) -> None:
             status = {"skipped": PSSE_NO_HOURS}
         else:
             plant = cs.load_run_campus(run_dir).plant
+            branches, record = _filter_export_branches(run_dir)  # DC review 08: the RAW's fixed shunts
             if plant is None:
-                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
+                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours,
+                                                                          filter_branches=branches)]}
             else:
                 ms, variant, note = _psse_citation(run_dir, project)
                 status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
                 if note is not None:
                     status["model_set_note"] = note
-                bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant)
+                bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant,
+                                         filter_branches=branches)
                 status = {"bundles": [b.path.name for b in bundles], **status}
+            status.update(_filter_status(branches, record))
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
         status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
@@ -2760,8 +2805,6 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)
-                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e, inside the cuts stage
-                _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05), inside the cuts stage
                 stage("size")
                 cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
                 # DC review 09: switchgear and cable ratings chosen from this sizing
@@ -2775,6 +2818,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("harmonic_scan")
                 _harmonic_scan(work, s["profile"], profile_dirs)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
+                # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
+                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e
+                _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05)
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
                 _voltage_stability(work, s["profile"], profile_dirs)
@@ -3224,7 +3270,8 @@ def psse_bundles(project) -> dict:
     ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
     `control_settings_sheet`."""
-    listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
+    listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS,
+                       filter_missing=FILTER_NOT_IN_PSCAD)
     root = _psse_root(project)
     for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
         b["assignment"] = _model_assignment(root / b["name"], root)
@@ -3256,10 +3303,13 @@ def _model_assignment(bundle: Path, root: Path) -> list | None:
     return df[ASSIGNMENT_COLUMNS].to_dict("records")
 
 
-def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = ()) -> dict:
+def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = (),
+             filter_missing: str | None = None) -> dict:
     """The listing of one kind of hand-off bundle of the latest run, under ``run/<subdir>``.
     With ``unreadable``, a status file that does not parse lists that as the
-    ``error`` (and no bundle) instead of raising."""
+    ``error`` (and no bundle) instead of raising. ``filter_note`` is
+    ``harmonic_filter_export_note``: the bundles carry the chosen filter set when the status lists
+    ``FILTER_STATUS_KEY``; ``filter_missing`` is the note of a format they carry it without."""
     require_capacity_expansion(project)
     d = campus_dir(project)
     run_dir = d / "run"
@@ -3286,10 +3336,13 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
                         "files": [{"name": n, "size": f.stat().st_size} for f, n in files],
                         "size": sum(f.stat().st_size for f, _ in files)})
     run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
-    return {"has_run": True, "stale": _stale(project, d), "run_at": run_at, "bundles": bundles,
-            "skipped": status.get("skipped"), "error": status.get("error"), **{k: status.get(k) for k in extra},
-            # A chosen filter set no bundle carries yet: the key only when there is a note.
-            **({"filter_note": note} if (note := harmonic_filter_export_note(run_dir)) else {})}
+    written = status.get(FILTER_STATUS_KEY)
+    note = harmonic_filter_export_note(run_dir, written if isinstance(written, dict) else None, filter_missing)
+    return {"has_run": True, "stale": _stale(project, d) or note == FILTER_EXPORT_STALE, "run_at": run_at,
+            "bundles": bundles, "skipped": status.get("skipped"), "error": status.get("error"),
+            **{k: status.get(k) for k in extra},
+            # What the bundles say of the filter design: the key only when there is a note.
+            **({"filter_note": note} if note else {})}
 
 
 def psse_bundle_zip(project, name: str) -> tuple:
@@ -3308,7 +3361,9 @@ def _bundle_zip(listing: dict, root: Path, name: str, what: str) -> tuple:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for f, rel in _bundle_files(bundle, root):
             zf.write(f, arcname=f"{bundle.name}/{rel}")
-        if listing.get("filter_note"):
+        # The note goes in as a file, except the DGS pending-verification line, which the bundle's own
+        # manifest notes carry and which is no "not exported".
+        if listing.get("filter_note") and listing["filter_note"] != DGS_FILTER_PENDING:
             zf.writestr(f"{bundle.name}/{FILTER_NOTE_FILE}", f"{listing['filter_note']}.\n\n{FILTER_NOTE_BASIS}\n")
     return buf.getvalue(), listing["stale"]
 
@@ -3331,7 +3386,9 @@ def _powerfactory_bundles(run_dir: Path) -> None:
         if not hours:
             status = {"skipped": PSSE_NO_HOURS}
         else:
-            status = {"bundles": [p.name for p in cs.powerfactory_campus(run_dir, hours)]}
+            branches, record = _filter_export_branches(run_dir)  # DC review 08: ElmShnt filter rows
+            status = {"bundles": [p.name for p in cs.powerfactory_campus(run_dir, hours, filter_branches=branches)],
+                      **_filter_status(branches, record)}
     except (ContractError, OSError) as exc:
         logger.warning("campus PowerFactory bundles not written: %s", exc)
         _remove_tree(run_dir / cs.POWERFACTORY_DIR)   # a failed step leaves no half-written bundle
@@ -3349,7 +3406,8 @@ def powerfactory_bundles(project) -> dict:
     many wait for verification (``pending_verification``), from its manifest
     (None when the manifest cannot be read)."""
     listing = _bundles(project, cs.POWERFACTORY_DIR, POWERFACTORY_STATUS_FILE,
-                       unreadable="the record of the PowerFactory step cannot be read")
+                       unreadable="the record of the PowerFactory step cannot be read",
+                       filter_missing=DGS_FILTER_PENDING)
     status_file = campus_dir(project) / "run" / POWERFACTORY_STATUS_FILE
     listing["has_powerfactory"] = listing["has_run"] and status_file.is_file()
     if not listing["has_powerfactory"] or listing["error"]:

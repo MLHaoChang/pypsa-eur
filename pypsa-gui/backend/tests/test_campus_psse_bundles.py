@@ -62,7 +62,16 @@ def test_the_zip_holds_every_file_on_disk_and_the_raw_reads_back(island_run):
     assert stale is False
     zf = zipfile.ZipFile(io.BytesIO(data))
     on_disk = _tree(run / "psse" / name)
-    assert sorted(zf.namelist()) == sorted(f"{name}/{n}" for n in on_disk)
+    # Beside the files on disk, the note of the filter design (DC review 08: what the bundle carries, or why
+    # not), as the listing gives it.
+    note = ce.psse_bundles(project)["filter_note"]
+    assert (
+        zf.read(f"{name}/{ce.FILTER_NOTE_FILE}").decode()
+        == f"{note}.\n\n{ce.FILTER_NOTE_BASIS}\n"
+    )
+    assert sorted(zf.namelist()) == sorted(
+        [*(f"{name}/{n}" for n in on_disk), f"{name}/{ce.FILTER_NOTE_FILE}"]
+    )
     for n, content in on_disk.items():
         assert zf.read(f"{name}/{n}") == content
     raw = next(n for n in zf.namelist() if n.endswith(".raw"))
