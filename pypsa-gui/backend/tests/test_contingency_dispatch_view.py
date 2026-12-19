@@ -184,7 +184,7 @@ def test_odd_kinds_and_outaged_entries_read_as_plain_words(solved):
     rec = copy.deepcopy(solved.meta[cd.META_KEY])
     spec = rec["inputs"]["scenarios"][0]
     spec["kind"] = "meteor"
-    spec["outaged"] = [["Store", "h2"], ["Generator", "diesel"], ["bad"], "x"]
+    spec["outaged"] = [["Store", "h2"], ["Generator", "diesel"], ["bad"], "x", "xy", {"a": 1, "b": 2}]
     n.meta = {cd.META_KEY: rec}
     [ev] = V.read(n)["events"]
     assert ev["kind_label"] == V.OTHER_KIND
@@ -192,6 +192,21 @@ def test_odd_kinds_and_outaged_entries_read_as_plain_words(solved):
         {"kind": V.OTHER_ASSET, "name": "h2"},
         {"kind": "Unit", "name": "diesel"},
     ]
+
+
+def test_an_empty_record_reads_no_events_and_the_common_cause_sources_as_stored():
+    n = _site()
+    n.meta = {
+        cd.META_KEY: {
+            "inputs": {"scenarios": None, "critical_loads": None, "common_cause": ["groups.json"]},
+            "result": {},
+        }
+    }
+    out = V.read(n)
+    assert (out["on"], out["readable"], out["events"]) == (True, True, [])
+    assert out["critical_loads"] == []
+    assert out["common_cause"] == ["groups.json"]
+    assert out["normal_cost"] is None and out["scope"] == {}
 
 
 @pytest.mark.parametrize("kind, label", sorted(V.KIND.items()))
