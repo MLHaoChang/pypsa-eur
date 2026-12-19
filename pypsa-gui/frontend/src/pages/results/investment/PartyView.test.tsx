@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
+import { signedMoney } from '../../../utils/money'
 import PartyView, { partyLineRows } from './PartyView'
 
 // Hand oracle: the design cuts the bill's energy charge from 1000 to 600 a
@@ -17,7 +18,7 @@ const lines = [
   ]),
 ]
 const report = (npvs: [number | null, number | null]) => ({
-  sections: { participants: { state: 'ok', payload: { owner: 'site', party_npv: [
+  sections: { project: { state: 'ok', payload: { currency: 'EUR' } }, participants: { state: 'ok', payload: { owner: 'site', party_npv: [
     { participant: 'landlord', npv: npvs[0], reason: npvs[0] === null ? 'wacc_nominal_missing' : null, incremental: true },
     { participant: 'tenant', npv: npvs[1], reason: null, incremental: true },
   ] } } },
@@ -48,11 +49,12 @@ describe('PartyView (K5)', () => {
 
   it('shows the chosen party, its NPV from the payload and a switcher', () => {
     render(<PartyView names={{ landlord: 'Landlord Ltd' }} report={report([5000, 2000])} />)
-    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe('NPV: see above.')
+    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe(`NPV: ${signedMoney(5000, 'EUR')}`)
+
     expect(screen.getByTestId('ic-party-view-line').textContent).toContain('Network energy charge')
     expect(screen.getByTestId('ic-party-view-line').textContent).not.toMatch(/bill:|network_energy/)
     fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
-    expect(screen.getByTestId('ic-party-view-line').textContent).toMatch(/-360.*-600.*240/)
+    expect(screen.getByTestId('ic-party-view-line').textContent).toMatch(/-\D*360.*-\D*600.*\D*240/)
   })
 
   it('lists the owner last, as the project case, with no line table', () => {
@@ -66,5 +68,35 @@ describe('PartyView (K5)', () => {
     render(<PartyView report={report([null, 2000])} />)
     expect(screen.getByTestId('ic-party-view-npv').textContent).toContain('Not established: the WACC is not set.')
     expect(screen.getByTestId('ic-party-view-finance-link')).toBeTruthy()
+  })
+
+  it('shows the tenant NPV in whole units with its sign', () => {
+    render(<PartyView report={report([5000, 818999.6])} />)
+    fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
+    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe(`NPV: ${signedMoney(819000, 'EUR')}`)
+    expect(screen.getByTestId('ic-party-view-npv').textContent).not.toMatch(/see above|Not established/)
+  })
+
+  it.each([
+    ['party_lines_outside_owner_case', "it has cash outside the owner's case", 'ic-party-view-parties-link'],
+    ['party_amount_unknown', 'a year of its cash is not established', 'ic-party-view-parties-link'],
+    ['counterfactual_not_established', "the owner's counterfactual is not established", 'ic-party-view-parties-link'],
+    ['wacc_nominal_missing', 'the WACC is not set', 'ic-party-view-finance-link'],
+  ])('links %s to where it is fixed, on the reason line', (reason, words, testId) => {
+    const r = report([5000, null]) as unknown as { sections: { participants: { payload: { party_npv: { reason: string | null }[] } } } }
+    r.sections.participants.payload.party_npv[1].reason = reason
+    render(<PartyView report={r as unknown as InvestmentCaseReportPayload} />)
+    fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
+    const el = screen.getByTestId('ic-party-view-npv')
+    expect(el.textContent).toContain(`Not established: ${words}.`)
+    expect(el.contains(screen.getByTestId(testId))).toBe(true)
+  })
+
+  it('offers no fix link for a party with no lines', () => {
+    const r = report([5000, null]) as unknown as { sections: { participants: { payload: { party_npv: { reason: string | null }[] } } } }
+    r.sections.participants.payload.party_npv[1].reason = 'party_has_no_lines'
+    render(<PartyView report={r as unknown as InvestmentCaseReportPayload} />)
+    fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
+    expect(screen.getByTestId('ic-party-view-npv').querySelector('a,button')).toBeNull()
   })
 })

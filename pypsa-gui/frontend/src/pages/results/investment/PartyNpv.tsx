@@ -34,6 +34,15 @@ export function partyReasonWords(code: string | null): string {
   return `Not established: ${(code && REASONS[code]) || 'the case does not say why'}.`
 }
 
+/** Where a not-established reason is fixed: the WACC in Finance inputs, the
+ *  party-board reasons in section 7; null for a reason with no input to edit. */
+export function partyReasonFix(code: string | null): 'finance' | 'parties' | null {
+  if (code === 'wacc_nominal_missing') return 'finance'
+  if (code === 'party_lines_outside_owner_case' || code === 'party_amount_unknown'
+      || code === 'counterfactual_not_established') return 'parties'
+  return null
+}
+
 /** The basis of every party figure, as a sentence. */
 export const PARTY_NPV_BASIS = "Pre-tax operating cash with the owner, at the owner case's WACC."
 
