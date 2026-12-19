@@ -10,8 +10,13 @@ from __future__ import annotations
 
 import gzip
 import logging
+import ssl
+import threading
 import time
+import tracemalloc
+import zlib
 
+import certifi
 import pytest
 
 from services.library import live_fetch as lf
@@ -127,7 +132,7 @@ def test_b1_k1_refuses_a_process_rlimits_do_not_bind(live, net, server, facts, k
 def test_b1_k1_allows_an_unprivileged_process(live, net, server):
     _page(server)
     facts = policy.ProcessFacts(
-        "linux", 1000, (1 << 20) | (1 << 25)
+        "linux", 1000, (1 << 20) | (1 << 25), 1000, 1 << 20, 1 << 25
     )  # other capabilities only
     assert fetcher(live, net, facts=facts).fetch_page(*PAGE).body == PDF
 
@@ -462,7 +467,9 @@ def test_red_other_status_is_not_followed(live, net, server):
 # --- §7 TLS and proxy (T-TLS, T-PROXY) -----------------------------------------------
 
 
-@pytest.mark.parametrize("cert", ["self", "wrong"], ids=["T-TLS-01", "T-TLS-02"])
+@pytest.mark.parametrize(
+    "cert", ["self", "wrong", "expired"], ids=["T-TLS-01", "T-TLS-02", "W2-expired"]
+)
 def test_tls_refused(live, net, server, cert):
     _page(server)
     server.cert = cert
@@ -887,11 +894,16 @@ def test_aud_05_no_body_header_value_or_credential_in_any_row(live, net, server)
 
 # --- PR4b1: the shared tables at a redirect hop (B7), charset, limits, redaction ----------
 
-# A Location header is one latin-1 line: cases that cannot travel in one are
-# driven at hop 0 only (above).
-_HOP1_URLS = [
-    c for c in URL_CASES if c[1].isascii() and not any(ch in c[1] for ch in " \r\n")
-]
+# A Location header is one line: a case whose raw URL holds CR, LF or a space
+# cannot travel in one and is driven at hop 0 only (above). GK B (105) W7.
+_HOP1_SKIP = ["T-URL-crlf"]
+_HOP1_URLS = [c for c in URL_CASES if c[0] not in _HOP1_SKIP]
+
+
+def test_w7_hop1_skips_are_only_cases_that_cannot_be_a_header():
+    raw = {c[0]: c[1] for c in URL_CASES}
+    assert all(i in raw and any(ch in raw[i] for ch in " \r\n") for i in _HOP1_SKIP)
+    assert [i for i, u in raw.items() if any(ch in u for ch in " \r\n")] == _HOP1_SKIP
 
 
 @pytest.mark.parametrize(
@@ -1047,3 +1059,305 @@ def test_ledger_row_redacts_detail_and_every_text_field(live):
         ledger._redact_text(None, key) is None
         and ledger._redact_text("plain", key) == "plain"
     )
+
+
+# --- GK B (105) W1–W8 and the security review's A–I --------------------------------
+
+
+def test_w1_ambient_ca_proxy_and_netrc_ignored(live, net, server, monkeypatch, pki):
+    """SSL_CERT_FILE names the test CA, but only certifi + the CA-file setting count."""
+    _page(server)
+    for k, v in {
+        "SSL_CERT_FILE": str(pki["ca"]),
+        "SSL_CERT_DIR": str(pki["ca"].parent),
+        "HTTPS_PROXY": "http://proxy.internal:3128",
+        "NO_PROXY": "*",
+    }.items():
+        monkeypatch.setenv(k, v)
+    env = {k: v for k, v in live["env"].items() if k != lf.CA_FILE_ENV}
+    _refused(lambda: fetcher(live, net, env=env).fetch_page(*PAGE), lf.TLS_FAILED)
+    assert [d[:2] for d in net.dialled] == [(PUBLIC_V4, 443)] and server.connects == []
+    assert rows(live, reason=lf.TLS_FAILED, decision="refused")
+
+
+def test_w1_tls_context_pinned_by_literals(live, net, pki):
+    ctx = fetcher(live, net)._tls_context()
+    assert ctx.check_hostname is True and ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+    only = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    only.load_verify_locations(cafile=certifi.where())
+    only.load_verify_locations(cafile=str(pki["ca"]))
+    assert ctx.cert_store_stats() == only.cert_store_stats()  # no default paths
+
+
+def test_a_alpn_is_http11_and_sni_is_the_canonical_host(live, net, server):
+    _page(server)
+    fetcher(live, net).fetch_page(*PAGE)
+    assert server.alpn == ["http/1.1"] and server.requests[-1][0] == REG
+
+
+def test_w2_server_capped_at_tls11_refused(live, net, server):
+    _page(server)
+    server.tls_max = ssl.TLSVersion.TLSv1_1
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.TLS_FAILED)
+    assert server.requests == [] and rows(live, reason=lf.TLS_FAILED)
+
+
+def test_w3_relative_location_get_fresh_connection_no_cookie(live, net, server):
+    _page(server, redirect("2027/../lv2.pdf", "301 Moved Permanently"))
+    hop1 = response(headers=("Set-Cookie: sid=SECRETCOOKIE",))
+    server.route(REG, "/tariffs/2026/lv2.pdf", redirect("/tariffs/x.pdf"))
+    server.route(REG, "/tariffs/x.pdf", hop1)
+    doc = fetcher(live, net).fetch_page(*PAGE)
+    assert doc.hops == 2 and [r[1] for r in server.requests] == [
+        page_target(),
+        "/tariffs/2026/lv2.pdf",
+        "/tariffs/x.pdf",
+    ]
+    assert server.methods == ["GET"] * 3 and len(net.dialled) == 3
+    assert net.resolved == [REG] * 3  # exactly one resolve per hop
+    for _host, _target, headers in server.requests:
+        assert set(headers) == {
+            "host",
+            "user-agent",
+            "accept-encoding",
+            "accept",
+            "connection",
+        }
+    assert not [r for r in rows(live) if "SECRETCOOKIE" in str(vars(r))]
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "//evil.test/x",
+        f"https://{REG}@evil.test/tariffs/a.pdf",
+        "https:\\\\evil.test\\tariffs\\a.pdf",
+        f"https://{REG}:444/tariffs/a.pdf",
+        f"http://{REG}/tariffs/a.pdf",
+        "/tariffs/20\t26/lv.pdf",  # urlsplit would drop the tab and allow it
+        "/tariffs/2026/lv.pdf?sig=SECRETSIG\x7f",
+    ],
+    ids=[
+        "C-scheme-relative",
+        "C-userinfo",
+        "C-backslash",
+        "C-port",
+        "C-http",
+        "C-tab",
+        "C-del",
+    ],
+)
+def test_c_location_refused_at_that_hop(live, net, server, location):
+    _page(server, redirect(location))
+    refusal = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 1 and net.resolved == [REG] and len(net.dialled) == 1
+    row = rows(live, hop=1, reason=lf.REDIRECT, decision="refused")[0]
+    assert "SECRETSIG" not in str(vars(row)) and "SECRETSIG" not in str(refusal)
+
+
+def test_c_two_location_headers_refused(live, net, server):
+    two = response(
+        b"",
+        None,
+        "302 Found",
+        (f"Location: {page_target(2027)}", f"Location: {page_target(2028)}"),
+    )
+    _page(server, two)
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 1
+
+
+def test_d_slow_resolver_bounded_by_the_document_deadline(live, net, server):
+    def slow(host):
+        time.sleep(3)
+        return [PUBLIC_V4]
+
+    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.5, fetch_wall=6)
+    f = lf.Fetcher(
+        live["ctx"],
+        env=live["env"],
+        sessions=live["sessions"],
+        resolver=slow,
+        dialer=net.dial,
+        limits=limits,
+        facts=policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0),
+    )
+    started = time.monotonic()
+    _refused(lambda: f.fetch_page(*PAGE), lf.TIMEOUT)
+    assert time.monotonic() - started < 2 and net.dialled == []
+    assert rows(live, reason=lf.TIMEOUT, decision="refused")
+
+
+def test_d_dial_gets_the_parsed_address(live, net, server):
+    _page(server)
+    net.answers[REG] = ["2606:2800:0220:0001:0248:1893:25c8:1946"]  # uncompressed text
+    seen = []
+    net.on_dial = lambda address, port, timeout: seen.append(address)
+    assert fetcher(live, net).fetch_page(*PAGE).body == PDF
+    assert seen == [PUBLIC_V6]  # str() of the parsed address, not the resolver's text
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        "http://bob:s3cretpw@proxy.internal:3128",
+        "https://proxy.internal:3128",
+        "http://proxy.internal:3128/path",
+        "http://proxy.internal:3128/?s3cretpw",
+        "http://proxy.internal:99999",
+    ],
+    ids=["E-userinfo", "E-https", "E-path", "E-query", "E-port"],
+)
+def test_e_bad_proxy_setting_refused_before_any_resolve(live, net, server, proxy):
+    refusal = _refused(
+        lambda: fetcher(live, net, env={**live["env"], lf.PROXY_ENV: proxy}).fetch_page(
+            *PAGE
+        ),
+        lf.UPSTREAM,
+    )
+    assert net.resolved == [] and net.dialled == [] and "s3cretpw" not in str(refusal)
+    found = rows(live, reason=lf.UPSTREAM, decision="refused")
+    assert found and not [r for r in found if "s3cretpw" in str(vars(r))]
+    assert found[0].egress_mode == "proxy"
+
+
+@pytest.mark.parametrize(
+    "reply,reason",
+    [
+        (b"HTTP/1.1 200 OK\r\n\r\nEXTRA", lf.UPSTREAM),
+        (b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 30 + b"\r\n", lf.TOO_LARGE),
+        (b"HTTP/1.1 200 OK\r\nX: " + b"a" * 3000 + b"\r\n\r\n", lf.TOO_LARGE),
+        (b"HTTP/1.1 2000 OK\r\n\r\n", lf.UPSTREAM),
+        (b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", lf.UPSTREAM),
+        (b"SSH-2.0 200\r\n\r\n", lf.UPSTREAM),
+    ],
+    ids=[
+        "E-bytes-before-tls",
+        "E-fields",
+        "E-size",
+        "E-status-4-digits",
+        "E-407",
+        "E-not-http",
+    ],
+)
+def test_e_connect_reply_bounded_and_2xx_only(live, net, server, reply, reason):
+    _page(server)
+    server.proxy_reply = reply
+    env = {**live["env"], lf.PROXY_ENV: "http://proxy.internal:3128"}
+    _refused(
+        lambda: fetcher(live, net, env=env, limits=SMALL).fetch_page(*PAGE), reason
+    )
+    assert [d[:2] for d in net.dialled] == [PROXY] and server.requests == []
+    row = rows(live, reason=reason, decision="refused")[0]
+    assert row.egress_mode == "proxy" and row.resolved_ips and row.pinned_ip is None
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        ("Transfer-Encoding: gzip, chunked",),
+        ("Transfer-Encoding: chunked", "Transfer-Encoding: chunked"),
+        ("Transfer-Encoding: identity",),
+    ],
+    ids=["F-te-list", "F-te-twice", "F-te-identity"],
+)
+def test_f_transfer_coding_other_than_one_chunked_refused(live, net, server, headers):
+    _page(server, response(b"5\r\n%PDF-\r\n0\r\n\r\n", headers=headers, length=False))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+
+
+def test_w5_content_length_over_the_cap_reads_no_body(live, net, server, monkeypatch):
+    _page(server, response(PDF + b"x" * 2000))
+    monkeypatch.setattr(lf.Fetcher, "_body", lambda *a, **k: pytest.fail("body read"))
+    _refused(lambda: fetcher(live, net, limits=SMALL).fetch_page(*PAGE), lf.TOO_LARGE)
+
+
+def test_w5_chunked_body_over_the_cap_cut_by_the_counter(live, net, server):
+    big = PDF + b"x" * 2000
+    chunked = b"".join(
+        b"%x\r\n%s\r\n" % (len(big[i : i + 100]), big[i : i + 100])
+        for i in range(0, len(big), 100)
+    )
+    _page(
+        server,
+        response(
+            chunked + b"0\r\n\r\n",
+            headers=("Transfer-Encoding: chunked",),
+            length=False,
+        ),
+    )
+    _refused(lambda: fetcher(live, net, limits=SMALL).fetch_page(*PAGE), lf.TOO_LARGE)
+    assert rows(live, reason=lf.TOO_LARGE, decision="cut")
+
+
+def test_w5_content_length_shorter_than_the_body_never_reads_past_it(live, net, server):
+    raw = response(PDF).replace(
+        f"Content-Length: {len(PDF)}".encode(), b"Content-Length: 20"
+    )
+    _page(server, raw)
+    assert fetcher(live, net).fetch_page(*PAGE).body == PDF[:20]
+
+
+def test_w5_per_fetch_wall_clock_spans_attachments(live, net, server):
+    _page(server)
+    server.route(TSO, "/files/a.pdf", response())
+    offset = [0.0]
+    f = fetcher(live, net, clock=lambda: time.monotonic() + offset[0])
+    f.fetch_page(*PAGE)
+    offset[0] = 7.0  # past the 6 s fetch wall, inside a fresh document wall
+    _refused(lambda: f.fetch_attachment(f"https://{TSO}/files/a.pdf"), lf.TIMEOUT)
+    assert len(net.dialled) == 1
+
+
+def test_w5_slots_bound_concurrent_requests(live, net, server, monkeypatch):
+    _page(server)
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()  # another fetch holds the only slot
+    monkeypatch.setattr(lf, "_SLOTS", slots)
+    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.5, fetch_wall=6)
+    _refused(lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TIMEOUT)
+    assert net.dialled == [] and rows(live, decision="attempt")
+    slots.release()
+    assert fetcher(live, net).fetch_page(*PAGE).body == PDF
+
+
+def test_g_gigabyte_gzip_bomb_cut_with_bounded_memory(live, net, server):
+    enc = zlib.compressobj(9, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+    zeros = b"\0" * (1 << 20)
+    bomb = enc.compress(PDF) + b"".join(enc.compress(zeros) for _ in range(1024))
+    bomb += enc.flush()
+    assert len(bomb) < 2 * (1 << 20)  # ~1 MB on the wire, 1 GiB decoded
+    _page(server, response(bomb, headers=("Content-Encoding: gzip",)))
+    limits = lf.Limits(doc_bytes=4 * (1 << 20))
+    tracemalloc.start()
+    try:
+        _refused(
+            lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TOO_LARGE
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 64 * (1 << 20)
+    assert rows(live, reason=lf.TOO_LARGE, decision="cut")
+
+
+def test_w6_ledger_redaction_covers_every_row_kind(live):
+    key = b"k" * 40
+    for decision in ledger.DECISIONS:
+        attempt = ledger.record(
+            live["ctx"],
+            decision,
+            key,
+            url=f"https://alice:pw123@{TSO}/a?sig=tok456",
+            detail="at https://alice:pw123@x.test/a?sig=tok456",
+            host=f"alice:pw123@{TSO}",
+            proxy="http://alice:pw123@proxy.test:3128/?tok456",
+            egress_mode="proxy",
+            sessions=live["sessions"],
+        )
+        (row,) = ledger.rows_for_attempt(attempt, live["sessions"])
+        texts = [v for v in vars(row).values() if isinstance(v, str)]
+        assert not [t for t in texts for s in _SECRETS if s in t], decision
+        assert "@" not in row.proxy.replace("<userinfo>@", "")
+        assert row.host == f"<userinfo>@{TSO}"

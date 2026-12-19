@@ -15,6 +15,7 @@ the budgets (PR4b2) have merged (GK B (104) B0).
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 import math
 import os
@@ -54,6 +55,7 @@ CONTENT_TYPES = ("text/html", "application/pdf", "text/csv", XLSX, "application/
 REDIRECTS = (301, 302, 303, 307, 308)
 _CHUNK = 65536
 _CONTENT_LENGTH = re.compile(rb"^content-length[ \t]*:", re.IGNORECASE | re.MULTILINE)
+_PROXY_STATUS = re.compile(rb"HTTP/1\.[01] 2\d\d(?: |\r\n|\Z)")
 _CHARSET = re.compile(rb"^[A-Za-z0-9._:-]{1,40}\Z")
 
 
@@ -157,6 +159,29 @@ def _content_type(value: bytes) -> tuple[str, str | None]:
     return media.strip().lower().decode("latin-1"), charset
 
 
+def _proxy_target(proxy: str) -> tuple[str, int] | None:
+    """`(host, port)` of a plain `http://host[:port]` proxy, else None (§7).
+
+    An `https://` proxy (TLS to the proxy), userinfo, a path, a query or a
+    fragment is refused before any resolve: the operator doc says so.
+    """
+    try:
+        parts = urlsplit(proxy)
+        port = parts.port or 3128
+    except ValueError:
+        return None
+    if (
+        parts.scheme != "http"
+        or not parts.hostname
+        or "@" in parts.netloc
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+    ):
+        return None
+    return parts.hostname, port
+
+
 def _redact_logs(key: bytes) -> None:
     """Every log line of the fetcher and h11 goes through `?q=<HMAC>` redaction (§8)."""
     for name in (__name__, "h11"):
@@ -189,6 +214,7 @@ class Fetcher:
         self.limits = limits or Limits.from_env(self.env)
         self.facts = facts or policy.process_facts()
         self.proxy = self.env.get(PROXY_ENV, "").strip() or None
+        self._proxy_target = _proxy_target(self.proxy) if self.proxy else None
         self.key: bytes | None = None
         self.enabled: frozenset[str] = frozenset()
         self._deadline: float | None = None
@@ -213,6 +239,12 @@ class Fetcher:
             )
             if key is None:
                 _redact_logs(self.key)
+                if self.proxy and self._proxy_target is None:
+                    self._refuse(
+                        Refused(UPSTREAM, "proxy setting is not http://host:port"),
+                        hop,
+                        url,
+                    )
         else:
             key = policy.switch_refusal(
                 self.env, suspended=sw.suspended, org_enabled=sw.org_enabled
@@ -316,6 +348,16 @@ class Fetcher:
             if isinstance(result, Document):
                 return replace(result, hops=hop)
             hop += 1
+            if not policy._URL_CHARS.match(result.location):
+                # urlsplit drops tab, CR and LF: check the raw value first.
+                self._refuse(
+                    Refused(
+                        REDIRECT,
+                        f"{policy.URL_REFUSED}: Location has a control or non-ASCII character",
+                    ),
+                    hop,
+                    None,
+                )
             url = urljoin(valid.url, result.location)
             if hop > self.limits.redirects:
                 self._refuse(
@@ -324,6 +366,25 @@ class Fetcher:
                     url,
                 )
 
+    def _resolve(self, name: str, deadline: float) -> list[str]:
+        """The resolver, once, bounded by the document deadline (getaddrinfo has no timeout)."""
+        out: dict[str, object] = {}
+
+        def run() -> None:
+            try:
+                out["answer"] = list(self.resolver(name))
+            except OSError:
+                out["error"] = True
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(self._left(deadline))
+        if worker.is_alive():
+            raise Refused(TIMEOUT, "resolve")
+        if "answer" not in out:
+            raise Refused(UPSTREAM, "resolve failed")
+        return out["answer"]
+
     def _hop(
         self, valid: policy.ValidUrl, hop: int, deadline: float, template_id, params
     ):
@@ -331,16 +392,21 @@ class Fetcher:
         name = valid.host.host
         base = dict(host=name, template_id=template_id)
         try:
-            addresses = self.resolver(name)
-        except OSError:
-            self._refuse(Refused(UPSTREAM, "resolve failed"), hop, valid.url, **base)
+            addresses = self._resolve(name, deadline)
+        except Refused as refusal:
+            self._refuse(refusal, hop, valid.url, **base)
         try:
             policy.check_addresses(addresses)
         except Refused as refusal:
             self._refuse(refusal, hop, valid.url, resolved_ips=addresses, **base)
         self._check("K3", hop, valid.url)
-        pinned = None if self.proxy else addresses[0]
-        base.update(resolved_ips=addresses, pinned_ip=pinned, proxy=self.proxy)
+        # The dial gets the parsed, checked address, never the resolver's text.
+        pinned = None if self.proxy else ipaddress.ip_address(addresses[0])
+        base.update(
+            resolved_ips=addresses,
+            pinned_ip=str(pinned) if pinned else None,
+            proxy=self.proxy,
+        )
         try:
             attempt = ledger.record(
                 self.ctx,
@@ -418,20 +484,14 @@ class Fetcher:
 
     # -- the wire ---------------------------------------------------------------
 
-    def _connect(self, host: str, pinned: str | None, deadline: float) -> socket.socket:
+    def _connect(self, host: str, pinned, deadline: float) -> socket.socket:
         timeout = min(self.limits.connect_timeout, self._left(deadline))
         if pinned is not None:
-            target = (pinned, 443)
-        else:
-            parts = urlsplit(self.proxy)
-            if (
-                parts.scheme != "http"
-                or not parts.hostname
-                or parts.username
-                or parts.path not in ("", "/")
-            ):
-                raise Refused(UPSTREAM, "proxy setting is not http://host:port")
-            target = (parts.hostname, parts.port or 3128)
+            target = (str(pinned), 443)
+        elif self._proxy_target is not None:
+            target = self._proxy_target
+        else:  # K1 refuses a bad proxy setting first; never a direct fallback
+            raise Refused(UPSTREAM, "proxy setting is not http://host:port")
         try:
             sock = self.dialer(target[0], target[1], timeout)
         except TimeoutError:
@@ -462,16 +522,28 @@ class Fetcher:
                 raise Refused(UPSTREAM, "proxy closed the tunnel")
             buf += data
         head, _, rest = buf.partition(b"\r\n\r\n")
-        status = head.split(b" ", 2)[1:2]
-        if rest or not status or not status[0].startswith(b"2") or len(status[0]) != 3:
+        if len(head) > self.limits.header_bytes:
+            raise Refused(TOO_LARGE, "proxy response headers")
+        if head.count(b"\r\n") > self.limits.header_fields:
+            raise Refused(TOO_LARGE, "too many proxy header fields")
+        if rest:  # bytes before the TLS handshake are never fed into TLS
+            raise Refused(UPSTREAM, "proxy sent bytes before the handshake")
+        status = _PROXY_STATUS.match(head)
+        if status is None:
             raise Refused(UPSTREAM, "proxy refused the tunnel")
 
     def _tls_context(self) -> ssl.SSLContext:
-        ctx = ssl.create_default_context(cafile=certifi.where())
+        """The certifi bundle plus the operator's CA file only: never the system default
+        paths, so `SSL_CERT_FILE` and `SSL_CERT_DIR` are not read (§7)."""
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = True
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.set_alpn_protocols(["http/1.1"])
+        ctx.load_verify_locations(cafile=certifi.where())
         ca_file = self.env.get(CA_FILE_ENV, "").strip()
         if ca_file:
             ctx.load_verify_locations(cafile=ca_file)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         return ctx
 
     def _recv(self, sock: socket.socket, deadline: float) -> bytes:
@@ -498,13 +570,11 @@ class Fetcher:
                 self._head += data
             conn.receive_data(data)
 
-    def _exchange(
-        self, valid: policy.ValidUrl, pinned: str | None, deadline: float, hop: int
-    ):
-        host = valid.host.host
+    def _exchange(self, valid: policy.ValidUrl, pinned, deadline: float, hop: int):
+        host = valid.host.host  # the canonical IDNA host: SNI and the name check
         raw = self._connect(host, pinned, deadline)
         try:
-            raw.settimeout(min(self.limits.read_timeout, self._left(deadline)))
+            raw.settimeout(min(self.limits.connect_timeout, self._left(deadline)))
             try:
                 sock = self._tls_context().wrap_socket(raw, server_hostname=host)
             except TimeoutError:
@@ -556,6 +626,8 @@ class Fetcher:
         if status != 200:
             raise Refused(UPSTREAM, f"status {status}")
         lengths, chunked = values(b"content-length"), values(b"transfer-encoding")
+        if chunked not in ([], [b"chunked"]):
+            raise Refused(UPSTREAM, "transfer coding other than one chunked")
         if len(lengths) > 1 or (lengths and chunked):
             raise Refused(UPSTREAM, "ambiguous body framing")
         encodings = values(b"content-encoding")
@@ -580,7 +652,10 @@ class Fetcher:
         return status, ctype, charset, body
 
     def _body(self, conn, sock, deadline: float, cap: int, gzip: bool) -> bytes:
-        decoder = zlib.decompressobj(31) if gzip else None
+        """The body, counted as it arrives. One gzip layer is decoded here, with
+        `max_length` always passed and `unconsumed_tail` looped, so no chunk
+        expands past the remaining cap in memory before it is counted (§6)."""
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
         out, raw = bytearray(), 0
         while True:
             event = self._event(conn, sock, deadline)
@@ -590,15 +665,23 @@ class Fetcher:
                 raise Refused(UPSTREAM, "unexpected HTTP event")
             self._check("K4")
             raw += len(event.data)
-            if decoder is not None:
-                try:
-                    chunk = decoder.decompress(event.data, cap - len(out) + 1)
-                except zlib.error:
-                    raise Refused(ENCODING, "bad gzip", decision="cut") from None
+            if raw > cap:
+                raise Refused(TOO_LARGE, "body over the cap", decision="cut")
+            if decoder is None:
+                out += event.data
             else:
-                chunk = event.data
-            out += chunk
-            if len(out) > cap or raw > cap:
+                data = bytes(event.data)
+                while data:
+                    if decoder.eof:  # a second member is a stacked encoding
+                        raise Refused(ENCODING, "stacked gzip", decision="cut")
+                    try:
+                        out += decoder.decompress(data, cap - len(out) + 1)
+                    except zlib.error:
+                        raise Refused(ENCODING, "bad gzip", decision="cut") from None
+                    if len(out) > cap:
+                        break
+                    data = decoder.unconsumed_tail or decoder.unused_data
+            if len(out) > cap:
                 raise Refused(TOO_LARGE, "body over the cap", decision="cut")
         if decoder is not None and (not decoder.eof or decoder.unused_data):
             raise Refused(ENCODING, "truncated or stacked gzip", decision="cut")

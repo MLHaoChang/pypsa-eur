@@ -10,6 +10,7 @@ wire code; PR4b2 adds the budgets (§10).
 from __future__ import annotations
 
 import ast
+import dataclasses
 import logging
 import inspect
 import json
@@ -97,6 +98,7 @@ DNS_CASES = [
     ("T-DNS-doc", ["192.0.2.1"]),
     ("T-DNS-unspecified", ["0.0.0.0"]),
     ("T-DNS-scoped", ["fe80::1%eth0"]),
+    ("T-DNS-scoped-global", [f"{PUBLIC_V6}%eth0"]),
     ("T-DNS-private-v6", ["fc00::1"]),
     ("T-DNS-garbage", ["not-an-ip"]),
     ("T-DNS-empty", []),
@@ -444,8 +446,13 @@ def test_b4_audit_key_must_differ_from_the_settings_secret_key(monkeypatch):
 @pytest.mark.parametrize(
     "facts,key",
     [
-        (policy.ProcessFacts("linux", 1000, 0), None),
-        (policy.ProcessFacts("linux", 1000, (1 << 20) | (1 << 25)), None),
+        (policy.ProcessFacts("linux", 1000, 0, cap_prm=0, cap_amb=0), None),
+        (
+            policy.ProcessFacts(
+                "linux", 1000, (1 << 20) | (1 << 25), cap_prm=1 << 20, cap_amb=1 << 25
+            ),
+            None,
+        ),
         (policy.ProcessFacts("darwin", 501, None), None),
         (policy.ProcessFacts("linux", 0, 0), policy.KEY_ROOT),
         (policy.ProcessFacts("darwin", 0, None), policy.KEY_ROOT),
@@ -460,6 +467,16 @@ def test_b4_audit_key_must_differ_from_the_settings_secret_key(monkeypatch):
         ),
         (policy.ProcessFacts("linux", 1000, None), policy.KEY_CAPABILITY),
         (policy.ProcessFacts("win32", 1000, 0), policy.KEY_PLATFORM),
+        (
+            policy.ProcessFacts("linux", 1000, 0, 1000, 1 << 21, 0),
+            policy.KEY_CAPABILITY,
+        ),
+        (
+            policy.ProcessFacts("linux", 1000, 0, 1000, 0, 1 << 24),
+            policy.KEY_CAPABILITY,
+        ),
+        (policy.ProcessFacts("linux", 1000, 0, 1000, None, 0), policy.KEY_CAPABILITY),
+        (policy.ProcessFacts("linux", 1000, 0, 1000, 0, None), policy.KEY_CAPABILITY),
     ],
     ids=[
         "B1-plain",
@@ -472,6 +489,10 @@ def test_b4_audit_key_must_differ_from_the_settings_secret_key(monkeypatch):
         "B1-cap-sys-admin",
         "B1-status-unreadable",
         "B1-platform",
+        "B1-cap-prm-sys-admin",
+        "B1-cap-amb-sys-resource",
+        "B1-cap-prm-unreadable",
+        "B1-cap-amb-unreadable",
     ],
 )
 def test_b1_process_refusal(facts, key):
@@ -484,11 +505,12 @@ def test_b1_real_uid_zero_refused_even_with_another_euid():
         == policy.KEY_ROOT
     )
     assert (
-        policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=1000)) is None
+        policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0))
+        is None
     )
 
 
-_PLAIN = policy.ProcessFacts("linux", 1000, 0, 1000)
+_PLAIN = policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0)
 _ON = {policy.OPT_IN_ENV: "1"}
 
 
@@ -865,9 +887,28 @@ def test_p2_cap_eff_literal_bit_21_is_cap_sys_admin(tmp_path, monkeypatch):
     facts = policy.process_facts(str(status))
     assert facts.cap_eff == 0x200000
     assert (
-        policy.process_refusal(policy.ProcessFacts("linux", 1000, facts.cap_eff, 1000))
+        policy.process_refusal(
+            policy.ProcessFacts("linux", 1000, facts.cap_eff, 1000, 0, 0)
+        )
         == policy.KEY_CAPABILITY
     )
+
+
+def test_b1_process_facts_reads_cap_prm_and_cap_amb(tmp_path, monkeypatch):
+    """Security review of #2901, finding (3): all three sets are read."""
+    monkeypatch.setattr(policy.sys, "platform", "linux")
+    status = tmp_path / "status"
+    status.write_text(
+        "CapInh:\t0000000000000000\nCapPrm:\t0000000001000000\n"
+        "CapEff:\t0000000000000000\nCapAmb:\t0000000000200000\n"
+    )
+    facts = policy.process_facts(str(status))
+    assert (facts.cap_eff, facts.cap_prm, facts.cap_amb) == (0, 1 << 24, 1 << 21)
+    unprivileged = dataclasses.replace(facts, euid=1000, ruid=1000)
+    assert policy.process_refusal(unprivileged) == policy.KEY_CAPABILITY
+    status.write_text("CapEff:\t0000000000000000\n")
+    facts = policy.process_facts(str(status))
+    assert (facts.cap_prm, facts.cap_amb) == (None, None)
 
 
 def test_p3_proxy_userinfo_and_query_redacted_in_the_row(org):

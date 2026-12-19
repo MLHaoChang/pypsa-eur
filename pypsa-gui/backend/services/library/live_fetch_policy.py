@@ -81,6 +81,8 @@ class ProcessFacts:
     euid: int | None
     cap_eff: int | None  # None: unreadable (Linux) or not applicable
     ruid: int | None = None  # RLIMIT_NPROC counts per real uid
+    cap_prm: int | None = None  # permitted: can be raised into CapEff
+    cap_amb: int | None = None  # ambient: kept across exec
 
 
 def process_facts(status_path: str = "/proc/self/status") -> ProcessFacts:
@@ -88,16 +90,24 @@ def process_facts(status_path: str = "/proc/self/status") -> ProcessFacts:
 
     euid = os.geteuid() if hasattr(os, "geteuid") else None
     ruid = os.getuid() if hasattr(os, "getuid") else None
-    cap: int | None = None
+    caps: dict[str, int] = {}
     if sys.platform == "linux":
         try:
             with open(status_path, encoding="ascii") as fh:
                 for line in fh:
-                    if line.startswith("CapEff:"):
-                        cap = int(line.split()[1], 16)
+                    name = line.partition(":")[0]
+                    if name in ("CapEff", "CapPrm", "CapAmb"):
+                        caps[name] = int(line.split()[1], 16)
         except (OSError, ValueError, IndexError):
-            cap = None
-    return ProcessFacts(sys.platform, euid, cap, ruid)
+            caps = {}
+    return ProcessFacts(
+        sys.platform,
+        euid,
+        caps.get("CapEff"),
+        ruid,
+        caps.get("CapPrm"),
+        caps.get("CapAmb"),
+    )
 
 
 def process_refusal(facts: ProcessFacts) -> str | None:
@@ -107,10 +117,13 @@ def process_refusal(facts: ProcessFacts) -> str | None:
     if facts.euid is None or facts.euid == 0 or facts.ruid == 0:
         return KEY_ROOT
     if facts.platform == "linux":
-        if facts.cap_eff is None:
-            return KEY_CAPABILITY
-        if facts.cap_eff & ((1 << CAP_SYS_ADMIN) | (1 << CAP_SYS_RESOURCE)):
-            return KEY_CAPABILITY
+        # Security review of #2901, finding (3): a permitted or ambient
+        # capability can be raised into the effective set, so all three count.
+        for caps in (facts.cap_eff, facts.cap_prm, facts.cap_amb):
+            if caps is None:
+                return KEY_CAPABILITY
+            if caps & ((1 << CAP_SYS_ADMIN) | (1 << CAP_SYS_RESOURCE)):
+                return KEY_CAPABILITY
     return None
 
 
@@ -404,6 +417,8 @@ def address_allowed(text: str) -> bool:
     try:
         addr = ipaddress.ip_address(text)
     except ValueError:
+        return False
+    if getattr(addr, "scope_id", None):  # #2901 finding (5): a zone is not global
         return False
     if addr in _METADATA:
         return False

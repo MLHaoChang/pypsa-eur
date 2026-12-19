@@ -57,7 +57,11 @@ def make_pki(root: Path) -> dict[str, Path]:
         "ca.pem",
         cwd=root,
     )
-    for name, sans in (("good", HOSTS), ("wrong", ("elsewhere.test",))):
+    for name, sans, days in (
+        ("good", HOSTS, "3650"),
+        ("wrong", ("elsewhere.test",), "3650"),
+        ("expired", HOSTS, "-1"),  # notAfter one day before notBefore: expired
+    ):
         (root / f"{name}.ext").write_text(
             "subjectAltName=" + ",".join(f"DNS:{h}" for h in sans)
         )
@@ -85,7 +89,7 @@ def make_pki(root: Path) -> dict[str, Path]:
             "ca.key",
             "-CAcreateserial",
             "-days",
-            "3650",
+            days,
             "-extfile",
             f"{name}.ext",
             "-out",
@@ -110,7 +114,10 @@ def make_pki(root: Path) -> dict[str, Path]:
         "self.pem",
         cwd=root,
     )
-    return {"ca": root / "ca.pem", **{n: root / n for n in ("good", "wrong", "self")}}
+    return {
+        "ca": root / "ca.pem",
+        **{n: root / n for n in ("good", "wrong", "self", "expired")},
+    }
 
 
 def response(
@@ -138,6 +145,9 @@ class Server:
 
     def __init__(self, pki: dict[str, Path]):
         self.pki, self.cert = pki, "good"
+        self.tls_max: ssl.TLSVersion | None = None  # cap the server's TLS version
+        self.methods: list[str] = []
+        self.alpn: list[str | None] = []
         self.routes: dict[tuple[str, str], object] = {}
         self.requests: list[tuple[str, str, dict[str, str]]] = []
         self.connects: list[bytes] = []
@@ -151,6 +161,11 @@ class Server:
 
     def _context(self) -> ssl.SSLContext:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.set_alpn_protocols(["http/1.1", "h2"])
+        if self.tls_max is not None:
+            ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+            ctx.maximum_version = self.tls_max
+            ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
         ctx.load_cert_chain(
             self.pki[self.cert].with_suffix(".pem"),
             self.pki[self.cert].with_suffix(".key"),
@@ -184,6 +199,8 @@ class Server:
             tls = self._context().wrap_socket(sock, server_side=True)
             head = self._head(tls).decode("latin-1").split("\r\n")
             target = head[0].split(" ")[1]
+            self.methods.append(head[0].split(" ")[0])
+            self.alpn.append(tls.selected_alpn_protocol())
             headers = {
                 k.lower(): v.strip()
                 for k, _, v in (h.partition(":") for h in head[1:] if h)
@@ -281,7 +298,7 @@ def fetcher(live, net, *, env=None, limits=None, facts=None, **kw) -> lf.Fetcher
         dialer=net.dial,
         limits=limits
         or lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=3, fetch_wall=6),
-        facts=facts or policy.ProcessFacts("linux", 1000, 0),
+        facts=facts or policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0),
         **kw,
     )
 
