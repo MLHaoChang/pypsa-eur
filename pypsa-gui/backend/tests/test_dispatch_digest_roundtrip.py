@@ -77,6 +77,9 @@ def test_a_reloaded_copy_has_the_same_digest(save):
     for step in save:
         step(m)
     assert dispatch_digest(m) == dispatch_digest(n) == V2_DIGEST
+    assert (
+        str(n.generators_t.p.iloc[1, 0]) == "-0.0"
+    )  # the live table is left as it was
 
 
 def test_the_digest_follows_what_the_exporter_writes(tmp_path):
@@ -225,3 +228,71 @@ def test_a_workbook_scenarios_case_key_keeps_its_stored_reports_digest(
     current, why = got["ic_key"](run_ctx, None)
     assert why is None and current is not None
     assert seen == ["recorded-v1"]
+
+
+# ── what the mutant run left alive (GK B condition 6) ──
+
+
+def test_int_typed_and_signed_zero_columns_hash_as_their_float_values():
+    n = _network()
+    m = _copy(n)
+    m.loads_t.p = m.loads_t.p.astype(int)  # 4 → 4.0 on a reload
+    m.generators["p_nom_opt"] = [10, 10]
+    n.generators.loc["g2", "p_nom_opt"] = -0.0
+    m.generators.loc["g2", "p_nom_opt"] = 0
+    assert dispatch_digest(m) == dispatch_digest(n)
+
+
+def test_the_first_recipe_keeps_a_negative_zero_objective_apart():
+    """The first recipe is master's bytes: a −0.0 objective hashed as '-0.0'."""
+    from services.dispatch_status import _digest
+
+    n, m = _network(), _network()
+    n._objective, m._objective = -0.0, 0.0
+    assert _digest(n, None, "bytes") != _digest(m, None, "bytes")
+    assert dispatch_digest(n) == dispatch_digest(m)
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        {},
+        {"sections": None},
+        {"sections": {"project": None}},
+        {"sections": {"project": {"payload": None}}},
+        {"sections": {"project": {"payload": {"provenance": None}}}},
+        {"sections": {"project": {"payload": {"provenance": {"inputs": None}}}}},
+        {
+            "sections": {
+                "project": {"payload": {"provenance": {"inputs": {"dispatch": 3}}}}
+            }
+        },
+        "not a report",
+    ],
+)
+def test_a_report_without_a_recorded_digest_records_none(stored):
+    from services.finance.investment_case_runner import recorded_dispatch
+
+    assert recorded_dispatch(stored) is None
+
+
+def test_a_report_model_records_its_digest():
+    from types import SimpleNamespace
+
+    from services.finance.investment_case_runner import recorded_dispatch
+
+    model = SimpleNamespace(model_dump=lambda mode=None: _REPORT)
+    assert recorded_dispatch(model) == "recorded-v1"
+    assert recorded_dispatch(_REPORT) == "recorded-v1"
+
+
+def test_an_attribute_without_a_default_is_compared_as_it_is():
+    from services.dispatch_status import output_default
+    from services.ic_sensitivity import _as_saved
+
+    n = _network()
+    assert output_default(n, "generators_t", "no_such_attr") is None
+    a = pd.DataFrame({"g1": [1.0]})
+    b = pd.DataFrame({"g2": [1.0]})
+    assert _as_saved(n, n, "generators_t", "no_such_attr", a, b) == (a, b)

@@ -396,7 +396,6 @@ def _as_saved_frame(n, accessor: str, attr: str, obj):
         obj = obj.reindex(columns=sorted(obj.columns, key=str))
         num = obj.select_dtypes("number").columns
         if len(num):
-            obj = obj.astype({c: float for c in num})
             obj[num] = obj[num] + 0.0
         return obj
     if pd.api.types.is_numeric_dtype(obj):
