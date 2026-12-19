@@ -452,3 +452,17 @@ def test_a_malformed_case_file_is_left_out_not_a_409_for_the_others(swept):
     assert report["unreadable_cases"] == 1 and "left out" in report["note"]
     assert "unreadable_cases" not in tool("compare_sensitivities", baseline_project_id=base_id,
                                           case_project_ids=[ids["Gas 5"]])
+
+
+def test_a_base_whose_every_case_file_is_malformed_is_unavailable_not_missing(swept):
+    """15f: all children unreadable is not `no_sensitivity_cases` (404); it reports the count."""
+    from services import project_registry, workflow_tools as wt
+    base_id, ids = swept
+    with chat_tools._acting() as (db, user):
+        for case_id in ids.values():
+            child = project_registry.resolve_project(db, user, case_id)
+            (project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE).write_text("[1]")
+    report = tool("compare_sensitivities", baseline_project_id=base_id)
+    assert report["status"] == "unavailable" and report["cases"] == []
+    assert report["unreadable_cases"] == 3
+    assert "3 case project(s) of this base were left out" in report["note"]
