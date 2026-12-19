@@ -230,3 +230,19 @@ def test_the_runner_names_the_refusal_in_its_check(col):
         set(out) == {"refused"}
         and f"Store bess: {col} is time-varying" in out["refused"]
     )
+
+
+# ── P1: readiness never contradicts the MC ────────────────────────────────────
+
+
+def test_readiness_names_a_derived_store_and_still_asks_for_a_role():
+    from services.adequacy.eh_readiness import _bess_roles
+
+    r = _bess_roles(_split("", tier=True))
+    assert r["missing"] == ["bess"] and r["derived"] == ["bess"]
+    plain = _bess_roles(_split(""))
+    assert plain["missing"] == ["bess"] and "derived" not in plain  # master's payload
+    assert "derived" not in _bess_roles(
+        _split("generation_side", tier=True)
+    )  # contradiction: not derived
+    assert _bess_roles(_split("load_side", tier=True))["missing"] == []

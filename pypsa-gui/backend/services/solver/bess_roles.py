@@ -67,7 +67,8 @@ def store_role_source(stores: pd.DataFrame, name: str) -> tuple[str, str]:
     Unset, a Store flagged ``smoothing_tier`` (`envelope_floors.tag_store`) is load side (``DERIVED``): its
     headroom and SOC band carry the smoothing slice. Otherwise unset (``UNSET``, reserve and shifting). An explicit
     role without smoothing on a ``smoothing_tier`` Store is a contradiction and refused (ValueError) by name. The
-    adequacy Monte Carlo still reads `role_of` (issue 73b)."""
+    adequacy Monte Carlo reads a split Store's role here too (issue 73b): its storage walk, its pocket supply
+    and its fingerprint."""
     from services.solver.envelope_floors import _flagged
 
     role = role_of(stores, name)

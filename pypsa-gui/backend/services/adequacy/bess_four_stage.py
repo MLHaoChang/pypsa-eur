@@ -90,7 +90,7 @@ NO_UNIT_NOTE = (
 )
 DERIVED_ROLE_NOTE = (
     "{names}: no {column} set, so load side by the smoothing_tier flag (issue 73); the adequacy Monte Carlo "
-    "still reads them as unset (issue 73b)"
+    "reads them the same way, with no hourly discharge credited (issue 73b)"
 )
 UNSET_ROLE_NOTE = (
     "{count} solved split store(s) carry no battery role and count as generation side (an unset role takes "
@@ -732,7 +732,9 @@ def floor_cuts(table: Mapping) -> dict:
 def units_from_network(n, sizes: Mapping[str, float]) -> list[Unit]:
     """The split stores of ``n`` with their solved sizes from a sizing-loop row (``charger:<s>``, ``store:<s>``,
     ``s_x:<s>``). A store with no solved charger is not a split storage and is left out. Roles are read with
-    `bess_roles.role_of`; an unknown one is refused."""
+    `bess_roles.store_role_source`; an unknown one or a contradiction is refused. The table reads a static
+    usable window, so a store with a time-varying ``e_min_pu`` / ``e_max_pu`` is refused by name (GK A N1 on
+    73, the rule `sizing_cuts` applies to the energy floors)."""
     stores = n.stores
     out = []
     for s in stores.index:
@@ -742,6 +744,11 @@ def units_from_network(n, sizes: Mapping[str, float]) -> list[Unit]:
             role, source = bess_roles.store_role_source(stores, s)
         except ValueError as exc:
             raise BessFourStageError(str(exc)) from None
+        for col in ("e_min_pu", "e_max_pu"):
+            if s in getattr(getattr(n.stores_t, col, None), "columns", ()):
+                raise BessFourStageError(
+                    f"Store {s}: {col} is time-varying; the BESS requirement table reads a static usable window"
+                )
         mh = stores.at[s, "min_hours"] if "min_hours" in stores.columns else None
         mh = (
             None

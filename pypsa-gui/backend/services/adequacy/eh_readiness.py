@@ -136,8 +136,11 @@ def _bess_roles(net) -> dict[str, Any] | None:
     storage's Store, which carries the role through migration), or None when the network uses no roles (no
     ``eh_bess_role`` column on either: every battery then takes reserve and shifting, as before roles existed).
     Once the column is there (the DC template sets it), a battery with no role is a gap: ``missing`` names it.
-    ``flagged`` names a role the engine does not apply as a battery role (`bess_roles.notes`)."""
-    from services.solver.bess_roles import COLUMN, is_battery, notes, role_of
+    ``flagged`` names a role the engine does not apply as a battery role (`bess_roles.notes`). ``derived``
+    (present only when one is) names the split Stores in ``missing`` whose role the engine takes as load side from
+    the ``smoothing_tier`` flag (`bess_roles.store_role_source`, read so by the table, the floor rows and the
+    adequacy Monte Carlo, issue 73b): still a gap to confirm, but not counted as generation side."""
+    from services.solver.bess_roles import COLUMN, DERIVED, is_battery, notes, role_of, store_role_source
     from services.solver.operating_reserve import _electrical_buses
     from services.solver.storage_inventory import SPLIT, list_storages
 
@@ -145,6 +148,7 @@ def _bess_roles(net) -> dict[str, Any] | None:
         return None
     elec = _electrical_buses(net)
     units: dict[str, str | None] = {}
+    derived: list[str] = []
     for e in list_storages(net):
         if str(e.bus) not in elec or not is_battery(e.carrier):
             continue
@@ -152,7 +156,16 @@ def _bess_roles(net) -> dict[str, Any] | None:
             units[str(e.name)] = role_of(net.stores if e.layout == SPLIT else net.storage_units, e.name) or None
         except ValueError:
             units[str(e.name)] = None  # a stale value is no role: the fix sets one
-    return {"units": units, "missing": [s for s, r in units.items() if r is None], "flagged": notes(net)}
+        if e.layout == SPLIT and units[str(e.name)] is None:
+            try:
+                if store_role_source(net.stores, e.name)[1] == DERIVED:
+                    derived.append(str(e.name))
+            except ValueError:
+                pass  # a contradiction is no role here; the engines refuse it by name
+    out = {"units": units, "missing": [s for s, r in units.items() if r is None], "flagged": notes(net)}
+    if derived:
+        out["derived"] = derived
+    return out
 
 
 def _is_open_tie(net, name) -> bool:
