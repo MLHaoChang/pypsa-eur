@@ -437,7 +437,7 @@ def _ledger() -> list[dict]:
                  "schedule is a ceiling: ore the plant cannot take is not mined (the process view's "
                  "unused_supply on ore_rom, per period), and the lost concentrate shows at the next vessel"},
         {"item": "grinding specific energy (Bond)",
-         "value": f"W = 10·Wi·(1/√P80 − 1/√F80) = {bond_kwh_t():.2f} kWh/t ball-mill duty "
+         "value": f"Bond's third theory: {bond_kwh_t():.2f} kWh/t ball-mill duty from Wi, P80 and F80 "
                   f"(Wi {BOND_WI:g} kWh/t, F80 {BOND_F80_UM / 1000:g} mm, P80 {BOND_P80_UM:g} µm)",
          "source": "sourced",
          "note": "the method is sourced (Bond's third theory of comminution, Bond 1952); Wi, F80 and P80 "

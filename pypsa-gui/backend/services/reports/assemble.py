@@ -116,7 +116,8 @@ def section_category(section_id: str) -> str | None:
         return _CATEGORY_OF_SECTION[section_id]
     if section_id in (EXECUTIVE_SUMMARY_ID, PIPELINE_ID, CHARTS_SECTION_ID, "template_ledger", "harness_run",
                       "study_method", "study_limitations", "study_inputs", "study_load", "study_time_base",
-                      "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs"):
+                      "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs", "study_ram_basis",
+                      "study_recommendations"):
         return None
     return "reliability"
 
@@ -421,7 +422,9 @@ def _chapter_section(evidence: Evidence, section_id: str) -> Section | None:
              C.STUDY_LOAD: C.study_load_disclosures,
              C.STUDY_TIME_BASE: C.study_time_base_disclosures,
              C.STUDY_RAM_RBD: C.study_ram_disclosures, C.STUDY_RAM_FMECA: C.study_ram_disclosures,
-             C.STUDY_RAM_SPOFS: C.study_ram_disclosures}[section_id](section.payload)
+             C.STUDY_RAM_SPOFS: C.study_ram_disclosures,
+             C.STUDY_RAM_BASIS: C.study_ram_basis_disclosures,
+             C.STUDY_RECOMMENDATIONS: C.study_recommendations_disclosures}[section_id](section.payload)
     blocks.extend(Callout(kind="disclosure", text=n) for n in notes)
     return Section(section_id=section_id, heading=heading, source="code", status="ok",
                    note=section.note, blocks=blocks)
@@ -596,7 +599,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         section_id=C.TEMPLATE_LEDGER, heading=C.TITLES[C.TEMPLATE_LEDGER], source="code",
         status="not_established", blocks=[Callout(kind="not_established", text=C.NO_TEMPLATE_LEDGER)]))
     # The method and limitations chapters (DC chain 33), only when the study chain was passed.
-    for chapter in (C.STUDY_METHOD, C.STUDY_INPUTS, C.STUDY_TIME_BASE, C.STUDY_LOAD, *C.RAM_CHAPTERS, C.STUDY_LIMITATIONS):
+    for chapter in (C.STUDY_METHOD, C.STUDY_INPUTS, C.STUDY_TIME_BASE, C.STUDY_LOAD, *C.RAM_CHAPTERS, C.STUDY_LIMITATIONS,
+                    C.STUDY_RECOMMENDATIONS, C.STUDY_RAM_BASIS):
         if (sec := _chapter_section(evidence, chapter)) is not None:
             sections.append(sec)
     # The network-study chapters (LC-21) and a run's harness chapter (study

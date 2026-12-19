@@ -49,7 +49,7 @@
       "item": "grinding specific energy (Bond)",
       "note": "the method is sourced (Bond's third theory of comminution, Bond 1952); Wi, F80 and P80 are demo",
       "source": "sourced",
-      "value": "W = 10\u00b7Wi\u00b7(1/\u221aP80 \u2212 1/\u221aF80) = 8.30 kWh/t ball-mill duty (Wi 14 kWh/t, F80 2 mm, P80 150 \u00b5m)"
+      "value": "Bond's third theory: 8.30 kWh/t ball-mill duty from Wi, P80 and F80 (Wi 14 kWh/t, F80 2 mm, P80 150 \u00b5m)"
     },
     {
       "item": "SAG specific energy",

@@ -1,0 +1,1 @@
+{"kinds": {"report_not_deliverable_safe": {"surface": "inline", "why": "A PDF export was refused because a report section holds source code, a script or a detailed formulation (DC 51); the message names the sections. The assistant tells the user which sections to clean, and DOCX export is unaffected."}}}

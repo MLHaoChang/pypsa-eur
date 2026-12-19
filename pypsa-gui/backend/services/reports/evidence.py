@@ -71,7 +71,8 @@ ADEQUACY_SECTION_IDS: tuple[str, ...] = tuple(
 
 SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "grid_risk",
                       "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load",
-                      "study_time_base", "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs"]
+                      "study_time_base", "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs", "study_ram_basis",
+                      "study_recommendations"]
 SectionStatus = Literal["ok", "not_established", "skipped"]
 
 SECTION_TITLES: dict[str, str] = {
@@ -113,6 +114,8 @@ SECTION_TITLES: dict[str, str] = {
     "study_ram_rbd": "Reliability block diagram",
     "study_ram_fmeca": "Failure modes and criticality (FMECA)",
     "study_ram_spofs": "Single points of failure",
+    "study_ram_basis": "Appendix: basis of the reliability work",
+    "study_recommendations": "Findings and recommendations",
     # The network-study chapters (LC-21 option A, ``network_chapters``).
     "model_summary": "Model summary",
     "headline_results": "Headline results",
@@ -405,7 +408,8 @@ def _eh_disclosures(sections: dict[str, EvidenceSection],
 #: depends on whether the network is open, so it must not make a saved report read "evidence changed", and
 #: a report saved before these chapters existed stays current (MASTER-FIXTURE-IMMUTABLE-1).
 DISPLAY_ONLY_KINDS = ("study_method", "study_limitations", "study_inputs", "study_load", "study_time_base",
-                      "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs")
+                      "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs", "study_ram_basis",
+                      "study_recommendations")
 
 
 def _not_established(sections: dict[str, EvidenceSection]) -> list[str]:
@@ -1055,6 +1059,12 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
             if rows is None else EvidenceSection(
                 section_id=C.STUDY_INPUTS, title=SECTION_TITLES[C.STUDY_INPUTS], kind="study_inputs",
                 status="ok", source=source, engine="study_chain", payload=rows)
+        basis = C.study_ram_basis_payload(study_assumptions)
+        out[C.STUDY_RAM_BASIS] = _missing(C.STUDY_RAM_BASIS, "study_ram_basis", C.NO_STUDY_RAM_BASIS,
+                                          source=source) \
+            if basis is None else EvidenceSection(
+                section_id=C.STUDY_RAM_BASIS, title=SECTION_TITLES[C.STUDY_RAM_BASIS], kind="study_ram_basis",
+                status="ok", source=source, engine="study_chain", payload=basis)
     if dc_load is not None:
         load = C.study_load_payload(dc_load, bess_record)
         source = "stored load-smoothing run (GET /dc-load/smoothing)"
@@ -1082,6 +1092,23 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                 if body is None else EvidenceSection(
                     section_id=kind, title=SECTION_TITLES[kind], kind=kind, status="ok", source=source,
                     engine="fmeca_worksheet", payload=body)
+    if study_chain is not None:
+        # Display only; a number in a line stays only when the audit verifies it against the other chapters.
+        facts: list[NumberFact] = []
+        for sid, sec in out.items():
+            if sec.payload is not None:
+                _walk(sec.payload, f"/sections/{_escape(sid)}/payload", "", facts)
+        recs = C.study_recommendations_payload(
+            stages, limits, [SECTION_TITLES[k] for k in C.RAM_CHAPTERS if ram is not None and out[k].status != "ok"],
+            facts)
+        out[C.STUDY_RECOMMENDATIONS] = _missing(
+            C.STUDY_RECOMMENDATIONS, "study_recommendations", C.NO_STUDY_RECOMMENDATIONS,
+            source="study-chain stage record (services.study_chain.chain_state)") \
+            if recs is None else EvidenceSection(
+                section_id=C.STUDY_RECOMMENDATIONS, title=SECTION_TITLES[C.STUDY_RECOMMENDATIONS],
+                kind="study_recommendations", status="ok",
+                source="study-chain stage record (services.study_chain.chain_state)", engine="study_chain",
+                payload=recs)
     return out
 
 
@@ -1204,7 +1231,9 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
     for kind, table in ((C.STUDY_INPUTS, C.study_inputs_table), (C.STUDY_LOAD, C.study_load_table),
                          (C.STUDY_TIME_BASE, C.study_time_base_table),
                          (C.STUDY_RAM_RBD, C.study_ram_rbd_table), (C.STUDY_RAM_FMECA, C.study_ram_fmeca_table),
-                         (C.STUDY_RAM_SPOFS, C.study_ram_spofs_table)):
+                         (C.STUDY_RAM_SPOFS, C.study_ram_spofs_table),
+                         (C.STUDY_RAM_BASIS, C.study_ram_basis_table),
+                         (C.STUDY_RECOMMENDATIONS, C.study_recommendations_table)):
         sec = sections.get(kind)
         if sec is not None and sec.status == "ok" and sec.payload:
             out[kind] = table(sec.payload, f"/sections/{kind}/payload")
