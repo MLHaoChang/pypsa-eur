@@ -21,6 +21,8 @@ Baseline: found by LG-19 on master `587994d1`.
 - **Audit.** A fetch leaves only the cache file and landing meta (`_write_cache` `:521`); no row says who fetched which zone and year, when, or why it was refused.
 - **Per-org switch.** The only stop is the super-admin deleting the token (`routers/market_prices.py:101-103`), which stops every org.
 
+The token and cache are deployment-wide, shared across orgs (`market_prices.py:479`). The path is reachable only from the writer-gated user route `POST /{name}/market-prices/day-ahead`, not from chat.
+
 ## Proposed scope
 
 Write one audit row per fetch or refusal (reuse the append-only table of `live_fetch_ledger` or a small sibling; no token in a row), and read an org switch before `_download`. Tests: a refused fetch makes no request and leaves a row; a row never holds the token.
