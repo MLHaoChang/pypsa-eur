@@ -157,7 +157,7 @@ def _member_bytes(raw: bytes) -> bytes:
             if info.file_size > MAX_CSV:
                 raise _refuse("caiso_too_large", "The CSV inside the zip is too large.")
             with zf.open(info) as member:
-                data = member.read(MAX_CSV + 1)
+                data = member.read(MAX_CSV)  # a member never exceeds its checked size
     except CaisoOasisError:
         raise
     except (
@@ -170,8 +170,6 @@ def _member_bytes(raw: bytes) -> bytes:
         ValueError,
     ) as exc:
         raise _refuse("caiso_bad_archive", "The zip could not be read.") from exc
-    if len(data) > MAX_CSV:
-        raise _refuse("caiso_too_large", "The CSV inside the zip is too large.")
     return data
 
 

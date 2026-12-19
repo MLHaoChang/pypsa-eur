@@ -634,3 +634,12 @@ def test_the_http_route_refusal_shape_is_status_kind_and_message(
     detail = r.json()["detail"]
     assert detail["kind"] == expected and detail["message"]
     assert set(detail) == {"kind", "message"}
+
+
+def test_the_decompressed_cap_is_exact_for_a_zip_member_and_a_plain_csv(monkeypatch):
+    n = len(dam())
+    monkeypatch.setattr(C, "MAX_CSV", n)
+    assert len(parse(dam()).series) == 24
+    assert len(parse(zipped([("a.csv", dam())])).series) == 24
+    assert kind(dam() + b"\n") == "caiso_too_large"
+    assert kind(zipped([("a.csv", dam() + b"\n")])) == "caiso_too_large"
