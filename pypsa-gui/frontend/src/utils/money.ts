@@ -44,9 +44,9 @@ export function signedMoney(v: number, currency?: string | null): string {
   return signFirst(v, money(v, currency))
 }
 
-/** A change between two cash positions (UX UI-COHESION): the signed notation with millions written "M"
- *  like `fmtCurrency`, and a "+" on a gain so it reads against the "-" on a loss: "+€ 1.2 M", "-€ 350 k". */
+/** A change between two cash positions (UX UI-COHESION): `signedMoney`'s notation with a "+" on a gain,
+ *  so it reads against the "-" on a loss: "+€ 1.2 m", "-€ 350 k". Levels stay on `signedMoney`. */
 export function signedChange(v: number, currency?: string | null): string {
-  const s = signedMoney(v, currency).replace(new RegExp(`${NBSP}m$`), `${NBSP}M`)
+  const s = signedMoney(v, currency)
   return v > 0 && /[1-9]/.test(s) ? `+${s}` : s
 }

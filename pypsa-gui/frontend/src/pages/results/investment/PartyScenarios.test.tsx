@@ -24,7 +24,7 @@ describe('PartyScenarios (K5 slice 2)', () => {
     expect(t[1]).toBe(`Zero${signedChange(0, 'EUR')}`)
     expect(t[2]).toBe(`Cut${signedChange(-1200, 'EUR')}`)
     expect(t[2]).toMatch(/^Cut-/)
-    expect(t[0]).toBe('Big PV+€\u00a02.9\u00a0M')
+    expect(t[0]).toBe('Big PV+€\u00a02.9\u00a0m')
     expect(t[3]).toBe('No rateNot established: the WACC is not set.')
     expect(t[4]).toBe('OldOut of date: its inputs changed. Run it again to see its figure.')
     expect(t[5]).toBe('IdleNot run yet.')
