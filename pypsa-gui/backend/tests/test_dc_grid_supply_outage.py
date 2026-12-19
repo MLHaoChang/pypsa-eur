@@ -107,6 +107,10 @@ def test_the_ledger_labels_the_figures_a_screening_proxy_and_keeps_the_values(ti
         assert len(rows) == 2
         for r in rows:
             assert "screening proxy" in r["label"]
+            if r["field"] == "mttr_hours":
+                assert r["label"] == (
+                    "Grid supply mean time to repair (screening proxy from a service index)"
+                )
             assert (
                 "Screening proxy from a service index, not a forced rate" in r["note"]
             )

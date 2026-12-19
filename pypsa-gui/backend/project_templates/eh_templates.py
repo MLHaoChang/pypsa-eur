@@ -168,7 +168,7 @@ def grid_supply_outage_ledger() -> list[dict]:
         row("grid_supply_outage_rate", "Grid supply outage rate (screening proxy, not a forced rate)",
             GRID_SUPPLY_FOR, "p.u. (FOR)", "outage_rate_value",
             f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x 8760)"),
-        row("grid_supply_mttr", "Grid supply mean time to repair (screening proxy, not a forced rate)",
+        row("grid_supply_mttr", "Grid supply mean time to repair (screening proxy from a service index)",
             GRID_SUPPLY_MTTR_H, "h", "mttr_hours",
             f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x SAIFI "
             f"{GRID_SUPPLY_SAIFI:g} per yr)"),
