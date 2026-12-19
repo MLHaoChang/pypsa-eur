@@ -94,9 +94,21 @@ class Limits:
         return cls(**values)
 
 
-_SLOTS = threading.BoundedSemaphore(
-    int(os.environ.get("PYPSA_GUI_LIVE_FETCH_CONCURRENCY", "4"))
-)
+CONCURRENCY_ENV = "PYPSA_GUI_LIVE_FETCH_CONCURRENCY"
+
+
+def concurrency(env: Mapping[str, str]) -> int:
+    """The per-process fetch cap; a positive whole number, else ValueError."""
+    raw = env.get(CONCURRENCY_ENV, "").strip() or "4"
+    if not (raw.isascii() and raw.isdigit()) or int(raw) < 1:
+        raise ValueError(f"{CONCURRENCY_ENV} must be a positive whole number")
+    return int(raw)
+
+
+try:
+    _SLOTS = threading.BoundedSemaphore(concurrency(os.environ))
+except ValueError:  # every Fetcher refuses to start; never fail the import
+    _SLOTS = threading.BoundedSemaphore(1)
 # A timed-out getaddrinfo keeps its thread; this bounds how many can pile up.
 _RESOLVERS = threading.BoundedSemaphore(8)
 
@@ -214,6 +226,7 @@ class Fetcher:
         self.allow = allowlist or policy.load_allowlist()
         self.resolver, self.dialer, self.clock = resolver, dialer, clock
         self.limits = limits or Limits.from_env(self.env)
+        concurrency(self.env)  # a bad cap refuses to start, like a bad limit
         self.facts = facts or policy.process_facts()
         self.proxy = self.env.get(PROXY_ENV, "").strip() or None
         self._proxy_target = _proxy_target(self.proxy) if self.proxy else None

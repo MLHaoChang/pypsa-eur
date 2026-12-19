@@ -1468,3 +1468,15 @@ def test_d_outstanding_resolver_threads_capped(live, net, server, monkeypatch):
             break
         time.sleep(0.02)
     assert fetcher(live, net).fetch_page(*PAGE).body == PDF
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "4.5", "x", "٤"])
+def test_concurrency_setting_must_be_a_positive_whole_number(live, net, raw):
+    env = dict(live["env"], PYPSA_GUI_LIVE_FETCH_CONCURRENCY=raw)
+    with pytest.raises(ValueError, match="CONCURRENCY"):
+        lf.Fetcher(live["ctx"], env=env, sessions=live["sessions"], dialer=net.dial)
+
+
+def test_concurrency_default_and_resolver_cap_pinned_by_literals():
+    assert lf.concurrency({}) == 4 and lf.concurrency({lf.CONCURRENCY_ENV: "2"}) == 2
+    assert lf._RESOLVERS._initial_value == 8
