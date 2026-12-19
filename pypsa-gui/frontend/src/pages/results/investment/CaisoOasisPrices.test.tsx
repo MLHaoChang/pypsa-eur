@@ -61,6 +61,16 @@ describe('CaisoOasisPrices', () => {
     expectAllButtonsNamed(container)
   })
 
+  it('a landing from an older server without a name falls back to the series id in words', async () => {
+    api.uploadCaisoOasis.mockResolvedValue({ ...RESULT, label: undefined })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-landed')).textContent)
+      .toContain('Stored as Caiso-dam-n1 (version 1):')
+  })
+
   it('RTM is described as not a day-ahead price', async () => {
     show()
     await screen.findByTestId('caiso-prices')

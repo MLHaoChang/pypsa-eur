@@ -652,6 +652,13 @@ def test_route_native_true_fetches_native_and_stores_the_bound_series(
     assert out.ref.id == "entsoe_da_DE-LU_2024_native" and out.ref.semantics is not None
     m = SS.resolve(db, seeded_identity["org_id"], out.ref)
     assert (m.resolution, m.product, m.node) == ("PT15M", "day_ahead", "DE-LU")
+    from services.library import series_store
+
+    assert out.label == "DE-LU day-ahead 2024 (PT15M)"
+    assert (
+        out.label
+        == series_store.series_meta(db, seeded_identity["org_id"], out.ref)["label"]
+    )
 
 
 def test_route_native_false_is_the_unchanged_hourly_landing(
