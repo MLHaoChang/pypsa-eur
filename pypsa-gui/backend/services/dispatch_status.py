@@ -449,6 +449,16 @@ def _digest(n, result_df, recipe: str) -> str:
     return h.hexdigest()[:32]
 
 
+def _has_results(n, result_df) -> bool:
+    if getattr(n, "objective", None) is not None:
+        return True
+    for acc, attr in _DIGEST_T_TABLES:
+        df = result_df(n, acc, attr) if result_df is not None else getattr(getattr(n, acc, None), attr, None)
+        if df is not None and not getattr(df, "empty", True):
+            return True
+    return False
+
+
 def older_digests(n, result_df=None):
     """The digest under each older recipe, newest of them first (lazily: a caller stops at a match).
     For a stored record that keeps only a key built on the digest, not the digest itself."""
@@ -466,7 +476,9 @@ def dispatch_digest(n, result_df=None, *, recorded: str | None = None) -> str:
     under an older recipe (a stored report taken before the newest recipe
     stays current while its solve does; FP-OLD-1). The older recipes are
     hashed only when the newest does not match."""
-    newest = _digest(n, result_df, DIGEST_RECIPES[0])
+    # No solve (no objective, every table empty): a save changes nothing, so the digest stays the
+    # first recipe's, as every unsolved project's and template's key was (GK B (107)).
+    newest = _digest(n, result_df, DIGEST_RECIPES[0] if _has_results(n, result_df) else DIGEST_RECIPES[-1])
     if recorded is None or recorded == newest:
         return newest
     for recipe in DIGEST_RECIPES[1:]:

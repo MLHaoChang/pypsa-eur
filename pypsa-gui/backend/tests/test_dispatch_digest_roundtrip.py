@@ -302,8 +302,12 @@ def test_an_attribute_without_a_default_is_compared_as_it_is():
 
 
 def _key_under_the_first_recipe(R, monkeypatch):
-    """The key master computed: its dispatch part is the first recipe's digest."""
+    """The key master computed: its dispatch part is the first recipe's digest. The site's network
+    carries an objective, so it reads as solved (an unsolved one keeps the first recipe)."""
     from services import dispatch_status
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(PyPSAService.get_network(), "_objective", 1.0, raising=False)
 
     monkeypatch.setitem(R._state, "investment_case_report", None)
     real = dispatch_status.dispatch_digest
@@ -392,3 +396,30 @@ def test_a_refused_case_keyed_under_the_first_recipe_reads_stale_once_the_dispat
     )
     current, why = R._ic_current_assumptions()
     assert why is None and current[0] != old[0]
+
+
+def test_an_unsolved_network_keeps_the_first_recipe():
+    """No objective and every table empty: a save changes nothing, so the digest is the first
+    recipe's, as every unsolved project's and template's key already was (GK B (107))."""
+    from services.dispatch_status import DIGEST_RECIPES, _digest
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom=1)
+    assert dispatch_digest(n) == _digest(n, None, DIGEST_RECIPES[-1])
+    assert dispatch_digest(n) != _digest(n, None, DIGEST_RECIPES[0])
+    n.generators_t.p = pd.DataFrame({"g": [0.0, 1.0, 0.0]}, index=n.snapshots)
+    assert dispatch_digest(n) == _digest(n, None, DIGEST_RECIPES[0])  # a table: solved
+
+
+def test_a_state_of_charge_a_nan_default_drops_only_when_all_nan():
+    n = _network()
+    n.storage_units_t.state_of_charge = pd.DataFrame(
+        {"idle": [float("nan")] * 3}, index=n.snapshots
+    )
+    m = _copy(n)
+    m.storage_units_t.state_of_charge = pd.DataFrame(
+        {"idle": [1.0, float("nan"), float("nan")]}, index=n.snapshots
+    )
+    assert dispatch_digest(m) != dispatch_digest(n)
