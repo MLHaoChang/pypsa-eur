@@ -220,7 +220,9 @@ def test_an_unbound_session_sees_only_the_create_tool():
     assert not (names & set(PROJECT_SCOPED))
     # and every ordinary tool is still there (stage-only tools are offered
     # only inside a harness run's own turns)
-    assert len(names) == len(TOOLS) - len(PROJECT_SCOPED) - len(STAGE_ONLY_TOOLS)
+    # live_fetch_tariff is off unless every live-fetch key is on (SCU 05 L4 P4).
+    assert "live_fetch_tariff" not in names
+    assert len(names) == len(TOOLS) - len(PROJECT_SCOPED) - len(STAGE_ONLY_TOOLS) - 1
 
 
 def test_a_capacity_expansion_project_sees_only_the_create_tool(_auth_db, seeded_identity):
@@ -237,7 +239,8 @@ def test_a_capacity_expansion_project_sees_only_the_create_tool(_auth_db, seeded
 def test_a_planning_project_sees_every_gridspine_tool(study):
     names = _names(chat_service._tools_payload(_Ctx(str(study.id))))
     assert set(GRIDSPINE_TOOLS) <= names
-    assert len(names) == len(TOOLS) - len(STAGE_ONLY_TOOLS)
+    assert "live_fetch_tariff" not in names  # off unless every key is on (SCU 05 L4 P4)
+    assert len(names) == len(TOOLS) - len(STAGE_ONLY_TOOLS) - 1
 
 
 def test_a_bad_binding_degrades_to_the_unbound_toolset_rather_than_failing():
