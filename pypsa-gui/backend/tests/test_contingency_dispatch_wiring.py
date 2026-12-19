@@ -246,6 +246,19 @@ def test_a_project_without_a_critical_load_is_refused(tmp_path, monkeypatch):
         build_lp_chain(_site(), _cfg(contingency_scenarios=[GRID_LOSS]), None)
 
 
+def test_finish_with_another_runs_model_is_none():
+    """A model without this run's stage-2 shed variables is not this run's: no record."""
+    import linopy
+
+    n = _site()
+    n.__dict__[cd.PENDING_ATTR] = {"scenarios": [{"name": "grid_loss"}]}
+    m = linopy.Model()
+    m.add_variables(lower=0, name="other")
+    n._model = m
+    assert cd.finish(n) is None
+    assert cd.META_KEY not in n.meta
+
+
 def test_finish_without_the_rule_is_none():
     assert cd.finish(_site()) is None
 

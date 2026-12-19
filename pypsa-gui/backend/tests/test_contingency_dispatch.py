@@ -778,6 +778,18 @@ def test_largest_unit_builder_trips_every_tied_largest_participant():
     assert cd.largest_unit_outaged(n) == (("Generator", "gas_b"),)
 
 
+def test_largest_unit_builder_with_no_participating_generator_outages_nothing():
+    n = _fleet()
+    n.generators["active"] = False
+    assert cd.largest_unit_outaged(n) == ()
+
+
+def test_an_entry_that_is_not_a_mapping_needs_no_groups():
+    """``_needs_groups`` skips a non-mapping entry; ``scenarios_from_entries`` refuses it by name."""
+    assert cd._needs_groups(["common_cause", {"kind": "grid_loss"}]) is False
+    assert cd._needs_groups(["x", {"kind": "common_cause"}]) is True
+
+
 def test_fuel_interruption_builder_outages_piped_gas_only():
     n = _fleet()  # oil and solar ride through
     assert cd.fuel_interruption_outaged(n) == (
@@ -985,7 +997,9 @@ def test_a_common_cause_entry_names_its_group_and_its_own_values_win():
     rates = {"gas_a": (1e-4, 10.0), "gas_b": (3e-4, 30.0)}
     with pytest.raises(
         cd.ContingencyDispatchError,
-        match=re.escape("no common cause group named 'None'"),
+        match=re.escape(
+            "scenario 'common_cause'.group: no common cause group named 'None'"
+        ),
     ):
         cd.scenarios_from_entries(
             n, [{"kind": "common_cause"}], groups=groups, rates=rates
@@ -1075,6 +1089,19 @@ def test_unit_trip_without_a_sized_unit_is_refused_by_name():
         ),
         (
             {"kind": "grid_loss", "outaged": [["Link"]]},
+            "contingency_scenarios[0].outaged: must be a list",
+        ),
+        # empty non-lists and a two-letter string are not pairs (mutants 651, 653)
+        (
+            {"kind": "grid_loss", "outaged": ""},
+            "contingency_scenarios[0].outaged: must be a list",
+        ),
+        (
+            {"kind": "grid_loss", "outaged": {}},
+            "contingency_scenarios[0].outaged: must be a list",
+        ),
+        (
+            {"kind": "grid_loss", "outaged": ["ab"]},
             "contingency_scenarios[0].outaged: must be a list",
         ),
     ],
