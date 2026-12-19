@@ -636,3 +636,126 @@ def test_a_forged_hint_for_another_projects_site_shows_nothing_of_it(geo):
 def test_no_hint_no_block(geo):
     assert compose._format_ui_context({"panel": "horizon"}) is not None
     assert "site 3d" not in compose._format_ui_context({"panel": "horizon"})
+
+
+# ── a Deny on the card cancels its own preview (site-scene issue 11) ─────────
+
+
+class _DenySession:
+    def __init__(self, decision="deny"):
+        self._decision = decision
+
+    def issue_confirmation(self, *, tool_name, args, safety_tier):
+        return SimpleNamespace(token="tok-1")
+
+    def wait_for_decision(self, token):
+        return self._decision
+
+
+def _decide(args, decision="deny", tool_name="site_scene_apply"):
+    """The real confirm path (harness.confirm), driven to its end."""
+    gen = confirm._confirm_destructive_tool(
+        _DenySession(decision),
+        tool_use_id="tu-1",
+        tool_name=tool_name,
+        args=args,
+        tier="write",
+        tool_results_collector=[],
+        guided=True,
+    )
+    frames = []
+    try:
+        while True:
+            frames.append(next(gen))
+    except StopIteration as stop:
+        return frames, stop.value
+
+
+def _resume_ids(site_id="campus"):
+    """What Resume would list: the caller's own previews still open, read fresh."""
+    with chat.scope() as (_db, _user, project, owner):
+        return [
+            p["id"]
+            for p in chat.my_previews(project, owner, site_id)
+            if p["status"] == "open"
+        ]
+
+
+def _status(prep):
+    return chat_tools.site_scene_read("campus", prep["proposal_id"])["proposal"][
+        "status"
+    ]
+
+
+def test_deny_cancels_the_cards_preview_and_resume_offers_nothing(geo):
+    prep = _prepare()
+    assert _resume_ids() == [prep["proposal_id"]]
+    frames, approved = _decide(_apply_args(prep))
+    assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
+    assert _status(prep) == "cancelled"
+    assert _resume_ids() == [] and _resume_ids() == []  # and again, as after a reload
+
+
+@pytest.mark.parametrize("how", ["applied", "cancelled", "expired"])
+def test_deny_after_apply_cancel_or_expiry_is_a_no_op(geo, how, monkeypatch):
+    prep = _prepare()
+    if how == "applied":
+        chat_tools.site_scene_apply(**_apply_args(prep))
+    elif how == "cancelled":
+        chat_tools.site_scene_cancel("campus", prep["proposal_id"])
+    else:
+        for e in proposals._entries.values():
+            e["expires"] = e["created"] = 0  # past its TTL
+        proposals._evict(time.monotonic() + 10**6)
+    before = None if how == "expired" else _status(prep)
+    seen = []
+    real = chat.cancel
+    monkeypatch.setattr(
+        chat, "cancel", lambda *a, **k: seen.append(real(*a, **k)) or seen[-1]
+    )
+    entries = copy.deepcopy(proposals._entries)
+    frames, approved = _decide(_apply_args(prep))
+    assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
+    assert len(seen) == 1 and seen[0]["changed"] is False
+    assert proposals._entries == entries  # nothing resurrected, nothing relabelled
+    if before is not None:
+        assert _status(prep) == before
+    else:
+        assert seen[0]["status"] == "not_found"
+
+
+def test_deny_never_cancels_another_owners_preview(geo):
+    prep = _prepare()
+    key = next(iter(proposals._entries))
+    proposals._entries[key]["owner"] = "someone-else"
+    _decide(_apply_args(prep))
+    assert proposals._entries[key]["status"] == "ready"
+
+
+def test_a_cancel_that_raises_still_records_the_deny(geo, monkeypatch, caplog):
+    prep = _prepare()
+
+    def boom(*a, **k):
+        raise RuntimeError("cancel failed")
+
+    monkeypatch.setattr(chat, "cancel", boom)
+    frames, approved = _decide(_apply_args(prep))
+    assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
+    assert _status(prep) == "ready"  # falls back to its TTL
+    assert "not cancelled" in caplog.text
+
+
+@pytest.mark.parametrize("decision", ["approve", "expired", "aborted"])
+def test_only_a_deny_cancels(geo, decision):
+    prep = _prepare()
+    _decide(_apply_args(prep), decision)
+    assert _status(prep) == "ready"
+
+
+def test_a_deny_of_another_tool_never_cancels_a_preview(geo, monkeypatch):
+    prep = _prepare()
+    calls = []
+    monkeypatch.setattr(chat, "cancel", lambda *a, **k: calls.append(a))
+    frames, approved = _decide(_apply_args(prep), tool_name="site_scene_cancel")
+    assert approved is False and frames[-1][1]["error_kind"] == "confirmation_denied"
+    assert calls == [] and _status(prep) == "ready"

@@ -348,7 +348,14 @@ def test_v92_a_denied_battery_placement_writes_nothing(
         decision="deny",
     )
     assert [e for e, _ in frames].count("tool_pending_confirmation") == 1
-    assert _untouched(client) == before
+    # Everything is untouched but the denied card's own preview, which the Deny cancelled
+    # (site-scene issue 11).
+    after = _untouched(client)
+    assert after[:-1] == before[:-1]
+    assert [
+        (p, o, "cancelled" if p == prep["proposal_id"] else st)
+        for p, o, st in before[-1]
+    ] == after[-1]
     assert (
         "StorageUnit:n2_buffer" not in client.get(_url()).json()["site"]["placements"]
     )

@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Generator, Iterable
 from typing import Any
 import copy
+import logging
 import os
 from harness.session import ChatSession
 from harness import session as harness_session
@@ -341,6 +342,8 @@ def _confirm_destructive_tool(
     recorded = approvals.decided(session, call_id=tool_use_id, tool=tool_name, tier=tier,
                                  outcome=outcome, by=by, link=link)
     attention.confirmation(session, pc, tool_use_id, outcome if recorded else 'unavailable')
+    if decision == "deny" and tool_name == "site_scene_apply":
+        _cancel_denied_scene_preview(args)
     if decision == "approve" and recorded:
         return True
     if decision == "approve":
@@ -376,6 +379,21 @@ _DECISION_OUTCOMES: dict[str, tuple[str, str]] = {
     "aborted": ("aborted", "session"),
     "revoked": ("revoked", "system"),
 }
+
+
+def _cancel_denied_scene_preview(args: dict[str, Any]) -> None:
+    """Site-scene issue 11: a Deny on a `site_scene_apply` card cancels the card's own preview.
+
+    It is the owner-scoped G4 cancel (`site_scene_cancel`, the one `cancel_task` uses), so another
+    owner's or project's id, an applied, cancelled or expired preview, is a no-op. The preview's
+    own status stays the single truth Resume reads. A failure is logged and never undoes the Deny;
+    the preview then ends at its TTL."""
+    try:
+        from services.site_scene import chat as scene_chat
+        scene_chat.cancel(args.get("site_id"), args.get("proposal_id"))
+    except Exception:  # noqa: BLE001 — the Deny is already recorded; fall back to the TTL
+        logging.getLogger(__name__).warning(
+            "denied site_scene_apply card: its preview was not cancelled", exc_info=True)
 
 
 def _deny(tool_use_id: str, tool_name: str, error_kind: str, message: str,
