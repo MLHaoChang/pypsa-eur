@@ -707,7 +707,7 @@ def test_a_landed_route_answer_names_the_series_readably(client, api_project):
         content=dam(),
     )
     assert r.status_code == 200, r.text
-    assert r.json()["label"] == f"CAISO DAM LMP {NODE} (PT1H)"
+    assert r.json()["label"] == f"CAISO DAM LMP {NODE}"
     stored = C.series_meta(parse(dam()), r.json()["fetched"])["label"]
     assert r.json()["label"] == stored  # the one function that writes the meta
 

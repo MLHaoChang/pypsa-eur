@@ -447,7 +447,7 @@ def series_meta(day: CaisoDay, fetched: str) -> dict:
         "provider": PROVIDER,
         "vintage_year": int(day.series.index[0].year),
         "unit": "USD/MWh",
-        "label": f"CAISO {day.market} LMP {day.node} ({day.resolution})",
+        "label": f"CAISO {day.market} LMP {day.node}",
         "description": (
             f"{_QUERY[day.market]} {day.market} total LMP for node {day.node}, "
             f"{lo}/{hi}, supplied by the user on {fetched}."

@@ -20,7 +20,7 @@ const RESULT = {
   ref: { id: 'caiso-dam-n1', version: 1, source: 'CAISO OASIS (user download)', hash: 'a'.repeat(64),
     vintage_year: null, provider: null, semantics: { version: 1, hash: 'b'.repeat(64) } },
   market: 'DAM' as const, node: 'N1', fetched: '2026-12-01', resolution: 'PT1H',
-  first: '2026-11-30T08:00Z', last: '2026-12-01T07:00Z', rows: 24, label: 'CAISO DAM LMP N1 (PT1H)',
+  first: '2026-11-30T08:00Z', last: '2026-12-01T07:00Z', rows: 24, label: 'CAISO DAM LMP N1',
 }
 
 function show(info: Partial<ProjectMarketPrices> = {}) {
@@ -53,7 +53,8 @@ describe('CaisoOasisPrices', () => {
     fireEvent.click(add)
     const ok = await screen.findByTestId('caiso-landed')
     expect(api.uploadCaisoOasis).toHaveBeenCalledWith('Demo', 'DAM', 'N1', f, '2026-12-01')
-    expect(ok.textContent).toContain('Stored as CAISO DAM LMP N1 (PT1H) (version 1)')
+    expect(ok.textContent).toContain('Stored as CAISO DAM LMP N1 (version 1): Day-ahead (DAM)')
+    expect(ok.textContent).not.toContain('PT1H')
     expect(ok.textContent).not.toContain('caiso-dam-n1')
     expect(ok.textContent).toContain('Day-ahead (DAM) · node N1 · 24 prices, 2026-11-30T08:00Z to 2026-12-01T07:00Z · hourly')
     expect(ok.textContent).toContain('stored as a day-ahead price, nominal USD/MWh')
