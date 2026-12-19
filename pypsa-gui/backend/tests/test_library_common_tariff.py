@@ -230,14 +230,21 @@ def test_lg_08_02_the_tso_cost_is_counted_once_and_there_is_no_tso_item():
 
 
 def test_lg_08_03_the_eligibility_range_is_data_and_an_expired_schedule_is_flagged():
+    from services.solver_service import SolverConfig
+    from services.validation_service import validate_for_run
+    from tests.fixtures.investment_case.edge_15min import build_edge_15min
+
     elig = common.meta("tariff", LIANDER)["source_cells"]["eligibility"]
     assert (elig["contracted_kw_exclusive_min"], elig["contracted_kw_inclusive_max"]) == (136, 2000)
     assert elig["voltage_kv"] == "1-20"
-    payload = common.payload("tariff", LIANDER)
-    assert (payload["valid_from"], payload["valid_to"]) == ("2026-01-01", "2026-12-31")
-    # enforcement of the range and of the validity is the preflight's job
-    # (`commercial.tariff_out_of_validity`); the eligibility half is a follow-up issue
-    # (.scratch/library-gap-implementation/issues/08a-tariff-eligibility-preflight.md).
+    # The fixture models 2030, outside this 2026 tariff's validity: the commercial preflight warns.
+    issues = validate_for_run(
+        build_edge_15min(),
+        SolverConfig(commercial={"poc_link": "import",
+                                 "import_tariff": common.payload("tariff", LIANDER)}))
+    hit = [i for i in issues if i.code == "commercial.tariff_out_of_validity"]
+    assert hit and hit[0].severity == "warning" and LIANDER in str(hit[0].message)
+    # Enforcing the eligibility range is the follow-up issue 08a-tariff-eligibility-preflight.md.
 
 
 def test_lg_08_04_the_tennet_partial_items_keep_their_flags_and_a_none_total():
@@ -260,9 +267,16 @@ def test_lg_08_05_scope_and_exclusions_persist_in_the_export_and_the_bill_is_com
         assert needle in notes, needle
     assert got["meta"]["source_cells"]["clearance_scope"]["rows"] == "58-61 only"
     assert "ODE" not in notes
-    # the Liander bill is complete; a weighted-peak tariff is not (LG-08-04 pins TenneT's)
-    assert _tariff(LIANDER).unsupported_fields == []
-    assert _bill(_liander_trace(), 0.25).total is not None
+    res = _bill(_liander_trace(), 0.25)
+    assert res.complete and res.total is not None and _tariff(LIANDER).unsupported_fields == []
+    # a copy of the payload carrying an unsupported weighted-peak clause is never a complete bill
+    weighted = M.Tariff.model_validate({**common.payload("tariff", LIANDER),
+                                        "unsupported_fields": ["kw_max_gewogen (weighted peak)"]})
+    part = rate(_liander_trace(), weighted, step_hours=0.25, timezone=None,
+                billing_period=(pd.Timestamp("2026-01-01"), pd.Timestamp("2027-01-01")),
+                capacity_kw=1_800.0)
+    assert not part.complete and part.total is None
+    assert part.flags["_tariff"] == ["tariff_incomplete:kw_max_gewogen (weighted peak)"]
 
 
 def test_the_liander_clearance_is_scoped_to_rows_58_61_in_the_item_meta():
