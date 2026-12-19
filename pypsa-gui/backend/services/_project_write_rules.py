@@ -236,6 +236,7 @@ PUT    /api/projects/{name}/layout  write path:name
 PUT    /api/projects/{name}/map_layout  write path:name
 POST   /api/projects/{name}/map_layout/import  write path:name
 POST   /api/projects/{name}/market-prices/day-ahead  write path:name
+POST   /api/projects/{name}/market-prices/caiso-oasis  write path:name
 PUT    /api/projects/{name}/members  write path:name
 POST   /api/projects/{name}/profiles/apply  write path:name
 POST   /api/projects/{name}/profiles/apply-batch  write path:name

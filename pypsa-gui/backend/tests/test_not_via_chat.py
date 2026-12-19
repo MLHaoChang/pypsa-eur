@@ -84,6 +84,7 @@ def test_the_issue_rows_are_declared():
         'equipment_schedule': ('manual', None),  # DC review 09b (not_via_chat.d/)
         'eh_study_why': ('unbuilt', None),  # guided-results 02a; a later slice adds the chat tool
         'entsoe_day_ahead_prices': ('manual', 'library'),  # SCU06 S1: spends the stored token
+        'caiso_oasis_lmp_upload': ('manual', 'library'),  # LG-11 slice 2: the user's own file as the body; no screen yet (not_via_chat.d/)
         'table_tonne_unit_marks': ('manual', None),  # ui-modern 05f (not_via_chat.d/)
         'market_packs': ('manual', None),  # SCU06 K8a (not_via_chat.d/), SCU06-CHAT-1
         'campus_psse_bundle_download': ('manual', None),  # grid-compliance 23 (not_via_chat.d/)
