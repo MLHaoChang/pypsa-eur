@@ -425,5 +425,10 @@ def test_the_unreadable_note_pluralises(client, swept):
         for name in ("Gas 5", "Gas 20"):
             row = project_registry.resolve_project(db, user, ids[name])
             Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
-    _wb, ws = _sheet(_export(client))
+    wb, ws = _sheet(_export(client))
+    assert ws is not None  # every child unreadable still shows the sheet (not "no scenarios")
     assert "2 scenarios not shown: their case files cannot be read." in _texts(ws)
+    about = {wb["About"].cell(r, 1).value: wb["About"].cell(r, 2).value
+             for r in range(1, wb["About"].max_row + 1)}
+    assert about["Scenarios not shown"] == (
+        "2 not shown (case file unreadable 2). None of them is named.")
