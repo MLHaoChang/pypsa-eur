@@ -700,3 +700,134 @@ def test_the_cable_rating_csv_names_the_basis_only_when_a_chosen_cable_has_one(
         else:
             assert hashlib.sha256(data).hexdigest() == MASTER_CABLE_RATING_SHA
             assert "vd_r_basis" not in out["cables"] and "cable_r_basis" not in names
+
+
+# ── GK A R3 (D1): every load-flow and loss output names the R basis ────────────
+
+#: the sentence every load-flow table carries in ``cable_r_basis`` once a cable has r_basis.
+BASIS_50HZ = (
+    "conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; "
+    "upper bound at light load"
+)
+
+#: master 8c8610df's bytes for the same runs (sha256), so a campus without r_basis is unchanged.
+MASTER_ISLAND_FLOW_SHA = {
+    "campus_island_flow.csv": "0387944db34b53c8f5d80fd8ac1088a9822993c67481854e3af8e1166a2651bb",
+    "campus_island_flow_units.csv": "cdddb8ab9009290f29a379bc2b39f38be21f503bd48949f410fbbd4e56c19726",
+    "campus_island_flow_bus.csv": "a22bbd8155632113355d63142bb141a293b560226614ce1c9837a67f7c3d2e22",
+    "campus_island_flow_branch.csv": "839bbeb8f3c554cc2b02701229450f03923a70bf8814c7ecefefeb96fcbc476d",
+}
+MASTER_VOLTAGE_CONTROL_SHA = {
+    "campus_poc_pq.csv": "c6aea0dfd13dcd0709ab3a212de5737bcdbe798c2aab5b026269964ae5eca818",
+    "campus_voltage_control_lf.csv": "8b0ab04f0c3d73fc1fd948f23879a5ba01eac8b21847c8d9ef3abb7fee743841",
+}
+MASTER_INVEST_PCC_SHA = (
+    "b36e29ab02f830e13fe09c460a77cbb303b35e360ff4c161dbdd6d3665d57172"
+)
+
+
+def _sha(data):
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def _assert_basis(frame, basis, name):
+    if basis is None:
+        assert "cable_r_basis" not in frame.columns, name
+    else:
+        assert len(frame) and frame["cable_r_basis"].tolist() == [BASIS_50HZ] * len(
+            frame
+        ), name
+
+
+@pytest.mark.parametrize("basis", [None, "dc20_al"])
+def test_the_island_flow_tables_name_the_basis_only_with_a_converted_cable(
+    tmp_path, basis
+):
+    import pandas as pd
+
+    from gridspine.drivers import campus_study as D
+    from tests.gridspine.test_island_flow import spec
+    from tests.gridspine.test_island_hours import write_run
+
+    s = spec()
+    if basis is not None:
+        s["campus"]["cables"]["CB1"]["r_basis"] = basis
+    run = write_run(tmp_path / "run", s)
+    D.island_static_campus(run)
+    flows = [f for n, f in D.ISLAND_STATIC_CSV.items() if n.startswith("flow")]
+    assert sorted(flows) == sorted(MASTER_ISLAND_FLOW_SHA)
+    for fname in flows:
+        _assert_basis(pd.read_csv(run / fname), basis, fname)
+        if basis is None:
+            assert _sha((run / fname).read_bytes()) == MASTER_ISLAND_FLOW_SHA[fname], (
+                fname
+            )
+    # the other island tables are not load flows and never carry it
+    assert "cable_r_basis" not in pd.read_csv(run / D.ISLAND_STATIC_CSV["sc"]).columns
+
+
+@pytest.mark.parametrize("basis", [None, "dc20_al"])
+def test_the_poc_chart_and_voltage_control_flow_name_the_basis_only_with_a_converted_cable(
+    tmp_path, basis
+):
+    import pandas as pd
+    import yaml
+
+    from gridspine.drivers import campus_study as D
+    from tests.gridspine.test_voltage_control import _droop_run
+
+    run, dirs = _droop_run(tmp_path)
+    if basis is not None:  # the drafted hub has no cable: feed DC_LOAD over one
+        spec = yaml.safe_load((run / D.CAMPUS_YAML).read_text())
+        c = spec["campus"]
+        c["buses"]["MV2"] = {"vn_kv": 20.0}
+        c["cables"] = {
+            "CB1": {
+                "from_bus": "MV",
+                "to_bus": "MV2",
+                "length_km": t(1.0),
+                "r_ohm_per_km": t(0.125),
+                "x_ohm_per_km": t(0.1),
+                "c_nf_per_km": t(0.0),
+                "max_i_ka": t(3.0),
+                "r_basis": basis,
+            }
+        }
+        c["units"]["DC_LOAD"]["bus"] = "MV2"
+        (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
+    D.voltage_control_campus(run, "vc_test", profile_dirs=dirs)
+    for fname in (D.POC_PQ_CSV, D.VOLTAGE_CONTROL_LF_CSV):
+        _assert_basis(pd.read_csv(run / fname), basis, fname)
+        if basis is None:
+            assert (
+                _sha((run / fname).read_bytes()) == MASTER_VOLTAGE_CONTROL_SHA[fname]
+            ), fname
+    assert "cable_r_basis" not in pd.read_csv(run / D.VOLTAGE_CONTROL_CSV).columns
+
+
+@pytest.mark.parametrize("basis", [None, "dc20_al"])
+def test_the_invest_pcc_table_names_the_basis_only_with_a_converted_cable(
+    tmp_path, basis
+):
+    from gridspine.static.campus_invest import select_assets
+    from tests.gridspine.test_campus_invest import (
+        H7,
+        PROFILE,
+        WIDE,
+        hourly,
+        library,
+        tr,
+        wide_cable_spec,
+    )
+
+    s = wide_cable_spec()
+    if basis is not None:
+        s["campus"]["cables"]["CB1"]["r_basis"] = basis
+    lib = library(tmp_path, transformers=[tr("T100", 100.0, 1.0e6)])
+    table, sel = hourly((2030, 7, H7, {}))
+    pcc = select_assets(s, table, sel, lib, WIDE, PROFILE)["pcc"]
+    _assert_basis(pcc, basis, "pcc")
+    if basis is None:
+        assert _sha(pcc.to_csv(index=False).encode()) == MASTER_INVEST_PCC_SHA
