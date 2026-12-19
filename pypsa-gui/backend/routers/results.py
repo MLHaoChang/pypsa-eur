@@ -2933,7 +2933,8 @@ def _ic_source(run: ResultsRun) -> str:
 
 
 def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
-                   result_df=None, run_source: str | None = None) -> tuple[str, dict]:
+                   result_df=None, run_source: str | None = None,
+                   recorded_dispatch: str | None = None) -> tuple[str, dict]:
     """(hash, parts) of the inputs a finance case is built from: the finance
     inputs, the value flows, the rest of the commercial config, the rest of
     the solver config (review B1), the dispatch digest of the solve, the
@@ -2941,7 +2942,10 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     columns (IC G3 F-2, read under `lock`, the network lock the request took:
     the runner's worker does not hold it, a GET re-enters it) and the campus
     study's digest (`extra_assets`, IC G3 R-4: the request's source).
-    `result_df` reads another run's results (`_result_df` with its `state`)."""
+    `result_df` reads another run's results (`_result_df` with its `state`).
+    `recorded_dispatch`: the dispatch digest the stored report recorded, which
+    the key keeps while the solve still gives it under an older digest recipe
+    (`dispatch_digest(recorded=...)`); a new run's key leaves it out."""
     from pydantic import ValidationError as _VE
 
     from models.finance import FinanceInputs
@@ -2965,7 +2969,8 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         # DC chain 45: the degradation curve, when it can reach the case.
         degradation = degradation_digest(n, commercial)
     return assumptions_digest(finance=raw, commercial=commercial,
-                              dispatch=dispatch_digest(n, result_df or _result_df), packs=pack_versions(fin),
+                              dispatch=dispatch_digest(n, result_df or _result_df,
+                                                       recorded=recorded_dispatch), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
                               extra_assets=extra_assets, energization=energization,
                               degradation=degradation, run_source=run_source)
@@ -2975,6 +2980,8 @@ def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
     """The current staleness key, or (None, why) when it cannot be read now
     (a solve running, the network busy) — the report is then reported stale,
     never silently current."""
+    from services.finance.investment_case_runner import recorded_dispatch
+
     if _solver_in_flight():
         return None, "solve_in_flight"
     # The run the case would read now (DC coherence 04): the same selector as its start, so a case
@@ -2992,7 +2999,8 @@ def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
     try:
         return _ic_assumptions(cfg, network, lock=lock, extra_assets=campus.digest,
                                result_df=None if live else run.result_df,
-                               run_source=None if live else _ic_source(run)), None
+                               run_source=None if live else _ic_source(run),
+                               recorded_dispatch=recorded_dispatch(_state.get("investment_case_report"))), None
     except Exception as exc:  # noqa: BLE001 — a read must not 500 on a bad input
         logger.warning("investment_case staleness key not computable: %s", exc)
         return None, "current_assumptions_not_established"
@@ -3756,6 +3764,7 @@ def _workbook_scenarios(cfg, n, freshness: dict):
 
     from harness.experiment_comparison import basis_digests
     from services import workflow_tools as wt
+    from services.finance.investment_case_runner import recorded_dispatch
     from services.results_workbook.scenarios import gather_experiments, gather_scenarios
 
     ctx = PyPSAService.get_active_context()
@@ -3772,7 +3781,9 @@ def _workbook_scenarios(cfg, n, freshness: dict):
         try:
             # A scenario's network is its own private copy: no lock to take.
             return _ic_assumptions(run_ctx.solver_state.get("solver_config"), run_ctx.network,
-                                   lock=contextlib.nullcontext(), result_df=result_df), None
+                                   lock=contextlib.nullcontext(), result_df=result_df,
+                                   recorded_dispatch=recorded_dispatch(
+                                       run_ctx.solver_state.get("investment_case_report"))), None
         except Exception as exc:  # noqa: BLE001 — the case then reads stale, never current
             logger.warning("results workbook: a scenario's case key not computable: %s", exc)
             return None, "current_assumptions_not_established"
