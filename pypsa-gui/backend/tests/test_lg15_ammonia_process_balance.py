@@ -16,6 +16,7 @@ Hand arithmetic (t/d / 24 h = t/h; times MWh/t = MW):
     H2   MW_H2  = tpd * 5.93 / 24         160 t/d -> 39.53333...
     capacity-year: 160 t/d * 365 d = 58,400 t/y; delivery 2035: 150 * 365 = 54,750 t/y = 282,838.5 MWh_NH3/y
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -35,12 +36,12 @@ RTOL = 1e-9
 
 # Independent oracle: tonnes/day -> MW_NH3, by hand.
 EXPECT_DELIVERY_MW = {2027: 10.7625, 2030: 21.525, 2035: 32.2875}
-EXPECT_HB_MW_EL = 8.517012           # 160 t/d, electricity side (bus0)
+EXPECT_HB_MW_EL = 8.517012  # 160 t/d, electricity side (bus0)
 EXPECT_HB_MW_H2 = 39.533333333333333  # 160 t/d * 5.93 / 24
-EXPECT_HB_EFFICIENCY = 4.043671653861707        # 1 / 0.2473
-EXPECT_HB_EFFICIENCY2 = -4.6416904582655665     # -(5.93 / 5.166) / 0.2473
-EXPECT_KWH_PER_T = 1277.5518         # 5.166 * 0.2473 * 1000
-HB_CAPACITY_T_PER_YEAR = 58_400.0    # 160 * 365
+EXPECT_HB_EFFICIENCY = 4.043671653861707  # 1 / 0.2473
+EXPECT_HB_EFFICIENCY2 = -4.6416904582655665  # -(5.93 / 5.166) / 0.2473
+EXPECT_KWH_PER_T = 1277.5518  # 5.166 * 0.2473 * 1000
+HB_CAPACITY_T_PER_YEAR = 58_400.0  # 160 * 365
 DELIVERY_T_PER_YEAR = {2027: 18_250.0, 2030: 36_500.0, 2035: 54_750.0}
 
 # Pinned build output, taken from master cf5e8a0b before this change (GK B P3).
@@ -61,14 +62,16 @@ def _agrees(n) -> bool:
     """Every figure of the oracle against a built network (used by the mutant checks too)."""
     hb = n.links.loc["haber_bosch"]
     load = n.loads_t.p_set["nh3_delivery"].groupby(level=0).mean()
-    return all((
-        _close(hb["p_nom"], EXPECT_HB_MW_EL),
-        _close(hb["efficiency"], EXPECT_HB_EFFICIENCY),
-        _close(hb["efficiency2"], EXPECT_HB_EFFICIENCY2),
-        _close(hb["specific_energy_kwh_per_t"], EXPECT_KWH_PER_T),
-        _close(n.buses.at["nh3", "mwh_per_t"], 5.166),
-        *(_close(load[y], mw) for y, mw in EXPECT_DELIVERY_MW.items()),
-    ))
+    return all(
+        (
+            _close(hb["p_nom"], EXPECT_HB_MW_EL),
+            _close(hb["efficiency"], EXPECT_HB_EFFICIENCY),
+            _close(hb["efficiency2"], EXPECT_HB_EFFICIENCY2),
+            _close(hb["specific_energy_kwh_per_t"], EXPECT_KWH_PER_T),
+            _close(n.buses.at["nh3", "mwh_per_t"], 5.166),
+            *(_close(load[y], mw) for y, mw in EXPECT_DELIVERY_MW.items()),
+        )
+    )
 
 
 def test_lg15_01_tonnes_per_day_balance_from_literals(net):
@@ -78,7 +81,9 @@ def test_lg15_01_tonnes_per_day_balance_from_literals(net):
     for y, mw in EXPECT_DELIVERY_MW.items():
         assert load[y] == pytest.approx(mw, rel=RTOL)
     # Full-load NH3 out (bus1) and H2 in (bus2) at the electricity the loop is sized on.
-    assert hb["p_nom"] * hb["efficiency"] == pytest.approx(34.44, rel=RTOL)         # 160 t/d in MW_NH3
+    assert hb["p_nom"] * hb["efficiency"] == pytest.approx(
+        34.44, rel=RTOL
+    )  # 160 t/d in MW_NH3
     assert -hb["p_nom"] * hb["efficiency2"] == pytest.approx(EXPECT_HB_MW_H2, rel=RTOL)
     assert hb["p_nom"] == pytest.approx(EXPECT_HB_MW_EL, rel=RTOL)
     assert hb["throughput_unit"] == "t/d"
@@ -86,12 +91,20 @@ def test_lg15_01_tonnes_per_day_balance_from_literals(net):
     assert net.buses.at["nh3", "mwh_per_t"] == 5.166
 
 
-@pytest.mark.parametrize("attr,factor", [
-    ("MWH_PER_T", 1.01), ("H2_MWH_PER_T", 1.01), ("EL_MWH_PER_MWH", 1.01), ("HB_TPD", 1.01),
-])
+@pytest.mark.parametrize(
+    "attr,factor",
+    [
+        ("MWH_PER_T", 1.01),
+        ("H2_MWH_PER_T", 1.01),
+        ("EL_MWH_PER_MWH", 1.01),
+        ("HB_TPD", 1.01),
+    ],
+)
 def test_lg15_01_each_figure_has_a_killing_mutant(monkeypatch, attr, factor):
     """A hand mutant per figure (+1 %) makes the oracle disagree, so the check is not vacuous."""
-    live = T.BUILDERS[TID].__globals__   # eh_templates loads its own copy of eh_ammonia, outside sys.modules
+    live = T.BUILDERS[
+        TID
+    ].__globals__  # eh_templates loads its own copy of eh_ammonia, outside sys.modules
     monkeypatch.setitem(live, attr, live[attr] * factor)
     assert _agrees(T.BUILDERS[TID]()) is False
 
@@ -99,13 +112,19 @@ def test_lg15_01_each_figure_has_a_killing_mutant(monkeypatch, attr, factor):
 def test_lg15_03_capacity_year_and_period_units(net):
     """LG-15-03: per period, annual tonnes follow the stated t/d once; no period is counted twice."""
     w = net.snapshot_weightings.objective
-    assert w.sum() == pytest.approx(3 * 8760.0, rel=RTOL)  # three periods, one year of hours each
+    assert w.sum() == pytest.approx(
+        3 * 8760.0, rel=RTOL
+    )  # three periods, one year of hours each
     load = net.loads_t.p_set["nh3_delivery"]
     for y, tpy in DELIVERY_T_PER_YEAR.items():
-        energy_mwh = float((load.loc[y] * w.loc[y]).sum())   # MWh_NH3 per year at the period's weights
+        energy_mwh = float(
+            (load.loc[y] * w.loc[y]).sum()
+        )  # MWh_NH3 per year at the period's weights
         assert energy_mwh / 5.166 == pytest.approx(tpy, rel=RTOL)
         assert float(w.loc[y].sum()) == pytest.approx(8760.0, rel=RTOL)
-    assert max(DELIVERY_T_PER_YEAR.values()) < HB_CAPACITY_T_PER_YEAR  # 2035 stays inside 160 t/d * 365
+    assert (
+        max(DELIVERY_T_PER_YEAR.values()) < HB_CAPACITY_T_PER_YEAR
+    )  # 2035 stays inside 160 t/d * 365
     # a period appears once: no "total" row in the index
     assert sorted(set(load.index.get_level_values(0))) == [2027, 2030, 2035]
 
@@ -113,21 +132,35 @@ def test_lg15_03_capacity_year_and_period_units(net):
 def test_lg15_02_control_limits_are_labelled_synthetic_in_shipped_output():
     """LG-15-02: min load, min up/down and ramp ship as `synthetic`; only the energy fields are `sourced`."""
     ledger = {r["item"]: r for r in T.TEMPLATE_META[TID]["ledger"]}
-    for item in ("Haber-Bosch minimum load", "Haber-Bosch min up / min down", "Haber-Bosch ramp"):
+    for item in (
+        "Haber-Bosch minimum load",
+        "Haber-Bosch min up / min down",
+        "Haber-Bosch ramp",
+    ):
         assert ledger[item]["source"] == "synthetic", item
     for item in ("NH3 energy content", "H2 per t NH3", "Haber-Bosch electricity (D3)"):
         assert ledger[item]["source"] == "sourced", item
     # nothing in the ledger claims a source for a restart cost
-    assert not [r for r in ledger.values() if "start-up cost" in r["item"].lower() and r["source"] == "sourced"]
+    assert not [
+        r
+        for r in ledger.values()
+        if "start-up cost" in r["item"].lower() and r["source"] == "sourced"
+    ]
 
 
 def test_lg15_p3_template_output_is_byte_identical_to_master(net):
     """GK B P3: the built network and ledger equal master's, as pinned literals."""
     hb = net.links.loc["haber_bosch"]
     payload = {
-        "hb": {k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in hb.items()
-               if not hasattr(v, "shape")},
-        "loads": {c: [round(float(x), 9) for x in net.loads_t.p_set[c].to_numpy()] for c in sorted(net.loads_t.p_set)},
+        "hb": {
+            k: (None if isinstance(v, float) and np.isnan(v) else v)
+            for k, v in hb.items()
+            if not hasattr(v, "shape")
+        },
+        "loads": {
+            c: [round(float(x), 9) for x in net.loads_t.p_set[c].to_numpy()]
+            for c in sorted(net.loads_t.p_set)
+        },
         "buses": sorted(net.buses.index),
         "links": sorted(net.links.index),
     }
