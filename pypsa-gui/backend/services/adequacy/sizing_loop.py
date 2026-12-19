@@ -75,6 +75,15 @@ CUT_DIRECTIONS = {
     "e_floor_mwh": "floor",      # smoothing energy floor, sum E_sm >= floor
     "gfm_mva_min": "floor",      # sum over GFM stores of P + S_x >= min
     "pq_margin_mvar": "floor",   # added to Q_load in the per-hour PQ row
+    # DC chain 73: the four-stage BESS requirement per role group (`bess_four_stage.FLOOR_KEYS`), as the table
+    # reads the solved plant: sum P, sum usable E, sum (P + S_x) over the group's split stores; strings a count.
+    "bess_load_p_mw": "floor",
+    "bess_load_e_mwh": "floor",
+    "bess_load_mva": "floor",
+    "bess_load_strings": "floor",
+    "bess_gen_p_mw": "floor",
+    "bess_gen_e_mwh": "floor",
+    "bess_gen_mva": "floor",
 }
 
 UNRESOLVED_COPY = "unresolved, needs grid reinforcement or EMT study"

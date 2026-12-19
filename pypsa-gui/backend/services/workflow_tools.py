@@ -943,6 +943,11 @@ def _walk_digests(ctx, forms, recipes=None):
         if tags is not None:
             both(label)
             frame(tags)
+    # DC chain 73: the BESS requirement floors and the Store roles their rows group by, only when a floor is set.
+    from services.solver.sizing_cuts import bess_cut_tags
+    for label, tags in bess_cut_tags(n):
+        both(label)
+        frame(tags)
     # DC chain 04: the StorageUnit battery roles and the load-side smoothing schedule change the LP
     # rows (a Store's role does not; the MC stamp reads it). Not PyPSA inputs, so the loop above skips them;
     # appended only when a role or a schedule is set, so a network without either stays byte-identical.
