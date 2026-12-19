@@ -238,3 +238,10 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 2. A pipeline stage that must never fail its run validates its input rows up front and raises its module's named refusal, naming the row and field. An index or `int()` on raw rows is a crash path (#2909 P1).
 3. An export note or exported attribute claims a tool's behaviour (temperature or frequency correction, parameter meaning) only on a public source; otherwise it states only what was written (#2911 R5).
 4. A field or column added to disclose a basis appears only when the basis applies, so outputs without it keep master's bytes (#2911 D2).
+
+## Standing rulings (GK A (62), recorded 2026-12-19)
+
+1. A display path that maps stored engine text to a house sentence never drops text it cannot map. It shows a plain "recorded in a form this version cannot show" line, because a run folder outlives its code (#2911 W1).
+2. A refusal subclass that reuses its parent's handlers is checked at every handler for what text reaches the user, not only that it is caught. A handler that maps it to the parent's code or text is a defect of that handler (#2944 E1/N1).
+3. A label-only template change is verified by three checks: the changed fields lie outside `record._LEDGER_VALUE_FIELDS`, saved projects read their own marker's ledger, and `write_sidecars` is byte-identical (#2940).
+4. A priced or credited quantity reads only active participants, the same set the rule's own rows use (#2946 N1).
