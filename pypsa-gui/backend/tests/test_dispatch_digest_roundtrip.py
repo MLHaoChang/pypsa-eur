@@ -154,3 +154,57 @@ def test_a_reopened_data_centre_reads_its_investment_case_current(client, site):
     assert report["stale"] is False, report
     assert report["current_hash"] == live["current_hash"]
 
+
+
+# ── the call sites pass the digest the stored report recorded (GK B condition 6) ──
+
+_REPORT = {"sections": {"project": {"payload": {"provenance": {"inputs": {"dispatch": "recorded-v1"}}}}}}
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    """Every `recorded` the results router hands `dispatch_digest`."""
+    from services import dispatch_status
+
+    calls: list = []
+    real = dispatch_status.dispatch_digest
+
+    def spy(n, result_df=None, *, recorded=None):
+        calls.append(recorded)
+        return real(n, result_df, recorded=recorded)
+
+    monkeypatch.setattr(dispatch_status, "dispatch_digest", spy)
+    return calls
+
+
+def test_the_current_case_key_keeps_the_stored_reports_digest(client, site, seen, monkeypatch):  # noqa: F811
+    from routers import results as R
+
+    site()
+    monkeypatch.setitem(R._state, "investment_case_report", _REPORT)
+    current, why = R._ic_current_assumptions()
+    assert why is None and current is not None
+    assert seen == ["recorded-v1"]
+
+
+def test_a_workbook_scenarios_case_key_keeps_its_stored_reports_digest(client, site, seen, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace
+
+    from routers import results as R
+    from services.pypsa_service import PyPSAService
+    from services.results_workbook import scenarios
+
+    site()
+    got: dict = {}
+    monkeypatch.setattr(scenarios, "gather_scenarios", lambda pid, basis, **kw: got.update(kw) or [])
+    monkeypatch.setattr(scenarios, "gather_experiments", lambda pid, basis, rows, **kw: rows)
+    n = PyPSAService.get_network()
+    ctx = PyPSAService.get_active_context()
+    if not getattr(ctx, "project_uuid", None):
+        monkeypatch.setattr(ctx, "project_uuid", "dd-rt-01", raising=False)
+    R._workbook_scenarios(R._state["solver_config"], n, {"results_current": True})
+    run_ctx = SimpleNamespace(network=n, solver_state={"solver_config": R._state["solver_config"],
+                                                       "investment_case_report": _REPORT})
+    current, why = got["ic_key"](run_ctx, None)
+    assert why is None and current is not None
+    assert seen == ["recorded-v1"]
