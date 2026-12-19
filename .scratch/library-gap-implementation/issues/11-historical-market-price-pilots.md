@@ -3,7 +3,7 @@
 
 # LG-11: Admit exact EU and US historical wholesale-price products
 
-Status: in-review (slice 1, EU ENTSO-E, in this PR); slice 2 (CAISO DAM) waits for a CAISO clearance
+Status: ready-for-agent; slice 1 (EU ENTSO-E) done (#2906); slice 2 (CAISO) waits for a CAISO OASIS clearance question (owner decision LG11-CAISO), no code until cleared
 Type: research-and-implementation
 Priority: P1
 Group: R3
