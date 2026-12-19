@@ -86,7 +86,8 @@ function bessRoleRow(r: EhReadiness): Row | undefined {
   if (tier.length) {
     const k = tier.length
     sentences.push(`${k} ${k > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(tier)}. `
-      + `Role taken as load side from the smoothing tier flag; set the battery role to confirm.`)
+      + `${k > 1 ? 'They smooth the load, so the study treats them' : 'It smooths the load, so the study treats it'}`
+      + ' as load side until a role is set.')
   }
   return {
     value: sentences.length ? sentences.join(' ') : 'no batteries', gap: n > 0,
