@@ -6,7 +6,6 @@
     "cost_dea_energy_transport",
     "cost_dea_industrial_heat",
     "cost_us_atb_2025",
-    "rel-eia861",
     "rel-oeb-scorecard"
   ],
   "common_items": [
@@ -68,7 +67,7 @@
     }
   ],
   "inputs": {
-    ".scratch/gridspine-library-eu/source-register.json": "0bc6bba29e2d8f0d75e167d1004b9baf118bbb9c09cd0f2af95e9c9badb706eb",
+    ".scratch/gridspine-library-eu/source-register.json": "2f327dce431eee294ea1469750fdf826a6c0f48371c665b473e12a7a949c33aa",
     ".scratch/gridspine-library-research/terms/clearances.json": "6ff0f7ea00972e42e76c6798bfb99e3ea90984e61d7f9363f2ac4c99cd73cc0d",
     "gridspine/templates/data/campus_assets.yaml": "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
@@ -1214,6 +1213,29 @@
       },
       "source_id": "WOMBAT",
       "title": "WOMBAT O&M simulation software"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "US"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "rel-eia861"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "scope": null,
+        "stated": "public_domain_us_government_work"
+      },
+      "source_id": "rel-eia861",
+      "title": "EIA-861 annual utility reliability files (SAIDI/SAIFI/CAIDI, IEEE 1366)"
     }
   ],
   "template_and_study_pins": "per-project pins are runtime data written by services/library/bundle_pins.py; not inventoried as shipped files."

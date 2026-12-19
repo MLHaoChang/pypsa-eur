@@ -3,7 +3,7 @@
 
 # 37c Status bar and Run study ignore a running bundle stage
 
-Status: ready-for-agent
+Status: done
 Model tier: sonnet
 Review: UX
 Blocked by: none

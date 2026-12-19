@@ -686,3 +686,56 @@ def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
     if margin == existing:
         return cfg, applied
     return dataclasses.replace(cfg, reserve_margin=margin), applied
+
+
+def with_ram_k(cfg, rows) -> tuple:
+    """``(cfg', applied)``: ``cfg`` with its ``firm_power_k`` raised to the N-k
+    count on the RAM firm-floor row among ``rows`` (DC 20 follow-up c), never
+    lowered. Without a floor row, ``cfg`` comes back as the same object and
+    ``applied`` is None. A floor row without ``k`` (a record written before
+    the RAM stage carried it) applies nothing and ``applied`` says so; so does
+    a RAM k that does not raise the setting.
+
+    Rows from more than one RAM run are refused: one exchange, one run."""
+    import dataclasses
+
+    from services.adequacy.ram_exchange import RamExchangeError, floor_row
+    from services.solver import firm_power as _fp
+    from services.study_chain import record as R
+
+    rows = [R._constraint(r) for r in rows]  # the record's own schema: a bad k is refused by name
+    runs = sorted({str(r.get("run", "no run")) for r in rows})
+    if len(runs) > 1:
+        raise RamExchangeError(
+            f"a RAM exchange comes from one run, these rows cite {', '.join(runs)}"
+        )
+    if sum(r["key"] == R.FIRM_FLOOR for r in rows) > 1:
+        raise RamExchangeError(
+            f"a RAM exchange holds one {R.FIRM_FLOOR} row, these rows hold several "
+            f"(run {runs[0]})"
+        )
+    row = floor_row(rows)
+    if row is None:
+        return cfg, None
+    _fp.settings(cfg)  # a bad k already set is refused by name before any max
+    existing = getattr(cfg, "firm_power_k", None)
+    ram_k = row.get("k")
+    if ram_k is None:
+        new, note = existing, "no k in the RAM record"
+    else:
+        new = max(existing or 0, ram_k)
+        if new == (existing or 0):
+            new = existing  # never None -> 0: firm_power reads both as off
+        note = None
+    applied = {
+        "run": row.get("run"),
+        "source": row.get("source"),
+        "ram_k": ram_k,
+        "existing_k": existing,
+        "firm_power_k": new,
+        "kept_existing": new == existing,
+        "note": note,
+    }
+    if new == existing:
+        return cfg, applied
+    return dataclasses.replace(cfg, firm_power_k=new), applied

@@ -314,6 +314,11 @@ class SizingInputs:
     bess_input_notes: list = dataclasses.field(default_factory=list)
     #: The study-basis criterion `availability_target` was converted from (`bess_stage4_inputs`).
     availability_basis: dict | None = None
+    #: DC 20 follow-up (c): the RAM stage's `constraints_out` rows; the caller reads them from a fresh record only
+    #: (`frontier.ram_for_study`, issue 17 R3; the comparison route refuses them in a request). Issue 17's exchange, as
+    #: `run_frontier_sweep(ram_rows=)` takes them). The firm-floor row's `k` raises `firm_power_k` for every
+    #: solve (`coupling.with_ram_k`), never lowers it. Empty: the config's own k alone.
+    ram_rows: tuple = ()
 
     def __post_init__(self):
         if self.xr is None:
@@ -883,6 +888,9 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
     sidecars (the island config, its cuts and campus file, the template marker, the grid limits): a private copy,
     `front_runner._snapshot_sidecars`, as the front reads since DC coherence C#02 (C#18). The result is `run_sizing_loop`'s, plus `sheet` (the AS-07
     control-settings sheet of a converged run, or None) and `sheet_paths`."""
+    from services.adequacy.coupling import with_ram_k
+
+    config, ram_k = with_ram_k(config, inp.ram_rows)    # a new object when it raises k; `config` is never changed
     refused = refusals(config)
     if refused:
         raise SizingLoopRefusal("; ".join(refused))
@@ -899,9 +907,11 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
     # project's (a project solve may hold marks there). Its sidecars are the caller's private copy.
     with PyPSAService.solving_context(ProjectContext(network=base, storage_dir=storage_dir)):
         try:
-            return _run(base, config, inp, solve, last, undo, max_rounds=max_rounds, freeze_after=freeze_after,
-                        stop_event=stop_event, on_iteration=on_iteration, solver_name=solver_name,
-                        solver_options=solver_options)
+            out = _run(base, config, inp, solve, last, undo, max_rounds=max_rounds, freeze_after=freeze_after,
+                       stop_event=stop_event, on_iteration=on_iteration, solver_name=solver_name,
+                       solver_options=solver_options)
+            out["firm_power"] = firm_power_facts(last.get("network"), ram_k)
+            return out
         finally:
             _restore(undo, vintages)                          # the last round's, after its checks and the sheet
 
@@ -953,6 +963,27 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
             out["sheet_paths"] = [str(p) for p in control_settings.write_sheet(out["sheet"], inp.dyr_path)]
     out["bess_requirement"] = bess_requirement(base, out, inp)
     return out
+
+
+#: What the result carries of each period's firm-power facts (`firm_power.finish`): k per period (GK A (60) F4)
+#: and the assumed against the built fleet's loss (F5).
+FIRM_POWER_PERIOD_KEYS = ("k", "loss_assumed_mw", "loss_built_mw", "forced_by_unbuilt_mw", "solved_firm_mw",
+                          "margin_after_trip_mw")
+
+
+def firm_power_facts(n, ram: dict | None) -> dict | None:
+    """DC 20 follow-up (c): `{"ram", "periods"}`, the firm-power k the RAM record applied (`with_ram_k`'s
+    `applied`) and, from the verdict round's solved copy `n`, each period's k and loss. None when neither a RAM
+    row nor the rule was in play; `periods` is None when no round solved or the rule was off."""
+    from services.solver import firm_power as _fp
+
+    # A solve that hands back no network, or one without `meta` (a stub solve), recorded no facts.
+    rec = _fp.finish(n) if isinstance(getattr(n, "meta", None), dict) else None
+    if rec is None and ram is None:
+        return None
+    periods = None if rec is None else {
+        str(P): {key: per[key] for key in FIRM_POWER_PERIOD_KEYS} for P, per in rec["periods"].items()}
+    return {"ram": ram, "periods": periods}
 
 
 def bess_requirement(n, out: dict, inp: SizingInputs) -> dict | None:
