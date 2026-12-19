@@ -3,7 +3,7 @@
 
 # 20 Firm power and availability constraints in planning
 
-Status: ready-for-agent; follow-up (a) results route and UI in #2914; (b) open
+Status: ready-for-agent; follow-up (a) results route and UI done (#2914); (b) in #2917
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
