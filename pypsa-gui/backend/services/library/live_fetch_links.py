@@ -36,6 +36,7 @@ class Link:
     path: str  # redacted for display: path plus the hashed query
     scope: Scope
     expires: float
+    allowlist_version: str = ""  # the hosts file it passed; checked at use
 
 
 class LinkStore:
@@ -53,6 +54,7 @@ class LinkStore:
         host: str,
         operator: str,
         path: str,
+        allowlist_version: str = "",
     ) -> str:
         if not all(scope):
             raise ValueError("a link id needs a chat, a user and an org")
@@ -62,7 +64,14 @@ class LinkStore:
             while len(self._links) >= MAX_LINKS:
                 self._links.pop(next(iter(self._links)))
             self._links[link_id] = Link(
-                url, host_id, host, operator, path, scope, self._clock() + TTL
+                url,
+                host_id,
+                host,
+                operator,
+                path,
+                scope,
+                self._clock() + TTL,
+                allowlist_version,
             )
         return link_id
 

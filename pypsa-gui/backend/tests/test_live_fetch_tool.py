@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from html import escape
 from types import SimpleNamespace
 
 import pytest
@@ -564,3 +565,94 @@ def test_the_parent_refuses_out_of_bounds_links(links_, fmt):
             "links": ["/a"],
         }
     ).links == ["/a"]
+
+
+# --- GK B (106) amendment: hostile links, profiles, turn reuse ------------------------
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "javascript:alert(1)",
+        "data:text/html,<b>x</b>",
+        "http://tariffs.fixture.test/docs/a.pdf",
+        "//other.example/docs/a.pdf",
+        "https://user@tariffs.fixture.test/docs/a.pdf",
+        "/docs\\a.pdf",
+        "https://xn--tariffs-fxture-9kb.test/docs/a.pdf",
+        "https://data.tso.fixture.test/files/b.pdf",
+        "/docs/" + "a" * 2100 + ".pdf",
+        "/docs/caf\u00e9.pdf",
+        "/elsewhere/a.pdf",
+    ],
+    ids=[
+        "javascript",
+        "data",
+        "http",
+        "protocol-relative",
+        "userinfo",
+        "backslash",
+        "punycode-lookalike",
+        "host-not-enabled",
+        "over-length",
+        "non-ascii",
+        "outside-prefix",
+    ],
+)
+def test_a_hostile_href_gets_no_id_through_child_parent_and_dispatcher(tool, href):
+    live = tool.live
+    enabled = {k: v for k, v in live["allow"].hosts.items() if k != "fixture-tso"}
+    ledger.save_org_hosts(
+        live["ctx"], enabled, live["allow"], _fx.AUDIT_KEY.encode(), live["sessions"]
+    )
+    _, out = _run(tool, body=page(f'<a href="{escape(href)}">x</a>'))
+    assert out["links"] == []
+
+
+def test_an_allowlist_edit_between_issue_and_use_refuses_the_link(tool, monkeypatch):
+    link = _with_links(tool)[0]["link_id"]
+    real = T.policy.load_allowlist
+    monkeypatch.setattr(
+        T.policy,
+        "load_allowlist",
+        lambda: T.policy.Allowlist("fixture-bumped", real().hosts),
+    )
+    detail = _kind(lambda: T.card({"link_id": link}))
+    assert detail["error_kind"] == T.CARD_STALE
+    assert rows(tool.live, reason=T.CARD_STALE)[-1].detail.startswith("allowlist")
+
+
+def test_a_host_without_a_profile_refuses_before_a_card_or_socket(tool, monkeypatch):
+    from dataclasses import replace
+
+    real = T.policy.load_allowlist()
+    hosts = {k: replace(v, profile=None) for k, v in real.hosts.items()}
+    monkeypatch.setattr(
+        T.policy, "load_allowlist", lambda: T.policy.Allowlist(real.version, hosts)
+    )
+    attempts = len(rows(tool.live, decision="attempt"))
+    assert _kind(lambda: T.card(COUNTRY))["error_kind"] == "live_fetch_host_not_allowed"
+    assert (
+        _kind(lambda: T.run(**COUNTRY))["error_kind"] == "live_fetch_host_not_allowed"
+    )
+    assert len(rows(tool.live, decision="attempt")) == attempts
+
+
+def test_a_reused_turn_id_after_a_reset_fails_closed(tool, monkeypatch):
+    env = {k: v for k, v in tool.live["env"].items() if not k.endswith("_TURN")}
+    monkeypatch.setattr(T, "_env", lambda: env)
+    monkeypatch.setattr(
+        T,
+        "_fetcher",
+        lambda ctx: _fx.fetcher({**tool.live, "ctx": ctx}, net_of(tool), env=env),
+    )
+    tool.session.turns_started = 7
+    _run(tool)
+    tool.session.turns_started = (
+        7  # a reload that restarts the counter at the same value
+    )
+    detail = _kind(lambda: T.run(**COUNTRY))
+    assert (detail["error_kind"], detail["budget"]) == (
+        "live_fetch_budget_exhausted",
+        "turn",
+    )

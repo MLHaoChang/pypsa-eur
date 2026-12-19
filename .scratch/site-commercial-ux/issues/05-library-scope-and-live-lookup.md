@@ -143,3 +143,9 @@ PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, adm
 - **P8:** the error-kind fragment holds only literal `error_kind` dicts. Run the manifest, fragment, inventory, parity and control-matrix checks at a trial merge.
 - **P9:** mutants on the new modules and on each confirm.py and loop.py call site.
 - PR4c2 and PR4c3 each send a plan first. PR4c2 needs an ACL/lock row and a gate test for every admin route.
+- **Amendment (GK B (106)), on A1–A3:**
+  - Hostile hrefs go through the child, parent and dispatcher path. None of them gets an id.
+  - A link is bound to the allowlist version: an edit between issue and use refuses it, audited.
+  - A whole allowlist is refused when any host's profile fails.
+  - A host without a profile is refused before the card and before a socket opens.
+  - A reused turn id fails closed. It can refuse wrongly, and the operator doc says so.

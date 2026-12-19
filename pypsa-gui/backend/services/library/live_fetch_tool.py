@@ -315,6 +315,8 @@ def _target(ctx: ledger.Context, args: Mapping) -> dict:
             _refuse(
                 ctx, Refused(LINK_REFUSED, "unknown, used, expired or out of scope")
             )
+        if link.allowlist_version != allow.version:  # A1: bound like P1
+            _refuse(ctx, Refused(CARD_STALE, "allowlist changed since the link"))
         host, url, template_id, params = (
             allow.hosts.get(link.host_id),
             link.url,
@@ -434,6 +436,7 @@ def _links(ctx, doc: lf.Document, found, allow, key) -> list[dict]:
             host=valid.host.host,
             operator=valid.host.operator,
             path=_shown_path(valid.url),
+            allowlist_version=allow.version,
         )
         out.append(
             {
