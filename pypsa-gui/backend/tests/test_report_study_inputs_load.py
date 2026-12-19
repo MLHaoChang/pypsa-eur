@@ -180,9 +180,7 @@ def test_load_requirements_are_printed_as_stored():
 
 def test_the_bess_sizing_line_says_not_established_with_no_stub_table():
     ev, doc = _doc(dc_load=VIEW)
-    assert "not run in this server session" in _text(
-        _sec(doc, C.STUDY_LOAD)
-    )
+    assert "not run in this server session" in _text(_sec(doc, C.STUDY_LOAD))
     assert set(ev.tables) >= {C.STUDY_LOAD} and "bess" not in " ".join(ev.tables)
 
 
