@@ -3,7 +3,7 @@
 
 # Commercial experiment cases through a carded IC sensitivity chat tool
 
-Status: needs-triage; plan to GK B, ready-for-agent once GK B agrees it
+Status: ready-for-agent; plan GO by GK B (109) 2026-12-19 under C1–C9 below; starts after PR2 (coordinator v98 order)
 Model: Opus
 Type: task
 Blocked by: 10 (PR1 #2986, the refusal this slice narrows; PR2, the reliability adapter: both edit experiments.py prepare and experiment_execution.py advance, so LV24 starts after PR2 merges)
@@ -91,9 +91,58 @@ outputs on an isolated copy today:
   - `services/not_via_chat.d/claude-business-case-20-sensitivities.json`;
   - `harness/docs/recorded-runs.md`.
 
-## Open for the plan review
+## Plan verdict (GK B 109, 2026-12-19): GO under C1–C9
 
-- Fixed driver steps only (proposed), or a bounded typed step per driver?
-- Should evidence go in a new run-evidence kind, or in a section of `investment_case`?
-- Is one PR right, or two: the tool and evidence first, then the experiment adapter?
-  The guide is PR-SIZE-1 (about 1,500 lines).
+Precondition: `owner-decisions.md` does not yet record LV10 option 2. Both PR
+bodies cite the coordinator v98 relay of the owner's choice (2026-12-19 22:04Z);
+the coordinator lands the row.
+
+Answers:
+- (a) Fixed server steps only. The model supplies a driver key and a side, nothing numeric.
+- (b) A new run-evidence kind (e.g. `ic_sensitivity_step`), not an `investment_case` section.
+  - Its identity is (driver, side) with metric npv/irr.
+  - It never certifies as the base case's NPV.
+  - The row records the basis (absolute, not incremental) and the server's step value as literals.
+- (c) Two PRs, each under 1,500 lines.
+  - PR-A: the tool, the evidence and the registry fragments, with the Security review.
+  - PR-B: the experiment adapter.
+
+Conditions:
+- C1. **Card binding.** The card binds the saved fingerprint, the base assumptions digest
+  and the driver/side.
+  - Approve re-checks all of them (`decision_guard` → revoked).
+  - Queue time re-checks each guard again, under the project/job lock.
+  - Tests: a change between card and approve, and a change between approve and queue.
+- C2. **Single-use card.** One card queues at most one step. A replayed or duplicate
+  approve queues nothing. Tested.
+- C3. **No overlap with the panel.** A chat step refuses with a literal kind while the
+  panel's ten-step chain (or any job) runs, and the panel refuses while a chat step
+  runs. Both orders are tested.
+- C4. **Isolation.** The baseline project files stay byte-identical, and the live
+  `solver_state`/`_state` and the investment-case cache are untouched. Both are asserted.
+- C5. **Refusal kinds.** Each refusal has its own literal kind and its own test:
+  - unsaved;
+  - busy;
+  - stale IC;
+  - campus equipment;
+  - unknown driver;
+  - numeric step;
+  - a path outside `commercial.sensitivity`.
+  A mutant per guard must kill its own test, not a neighbour's.
+- C6. **No values on failure.** An aborted, stale or failed step publishes no values, with
+  one test per path. Every failure path writes an outcome row after the attempt row
+  (standing ruling #2925).
+- C7. **Registry and parity.** Narrow `not_via_chat` to the ten-step panel chain and keep
+  the entry honest. At a trial merge run:
+  - route-parity, inventory and the control matrix;
+  - the error-kind manifest and `ChatPanel.manifest`;
+  - if a route changes: `test_route_chat_disposition`, acl, `write_surface_lock` and
+    golden coverage.
+- C8. **PR-B completion.** A commercial case completes only when its evidence digests
+  equal the frozen preflight. Comparison/export pairs only evidence of the same kind
+  and basis. Every other commercial shape keeps #2986's refusal, pinned by an
+  enumerated table.
+- C9. **Mutants.** Run mutants on ic_sensitivity.py's new entry, the evidence publish and
+  the adapter. List the survivors in each PR.
+
+Send each PR to GK B (session_01G7qCunUQ2f5WzT9tUYcYcD) when it opens.
