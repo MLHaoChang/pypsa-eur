@@ -57,7 +57,7 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
     if "q_ss" in sizes or "q_dyn" in sizes:
         statcom = float(sizes.get("q_ss", 0.0)) + float(sizes.get("q_dyn", 0.0))
     cost = final.get("total_cost_eur", final.get("cost_eur"))
-    return {
+    row = {
         "intent": spec.intent,
         "status": result.get("status"),
         "outcome": _outcome(result),
@@ -81,6 +81,12 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         # no round solved; read by GET .../bess-requirement, stripped from the polled payload (`intent_jobs`).
         "bess_requirement": result.get("bess_requirement"),
     }
+    # DC 20 follow-up (a): the loop's firm-power facts (`sizing_loop_runner.firm_power_facts`: the k a RAM row
+    # applied and each period's k and loss). Left out when the loop had none, so a row without them, and the
+    # pick record `chosen_sheet.choose` writes from it, keep their bytes.
+    if result.get("firm_power") is not None:
+        row["firm_power"] = result["firm_power"]
+    return row
 
 
 def _skipped(spec: DesignIntentSpec, reason: str) -> dict:

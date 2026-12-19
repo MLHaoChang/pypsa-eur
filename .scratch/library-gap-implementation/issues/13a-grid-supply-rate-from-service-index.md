@@ -3,7 +3,7 @@
 
 # LG-13a: Data-centre templates derive grid-supply FOR/MTTR from a service index
 
-Status: needs-triage
+Status: needs-info (owner question LG13A-GRIDRATE; pinned by DC01-OUTAGE-1)
 Type: research-and-implementation
 Priority: P3
 Group: R5

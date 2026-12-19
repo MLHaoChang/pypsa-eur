@@ -3,7 +3,7 @@
 
 # LG-11: Admit exact EU and US historical wholesale-price products
 
-Status: ready-for-agent
+Status: in-review (slice 1, EU ENTSO-E, in this PR); slice 2 (CAISO DAM) waits for a CAISO clearance
 Type: research-and-implementation
 Priority: P1
 Group: R3
@@ -85,3 +85,23 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 No guessed interval labels, automatic USD/EUR conversion, unreviewed upsampling or rounding milliseconds. Native consumer compatibility is a gate before monetary apply.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Comments
+
+### 2026-12-18 GK B (104) plan GO with conditions (slice 1)
+
+- H1: slice 1 is EU only (ENTSO-E A44 day-ahead). `caiso_oasis.py` and its fixtures move to slice 2, which waits for a CAISO clearance (none in `clearances.json`). LG-11-03's CAISO half (DAM vs RT, total vs components) is therefore slice 2.
+- H2: native mode keeps master's curveType rules (A03 repeats; refuse a gap only under A01); refuses unknown curve, duplicate positions, positions beyond the count, overlapping periods; a mixed-resolution document refuses; no resampling. DST test: 92 and 100 quarter-hours against a literal table, plus a negative price.
+- H3: the legacy hourly path and its meta stay byte-identical (literal hashes pinned); opt-in adds keys only when set.
+- H4: consumer is `lp_bindings.align_to_snapshots` (finer series is averaged per snapshot step, coarser held); the production caller is the day-ahead route with `native=true`. A test per path.
+- H5: revision carries fetch date, A44 mRID/revisionNumber/created and content sha256; ENTSOE-DA is user-fetched, never `common_shipped`; the register is rebuilt with `build_register.py`; all fixtures synthetic.
+- H6: `series_store.py` / `series_io.py` only after a red test shows an hourly assumption (named to GK B first). `parse_a44`/`land` signatures are unchanged.
+- H7: mutate every new refusal and the default-path branch; survivors go in the PR body.
+
+### Slice 1 delivery record
+
+- Executed: LG-11-01, -02, -04, -05 and the EU half of -03 (zone/product/currency refusal, bind-time product/currency refusal) in `tests/test_price_products.py`, red before green. The CAISO half of LG-11-03 and the US parser are slice 2.
+- Money year: nominal EUR/MWh, `currency_year` not applicable (basis `nominal`).
+- Consumer: `lp_bindings.align_to_snapshots` (finer series averaged per snapshot step, equal to the energy-weighted mean for equal-length steps). Producer: `POST .../market-prices/day-ahead` with `native: true`.
+- Unresolved: CAISO rights and node/product; live ENTSO-E probe still needs `ENTSOE_API_TOKEN` (ENTSOE-TOKEN-1). Fixtures are synthetic.
+- Next: LG-11 slice 2 (CAISO OASIS DAM/RTM parser plus component refusal) after clearance.

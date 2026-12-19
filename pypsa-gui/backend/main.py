@@ -86,6 +86,7 @@ from routers import (
     clustering,
     adequacy_worksheet,
     eh_front,
+    firm_power,
     product_cost,
     party_scenarios,
     flow,
@@ -1459,6 +1460,8 @@ app.include_router(reserves.router, prefix="/api/results", tags=["results"])
 app.include_router(operational_gap.router, prefix="/api/results", tags=["results"])
 # The generator-contingency SCUC result (DC 22): read-only.
 app.include_router(scuc.router, prefix="/api/results", tags=["results"])
+# Firm power after a unit trip and the cost split (DC 20 follow-up (a)): read-only.
+app.include_router(firm_power.router, prefix="/api/results", tags=["results"])
 # The Energy Hub study's front stage (DC 01): read-only.
 app.include_router(eh_front.router, prefix="/api/results", tags=["results"])
 # The cost per tonne of ammonia (guided-results 10): read-only.

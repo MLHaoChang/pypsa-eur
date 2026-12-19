@@ -21,6 +21,7 @@ import { withReturnFrom, openIslandLimits } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { BESS_SOURCES } from '../api/bessRequirement'
 import BatterySizeWhy from './BatterySizeWhy'
+import { firmPowerLine } from './intentFirmPower'
 import { INTENT_SECTION, PickCell, PickLine, pickRefusal, useChooseRow, useControlSettings } from './ControlSettingsSheet'
 
 type Tone = 'ok' | 'warn' | 'err' | 'neutral'
@@ -416,6 +417,8 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
                     {r.verdict && !isFinal(r) && <div className="text-muted">{r.verdict}</div>}
                     {r.backup_autonomy_h != null && (
                       <div className="text-muted">{fmt(r.backup_autonomy_h)} h autonomy · {fmt(r.backup_energy_mwh)} MWh</div>)}
+                    {firmPowerLine(r.firm_power) && (
+                      <div className="text-muted" data-testid={`intent-firm-power-${r.intent}`}>{firmPowerLine(r.firm_power)}</div>)}
                     <PickCell row={r} jobId={jobId} sheet={sheet.data} busy={pick.isPending}
                       onPick={intent => jobId && pick.mutate({ jobId, intent })} />
                   </td>

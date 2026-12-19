@@ -73,6 +73,8 @@ Trailing optional fields new in v35/v36 (load DGENP/DGENQ/DGENF/LOAD TYPE,
 the v36 NAME / DROOPNAME fields, transformer ZCOD, which PSS/E itself leaves
 off two-winding records) are omitted, so the importer's defaults apply.
 """
+import math
+
 import numpy as np
 
 from gridspine.schema.contracts import ContractError
@@ -420,7 +422,11 @@ def _rates(rate):
     return "".join(f"{rate if k < 3 else 0.0:8.2f}," for k in range(_N_RATES))
 
 
-def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33):
+def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_shunts=()):
+    """``fixed_shunts``: ``(bus name, ID, STATUS, GL MW, BL Mvar, comment)`` records written to FIXED SHUNT
+    (``handoff.harmonic_filter_export.raw_fixed_shunts`` gives the field basis); the network's own shunts
+    are not written. A bus not in ``net``, a value that is not finite or an ID that is not one or two
+    characters is refused."""
     if version not in VERSIONS:
         raise ContractError(f"RAW version {version!r} not in {VERSIONS}")
     nums = _bus_numbers(net)
@@ -473,6 +479,17 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33):
             f"{ld['p_mw'] * scal:10.3f},{ld['q_mvar'] * scal:10.3f},"
             f" 0.000, 0.000, 0.000, 0.000, 1,1,0"
         )
+    begin("FIXED SHUNT")
+
+    for bus, sid, status, gl, bl, comment in fixed_shunts:
+        if bus not in nums:
+            raise ContractError(f"RAW: fixed shunt {sid!r} at bus {bus!r}, which the network does not have")
+        if not (math.isfinite(gl) and math.isfinite(bl)):
+            raise ContractError(f"RAW: fixed shunt {sid!r} GL/BL not finite ({gl}, {bl})")
+        if not 1 <= len(str(sid)) <= 2 or "'" in str(sid):
+            # PSS/E's shunt ID is one or two characters; a cut ID would name another shunt (GK A (61) P4)
+            raise ContractError(f"RAW: fixed shunt ID {sid!r} at bus {bus!r} is not one or two characters")
+        lines.append(f"{nums[bus]},'{str(sid):<2s}',{int(status)},{gl:10.4f},{bl:10.4f} / {comment}")
     begin("GENERATOR")
 
     mach_ids = _IdCounter()
