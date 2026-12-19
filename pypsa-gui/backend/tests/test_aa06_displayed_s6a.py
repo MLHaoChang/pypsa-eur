@@ -647,3 +647,36 @@ def test_the_fmea_read_ref_claims_only_a_modes_payload(result):
 def test_a_payload_of_exactly_the_modes_keys_is_claimed():
     ref = displayed_adapters.ADAPTERS["fmea"].read_ref
     assert ref({"per_mode": [], "source": "live"}) is not None
+
+
+def test_all_three_summary_gates_unreadable_serve_their_states_never_204(
+    client, solved, monkeypatch
+):
+    for name in ("get_statistics", "get_cost_breakdown"):
+        monkeypatch.setattr(results, name, _boom)
+    monkeypatch.setattr(results, "get_emissions", lambda _s: _boom())
+    response = _get(client, "summary")
+    assert response.status_code == 200
+    binding = response.json()["binding"]
+    for part in ("statistics", "cost_breakdown", "emissions"):
+        assert binding[f"{part}_state"] == "unreadable"
+
+
+@pytest.mark.parametrize("tab", ["summary", "lostload", "fmea"])
+def test_a_same_input_copy_swapped_in_mid_read_is_refused_409(
+    client, solved, monkeypatch, tab
+):
+    # GK B (109) R16: study_solve.keep swaps in a copy with the same inputs and
+    # source; only the network's identity tells the two apart.
+    name = "get_fmea_modes" if tab == "fmea" else "get_adequacy"
+    original = getattr(results, name)
+
+    def read(*args):
+        out = original(*args)
+        solved.network = copy.copy(solved.network)
+        return out
+
+    monkeypatch.setattr(results, name, read)
+    response = _get(client, tab)
+    assert response.status_code == 409
+    assert response.json()["detail"]["error_kind"] == f"{tab}_run_changed"

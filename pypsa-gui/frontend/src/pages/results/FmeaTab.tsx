@@ -136,7 +136,15 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
   useStudyFinishedInvalidation(modes === undefined ? undefined
     : (modes as { sweep_status?: string | null } | null)?.sweep_status ?? null)
   const sidecarKey = nk(currentProject, 'adequacy', 'worksheet')
-  const sidecar = currentProject ? displayed?.data.worksheet : undefined
+  // GK B (109): a failed view must not take the user's own rows with it. The worksheet is then
+  // read on its own so its rows still show and stay editable; nothing on the root claims them.
+  const { data: worksheetAlone, isError: worksheetUnreadable } = useQuery({
+    queryKey: sidecarKey,
+    queryFn: () => resultsApi.getWorksheet(currentProject ?? ''),
+    enabled: fmeaUnreadable && !!currentProject,
+  })
+  const sidecar = !currentProject ? undefined
+    : fmeaUnreadable ? worksheetAlone : displayed?.data.worksheet
 
   const save = useMutation({
     mutationFn: (next: { manual_rows: Array<Record<string, unknown>>; overlays: WorksheetSidecar['overlays'] }) =>
@@ -328,12 +336,15 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         </button>
       </div>
 
-      {rows.length === 0 ? (fmeaUnreadable ? (
-        // GK B S1: a failed view (modes or worksheet) is never "no failure modes".
+      {fmeaUnreadable && (
+        // GK B S1: a failed view is never "no failure modes"; the worksheet's own rows still show.
         <p data-testid="fmea-unreadable" className="text-[11px] text-muted">
-          The failure modes could not be read. Try again in a moment.
+          {worksheetUnreadable
+            ? 'The failure modes and your worksheet could not be read. Try again in a moment.'
+            : 'The computed failure modes could not be read. Try again in a moment.'}
         </p>
-      ) : guided ? (
+      )}
+      {rows.length === 0 ? (fmeaUnreadable ? null : guided ? (
         <p className="text-[11px] text-muted">
           Nothing to show yet. Rows appear once the site's equipment has outage
           data; you can add your own rows below.
