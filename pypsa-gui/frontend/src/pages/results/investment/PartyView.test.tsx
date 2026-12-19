@@ -79,8 +79,6 @@ describe('PartyView (K5)', () => {
 
   it.each([
     ['party_lines_outside_owner_case', "it has cash outside the owner's case", 'ic-party-view-parties-link'],
-    ['party_amount_unknown', 'a year of its cash is not established', 'ic-party-view-parties-link'],
-    ['counterfactual_not_established', "the owner's counterfactual is not established", 'ic-party-view-parties-link'],
     ['wacc_nominal_missing', 'the WACC is not set', 'ic-party-view-finance-link'],
   ])('links %s to where it is fixed, on the reason line', (reason, words, testId) => {
     const r = report([5000, null]) as unknown as { sections: { participants: { payload: { party_npv: { reason: string | null }[] } } } }
@@ -90,11 +88,15 @@ describe('PartyView (K5)', () => {
     const el = screen.getByTestId('ic-party-view-npv')
     expect(el.textContent).toContain(`Not established: ${words}.`)
     expect(el.contains(screen.getByTestId(testId))).toBe(true)
+    expect(el.querySelectorAll('button')).toHaveLength(1)
   })
 
-  it('offers no fix link for a party with no lines', () => {
+  it.each([
+    ['party_has_no_lines'], ['party_amount_unknown'], ['counterfactual_not_established'],
+    ['party_npv_not_established'],
+  ])('offers no fix link for %s (no field the board or Finance edits)', (reason) => {
     const r = report([5000, null]) as unknown as { sections: { participants: { payload: { party_npv: { reason: string | null }[] } } } }
-    r.sections.participants.payload.party_npv[1].reason = 'party_has_no_lines'
+    r.sections.participants.payload.party_npv[1].reason = reason
     render(<PartyView report={r as unknown as InvestmentCaseReportPayload} />)
     fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
     expect(screen.getByTestId('ic-party-view-npv').querySelector('a,button')).toBeNull()

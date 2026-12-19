@@ -34,12 +34,13 @@ export function partyReasonWords(code: string | null): string {
   return `Not established: ${(code && REASONS[code]) || 'the case does not say why'}.`
 }
 
-/** Where a not-established reason is fixed: the WACC in Finance inputs, the
- *  party-board reasons in section 7; null for a reason with no input to edit. */
+/** Where a not-established reason is fixed, when the board or Finance inputs can
+ *  fix it (UX rule af): the WACC in Finance inputs, cash outside the owner's case
+ *  in section 7. The other reasons have owner-level causes the board does not
+ *  edit (or no named field), so they link nowhere. */
 export function partyReasonFix(code: string | null): 'finance' | 'parties' | null {
   if (code === 'wacc_nominal_missing') return 'finance'
-  if (code === 'party_lines_outside_owner_case' || code === 'party_amount_unknown'
-      || code === 'counterfactual_not_established') return 'parties'
+  if (code === 'party_lines_outside_owner_case') return 'parties'
   return null
 }
 
