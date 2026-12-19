@@ -24,6 +24,8 @@ PINNED: dict[tuple[str, str], str] = {
     # EU-C09: ACM Tarievenbesluit TenneT 2026 (owner clearance, common, 2026-10-21).
     ("tariff", "nl-tennet-2026-ehs"): "78fc38dd84734834663ebbeae3e630fe888fc3daeffaa7515d0e03fa95716c5c",
     ("tariff", "nl-tennet-2026-hs"): "b866852dc70e65828e411f28c5fae72da87f760795fb27c5b8cb7304acc32b5a",
+    # LG-08: ACM Tarievenblad Liander 2026, MS rows 58-61 only (owner clearance LG08-LIANDER, 2026-12-19).
+    ("tariff", "nl-liander-2026-ms"): "a0ee7c044e83eb8df09cca97062739bbc97a3f8f5d94b61872904c2bae71c2d3",
     # SCU06 S2a: illustrative EU PPA/CfD templates (owner Q11 = A), not market data. Each
     # cites its value ranges in `meta.notes`; party and asset fields hold placeholders
     # (`services.commercial.placeholders`) that the server refuses to save or settle.

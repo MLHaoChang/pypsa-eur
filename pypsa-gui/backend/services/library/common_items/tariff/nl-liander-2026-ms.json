@@ -1,0 +1,118 @@
+{
+ "payload": {
+  "id": "nl-liander-2026-ms",
+  "name": "Liander 2026 transport tariff, MS (1-20 kV), contracted 136-2000 kW",
+  "jurisdiction": "NL",
+  "dso_or_retailer": "Liander N.V.",
+  "valid_from": "2026-01-01",
+  "valid_to": "2026-12-31",
+  "items": [
+   {
+    "id": "vastrecht",
+    "kind": "fixed",
+    "unit": "per_month",
+    "periods": [
+     {
+      "name": "all",
+      "rate": 36.75
+     }
+    ]
+   },
+   {
+    "id": "kw_contracted",
+    "kind": "capacity",
+    "unit": "per_kw_year",
+    "periods": [
+     {
+      "name": "all",
+      "rate": 27.48
+     }
+    ]
+   },
+   {
+    "id": "kw_max",
+    "kind": "demand",
+    "unit": "per_kw_month",
+    "settlement": "15min",
+    "periods": [
+     {
+      "name": "all",
+      "rate": 3.57
+     }
+    ]
+   },
+   {
+    "id": "kwh_normaal",
+    "kind": "energy",
+    "unit": "per_kwh",
+    "periods": [
+     {
+      "name": "all",
+      "rate": 0.0226
+     }
+    ]
+   }
+  ],
+  "unsupported_fields": []
+ },
+ "meta": {
+  "source": "Autoriteit Consument en Markt (ACM), Tarievenblad Liander elektriciteit 2026 (Bijlage 2a bij Tarievenbesluit Elektriciteit 2026 Liander, ACM/UIT/661929)",
+  "provider": "Liander N.V. (maximum tariffs fixed by ACM)",
+  "description": "Liander's maximum 2026 network tariff (transport service) for consumers connected at MS (1-20 kV) with a contracted transport capacity above 136 kW and up to 2,000 kW, in euro at 2026 price level.",
+  "scope": "common",
+  "licence": "ACM re-use statement: government works may be copied and published unless marked protected (none marked); owner clearance LG08-LIANDER for the common library, 2026-12-19, limited to workbook rows 58-61 (block 'Afnemers MS (1-20 kV)', sheet '2a Tarieven') under the same ACM re-use basis as EU-C09. The ACM logo is not used.",
+  "attribution": "Autoriteit Consument en Markt (ACM), Tarievenblad Liander elektriciteit 2026, ACM/UIT/661929.",
+  "source_url": "https://www.acm.nl/system/files/documents/tarievenblad-liander-elektriciteit-2026.xlsx",
+  "source_sha256": "ca4e597803361026d5ebef0970a4b0614698540af387cfd84a99a75c190c03b6",
+  "source_cells": {
+   "vastrecht_per_year": {
+    "location": "tarievenblad-liander-elektriciteit-2026.xlsx '2a Tarieven' row 58, 'Vastrecht transportdienst', tariff column",
+    "value": 441.0,
+    "unit": "EUR per connection per year (prijspeil 2026)",
+    "cross_check": "36.75 x 12 = 441; Liander 'Tarieven voor aansluiting en transport elektriciteit 2026' (sha256 8a31dc13006a7586182b615167ed4631d781bfa6fc76dbf44b990bf85ba0ff37), Transportdienst table, row 'MS > 136 t/m 2.000 kW', 'Vastrecht transport per maand' = 36.75"
+   },
+   "kw_contracted_per_year": {
+    "location": "tarievenblad-liander-elektriciteit-2026.xlsx '2a Tarieven' row 59, 'kW gecontracteerd', tariff column",
+    "value": 27.48,
+    "unit": "EUR per contracted kW per year",
+    "cross_check": "2.29 x 12 = 27.48; Liander 'Tarieven voor aansluiting en transport elektriciteit 2026' (sha256 8a31dc13006a7586182b615167ed4631d781bfa6fc76dbf44b990bf85ba0ff37), Transportdienst table, row 'MS > 136 t/m 2.000 kW', 'kW contract per kW per maand' = 2.29"
+   },
+   "kw_max_per_month": {
+    "location": "tarievenblad-liander-elektriciteit-2026.xlsx '2a Tarieven' row 60, 'kW max per maand', tariff column",
+    "value": 3.57,
+    "unit": "EUR per kW of the month's highest quarter-hour peak",
+    "cross_check": "Liander 'Tarieven voor aansluiting en transport elektriciteit 2026' (sha256 8a31dc13006a7586182b615167ed4631d781bfa6fc76dbf44b990bf85ba0ff37), Transportdienst table, row 'MS > 136 t/m 2.000 kW', 'kW max. maand' = 3.57"
+   },
+   "kwh_normaal": {
+    "location": "tarievenblad-liander-elektriciteit-2026.xlsx '2a Tarieven' row 61, 'kWh tarief normaal', tariff column",
+    "value": 0.0226,
+    "unit": "EUR per kWh",
+    "cross_check": "Liander 'Tarieven voor aansluiting en transport elektriciteit 2026' (sha256 8a31dc13006a7586182b615167ed4631d781bfa6fc76dbf44b990bf85ba0ff37), Transportdienst table, row 'MS > 136 t/m 2.000 kW', 'kWh hoog' = 'kWh laag' = 0.0226; one rate, no time-of-use split"
+   },
+   "eligibility": {
+    "location": "Liander 'Tarieven voor aansluiting en transport elektriciteit 2026' (sha256 8a31dc13006a7586182b615167ed4631d781bfa6fc76dbf44b990bf85ba0ff37), Transportdienst table, row 'MS > 136 t/m 2.000 kW', column 'Gecontracteerd transportvermogen'; Tarievencode elektriciteit 2026 (Staatscourant 2026, 4090, sha256 83b66bcd581b94b0c805f59930d6a4e398e20f2bc25fbb2bc828aaefd5b242bd) art. 3.8 lid 2 sub d",
+    "contracted_kw_exclusive_min": 136,
+    "contracted_kw_inclusive_max": 2000,
+    "voltage_kv": "1-20",
+    "unit": "kW contracted transport capacity for take-off; enforcement is not built (see the follow-up issue)"
+   },
+   "clearance_scope": {
+    "location": "owner clearance LG08-LIANDER, 2026-12-19",
+    "rows": "58-61 only",
+    "sheet": "2a Tarieven",
+    "block": "Afnemers MS (1-20 kV)",
+    "note": "A scoped partial admission: the rest of the workbook is not cleared."
+   }
+  },
+  "notes": [
+   "Scope: this is the network-tariff (transport service) bill only. It excludes energy tax and VAT, metering, and the connection service (aansluitdienst: periodic connection tariffs, one-off connection fees); those are other charges and other sources. 'Complete' here means every transport-service charge Liander publishes for this class is billed: fixed charge, contracted capacity, monthly peak and energy.",
+   "Applies to a consumer connected at MS (1 kV up to and including 20 kV) with a contracted transport capacity above 136 kW and up to 2,000 kW (Liander tariff sheet; the category thresholds are set by the grid operator under Tarievencode elektriciteit 2026 art. 3.8 lid 2). The engine does not yet check the contracted capacity or connection class against this range; a project outside it is not refused.",
+   "Tarievencode elektriciteit 2026 art. 3.10 lid 1 gives the MS category exactly three cost carriers: kW contracted (25% of costs), kW max per month (25%) and kWh (50%), plus the fixed charge. kWmax is the clock-quarter-hour maximum (Begrippencode elektriciteit 2026, Staatscourant 2026, 4088, sha256 5f8947dc309d705ef4f9654773e13416d02384c4038b086a2f342aa7e5f1b331), not a weighted peak: the weighting of art. 3.9 lid 5 applies to HS and higher only. The kw_max item settles on 15 minutes; a coarser trace gets the engine's resolution note and is not exact.",
+   "The upstream TenneT cost is already inside this tariff: Tarievencode art. 3.7 (cascade principle) allocates higher-voltage system costs to the lower-voltage system categories, so never add a TenneT item (nl-tennet-2026-hs or -ehs) to a bill on this tariff.",
+   "The contracted capacity is billed for an indefinite period (art. 3.10 lid 3); this app takes it from the connection (point-of-connection Link) capacity, and without one the charge is not established, never billed on a measured peak.",
+   "The vastrecht is stored once as per_month = 36.75 (Liander's published monthly figure); the ACM workbook's annual 441 is its twelve-fold. The capacity charge is stored as the ACM annual 27.48; Liander's monthly 2.29 x 12 gives the same.",
+   "The reactive-energy tariff for this class is 0.0000 EUR per kVArh in 2026, and injection into the grid carries no transport cost, so neither adds a line. The low-usage product (at most 600 operating hours a year) is a separate tariff and is not modelled.",
+   "Valid 2026-01-01 to 2026-12-31, in euro (EUR) at 2026 price level. A project modelled outside 2026 gets the engine's existing warning commercial.tariff_out_of_validity; nothing is refused or rescaled."
+  ]
+ }
+}
