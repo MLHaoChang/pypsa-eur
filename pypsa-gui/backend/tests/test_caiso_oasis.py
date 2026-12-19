@@ -557,3 +557,28 @@ def test_the_http_route_caps_the_body_and_reads_a_file(client, api_project, monk
     refused = client.post(url, params={**params, "market": "RTM"}, content=dam())
     assert refused.status_code == 422
     assert refused.json()["detail"]["kind"] == "caiso_market_mismatch"
+
+
+def test_the_untrusted_input_bounds_are_the_stated_ones():
+    assert C.MAX_BODY == 16 * 1024 * 1024
+    assert C.MAX_CSV == 64 * 1024 * 1024
+    assert (C.MAX_ROWS, C.MAX_LINE) == (1_000_000, 4096)
+
+
+@pytest.mark.parametrize(
+    "market, node, status, expected",
+    [("RTM", NODE, 422, "caiso_market_mismatch"), ("DAM", "bad node", 400, "caiso_bad_request")],
+)
+def test_the_http_route_refusal_shape_is_status_kind_and_message(
+    client, api_project, market, node, status, expected
+):
+    name = api_project("caiso2")
+    r = client.post(
+        f"/api/projects/{name}/market-prices/caiso-oasis",
+        params={"market": market, "node": node},
+        content=dam(),
+    )
+    assert r.status_code == status
+    detail = r.json()["detail"]
+    assert detail["kind"] == expected and detail["message"]
+    assert set(detail) == {"kind", "message"}
