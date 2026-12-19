@@ -342,6 +342,15 @@ def wrap(network, user_fn, scenarios, *, critical_loads, voll, log_queue=None):
     return wrapped
 
 
+COVERED_RTOL = 1e-6
+
+
+def covered(shed_mwh: float, annual_mwh: float) -> bool:
+    """A scenario is covered when its shed is solver noise: at most ``COVERED_RTOL`` of the critical energy
+    (or of 1 MWh when there is none)."""
+    return shed_mwh <= COVERED_RTOL * max(annual_mwh, 1.0)
+
+
 def _solution(n, name) -> pd.DataFrame | None:
     m = n.model
     if name not in m.variables:
@@ -377,7 +386,7 @@ def result(n, scenarios, *, critical_loads, voll) -> dict[str, Any]:
             "weight": s.weight,
             "cost": s.weight * float((w * cost).sum()),
             "expected_shortfall_mwh_per_yr": s.weight * shed_mwh,
-            "covered": shed_mwh <= 1e-6 * max(annual_mwh, 1.0),
+            "covered": covered(shed_mwh, annual_mwh),
             "served_share": (1.0 - shed_mwh / annual_mwh) if annual_mwh > 0 else 1.0,
         }
     emergency = sum(v["cost"] for v in per.values())

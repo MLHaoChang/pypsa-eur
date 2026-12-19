@@ -130,11 +130,17 @@ def test_unit_trip_forces_a_second_unit():
 @pytest.mark.parametrize("eta, sustained", [(1.0, 5.0), (0.8, 4.0)])
 def test_battery_is_held_to_its_state_of_charge_over_the_duration(eta, sustained):
     # A 10 MW / 10 MWh battery sustains 10 MWh · η / 2 h for a 2 h grid loss; the diesel is capped at 0.
-    battery = dict(p_nom=10.0, max_hours=1.0, cyclic_state_of_charge=True, efficiency_dispatch=eta)
+    battery = dict(
+        p_nom=10.0, max_hours=1.0, cyclic_state_of_charge=True, efficiency_dispatch=eta, marginal_cost=5.0
+    )
     n = _site(diesel_max=0.0, battery=battery)
     loss = Scenario("grid loss", "grid_loss", (("Link", "import"),), 1.0, 2.0)  # π = 2/8760
     out = _solve(n, [loss])
-    assert out["scenarios"]["grid loss"]["expected_shortfall_mwh_per_yr"] == pytest.approx(2 * (10 - sustained))
+    short = 10 - sustained
+    assert out["scenarios"]["grid loss"]["expected_shortfall_mwh_per_yr"] == pytest.approx(2 * short)
+    emergency = 2 * (sustained * 5 + short * VOLL)
+    assert out["cost"]["grid loss"] == pytest.approx(emergency)
+    assert out["total"] == pytest.approx(10 * H * 50 + emergency)  # the battery idles full in normal operation
 
 
 def test_common_cause_group_outages_its_members_together_and_weights_by_frequency():
@@ -178,6 +184,8 @@ def test_import_is_priced_with_the_grid_behind_it():
     # (10 + 50) / 0.5 = 120 per delivered MWh; 20 MW × 0.8 × 0.5 = 8 MW delivered, 2 MW shed
     assert out["cost"]["diesel trip"] == pytest.approx(8 * (8 * 120 + 2 * VOLL))
     assert out["scenarios"]["diesel trip"]["expected_shortfall_mwh_per_yr"] == pytest.approx(8 * 2)
+    # normal: 8 MW delivered at 120 + 2 MW of diesel at 200 and its capex
+    assert out["total"] == pytest.approx(H * (8 * 120 + 2 * 200) + 2 * 100 + 8 * (8 * 120 + 2 * VOLL))
 
 
 def _bad(**kw):
@@ -200,7 +208,7 @@ def _bad(**kw):
         ([_bad(frequency_per_year=float("inf"))], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
         ([_bad(duration_h=-1.0)], ["dc"], VOLL, "'x'.duration_h: must be"),
         ([_bad(duration_h=float("nan"))], ["dc"], VOLL, "'x'.duration_h: must be"),
-        ([_bad(frequency_per_year=365.0, duration_h=24.0)], ["dc"], VOLL, "must stay below a year"),
+        ([_bad(frequency_per_year=365.0, duration_h=24.0)], ["dc"], VOLL, "must stay below a year (8760 h)"),
         (
             [_bad(name="a", frequency_per_year=100.0, duration_h=50.0),
              _bad(name="b", frequency_per_year=100.0, duration_h=40.0)],
@@ -217,6 +225,8 @@ def _bad(**kw):
         ([GRID_LOSS], ["dc"], True, "voll: must be"),
         ([GRID_LOSS], None, VOLL, "critical_loads: no critical load"),
         ([_bad(duration_h=float("inf"))], ["dc"], VOLL, "'x'.duration_h: must be"),
+        ([_bad(frequency_per_year="1")], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
+        ([_bad(duration_h="1")], ["dc"], VOLL, "'x'.duration_h: must be"),
         (
             [_bad(name="a", frequency_per_year=100.0, duration_h=43.8),
              _bad(name="b", frequency_per_year=100.0, duration_h=43.8)],
@@ -341,3 +351,29 @@ def test_no_critical_energy_reads_as_available():
     assert out["critical_energy_mwh_per_yr"] == 0.0
     assert out["availability"] == 1.0
     assert out["scenarios"]["grid loss"]["served_share"] == 1.0
+
+
+def test_a_derated_extendable_unit_is_built_to_its_rating():
+    n = _site()
+    n.generators.loc["diesel", "p_max_pu"] = 0.5
+    out = _solve(n, [GRID_LOSS])
+    assert n.generators.at["diesel", "p_nom_opt"] == pytest.approx(20.0)
+    assert out["scenarios"]["grid loss"]["covered"] is True
+
+
+def test_add_rows_with_no_scenario_touches_nothing():
+    n = _site()
+    seen = []
+
+    def probe(n_, sns):
+        # an unknown critical load is never read when there is nothing to add
+        seen.append(cd.add_rows(n_, sns, [], critical_loads=["ghost"], voll=VOLL))
+
+    n.optimize(solver_name="highs", extra_functionality=probe)
+    assert seen == [0]
+
+
+def test_covered_is_shed_within_solver_noise():
+    assert cd.covered(0.0, 0.0)
+    assert cd.covered(1e-6, 0.0) and not cd.covered(1.1e-6, 0.0)
+    assert cd.covered(0.0876, 87_600.0) and not cd.covered(0.0877, 87_600.0)
