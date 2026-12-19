@@ -1,3 +1,4 @@
+# ruff: noqa: F811  (the `site` fixture is imported, then named as a test argument)
 """Dispatch digest save round trip (dispatch-digest-save-roundtrip 01).
 
 A save then reload changes the result tables' bytes with no change to the
@@ -130,7 +131,7 @@ def test_a_changed_solve_changes_the_digest_under_every_recipe(edit):
 
 
 @pytest.mark.live_solve
-def test_a_reopened_data_centre_reads_its_investment_case_current(client, site):  # noqa: F811
+def test_a_reopened_data_centre_reads_its_investment_case_current(client, site):
     from tests.test_ic_sensitivity_e2e import _run_case, _solve
 
     name = "dc_digest_roundtrip"
@@ -155,10 +156,13 @@ def test_a_reopened_data_centre_reads_its_investment_case_current(client, site):
     assert report["current_hash"] == live["current_hash"]
 
 
-
 # ── the call sites pass the digest the stored report recorded (GK B condition 6) ──
 
-_REPORT = {"sections": {"project": {"payload": {"provenance": {"inputs": {"dispatch": "recorded-v1"}}}}}}
+_REPORT = {
+    "sections": {
+        "project": {"payload": {"provenance": {"inputs": {"dispatch": "recorded-v1"}}}}
+    }
+}
 
 
 @pytest.fixture
@@ -177,7 +181,9 @@ def seen(monkeypatch):
     return calls
 
 
-def test_the_current_case_key_keeps_the_stored_reports_digest(client, site, seen, monkeypatch):  # noqa: F811
+def test_the_current_case_key_keeps_the_stored_reports_digest(
+    client, site, seen, monkeypatch
+):
     from routers import results as R
 
     site()
@@ -187,7 +193,9 @@ def test_the_current_case_key_keeps_the_stored_reports_digest(client, site, seen
     assert seen == ["recorded-v1"]
 
 
-def test_a_workbook_scenarios_case_key_keeps_its_stored_reports_digest(client, site, seen, monkeypatch):  # noqa: F811
+def test_a_workbook_scenarios_case_key_keeps_its_stored_reports_digest(
+    client, site, seen, monkeypatch
+):
     from types import SimpleNamespace
 
     from routers import results as R
@@ -196,15 +204,24 @@ def test_a_workbook_scenarios_case_key_keeps_its_stored_reports_digest(client, s
 
     site()
     got: dict = {}
-    monkeypatch.setattr(scenarios, "gather_scenarios", lambda pid, basis, **kw: got.update(kw) or [])
-    monkeypatch.setattr(scenarios, "gather_experiments", lambda pid, basis, rows, **kw: rows)
+    monkeypatch.setattr(
+        scenarios, "gather_scenarios", lambda pid, basis, **kw: got.update(kw) or []
+    )
+    monkeypatch.setattr(
+        scenarios, "gather_experiments", lambda pid, basis, rows, **kw: rows
+    )
     n = PyPSAService.get_network()
     ctx = PyPSAService.get_active_context()
     if not getattr(ctx, "project_uuid", None):
         monkeypatch.setattr(ctx, "project_uuid", "dd-rt-01", raising=False)
     R._workbook_scenarios(R._state["solver_config"], n, {"results_current": True})
-    run_ctx = SimpleNamespace(network=n, solver_state={"solver_config": R._state["solver_config"],
-                                                       "investment_case_report": _REPORT})
+    run_ctx = SimpleNamespace(
+        network=n,
+        solver_state={
+            "solver_config": R._state["solver_config"],
+            "investment_case_report": _REPORT,
+        },
+    )
     current, why = got["ic_key"](run_ctx, None)
     assert why is None and current is not None
     assert seen == ["recorded-v1"]

@@ -1,6 +1,6 @@
 # The dispatch digest of a solve differs from its saved copy's
 
-Status: ready-for-agent
+Status: done
 Severity: minor
 Area: finance / investment case (found diagnosing finance-2 walkthrough 04, #2493; GK B (86) asked for it as its own issue)
 
