@@ -156,7 +156,7 @@ EXTRA_SOURCES = [
             "record": "LG11-CAISO-CLEAR",
             "evidence": "owner decision LG11-CAISO-CLEAR (2026-12-19): user-scoped only; the user downloads under their own access, no CAISO value ships (pypsa-gui/backend/services/caiso_oasis.py module docstring)",
         },
-        "admission": "user_scoped",
+        "admission": "research_only",
         "aliases": [],
         "links": [
             {
@@ -164,7 +164,7 @@ EXTRA_SOURCES = [
                 "file": "pypsa-gui/backend/services/caiso_oasis.py",
                 "symbol": "def parse_lmp(",
                 "tests": ["pypsa-gui/backend/tests/test_caiso_oasis.py"],
-                "note": "Research-only, not consumed: the parser and POST .../market-prices/caiso-oasis ship (the user's own file; no CAISO fetch), but no UI or chat path calls them yet (GK B K4 b). The column layout is pinned from OASIS spec v5.1.2 and unverified against a real file. DAM binds as day_ahead, RTM as other.",
+                "note": "Research-only, not consumed (user-scoped under LG11-CAISO-CLEAR; the register keeps a source with no consumer as research_only): the parser and POST .../market-prices/caiso-oasis ship (the user's own file; no CAISO fetch), but no UI or chat path calls them yet (GK B K4 b). The column layout is pinned from OASIS spec v5.1.2 and unverified against a real file. DAM binds as day_ahead, RTM as other.",
             }
         ],
     },

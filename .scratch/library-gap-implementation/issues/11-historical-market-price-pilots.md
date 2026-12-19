@@ -119,6 +119,6 @@ K1 allowlist (plus `services/_project_write_rules.py`, one row the viewer-role t
 - Total vs components: tolerance 0.01 $/MWh (literal); the total is the LMP row, never summed; components are checked, not stored.
 - Layout risk (K8): columns and LMP_TYPE/XML_DATA_ITEM values are pinned from OASIS Interface Specification v5.1.2 (sha256 b68b557bb5b315bcef3499792a8f566b55970ba0cd95ed0b60b1edc4b61e5ca8) and are UNVERIFIED against a real file; a missing column refuses naming it. The user's first real download is the live check.
 - Money year: nominal USD/MWh, `currency_year` not applicable.
-- Register: `admission: user_scoped`, link status `missing` = research-only, not consumed (K4 b): no UI or chat path calls the route.
+- Register: `admission: research_only` (the register requires it for a link at `missing`), rights record LG11-CAISO-CLEAR (user-scoped), not consumed (K4 b): no UI or chat path calls the route.
 - UI follow-up (acceptance test, verbatim): in the market-prices panel of Results, Investment, Library, a user picks market (DAM or RTM), types the OASIS node, chooses a downloaded CSV or zip and a download date; the series appears in the Library with its semantics; a refused file shows the refusal message; a viewer sees the control disabled. Needs UX (55) review. Until then the route is API-only.
 - Not done: any CAISO value, fetch or fixture from real data; PRC_RTPD_LMP; version 2 (GHG) files (refused).
