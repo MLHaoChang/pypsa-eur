@@ -7,8 +7,9 @@ import { useQuery } from '@tanstack/react-query'
 import { commercialApi, type DesignerContext } from '../../../api/commercial'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
+import { displayName } from '../../../utils/displayName'
 import { nk } from '../../../utils/queryKeys'
-import { signedMoney } from '../../../utils/money'
+import { signedChange, signedMoney } from '../../../utils/money'
 import { streamLabel } from '../../commercial/splitsModel'
 import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
@@ -78,12 +79,13 @@ export default function PartyView({ report, names = {}, items, scenarios }: {
   if (rows.length === 0) return null
   const ownerRaw = payloadOf(report, 'participants').owner
   const owner = typeof ownerRaw === 'string' ? ownerRaw : null
-  const nameOf = (id: string) => names[id] ?? id
+  const nameOf = (id: string) => displayName(names[id] ?? id)
   const row = rows.find(r => r.participant === chosen) ?? rows[0]
   const showOwner = owner !== null && chosen === owner
   const currency = reportCurrency(report)
   const lines = partyLineRows(report.cashflow_lines, row.participant, items)
-  const fmtSigned = (v: number) => signedMoney(roundedNpv(v), currency)
+  const fmtLevel = (v: number) => signedMoney(roundedNpv(v), currency)
+  const fmtChange = (v: number) => signedChange(roundedNpv(v), currency)
   const fix = partyReasonFix(row.reason)
   return (
     <section aria-labelledby="ic-party-view" className="space-y-1" data-testid="ic-party-view">
@@ -104,7 +106,7 @@ export default function PartyView({ report, names = {}, items, scenarios }: {
       ) : (<>
       <p data-testid="ic-party-view-npv" data-established={row.npv !== null}
          className="text-muted">
-        {row.npv === null ? partyReasonWords(row.reason) : `NPV: ${fmtSigned(row.npv)}`}
+        {row.npv === null ? partyReasonWords(row.reason) : `NPV: ${fmtLevel(row.npv)}`}
         {row.npv === null && fix === 'finance' && <>{' '}
           <InputsLink block="finance" label="Finance inputs ›" testId="ic-party-view-finance-link"
                       backTo="Investment" back={{ tab: 'investment', section: 'case' }} /></>}
@@ -123,9 +125,9 @@ export default function PartyView({ report, names = {}, items, scenarios }: {
             <tbody>{lines.map(l => (
               <tr key={l.label} data-testid="ic-party-view-line">
                 <td>{l.label}</td>
-                <td className="text-right font-mono">{fmtSigned(l.withDesign)}</td>
-                <td className="text-right font-mono">{fmtSigned(l.bau)}</td>
-                <td className="text-right font-mono">{fmtSigned(l.change)}</td>
+                <td className="text-right font-mono">{fmtLevel(l.withDesign)}</td>
+                <td className="text-right font-mono">{fmtLevel(l.bau)}</td>
+                <td className="text-right font-mono">{fmtChange(l.change)}</td>
               </tr>))}
             </tbody>
           </table>

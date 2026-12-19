@@ -2,6 +2,7 @@
 // Investment tab (WP3.6): the per-participant table, the Sankey and the
 // conservation chip. Pure functions, so every mapping is tested without a DOM.
 import type { ValueFlowsPayload } from '../../../api/commercial'
+import { displayName } from '../../../utils/displayName'
 
 type Period = NonNullable<ValueFlowsPayload['periods']>[string]
 
@@ -43,7 +44,7 @@ export function participantRows(payload: ValueFlowsPayload, period: Period): Par
   const rows = Object.entries(period.by_participant ?? {}).map(([id, t]) => {
     const own = internal.get(idOf(id))
     return {
-      id, label: own?.name && own.name !== id ? `${own.name} (${id})` : id,
+      id, label: displayName(own?.name?.trim() || id),
       internal: !!own, paid: t.paid, received: t.received, net: t.net,
       streams: Object.entries(t.by_stream ?? {}).sort(([a], [b]) => a.localeCompare(b))
         .map(([stream, net]) => ({ stream, net })),

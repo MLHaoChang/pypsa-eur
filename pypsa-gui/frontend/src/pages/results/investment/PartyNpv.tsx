@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { commercialApi } from '../../../api/commercial'
 import type { InvestmentCaseReportPayload } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
+import { displayName } from '../../../utils/displayName'
 import { nk } from '../../../utils/queryKeys'
 import { Tag } from '../../../components/PageKit'
 import { ISLAND_SOURCE_WORDS } from '../../islandWords'
@@ -101,13 +102,13 @@ export default function PartyNpv({ report, names = {} }: {
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">
         {typeof owner === 'string' && (
           <div className="contents">
-            <dt className="text-muted">{names[owner] ?? owner} (owner)</dt>
+            <dt className="text-muted">{displayName(names[owner] ?? owner)} (owner)</dt>
             <dd className="text-muted">The project NPV above.</dd>
           </div>
         )}
         {rows.map(r => (
           <div key={r.participant} className="contents">
-            <dt className="text-muted">{names[r.participant] ?? r.participant}</dt>
+            <dt className="text-muted">{displayName(names[r.participant] ?? r.participant)}</dt>
             <dd data-testid={`ic-party-npv-${r.participant}`} data-established={r.npv !== null}
                 className={r.npv === null ? 'text-muted' : ''}>
               {r.npv === null ? partyReasonWords(r.reason) : fmtHeadline('money', roundedNpv(r.npv), currency)}

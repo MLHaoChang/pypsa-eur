@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
-import { signedMoney } from '../../../utils/money'
 import PartyView, { partyLineRows } from './PartyView'
 
 // Hand oracle: the design cuts the bill's energy charge from 1000 to 600 a
@@ -49,12 +48,28 @@ describe('PartyView (K5)', () => {
 
   it('shows the chosen party, its NPV from the payload and a switcher', () => {
     render(<PartyView names={{ landlord: 'Landlord Ltd' }} report={report([5000, 2000])} />)
-    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe(`NPV: ${signedMoney(5000, 'EUR')}`)
+    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe('NPV: €\u00a05\u00a0k')
 
     expect(screen.getByTestId('ic-party-view-line').textContent).toContain('Network energy charge')
     expect(screen.getByTestId('ic-party-view-line').textContent).not.toMatch(/bill:|network_energy/)
     fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
     expect(screen.getByTestId('ic-party-view-line').textContent).toMatch(/-\D*360.*-\D*600.*\D*240/)
+    const cells = [...screen.getByTestId('ic-party-view-line').querySelectorAll('td')].map(c => c.textContent)
+    expect(cells.slice(1, 3).join()).not.toContain('+')
+    expect(cells[3]).toMatch(/^\+/)
+  })
+
+  it('gives the unnamed site party its human label, never the bare id', () => {
+    render(<PartyView report={report([5000, 2000])} />)
+    fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'site' } })
+    expect(screen.getByTestId('ic-party-view-owner').textContent).toBe('Site (owner): the project case above.')
+    expect(screen.getByTestId('ic-party-view-select').textContent).toContain('Site (owner)')
+  })
+
+  it('writes a change with "+" on a gain and a level without it', () => {
+    render(<PartyView report={report([5000, 2_400_000])} />)
+    fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
+    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe('NPV: €\u00a02.4\u00a0m')
   })
 
   it('lists the owner last, as the project case, with no line table', () => {
@@ -73,7 +88,7 @@ describe('PartyView (K5)', () => {
   it('shows the tenant NPV in whole units with its sign', () => {
     render(<PartyView report={report([5000, 818999.6])} />)
     fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
-    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe(`NPV: ${signedMoney(819000, 'EUR')}`)
+    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe('NPV: €\u00a0819\u00a0k')
     expect(screen.getByTestId('ic-party-view-npv').textContent).not.toMatch(/see above|Not established/)
   })
 

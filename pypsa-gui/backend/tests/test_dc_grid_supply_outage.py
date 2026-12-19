@@ -112,5 +112,9 @@ def test_the_ledger_labels_the_figures_a_screening_proxy_and_keeps_the_values(ti
                     "Grid supply mean time to repair (screening proxy from a service index)"
                 )
             assert (
-                "Screening proxy from a service index, not a forced rate" in r["note"]
+                "screening proxy from a service index, not a forced rate" in r["note"]
             )
+            # review-ux (aj): short sentences, no "; " chain, no chained colons.
+            assert "; " not in r["note"]
+            assert r["note"].startswith("Assumed from generic public data")
+            assert r["note"].count(":") == 1  # "Source:"

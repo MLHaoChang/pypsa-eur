@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The commercial results views read as one finished UI. "Who pays whom" shows party names, the app's disclosure and the app's money notation. The party view writes a gain with "+", and names the site party "Site". An out-of-date scenario says to run it again, and the grid-supply outage notes are short sentences.

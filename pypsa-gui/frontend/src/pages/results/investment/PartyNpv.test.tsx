@@ -45,7 +45,7 @@ describe('PartyNpv (K4)', () => {
     ])} />)
     const terms = [...document.querySelectorAll('dt')].map(d => d.textContent)
     expect(terms).toContain('Landlord Ltd')
-    expect(terms).toContain('tenant')
+    expect(terms).toContain('Tenant')
   })
 
   it('renders nothing for a single-party case or a malformed payload', () => {

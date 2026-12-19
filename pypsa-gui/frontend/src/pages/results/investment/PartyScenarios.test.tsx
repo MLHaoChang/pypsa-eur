@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import PartyScenarios, { PartyScenariosTable, SCENARIOS_FAILED, scenarioWords } from './PartyScenarios'
-import { signedMoney } from '../../../utils/money'
+import { signedChange } from '../../../utils/money'
 import { partyScenariosApi, type PartyScenarioRow } from '../../../api/partyScenarios'
 
 const row = (o: Partial<PartyScenarioRow>): PartyScenarioRow => ({
@@ -20,12 +20,13 @@ describe('PartyScenarios (K5 slice 2)', () => {
       row({ name: 'Idle', state: 'not_run' }),
     ]} />)
     const t = screen.getAllByTestId('ic-party-view-scenario').map(r => r.textContent)
-    expect(t[0]).toBe(`Big PV${signedMoney(2_900_000, 'EUR')}`)
-    expect(t[1]).toBe(`Zero${signedMoney(0, 'EUR')}`)
-    expect(t[2]).toBe(`Cut${signedMoney(-1200, 'EUR')}`)
+    expect(t[0]).toBe(`Big PV${signedChange(2_900_000, 'EUR')}`)
+    expect(t[1]).toBe(`Zero${signedChange(0, 'EUR')}`)
+    expect(t[2]).toBe(`Cut${signedChange(-1200, 'EUR')}`)
     expect(t[2]).toMatch(/^Cut-/)
+    expect(t[0]).toBe('Big PV+€\u00a02.9\u00a0m')
     expect(t[3]).toBe('No rateNot established: the WACC is not set.')
-    expect(t[4]).toBe('OldOut of date: its inputs changed.')
+    expect(t[4]).toBe('OldOut of date: its inputs changed. Run it again to see its figure.')
     expect(t[5]).toBe('IdleNot run yet.')
     expect(t.join()).not.toMatch(/wacc_nominal|case_stale/)
   })
