@@ -465,3 +465,35 @@ def test_preflight_margin_issue_names_asset_and_basis(client, install_network,
     m = codes["reserve_margin_unpriceable_assets"]["message"]
     assert "imported (basis 'EAF')" in m
     assert "no outage data" not in m and "[0, 1)" not in m
+
+
+def test_a_zero_capacity_import_link_is_only_refused_where_it_is_sampled():
+    """The 0 MW gate refuses only where the unit would be sampled: outside
+    the loops' superset, or with Link sampling off (the firm-block
+    comparison), a 0 MW Link carries nothing and is islanded as before."""
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy import eh_stages as ST
+    n = _hub(import_mw=0.0)
+    n.links["outage_rate_basis"] = ""
+    n.links.at["grid_import", "outage_rate_basis"] = "EAF"
+    overlay = default_strong_grid_pack().import_overlay
+    for kw in (dict(keep_zero_capacity=False),
+               dict(keep_zero_capacity=True, sample_links=False)):
+        scope = ST.hub_fleet_scope(n, overlay, **kw)
+        (m,) = [m for m in scope.link_models if m.name == "grid_import"]
+        assert m.model == "islanded", (kw, m)
+    with pytest.raises(OutageBasisError):
+        ST.hub_fleet_scope(n, overlay, keep_zero_capacity=True)
+
+
+def test_the_margin_reason_names_the_basis_clause_only_when_present():
+    said: list[str] = []
+    reserve_margin_facts(_gen_net("EAF"), SolverConfig(reserve_margin=0.2),
+                         emit=said.append)
+    assert "basis other than FOR or EFORd" in said[0]
+    n = _gen_net("EFORd")
+    n.add("Generator", "nodata", bus="b", carrier="unknown_carrier", p_nom=10.0)
+    said.clear()
+    reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
+    assert "no outage data" in said[0]
+    assert "basis other than" not in said[0]
