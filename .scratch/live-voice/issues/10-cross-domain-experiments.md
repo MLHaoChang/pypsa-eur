@@ -3,7 +3,7 @@
 
 # Typed cross-domain experimentation and resumable task advancement
 
-Status: ready-for-agent; audit 2026-11-19: first slice (services/experiments.py) merged; left: commercial, reliability and GridSpine adapters, advancing cases, compare, cancel/resume, export
+Status: ready-for-agent; commercial/settings: unsupported from chat (PR1, GK B option C, 2026-12-19), adapter open pending an owner decision (options A/B below); left: commercial adapter, reliability (PR2) and GridSpine (PR3) adapters
 Model: Opus
 Previous status: ready-for-agent
 Progress: Network experiment persistence, prepare, compare, two-case admission shipped; commercial, reliability, GridSpine execution adapters and resume absent
@@ -71,3 +71,27 @@ Was: `needs-triage (owner decision SH-FOLD-1, 2026-10-28): the resumable task ad
 - Status sweep 2026-12-12: Partial: network-only experiment cases landed (#127, #185, #188, #352, #353, #354). Left: commercial, reliability and GridSpine execution adapters.
 
 **2026-12-18 audit (still open).** Compare and export now exist (`harness/experiment_comparison.py`), so those Status items are stale; cancel/resume is folded into study-harness (SH-FOLD-1). Missing: commercial, reliability and GridSpine execution adapters (`services/experiments.py:526` still returns `experiment_adapter_unavailable`) and fixtures per domain.
+
+**2026-12-19 PR1 (commercial/settings): unsupported, adapter still open.**
+Inventory from master 62447809: no chat tool recalculates commercial outputs on
+an isolated copy.
+- `run_investment_case` / `run_business_case` act on the live project or a Guided
+  study run (`routers/results.py:3101`, `:3119`); a case would change the baseline.
+- `run_sensitivity_sweep` forks `solver_config` (commercial and finance carried,
+  `services/workflow_tools.py:1096`) but its cases take network `_ATTRIBUTES` only
+  (`:1099`); finance enters the solve fingerprint as currency only (`:666-684`).
+- The isolated IC sensitivity runner (`services/ic_sensitivity.py`, typed drivers in
+  `services/finance/sensitivity.py:40-139`) is "Not reachable from chat"
+  (`routers/results.py:3196`) and writes no run evidence (`ic_sensitivity.py:15-17`).
+
+GK B (108) chose option C for PR1: a commercial plan, or a commercial/finance/
+business_case target beside supported ones, refuses `prepare_experiment`,
+`advance_experiment` and a brief's `start_experiment` step with
+`experiment_domain_unsupported` before any write, reads `planned` with an
+`unsupported` reason, and reads unavailable in a comparison. Open options:
+- A: a commercial adapter over the IC sensitivity seam (typed driver targets,
+  assumptions-digest binding, a new carded chat tool and run evidence). A new
+  execution path from chat: owner decision and Security review; overlaps
+  `harness/job_holds.py`.
+- B: commercial `solver_config` targets in `run_sensitivity_sweep`. Rejected by
+  GK B: the outcome is the dispatch objective, not a commercial result.
