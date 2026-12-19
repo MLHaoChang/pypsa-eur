@@ -1438,3 +1438,121 @@ def test_a_card_refusal_through_the_loop_keeps_its_own_kind(tool, args, kind):
     assert not [e for e, _ in frames if e == "tool_pending_confirmation"]
     (err,) = [d for e, d in frames if e == "tool_error"]
     assert err["error_kind"] == kind and collector[-1]["is_error"] is True
+
+
+# --- gatekeeper review GK B (107) follow-up ---------------------------------------
+
+
+def test_an_unreadable_switch_is_off_at_the_card(tool, monkeypatch):
+    # GK B (107) 1 (P4): a switch read error refuses the card as off, audited.
+    def broken(*_a, **_k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(ledger, "read_switches", broken)
+    assert _kind(lambda: T.card(COUNTRY))["error_kind"] == "live_fetch_disabled"
+    row = rows(tool.live, reason="live_fetch_disabled")[-1]
+    assert row.switch_key == T.policy.KEY_SUSPENDED
+
+
+def test_a_card_without_an_audit_key_is_refused_like_k1(tool, monkeypatch):
+    # GK B (107) 6: no audit key, no card (the fetch's K1 refusal, same key).
+    env = {k: v for k, v in tool.live["env"].items() if k != ledger.AUDIT_KEY_ENV}
+    assert ledger.audit_key(env) is None
+    monkeypatch.setattr(T, "_env", lambda: env)
+    assert _kind(lambda: T.card(COUNTRY))["error_kind"] == "live_fetch_disabled"
+    row = rows(tool.live, reason="live_fetch_disabled")[-1]
+    assert row.switch_key == T.policy.KEY_AUDIT_KEY and row.url is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RuntimeError("SECRET-CARD-BOOM-42"), HTTPException(500, "SECRET-CARD-BOOM-42")],
+    ids=["exception", "untyped-http"],
+)
+def test_an_untyped_card_failure_reaches_neither_chat_nor_model(
+    tool, monkeypatch, error
+):
+    # GK B (107) 2: the loop's fallback is the fixed live_fetch_disabled body.
+    def boom(_args):
+        raise error
+
+    monkeypatch.setattr(T, "card", boom)
+    frames, collector = _dispatch(tool.session, COUNTRY)
+    (err,) = [d for e, d in frames if e == "tool_error"]
+    assert err["error_kind"] == "live_fetch_disabled"
+    assert err["message"] == T._ERRORS["live_fetch_disabled"]["message"]
+    assert "SECRET-CARD-BOOM" not in json.dumps([frames, collector], default=str)
+
+
+def test_values_alone_are_trimmed_to_the_cap(tool, monkeypatch):
+    # GK B (107) 3 (P5): a payload over the cap through values alone loses values.
+    from services.library import live_parse_sandbox as S
+
+    n = 30
+    rules = [
+        {"label": f"Posten {i}", "item_id": f"i{i}", "kind": "energy"} for i in range(n)
+    ]
+    meta = S.ParseMeta.model_validate(
+        {
+            "operator": "O",
+            "timezone": "Europe/Berlin",
+            "price_basis": {"vat_included": False, "levies_included": False},
+            "format": "pdf",
+            "currency": "EUR",
+        }
+    )
+    parsed = S.ParsedTariff(None, [_value(f"i{i}", "all") for i in range(n)], [], meta)
+    host = SimpleNamespace(
+        host="tariffs.fixture.test",
+        operator="Fixture regulator",
+        profile=D.profile(rules=rules),
+    )
+    doc = SimpleNamespace(
+        url=f"https://{REG}{COUNTRY_PATH}", attempt_id="a-1", sha256="0" * 64
+    )
+    monkeypatch.setattr(T, "RESULT_MAX_CHARS", 3000)
+    out = T._payload(
+        T.context(),
+        doc,
+        host,
+        parsed,
+        T.policy.load_allowlist(),
+        _fx.AUDIT_KEY.encode(),
+    )
+    assert out["links"] == [] and out["refused"] == []
+    assert 0 < len(out["values"]) < n and out["truncated"] is True
+    assert len(json.dumps(out)) <= 3000
+
+
+def test_a_budget_refusal_names_when_it_resets():
+    # GK B (107) 4: resets_at is the refusal's own time, in UTC, to the second.
+    from datetime import datetime, timedelta, timezone
+
+    at = datetime(2026, 12, 19, 18, 30, 5, tzinfo=timezone(timedelta(hours=1)))
+    body = T._http(budgets.RATE_LIMITED, budgets.BudgetRefused("host_rate", at)).detail
+    assert (body["budget"], body["resets_at"]) == ("host_rate", "2026-12-19T17:30:05Z")
+    body = T._http(budgets.BUDGET_EXHAUSTED, budgets.BudgetRefused("turn")).detail
+    assert (body["budget"], body["resets_at"]) == ("turn", None)
+
+
+def test_budget_left_is_zero_not_negative_when_usage_is_over_the_cap(tool):
+    # GK B (107) 5: an org that lowers its caps below its use sees 0 left.
+    import uuid
+
+    sessions = tool.live["sessions"]
+    ctx = T.context()
+    caps = budgets.Caps(turn=2, chat=2, org_requests=10**6, org_bytes=10**15)
+    b = budgets.Budget(caps, sessions)
+    b.reserve_fetch(ctx)
+    b.reserve_fetch(ctx)
+    b.reserve_hop(ctx, f"{uuid.uuid4().hex}.test", 10)
+    b.reserve_hop(ctx, f"{uuid.uuid4().hex}.test", 10)
+    budgets.set_org_caps(tool.live["org"], 1, 1, caps, sessions)
+    try:
+        low = budgets.Caps(turn=1, chat=1, org_requests=10**6, org_bytes=10**15)
+        left = budgets.Budget(low, sessions).left(ctx)
+        assert {k: left[k]["left"] for k in ("turn", "chat")} == {"turn": 0, "chat": 0}
+        assert left["org_requests"]["left"] == 0 and left["org_bytes"]["left"] == 0
+        assert left["turn"]["used"] == 2 and left["org_requests"]["used"] >= 2
+    finally:
+        budgets.set_org_caps(tool.live["org"], None, None, caps, sessions)

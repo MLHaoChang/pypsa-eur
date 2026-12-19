@@ -263,7 +263,9 @@ def _refuse(ctx: ledger.Context, refusal: Refused, *, url: str | None = None, **
 
 
 def _switches_on(ctx: ledger.Context) -> str | None:
-    """The first switch that is off (unreadable is off), or None."""
+    """The first switch that is off (unreadable is off), or None. Like K1, a
+    deployment without an audit key is off too: no card is built or hashed
+    with an empty key (GK B (107))."""
     try:
         sw = ledger.read_switches(ctx.org_id, SESSIONS)
     except Exception:  # noqa: BLE001 - an unreadable switch is off
@@ -272,7 +274,7 @@ def _switches_on(ctx: ledger.Context) -> str | None:
         {policy.OPT_IN_ENV: _env().get(policy.OPT_IN_ENV, "")},
         suspended=sw.suspended,
         org_enabled=sw.org_enabled,
-    )
+    ) or (None if ledger.audit_key(_env()) is not None else policy.KEY_AUDIT_KEY)
 
 
 def offered() -> bool:
