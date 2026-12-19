@@ -189,6 +189,24 @@ def after_stale_run(report: dict, ctx=None) -> dict:
     return {**report, "stale": True, "changed": ["dispatch"], "reason": "inputs_changed", "verdict": verdict}
 
 
+def recorded_parts(stored: Any) -> dict:
+    """The assumption parts a stored report recorded (its project section's provenance inputs), or {}."""
+    if stored is not None and hasattr(stored, "model_dump"):
+        stored = stored.model_dump(mode="json")
+    if not isinstance(stored, dict):
+        return {}
+    prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
+        .get("provenance") or {}
+    return prov.get("inputs") or {}
+
+
+def recorded_dispatch(stored: Any) -> str | None:
+    """The dispatch digest a stored report recorded, for `dispatch_digest(recorded=...)`: a report taken
+    under an older digest recipe stays current while its solve does (dispatch-digest-save-roundtrip 01)."""
+    d = recorded_parts(stored).get("dispatch")
+    return d if isinstance(d, str) else None
+
+
 def staleness(stored: dict | None, current: tuple[str, dict] | None,
               *, reason: str | None = None) -> dict[str, Any]:
     """The staleness block of `GET /results/investment_case`. A report whose
@@ -199,9 +217,7 @@ def staleness(stored: dict | None, current: tuple[str, dict] | None,
     if not stored:
         return {"present": False, "stale": None, "changed": [], "reason": None}
     stored_hash = stored.get("assumptions_hash")
-    prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
-        .get("provenance") or {}
-    stored_parts = prov.get("inputs") or {}
+    stored_parts = recorded_parts(stored)
     from services.provenance_graph import studies
 
     v = studies.investment_case_verdict(stored_hash, stored_parts, current)

@@ -22,6 +22,9 @@ from tests.test_project_flow import site  # noqa: F401
 # ebb518b2 before the recipe list existed. Never recompute it: it stands for
 # the digests stored IC reports carry.
 V1_DIGEST = "d459327687aba3cd82333cd6ecb323a5"
+# The same network under the newest recipe (`as_saved`). A change to that
+# recipe must be a new recipe in front of it, never an edit: this pin fails.
+V2_DIGEST = "c015846ad46d349debbdbfdad7bb8e2c"
 
 
 def _network() -> pypsa.Network:
@@ -44,20 +47,51 @@ def _network() -> pypsa.Network:
     return n
 
 
-def _as_reloaded(n: pypsa.Network) -> pypsa.Network:
-    """The copy a save then reload gives: the idle unit's all-zero column
-    left out, every −0.0 read back as +0.0."""
+def _copy(n: pypsa.Network) -> pypsa.Network:
     m = n.copy()
     m._objective = n.objective
-    m.storage_units_t.p = m.storage_units_t.p.drop(columns=["idle"])
-    m.generators_t.p = m.generators_t.p + 0.0
-    m.buses_t.marginal_price = m.buses_t.marginal_price + 0.0
     return m
 
 
-def test_a_reloaded_copy_has_the_same_digest():
+def _signed_zeros_read_back(m: pypsa.Network) -> None:
+    m.generators_t.p = m.generators_t.p + 0.0
+    m.buses_t.marginal_price = m.buses_t.marginal_price + 0.0
+
+
+def _idle_column_left_out(m: pypsa.Network) -> None:
+    m.storage_units_t.p = m.storage_units_t.p.drop(columns=["idle"])
+
+
+@pytest.mark.parametrize(
+    "save",
+    [
+        pytest.param([_signed_zeros_read_back], id="minus-zero-only"),
+        pytest.param([_idle_column_left_out], id="all-default-column-only"),
+        pytest.param([_signed_zeros_read_back, _idle_column_left_out], id="both"),
+    ],
+)
+def test_a_reloaded_copy_has_the_same_digest(save):
     n = _network()
-    assert dispatch_digest(_as_reloaded(n)) == dispatch_digest(n)
+    m = _copy(n)
+    for step in save:
+        step(m)
+    assert dispatch_digest(m) == dispatch_digest(n) == V2_DIGEST
+
+
+def test_the_digest_follows_what_the_exporter_writes(tmp_path):
+    """A real save and reload: the idle unit's column and an all-NaN state of
+    charge (a NaN default) come back missing, and the digest is unchanged."""
+    n = _network()
+    n.storage_units_t.state_of_charge = pd.DataFrame(
+        {"idle": [float("nan")] * 3}, index=n.snapshots
+    )
+    path = tmp_path / "n.nc"
+    n.export_to_netcdf(path)
+    m = pypsa.Network(path)
+    m._objective = n.objective
+    assert "idle" not in m.storage_units_t.p.columns
+    assert "idle" not in m.storage_units_t.state_of_charge.columns
+    assert dispatch_digest(m) == dispatch_digest(n)
 
 
 def test_a_digest_stored_under_the_first_recipe_still_matches():
@@ -76,7 +110,9 @@ def test_a_recorded_digest_matching_no_recipe_reads_the_newest():
     "edit",
     [
         lambda m: m.generators_t.p.iloc.__setitem__((1, 1), 3.0),
+        # All-default on one side, a value on the other.
         lambda m: m.storage_units_t.p.iloc.__setitem__((0, 0), 1.0),
+        lambda m: m.storage_units_t.p.iloc.__setitem__((1, 0), -0.0001),
         lambda m: m.buses_t.marginal_price.iloc.__setitem__((0, 0), 51.0),
         lambda m: m.generators.loc.__setitem__(("g1", "p_nom_opt"), 9.0),
         lambda m: setattr(m, "_objective", 124.0),
@@ -86,8 +122,7 @@ def test_a_recorded_digest_matching_no_recipe_reads_the_newest():
 )
 def test_a_changed_solve_changes_the_digest_under_every_recipe(edit):
     n = _network()
-    m = n.copy()
-    m._objective = n.objective
+    m = _copy(n)
     edit(m)
     assert dispatch_digest(m) != dispatch_digest(n)
     assert dispatch_digest(m, recorded=V1_DIGEST) != V1_DIGEST
