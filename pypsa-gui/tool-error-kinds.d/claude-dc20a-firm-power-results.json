@@ -1,0 +1,4 @@
+{"kinds": {
+  "cost_split_multi_period": {"surface": "inline", "why": "GET /api/results/firm_power: the cost split by technology is drawn for runs without investment periods, and the served run has them. The firm-power figures still show; the Firm power after a unit trip card on Results › Summary says why the cost table is missing."},
+  "cost_split_refused": {"surface": "inline", "why": "GET /api/results/firm_power: the cost split could not price the served run (no objective, or a fixed cost that is not a number). The firm-power figures still show; the card on Results › Summary says the cost table could not be drawn."}
+}}
