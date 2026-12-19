@@ -6561,6 +6561,19 @@ def chat_session() -> Any:
     return _CHAT_SESSION.get()
 
 
+_TOOL_CALL_ID: ContextVar[str | None] = ContextVar("chat_tool_call_id", default=None)
+
+
+def set_tool_call_id(tool_use_id: str | None) -> None:
+    """The loop's id of the tool call now running (never a model argument):
+    live fetch audits and budgets each call by it (SCU 05 L4 PR4c1, P2)."""
+    _TOOL_CALL_ID.set(tool_use_id)
+
+
+def tool_call_id() -> str | None:
+    return _TOOL_CALL_ID.get()
+
+
 # ── Harness: page a spilled result (chat harness issue 16) ─────────────────
 
 READ_RESULT_CAP = 3500          # a page must fit the model-facing result cap

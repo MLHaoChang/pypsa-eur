@@ -50,6 +50,8 @@ _PRUNE_MARGIN = timedelta(hours=1)
 # Scopes in `live_fetch_usage.scope`. Turn and chat rows are a lifetime count
 # and are never pruned; org and host rows are windowed and pruned after 48 h.
 ORG, HOST, TURN, CHAT = "org", "host", "turn", "chat"
+# The audit reason of a failed release (an audit row, not a tool error kind).
+RELEASE_FAILED = "live_fetch_budget_release_failed"
 # `BudgetRefused.budget` values.
 BUDGETS = ("turn", "chat", "org_requests", "org_bytes", "host_rate", "state_unreadable")
 _RESETS = {
@@ -338,6 +340,59 @@ class Budget:
             return Reservation(rid, org, byte_cap)
 
         return self._run(org, host, body)
+
+    def left(self, ctx: ledger.Context) -> dict:
+        """What is left of each budget for the confirmation card (plan §9).
+
+        Read-only: no lock, no lock-row insert, no usage row (GK B (106) P7).
+        It can change before the user approves; the reservation at
+        confirmation stays the check. Unreadable state raises BudgetRefused.
+        """
+        if ctx.org_id is None or not ctx.turn_id or not ctx.chat_session_id:
+            raise BudgetRefused("state_unreadable")
+        org = ctx.org_id
+        try:
+            with ledger._sessions(self.sessions)() as db:
+                conn = db.connection()
+                if db.get(Organization, org) is None:
+                    raise LookupError("no such org")
+                table = LiveFetchOrgBudget.__table__
+                lowered = conn.execute(
+                    select(table.c.max_requests, table.c.max_bytes).where(
+                        table.c.org_id == org
+                    )
+                ).first()
+                lowered_requests, lowered_bytes = lowered or (None, None)
+                max_requests = min(
+                    self.caps.org_requests, lowered_requests or self.caps.org_requests
+                )
+                max_bytes = min(
+                    self.caps.org_bytes, lowered_bytes or self.caps.org_bytes
+                )
+                now = self.clock().astimezone(UTC)
+                since = now - WINDOW
+                turn = len(self._reserved(conn, org, TURN, ctx.turn_id, None))
+                chat = len(self._reserved(conn, org, CHAT, ctx.chat_session_id, None))
+                requests = sum(
+                    r.requests for r in self._reserved(conn, org, ORG, str(org), since)
+                )
+                used_bytes = sum(self._net_bytes(conn, org, since).values())
+                db.rollback()
+        except Exception:  # noqa: BLE001 - unreadable budget state never allows
+            raise BudgetRefused("state_unreadable") from None
+        return {
+            "as_of": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "turn": {"used": turn, "left": max(0, self.caps.turn - turn)},
+            "chat": {"used": chat, "left": max(0, self.caps.chat - chat)},
+            "org_requests": {
+                "used": requests,
+                "left": max(0, max_requests - requests),
+            },
+            "org_bytes": {
+                "used": used_bytes,
+                "left": max(0, max_bytes - used_bytes),
+            },
+        }
 
     @staticmethod
     def _frees(rows, amount, need: int) -> datetime | None:

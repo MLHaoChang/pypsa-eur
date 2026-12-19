@@ -86,3 +86,19 @@ Migration 0018 adds database triggers: `live_fetch_audit` refuses every `UPDATE`
 The triggers do not stop the role that owns the tables, which can drop or disable them. Before turning live fetch on for a hosted deployment, run the API under a separate database role: the owner role runs the migrations, and the API role gets only `INSERT` and `SELECT` on `live_fetch_audit` (and `INSERT`, `SELECT` and the pruning `DELETE` on `live_fetch_usage`). Also run migration 0018 once on Postgres before that enablement: CI has no Postgres.
 
 Keep the API host's clock in step with the database's (NTP). The budget prunes an hour past the guard's 48 h, so a skew over an hour makes the prune meet the guard, and every reservation is then refused (it fails closed).
+
+## The chat tool (PR4c1)
+
+The assistant reaches the fetch core through one tool, `live_fetch_tariff` (`services/library/live_fetch_tool.py`):
+
+- **Offer.** The tool is offered only while all three keys are on for the chat's project org. If any key is off, or a key cannot be read, it is not offered. A call made anyway is refused before any card, with `live_fetch_disabled` and an audit row.
+- **Arguments.** The model gives a host id, a template id and typed params, or a link id. It never gives a URL.
+- **Confirmation.** Every call shows a card in Expert and in Guided. The card names the host, the operator, the document path (with its query hashed) and the budget left "as of" a time. At approval, the server rebuilds the URL and refuses with `live_fetch_card_stale` if anything has changed since the card. That covers the host, template, params, link, allowlist version and URL hash.
+- **Identity.** The org is the chat's project org, and the acting user must be one of its members. The turn is the user turn and the call is the loop's tool-call id; neither comes from the model.
+- **Turn counter.** The turn id is the session id plus its count of user turns. If that count restarts at a value it has already used (a session reload, say), the turn budget refuses the reused id as already used. That can refuse a fetch wrongly, but it never opens one.
+- **Local mode.** Local mode (desktop, no org) is always refused, because the budget is keyed on the org. The assistant uses the library default ("Live lookup isn't available here").
+- **Links.** A page's links are checked against the allowlist and the org's enabled hosts. Only the ones that pass get a link id. A link id is held in memory, bound to the chat, user and org, used once, and lives 30 minutes. The store holds at most 100 ids per chat, 150 per user, 200 per org and 500 in all; past a cap, that chat's, user's or org's own oldest ids go first. Its URL is checked again when it is fetched. A link issued under one allowlist version is refused (`live_fetch_card_stale`, audited) once the version changes.
+  - **Multi-worker deployments.** A link id issued by one API worker is unknown to the others, and to the same worker after a restart. On another worker the id is refused (`live_fetch_link_refused`) and the user fetches the page again. This fails closed.
+- **What the model sees.** The tool returns only the sandboxed parser's checked output, inside the untrusted-data fence, never the document. Each document string is capped by the parser, and the whole result is capped at 40,000 characters. Nothing is applied to the project.
+- **Parser isolation (issue 19).** The parser child has no netns or seccomp. This is accepted for local and single-tenant use only. Close issue 19 before turning live fetch on for a hosted multi-tenant deployment.
+- **Failed budget release.** A failed release now writes an audit row (decision `aborted`, reason `live_fetch_budget_release_failed`) as well as a log line. It only over-counts the budget.

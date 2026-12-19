@@ -125,3 +125,27 @@ PR4c still wires nothing until PR4b2 merges and finding (2) closes with the owne
 ### 2026-12-19 L4 PR4b2: for PR4c, no-org fetches (Security and GK B (106) at #2942 review)
 
 The budget refuses every reservation with no org id (`state_unreadable`), so a local-mode fetch with `org_id=None` is always refused. If PR4c wants local mode to fetch, it keys the budget on a server-side install key, never on anything the caller supplies. PR4b2 also leaves for PR4c: auditing a failed budget release (today only logged; it only over-counts), and the "budget left" read for the confirmation card.
+
+### 2026-12-19 L4 PR4c: split, and PR4c1 plan GO conditions P1–P9 (GK B (106))
+
+PR4c is split into three PRs (PR-SIZE-1; plan §12): PR4c1, the tool; PR4c2, admin routes and UI; PR4c3, the card UI and old→new. SCU05-TEXT lands in PR4c1's first commit and closes #2901 finding (2). Rulings: execution tier with a card in every mode, local mode stays refused, three PRs.
+
+- **P1:** the approved card binds the host, template, canonical params or link_id, allowlist version and URL hash. Execution rebuilds the binding and refuses, audited, on any difference. Each part has its own killing case.
+- **P2:**
+  - The turn is the user-message turn.
+  - The tool-call and turn ids come from the loop only.
+  - The org is the project's org, and the user must be a member of it. Schema note: `org_memberships` is unique per user, so a user can't be in two orgs. The test is a user from another org.
+- **P3:** a link_id is bound to (chat, user, org), single use, with a TTL, and is not bound to its turn. The store is in memory and fails closed, and the multi-worker consequence is documented.
+- **P4:** the tool is not offered while a key is off, and the card refuses before showing.
+- **P5:** document strings are fenced, the summary is fixed, the whole payload is capped, and delimiter and instruction cases run through the real dispatcher.
+- **P6:** in PR4c1, `fetch_id` is only the audit attempt key. The parsed-values store lands in PR4c3 with its reader.
+- **P7:** `Budget.left` is read-only, and the card says "as of".
+- **P8:** the error-kind fragment holds only literal `error_kind` dicts. Run the manifest, fragment, inventory, parity and control-matrix checks at a trial merge.
+- **P9:** mutants on the new modules and on each confirm.py and loop.py call site.
+- PR4c2 and PR4c3 each send a plan first. PR4c2 needs an ACL/lock row and a gate test for every admin route.
+- **Amendment (GK B (106)), on A1–A3:**
+  - Hostile hrefs go through the child, parent and dispatcher path. None of them gets an id.
+  - A link is bound to the allowlist version: an edit between issue and use refuses it, audited.
+  - A whole allowlist is refused when any host's profile fails.
+  - A host without a profile is refused before the card and before a socket opens.
+  - A reused turn id fails closed. It can refuse wrongly, and the operator doc says so.

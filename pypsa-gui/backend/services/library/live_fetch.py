@@ -358,6 +358,29 @@ class Fetcher:
         self._page = True
         return doc
 
+    def fetch_link(self, url: str) -> Document:
+        """A link an earlier page listed, fetched as its own confirmed fetch
+        (plan §9: a further fetch is a new tool call with its own card). The
+        URL is re-validated against §3 and the org's enabled hosts here, at
+        use, whatever it passed when the link was issued."""
+        self._check("K1")
+        if self._deadline is None:
+            self._deadline = self.clock() + self.limits.fetch_wall
+        self.enabled = ledger.load_org_hosts(
+            self.ctx, self.allow, self.key, self.sessions
+        )
+        try:
+            policy.validate_url(url, self.allow, self.enabled)
+        except Refused as refusal:
+            self._refuse(refusal, 0, url)
+        try:  # §10: the turn and chat budgets, once per confirmed fetch
+            self.budget.reserve_fetch(self.ctx)
+        except Refused as refusal:
+            self._refuse(refusal, 0, url)
+        doc = self._document(url, None, None)
+        self._page = True
+        return doc
+
     def fetch_attachment(self, url: str) -> Document:
         if not self._page:
             raise RuntimeError("an attachment needs a page fetched first")
@@ -570,11 +593,24 @@ class Fetcher:
         return max(0, min(self.limits.doc_bytes, self.limits.fetch_bytes - self._bytes))
 
     def _settle(self, reservation: budgets.Reservation, used: int) -> None:
-        """Release the unused bytes; a failed release only over-counts."""
+        """Release the unused bytes; a failed release only over-counts, and it
+        is audited (its own attempt id, decision `aborted`) as well as logged."""
         try:
             self.budget.release(reservation, used)
         except Refused:
             logger.warning("live fetch budget release failed; the hop stays counted")
+            try:
+                ledger.record(
+                    self.ctx,
+                    "aborted",
+                    self.key or b"",
+                    reason=budgets.RELEASE_FAILED,
+                    detail=f"reservation {reservation.id}; {used} bytes used",
+                    allowlist_version=self.allow.version,
+                    sessions=self.sessions,
+                )
+            except ledger.AuditFailed:
+                logger.warning("live fetch budget release failure not audited")
 
     # -- the wire ---------------------------------------------------------------
 

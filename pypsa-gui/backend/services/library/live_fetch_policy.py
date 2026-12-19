@@ -167,11 +167,10 @@ def k1_refusal(
 
 # --- §3 allowlist ------------------------------------------------------------
 
-_PARAM_TYPES = ("enum", "int", "date", "country", "text")
+_PARAM_TYPES = ("enum", "int", "date", "country")  # no free text (SCU05-TEXT)
 _COUNTRY = re.compile(r"[A-Z]{2}\Z")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 _SLOT = re.compile(r"\{([a-z_]+)\}")
-_TEXT_MAX = 64
 
 
 @dataclass(frozen=True)
@@ -190,6 +189,9 @@ class Host:
     operator: str
     prefixes: tuple[str, ...]
     templates: Mapping[str, Template]
+    # The operator's parse profile (live_parse.TariffProfile): server state of
+    # the entry, required by load_allowlist; None only for hosts built in code.
+    profile: object | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +205,8 @@ class Allowlist:
 
 def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
     """The shipped list, refused whole when any entry breaks a §3 rule."""
+    from services.library.live_parse import TariffProfile
+
     raw = json.loads(path.read_text(encoding="utf-8"))
     hosts: dict[str, Host] = {}
     for entry in raw["hosts"]:
@@ -224,13 +228,23 @@ def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
                 p["type"] not in _PARAM_TYPES for p in params.values()
             ):
                 raise ValueError(f"template {tid} params do not match its slots")
-            if any(params[s]["type"] == "text" for s in _SLOT.findall(t["path"])):
-                raise ValueError(f"template {tid} puts a text param in the path")
             if not _under_prefix(t["path"].split("{")[0] or "/", prefixes):
                 raise ValueError(f"template {tid} is outside its host's prefixes")
             templates[tid] = Template(tid, t["path"], tuple(t.get("query", ())), params)
+        try:
+            profile = TariffProfile.model_validate(entry["profile"])
+        except (KeyError, ValueError):
+            raise ValueError(
+                f"allowlist entry {entry['id']} has no valid parse profile"
+            ) from None
         hosts[entry["id"]] = Host(
-            entry["id"], name, entry["country"], entry["operator"], prefixes, templates
+            entry["id"],
+            name,
+            entry["country"],
+            entry["operator"],
+            prefixes,
+            templates,
+            profile,
         )
     return Allowlist(str(raw["version"]), hosts)
 
@@ -264,15 +278,8 @@ def _param(name: str, spec: Mapping, value) -> str:
         if not isinstance(value, str) or not _COUNTRY.match(value):
             raise Refused(URL_REFUSED, f"param {name} is not an ISO country code")
         return value
-    # text: query slots only (load_allowlist), printable, bounded.
-    if (
-        not isinstance(value, str)
-        or not value
-        or len(value) > _TEXT_MAX
-        or not value.isprintable()
-    ):
-        raise Refused(URL_REFUSED, f"param {name} is not short printable text")
-    return value
+    # No free-text type (owner decision SCU05-TEXT): any other type refuses.
+    raise Refused(URL_REFUSED, f"param {name} has no allowed type")
 
 
 def build_url(host: Host, template_id: str, params: Mapping) -> str:

@@ -116,6 +116,12 @@ def exposed_tools(toolset: str | None = None) -> list[dict[str, Any]]:
     if toolset and toolset != "all":
         tools = filter_tools(tools, toolset)
         tools = [t for t in tools if t["name"] not in CONTROL_TOOLS or t["name"] == "read_result"]
+    # SCU 05 L4 P4: live_fetch_tariff only while every live-fetch key is on, as
+    # in the in-app offer (`_tools_payload`); a call is refused as not offered.
+    if any(t["name"] == "live_fetch_tariff" for t in tools):
+        from services.library import live_fetch_tool
+        if not live_fetch_tool.offered():
+            tools = [t for t in tools if t["name"] != "live_fetch_tariff"]
     out = []
     for tool in tools:
         tier = catalogue.safety_tier_for(tool["name"])

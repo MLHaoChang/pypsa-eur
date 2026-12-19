@@ -2387,7 +2387,7 @@ def _run_turn_body(
     from harness import restrictions
 
     viewer_snapshot = _role_snapshot(session)
-    tools = _offer_for_role(session, selected_tools, viewer_snapshot)
+    tools = _offer_live_fetch(_offer_for_role(session, selected_tools, viewer_snapshot))
     # C-1 — the ALLOWLIST the dispatch loop below enforces.
     #
     # Derived from `tools` (what this turn actually SENT), never from the
@@ -2972,11 +2972,11 @@ def _run_turn_body(
             _chat_tools.set_chat_session(session)
             # The rebuilt offer passes the same role filter as the first one
             # (project-viewer-role 01, GK B3), with the role read again.
-            tools = _offer_for_role(
+            tools = _offer_live_fetch(_offer_for_role(
                 session,
                 _tools_payload_for_profile(profile, message, history=messages),
                 _role_snapshot(session),
-            )
+            ))
             offered_tool_names = {t["name"] for t in tools}
 
 
@@ -3237,6 +3237,19 @@ def _offer_for_role(session: ChatSession, tools: list, snapshot) -> list:
     from harness import restrictions
 
     return [t for t in tools if restrictions.role_admits(snapshot, _tool_tier(session, t["name"]))]
+
+
+def _offer_live_fetch(tools: list) -> list:
+    """SCU 05 L4 P4: live_fetch_tariff is not offered while a live-fetch key
+    is off for the chat's org (any read error is off). Applied after the role
+    filter at every place a turn builds its offer."""
+    if not any(t["name"] == "live_fetch_tariff" for t in tools):
+        return tools
+    from services.library import live_fetch_tool
+
+    if live_fetch_tool.offered():
+        return tools
+    return [t for t in tools if t["name"] != "live_fetch_tariff"]
 
 
 def _tool_tier(session: ChatSession, tool_name: str) -> str:
@@ -3848,6 +3861,42 @@ def _dispatch_real_tool_call(
                 }
             )
             return
+    fetch_card = None
+    if tool_name == "live_fetch_tariff":
+        # SCU 05 L4 PR4c1 (§9, P1): host, operator, path and budget left from
+        # server state; a refusal (a switch off, a bad call) means no card. No
+        # exception text reaches the chat: an untyped failure is the fixed
+        # live_fetch_disabled body.
+        from services.library import live_fetch_tool
+
+        _chat_tools.set_chat_session(session)
+        _chat_tools.set_tool_call_id(tool_use_id)
+        try:
+            fetch_card = live_fetch_tool.card(args or {})
+        except Exception as exc:
+            detail = getattr(exc, "detail", None)
+            if not (isinstance(detail, dict) and "error_kind" in detail):
+                logger.warning("live fetch card failed", exc_info=True)
+                detail = dict(live_fetch_tool._ERRORS["live_fetch_disabled"])
+            kind = detail["error_kind"]
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tool_use_id,
+                    "tool_name": tool_name,
+                    "error_kind": kind,
+                    "message": detail.get("message", ""),
+                },
+            )
+            tool_results_collector.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use_id,
+                    "is_error": True,
+                    "content": _error_result_content(detail, None, kind),
+                }
+            )
+            return
     map_card = None
     if (
         tool_name == "compare_system_types"
@@ -3997,6 +4046,7 @@ def _dispatch_real_tool_call(
         **({"map_card": map_card} if map_card is not None else {}),
         **({"workbook_card": workbook_card} if workbook_card is not None else {}),
         **({"repeat_card": repeat_card} if repeat_card is not None else {}),
+        **({"fetch_card": fetch_card} if fetch_card is not None else {}),
     )
     if not approved:
         return
@@ -4269,6 +4319,7 @@ def _dispatch_real_tool_call(
             # 09) caught it: start_workflow answered `internal_error` over
             # HTTP on both wires while the direct-call tests passed.
             _chat_tools.set_chat_session(session)
+            _chat_tools.set_tool_call_id(tool_use_id)
             _ctx_snapshot = contextvars.copy_context()
             checked_turn = session.assurance_turn
 
@@ -4335,6 +4386,10 @@ def _dispatch_real_tool_call(
                         sweep_cards.require_current(args or {}, sweep_card)
                     if map_card is not None:
                         map_cards.require_current(args or {}, map_card)
+                    if tool_name == "live_fetch_tariff":  # P1, also with no card
+                        from services.library import live_fetch_tool
+
+                        live_fetch_tool.require_current(args or {}, fetch_card)
                     return invoke(session, tool_name, args or {}, handler)
 
             # PER_TOOL_TIMEOUT_SECONDS is a budget for RUNNING the handler.

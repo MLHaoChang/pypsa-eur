@@ -69,6 +69,11 @@ VALUES_MAX = 200
 REFUSED_MAX = 200
 ROWS_MAX = 100_000
 CELLS_MAX = 200  # cells read per row
+# Attachment links an HTML page lists (plan §9): the parent validates each
+# against §3 and hands the model an id, never the URL. A link that is longer,
+# not printable ASCII, or past the count is dropped, never shortened.
+LINKS_MAX = 50
+LINK_MAX = 2048
 # XLSX (§12a): checked on each member's declared size before it is opened and
 # on the bytes actually read.
 XLSX_TOTAL_MAX = 50 * 1024 * 1024
@@ -421,8 +426,23 @@ class _Tables(HTMLParser):
         self.cells: list[Cell] | None = None
         self.cell: list[str] | None = None
         self.skip = 0
+        self.links: list[str] = []
+        self.links_over = 0  # valid hrefs past LINKS_MAX, each occurrence (audited)
 
     def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = next((v for k, v in attrs if k == "href" and v), None)
+            if (
+                href
+                and len(href) <= LINK_MAX
+                and href.isascii()
+                and href.isprintable()
+                and href not in self.links
+            ):
+                if len(self.links) < LINKS_MAX:
+                    self.links.append(href)
+                else:
+                    self.links_over += 1
         if tag in ("script", "style"):
             self.skip += 1
         elif tag == "table":
@@ -469,6 +489,10 @@ class _Tables(HTMLParser):
 
 
 def _html_rows(data: bytes) -> list[Row]:
+    return _html_tables(data).rows
+
+
+def _html_tables(data: bytes) -> _Tables:
     p = _Tables()
     try:
         text = data.decode("utf-8")
@@ -479,7 +503,7 @@ def _html_rows(data: bytes) -> list[Row]:
     p.feed(text)
     p.close()
     p._end_row()
-    return p.rows
+    return p
 
 
 _PDF_LINE = re.compile(
@@ -630,10 +654,17 @@ def check_input(document: bytes, fmt: str) -> None:
 
 
 def extract(document: bytes, fmt: str, profile: TariffProfile) -> dict[str, Any]:
-    """The candidate result for `document`: `{"tariff", "values", "refused", "meta"}`.
+    """The candidate result for `document`: `{"tariff", "values", "refused", "meta",
+    "links"}` (links: an HTML page's `<a href>` values, raw; empty otherwise).
     Raises `ParseLimit` or `ParseFailed` for the whole document."""
     check_input(document, fmt)
-    rows = _READERS[fmt](document)
+    links: list[str] = []
+    links_dropped = 0
+    if fmt == "html":
+        page = _html_tables(document)
+        rows, links, links_dropped = page.rows, page.links, page.links_over
+    else:
+        rows = _READERS[fmt](document)
     rules = {_norm_label(r.label): r for r in profile.rules}
     found: dict[str, tuple[str, str]] = {}  # rule label → first loc
     values: list[dict[str, Any]] = []
@@ -762,7 +793,14 @@ def extract(document: bytes, fmt: str, profile: TariffProfile) -> dict[str, Any]
         "format": fmt,
         "currency": profile.currency,
     }
-    return {"tariff": tariff, "values": values, "refused": refused, "meta": meta}
+    return {
+        "tariff": tariff,
+        "values": values,
+        "refused": refused,
+        "meta": meta,
+        "links": links,
+        "links_dropped": links_dropped,
+    }
 
 
 # --- the child's entry -----------------------------------------------------------

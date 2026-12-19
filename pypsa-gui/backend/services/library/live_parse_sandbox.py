@@ -48,7 +48,10 @@ from models import commercial as M
 from services.library import items
 from services.library.live_parse import (
     BOUNDS,
+    INPUT_MAX,
     KIND_UNITS,
+    LINK_MAX,
+    LINKS_MAX,
     QUOTE_MAX,
     REFUSED_MAX,
     TEXT_MAX,
@@ -202,6 +205,21 @@ class _Result(_Strict):
     values: list[ParsedValue] = Field(max_length=VALUES_MAX)
     refused: list[Refusal] = Field(max_length=REFUSED_MAX)
     meta: ParseMeta
+    links: list[str] = Field(default_factory=list, max_length=LINKS_MAX)
+    links_dropped: int = Field(default=0, ge=0, le=INPUT_MAX["html"])
+
+    @model_validator(mode="after")
+    def _links(self):
+        if any(
+            not (0 < len(h) <= LINK_MAX and h.isascii() and h.isprintable())
+            for h in self.links
+        ) or len(set(self.links)) != len(self.links):
+            raise ValueError("child link out of bounds")
+        if self.links and self.meta.format != "html":
+            raise ValueError("links from a non-HTML document")
+        if self.links_dropped and len(self.links) != LINKS_MAX:
+            raise ValueError("links dropped below the cap")
+        return self
 
 
 class _Envelope(_Strict):
@@ -223,6 +241,10 @@ class ParsedTariff:
     values: list[ParsedValue]
     refused: list[Refusal]
     meta: ParseMeta
+    # An HTML page's raw `<a href>` values, bounded; the caller checks each
+    # against §3 before it is used (plan §9: the model gets ids, not URLs).
+    links: tuple[str, ...] = ()
+    links_dropped: int = 0  # valid links past the cap, dropped (the caller audits it)
 
 
 # --- running the child -------------------------------------------------------
@@ -461,7 +483,12 @@ def _accept(raw: bytes, profile: TariffProfile, fmt: str) -> ParsedTariff:
     if len(res.values) != len(rates):
         raise LiveParseFailed("child_value_mismatch")
     return ParsedTariff(
-        tariff=tariff, values=list(res.values), refused=list(res.refused), meta=res.meta
+        tariff=tariff,
+        values=list(res.values),
+        refused=list(res.refused),
+        meta=res.meta,
+        links=tuple(res.links),
+        links_dropped=res.links_dropped,
     )
 
 
