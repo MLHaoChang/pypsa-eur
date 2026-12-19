@@ -2470,13 +2470,13 @@ def _check_reserve_margin(n, solver_config) -> list[Issue]:
 
     unpriceable = list(facts.get("unpriceable") or [])
     if unpriceable:
-        names = ", ".join(sorted(unpriceable)[:20])
-        more = " …" if len(unpriceable) > 20 else ""
+        from services.solver.adequacy import unpriceable_names, unpriceable_reason
+        refused = facts.get("refused_basis") or {}
         issues.append(_err(
             "reserve_margin_unpriceable_assets", "", "",
             f"The reserve margin cannot price {len(unpriceable)} asset(s) "
-            f"(no outage data, or an outage rate outside [0, 1), and no "
-            f"availability profile): {names}{more}. They "
+            f"({unpriceable_reason(unpriceable, refused)}): "
+            f"{unpriceable_names(unpriceable, refused)}. They "
             "are excluded from the firm-capacity total — never credited at "
             "1.0 — so the margin would be enforced against a fleet smaller "
             "than the one you built. Enter an outage rate and basis, or an "

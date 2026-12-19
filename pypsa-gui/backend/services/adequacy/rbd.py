@@ -490,6 +490,8 @@ def _not_credited(name, component: str, cap: float, note: str) -> dict:
 
 
 def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
+    from services.adequacy.occurrence import basis_refusal
+
     row = params.loc[name]
     source = str(row["source"])
     if source == "missing":
@@ -503,8 +505,6 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
             source,
             "assumed failed: no outage data (fails closed)",
         )
-    from services.adequacy.occurrence import basis_refusal
-
     if (why := basis_refusal(row)) is not None:
         # LG-13b: a basis outside FOR/EFORd is no usable data — it fails
         # closed exactly as missing data does, and the note names it.

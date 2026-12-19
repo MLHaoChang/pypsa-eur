@@ -188,6 +188,7 @@ def test_critical_feeder_is_not_read(basis):
     assert r["model"] == NO_OUTAGE_DATA and r["q"] is None
     assert r["pocket_unavailability"] == 1.0
     _named(r["reason"], "", basis)
+    assert "not known" not in r["reason"]
 
 
 def test_critical_feeder_with_a_valid_basis_is_read():
@@ -209,7 +210,10 @@ def test_margin_leaves_the_generator_unpriceable(basis):
     assert "imported" in facts["unpriceable"]
     assert "imported" not in {r["name"] for r in facts["stash"]["assets"]}
     (m,) = said
-    assert "imported" in m and f"'{basis}'" in m
+    assert f"imported (basis '{basis}')" in m
+    # Only a basis is refused: never read as no data or the rate range.
+    assert "no outage data" not in m and "[0, 1)" not in m
+    assert facts["refused_basis"] == {"imported": f"basis '{basis}'"}
 
 
 @pytest.mark.parametrize("basis", REFUSED)
@@ -409,6 +413,55 @@ def test_margin_lists_twenty_refused_bases_then_cuts(k, cut):
         n.generators.at[f"x{i:02d}", "outage_rate_basis"] = "EAF"
     said: list[str] = []
     reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
-    tail = said[0].split("(refused):", 1)[1]
-    assert tail.count("(basis 'EAF')") == min(k, 20)
-    assert ("…" in tail) is cut
+    m = said[0]
+    assert m.count("(basis 'EAF')") == min(k, 20)
+    assert ("…" in m) is cut
+
+
+# ── review follow-ups ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("basis", REFUSED)
+def test_a_zero_capacity_import_link_in_the_loop_superset_is_refused(basis):
+    """The loops' `keep_zero_capacity=True` superset builds a 0 MW unit it
+    resizes later; a refused basis must not be sampled there either."""
+    n = _hub(import_mw=0.0)
+    n.links["outage_rate_basis"] = ""
+    n.links.at["grid_import", "outage_rate_basis"] = basis
+    with pytest.raises(OutageBasisError) as ei:
+        sampled_fleet(n, keep_zero_capacity=True)
+    _named(str(ei.value), "grid_import", basis)
+    n.links.at["grid_import", "outage_rate_basis"] = "FOR"
+    units = sampled_fleet(n, keep_zero_capacity=True).units
+    assert "link:grid_import" in {u.name for u in units}
+
+
+def test_the_margin_names_both_reasons_when_both_are_present():
+    n = _gen_net("EAF")
+    n.add("Generator", "nodata", bus="b", carrier="unknown_carrier", p_nom=10.0)
+    said: list[str] = []
+    reserve_margin_facts(n, SolverConfig(reserve_margin=0.2), emit=said.append)
+    (m,) = said
+    assert "no outage data" in m and "imported (basis 'EAF')" in m
+    assert "nodata" in m and "nodata (basis" not in m
+
+
+def test_the_schema_json_is_master_bytes():
+    """E3: the generated JSON schema of the field, captured on master."""
+    import json
+    got = json.dumps(TypeAdapter(S.OutageBasis).json_schema())
+    assert got == ('{"anyOf": [{"enum": ["FOR", "EFORd"], "type": "string"}, '
+                   '{"type": "null"}]}')
+
+
+def test_preflight_margin_issue_names_asset_and_basis(client, install_network,
+                                                      session_state):
+    import dataclasses
+    install_network(_gen_net("EAF"))
+    st = session_state(client)
+    st["solver_config"] = dataclasses.replace(st["solver_config"],
+                                              reserve_margin=0.2)
+    out = client.post("/api/simulation/preflight").json()
+    codes = {i["code"]: i for i in out["issues"]}
+    m = codes["reserve_margin_unpriceable_assets"]["message"]
+    assert "imported (basis 'EAF')" in m
+    assert "no outage data" not in m and "[0, 1)" not in m

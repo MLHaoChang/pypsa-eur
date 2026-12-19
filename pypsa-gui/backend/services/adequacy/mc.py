@@ -558,7 +558,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 source=str(occ["source"]),
                 library_citation=cite,
             ))
-        refuse_bases(bad_bases, "storage unit(s)")
+        refuse_bases(bad_bases, "storage asset(s)")
         if bad_rates:
             raise OutageRateError(
                 "outage rate outside [0, 1) on "

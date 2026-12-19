@@ -544,6 +544,12 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             else:
                 common_mode.append(cm)
         mttr0 = float(occ["mttr_hours"]) if src != "missing" else float("nan")
+        # LG-13b: the loops' zero-capacity superset resizes this unit later,
+        # so a refused basis is refused here too, not sampled as forced.
+        if (cap_max <= 0.0 and keep_zero_capacity and sample_links
+                and (why := basis_refusal(occ)) is not None):
+            bad_basis.append(f"{lk} ({why})")
+            continue
         if (cap_max <= 0.0 and keep_zero_capacity and sample_links
                 and src != "missing" and rate_is_usable(occ["rate"])
                 and math.isfinite(mttr0) and mttr0 > 0

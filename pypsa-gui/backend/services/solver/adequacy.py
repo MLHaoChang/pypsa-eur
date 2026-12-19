@@ -1217,6 +1217,31 @@ def firm_walk(n, elec_buses: set[str]) -> list[dict]:
     return rows
 
 
+def unpriceable_names(unpriceable: list[str], refused_basis: dict[str, str],
+                      limit: int = 20) -> str:
+    """The first ``limit`` unpriceable assets, sorted, each refused basis
+    named beside its asset (LG-13b) — shared by the margin's emitted line
+    and the preflight issue."""
+    names = [f"{u} ({refused_basis[u]})" if u in refused_basis else u
+             for u in sorted(unpriceable)[:limit]]
+    return ", ".join(names) + (" …" if len(unpriceable) > limit else "")
+
+
+def unpriceable_reason(unpriceable: list[str],
+                       refused_basis: dict[str, str]) -> str:
+    """Why the unpriceable assets are unpriceable, naming only the reasons
+    present: a refused basis is never read as "no data" or as the rate
+    range (GK A (62) E1, E5)."""
+    parts = []
+    if any(u not in refused_basis for u in unpriceable):
+        parts.append("no outage data, or an outage rate outside [0, 1), and "
+                     "no availability profile")
+    if refused_basis:
+        parts.append("an outage-rate basis other than FOR or EFORd (refused; "
+                     "named beside the asset)")
+    return "; or ".join(parts)
+
+
 def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                          demand_scaled_in_place: bool = False) -> dict | None:
     """
@@ -1299,8 +1324,8 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     #    by the DC chain 20 firm-power row); only the PRM's own rules below ──
     members: list[dict] = []
     unpriceable: list[str] = []
-    # LG-13b: assets whose outage-rate basis is refused, named with it.
-    refused_basis: list[str] = []
+    # LG-13b: assets whose outage-rate basis is refused -> "basis 'X'".
+    refused_basis: dict[str, str] = {}
 
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
     profile_cols = set(map(str, list(getattr(p_max_pu_t, "columns", []))))
@@ -1316,7 +1341,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 q = 0.0          # no outage data — the profile is all we know
             elif (why := basis_refusal(raw)) is not None:
                 unpriceable.append(name)
-                refused_basis.append(f"{name} ({why})")
+                refused_basis[name] = why
                 continue
             else:
                 q = raw["rate"]
@@ -1342,7 +1367,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 continue
             if (why := basis_refusal(raw)) is not None:
                 unpriceable.append(name)
-                refused_basis.append(f"{name} ({why})")
+                refused_basis[name] = why
                 continue
             q = raw["rate"]
             if math.isnan(q) or not (0.0 <= q < 1.0):
@@ -1421,7 +1446,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             elif (why := basis_refusal(row)) is not None:
                 unpriceable.append(lk)
                 link_bad.append(lk)
-                refused_basis.append(f"{lk} ({why})")
+                refused_basis[lk] = why
                 continue
             else:
                 q = _finite(row["rate"])
@@ -1436,16 +1461,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
 
     if unpriceable and emit is not None:
         emit(
-            f"Reserve margin cannot price {len(unpriceable)} asset(s) — no "
-            f"outage data (or an outage rate outside [0, 1)) and no "
-            f"availability profile: "
-            f"{', '.join(sorted(unpriceable)[:20])}"
-            f"{' …' if len(unpriceable) > 20 else ''}. They are EXCLUDED "
-            "from the firm-capacity total (never credited at 1.0)."
-            + (f" Outage-rate basis not FOR or EFORd (refused): "
-               f"{', '.join(sorted(refused_basis)[:20])}"
-               f"{' …' if len(refused_basis) > 20 else ''}."
-               if refused_basis else "")
+            f"Reserve margin cannot price {len(unpriceable)} asset(s) — "
+            f"{unpriceable_reason(unpriceable, refused_basis)}: "
+            f"{unpriceable_names(unpriceable, refused_basis)}. They are "
+            "EXCLUDED from the firm-capacity total (never credited at 1.0)."
         )
 
     stash: dict = {
@@ -1608,6 +1627,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         "stash": stash,
         "terms": terms,
         "unpriceable": unpriceable,
+        "refused_basis": refused_basis,
         "carrier_default": carrier_default,
         "import_group_extendable": import_group_extendable,
         "import_link_extendable": import_link_extendable,

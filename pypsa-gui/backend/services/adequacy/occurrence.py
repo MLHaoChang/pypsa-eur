@@ -218,8 +218,8 @@ def resolve_outage_params(n, component: str) -> pd.DataFrame:
     frame with columns ``rate`` / ``basis`` / ``mttr_hours`` / ``source``:
 
     * asset ``outage_rate_value`` set → ``source="asset"`` (basis defaults to
-      "FOR" when unset; a basis outside ``VALID_BASES`` is kept as given
-      and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
+      "FOR" when unset; a basis outside ``VALID_BASES`` is kept as
+      given and refused by every consumer through ``basis_refusal``; MTTR falls back to the carrier
       default's MTTR when unset, since MTTR is a repair property, not a
       rate-basis property);
     * unset, carrier in CARRIER_DEFAULTS → ``source="carrier_default"``;
