@@ -326,7 +326,8 @@ def test_host_rate_is_deployment_wide_and_keyed_by_host(mdb):
     )
     assert refusal.resets_at == clock[0] + timedelta(seconds=2)
     budget.reserve_hop(ledger.Context(b, None), f"other-{host}", 0)  # another host
-    clock[0] += timedelta(seconds=2.001)
+    clock[0] += timedelta(seconds=2)
+    # exactly one interval later: the last request is no longer inside it
     budget.reserve_hop(ledger.Context(b, None), host, 0)
 
 
@@ -876,3 +877,116 @@ def test_c4_the_guard_never_deletes_chat_or_turn_rows(migrated):
                 conn.execute(
                     text("DELETE FROM live_fetch_usage WHERE id = :i"), {"i": rid.hex}
                 )
+
+
+# --- mutant killers (C7): guards with a real budget, and exact boundaries -----
+
+
+@pytest.mark.parametrize(
+    "turn, chat",
+    [("", "c"), ("t", ""), ("", "")],
+    ids=["no-turn", "no-chat", "neither"],
+)
+def test_empty_turn_or_chat_id_refuses_on_a_real_budget(mdb, turn, chat):
+    org = _new_org(mdb)
+    budget = budgets.Budget(budgets.Caps(), mdb)
+    _budget_refusal(
+        lambda: budget.reserve_fetch(ledger.Context(org, None, None, chat, turn)),
+        "state_unreadable",
+    )
+    assert _usage(mdb, org) == []
+
+
+@pytest.mark.parametrize(
+    "host, nbytes", [("", 0), ("neg.test", -1)], ids=["no-host", "negative-bytes"]
+)
+def test_empty_host_or_negative_bytes_refuses_on_a_real_budget(mdb, host, nbytes):
+    org = _new_org(mdb)
+    budget = budgets.Budget(budgets.Caps(host_interval=0.000001), mdb)
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), host, nbytes),
+        "state_unreadable",
+    )
+    assert _usage(mdb, org) == []
+
+
+def test_no_org_refuses_on_a_real_budget(mdb):
+    budget = budgets.Budget(budgets.Caps(), mdb)
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(None, None), "o.test", 0),
+        "state_unreadable",
+    )
+    _budget_refusal(
+        lambda: budget.reserve_fetch(ledger.Context(None, None, None, "c", "t")),
+        "state_unreadable",
+    )
+
+
+def test_caps_refuse_a_float_count_and_infinity():
+    with pytest.raises(ValueError):
+        budgets.Caps(org_bytes=1.5)
+    with pytest.raises(ValueError):
+        budgets.Caps.from_env({"PYPSA_GUI_LIVE_FETCH_BUDGET_HOST_INTERVAL": "inf"})
+
+
+def test_an_org_cap_may_equal_the_deployment_cap(mdb):
+    org = _new_org(mdb)
+    caps = budgets.Caps(org_requests=5, org_bytes=1000)
+    budgets.set_org_caps(org, 5, 1000, caps, mdb)
+    with mdb() as db:
+        row = db.get(LiveFetchOrgBudget, org)
+        assert (row.max_requests, row.max_bytes) == (5, 1000)
+
+
+def test_window_and_prune_boundaries_are_strict(mdb):
+    """A reservation exactly 24 h old has left the window; a row exactly at
+    the prune cutoff stays."""
+    org = _new_org(mdb)
+    now = datetime.now(UTC)
+    edge = _row(org, now - WINDOW)
+    cutoff = _row(org, now - budgets.PRUNE_AFTER - budgets._PRUNE_MARGIN)
+    cutoff_id = cutoff.id
+    with mdb() as db:
+        db.add_all([edge, cutoff])
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_requests=1, host_interval=0.000001), mdb, clock=lambda: now
+    )
+    budget.reserve_hop(ledger.Context(org, None), f"edge-{org}.test", 0)
+    assert cutoff_id in {r.id for r in _usage(mdb, org)}
+
+
+def test_a_zero_release_writes_no_row(mdb):
+    org = _new_org(mdb)
+    budget = budgets.Budget(budgets.Caps(host_interval=0.000001), mdb)
+    res = budget.reserve_hop(ledger.Context(org, None), f"z-{org}.test", 10)
+    before = len(_usage(mdb, org))
+    assert budget.release(res, 10) == 0
+    assert len(_usage(mdb, org)) == before
+
+
+def test_c8_a_release_row_is_not_a_reservation_when_freeing(mdb):
+    """The reset time walks reservations only; a release row is not counted
+    a second time as if it freed its reservation's bytes again."""
+    org = _new_org(mdb)
+    now = datetime.now(UTC)
+    rid = uuid.uuid4()
+    with mdb() as db:
+        db.add_all(
+            [
+                _row(org, now - timedelta(hours=20), nbytes=60, rid=rid),
+                _row(org, now - timedelta(hours=19), requests=0, nbytes=-10, rid=rid),
+                _row(org, now - timedelta(hours=10), nbytes=30),
+            ]
+        )
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_bytes=100, host_interval=0.000001), mdb, clock=lambda: now
+    )
+    # Use 80; 80 more needs 60 freed: the 50 net of the oldest is not enough,
+    # so both reservations must leave (at +14 h), not the release row (+5 h).
+    r = _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), f"f-{org}.test", 80),
+        "org_bytes",
+    )
+    assert abs(r.resets_at - (now + timedelta(hours=14))) < timedelta(seconds=1)
