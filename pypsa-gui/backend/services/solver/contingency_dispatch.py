@@ -96,6 +96,15 @@ class Scenario:
         return {x for c, x in self.outaged if c == component}
 
 
+def _is_pair(e) -> bool:
+    """A (component, name) pair of text: the only outaged entry that can name a network element."""
+    return (
+        isinstance(e, (tuple, list))
+        and len(e) == 2
+        and all(isinstance(y, str) for y in e)
+    )
+
+
 def _positive(x) -> bool:
     return (
         isinstance(x, numbers.Real)
@@ -179,7 +188,7 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
         if not s.outaged:
             out.append(f"{label}.outaged: nothing is outaged")
         for entry in s.outaged or ():
-            if not (isinstance(entry, (tuple, list)) and len(entry) == 2):
+            if not _is_pair(entry):
                 out.append(f"{label}.outaged: {entry} is not a (component, name) pair")
                 continue
             comp, name = entry
@@ -232,11 +241,7 @@ def stage2_variables(n, snapshots, scenarios, *, base=None) -> int:
     base = base if base is not None else {k: set(v) for k, v in participants(n).items()}
     per = 0
     for s in scenarios:
-        outaged = {
-            tuple(e)
-            for e in (s.outaged or ())
-            if isinstance(e, (tuple, list)) and len(e) == 2
-        }
+        outaged = {tuple(e) for e in (s.outaged or ()) if _is_pair(e)}
         per += 1 + sum(
             1 for comp, names in base.items() for x in names if (comp, x) not in outaged
         )
@@ -648,13 +653,7 @@ def _check_raw(i, e) -> None:
             )
     out = e.get("outaged")
     if out is not None and not (
-        isinstance(out, (list, tuple))
-        and all(
-            isinstance(x, (list, tuple))
-            and len(x) == 2
-            and all(isinstance(y, str) for y in x)
-            for x in out
-        )
+        isinstance(out, (list, tuple)) and all(_is_pair(x) for x in out)
     ):
         raise ContingencyDispatchError(
             f"contingency_scenarios[{i}].outaged: must be a list of [component, name] pairs"

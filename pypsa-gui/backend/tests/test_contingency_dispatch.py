@@ -1038,7 +1038,13 @@ def test_a_malformed_outaged_entry_is_refused_and_not_counted():
     a bare number or None never raises a TypeError (Scenarios reach it directly, not only through
     ``_check_raw``; GK A (63) F1); the entry itself is refused by name."""
     bad = Scenario(
-        "x", "grid_loss", (("Link", "import", "extra"), "ab", 7, None), 1.0, 1.0
+        "x",
+        "grid_loss",
+        # (["Link"],) is hashed without the length check (GK A (64) F1b); (["Link"], "import") has the
+        # pair's length but a list where text belongs, so it is hashed without the text check
+        (("Link", "import", "extra"), "ab", 7, None, (["Link"],), (["Link"], "import")),
+        1.0,
+        1.0,
     )
     n = _site()
     assert (
