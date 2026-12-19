@@ -297,6 +297,14 @@ def _tools_payload(turn_ctx=None, *, stage_only: bool = False) -> list[dict[str,
             t for t in tools
             if not t["name"].startswith("gridspine_") or t["name"] in _GRIDSPINE_ALWAYS
         ]
+    # SCU 05 L4 P4: live_fetch_tariff only while every live-fetch key is on for the
+    # chat's org (any read error is off), so discovery, the tool count and the
+    # offer agree; the loop's `_offer_live_fetch` checks again at each offer.
+    if any(t["name"] == "live_fetch_tariff" for t in tools):
+        from services.library import live_fetch_tool
+
+        if not live_fetch_tool.offered():
+            tools = [t for t in tools if t["name"] != "live_fetch_tariff"]
     return tools
 
 

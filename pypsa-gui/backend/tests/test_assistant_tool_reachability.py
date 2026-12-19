@@ -40,9 +40,11 @@ def test_every_discovered_eligible_tool_can_be_offered_on_the_next_model_request
         assert item['required'] == tool['input_schema']['required']
         assert item['safety_tier'] == safety_tier_for(tool['name'])
         # Stage-only tools are offered only inside a harness run's own turns.
+        # Live fetch is off unless every key is on (SCU 05 L4 P4); this fixture
+        # turns none on, so it is neither eligible nor offered.
         eligible = tool['name'] not in STAGE_ONLY_TOOLS and (
             kind == 'planning_dynamics' or not tool['name'].startswith('gridspine_')
-            or tool['name'] == 'gridspine_create_study')
+            or tool['name'] == 'gridspine_create_study') and tool['name'] != 'live_fetch_tariff'
         assert item['eligible_for_project'] is eligible, tool['name']
         chat_tools.use_toolset('all')
         provider = FakeProvider([{
