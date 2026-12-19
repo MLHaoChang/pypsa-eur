@@ -8,8 +8,9 @@ proxy, §7) with TLS always verified against the hostname. HTTP/1.1 is framed
 by h11 over the stdlib socket and ssl: no ambient proxy, CA or netrc setting
 is ever read. Redirects are followed by hand (§5); bodies are streamed,
 counted and decoded here (§6). The kill switches are re-read at K1–K6 (§2).
-No chat tool calls this yet (PR4c), and PR4c wires nothing to a caller until
-the budgets (PR4b2) have merged (GK B (104) B0).
+The §10 budgets (`live_fetch_budget`) are reserved once per fetch (turn and
+chat) and once per hop (org requests and bytes, host rate) before the socket,
+then settled. No chat tool calls this yet (PR4c, GK B (104) B0).
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from urllib.parse import urljoin, urlsplit
 import certifi
 import h11
 
+from services.library import live_fetch_budget as budgets
 from services.library import live_fetch_ledger as ledger
 from services.library import live_fetch_policy as policy
 from services.library import live_parse
@@ -231,6 +233,7 @@ class Fetcher:
         limits: Limits | None = None,
         facts: policy.ProcessFacts | None = None,
         clock: Callable[[], float] = time.monotonic,
+        budget: budgets.Budget | None = None,
     ):
         self.ctx = ctx
         self.env = dict(os.environ if env is None else env)
@@ -239,6 +242,10 @@ class Fetcher:
         self.resolver, self.dialer, self.clock = resolver, dialer, clock
         self.limits = limits or Limits.from_env(self.env)
         concurrency(self.env)  # a bad cap refuses to start, like a bad limit
+        # §10: caps from server config only; a bad one refuses to start too.
+        self.budget = budget or budgets.Budget(
+            budgets.Caps.from_env(self.env), sessions
+        )
         self.facts = facts or policy.process_facts()
         self.proxy = self.env.get(PROXY_ENV, "").strip() or None
         self._proxy_target = _proxy_target(self.proxy) if self.proxy else None
@@ -342,6 +349,10 @@ class Fetcher:
             url = policy.build_url(host, template_id, params)
         except Refused as refusal:
             self._refuse(refusal, 0, None, template_id=template_id)
+        try:  # §10: the turn and chat budgets, once per confirmed fetch
+            self.budget.reserve_fetch(self.ctx)
+        except Refused as refusal:
+            self._refuse(refusal, 0, url, template_id=template_id)
         doc = self._document(url, template_id, params)
         self._page = True
         return doc
@@ -449,6 +460,12 @@ class Fetcher:
         except Refused as refusal:
             self._refuse(refusal, hop, valid.url, resolved_ips=addresses, **base)
         self._check("K3", hop, valid.url)
+        # §10: every hop reserves one org request, its byte cap and the host's
+        # rate slot before the attempt row and the socket; refused, it stops here.
+        try:
+            reservation = self.budget.reserve_hop(self.ctx, name, self._byte_cap())
+        except Refused as refusal:
+            self._refuse(refusal, hop, valid.url, resolved_ips=addresses, **base)
         # The dial gets the parsed, checked address, never the resolver's text.
         pinned = None if self.proxy else ipaddress.ip_address(addresses[0])
         base.update(
@@ -482,6 +499,10 @@ class Fetcher:
             self._refuse(refusal, hop, valid.url, attempt_id=attempt, **base)
         except Exception as exc:  # every attempt gets its outcome row (§8, B5)
             self._refuse(_wire_refusal(exc), hop, valid.url, attempt_id=attempt, **base)
+        # §10 settle: a refused or cut hop keeps its whole reservation counted.
+        self._settle(
+            reservation, 0 if isinstance(result, _Redirect) else len(result[3])
+        )
         ms = int((self.clock() - started) * 1000)
         try:
             if isinstance(result, _Redirect):
@@ -532,6 +553,17 @@ class Fetcher:
             attempt,
             hop,
         )
+
+    def _byte_cap(self) -> int:
+        """The bytes this hop may read (§6), which it reserves (§10)."""
+        return max(0, min(self.limits.doc_bytes, self.limits.fetch_bytes - self._bytes))
+
+    def _settle(self, reservation: budgets.Reservation, used: int) -> None:
+        """Release the unused bytes; a failed release only over-counts."""
+        try:
+            self.budget.release(reservation, used)
+        except Refused:
+            logger.warning("live fetch budget release failed; the hop stays counted")
 
     # -- the wire ---------------------------------------------------------------
 
@@ -693,7 +725,7 @@ class Fetcher:
         ctype, charset = _content_type(types[0]) if len(types) == 1 else ("", None)
         if ctype not in CONTENT_TYPES:
             raise Refused(CONTENT_TYPE, "content type not allowed")
-        cap = min(self.limits.doc_bytes, self.limits.fetch_bytes - self._bytes)
+        cap = self._byte_cap()
         if lengths and int(lengths[0]) > cap:
             raise Refused(TOO_LARGE, "Content-Length over the cap")
         body = self._body(conn, sock, deadline, cap, tokens == [b"gzip"])

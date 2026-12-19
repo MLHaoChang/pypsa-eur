@@ -64,3 +64,21 @@ The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_<NAME>`:
 | `CONCURRENCY` | 4 per process |
 
 The model never sets them. Every value must be a positive finite number, `REDIRECTS` is at most 3, and `DOC_BYTES` is at most the parser's smallest input cap (10 MB); the fetch core refuses to start otherwise.
+
+## Budgets and rate limits
+
+The server environment sets these, as `PYPSA_GUI_LIVE_FETCH_BUDGET_<NAME>` (security plan §10):
+
+| Name | Default | Scope |
+|---|---|---|
+| `TURN` | 1 fetch | a chat turn |
+| `CHAT` | 10 fetches | a chat session |
+| `ORG_REQUESTS` | 200 requests | an org, rolling 24 h (each hop and attachment counts) |
+| `ORG_BYTES` | 250 MB decoded | an org, rolling 24 h |
+| `HOST_INTERVAL` | 2 s | one request per host per interval, across the deployment |
+
+The model never sets them, and the fetch core refuses to start on a value that is not a positive number (the four counts are whole numbers). An org can lower its own org caps (`live_fetch_org_budget`; the route comes with PR4c) but never raise them above these. Every hop reserves one request and its byte cap before its socket opens, and releases the unused bytes after; a refused or cut hop keeps its whole reservation. The use is stored in the append-only `live_fetch_usage` table, so it holds across workers and restarts. A refusal is `live_fetch_budget_exhausted` or, for the host rate, `live_fetch_rate_limited`; it names the budget and when it resets, and writes an audit row. If the budget state cannot be read, the fetch is refused.
+
+## Append-only tables and retention
+
+Migration 0018 adds database triggers: `live_fetch_audit` refuses every `UPDATE` and `DELETE` (and `TRUNCATE` on Postgres); `live_fetch_usage` refuses every `UPDATE`, and a `DELETE` of a row younger than 48 h. The budget prunes org and host usage rows older than 48 h itself. Nothing prunes the audit table. Retention pruning of `live_fetch_audit` is an explicit operator step: in a maintenance window, as the database owner, drop the trigger (`live_fetch_audit_no_delete` on SQLite, `live_fetch_audit_append_only` on Postgres), delete the rows past the deployment's audit retention, and re-create the trigger from migration 0018. On Postgres a separate application role without `TRIGGER` and ownership rights keeps the app itself from doing this.

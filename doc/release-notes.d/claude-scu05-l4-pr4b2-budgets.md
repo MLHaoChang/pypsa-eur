@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Live fetch (L4) gets server-side budgets and rate limits: per turn, per chat, per org rolling 24 h requests and bytes, and one request per host per 2 s, stored in the database (migration 0018) with a reservation per hop. The live-fetch audit and usage tables are now append-only at the database level. Nothing calls the fetch core yet.

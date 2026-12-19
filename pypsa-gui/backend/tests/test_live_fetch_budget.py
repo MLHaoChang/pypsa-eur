@@ -1,0 +1,641 @@
+"""SCU 05 L4 PR4b2: the §10 budgets and rate limits, and the append-only guard.
+
+Security plan §10 and §11 rows T-BUD-01..07
+(`.scratch/site-commercial-ux/l4-live-fetch-security-plan.md`); security
+review of #2901, finding (4). No real network: the fetches run against the
+PR4b1 TLS fixture server through the stub resolver and the dial seam.
+
+The shared test database keeps every usage row, so each test makes its own
+org, and the host-rate tests use host keys nobody else uses.
+"""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine, delete, select, text, update
+from sqlalchemy.orm import sessionmaker
+
+from db.models import LiveFetchAudit, LiveFetchOrgBudget, LiveFetchUsage, Organization
+from services.library import live_fetch_budget as budgets
+from services.library import live_fetch_ledger as ledger
+from services.library.live_fetch_policy import Refused
+from tests import _live_fetch_fixture as _fx
+from tests._live_fetch_fixture import (
+    AUDIT_KEY,
+    PERMISSIVE_BUDGET,
+    page_target,
+    redirect,
+    response,
+)
+from tests.test_live_fetch_policy import REG, TSO
+
+pki, server, net, live = _fx.pki, _fx.server, _fx.net, _fx.live
+
+PAGE = ("fixture-regulator", "grid-tariff", {"year": 2026, "grid": "lv"})
+MB = 1024 * 1024
+
+
+def _new_org(sessions) -> uuid.UUID:
+    org_id = uuid.uuid4()
+    with sessions() as db:
+        db.add(
+            Organization(id=org_id, name=f"bud-{org_id}", created_at=datetime.now(UTC))
+        )
+        db.commit()
+    return org_id
+
+
+@pytest.fixture
+def bud(live):
+    """`live`, but on a fresh org and fresh chat and turn ids, with the
+    deployment's default caps except the host interval (other tests hit the
+    same fixture hosts)."""
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    ctx = ledger.Context(
+        org, live["ctx"].user_id, None, f"chat-{org}", f"turn-{org}", "call-1"
+    )
+    ledger.set_org_enabled(org, True, sessions)
+    ledger.save_org_hosts(
+        ctx, live["allow"].hosts, live["allow"], AUDIT_KEY.encode(), sessions
+    )
+    env = {k: v for k, v in live["env"].items() if k not in PERMISSIVE_BUDGET}
+    env["PYPSA_GUI_LIVE_FETCH_BUDGET_HOST_INTERVAL"] = "0.000001"
+    return {**live, "ctx": ctx, "org": org, "env": env}
+
+
+def _fetcher(b, net, *, turn=None, env=None, **kw):
+    ctx = (
+        b["ctx"]
+        if turn is None
+        else ledger.Context(
+            b["org"], b["ctx"].user_id, None, b["ctx"].chat_session_id, turn, "call-1"
+        )
+    )
+    return _fx.fetcher({**b, "ctx": ctx}, net, env={**b["env"], **(env or {})}, **kw)
+
+
+def _audit(b, **where):
+    return _fx.rows(b, **where)
+
+
+def _usage(sessions, org):
+    with sessions() as db:
+        found = db.scalars(
+            select(LiveFetchUsage).where(LiveFetchUsage.org_id == org)
+        ).all()
+        db.expunge_all()
+    return list(found)
+
+
+def _org_sum(sessions, org):
+    rows = [r for r in _usage(sessions, org) if r.scope == "org"]
+    return sum(r.requests for r in rows), sum(r.bytes for r in rows)
+
+
+def _budget_refusal(call, budget, reason=budgets.BUDGET_EXHAUSTED):
+    with pytest.raises(Refused) as info:
+        call()
+    assert info.value.reason == reason, info.value
+    assert isinstance(info.value, budgets.BudgetRefused)
+    assert info.value.budget == budget
+    assert f"{budget} budget; resets " in str(info.value)
+    return info.value
+
+
+# --- T-BUD-01 / 02: turn and chat --------------------------------------------------
+
+
+def test_t_bud_01_turn_budget(bud, net, server):
+    server.route(REG, page_target(), response())
+    _fetcher(bud, net).fetch_page(*PAGE)
+    dialled = len(net.dialled)
+    refusal = _budget_refusal(lambda: _fetcher(bud, net).fetch_page(*PAGE), "turn")
+    assert refusal.resets_at is None and "resets on the next turn" in str(refusal)
+    assert len(net.dialled) == dialled  # no socket
+    row = _audit(bud, reason=budgets.BUDGET_EXHAUSTED)[-1]
+    assert (row.decision, row.hop) == ("refused", 0)
+    assert "turn budget" in row.detail
+    # A new turn in the same chat may fetch again.
+    _fetcher(bud, net, turn=f"turn2-{bud['org']}").fetch_page(*PAGE)
+
+
+def test_t_bud_02_chat_budget(bud, net, server):
+    server.route(REG, page_target(), response())
+    env = {"PYPSA_GUI_LIVE_FETCH_BUDGET_CHAT": "2"}
+    for n in range(2):
+        _fetcher(bud, net, turn=f"t{n}-{bud['org']}", env=env).fetch_page(*PAGE)
+    dialled = len(net.dialled)
+    refusal = _budget_refusal(
+        lambda: _fetcher(bud, net, turn=f"t9-{bud['org']}", env=env).fetch_page(*PAGE),
+        "chat",
+    )
+    assert "resets in a new chat" in str(refusal)
+    assert len(net.dialled) == dialled
+    assert "chat budget" in _audit(bud, reason=budgets.BUDGET_EXHAUSTED)[-1].detail
+
+
+def test_turn_and_chat_ids_are_required(bud, net, server):
+    """A fetch with no turn or chat id is refused (fail closed)."""
+    b = {**bud, "ctx": ledger.Context(bud["org"], bud["ctx"].user_id, None, None, None)}
+    _budget_refusal(
+        lambda: _fx.fetcher(b, net, env=bud["env"]).fetch_page(*PAGE),
+        "state_unreadable",
+    )
+    assert net.dialled == []
+
+
+# --- T-BUD-03 / 04: org requests and bytes, per hop --------------------------------
+
+
+def test_t_bud_03_org_requests_run_out_at_a_redirect_hop(bud, net, server):
+    server.route(REG, page_target(), redirect(f"https://{TSO}/files/b.pdf"))
+    server.route(TSO, "/files/b.pdf", response())
+    env = {"PYPSA_GUI_LIVE_FETCH_BUDGET_ORG_REQUESTS": "1"}
+    refusal = _budget_refusal(
+        lambda: _fetcher(bud, net, env=env).fetch_page(*PAGE), "org_requests"
+    )
+    assert refusal.resets_at is not None
+    assert len(net.dialled) == 1  # the first hop only; the redirect hop never connects
+    assert [r.hop for r in _audit(bud, decision="attempt")] == [0]
+    refused = _audit(bud, reason=budgets.BUDGET_EXHAUSTED)
+    assert [r.hop for r in refused] == [1]
+    assert (
+        _org_sum(bud["sessions"], bud["org"])[0] == 1
+    )  # the earlier hop stays counted
+
+
+def test_t_bud_04_org_bytes_run_out_at_an_attachment(bud, net, server):
+    server.route(REG, page_target(), response())
+    server.route(TSO, "/files/a.pdf", response())
+    limits = _fx.lf.Limits(
+        connect_timeout=1, read_timeout=1, doc_wall=3, fetch_wall=6, doc_bytes=4 * MB
+    )
+    env = {"PYPSA_GUI_LIVE_FETCH_BUDGET_ORG_BYTES": str(4 * MB + 1)}
+    f = _fetcher(bud, net, env=env, limits=limits)
+    doc = f.fetch_page(*PAGE)
+    # The page reserved 4 MB and released all but what it read.
+    assert _org_sum(bud["sessions"], bud["org"]) == (1, len(doc.body))
+    dialled = len(net.dialled)
+    _budget_refusal(
+        lambda: f.fetch_attachment(f"https://{TSO}/files/a.pdf"), "org_bytes"
+    )
+    assert len(net.dialled) == dialled  # the attachment was not requested
+    assert _audit(bud, reason=budgets.BUDGET_EXHAUSTED)[-1].host == TSO
+
+
+def test_a_failed_hop_keeps_its_whole_reservation(bud, net, server):
+    """Refused and cut fetches still count; nothing is released for them."""
+    server.route(REG, page_target(), response(b"not a pdf at all"))
+    with pytest.raises(Refused):
+        _fetcher(bud, net).fetch_page(*PAGE)
+    requests, nbytes = _org_sum(bud["sessions"], bud["org"])
+    assert requests == 1 and nbytes == _fx.lf.Limits().doc_bytes
+
+
+# --- T-BUD-05: two parallel reservations never overrun --------------------------
+
+
+@pytest.mark.parametrize("round_", range(5))
+def test_t_bud_05_parallel_reservations_never_overrun(live, round_):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    ctx = ledger.Context(org, None, None, "c", "t")
+    caps = budgets.Caps(org_bytes=15, host_interval=0.000001)
+    barrier = threading.Barrier(2)
+    outcomes: list = []
+
+    def run(n):
+        b = budgets.Budget(caps, sessions)
+        barrier.wait()
+        try:
+            outcomes.append(b.reserve_hop(ctx, f"par-{org}-{n}.test", 10))
+        except Refused as refusal:
+            outcomes.append(refusal)
+
+    threads = [threading.Thread(target=run, args=(n,)) for n in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    granted = [o for o in outcomes if isinstance(o, budgets.Reservation)]
+    refused = [o for o in outcomes if isinstance(o, Refused)]
+    assert len(granted) == 1 and len(refused) == 1
+    assert refused[0].budget == "org_bytes"  # serialised, not a lock error
+    assert _org_sum(sessions, org) == (1, 10)
+
+
+# --- T-BUD-06: per-host rate ------------------------------------------------------
+
+
+def test_t_bud_06_host_rate(bud, net, server):
+    server.route(REG, page_target(), response())
+    _fetcher(bud, net, turn=f"a-{bud['org']}").fetch_page(*PAGE)
+    dialled = len(net.dialled)
+    env = {"PYPSA_GUI_LIVE_FETCH_BUDGET_HOST_INTERVAL": "30"}
+    refusal = _budget_refusal(
+        lambda: _fetcher(bud, net, turn=f"b-{bud['org']}", env=env).fetch_page(*PAGE),
+        "host_rate",
+        budgets.RATE_LIMITED,
+    )
+    assert refusal.resets_at > datetime.now(UTC)
+    assert len(net.dialled) == dialled
+    row = _audit(bud, reason=budgets.RATE_LIMITED)[-1]
+    assert row.host == REG and "host_rate budget" in row.detail
+
+
+def test_host_rate_is_deployment_wide_and_keyed_by_host(live):
+    sessions = live["sessions"]
+    a, b = _new_org(sessions), _new_org(sessions)
+    host = f"rate-{a}.test"
+    clock = [datetime.now(UTC)]
+    budget = budgets.Budget(
+        budgets.Caps(host_interval=2.0), sessions, clock=lambda: clock[0]
+    )
+    budget.reserve_hop(ledger.Context(a, None), host, 0)
+    refusal = _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(b, None), host, 0),
+        "host_rate",
+        budgets.RATE_LIMITED,
+    )
+    assert refusal.resets_at == clock[0] + timedelta(seconds=2)
+    budget.reserve_hop(ledger.Context(b, None), f"other-{host}", 0)  # another host
+    clock[0] += timedelta(seconds=2.001)
+    budget.reserve_hop(ledger.Context(b, None), host, 0)
+
+
+# --- T-BUD-07: the rolling window and pruning --------------------------------------
+
+
+def _row(org, created_at, requests=1, nbytes=0, scope="org", key=None, rid=None):
+    return LiveFetchUsage(
+        id=uuid.uuid4(),
+        created_at=created_at,
+        org_id=org,
+        scope=scope,
+        scope_key=key or str(org),
+        reservation_id=rid or uuid.uuid4(),
+        requests=requests,
+        bytes=nbytes,
+    )
+
+
+def test_t_bud_07_window_and_pruning(live):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    now = datetime.now(UTC)
+    with sessions() as db:
+        db.add_all(
+            [
+                _row(org, now - timedelta(hours=24, seconds=1), requests=2),
+                _row(org, now - timedelta(hours=48, seconds=1)),
+                _row(
+                    org,
+                    now - timedelta(hours=48, seconds=1),
+                    scope="turn",
+                    key="old-turn",
+                ),
+                _row(org, now - timedelta(hours=47)),
+            ]
+        )
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_requests=1, host_interval=0.000001), sessions
+    )
+    # The 47 h row is outside the window, so one more request still fits.
+    budget.reserve_hop(ledger.Context(org, None), f"w-{org}.test", 0)
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), f"w2-{org}.test", 0),
+        "org_requests",
+    )
+    ages = sorted(
+        (now - budgets._utc(r.created_at), r.scope) for r in _usage(sessions, org)
+    )
+    # The org row over 48 h is pruned; the 24 h and 47 h rows stay; turn rows are never pruned.
+    assert [s for _, s in ages].count("turn") == 1
+    assert not any(age > timedelta(hours=48) and s == "org" for age, s in ages)
+    assert sum(1 for age, s in ages if s == "org" and age > timedelta(hours=24)) == 2
+
+
+def test_resets_at_is_when_the_oldest_counting_reservation_leaves(live):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    now = datetime.now(UTC)
+    with sessions() as db:
+        db.add(_row(org, now - timedelta(hours=20)))
+        db.commit()
+    budget = budgets.Budget(budgets.Caps(org_requests=1), sessions, clock=lambda: now)
+    refusal = _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), f"r-{org}.test", 0),
+        "org_requests",
+    )
+    assert abs(refusal.resets_at - (now + timedelta(hours=4))) < timedelta(seconds=1)
+
+
+def test_a_release_whose_reservation_left_the_window_does_not_count(live):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    now = datetime.now(UTC)
+    rid = uuid.uuid4()
+    with sessions() as db:
+        db.add(_row(org, now - timedelta(hours=25), nbytes=100, rid=rid))
+        db.add(_row(org, now - timedelta(hours=23), requests=0, nbytes=-90, rid=rid))
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_bytes=100, host_interval=0.000001), sessions
+    )
+    budget.reserve_hop(
+        ledger.Context(org, None), f"x-{org}.test", 100
+    )  # -90 is not credit
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), f"y-{org}.test", 1),
+        "org_bytes",
+    )
+
+
+# --- release, caps, failure ------------------------------------------------------
+
+
+def test_release_is_bounded_by_the_reservation(live):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    budget = budgets.Budget(budgets.Caps(host_interval=0.000001), sessions)
+    res = budget.reserve_hop(ledger.Context(org, None), f"rel-{org}.test", 100)
+    assert budget.release(res, 30) == 70
+    assert budget.release(res, 30) == 0  # already settled
+    assert budget.release(res, 0) == 30  # never below zero held
+    assert budget.release(res, 0) == 0
+    forged = budgets.Reservation(res.id, org, 10**9)
+    assert budget.release(forged, 0) == 0
+    assert _org_sum(sessions, org) == (1, 0)
+    with pytest.raises(ValueError):
+        budget.release(res, -1)
+
+
+def test_release_never_goes_below_what_was_used(live):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    budget = budgets.Budget(budgets.Caps(host_interval=0.000001), sessions)
+    res = budget.reserve_hop(ledger.Context(org, None), f"rel2-{org}.test", 100)
+    assert budget.release(budgets.Reservation(res.id, org, 40), 10) == 30
+    assert _org_sum(sessions, org) == (1, 70)
+    assert budget.release(res, 200) == 0  # used over the reservation releases nothing
+    assert _org_sum(sessions, org) == (1, 70)
+
+
+def test_org_caps_only_lower_the_deployment_caps(live):
+    sessions = live["sessions"]
+    org = _new_org(sessions)
+    caps = budgets.Caps(org_requests=5, org_bytes=1000, host_interval=0.000001)
+    with pytest.raises(ValueError):
+        budgets.set_org_caps(org, 6, None, caps, sessions)
+    with pytest.raises(ValueError):
+        budgets.set_org_caps(org, None, 1001, caps, sessions)
+    for bad in (0, -1, True, 1.5):
+        with pytest.raises(ValueError):
+            budgets.set_org_caps(org, bad, None, caps, sessions)
+    budgets.set_org_caps(org, 1, 5, caps, sessions)
+    budget = budgets.Budget(caps, sessions)
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), f"c-{org}.test", 6),
+        "org_bytes",
+    )
+    budget.reserve_hop(ledger.Context(org, None), f"c-{org}.test", 5)
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), f"d-{org}.test", 0),
+        "org_requests",
+    )
+    budgets.set_org_caps(org, None, None, caps, sessions)
+    budget.reserve_hop(ledger.Context(org, None), f"e-{org}.test", 0)
+    with sessions() as db:
+        assert db.get(LiveFetchOrgBudget, org).max_requests is None
+
+
+def test_caps_come_from_server_env_only():
+    assert budgets.Caps.from_env({}) == budgets.Caps(1, 10, 200, 250 * MB, 2.0)
+    caps = budgets.Caps.from_env(
+        {
+            "PYPSA_GUI_LIVE_FETCH_BUDGET_TURN": "2",
+            "PYPSA_GUI_LIVE_FETCH_BUDGET_CHAT": "3",
+            "PYPSA_GUI_LIVE_FETCH_BUDGET_ORG_REQUESTS": "4",
+            "PYPSA_GUI_LIVE_FETCH_BUDGET_ORG_BYTES": "5",
+            "PYPSA_GUI_LIVE_FETCH_BUDGET_HOST_INTERVAL": "0.5",
+        }
+    )
+    assert caps == budgets.Caps(2, 3, 4, 5, 0.5)
+    for name, bad in [
+        ("TURN", "0"),
+        ("CHAT", "-1"),
+        ("ORG_BYTES", "1.5"),
+        ("HOST_INTERVAL", "nan"),
+        ("HOST_INTERVAL", "0"),
+    ]:
+        with pytest.raises(ValueError):
+            budgets.Caps.from_env({f"PYPSA_GUI_LIVE_FETCH_BUDGET_{name}": bad})
+    with pytest.raises(ValueError):
+        budgets.Caps(turn=True)
+
+
+def test_a_bad_cap_refuses_to_start(live, net):
+    with pytest.raises(ValueError):
+        _fx.fetcher(
+            live, net, env={**live["env"], "PYPSA_GUI_LIVE_FETCH_BUDGET_TURN": "0"}
+        )
+
+
+def test_unreadable_budget_state_refuses(bud, net, server):
+    class Broken(budgets.Budget):
+        def _locked(self, org_id, host=None):
+            raise RuntimeError("database is locked")
+
+    server.route(REG, page_target(), response())
+    broken = Broken(budgets.Caps(), bud["sessions"])
+    _budget_refusal(
+        lambda: _fetcher(bud, net, budget=broken).fetch_page(*PAGE), "state_unreadable"
+    )
+    assert net.dialled == []
+    assert "state_unreadable" in _audit(bud, reason=budgets.BUDGET_EXHAUSTED)[-1].detail
+    _budget_refusal(
+        lambda: broken.reserve_hop(bud["ctx"], "h.test", 0), "state_unreadable"
+    )
+    _budget_refusal(
+        lambda: broken.reserve_hop(ledger.Context(None, None), "h.test", 0),
+        "state_unreadable",
+    )
+    _budget_refusal(lambda: broken.reserve_hop(bud["ctx"], "", 0), "state_unreadable")
+    _budget_refusal(
+        lambda: broken.reserve_hop(bud["ctx"], "h.test", -1), "state_unreadable"
+    )
+
+
+def test_an_unknown_org_refuses(live):
+    budget = budgets.Budget(budgets.Caps(), live["sessions"])
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(uuid.uuid4(), None), "u.test", 0),
+        "state_unreadable",
+    )
+
+
+def test_a_failed_release_keeps_the_result(bud, net, server):
+    class NoRelease(budgets.Budget):
+        def release(self, reservation, used):
+            raise budgets.BudgetRefused("state_unreadable")
+
+    server.route(REG, page_target(), response())
+    nr = NoRelease(budgets.Caps.from_env(bud["env"]), bud["sessions"])
+    doc = _fetcher(bud, net, budget=nr).fetch_page(*PAGE)
+    assert doc.body == _fx.PDF
+    assert _org_sum(bud["sessions"], bud["org"]) == (1, _fx.lf.Limits().doc_bytes)
+
+
+def test_budget_refused_names_its_budget():
+    when = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
+    r = budgets.BudgetRefused("org_bytes", when)
+    assert r.reason == budgets.BUDGET_EXHAUSTED and r.decision == "refused"
+    assert r.detail == "org_bytes budget; resets 2026-12-20T10:00:00Z"
+    assert budgets.BudgetRefused("host_rate", when).reason == budgets.RATE_LIMITED
+    assert budgets.BudgetRefused("state_unreadable").detail.endswith("resets unknown")
+    with pytest.raises(ValueError):
+        budgets.BudgetRefused("model_says_so")
+
+
+# --- finding (4): the database-level append-only guard -------------------------------
+
+
+@pytest.fixture
+def migrated(tmp_path):
+    """A SQLite database built by the real migration chain (the triggers are
+    in 0018, not in the models)."""
+    import local_bootstrap
+    from alembic import command
+
+    url = f"sqlite+pysqlite:///{(tmp_path / 'guard.db').as_posix()}"
+    command.upgrade(local_bootstrap._alembic_config(url), "head")
+    engine = create_engine(url)
+    sessions = sessionmaker(bind=engine)
+    org = _new_org(sessions)
+    yield engine, sessions, org
+    engine.dispose()
+
+
+def _audit_row(org):
+    return LiveFetchAudit(
+        id=uuid.uuid4(),
+        attempt_id=uuid.uuid4(),
+        created_at=datetime.now(UTC) - timedelta(days=400),
+        org_id=org,
+        egress_mode="direct",
+        hop=0,
+        decision="refused",
+    )
+
+
+def test_finding_4_audit_rows_cannot_be_updated_or_deleted(migrated):
+    engine, sessions, org = migrated
+    row = _audit_row(org)
+    row_id = row.id
+    with sessions() as db:
+        db.add(row)
+        db.commit()
+    for stmt in (
+        update(LiveFetchAudit).where(LiveFetchAudit.id == row_id).values(reason="x"),
+        delete(LiveFetchAudit).where(LiveFetchAudit.id == row_id),
+    ):
+        with pytest.raises(Exception, match="append-only"):
+            with sessions() as db:
+                db.execute(stmt)
+                db.commit()
+    with pytest.raises(Exception, match="append-only"):
+        with sessions() as db:
+            db.get(LiveFetchAudit, row_id).reason = "x"
+            db.commit()
+    with pytest.raises(Exception, match="append-only"):
+        with sessions() as db:
+            db.delete(db.get(LiveFetchAudit, row_id))
+            db.commit()
+    for raw in (
+        "UPDATE live_fetch_audit SET reason = 'x'",
+        "DELETE FROM live_fetch_audit",
+    ):
+        with pytest.raises(Exception, match="append-only"):
+            with engine.begin() as conn:
+                conn.exec_driver_sql(raw)
+    with sessions() as db:
+        assert db.get(LiveFetchAudit, row_id).reason is None
+
+
+def test_finding_4_usage_rows_are_append_only_until_48_hours(migrated):
+    engine, sessions, org = migrated
+    now = datetime.now(UTC)
+    young, old = (
+        _row(org, now - timedelta(hours=47)),
+        _row(org, now - timedelta(hours=49)),
+    )
+    young_id, old_id = young.id, old.id
+    with sessions() as db:
+        db.add_all([young, old])
+        db.commit()
+    with pytest.raises(Exception, match="append-only"):
+        with engine.begin() as conn:
+            conn.exec_driver_sql("UPDATE live_fetch_usage SET requests = 0")
+    with pytest.raises(Exception, match="append-only"):
+        with sessions() as db:
+            db.get(LiveFetchUsage, old_id).bytes = -1
+            db.commit()
+    with pytest.raises(Exception, match="only after 48 h"):
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM live_fetch_usage WHERE id = :i"), {"i": young_id.hex}
+            )
+    with pytest.raises(Exception, match="only after 48 h"):
+        with sessions() as db:
+            db.delete(db.get(LiveFetchUsage, young_id))
+            db.commit()
+    # The budget's own pruning runs under the trigger and removes only the old row.
+    budget = budgets.Budget(budgets.Caps(host_interval=0.000001), sessions)
+    budget.reserve_hop(ledger.Context(org, None), "g.test", 0)
+    ids = {r.id for r in _usage(sessions, org)}
+    assert young_id in ids and old_id not in ids
+
+
+def test_finding_4_budget_works_on_the_migrated_schema(migrated):
+    """The 0018 tables match the models: reserve, release and refuse there."""
+    _engine, sessions, org = migrated
+    budget = budgets.Budget(
+        budgets.Caps(org_requests=1, host_interval=0.000001), sessions
+    )
+    res = budget.reserve_hop(ledger.Context(org, None), "m.test", 50)
+    assert budget.release(res, 20) == 30
+    _budget_refusal(
+        lambda: budget.reserve_hop(ledger.Context(org, None), "n.test", 0),
+        "org_requests",
+    )
+    rid = budget.reserve_fetch(ledger.Context(org, None, None, "chat", "turn"))
+    assert isinstance(rid, uuid.UUID)
+
+
+def test_finding_4_downgrade_drops_the_triggers(tmp_path):
+    import local_bootstrap
+    from alembic import command
+
+    url = f"sqlite+pysqlite:///{(tmp_path / 'down.db').as_posix()}"
+    cfg = local_bootstrap._alembic_config(url)
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "0017_live_fetch")
+    engine = create_engine(url)
+    try:
+        with engine.connect() as conn:
+            names = (
+                conn.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+                )
+                .scalars()
+                .all()
+            )
+        assert not [n for n in names if n.startswith("live_fetch")]
+    finally:
+        engine.dispose()
