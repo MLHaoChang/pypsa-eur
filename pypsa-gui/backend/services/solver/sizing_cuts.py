@@ -24,6 +24,11 @@ Tags (custom columns, so the rows survive the project's .nc round-trip and enter
     and Q_dyn AS-05's dynamic STATCOM slice, each 0 where its rows are not built. PCS Mvar and Q_ss are never
     in this row.
 
+  * bess_floor (DC chain 73), one row per `cut_bess_*` floor: over the split Stores of its role group
+    (`bess_group_stores`, by `bess_roles.store_role`), sum P_k, sum e_nom_k x (e_max_pu - e_min_pu) or
+    sum (P_k + S_x,k) >= the floor: exactly what the four-stage table reads as held (`bess_held_lhs`). A floor
+    with no store in its group, above what the group's caps reach, or on a time-varying usable window is refused.
+
 The PQ cut is not a row here: it is AS-05's pq row with `pq_q_margin_mvar` added to Q_load(t). The smoothing
 floors are `SolverConfig.envelope_floors` (AS-03). No row here carries a cost, so `pcs_statcom.cost_terms`
 stays the whole PCS/STATCOM cost.
@@ -58,11 +63,19 @@ LINK_COLUMNS = ("cut_import_cap_mw", "cut_gfm_mva_min", "cut_pst_rhs_mva", "pst_
                 "pst_xr")
 #: Custom `Store` column: a grid-forming split storage.
 STORE_COLUMNS = ("gfm_capable",)
+#: DC chain 73: the BESS requirement floors per role group, on the same grid-connection Link. A tuple of their
+#: own, so a network tagged before them keeps its `sizing_cuts_tags` hash (`bess_cut_tags` hashes these).
+BESS_FLOORS = {"bess_load_p_mw": ("load_side", "power_mw"), "bess_load_e_mwh": ("load_side", "energy_mwh"),
+               "bess_load_mva": ("load_side", "inverter_mva"), "bess_gen_p_mw": ("generation_side", "power_mw"),
+               "bess_gen_e_mwh": ("generation_side", "energy_mwh"),
+               "bess_gen_mva": ("generation_side", "inverter_mva")}
+BESS_LINK_COLUMNS = tuple(f"cut_{k}" for k in BESS_FLOORS)
 #: The cuts table key each Link column holds (`services.adequacy.sizing_loop.CUT_DIRECTIONS`).
 CUT_COLUMNS = {"import_cap_mw": "cut_import_cap_mw", "gfm_mva_min": "cut_gfm_mva_min",
-               "pst_rhs_mva": "cut_pst_rhs_mva", "pq_margin_mvar": "pq_q_margin_mvar"}
+               "pst_rhs_mva": "cut_pst_rhs_mva", "pq_margin_mvar": "pq_q_margin_mvar",
+               **{k: f"cut_{k}" for k in BESS_FLOORS}}
 #: The rows `_add_rows` builds (tests drop one at a time to show each is needed).
-ROWS = ("import_cap", "gfm_floor", "pst")
+ROWS = ("import_cap", "gfm_floor", "pst", "bess_floor")
 
 
 class SizingCutsRefusal(ValueError):
@@ -139,6 +152,89 @@ def sizing_cuts_tags(n: "pypsa.Network") -> tuple[pd.DataFrame | None, pd.DataFr
     return _tagged(getattr(n, "stores", None), STORE_COLUMNS), _tagged(getattr(n, "links", None), LINK_COLUMNS)
 
 
+def bess_group_stores(n: "pypsa.Network", group: str) -> list[str]:
+    """The split Stores (a charger Link) in role group `group`, by `bess_roles.store_role`, the reader the
+    four-stage table uses (`bess_four_stage.units_from_network`). A contradicting role is refused by name."""
+    from services.adequacy.bess_four_stage import groups_of
+    from services.solver.bess_roles import store_role
+
+    if "charger" not in n.stores.columns:
+        return []
+    out = []
+    for s in n.stores.index:
+        if n.stores.at[s, "charger"] not in n.links.index:
+            continue
+        try:
+            role = store_role(n.stores, s)
+        except ValueError as exc:
+            raise SizingCutsRefusal(str(exc)) from None
+        if group in groups_of(role):
+            out.append(str(s))
+    return out
+
+
+def _window(n, s: str) -> float:
+    """The usable fraction the table reads, e_max_pu - e_min_pu (static only: a time-varying one is refused)."""
+    return float(n.stores.at[s, "e_max_pu"]) - float(n.stores.at[s, "e_min_pu"])
+
+
+def _cap(frame, name: str, attr: str) -> float:
+    """The most `attr` can reach: its fixed value, or its `_max` when extendable."""
+    ext = bool(frame.at[name, f"{attr}_extendable"])
+    return float(frame.at[name, f"{attr}_max"] if ext else frame.at[name, attr])
+
+
+def _bess_caps(n, key: str, stores: list[str]) -> float:
+    """The largest held value the group's stores can reach for floor `key`."""
+    from services.solver.pcs_statcom import STORE_COLUMNS as PCS_STORE_COLUMNS
+
+    quantity = BESS_FLOORS[key][1]
+    if quantity == "energy_mwh":
+        return sum(_cap(n.stores, s, "e_nom") * _window(n, s) for s in stores)
+    total = 0.0
+    for s in stores:
+        p = _cap(n.links, n.stores.at[s, "charger"], "p_nom")
+        r = n.stores.at[s, PCS_STORE_COLUMNS[0]] if PCS_STORE_COLUMNS[0] in n.stores.columns else np.nan
+        total += p * (1.0 + float(r)) if quantity == "inverter_mva" and pd.notna(r) else p
+    return total
+
+
+def _bess_refusals(n, link: str, tags: dict) -> None:
+    for col, value in tags.items():
+        key = col[len("cut_"):]
+        if key not in BESS_FLOORS or value <= 0:
+            continue
+        group, quantity = BESS_FLOORS[key]
+        stores = bess_group_stores(n, group)
+        if not stores:
+            raise SizingCutsRefusal(f"link {link}: {key} = {value:g} is set but no split Store is in the {group} "
+                                    "group")
+        if quantity == "energy_mwh":
+            varying = [s for s in stores for a in ("e_min_pu", "e_max_pu")
+                       if s in getattr(n.stores_t, a, pd.DataFrame()).columns]
+            if varying:
+                raise SizingCutsRefusal(f"link {link}: {key} reads a static usable window, but store(s) "
+                                        f"{', '.join(sorted(set(varying)))} have a time-varying e_min_pu/e_max_pu")
+        cap = _bess_caps(n, key, stores)
+        if cap < value - 1e-9 * max(1.0, value):
+            raise SizingCutsRefusal(f"link {link}: the {group} group's {key} floor {value:g} is above what its "
+                                    f"stores can reach, {cap:g}")
+
+
+def bess_cut_tags(n: "pypsa.Network") -> list[tuple[str, pd.DataFrame]]:
+    """What the BESS floor rows read beyond PyPSA's inputs, as `_network_input_fingerprint` hashes it: the
+    cut_bess_* columns of the one cut Link, and each split Store's role by `bess_roles.store_role` (the rows
+    group by it). Empty when no Link carries a BESS floor, so a network without one hashes as before."""
+    links = _tagged(getattr(n, "links", None), BESS_LINK_COLUMNS)
+    if links is None:
+        return []
+    from services.solver.bess_roles import store_role
+
+    stores = [s for s in n.stores.index if "charger" in n.stores.columns and n.stores.at[s, "charger"] in n.links.index]
+    roles = pd.DataFrame({"role": [store_role(n.stores, s) for s in stores]}, index=pd.Index(stores, name="Store"))
+    return [("sizing-cuts-bess/1", links), ("sizing-cuts-bess-roles/1", roles)]
+
+
 def _gfm_stores(n) -> list[str]:
     if "gfm_capable" not in n.stores.columns:
         return []
@@ -148,7 +244,8 @@ def _gfm_stores(n) -> list[str]:
 
 def _check(n: "pypsa.Network") -> tuple[str, dict] | None:
     """The cut Link and its finite tags, or None when nothing asks for a row. Refuses what the rows cannot hold."""
-    stores, links = sizing_cuts_tags(n)
+    stores, _ = sizing_cuts_tags(n)
+    links = _tagged(getattr(n, "links", None), LINK_COLUMNS + BESS_LINK_COLUMNS)
     if "pq_q_margin_mvar" in n.links.columns:
         pq = n.links[[c for c in PQ_LINK_COLUMNS if c in n.links.columns]].notna().any(axis=1) \
             if any(c in n.links.columns for c in PQ_LINK_COLUMNS) else pd.Series(False, n.links.index)
@@ -178,6 +275,7 @@ def _check(n: "pypsa.Network") -> tuple[str, dict] | None:
         for s in gfm:
             if "charger" not in n.stores.columns or n.stores.at[s, "charger"] not in n.links.index:
                 raise SizingCutsRefusal(f"store {s}: gfm_capable needs a split storage (AS-02) with a charger Link")
+    _bess_refusals(n, link, tags)
     return link, tags
 
 
@@ -233,4 +331,43 @@ def _add_rows(n, snapshots, link: str, tags: dict, emit) -> None:
         m.add_constraints(math.cos(psi) * p_res + math.sin(psi) * q_res <= tags["cut_pst_rhs_mva"],
                           name="Sizing-pst")
         rows += 3
+    if "bess_floor" in ROWS:
+        rows += _bess_rows(n, m, tags)
     emit(f"{rows} sizing-cut rows on link {link}")
+
+
+def _e_nom(n, store: str):
+    if bool(n.stores.at[store, "e_nom_extendable"]):
+        return n.model.variables["Store-e_nom"].sel(name=store)
+    return float(n.stores.at[store, "e_nom"])
+
+
+def bess_held_lhs(n, m, key: str, stores: list[str]):
+    """The held value of floor `key` over `stores`, as the four-stage table reads it on the solved plant
+    (`bess_four_stage._solved_p`, `_solved_e`, held inverter_mva): sum P (charger p_nom), sum e_nom x
+    (e_max_pu - e_min_pu), or sum (P + S_x) with S_x the PCS oversize where the store has one."""
+    quantity = BESS_FLOORS[key][1]
+    s_x = m.variables["PCS-s_x"] if "PCS-s_x" in m.variables else None
+    lhs = 0
+    for s in stores:
+        if quantity == "energy_mwh":
+            lhs = lhs + _window(n, s) * _e_nom(n, s)
+            continue
+        lhs = lhs + _p_nom(n, n.stores.at[s, "charger"])
+        if quantity == "inverter_mva" and s_x is not None and s in s_x.indexes["Store"]:
+            lhs = lhs + s_x.sel(Store=s)
+    return lhs
+
+
+def _bess_rows(n, m, tags: dict) -> int:
+    rows = 0
+    for key in BESS_FLOORS:
+        value = tags.get(f"cut_{key}", 0.0)
+        if value <= 0:
+            continue
+        lhs = bess_held_lhs(n, m, key, bess_group_stores(n, BESS_FLOORS[key][0]))
+        if isinstance(lhs, (int, float)):
+            continue                     # every store fixed: `_bess_refusals` already showed it reaches the floor
+        m.add_constraints(lhs >= value, name=f"Sizing-{key}")
+        rows += 1
+    return rows

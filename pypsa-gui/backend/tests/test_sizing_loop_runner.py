@@ -127,7 +127,9 @@ def test_the_runner_wires_the_checks_and_reports_each_round():
     out = run_sizing(_tiny(), _config(), _inputs())
     assert out["status"] in ("converged", "not_converged"), out["verdict"]
     names = [c["name"] for c in out["rounds"][0]["checks"]]
-    assert names == ["transformer", "pq", "escr", "smoothing", "pst", *slr.CAMPUS_CHECKS]
+    # DC chain 73: the smoothing_tier stores read as load side, so round 1's BESS table is short of the smoothing
+    # floor the LP has not bought yet, and the bess_requirement check follows the campus checks.
+    assert names == ["transformer", "pq", "escr", "smoothing", "pst", *slr.CAMPUS_CHECKS, slr.BESS_CHECK]
     assert all(r["info"]["basis"] == "full_year" for r in out["rounds"])
     assert out["library"]["trafo"] in (63.0, 80.0, 100.0, 125.0)
 
