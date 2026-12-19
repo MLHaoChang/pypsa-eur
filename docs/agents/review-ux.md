@@ -165,6 +165,10 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (bx) An Assumed chip never sits on a value that is "not known" (#2889).
 - (by) Technology cells in Results use `carrierDisplayLabel` (#2914).
 - (bz) A not-via-chat entry names an app page, never an API path or verb (#2894).
+- (ca) A UI line never rebuilds a backend sentence with a regex. The route returns the bare reason, count or list beside the message, and the UI words it (#2961, #2965, #2971).
+- (cb) A "›" fix link for a not-established reason goes only where that reason's cause is edited. Owner-level causes get no party-board link (#2958).
+- (cc) A truncation note uses the standing form "Showing the first N of M <things>.", with the cap from the route (#2961).
+- (cd) A count in a sentence is a whole word with singular and plural forms, never "(s)" (#2973).
 
 ## Master merges
 
