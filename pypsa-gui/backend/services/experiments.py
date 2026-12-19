@@ -45,22 +45,46 @@ COMMERCIAL_UNSUPPORTED = (
     'reachable here, so a case would change the baseline. Run commercial sensitivities from the '
     "investment case's Sensitivities section in Results.")
 _COMMERCIAL_ROOTS = frozenset({'commercial', 'finance', 'business_case', 'investment_case', 'settings'})
+# Reliability/study cases have no execution adapter (live-voice 10 PR2, GK B option A): run_sensitivity_sweep
+# takes network attributes only, so no isolated path applies a reliability setting to a case, and the adequacy
+# study tools run on the unchanged baseline with no case changes.
+RELIABILITY_UNSUPPORTED = (
+    'Reliability/study experiments cannot run from chat: no isolated path applies a reliability setting '
+    'change to a case, so a case would change the baseline. Study the current network with run_fmea_sweep, '
+    'run_mc_study or run_eh_study, or make a scenario with create_scenario, set its reliability options '
+    'with update_solver_config and solve it.')
+_RELIABILITY_ROOTS = frozenset({'reliability', 'adequacy', 'voll', 'ens_cap_permyriad', 'target_lole_h',
+                                'mc_draws', 'site_archetype', 'redundancy'})
+_RELIABILITY_PREFIXES = ('scuc', 'reserve_')
+# One row per unsupported domain, checked in order (commercial first): (domain, reason, roots, prefixes).
+UNSUPPORTED_DOMAINS = (
+    ('commercial', COMMERCIAL_UNSUPPORTED, _COMMERCIAL_ROOTS, ()),
+    ('reliability', RELIABILITY_UNSUPPORTED, _RELIABILITY_ROOTS, _RELIABILITY_PREFIXES),
+)
 
 
-def unsupported_reason(domain: Any, cases: Any) -> str | None:
-    """Why this plan can never run, or None: a commercial domain, or a commercial/finance target
-    beside supported ones. Reads malformed input without raising."""
-    if domain == 'commercial':
-        return COMMERCIAL_UNSUPPORTED
+def _target_roots(cases: Any) -> list[str]:
+    """The first path segment of every change, lower-cased, past an optional `solver_config.` prefix."""
+    roots = []
     for case in cases if isinstance(cases, list) else []:
         changes = case.get('changes') if isinstance(case, dict) else None
         for change in changes if isinstance(changes, list) else []:
             path = change.get('path') if isinstance(change, dict) else None
             parts = path.lower().split('.') if isinstance(path, str) else []
-            if parts[:1] == ['solver_config']:  # the forked config's commercial/finance sections
+            if parts[:1] == ['solver_config']:  # the forked config's commercial/reliability sections
                 parts = parts[1:]
-            if parts and parts[0] in _COMMERCIAL_ROOTS:
-                return COMMERCIAL_UNSUPPORTED
+            if parts:
+                roots.append(parts[0])
+    return roots
+
+
+def unsupported_reason(domain: Any, cases: Any) -> str | None:
+    """Why this plan can never run, or None: an unsupported domain, or one of its targets beside supported
+    ones, matched on the whole first segment or a listed prefix. Reads malformed input without raising."""
+    roots = _target_roots(cases)
+    for name, reason, exact, prefixes in UNSUPPORTED_DOMAINS:
+        if domain == name or any(root in exact or root.startswith(prefixes) for root in roots):
+            return reason
     return None
 
 
