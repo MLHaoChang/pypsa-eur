@@ -507,9 +507,13 @@ class Fetcher:
             self._refuse(_wire_refusal(exc), hop, valid.url, attempt_id=attempt, **base)
         # §10 settle (GK B (106) C2): every hop releases the bytes it did not
         # read, a failed one included; its request always stays counted.
-        self._settle(
-            reservation, 0 if isinstance(result, _Redirect) else len(result[3])
-        )
+        # Received counts as read (GK B (106) review: a gzip member whose
+        # header carries megabytes decodes to a few bytes). A redirect's body
+        # is never read, so its `_read` is what came over the wire.
+        used = self._read
+        if not isinstance(result, _Redirect):
+            used = max(used, len(result[3]))
+        self._settle(reservation, used)
         ms = int((self.clock() - started) * 1000)
         try:
             if isinstance(result, _Redirect):

@@ -774,7 +774,9 @@ def test_c4_chat_and_turn_rows_outlive_the_prune(mdb):
         db.add(_row(org, old))
         db.commit()
     budget = budgets.Budget(budgets.Caps(chat=1, host_interval=0.000001), sessions)
-    budget.reserve_hop(ledger.Context(org, None), f"p-{org}.test", 0)  # prunes
+    budget.reserve_hop(
+        ledger.Context(org, None), f"h-{org}.test", 0
+    )  # prunes its own org and host rows
     left = {
         (r.scope, r.scope_key)
         for r in _usage(sessions, org)
@@ -990,3 +992,141 @@ def test_c8_a_release_row_is_not_a_reservation_when_freeing(mdb):
         "org_bytes",
     )
     assert abs(r.resets_at - (now + timedelta(hours=14))) < timedelta(seconds=1)
+
+
+# --- GK B (106) review of 86a93422 --------------------------------------------
+
+
+def _gzip_with_comment(payload: bytes, comment: bytes) -> bytes:
+    """One gzip member whose FCOMMENT header field carries `comment`."""
+    import struct
+    import zlib
+
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
+    data = deflate.compress(payload) + deflate.flush()
+    header = b"\x1f\x8b\x08\x10" + b"\0\0\0\0" + b"\0\xff" + comment + b"\0"
+    trailer = struct.pack("<II", zlib.crc32(payload) & 0xFFFFFFFF, len(payload))
+    return header + data + trailer
+
+
+def test_a_success_settles_on_the_bytes_received_not_decoded(bud, net, server):
+    """A gzip member with a 1 MB header comment decodes to the small PDF; the
+    hop still counts the megabyte it received."""
+    body = _gzip_with_comment(_fx.PDF, b"c" * MB)
+    server.route(
+        REG, page_target(), response(body, headers=("Content-Encoding: gzip",))
+    )
+    doc = _fetcher(bud, net).fetch_page(*PAGE)
+    assert doc.body == _fx.PDF
+    assert _org_sum(bud["sessions"], bud["org"]) == (1, len(body))
+
+
+def test_a_redirect_hop_settles_on_what_it_received(bud, net, server):
+    server.route(REG, page_target(), redirect(f"https://{TSO}/files/b.pdf"))
+    server.route(TSO, "/files/b.pdf", response())
+    _fetcher(bud, net).fetch_page(*PAGE)
+    # Two requests; the redirect's body is never read, so only the PDF counts.
+    assert _org_sum(bud["sessions"], bud["org"]) == (2, len(_fx.PDF))
+
+
+def test_an_unexpected_wire_error_settles_the_hop(bud, net, server):
+    """The `except Exception` path of `_hop` releases the bytes too."""
+    server.route(REG, page_target(), response())
+
+    def boom(address, port, timeout):
+        raise RuntimeError("not an OSError")
+
+    net.on_dial = boom
+    with pytest.raises(Refused):
+        _fetcher(bud, net).fetch_page(*PAGE)
+    assert len(net.dialled) == 1
+    assert _org_sum(bud["sessions"], bud["org"]) == (1, 0)
+
+
+@pytest.mark.parametrize("column", ["max_requests", "max_bytes"])
+def test_an_org_cap_above_the_deployment_cap_never_raises_it(mdb, column):
+    """`set_org_caps` refuses a raise; the `min()` in `_org_caps` is the
+    backstop for a row written another way."""
+    org = _new_org(mdb)
+    with mdb() as db:
+        db.execute(
+            text(
+                f"INSERT INTO live_fetch_org_budget (org_id, {column}) VALUES (:o, :v)"
+            ),
+            {"o": org.hex, "v": 10**9},
+        )
+        db.commit()
+    budget = budgets.Budget(
+        budgets.Caps(org_requests=1, org_bytes=10, host_interval=0.000001), mdb
+    )
+    ctx = ledger.Context(org, None)
+    if column == "max_requests":
+        budget.reserve_hop(ctx, f"m-{org}.test", 0)
+        _budget_refusal(
+            lambda: budget.reserve_hop(ctx, f"n-{org}.test", 0), "org_requests"
+        )
+    else:
+        _budget_refusal(
+            lambda: budget.reserve_hop(ctx, f"n-{org}.test", 11), "org_bytes"
+        )
+
+
+def test_begin_immediate_serialises_the_read_too(mdb):
+    """A second reservation waits for the first one's lock before it sums,
+    so it sees the first one's row and is refused for the budget. With a
+    plain (deferred) BEGIN the second would read the old sum first, then fail
+    on the write as a lock error (`state_unreadable`)."""
+    org = _new_org(mdb)
+    caps = budgets.Caps(org_bytes=15, host_interval=0.000001)
+    inside, go = threading.Event(), threading.Event()
+
+    class Pausing(budgets.Budget):
+        def _org_caps(self, conn, org_id, *, lock):
+            caps_ = super()._org_caps(conn, org_id, lock=lock)
+            if threading.current_thread().name == "first":
+                inside.set()
+                go.wait(10)
+            return caps_
+
+    out: dict = {}
+
+    def run(name, host):
+        try:
+            out[name] = Pausing(caps, mdb).reserve_hop(
+                ledger.Context(org, None), host, 10
+            )
+        except Refused as refusal:
+            out[name] = refusal
+
+    first = threading.Thread(target=run, args=("first", f"a-{org}.test"), name="first")
+    second = threading.Thread(
+        target=run, args=("second", f"b-{org}.test"), name="second"
+    )
+    first.start()
+    assert inside.wait(10)
+    second.start()
+    second.join(0.5)  # the second is now blocked (IMMEDIATE) or has read (deferred)
+    go.set()
+    first.join(20)
+    second.join(20)
+    assert isinstance(out["first"], budgets.Reservation)
+    assert isinstance(out["second"], budgets.BudgetRefused)
+    assert out["second"].budget == "org_bytes"
+
+
+def test_the_prune_touches_only_the_locked_org_and_host(mdb):
+    mine, other = _new_org(mdb), _new_org(mdb)
+    old = datetime.now(UTC) - timedelta(hours=60)
+    theirs = [_row(other, old), _row(other, old, scope="host", key=f"t-{other}.test")]
+    ids = [r.id for r in theirs]
+    with mdb() as db:
+        db.add_all([*theirs, _row(mine, old)])
+        db.commit()
+    budget = budgets.Budget(budgets.Caps(host_interval=0.000001), mdb)
+    budget.reserve_hop(ledger.Context(mine, None), f"q-{mine}.test", 0)
+    assert not [
+        r
+        for r in _usage(mdb, mine)
+        if budgets._utc(r.created_at) < old + timedelta(seconds=1)
+    ]
+    assert {r.id for r in _usage(mdb, other)} == set(ids)

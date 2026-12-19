@@ -50,7 +50,6 @@ _PRUNE_MARGIN = timedelta(hours=1)
 # Scopes in `live_fetch_usage.scope`. Turn and chat rows are a lifetime count
 # and are never pruned; org and host rows are windowed and pruned after 48 h.
 ORG, HOST, TURN, CHAT = "org", "host", "turn", "chat"
-_PRUNED = (ORG, HOST)
 # `BudgetRefused.budget` values.
 BUDGETS = ("turn", "chat", "org_requests", "org_bytes", "host_rate", "state_unreadable")
 _RESETS = {
@@ -202,10 +201,16 @@ class Budget:
         try:
             with self._locked(org_id, host) as (conn, caps):
                 now = self.clock().astimezone(UTC)
+                # Only rows this transaction holds the lock for: the org's own
+                # org rows, and the hop's host rows (no cross-org row locks,
+                # so no deadlock on Postgres; GK B (106) review).
+                u = LiveFetchUsage.__table__.c
+                mine = (u.scope == ORG) & (u.org_id == org_id)
+                if host is not None:
+                    mine = mine | ((u.scope == HOST) & (u.scope_key == host))
                 conn.execute(
                     delete(LiveFetchUsage.__table__).where(
-                        LiveFetchUsage.created_at < now - PRUNE_AFTER - _PRUNE_MARGIN,
-                        LiveFetchUsage.scope.in_(_PRUNED),
+                        u.created_at < now - PRUNE_AFTER - _PRUNE_MARGIN, mine
                     )
                 )
                 return body(conn, caps, now)

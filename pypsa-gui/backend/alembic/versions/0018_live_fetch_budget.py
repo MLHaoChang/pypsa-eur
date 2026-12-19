@@ -54,6 +54,9 @@ _POSTGRES = (
     """CREATE FUNCTION live_fetch_append_only() RETURNS trigger
     LANGUAGE plpgsql AS $$
     BEGIN
+        IF TG_OP = 'TRUNCATE' THEN
+            RAISE EXCEPTION '% is append-only (TRUNCATE)', TG_TABLE_NAME;
+        END IF;
         IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'live_fetch_usage'
            AND OLD.scope IN ('org', 'host')
            AND OLD.created_at < now() - interval '48 hours' THEN
