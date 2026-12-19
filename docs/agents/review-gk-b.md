@@ -136,3 +136,9 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 
 - A self-declared flag that drops an open reconciliation item stands only with a test that checks the claim over every item citing the source (#2922).
 - Every attempt's outcome row is written on every failure path after the attempt row, socket errors included, with a test per path (#2925).
+
+## Standing rulings (GK B (108), recorded 2026-12-19)
+
+- A per-org cap under a shared global cap still lets k orgs evict another org's entries; only a reserved per-org floor closes it, tested with k flooding orgs plus one more (#2969, SCU 05 PR4c2 Q2).
+- A security audit's "off by default" claim is checked against every shipped profile or preset value, not only the code default (#2991: `eh_site` `research.allowed=True`).
+- A count or early-return guard added beside a new "skipped/unreadable" counter is pinned by an all-skipped case (#2973, #2982 both missed it).
