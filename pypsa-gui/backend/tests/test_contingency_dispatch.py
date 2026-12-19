@@ -1034,10 +1034,12 @@ def test_a_common_cause_entry_names_its_group_and_its_own_values_win():
 
 
 def test_a_malformed_outaged_entry_is_refused_and_not_counted():
-    """stage2_variables skips what is not a (component, name) pair: such an entry never matches a
-    participant, so the count is the same with or without the shape filter (that line's survivors are
-    equivalent); the entry itself is refused."""
-    bad = Scenario("x", "grid_loss", (("Link", "import", "extra"), "ab"), 1.0, 1.0)
+    """stage2_variables skips what is not a (component, name) pair, so the count is the participants' and
+    a bare number or None never raises a TypeError (Scenarios reach it directly, not only through
+    ``_check_raw``; GK A (63) F1); the entry itself is refused by name."""
+    bad = Scenario(
+        "x", "grid_loss", (("Link", "import", "extra"), "ab", 7, None), 1.0, 1.0
+    )
     n = _site()
     assert (
         cd.stage2_variables(n, n.snapshots, [bad]) == (1 + 2) * 4

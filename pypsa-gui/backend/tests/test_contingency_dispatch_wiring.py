@@ -416,6 +416,27 @@ def test_an_unreadable_island_sidecar_is_refused_by_name(tmp_path):
         cd.project_inputs(str(tmp_path))
 
 
+def test_an_island_sidecar_that_cannot_be_read_is_refused_by_name(
+    tmp_path, monkeypatch
+):
+    """Bytes that are not text, or a read the OS refuses, are the named refusal, never a raw error."""
+    side = tmp_path / "island_config.json"
+    side.write_bytes(b"\xff\xfe\xfa")
+    with pytest.raises(cd.ContingencyDispatchError, match="cannot be read"):
+        cd.project_inputs(str(tmp_path))
+    from services.adequacy import island_config
+
+    def refused(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(island_config, "load_island_config", refused)
+    with pytest.raises(
+        cd.ContingencyDispatchError,
+        match=r"island_config.json cannot be read: .*Permission denied",
+    ):
+        cd.project_inputs(str(tmp_path))
+
+
 # ── D7: old records ──────────────────────────────────────────────────────────
 
 

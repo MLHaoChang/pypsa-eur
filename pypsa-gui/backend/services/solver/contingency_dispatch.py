@@ -791,6 +791,10 @@ def project_inputs(storage=None, *, groups=True):
         raise ContingencyDispatchError(
             f"critical_loads: {SIDECAR_NAME} is not a valid island config: {exc}"
         ) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ContingencyDispatchError(
+            f"critical_loads: {SIDECAR_NAME} cannot be read: {exc}"
+        ) from exc
     if not groups:  # no common_cause entry: the RAM sidecar is not read
         return island, ()
     try:
