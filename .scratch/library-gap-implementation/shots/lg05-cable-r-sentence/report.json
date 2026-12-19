@@ -54,5 +54,7 @@
    }
   ]
  },
- "basis": "Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound."
+ "basis": "Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.",
+ "basis_mixed": "Cable resistance in this load flow: conductor resistance at 90 °C, AC 50 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound. Cable resistance in this load flow: conductor resistance at 90 °C, AC 60 Hz, with skin effect. The 90 °C is assumed, the continuous rating of XLPE cable. At light load the losses and voltage drop are an upper bound.",
+ "basis_unread": "Cable resistance basis: as recorded with this run, in wording this version does not read. The run's campus_island_flow.csv holds it in the cable_r_basis column."
 }

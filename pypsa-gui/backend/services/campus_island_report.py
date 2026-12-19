@@ -210,12 +210,12 @@ def _read(path, columns, missing, notes=None, note_column=None):
 
     A last column ``note_column`` (the cable R basis a load flow names when a
     cable has ``r_basis``, LG-05 GK A R3) is no contract column: it leaves the
-    rows, and its text goes in ``notes[note_column]``."""
+    rows, and its distinct texts go in ``notes[note_column]``, sorted."""
     df = pd.read_csv(path)
     if note_column is not None and list(df.columns)[-1:] == [note_column]:
         text = sorted({str(v) for v in df.pop(note_column) if pd.notna(v)})
         if text and notes is not None:
-            notes[note_column] = "; ".join(text)
+            notes[note_column] = text
     have, want = list(df.columns), list(columns)
     if have != want:
         if have != [c for c in want if c not in _LATER_COLUMNS]:
@@ -225,6 +225,29 @@ def _read(path, columns, missing, notes=None, note_column=None):
         missing.append(f"{path.name} written before the trip floor: re-run for trip times")
     df = df.reindex(columns=want)
     return df.astype(object).where(pd.notna(df), None)
+
+
+#: LG-05 (GK A W1): the line for a recorded cable R basis whose wording this version does not read.
+BASIS_UNREAD = ("Cable resistance basis: as recorded with this run, in wording this version does not read. "
+                "The run's {fname} holds it in the {column} column.")
+
+
+def _basis_line(texts, fname, display_note):
+    """The card line for a table's recorded cable R basis ``texts`` (the
+    distinct cells of its ``cable_r_basis`` column), or None when it has none.
+
+    Each text ``display_note`` reads gives its sentence (a run mixing 50 and
+    60 Hz gives both). A text it does not read, say one stored before a wording
+    change, is never dropped and never shown raw: ``BASIS_UNREAD`` names the
+    file that holds it."""
+    if not texts:
+        return None
+    from gridspine.static.cable_r import BASIS_COLUMN
+    sentences = [display_note(t) for t in texts]
+    lines = list(dict.fromkeys(s for s in sentences if s))
+    if None in sentences:
+        lines.append(BASIS_UNREAD.format(fname=fname, column=BASIS_COLUMN))
+    return " ".join(lines)
 
 
 def _static_tables(run_dir, missing) -> list:
@@ -256,10 +279,9 @@ def _static_tables(run_dir, missing) -> list:
         assumed = [i for i, v in enumerate(df["assumed"]) if v] if "assumed" in columns else []
         table = _table(f"static_{name}", _STATIC_TITLES[name], models.get(fname, MODELS[name]),
                        columns, df.values.tolist(), assumed, group="static")
-        # only then, so a run without a library cable keeps its payload; the reader gets the
-        # sentence, and a text that is no BASIS_NOTE is not shown as if it were
-        if sentence := display_note(notes.get(BASIS_COLUMN)):
-            table[BASIS_COLUMN] = sentence
+        # only then, so a run without a library cable keeps its payload
+        if line := _basis_line(notes.get(BASIS_COLUMN), fname, display_note):
+            table[BASIS_COLUMN] = line
         tables.append(table)
     return tables
 
@@ -324,8 +346,8 @@ def _freq_tables(run_dir, missing) -> list:
             df.loc[_tie_open_rows(df, F), "ok"] = F.TIE_OPEN_NA        # ok None shown as what it means
         table = _table(f"freq_{key}", title, model, columns, df.values.tolist(), group="frequency")
         # only then, so a run without a library cable keeps its payload (as the flow tables)
-        if sentence := display_note(notes.get(BASIS_COLUMN)):
-            table[BASIS_COLUMN] = sentence
+        if line := _basis_line(notes.get(BASIS_COLUMN), fname, display_note):
+            table[BASIS_COLUMN] = line
         tables.append(table)
     return tables
 
