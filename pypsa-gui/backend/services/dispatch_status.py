@@ -420,7 +420,10 @@ def _hash_frame(h, label: str, obj) -> None:
 DIGEST_RECIPES: tuple[str, ...] = ("as_saved", "bytes")
 
 
-def _digest(n, result_df, recipe: str) -> str:
+def _digest(n, result_df, recipe: str, *, unsolved: bool = False) -> str:
+    """`unsolved`: the network has no result a save keeps (`_has_results` False), so each digested
+    table is hashed as the save gives it back (its all-default columns dropped) under `recipe`'s
+    bytes; a template's truly empty tables hash as before (GK B (107))."""
     import hashlib
 
     as_saved = recipe == "as_saved"
@@ -441,6 +444,8 @@ def _digest(n, result_df, recipe: str) -> str:
             df = result_df(n, acc, attr)
         else:
             df = getattr(getattr(n, acc, None), attr, None)
+        if unsolved and df is not None and not getattr(df, "empty", True):
+            df = _as_saved_frame(n, acc, attr, df)
         _hash_frame(h, f"{acc}.{attr}", norm(acc, attr, df))
     for comp, col in _DIGEST_STATIC:
         frame = getattr(n, comp, None)
@@ -481,7 +486,11 @@ def dispatch_digest(n, result_df=None, *, recorded: str | None = None) -> str:
     hashed only when the newest does not match."""
     # No solve (no objective, every table empty): a save changes nothing, so the digest stays the
     # first recipe's, as every unsolved project's and template's key was (GK B (107)).
-    newest = _digest(n, result_df, DIGEST_RECIPES[0] if _has_results(n, result_df) else DIGEST_RECIPES[-1])
+    # Its tables then hash as a save gives them back: every column all-default, so none.
+    if _has_results(n, result_df):
+        newest = _digest(n, result_df, DIGEST_RECIPES[0])
+    else:
+        newest = _digest(n, result_df, DIGEST_RECIPES[-1], unsolved=True)
     if recorded is None or recorded == newest:
         return newest
     for recipe in DIGEST_RECIPES[1:]:
