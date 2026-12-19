@@ -706,8 +706,9 @@ class ContingencyScenarioSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["grid_loss", "unit_trip", "fuel_interruption", "common_cause"]
-    frequency_per_year: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    duration_h: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    # Strict: a bool is not a number here (GK A (63) D4).
+    frequency_per_year: StrictFinite | None = Field(default=None, gt=0)
+    duration_h: StrictFinite | None = Field(default=None, gt=0)
     name: str | None = Field(default=None, min_length=1, max_length=80)
     outaged: list[tuple[Literal["Generator", "StorageUnit", "Link"], str]] | None = Field(
         default=None, max_length=200)

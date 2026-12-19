@@ -400,6 +400,8 @@ def _bad(**kw):
             "'x'.frequency_per_year: must be",
         ),
         ([_bad(duration_h="1")], ["dc"], VOLL, "'x'.duration_h: must be"),
+        ([_bad(frequency_per_year=True)], ["dc"], VOLL, "'x'.frequency_per_year: must be"),
+        ([_bad(duration_h=0)], ["dc"], VOLL, "'x'.duration_h: must be"),
         ([_bad()], "dc", VOLL, "critical_loads: a list of load names, not one string"),
         (
             [
@@ -730,6 +732,8 @@ def test_the_cap_is_two_million():
 def _fleet():
     """_site plus two gas engines (8 and 12 MW), an oil genset (12 MW), a second import, an inactive import."""
     n = _site()
+    n.generators.loc["diesel", "carrier"] = "diesel"
+    n.add("Generator", "pv", bus="site", p_nom=3.0, carrier="solar")
     n.add("Generator", "gas_a", bus="site", p_nom=8.0, carrier="gas", marginal_cost=80.0)
     n.add("Generator", "gas_b", bus="site", p_nom=12.0, carrier="ocgt", marginal_cost=80.0)
     n.add("Generator", "oil", bus="site", p_nom=12.0, carrier="diesel", marginal_cost=150.0)
@@ -751,8 +755,31 @@ def test_largest_unit_builder_trips_every_tied_largest_participant():
 
 
 def test_fuel_interruption_builder_outages_piped_gas_only():
-    n = _fleet()
+    n = _fleet()  # oil and solar ride through
     assert cd.fuel_interruption_outaged(n) == (("Generator", "gas_a"), ("Generator", "gas_b"))
+
+
+@pytest.mark.parametrize("carrier", ["", "hydrogen", "AC"])
+def test_a_fuel_of_unknown_kind_is_refused_not_taken_as_riding_through(carrier):
+    n = _fleet()
+    n.generators.loc["oil", "carrier"] = carrier
+    with pytest.raises(cd.ContingencyDispatchError, match=re.escape(f"oil ({carrier!r})")):
+        cd.fuel_interruption_outaged(n)
+    # an explicit list skips the builder (G11)
+    got = cd.scenarios_from_entries(n, [{"kind": "fuel_interruption", "frequency_per_year": 1.0,
+                                        "duration_h": 1.0, "outaged": [["Generator", "gas_a"]]}])
+    assert got[0].outaged == (("Generator", "gas_a"),)
+
+
+def test_an_entry_with_an_unknown_key_is_refused():
+    with pytest.raises(cd.ContingencyDispatchError, match=re.escape("unknown keys ['beta']")):
+        cd.scenarios_from_entries(_fleet(), [{"kind": "grid_loss", "beta": 0.1}])
+
+
+def test_an_inactive_critical_load_is_refused_not_dropped():
+    n = _site()
+    n.loads.loc["dc", "active"] = False
+    assert cd.issues(n, [GRID_LOSS], ["dc"], VOLL) == ["critical_loads: not active: ['dc']"]
 
 
 def _group(members, beta=0.1, name="gas line"):
@@ -811,6 +838,7 @@ def test_entries_build_scenarios_and_explicit_outaged_wins():
 
 def test_an_entry_with_nothing_to_outage_or_no_group_is_refused():
     n = _site()  # no gas unit; the diesel is extendable without p_nom_max, so it has no size
+    n.generators.loc["diesel", "carrier"] = "diesel"
     got = cd.scenarios_from_entries(
         n,
         [

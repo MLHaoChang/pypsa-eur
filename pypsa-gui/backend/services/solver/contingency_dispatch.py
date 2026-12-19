@@ -145,6 +145,9 @@ def issues(n, scenarios, critical_loads, voll) -> list[str]:
     )
     if off:
         out.append(f"critical_loads: not on an electrical bus: {off}")
+    inactive = sorted(x for x in loads if x in n.loads.index and not bool(n.loads.at[x, "active"]))
+    if inactive:
+        out.append(f"critical_loads: not active: {inactive}")
     allowed = {k: set(v) for k, v in participants(n).items()}
     units = n.storage_units
     for u in allowed["StorageUnit"]:
@@ -544,16 +547,27 @@ def largest_unit_outaged(n) -> tuple[tuple[str, str], ...]:
 
 
 def fuel_interruption_outaged(n) -> tuple[tuple[str, str], ...]:
-    """The participating Generators on a piped-gas carrier (``bop.fuel_kind`` is the gas supply line); a unit
-    on oil burns its on-site store and rides through."""
-    from services.adequacy.bop import fuel_kind
+    """The participating Generators on a piped-gas carrier (``bop.fuel_kind`` is the gas supply line). Each
+    participant is classified by known kind: piped gas is lost; on-site oil (``fuel_kind`` the on-site store)
+    and a carrier that needs no fuel (``bop.NO_FUEL_CARRIERS``) ride through. A carrier of unknown kind is
+    never taken as riding through: it is refused by name, and the entry needs an explicit ``outaged``."""
+    from services.adequacy.bop import NO_FUEL_CARRIERS, fuel_kind
 
     gens = n.generators
-    return tuple(
-        ("Generator", g)
-        for g in participants(n)["Generator"]
-        if fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
-    )
+    lost, unknown = [], []
+    for g in participants(n)["Generator"]:
+        carrier = gens.at[g, "carrier"]
+        kind = fuel_kind(carrier)
+        if kind == "gas_supply_line":
+            lost.append(g)
+        elif kind is None and str(carrier).strip().lower() not in NO_FUEL_CARRIERS:
+            unknown.append(f"{g} ({carrier!r})")
+    if unknown:
+        raise ContingencyDispatchError(
+            f"scenario kind fuel_interruption: the fuel of {unknown} is not a known kind; "
+            "name the outaged units in the entry's outaged list"
+        )
+    return tuple(("Generator", g) for g in lost)
 
 
 def common_cause_terms(n, group, rates) -> tuple[tuple[tuple[str, str], ...], float, float]:
@@ -581,6 +595,8 @@ def common_cause_terms(n, group, rates) -> tuple[tuple[tuple[str, str], ...], fl
     return tuple((comp_of[m], m) for m in group.members), f, d
 
 
+ENTRY_KEYS = frozenset({"kind", "frequency_per_year", "duration_h", "name", "outaged", "group"})
+
 BUILDERS = {
     "grid_loss": grid_loss_outaged,
     "unit_trip": largest_unit_outaged,
@@ -599,11 +615,14 @@ def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenari
     for i, e in enumerate(entries or ()):
         if not isinstance(e, dict):
             raise ContingencyDispatchError(f"contingency_scenarios[{i}]: an entry is not a mapping")
+        extra = sorted(set(map(str, e)) - ENTRY_KEYS)
+        if extra:
+            raise ContingencyDispatchError(f"contingency_scenarios[{i}]: unknown keys {extra}")
         kind = e.get("kind")
         name = e.get("name") or (str(e.get("group")) if kind == "common_cause" and e.get("group") else kind)
         f, d = e.get("frequency_per_year"), e.get("duration_h")
         explicit = e.get("outaged")
-        if kind == "common_cause":
+        if kind == "common_cause" and (explicit is None or f is None or d is None):
             g = by_name.get(e.get("group"))
             if g is None:
                 raise ContingencyDispatchError(
@@ -612,11 +631,11 @@ def scenarios_from_entries(n, entries, *, groups=(), rates=None) -> list[Scenari
             outaged, gf, gd = common_cause_terms(n, g, rates or {})
             f = gf if f is None else f
             d = gd if d is None else d
-        elif kind in BUILDERS:
+        elif kind in BUILDERS and explicit is None:
             outaged = BUILDERS[kind](n)
         else:
             outaged = ()
-        if explicit is not None:
+        if explicit is not None:  # G11: an entry's own list wins over its kind's builder
             outaged = tuple(tuple(x) if isinstance(x, list) else x for x in explicit)
         out.append(Scenario(str(name or ""), str(kind), tuple(outaged), f, d))
     return out
@@ -644,16 +663,29 @@ def common_cause_rates(n, groups) -> dict[str, tuple[float, float]]:
     return {m: common_cause._rates(comps[m]) for g in groups for m in g.members}
 
 
-def resolve(n, entries, *, island, groups=()) -> tuple[list[Scenario], list[str]]:
-    """``(scenarios, critical loads)`` for ``entries`` on ``n``: the critical loads the island sidecar marks
-    (``dc_backup.critical_loads``), the groups only those the entries name. Pure; ``project_inputs`` reads
-    the files."""
+def resolve(n, entries, *, island, groups=()) -> tuple[list[Scenario], list[str], list[dict]]:
+    """``(scenarios, critical loads, common cause sources)`` for ``entries`` on ``n``. Each value from outside
+    the network and the config has one reader: the critical loads the island sidecar marks
+    (``island_config.load_island_config`` → ``dc_backup.critical_loads``); the groups' β and members (the RAM
+    sidecar, ``ram_inputs.load_groups``), only those the entries name; and each member's λ and MTTR (the
+    network's outage columns through ``rbd.template_rbd``). Pure; ``project_inputs`` reads the files. A
+    project without an island sidecar is refused by name, never read as having no critical load."""
     from services.adequacy.dc_backup import critical_loads
 
+    if island is None:
+        raise ContingencyDispatchError(
+            "critical_loads: the project has no island_config.json to mark its critical loads "
+            "(save the project and mark them in the island settings)"
+        )
     named = {e.get("group") for e in entries or () if isinstance(e, dict) and e.get("kind") == "common_cause"}
     used = [g for g in groups if g.name in named]
-    scenarios = scenarios_from_entries(n, entries, groups=used, rates=common_cause_rates(n, used))
-    return scenarios, critical_loads(island)
+    rates = common_cause_rates(n, used)
+    scenarios = scenarios_from_entries(n, entries, groups=used, rates=rates)
+    sources = [
+        {"group": g.name, "beta": g.beta, "members": {m: list(rates[m]) for m in g.members}}
+        for g in used
+    ]
+    return scenarios, critical_loads(island), sources
 
 
 def project_inputs(storage=None):
@@ -695,17 +727,17 @@ def fingerprint_part(n, cfg, storage) -> str | None:
         return None
     try:
         island, groups = project_inputs(storage)
-        scenarios, critical = resolve(n, entries, island=island, groups=groups)
+        scenarios, critical, sources = resolve(n, entries, island=island, groups=groups)
     except ContingencyDispatchError as exc:
         return json.dumps({"invalid": str(exc)})
-    return json.dumps(inputs_record(scenarios, critical, getattr(cfg, "voll", None)), sort_keys=True)
+    return json.dumps(inputs_record(scenarios, critical, getattr(cfg, "voll", None), sources), sort_keys=True)
 
 
 def entries_of(cfg) -> list:
     return list(getattr(cfg, "contingency_scenarios", None) or [])
 
 
-def inputs_record(scenarios, critical, voll) -> dict[str, Any]:
+def inputs_record(scenarios, critical, voll, sources=()) -> dict[str, Any]:
     """The resolved inputs as plain JSON: what the fingerprint hashes and the stored record repeats."""
     return {
         "scenarios": [
@@ -720,6 +752,7 @@ def inputs_record(scenarios, critical, voll) -> dict[str, Any]:
         ],
         "critical_loads": sorted(map(str, critical)),
         "voll": voll,
+        "common_cause": list(sources),
     }
 
 
@@ -739,11 +772,11 @@ def _wrap_with_contingency_dispatch(network, user_fn, cfg, log_queue=None, *, in
             "use the full horizon"
         )
     island, groups = project_inputs() if inputs is None else inputs
-    scenarios, critical = resolve(network, entries, island=island, groups=groups)
+    scenarios, critical, sources = resolve(network, entries, island=island, groups=groups)
     voll = getattr(cfg, "voll", None)
     fn = wrap(network, user_fn, scenarios, critical_loads=critical, voll=voll, log_queue=log_queue)
     if isinstance(network.meta, dict):
-        network.meta[META_KEY] = {"inputs": inputs_record(scenarios, critical, voll)}
+        network.meta[META_KEY] = {"inputs": inputs_record(scenarios, critical, voll, sources)}
     return fn
 
 

@@ -2047,6 +2047,16 @@ def run_simulation(
                 log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
         log_queue.put(f"[PHASE] Refused: {exc}")
         status, condition = "error", f"linearised_modular_refused: {exc}"
+    except _contingency.ContingencyDispatchError as exc:
+        # A refusal, not a crash (DC 26): the contingency scenarios cannot be co-optimised as configured;
+        # the text names the scenario and field (GK A (63) D5).
+        if restore_modelling is not None:
+            try:
+                restore_modelling()
+            except Exception as _rexc:
+                log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
+        log_queue.put(f"[PHASE] Refused: {exc}")
+        status, condition = "error", f"contingency_refused: {exc}"
     except _dc_curtailment.DcCurtailmentRefused as exc:
         # A refusal, not a crash (DC 07 S2): the curtailable load cannot be modelled as asked.
         if restore_modelling is not None:

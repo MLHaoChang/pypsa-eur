@@ -63,6 +63,21 @@ def _ic(cfg):
 # ── inert when off ───────────────────────────────────────────────────────────
 
 
+# Recorded on master e2c64f67 (before the field existed) for `_site()` with voll 10k (GK A (63) D2: literals).
+MASTER_FP_PLAIN = "7cd78a3caff03e500073f108c9e7b9fed806f287142c9c633d7048613ac7f2bc"
+MASTER_FP_EXACT = "b6c2f0b42d63633a29cfe38550ed16f4e47110cdaafb6068896aa83d392fc7e2"
+MASTER_IC = "1b0bfe4f1a070e854dbbaed83cca2a3d"
+
+
+@pytest.mark.parametrize("storage", ["none", "sidecar"])
+def test_off_the_digests_are_masters(storage, tmp_path):
+    """Empty is off: the fingerprint (plain and exact) and the IC digest are master's, with or without a
+    project sidecar to read."""
+    where = None if storage == "none" else str(_project(tmp_path))
+    assert _fp(_site(), _cfg(), where) == (MASTER_FP_PLAIN, MASTER_FP_EXACT)
+    assert _ic(_cfg()) == MASTER_IC
+
+
 def test_off_the_field_is_out_of_the_config_line_and_the_ic_digest():
     """Empty is off: the config hashes as one that predates the field (the master pins in
     test_input_fingerprint_one_walk hold the template digests themselves)."""
@@ -175,3 +190,140 @@ def test_a_project_without_a_critical_load_is_refused(tmp_path, monkeypatch):
 
 def test_finish_without_the_rule_is_none():
     assert cd.finish(_site()) is None
+
+
+# ── D2: every value from outside the network and the config moves the digest ─
+
+
+def _dc_project(tmp_path, beta=0.1):
+    from project_templates import eh_templates as T
+    from services.adequacy import ram_inputs as R
+
+    n = T.build_eh_datacenter()
+    units = {"it_load": {"kind": "load", "critical": True}}
+    (tmp_path / "island_config.json").write_text(json.dumps({"units": units, "requirements": _REQ}))
+    version = R.load_groups(tmp_path).version
+    R.save_groups(tmp_path, version, [{"name": "gas", "kind": "gas_supply",
+                                       "members": ["genset_1", "genset_2"], "beta": beta}], lambda g: None)
+    return n, str(tmp_path)
+
+
+CC = {"kind": "common_cause", "group": "gas"}
+
+
+def test_common_cause_sources_are_hashed_and_each_reader_moves_the_digest(tmp_path):
+    n, storage = _dc_project(tmp_path)
+    cfg = _cfg(contingency_scenarios=[CC])
+    part = json.loads(cd.fingerprint_part(n, cfg, storage))
+    src = part["common_cause"][0]
+    assert src["group"] == "gas" and src["beta"] == 0.1 and set(src["members"]) == {"genset_1", "genset_2"}
+    base = _fp(n, cfg, storage)[0]
+    # the RAM sidecar's β (ram_inputs.load_groups)
+    _dc_project(tmp_path, beta=0.2)
+    beta = _fp(n, cfg, storage)[0]
+    assert beta != base
+    # a member's outage rate and MTTR (the network's outage columns, read through rbd.template_rbd)
+    n.generators.loc["genset_1", "outage_rate_value"] *= 2
+    rate = _fp(n, cfg, storage)[0]
+    assert rate != beta
+    n.generators.loc["genset_1", "mttr_hours"] *= 2
+    assert _fp(n, cfg, storage)[0] != rate
+
+
+# ── D4: the schema mirror ────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"kind": "grid_loss", "frequency_per_year": float("inf")},
+        {"kind": "grid_loss", "frequency_per_year": float("nan")},
+        {"kind": "grid_loss", "frequency_per_year": 0},
+        {"kind": "grid_loss", "duration_h": -1.0},
+        {"kind": "grid_loss", "duration_h": True},
+        {"kind": "grid_loss", "beta": 0.1},
+        {"kind": "storm"},
+        {"kind": "grid_loss", "outaged": [["Load", "dc"]]},
+    ],
+)
+def test_the_schema_refuses_a_bad_entry(entry):
+    from pydantic import ValidationError
+
+    from models.schemas import SolverConfigSchema
+
+    with pytest.raises(ValidationError):
+        SolverConfigSchema(contingency_scenarios=[entry])
+
+
+def test_the_schema_takes_a_good_entry():
+    from models.schemas import SolverConfigSchema
+
+    s = SolverConfigSchema(contingency_scenarios=[{**GRID_LOSS, "outaged": [["Link", "import"]]}])
+    assert s.contingency_scenarios[0].frequency_per_year == 1.0
+
+
+# ── D5: the refusal reaches the user by name ─────────────────────────────────
+
+
+def test_run_simulation_reports_the_refusal_by_name(monkeypatch):
+    import queue
+    import threading
+
+    from services.failure_taxonomy import classify_failure
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    n = _site()
+    PyPSAService.set_network(n)
+    status, condition = run_simulation(_cfg(contingency_scenarios=[GRID_LOSS]), n, PyPSAService.get_lock(),
+                                       threading.Event(), queue.SimpleQueue(), state_update=lambda **k: None)
+    assert status == "error"
+    assert condition.startswith("contingency_refused: critical_loads: the project has no island_config.json")
+    assert classify_failure(status, condition)["category"] == "contingency_refused"
+
+
+def test_the_sizing_loop_reports_the_refusal_by_name(monkeypatch):
+    from services.adequacy import sizing_loop_runner as slr
+    from tests.test_sizing_loop_runner import _config, _inputs, _tiny
+
+    monkeypatch.setattr(cd, "project_inputs", lambda storage=None: (None, ()))
+    out = slr.run_sizing(_tiny(), _config(voll=VOLL, contingency_scenarios=[GRID_LOSS]), _inputs())
+    assert out["status"] != "converged"
+    words = "ContingencyDispatchError: critical_loads: the project has no island_config.json"
+    assert any(words in str(r.get("condition", "")) for r in out["rounds"]), out["rounds"]
+
+
+# ── D6: the critical loads ───────────────────────────────────────────────────
+
+
+def test_a_project_without_an_island_sidecar_is_refused_by_name(tmp_path, monkeypatch):
+    real = cd.project_inputs
+    monkeypatch.setattr(cd, "project_inputs", lambda storage_=None: real(str(tmp_path)))
+    with pytest.raises(cd.ContingencyDispatchError, match="no island_config.json"):
+        build_lp_chain(_site(), _cfg(contingency_scenarios=[GRID_LOSS]), None)
+
+
+def test_an_unreadable_island_sidecar_is_refused_by_name(tmp_path):
+    (tmp_path / "island_config.json").write_text("{not json")
+    with pytest.raises(cd.ContingencyDispatchError, match="is not a valid island config"):
+        cd.project_inputs(str(tmp_path))
+
+
+# ── D7: old records ──────────────────────────────────────────────────────────
+
+
+def test_a_run_without_the_rule_keeps_its_meta_as_it_was():
+    n = _site()
+    n.meta["other"] = {"kept": 1}
+    n.optimize(solver_name="highs", extra_functionality=build_lp_chain(n, _cfg(), None))
+    assert cd.finish(n) is None and n.meta == {"other": {"kept": 1}}
+
+
+def test_the_stored_split_sums_to_the_total_exactly(project):
+    n = _site()
+    n.optimize(solver_name="highs", extra_functionality=build_lp_chain(
+        n, _cfg(contingency_scenarios=[GRID_LOSS]), None))
+    out = cd.finish(n)["result"]
+    assert out["cost"]["normal"] + out["cost"]["emergency"] == out["total"]
+    assert out["cost"]["emergency"] == sum(v["cost"] for v in out["scenarios"].values())
