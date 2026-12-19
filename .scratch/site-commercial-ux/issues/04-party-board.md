@@ -51,11 +51,11 @@ A multi-party site (landlord, tenant, IPP, offtaker) cannot be set up, so the bu
 3. **End to end, real app.** Re-run on master with `.scratch/site-commercial-ux/shots/k4-e2e/shoot.mjs`: data-centre template, site located, Landlord and Tenant added on the board, energy bill split 70/30, saved, solved, case run. Shots are in `shots/k4-e2e/`, light and dark:
    - `-1` the saved board;
    - `-2` Results › Participants: Landlord pays 6,745,200 and Tenant 2,890,800 a year, exactly 70/30;
-   - `-3` "NPV by party": Landlord € 0 and Tenant € 0. Both are incremental against the site-today counterfactual. The DC design does not change grid import, so each party's bill share is the same in both cases. The nonzero case is K5's (issue 15).
+   - `-3` "NPV by party": Landlord € 0 and Tenant € 0. Both are incremental against the site-today counterfactual. The DC design does not change grid import, so each party's bill share is the same in both cases. The nonzero case is K5's (issue 15). The report holds `-0.0`, and the card renders `€ 0` with no minus sign (shot `-3`).
 
    Oddities seen, not fixed here:
    - The stored tenant share reads `0.30000000000000004`. This is by design: `normalisedSplits` (`splitsModel.ts:123`) puts the float residue on the last party, so the server's exact sum-to-1 holds.
    - The template's site party is named "site".
    - Issue 14's normalisation and the oracle tests are still open.
 
-**K5–K7 (out of scope, as found).** Issues 15 (K5), 16 (K6) and 17 (K7) read `Status: done`, but issue 15's acceptance boxes are unticked. Issue 14 (the K4 follow-ups) is still `ready-for-agent`.
+**K5–K7 (out of scope, as found).** Issues 15 (K5), 16 (K6) and 17 (K7) read `Status: done`, but issue 15's acceptance boxes are unticked. That inconsistency is left for issue 15's owner; this PR does not touch it. Issue 14 (the K4 follow-ups) is still `ready-for-agent`.
