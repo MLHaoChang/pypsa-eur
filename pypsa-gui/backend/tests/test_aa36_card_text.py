@@ -427,8 +427,12 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
     # written out (sort_keys, indent=1); the report holds neither the owner nor the project id. Its
     # assumptions hash is master's key, whose dispatch part was the digest's first recipe; the report
     # records no digest, so the key is matched under each older recipe (dispatch-digest-save-roundtrip 01).
-    project.solver_state["investment_case_report"] = json.loads(MASTER_REPORT.read_text())
-    seeded = project.solver_state["investment_case_report"]["sections"]["project"]["payload"]
+    project.solver_state["investment_case_report"] = json.loads(
+        MASTER_REPORT.read_text()
+    )
+    seeded = project.solver_state["investment_case_report"]["sections"]["project"][
+        "payload"
+    ]
     assert (
         seeded["project_post_tax_irr"] == 0.11250840301929513
     )  # master's bits, not a recompute
