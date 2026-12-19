@@ -1,0 +1,7 @@
+SPDX-FileCopyrightText: Danish Energy Agency
+SPDX-FileCopyrightText: 2026 GridSpine contributors (selection and transformations)
+SPDX-License-Identifier: CC-BY-4.0
+
+Source: DEA Technology Data for Energy Storage, version 0011 (sheet 180 amended May 2025), https://ens.dk/media/6589/download
+The inspected Intro worksheet explicitly states Attribution 4.0 International.
+Modified: selected cells of the Lithium Ion Battery sheet only; original cells, labels, source hash and money year are retained in the JSON. No endorsement is implied.
