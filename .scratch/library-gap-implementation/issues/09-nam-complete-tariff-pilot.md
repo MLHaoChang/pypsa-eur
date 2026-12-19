@@ -3,7 +3,7 @@
 
 # LG-09: Add one complete US C&I tariff and stage Canadian/Mexican coverage
 
-Status: ready-for-agent
+Status: needs-info (rights clearance for LIPA 284 Secondary pending; research record only, no value admitted)
 Type: research-and-implementation
 Priority: P1
 Group: R3
@@ -84,3 +84,7 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 One complete US schedule is the bounded first deliverable. No broad NAM coverage claim and no live API key or paid tariff service required for CI.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Delivery record (2026-12-19)
+
+Research decision NEEDS INFO. Candidate: LIPA Rate Code 284 Secondary, 2026 (URDB label `697801cf0f1fa7fd8d0e7b48`, bulk file sha256 `2b408c25...20b4`; official tariff PDF sha256 `edba84c9...8186`, Leaf 227/228/99). Field/source map, rights evidence, oracle plan and the Canadian/Mexican requirement list are in `research/lg09-nam-tariff-pilot.md`. URDB is user-scoped by standing owner decision and the LIPA site terms bar republication, so no value is admitted until the owner clears it. Even then the bill is delivery-only: riders and the annual minimum demand true-up are excluded. LG-09-01..05 stay planned.
