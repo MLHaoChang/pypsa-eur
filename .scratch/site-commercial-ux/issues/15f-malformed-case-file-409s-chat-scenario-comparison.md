@@ -3,7 +3,7 @@
 
 # 15f A malformed sensitivity_case.json 409s the chat's scenario comparison
 
-Status: needs-triage
+Status: done (PR claude/scu15f-malformed-case-chat)
 Found by: GK B (108) on #2973 (SCU 15e), which left it out of scope.
 
 ## Problem

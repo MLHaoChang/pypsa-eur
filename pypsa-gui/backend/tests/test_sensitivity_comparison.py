@@ -348,7 +348,7 @@ def test_the_report_fits_its_packet_at_the_maximum(monkeypatch):
                                   "attribute": "marginal_cost", "value": 12.3456789}]}}
     base = NS(name="A base project with a long name", id="b")
     cases = [(NS(name=f"Sensitivity case number {i} with a long name", id=f"c{i}"), spec) for i in range(8)]
-    monkeypatch.setattr(sc, "_projects", lambda *a: (base, cases))
+    monkeypatch.setattr(sc, "_projects", lambda *a: (base, cases, 0))
     lines = [{"peak_loading": {"total": 0.5}}]
     summary = {"has_solve": True, "is_multi_period": False,
                "capacity": {"capacity_mw_by_carrier": {"gas": {"total": 1234.5}},
@@ -438,3 +438,17 @@ def test_an_experiment_case_project_is_no_sensitivity_case_and_not_counted(swept
     monkeypatch.setattr(sc, "MAX_CASES", 2)  # two real cases fit; a counted third would be refused
     report = tool("compare_sensitivities", baseline_project_id=base_id)
     assert sorted(by_name(report)) == ["Gas 20", "Gas 5"]
+
+
+def test_a_malformed_case_file_is_left_out_not_a_409_for_the_others(swept):
+    """15f: a `[1]` case file counts as unreadable; the other cases still compare."""
+    from services import project_registry, workflow_tools as wt
+    base_id, ids = swept
+    with chat_tools._acting() as (db, user):
+        child = project_registry.resolve_project(db, user, ids["Gas 30"])
+        (project_registry.project_dir(child) / wt.SENSITIVITY_CASE_FILE).write_text("[1]")
+    report = tool("compare_sensitivities", baseline_project_id=base_id)
+    assert sorted(by_name(report)) == ["Gas 20", "Gas 5"]
+    assert report["unreadable_cases"] == 1 and "left out" in report["note"]
+    assert "unreadable_cases" not in tool("compare_sensitivities", baseline_project_id=base_id,
+                                          case_project_ids=[ids["Gas 5"]])
