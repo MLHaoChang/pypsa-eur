@@ -543,13 +543,19 @@ def test_a_refused_run_leaves_the_network_as_it_was(monkeypatch):
         for c in ("Generator", "Load", "Link", "Bus")
     }
     PyPSAService.set_network(n)
+    log_q = queue.SimpleQueue()
     status, _ = run_simulation(
         _cfg(contingency_scenarios=[GRID_LOSS]),
         n,
         PyPSAService.get_lock(),
         threading.Event(),
-        queue.SimpleQueue(),
+        log_q,
         state_update=lambda **k: None,
     )
     assert status == "error"
     assert {c: list(n.components[c].static.index) for c in before} == before
+    lines = []
+    while not log_q.empty():
+        lines.append(str(log_q.get_nowait()))
+    assert any(x.startswith("[PHASE] Refused: critical_loads:") for x in lines), lines
+    assert not any("modelling restore after refusal failed" in x for x in lines), lines
