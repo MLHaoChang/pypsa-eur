@@ -1,6 +1,6 @@
 {
   "alias_note": "PR #491 keys appear only as aliases (prior_source_ids). No PR #524 identifier exists on master; none is invented. Counts are never summed across the two.",
-  "audited_master": "002a9df266d9bd6a9aee7e5db36b7a1b9ec546a4",
+  "audited_master": "524ca9e44a1eff49e9c63a6901dd1750fbd74140",
   "clearances_without_a_research_record": [
     "EU-C02",
     "cost_dea_energy_transport",
@@ -300,15 +300,15 @@
       "title": "E-Control industry system-use tariffs"
     },
     {
-      "admission": "research_only",
+      "admission": "user_scoped",
       "alias_origin": null,
       "aliases": [],
-      "best_consumer_status": "missing",
+      "best_consumer_status": "partial",
       "links": [
         {
           "anchor": "pypsa-gui/backend/services/caiso_oasis.py::def parse_lmp(",
-          "note": "Research-only, not consumed (user-scoped under LG11-CAISO-CLEAR; the register keeps a source with no consumer as research_only): the parser and POST .../market-prices/caiso-oasis ship (the user's own file; no CAISO fetch), but no UI or chat path calls them yet (GK B K4 b). The column layout is pinned from OASIS spec v5.1.2 and unverified against a real file. DAM binds as day_ahead, RTM as other.",
-          "status": "missing",
+          "note": "User-scoped (LG11-CAISO-CLEAR): the user downloads their own OASIS LMP file and adds it from the Library browser (CAISO OASIS prices panel, Results > Investment > Library) through POST .../market-prices/caiso-oasis; the app makes no CAISO request, no CAISO value ships, fixtures are synthetic. The column layout is pinned from OASIS spec v5.1.2 and unverified against a real file. DAM binds as day_ahead, RTM as other.",
+          "status": "partial",
           "tests": [
             "pypsa-gui/backend/tests/test_caiso_oasis.py"
           ]

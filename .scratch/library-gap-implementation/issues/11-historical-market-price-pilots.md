@@ -3,7 +3,7 @@
 
 # LG-11: Admit exact EU and US historical wholesale-price products
 
-Status: ready-for-agent; slice 1 (EU ENTSO-E) done (#2906); slice 2 (CAISO OASIS parser and route, user-scoped under LG11-CAISO-CLEAR) delivered; the UI follow-up below is the only remainder
+Status: done; slice 1 (EU ENTSO-E) done (#2906); slice 2 (CAISO OASIS parser and route) delivered; the UI follow-up delivered (below)
 Type: research-and-implementation
 Priority: P1
 Group: R3
@@ -120,5 +120,12 @@ K1 allowlist (plus `services/_project_write_rules.py`, one row the viewer-role t
 - Layout risk (K8): columns and LMP_TYPE/XML_DATA_ITEM values are pinned from OASIS Interface Specification v5.1.2 (sha256 b68b557bb5b315bcef3499792a8f566b55970ba0cd95ed0b60b1edc4b61e5ca8) and are UNVERIFIED against a real file; a missing column refuses naming it. The user's first real download is the live check.
 - Money year: nominal USD/MWh, `currency_year` not applicable.
 - Register: `admission: research_only` (the register requires it for a link at `missing`), rights record LG11-CAISO-CLEAR (user-scoped), not consumed (K4 b): no UI or chat path calls the route.
-- UI follow-up (acceptance test, verbatim): in the market-prices panel of Results, Investment, Library, a user picks market (DAM or RTM), types the OASIS node, chooses a downloaded CSV or zip and a download date; the series appears in the Library with its semantics; a refused file shows the refusal message; a viewer sees the control disabled. Needs UX (55) review. Until then the route is API-only.
+- UI follow-up (acceptance test, verbatim): in the market-prices panel of Results, Investment, Library, a user picks market (DAM or RTM), types the OASIS node, chooses a downloaded CSV or zip and a download date; the series appears in the Library with its semantics; a refused file shows the refusal message; a viewer sees the control disabled. Delivered by the UI follow-up below.
 - Not done: any CAISO value, fetch or fixture from real data; PRC_RTPD_LMP; version 2 (GHG) files (refused).
+
+### UI follow-up delivery record
+
+- Shipped: `CaisoOasisPrices.tsx` (Library browser, under the ENTSO-E day-ahead panel): market (DAM/RTM), OASIS node, downloaded CSV or zip, download date; `marketPricesApi.uploadCaisoOasis` posts the file as the raw body to the slice 2 route (no second fetcher). Success names the stored series, market, node, row range, step and semantics (DAM day-ahead, RTM not day-ahead; USD/MWh nominal); a refusal shows the server's message; a viewer (`can_fetch` false or read-only project) sees the fieldset disabled with the existing reason.
+- Tests: `CaisoOasisPrices.test.tsx`, `marketPrices.test.ts` (writer upload, RTM wording, refused file, viewer, read-only).
+- Register: `CAISO-OASIS-LMP` moved from `research_only` to `user_scoped` (link `partial`, the UI consumes the route), rebuilt with `build_register.py` at master `524ca9e4` (LG11-CAISO-CLEAR).
+- Unchanged: the layout risk (K8): a real OASIS file is still unverified; the user's first download is the live check. No backend change.
