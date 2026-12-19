@@ -1,7 +1,9 @@
-"""Bootstrap a scratch app-data dir (creates the dev admin password) for the 15d shots.
-
-    PYPSAGUI_APP_DATA_DIR=<dir> python setup.py
 """
+Bootstrap a scratch app-data dir (creates the dev admin password) for the 15d shots.
+
+PYPSAGUI_APP_DATA_DIR=<dir> python setup.py
+"""
+
 import os
 import sys
 from pathlib import Path
