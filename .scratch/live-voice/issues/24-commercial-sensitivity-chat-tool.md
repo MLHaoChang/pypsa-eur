@@ -6,7 +6,7 @@
 Status: needs-triage; plan to GK B, ready-for-agent once GK B agrees it
 Model: Opus
 Type: task
-Blocked by: 10 (PR1, #2986: the `experiment_domain_unsupported` refusal this slice narrows)
+Blocked by: 10 (PR1 #2986, the refusal this slice narrows; PR2, the reliability adapter: both edit experiments.py prepare and experiment_execution.py advance, so LV24 starts after PR2 merges)
 Reviewers: GK B (harness, finance); Security (a new execution path from chat)
 
 ## Goal (owner, LV10, 2026-12-19)
@@ -87,8 +87,7 @@ outputs on an isolated copy today:
   - `services/run_evidence.py` (a step kind);
   - `services/experiments.py` (commercial preflight);
   - `harness/experiment_execution.py` (the commercial submission and observe path);
-  - `harness/job_holds.py` (in #2969's file list: start after #2969 merges or
-    rebase onto it);
+  - `harness/job_holds.py` (#2969 merged it at a4fd5cf0; build on that);
   - `services/not_via_chat.d/claude-business-case-20-sensitivities.json`;
   - `harness/docs/recorded-runs.md`.
 
