@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { readOnlyMessage } from '../../../utils/mutationGuard'
 import { useUIStore } from '../../../store/uiStore'
 import { marketPricesApi, type ProjectMarketPrices } from '../../../api/marketPrices'
 import { DayAheadPrices } from './DayAheadPrices'
@@ -69,8 +70,11 @@ describe('DayAheadPrices', () => {
     expect((await screen.findByRole('status')).textContent).toBe('Fetching DE-LU day-ahead prices for 2024…')
     expect((screen.getByTestId('da-fetch') as HTMLButtonElement).disabled).toBe(true)
     finish({ ref: { id: 'entsoe_da_DE-LU_2024', version: 1, hash: 'h', source: 'ENTSO-E day-ahead' },
-             zone: 'DE-LU', year: 2024, fetched: '2026-11-21', source: 'ENTSO-E day-ahead' })
+             zone: 'DE-LU', year: 2024, fetched: '2026-11-21', source: 'ENTSO-E day-ahead',
+             label: 'DE-LU day-ahead 2024' })
     const landed = await screen.findByTestId('da-landed')
+    expect(landed.textContent).toContain('Stored as DE-LU day-ahead 2024 (version 1)')
+    expect(landed.textContent).not.toContain('entsoe_da_')
     expect(landed.textContent).toContain('ENTSO-E day-ahead · DE-LU · 2024 · fetched 2026-11-21')
     expect(api.fetchDayAhead).toHaveBeenCalledWith('Demo', 'DE-LU', 2024, false)
   })
@@ -140,6 +144,25 @@ describe('DayAheadPrices', () => {
     show()
     await waitFor(() => expect((screen.getByTestId('da-fetch') as HTMLButtonElement).disabled).toBe(true))
     expect(screen.getByTestId('da-prices').textContent).toMatch(/Read-only/)
+  })
+
+  it('a read-only project says why once', async () => {
+    useUIStore.setState({ readOnly: true, readOnlyReason: 'locked-by-user' })
+    show()
+    const panel = await screen.findByTestId('da-prices')
+    const why = readOnlyMessage('locked-by-user') as string
+    expect(panel.textContent?.split(why).length).toBe(2)
+  })
+
+  it('a landing from an older server without a name falls back to the series id in words', async () => {
+    api.fetchDayAhead.mockResolvedValue({
+      ref: { id: 'entsoe_da_DE-LU_2024', version: 1, hash: 'h', source: 'ENTSO-E day-ahead' },
+      zone: 'DE-LU', year: 2024, fetched: '2026-11-21', source: 'ENTSO-E day-ahead' } as never)
+    show()
+    fireEvent.change(await screen.findByLabelText('Year'), { target: { value: '2024' } })
+    fireEvent.click(screen.getByTestId('da-fetch'))
+    expect((await screen.findByTestId('da-landed')).textContent)
+      .toContain('Stored as Entsoe da DE-LU 2024 (version 1)')
   })
 
   it('names the pin\'s zone in full when another zone is chosen', async () => {

@@ -643,6 +643,75 @@ def test_the_http_route_caps_the_body_and_reads_a_file(
     assert refused.json()["detail"]["kind"] == "caiso_market_mismatch"
 
 
+def test_a_missing_column_refusal_carries_the_columns_as_a_list(client, api_project):
+    name = api_project("caiso6")
+    raw = dam().replace(b"MW", b"XX", 1).replace(b"XML_DATA_ITEM", b"XML_ITEM", 1)
+    r = client.post(
+        f"/api/projects/{name}/market-prices/caiso-oasis",
+        params={"market": "DAM", "node": NODE},
+        content=raw,
+    )
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["kind"] == "caiso_missing_column"
+    assert detail["columns"] == ["XML_DATA_ITEM", "MW"]  # literal, REQUIRED order
+    assert "XML_DATA_ITEM" in detail["message"]  # the message stays as it was
+
+
+def test_the_error_carries_its_columns_only_for_a_missing_column():
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(dam().replace(b"XML_DATA_ITEM", b"XML_ITEM", 1))
+    assert e.value.columns == ["XML_DATA_ITEM"]
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(dam(), market="RTM")
+    assert e.value.columns is None
+
+
+NEXT = "Download a shorter period from OASIS and add it again."
+
+
+def test_the_file_size_refusals_say_what_to_do_next(monkeypatch):
+    monkeypatch.setattr(C, "MAX_BODY", len(dam()) - 1)
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(dam())
+    assert e.value.kind == "caiso_body_too_large" and e.value.message.endswith(NEXT)
+    monkeypatch.undo()
+    monkeypatch.setattr(C, "MAX_ROWS", 5)
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(dam())
+    assert e.value.kind == "caiso_too_large" and e.value.message.endswith(NEXT)
+    monkeypatch.undo()
+    monkeypatch.setattr(C, "MAX_CSV", 10)
+    with pytest.raises(C.CaisoOasisError) as e:
+        parse(zipped([("a.csv", dam())]))
+    assert e.value.kind == "caiso_too_large" and e.value.message.endswith(NEXT)
+
+
+def test_the_route_413_says_what_to_do_next(client, api_project, monkeypatch):
+    monkeypatch.setattr(C, "MAX_BODY", 10)
+    name = api_project("caiso8")
+    r = client.post(
+        f"/api/projects/{name}/market-prices/caiso-oasis",
+        params={"market": "DAM", "node": NODE},
+        content=dam(),
+    )
+    assert r.status_code == 413
+    assert r.json()["detail"]["message"].endswith(NEXT)
+
+
+def test_a_landed_route_answer_names_the_series_readably(client, api_project):
+    name = api_project("caiso7")
+    r = client.post(
+        f"/api/projects/{name}/market-prices/caiso-oasis",
+        params={"market": "DAM", "node": NODE},
+        content=dam(),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["label"] == f"CAISO DAM LMP {NODE}"
+    stored = C.series_meta(parse(dam()), r.json()["fetched"])["label"]
+    assert r.json()["label"] == stored  # the one function that writes the meta
+
+
 def test_the_untrusted_input_bounds_are_the_stated_ones():
     assert C.MAX_BODY == 16 * 1024 * 1024
     assert C.MAX_CSV == 64 * 1024 * 1024
@@ -931,7 +1000,10 @@ def test_the_http_route_answers_each_refusal_with_its_status_and_kind(
     )
     assert r.status_code == status, r.text
     detail = r.json()["detail"]
-    assert detail["kind"] == want and set(detail) == {"kind", "message"}
+    keys = {"kind", "message"} | (
+        {"columns"} if want == "caiso_missing_column" else set()
+    )
+    assert detail["kind"] == want and set(detail) == keys
 
 
 @pytest.mark.parametrize(

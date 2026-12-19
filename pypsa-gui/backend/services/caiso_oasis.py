@@ -113,14 +113,24 @@ KINDS = (
 class CaisoOasisError(Exception):
     """A refusal said in plain words; `kind` is one of `KINDS`."""
 
-    def __init__(self, kind: str, message: str) -> None:
+    def __init__(
+        self, kind: str, message: str, columns: list[str] | None = None
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.message = message
+        #: The missing column names, for `caiso_missing_column` only.
+        self.columns = columns
 
 
-def _refuse(kind: str, message: str) -> CaisoOasisError:
-    return CaisoOasisError(kind, message)
+def _refuse(
+    kind: str, message: str, columns: list[str] | None = None
+) -> CaisoOasisError:
+    return CaisoOasisError(kind, message, columns)
+
+
+#: What to do with a file over a cap, appended to each size refusal.
+_SHORTER = " Download a shorter period from OASIS and add it again."
 
 
 # ── untrusted bytes → text ─────────────────────────────────────────────────
@@ -149,7 +159,9 @@ def _member_bytes(raw: bytes) -> bytes:
             if info.flag_bits & 0x1:
                 raise _refuse("caiso_bad_archive", "The zip is encrypted.")
             if info.file_size > MAX_CSV:
-                raise _refuse("caiso_too_large", "The CSV inside the zip is too large.")
+                raise _refuse(
+                    "caiso_too_large", "The CSV inside the zip is too large." + _SHORTER
+                )
             with zf.open(info) as member:
                 data = member.read(MAX_CSV)  # a member never exceeds its checked size
     except CaisoOasisError:
@@ -170,7 +182,8 @@ def _member_bytes(raw: bytes) -> bytes:
 def _text(raw: bytes) -> str:
     if len(raw) > MAX_BODY:
         raise _refuse(
-            "caiso_body_too_large", "The upload is larger than this app reads."
+            "caiso_body_too_large",
+            "The upload is larger than this app reads." + _SHORTER,
         )
     data = _member_bytes(raw)
     try:
@@ -191,7 +204,9 @@ def _lines(text: str):
     for line in io.StringIO(text, newline=""):
         n += 1
         if n > MAX_ROWS + 1:
-            raise _refuse("caiso_too_large", f"The file has more than {MAX_ROWS} rows.")
+            raise _refuse(
+                "caiso_too_large", f"The file has more than {MAX_ROWS} rows." + _SHORTER
+            )
         if len(line.rstrip("\r\n")) > MAX_LINE:
             raise _refuse(
                 "caiso_bad_row", f"Line {n} is longer than {MAX_LINE} characters."
@@ -275,6 +290,7 @@ def parse_lmp(raw: bytes, *, market: str, node: str) -> CaisoDay:
             "caiso_missing_column",
             f"The file has no {', '.join(missing)} column. Expected the "
             f"{_QUERY[market]} CSV layout: {LAYOUT}.",
+            columns=missing,
         )
     twice = sorted({c for c in header if header.count(c) > 1})
     if twice:
@@ -431,7 +447,7 @@ def series_meta(day: CaisoDay, fetched: str) -> dict:
         "provider": PROVIDER,
         "vintage_year": int(day.series.index[0].year),
         "unit": "USD/MWh",
-        "label": f"CAISO {day.market} LMP {day.node} ({day.resolution})",
+        "label": f"CAISO {day.market} LMP {day.node}",
         "description": (
             f"{_QUERY[day.market]} {day.market} total LMP for node {day.node}, "
             f"{lo}/{hi}, supplied by the user on {fetched}."

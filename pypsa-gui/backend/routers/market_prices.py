@@ -186,6 +186,8 @@ class DayAheadOut(BaseModel):
     # coarser source prices were held per step. None / False otherwise.
     resolution: str | None = None
     held: bool = False
+    # The series' readable name, as the Library shows it.
+    label: str | None = None
 
 
 def _lock_target(project: AuthorizedProject) -> SimpleNamespace | None:
@@ -281,6 +283,13 @@ def post_day_ahead(
         fetched=fetched,
         resolution=day.resolution if body.native else None,
         held=day.held if body.native else False,
+        label=(
+            market_prices.native_meta(body.zone, body.year, day, fetched)["label"]
+            if body.native
+            else market_prices.series_meta(body.zone, body.year, notes, fetched)[
+                "label"
+            ]
+        ),
     )
 
 
@@ -296,6 +305,7 @@ class CaisoOut(BaseModel):
     first: str
     last: str
     rows: int
+    label: str
 
 
 async def _capped_body(request: Request) -> bytes:
@@ -306,7 +316,8 @@ async def _capped_body(request: Request) -> bytes:
         413,
         {
             "kind": "caiso_body_too_large",
-            "message": f"The upload is larger than {cap // (1024 * 1024)} MB.",
+            "message": f"The upload is larger than {cap // (1024 * 1024)} MB. "
+            "Download a shorter period from OASIS and add it again.",
         },
     )
     chunks: list[bytes] = []
@@ -345,7 +356,11 @@ def post_caiso_oasis(
     except caiso_oasis.CaisoOasisError as exc:
         raise HTTPException(
             400 if exc.kind == "caiso_bad_request" else 422,
-            {"kind": exc.kind, "message": exc.message},
+            {
+                "kind": exc.kind,
+                "message": exc.message,
+                **({"columns": exc.columns} if exc.columns else {}),
+            },
         ) from exc
     # A role or lock may have changed while the file was read: check again.
     org = _library_org(db, user, project)
@@ -366,4 +381,5 @@ def post_caiso_oasis(
         first=lo.strftime("%Y-%m-%dT%H:%MZ"),
         last=hi.strftime("%Y-%m-%dT%H:%MZ"),
         rows=len(day.series),
+        label=caiso_oasis.series_meta(day, when)["label"],
     )

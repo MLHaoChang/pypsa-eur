@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { readOnlyMessage } from '../../../utils/mutationGuard'
 import { useUIStore } from '../../../store/uiStore'
 import { marketPricesApi, type ProjectMarketPrices } from '../../../api/marketPrices'
 import { CaisoOasisPrices } from './CaisoOasisPrices'
@@ -19,7 +20,7 @@ const RESULT = {
   ref: { id: 'caiso-dam-n1', version: 1, source: 'CAISO OASIS (user download)', hash: 'a'.repeat(64),
     vintage_year: null, provider: null, semantics: { version: 1, hash: 'b'.repeat(64) } },
   market: 'DAM' as const, node: 'N1', fetched: '2026-12-01', resolution: 'PT1H',
-  first: '2026-11-30T08:00Z', last: '2026-12-01T07:00Z', rows: 24,
+  first: '2026-11-30T08:00Z', last: '2026-12-01T07:00Z', rows: 24, label: 'CAISO DAM LMP N1',
 }
 
 function show(info: Partial<ProjectMarketPrices> = {}) {
@@ -52,10 +53,22 @@ describe('CaisoOasisPrices', () => {
     fireEvent.click(add)
     const ok = await screen.findByTestId('caiso-landed')
     expect(api.uploadCaisoOasis).toHaveBeenCalledWith('Demo', 'DAM', 'N1', f, '2026-12-01')
-    expect(ok.textContent).toContain('Stored as caiso-dam-n1 v1')
+    expect(ok.textContent).toContain('Stored as CAISO DAM LMP N1 (version 1): Day-ahead (DAM)')
+    expect(ok.textContent).not.toContain('PT1H')
+    expect(ok.textContent).not.toContain('caiso-dam-n1')
     expect(ok.textContent).toContain('Day-ahead (DAM) · node N1 · 24 prices, 2026-11-30T08:00Z to 2026-12-01T07:00Z · hourly')
     expect(ok.textContent).toContain('stored as a day-ahead price, nominal USD/MWh')
     expectAllButtonsNamed(container)
+  })
+
+  it('a landing from an older server without a name falls back to the series id in words', async () => {
+    api.uploadCaisoOasis.mockResolvedValue({ ...RESULT, label: undefined })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-landed')).textContent)
+      .toContain('Stored as Caiso-dam-n1 (version 1):')
   })
 
   it('RTM is described as not a day-ahead price', async () => {
@@ -96,7 +109,7 @@ describe('CaisoOasisPrices', () => {
 
   it('a missing-column refusal is put in plain words, with no spec, hash or caveat', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
-      { kind: 'caiso_missing_column', message: 'The file has no NODE column. Expected the layout, pinned from the spec (sha256 b68b557b) and unverified' } } } })
+      { kind: 'caiso_missing_column', message: 'The file has no NODE column. Expected the layout, pinned from the spec (sha256 b68b557b) and unverified', columns: ['NODE'] } } } })
     show()
     await screen.findByTestId('caiso-prices')
     fill()
@@ -108,13 +121,54 @@ describe('CaisoOasisPrices', () => {
 
   it('a file with many missing columns names the first three and counts the rest', async () => {
     api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
-      { kind: 'caiso_missing_column', message: 'The file has no A_X, B_X, C_X, D_X, E_X column. Expected the layout.' } } } })
+      { kind: 'caiso_missing_column', message: 'The file has no A_X, B_X, C_X, D_X, E_X column. Expected the layout.', columns: ['A_X', 'B_X', 'C_X', 'D_X', 'E_X'] } } } })
     show()
     await screen.findByTestId('caiso-prices')
     fill()
     fireEvent.click(screen.getByTestId('caiso-add'))
     expect((await screen.findByTestId('caiso-refusal')).textContent)
       .toContain('missing the A_X, B_X, C_X and 2 more columns of an OASIS LMP file.')
+  })
+
+  it('the missing columns come from the list, never from the message text', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
+      { kind: 'caiso_missing_column', message: 'Spalten fehlen.', columns: ['MW', 'NODE'] } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent)
+      .toContain('missing the MW, NODE columns of an OASIS LMP file.')
+  })
+
+  it('a missing-column refusal without a list shows the server message and names no column', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 422, data: { detail:
+      { kind: 'caiso_missing_column', message: 'The file has no NODE column.' } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent)
+      .toBe('File: The file has no NODE column. Download the file again from OASIS and add it.')
+  })
+
+  it('a too-large upload shows the next step the server names', async () => {
+    api.uploadCaisoOasis.mockRejectedValue({ response: { status: 413, data: { detail:
+      { kind: 'caiso_body_too_large', message: 'The upload is larger than 16 MB. Download a shorter period from OASIS and add it again.' } } } })
+    show()
+    await screen.findByTestId('caiso-prices')
+    fill()
+    fireEvent.click(screen.getByTestId('caiso-add'))
+    expect((await screen.findByTestId('caiso-refusal')).textContent).toBe(
+      'File: The upload is larger than 16 MB. Download a shorter period from OASIS and add it again.')
+  })
+
+  it('a read-only project says why once', async () => {
+    useUIStore.setState({ readOnly: true, readOnlyReason: 'viewer' })
+    show()
+    const panel = await screen.findByTestId('caiso-prices')
+    const why = readOnlyMessage('viewer') as string
+    expect(panel.textContent?.split(why).length).toBe(2)
   })
 
   it('a too-large upload shows the server text without "download again"', async () => {

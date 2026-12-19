@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { marketPricesApi, type DayAheadResult } from '../../../api/marketPrices'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import { librarySeriesLabel } from '../../../plainNames'
 import { readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../../../utils/mutationGuard'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
@@ -166,7 +167,7 @@ export function DayAheadPrices() {
       {refusal && <p role="alert" className="text-danger" data-testid="da-refusal">{refusal}</p>}
       {landed && (
         <p role="status" className="text-success" data-testid="da-landed">
-          Stored as {landed.ref.id} v{landed.ref.version}: {landed.source} · {landed.zone} · {landed.year}
+          Stored as {landed.label ? `${landed.label} (version ${landed.ref.version})` : librarySeriesLabel(landed.ref.id, landed.ref.version)}: {landed.source} · {landed.zone} · {landed.year}
           {' '}· fetched {landed.fetched} · EUR/MWh ({landed.year} EUR)
           {landed.resolution && ` · ${resolutionWords(landed.resolution)}`}
           {landed.held && ' (where the market was still hourly, each price is repeated for its four quarter hours)'}

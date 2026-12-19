@@ -25,6 +25,8 @@ export interface DayAheadResult {
   // Only for a native landing (LG-11): the stored step and whether coarser prices were held.
   resolution?: string | null
   held?: boolean
+  /** The series' readable name, as the Library shows it (absent from an older server). */
+  label?: string | null
 }
 
 export type CaisoMarket = 'DAM' | 'RTM'
@@ -37,6 +39,7 @@ export interface CaisoResult {
   first: string
   last: string
   rows: number
+  label?: string | null
 }
 
 export const marketPricesApi = {

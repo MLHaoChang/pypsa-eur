@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Market-prices panels (CAISO OASIS and ENTSO-E day-ahead): the CAISO missing-column refusal returns the column names as a list that the panel shows, a file over the size cap now says to download a shorter period, "Stored as" shows the series' readable name, and the read-only reason is shown once.

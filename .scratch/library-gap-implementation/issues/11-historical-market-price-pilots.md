@@ -137,3 +137,12 @@ K1 allowlist (plus `services/_project_write_rules.py`, one row the viewer-role t
 - Tests: `CaisoOasisPrices.test.tsx`, `marketPrices.test.ts` (writer upload, RTM wording, refused file, viewer, read-only).
 - Register: `CAISO-OASIS-LMP` moved from `research_only` to `user_scoped` (link `partial`, the UI consumes the route), rebuilt with `build_register.py` at master `524ca9e4` (LG11-CAISO-CLEAR).
 - Unchanged: the layout risk (K8): a real OASIS file is still unverified; the user's first download is the live check. No backend change.
+
+### Market-prices panels polish delivery record (#2965 reviewers' follow-ups)
+
+- Done 1: the CAISO route's `caiso_missing_column` refusal carries `columns` (a list); the panel shows that list, not text parsed from the message. Other refusals keep `{kind, message}`.
+- Done 2: the three size refusals (`caiso_body_too_large` in the route and service, `caiso_too_large` for rows and for the zip member) end with "Download a shorter period from OASIS and add it again."
+- Done 3: both panels show "Stored as <readable name> (version N)" from a new `label` on the CAISO and day-ahead answers (same label as the series meta); the read-only reason is one line per panel, pinned by a test in each.
+- Tests: `test_caiso_oasis.py`, `test_market_prices_routes.py`, `CaisoOasisPrices.test.tsx`, `DayAheadPrices.test.tsx`. No new route, no CAISO request, no CAISO value (LG11-CAISO-CLEAR).
+
+Comments (GK B (107) plan GO, 2026-12-19, conditions met): `columns` only for `caiso_missing_column`, REQUIRED order (literal test); the panel reads `columns` when present, else shows the server message and names no column; `label` comes from the same function as the series meta (equality tests for CaisoOut and DayAheadOut); no chat path reaches these routes (test_route_chat_disposition, test_golden_coverage pass); size next step names no path or limit; mutants (columns set for every kind; label from another source) both killed.
