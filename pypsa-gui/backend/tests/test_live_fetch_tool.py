@@ -909,7 +909,7 @@ def test_dropped_links_write_one_cut_row_for_the_fetch(tool, extra):
         return
     (row,) = cut
     assert row.decision == "cut" and str(row.attempt_id) == out["fetch_id"]
-    assert row.detail.startswith("3 links")
+    assert row.detail.startswith("3 hrefs")
 
 
 def test_a_failed_links_capped_audit_is_audit_failed(tool, monkeypatch):
