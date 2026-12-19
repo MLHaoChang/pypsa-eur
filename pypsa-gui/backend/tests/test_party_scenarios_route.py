@@ -291,8 +291,7 @@ def test_branches_past_the_cap_are_counted_not_read(
 def test_a_malformed_case_file_omits_that_branch_and_never_raises(
     client, swept, stored_case
 ):
-    """Direct on `gather_branched`: the older workbook gather still 409s the whole route on such a
-    file (`scenarios._cases`, pre-existing), so the route cannot reach this catch."""
+    """Direct on `gather_branched` (the route case is below)."""
     from pathlib import Path
 
     from routers.results import _workbook_readers
@@ -316,3 +315,22 @@ def test_a_malformed_case_file_omits_that_branch_and_never_raises(
         )
     ]
     assert not_read == 0
+
+
+def test_a_sensitivity_child_holding_a_non_object_case_file_never_409s_the_route(
+    client, swept
+):
+    """15e: `[1]` in one child's `sensitivity_case.json` counts that child as unreadable (named in
+    `omitted`) and the other scenarios still list."""
+    from pathlib import Path
+
+    from services import project_registry
+    from services.workflow_tools import SENSITIVITY_CASE_FILE
+
+    _base_id, ids = swept
+    with chat_tools._acting() as (db, user):
+        row = project_registry.resolve_project(db, user, ids["Gas 5"])
+        Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
+    body = _get(client)
+    assert [x["name"] for x in body["scenarios"]] == ["Gas 20"]
+    assert [x["name"] for x in body["omitted"]] == ["Gas 5"]

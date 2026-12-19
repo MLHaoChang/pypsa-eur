@@ -3,7 +3,7 @@
 
 # 15e A malformed sensitivity_case.json 409s the whole scenario view
 
-Status: needs-triage
+Status: done
 Found by: GK B (107) on #2961 (SCU 15d).
 
 ## Problem
@@ -13,3 +13,7 @@ Found by: GK B (107) on #2961 (SCU 15d).
 ## Fix direction
 
 Guard the per-child read in `_cases` like `gather_branched` does: count the child as unreadable, keep the others. Pin with a route test on a real `[1]` file.
+
+## Delivery record
+
+`_cases` now guards the per-child read (warning logged, child counted in `Scenarios.unreadable`, others kept). The count joins `not_shown`: the workbook About row reads "case file unreadable N" and the Scenarios sheet note says "its case file cannot be read"; the route already names the child in `omitted` via `gather_branched`. Tests: `test_a_sensitivity_child_holding_a_non_object_case_file_never_409s_the_route`, `test_a_non_object_case_file_is_counted_unreadable_and_the_others_stay`.

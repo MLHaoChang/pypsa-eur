@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): One scenario whose `sensitivity_case.json` is not a JSON object no longer fails the party-scenarios view and the results workbook's Scenarios sheet for every scenario; it is counted as unreadable and the others stay.

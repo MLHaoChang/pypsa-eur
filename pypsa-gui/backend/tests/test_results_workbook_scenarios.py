@@ -394,3 +394,41 @@ def test_a_case_whose_dispatch_the_routes_would_not_serve_has_no_figures(client,
     values = _view_keys(ws, label)
     assert [v for k, v in values.items() if k != next(iter(values))] == \
         [NOT_ESTABLISHED] * (len(values) - 1)
+
+
+def test_a_non_object_case_file_is_counted_unreadable_and_the_others_stay(client, swept):
+    """15e: `[1]` in one child's case file no longer 409s the sheet."""
+    from pathlib import Path
+
+    from services import project_registry
+    from services.workflow_tools import SENSITIVITY_CASE_FILE
+    _base_id, ids = swept
+    with chat_tools._acting() as (db, user):
+        row = project_registry.resolve_project(db, user, ids["Gas 5"])
+        Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
+    _wb, ws = _sheet(_export(client))
+    texts = _texts(ws)
+    assert "1 scenario not shown: its case file cannot be read." in texts
+    assert not any("Gas 5" in t for t in texts)
+    _header_row, cols = _header(ws)
+    assert "Gas 20" in cols
+
+
+def test_the_unreadable_note_pluralises(client, swept):
+    """15e (UX 56): whole-word counts, one and several."""
+    from pathlib import Path
+
+    from services import project_registry
+    from services.workflow_tools import SENSITIVITY_CASE_FILE
+    _base_id, ids = swept
+    with chat_tools._acting() as (db, user):
+        for name in ("Gas 5", "Gas 20"):
+            row = project_registry.resolve_project(db, user, ids[name])
+            Path(project_registry.project_dir(row), SENSITIVITY_CASE_FILE).write_text("[1]")
+    wb, ws = _sheet(_export(client))
+    assert ws is not None  # every child unreadable still shows the sheet (not "no scenarios")
+    assert "2 scenarios not shown: their case files cannot be read." in _texts(ws)
+    about = {wb["About"].cell(r, 1).value: wb["About"].cell(r, 2).value
+             for r in range(1, wb["About"].max_row + 1)}
+    assert about["Scenarios not shown"] == (
+        "2 not shown (case file unreadable 2). None of them is named.")

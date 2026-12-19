@@ -190,7 +190,8 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
     if scen is not None and scen.not_shown:
         from harness.sensitivity_comparison import MAX_CASES
         parts = [f"{what} {n}" for what, n in (
-            ("no access", scen.no_access), (f"over the {MAX_CASES}-run cap", scen.over_cap),
+            ("no access", scen.no_access), ("case file unreadable", scen.unreadable),
+            (f"over the {MAX_CASES}-run cap", scen.over_cap),
             ("other users' or plans' experiment cases", scen.unlisted)) if n]
         rows.append(("Scenarios not shown", f"{scen.not_shown} not shown ({', '.join(parts)}). "
                                             "None of them is named."))
