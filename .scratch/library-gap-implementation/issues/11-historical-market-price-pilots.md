@@ -3,7 +3,7 @@
 
 # LG-11: Admit exact EU and US historical wholesale-price products
 
-Status: ready-for-agent; slice 1 (EU ENTSO-E) done (#2906); slice 2 (CAISO) waits for a CAISO OASIS clearance question (owner decision LG11-CAISO), no code until cleared
+Status: ready-for-agent; slice 1 (EU ENTSO-E) done (#2906); slice 2 (CAISO OASIS parser and route, user-scoped under LG11-CAISO-CLEAR) delivered; the UI follow-up below is the only remainder
 Type: research-and-implementation
 Priority: P1
 Group: R3
@@ -104,4 +104,21 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
 - Money year: nominal EUR/MWh, `currency_year` not applicable (basis `nominal`).
 - Consumer: `lp_bindings.align_to_snapshots` (finer series averaged per snapshot step, equal to the energy-weighted mean for equal-length steps). Producer: `POST .../market-prices/day-ahead` with `native: true`.
 - Unresolved: CAISO rights and node/product; live ENTSO-E probe still needs `ENTSOE_API_TOKEN` (ENTSOE-TOKEN-1). Fixtures are synthetic.
-- Next: LG-11 slice 2 (CAISO OASIS DAM/RTM parser plus component refusal) after clearance.
+- Next: LG-11 slice 2 (done, below).
+
+### 2026-12-19 GK B (105) plan GO with conditions (slice 2)
+
+K1 allowlist (plus `services/_project_write_rules.py`, one row the viewer-role table requires); K2 untrusted-input bounds; K3 route policy fragments; K4 production caller; K5 resolution statements; K6 RTM stays `other`; K7 refusals each tested and mutated; K8 layout risk accepted as declared; K9 register user-scoped.
+
+### Slice 2 delivery record
+
+- Owner decision LG11-CAISO-CLEAR (2026-12-19 03:12Z, user-scoped only): the user downloads their own OASIS file; the app makes no CAISO request; no CAISO value ships; every fixture is synthetic.
+- Shipped: `services/caiso_oasis.py` (`parse_lmp`, `native_semantics`, `store`), `POST /api/projects/{name}/market-prices/caiso-oasis` (raw CSV or one-CSV zip as the body; writer-gated and lock-checked like day-ahead), `tests/test_caiso_oasis.py`, one register row `CAISO-OASIS-LMP` (rebuilt with `build_register.py`).
+- Executed: the CAISO half of LG-11-03 (DAM vs RTM, total vs components) and the US parser. DAM binds as `day_ahead`, USD/MWh, nominal, PT1H, period-start UTC; RTM binds as `other` (so `monetary_refusal` refuses it as day-ahead; no new product).
+- Resolution: DAM held onto 15-minute snapshots re-aggregates to the source with `==`; the stored locator states source resolution, segment and boundary. RTM 5-minute averaged to hourly is labelled RESAMPLE (equal steps, time-weighted, whole hours only; a partial-hour window refuses).
+- Total vs components: tolerance 0.01 $/MWh (literal); the total is the LMP row, never summed; components are checked, not stored.
+- Layout risk (K8): columns and LMP_TYPE/XML_DATA_ITEM values are pinned from OASIS Interface Specification v5.1.2 (sha256 b68b557bb5b315bcef3499792a8f566b55970ba0cd95ed0b60b1edc4b61e5ca8) and are UNVERIFIED against a real file; a missing column refuses naming it. The user's first real download is the live check.
+- Money year: nominal USD/MWh, `currency_year` not applicable.
+- Register: `admission: user_scoped`, link status `missing` = research-only, not consumed (K4 b): no UI or chat path calls the route.
+- UI follow-up (acceptance test, verbatim): in the market-prices panel of Results, Investment, Library, a user picks market (DAM or RTM), types the OASIS node, chooses a downloaded CSV or zip and a download date; the series appears in the Library with its semantics; a refused file shows the refusal message; a viewer sees the control disabled. Needs UX (55) review. Until then the route is API-only.
+- Not done: any CAISO value, fetch or fixture from real data; PRC_RTPD_LMP; version 2 (GHG) files (refused).
